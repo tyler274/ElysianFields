@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Elysian Fields Love Elf">
+  <title>Elysian Fields Love Elf</title>
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="#FFF4E8"/>
+  <rect x="24" y="24" width="208" height="208" rx="38" fill="none" stroke="#E8C27A" stroke-width="8"/>
+  <path d="M92 168 L54 108 L118 136 Z" fill="#E8C27A"/>
+  <path d="M164 168 L202 108 L138 136 Z" fill="#E8C27A"/>
+  <path d="M128 198 C86 164, 58 136, 58 108 C58 84, 78 70, 100 70 C114 70, 124 78, 128 90 C132 78, 142 70, 156 70 C178 70, 198 84, 198 108 C198 136, 170 164, 128 198 Z" fill="#FF5C9A"/>
+  <path d="M128 176 C96 150, 78 130, 78 110 C78 94, 90 86, 104 86 C114 86, 122 92, 128 102 C134 92, 142 86, 152 86 C166 86, 178 94, 178 110 C178 130, 160 150, 128 176 Z" fill="#C43B6E"/>
+  <circle cx="128" cy="118" r="10" fill="#FFF4E8"/>
+</svg>
