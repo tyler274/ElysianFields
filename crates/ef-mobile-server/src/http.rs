@@ -30,6 +30,15 @@ impl MobileHttpMethod {
             _ => None,
         }
     }
+
+    /// Returns the canonical uppercase HTTP method token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+        }
+    }
 }
 
 /// Parsed HTTP/1.1 request routed by [`crate::MobileService`].
@@ -128,6 +137,63 @@ impl MobileHttpResponse {
     #[must_use]
     pub fn method_not_allowed() -> Self {
         Self::json(405, &serde_json::json!({ "error": "method_not_allowed" }))
+    }
+
+    /// Constructs a zero-PHI Prometheus exposition (`0.0.4`) response carrying `ClinicalNoStore` headers.
+    #[must_use]
+    pub fn prometheus_metrics(body: String) -> Self {
+        let policy = CachePolicy::ClinicalNoStore;
+        let mut headers = vec![
+            (
+                "Content-Type".to_owned(),
+                "text/plain; version=0.0.4; charset=utf-8".to_owned(),
+            ),
+            (
+                "Content-Security-Policy".to_owned(),
+                MOBILE_STRICT_CSP.to_owned(),
+            ),
+            ("X-Frame-Options".to_owned(), "DENY".to_owned()),
+            ("X-Content-Type-Options".to_owned(), "nosniff".to_owned()),
+            ("Referrer-Policy".to_owned(), "no-referrer".to_owned()),
+            (
+                "Cache-Control".to_owned(),
+                policy.cache_control_header().to_owned(),
+            ),
+        ];
+        if let Some(cdn) = policy.cdn_cache_control_header() {
+            headers.push(("CDN-Cache-Control".to_owned(), cdn.to_owned()));
+            headers.push(("Surrogate-Control".to_owned(), cdn.to_owned()));
+        }
+        Self {
+            status: 200,
+            reason: status_reason(200),
+            headers,
+            body: body.into_bytes(),
+        }
+    }
+
+    /// Sets or replaces a response header case-insensitively.
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) {
+        let name = name.into();
+        let value = value.into();
+        if let Some((_, existing)) = self
+            .headers
+            .iter_mut()
+            .find(|(k, _)| k.eq_ignore_ascii_case(&name))
+        {
+            *existing = value;
+        } else {
+            self.headers.push((name, value));
+        }
+    }
+
+    /// Looks up a response header value case-insensitively.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
 
     #[must_use]

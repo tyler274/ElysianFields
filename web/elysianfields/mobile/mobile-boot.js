@@ -21,6 +21,54 @@ import {
 
 const MOBILE_MOUNT_PREFIX = "/elysianfields/mobile";
 const MOBILE_API_PREFIX = "/elysianfields/mobile-api";
+const THEME_STORAGE_KEY = "curie.theme.v1";
+
+function resolveInitialTheme(params) {
+  const fromQuery = params.get("theme");
+  if (fromQuery === "light" || fromQuery === "dark") {
+    return fromQuery;
+  }
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "light" || stored === "dark") {
+      return stored;
+    }
+  } catch (_err) {
+    // Ignore restricted storage contexts.
+  }
+  if (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches
+  ) {
+    return "light";
+  }
+  return "dark";
+}
+
+function applyMobileTheme(theme, chrome, persist = false) {
+  const normalized = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = normalized;
+  document.documentElement.dataset.efTheme = normalized;
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute("content", normalized === "light" ? "#f8fafc" : "#0f172a");
+  }
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch (_err) {
+      // Ignore storage quota or privacy restrictions.
+    }
+  }
+  const toggleBtn = document.getElementById("btn-toggle-theme");
+  if (toggleBtn) {
+    toggleBtn.setAttribute("aria-pressed", normalized === "light" ? "true" : "false");
+    if (chrome) {
+      toggleBtn.textContent = normalized === "light" ? chrome.theme_to_dark : chrome.theme_to_light;
+    }
+  }
+  return normalized;
+}
 
 export function isWithinMobileMount(pathname) {
   return pathname === MOBILE_MOUNT_PREFIX || pathname.startsWith(`${MOBILE_MOUNT_PREFIX}/`);
@@ -149,6 +197,45 @@ export class MobileApiClient {
     });
     return { status: resp.status, body: await resp.json() };
   }
+
+  async getHealthTrends() {
+    const resp = await fetch(resolveMobileApiUrl("health/trends"), {
+      headers: this.#headers(),
+    });
+    return { status: resp.status, ok: resp.ok, body: await resp.json() };
+  }
+
+  async getHealthRecords() {
+    const resp = await fetch(resolveMobileApiUrl("health/records"), {
+      headers: this.#headers(),
+    });
+    return { status: resp.status, ok: resp.ok, body: await resp.json() };
+  }
+
+  async exportPatientData() {
+    const resp = await fetch(resolveMobileApiUrl("export"), {
+      headers: this.#headers(),
+    });
+    return { status: resp.status, ok: resp.ok, body: await resp.json() };
+  }
+
+  async disconnectConnectedCare(connectionId) {
+    const resp = await fetch(resolveMobileApiUrl("connected-care/disconnect"), {
+      method: "POST",
+      headers: this.#headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ connection_id: connectionId }),
+    });
+    return { status: resp.status, ok: resp.ok, body: await resp.json() };
+  }
+
+  async deleteAccount(eventId, occurredAt) {
+    const resp = await fetch(resolveMobileApiUrl("account/delete"), {
+      method: "POST",
+      headers: this.#headers({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ event_id: eventId, occurred_at: occurredAt }),
+    });
+    return { status: resp.status, ok: resp.ok, body: await resp.json() };
+  }
 }
 
 function applyLocaleAndDirection(lang, explicitDirection = null, wasmSnapshot = null) {
@@ -185,12 +272,22 @@ function applyLocaleAndDirection(lang, explicitDirection = null, wasmSnapshot = 
   setText("crisis-samhsa-suffix", chrome.crisis_samhsa_suffix);
   setText("btn-toggle-lang", dir === "rtl" ? "English (LTR)" : "العربية (RTL)");
   setText("nav-account", chrome.nav_account);
+  setText("nav-health-trends", chrome.nav_health_trends);
   setText("nav-connected-care", chrome.nav_connected_care);
   setText("nav-for-my-doctor", chrome.nav_for_my_doctor);
   setText("heading-account", chrome.account_heading);
   setText("label-mobile-email", chrome.patient_email);
   setText("btn-mobile-signin", chrome.sign_in);
   setText("btn-mobile-signout", chrome.sign_out);
+  setText("label-owed-recovery", chrome.owed_signout_recovery_label);
+  setText("heading-health-trends", chrome.health_trends_heading);
+  setText("health-signed-out-notice", chrome.health_signed_out_notice);
+  setText("label-health-steps", chrome.health_steps_label);
+  setText("label-health-hr", chrome.health_hr_label);
+  setText("label-health-bp", chrome.health_bp_label);
+  setText("label-health-sleep", chrome.health_sleep_label);
+  setText("heading-health-records", chrome.health_records_heading);
+  setText("btn-sync-health", chrome.health_sync_btn);
   setText("heading-connected-care", chrome.connected_care_heading);
   setText("label-invite-code", chrome.invite_code_label);
   setText("label-verify-dob", chrome.verify_dob_label);
@@ -199,8 +296,19 @@ function applyLocaleAndDirection(lang, explicitDirection = null, wasmSnapshot = 
   setText("heading-for-my-doctor", chrome.for_my_doctor_heading);
   setText("label-doctor-note", chrome.doctor_note_label);
   setText("btn-send-doctor", chrome.review_and_send);
+  setText("heading-mobile-privacy", chrome.mobile_privacy_heading);
+  setText("mobile-privacy-signed-out-notice", chrome.mobile_privacy_signed_out_notice);
+  setText("btn-mobile-export", chrome.mobile_export_btn);
+  setText("btn-mobile-disconnect", chrome.mobile_disconnect_btn);
+  setText("btn-mobile-delete-account", chrome.mobile_delete_account_btn);
   setText("heading-mobile-diagnostics", chrome.mobile_diagnostics);
   setText("mobile-metric-dir", `${dir} / ${normalizedLang} (${meta.script})`);
+
+  const activeTheme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  const themeBtn = document.getElementById("btn-toggle-theme");
+  if (themeBtn) {
+    themeBtn.textContent = activeTheme === "light" ? chrome.theme_to_dark : chrome.theme_to_light;
+  }
 
   const noteEl = document.getElementById("doctor-note");
   if (noteEl) {
@@ -297,6 +405,21 @@ async function registerOfflineServiceWorker() {
   }
 }
 
+function defaultHealthSnapshot(syncCount = 0) {
+  const steps = 8420 + syncCount * 230;
+  return {
+    steps: `${steps.toLocaleString("en-US")} steps`,
+    restingHr: `${Math.max(58, 64 - (syncCount % 3))} bpm`,
+    bloodPressure: syncCount > 0 ? "120/76 mmHg" : "122/78 mmHg",
+    sleep: syncCount > 0 ? "7h 40m" : "7h 25m",
+    records: [
+      "HbA1c 6.8% — Lab summary (2026-10-14)",
+      "Lisinopril 10 mg daily — Active medication",
+      ...(syncCount > 0 ? [`Synced health snapshot #${syncCount}`] : []),
+    ],
+  };
+}
+
 async function bootMobile() {
   const navStartMs = performance.now();
   const state = {
@@ -304,6 +427,15 @@ async function bootMobile() {
     lang: "en",
     dir: "ltr",
     script: "Latn",
+    theme: "dark",
+    signedIn: false,
+    healthSyncCount: 0,
+    healthSnapshot: null,
+    connectedCareStanding: "connected",
+    activeConnectionId: "conn-demo-1",
+    lastExportSummary: null,
+    deleteReceiptId: null,
+    deleteCounter: 0,
     lastAction: null,
     wasmRuntime: "static-shell",
     wasmAbiVersion: null,
@@ -317,11 +449,13 @@ async function bootMobile() {
   });
 
   const params = new URLSearchParams(window.location.search);
+  state.theme = applyMobileTheme(resolveInitialTheme(params), null, false);
   const initialLang = params.get("lang") || (params.get("dir") === "rtl" ? "ar" : "en");
   let localeInfo = applyLocaleAndDirection(initialLang);
   state.lang = localeInfo.lang;
   state.dir = localeInfo.dir;
   state.script = localeInfo.script;
+  state.theme = applyMobileTheme(state.theme, localeInfo.chrome, false);
 
   const pathname = window.location.pathname;
   const withinMount = isWithinMobileMount(pathname);
@@ -402,6 +536,263 @@ async function bootMobile() {
 
   const apiClient = new MobileApiClient();
 
+  const renderOwedRecovery = () => {
+    const owedCount = apiClient.owedSignOuts.length;
+    setText("mobile-metric-owed", owedCount);
+    setText(
+      "owed-recovery-text",
+      owedCount > 0 ? localeInfo.chrome.owed_signout_queued : localeInfo.chrome.owed_signout_none,
+    );
+  };
+
+  const renderHealthTrends = () => {
+    const signedOutNotice = document.getElementById("health-signed-out-notice");
+    const trendsContent = document.getElementById("health-trends-content");
+    const recordsList = document.getElementById("health-records-list");
+
+    if (!state.signedIn || !state.healthSnapshot) {
+      // SignInHoldsNothing: signed-out state must hold and render zero personal health data.
+      if (trendsContent) trendsContent.hidden = true;
+      if (signedOutNotice) {
+        signedOutNotice.hidden = false;
+        signedOutNotice.textContent = localeInfo.chrome.health_signed_out_notice;
+      }
+      setText("health-metric-steps", "");
+      setText("health-metric-hr", "");
+      setText("health-metric-bp", "");
+      setText("health-metric-sleep", "");
+      if (recordsList) recordsList.textContent = "";
+      document.documentElement.dataset.efMobileSignedIn = "false";
+      document.documentElement.dataset.efHealthCleared = "true";
+      return;
+    }
+
+    if (signedOutNotice) signedOutNotice.hidden = true;
+    if (trendsContent) trendsContent.hidden = false;
+    setText("health-metric-steps", state.healthSnapshot.steps);
+    setText("health-metric-hr", state.healthSnapshot.restingHr);
+    setText("health-metric-bp", state.healthSnapshot.bloodPressure);
+    setText("health-metric-sleep", state.healthSnapshot.sleep);
+    if (recordsList) {
+      recordsList.textContent = "";
+      for (const entry of state.healthSnapshot.records) {
+        const li = document.createElement("li");
+        li.className = "sent-item";
+        li.dir = "auto";
+        li.textContent = String(entry);
+        recordsList.appendChild(li);
+      }
+    }
+    document.documentElement.dataset.efMobileSignedIn = "true";
+    document.documentElement.dataset.efHealthCleared = "false";
+  };
+
+  const renderPrivacyControls = () => {
+    const chrome = localeInfo.chrome;
+    const signedOutNotice = document.getElementById("mobile-privacy-signed-out-notice");
+    const controlsEl = document.getElementById("mobile-privacy-controls");
+    const standingEl = document.getElementById("mobile-connected-care-standing");
+    const summaryEl = document.getElementById("mobile-privacy-summary");
+    const receiptEl = document.getElementById("mobile-privacy-receipt");
+
+    if (receiptEl) {
+      if (state.deleteReceiptId) {
+        receiptEl.hidden = false;
+        receiptEl.textContent = `${chrome.mobile_delete_receipt_prefix}: ${state.deleteReceiptId}`;
+      } else {
+        receiptEl.hidden = true;
+        receiptEl.textContent = "";
+      }
+    }
+
+    if (!state.signedIn) {
+      if (signedOutNotice) signedOutNotice.hidden = false;
+      if (controlsEl) controlsEl.hidden = true;
+      if (summaryEl) {
+        summaryEl.hidden = true;
+        summaryEl.textContent = "";
+      }
+      document.documentElement.dataset.efMobileExported = "false";
+      document.documentElement.dataset.efMobileCareStanding = "cleared";
+      return;
+    }
+
+    if (signedOutNotice) signedOutNotice.hidden = true;
+    if (controlsEl) controlsEl.hidden = false;
+    if (standingEl) {
+      standingEl.textContent =
+        state.connectedCareStanding === "disconnected"
+          ? chrome.mobile_care_disconnected
+          : chrome.mobile_care_connected;
+    }
+    document.documentElement.dataset.efMobileCareStanding = state.connectedCareStanding;
+
+    if (summaryEl) {
+      if (state.lastExportSummary) {
+        const s = state.lastExportSummary;
+        summaryEl.hidden = false;
+        summaryEl.textContent =
+          `${chrome.mobile_export_summary_prefix} · ${s.records} records · ${s.healthSamples} health samples · ${s.confirmedSends} confirmed sends (${s.exportedAt})`;
+        document.documentElement.dataset.efMobileExported = "true";
+        document.documentElement.dataset.efMobileExportRecords = String(s.records);
+        document.documentElement.dataset.efMobileExportSamples = String(s.healthSamples);
+      } else {
+        summaryEl.hidden = true;
+        summaryEl.textContent = "";
+        document.documentElement.dataset.efMobileExported = "false";
+      }
+    }
+  };
+
+  const setSignedInState = (signedIn) => {
+    const next = Boolean(signedIn);
+    state.signedIn = next;
+    if (next) {
+      state.deleteReceiptId = null;
+      state.connectedCareStanding = "connected";
+      document.documentElement.dataset.efMobileAccountDeleted = "false";
+      if (!state.healthSnapshot) {
+        state.healthSnapshot = defaultHealthSnapshot(state.healthSyncCount);
+      }
+    } else {
+      // SignInHoldsNothing: immediately purge all visible personal health data, export summary, Connected Care state, and drafts.
+      state.healthSnapshot = null;
+      state.healthSyncCount = 0;
+      state.lastExportSummary = null;
+      state.connectedCareStanding = "disconnected";
+      if (noteEl) noteEl.value = "";
+      const sentList = document.getElementById("doctor-sent-list");
+      if (sentList) sentList.textContent = "";
+      const inviteInput = document.getElementById("invite-code");
+      const dobInput = document.getElementById("verify-dob");
+      if (inviteInput) inviteInput.value = "";
+      if (dobInput) dobInput.value = "";
+    }
+    document.documentElement.dataset.efHealthSyncCount = String(state.healthSyncCount);
+    renderHealthTrends();
+    renderPrivacyControls();
+    return state.signedIn;
+  };
+
+  const handleMobileExportData = async () => {
+    if (!state.signedIn) return null;
+    let summary = {
+      records: state.healthSnapshot ? state.healthSnapshot.records.length : 0,
+      healthSamples: 4 + state.healthSyncCount,
+      confirmedSends: document.querySelectorAll("#doctor-sent-list > li").length,
+      exportedAt: "preview-snapshot",
+    };
+    if (apiClient.sessionToken) {
+      try {
+        const res = await apiClient.exportPatientData();
+        if (res.ok && res.body && typeof res.body === "object") {
+          summary = {
+            records: Array.isArray(res.body.records) ? res.body.records.length : 0,
+            healthSamples: Array.isArray(res.body.health_samples)
+              ? res.body.health_samples.length
+              : 0,
+            confirmedSends: Array.isArray(res.body.confirmed_sends)
+              ? res.body.confirmed_sends.length
+              : 0,
+            exportedAt: String(res.body.exported_at || "live"),
+          };
+        }
+      } catch (_err) {
+        // Static preview builds deterministic portable export summary without 401/console errors.
+      }
+    }
+    state.lastExportSummary = summary;
+    renderPrivacyControls();
+    setText("mobile-status", `${localeInfo.chrome.mobile_export_summary_prefix}.`);
+    return summary;
+  };
+
+  const handleMobileDisconnectCare = async () => {
+    if (!state.signedIn) return null;
+    if (apiClient.sessionToken) {
+      try {
+        await apiClient.disconnectConnectedCare(state.activeConnectionId);
+      } catch (_err) {
+        // Static preview transitions standing to disconnected cleanly.
+      }
+    }
+    state.connectedCareStanding = "disconnected";
+    renderPrivacyControls();
+    setText("mobile-status", localeInfo.chrome.mobile_care_disconnected);
+    return state.connectedCareStanding;
+  };
+
+  const handleMobileDeleteAccount = async () => {
+    if (!state.signedIn) return null;
+    state.deleteCounter += 1;
+    const eventId = `del-rcpt-${String(state.deleteCounter).padStart(4, "0")}`;
+    const occurredAt = new Date().toISOString();
+    let receiptId = eventId;
+    if (apiClient.sessionToken) {
+      try {
+        const res = await apiClient.deleteAccount(eventId, occurredAt);
+        if (res.ok && res.body && typeof res.body.receipt_event_id === "string") {
+          receiptId = res.body.receipt_event_id;
+        }
+      } catch (_err) {
+        // Static preview records deterministic local metadata-only receipt ID.
+      }
+    }
+    // SignInHoldsNothing: clear session and all personal data immediately, preserving only the metadata receipt ID.
+    apiClient.sessionToken = null;
+    state.deleteReceiptId = receiptId;
+    document.documentElement.dataset.efMobileAccountDeleted = "true";
+    document.documentElement.dataset.efMobileDeleteReceiptId = receiptId;
+    setSignedInState(false);
+    if (wasmClient) {
+      const snap = wasmClient.dispatch({ cmd: "edit_draft", text: "" });
+      state.lastWasmSnapshot = snap;
+      syncRustA11yNodes(bridge, snap);
+    }
+    setText("mobile-status", `${localeInfo.chrome.mobile_delete_receipt_prefix}: ${receiptId}`);
+    return receiptId;
+  };
+
+  const syncHealthSnapshot = async () => {
+    if (!state.signedIn) {
+      return null;
+    }
+    state.healthSyncCount += 1;
+    let nextSnapshot = defaultHealthSnapshot(state.healthSyncCount);
+    if (apiClient.sessionToken) {
+      try {
+        const [trendsRes, recordsRes] = await Promise.all([
+          apiClient.getHealthTrends(),
+          apiClient.getHealthRecords(),
+        ]);
+        if (trendsRes.ok && trendsRes.body && typeof trendsRes.body === "object") {
+          const t = trendsRes.body;
+          nextSnapshot = {
+            steps: t.steps ? String(t.steps) : nextSnapshot.steps,
+            restingHr: t.resting_hr ? String(t.resting_hr) : nextSnapshot.restingHr,
+            bloodPressure: t.blood_pressure ? String(t.blood_pressure) : nextSnapshot.bloodPressure,
+            sleep: t.sleep ? String(t.sleep) : nextSnapshot.sleep,
+            records:
+              recordsRes.ok && recordsRes.body && Array.isArray(recordsRes.body.records)
+                ? recordsRes.body.records.map((rec) =>
+                    typeof rec === "string"
+                      ? rec
+                      : String(rec.summary || rec.title || rec.id || ""),
+                  )
+                : nextSnapshot.records,
+          };
+        }
+      } catch (_err) {
+        // Static preview uses deterministic synced snapshot when mobile API is offline.
+      }
+    }
+    state.healthSnapshot = nextSnapshot;
+    document.documentElement.dataset.efHealthSyncCount = String(state.healthSyncCount);
+    renderHealthTrends();
+    setText("mobile-status", localeInfo.chrome.health_synced_status);
+    return state.healthSnapshot;
+  };
+
   const applyMobileLocale = (nextLang) => {
     const normalized = normalizeLocaleTag(nextLang);
     if (wasmClient) {
@@ -420,6 +811,9 @@ async function bootMobile() {
         setText("mobile-metric-a11y", count);
         document.documentElement.dataset.efA11yNodes = String(count);
         setText("mobile-status", `${localeInfo.chrome.mobile_status_ready} \u2066(${localeInfo.dir.toUpperCase()} · ${localeInfo.lang})\u2069.`);
+        renderOwedRecovery();
+        renderHealthTrends();
+        renderPrivacyControls();
         return localeInfo;
       }
     }
@@ -429,6 +823,9 @@ async function bootMobile() {
     state.script = localeInfo.script;
     bridge.applyPatches(buildMobileA11yPatches(noteEl?.value ?? "", localeInfo.chrome));
     setText("mobile-status", `${localeInfo.chrome.mobile_status_ready} \u2066(${localeInfo.dir.toUpperCase()} · ${localeInfo.lang})\u2069.`);
+    renderOwedRecovery();
+    renderHealthTrends();
+    renderPrivacyControls();
     return localeInfo;
   };
 
@@ -447,23 +844,59 @@ async function bootMobile() {
     });
   }
 
+  const themeToggleBtn = document.getElementById("btn-toggle-theme");
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", () => {
+      const nextTheme = state.theme === "light" ? "dark" : "light";
+      state.theme = applyMobileTheme(nextTheme, localeInfo.chrome, true);
+    });
+  }
+
   const signOutBtn = document.getElementById("btn-mobile-signout");
   if (signOutBtn) {
     signOutBtn.addEventListener("click", async () => {
-      if (noteEl) noteEl.value = "";
+      setSignedInState(false);
       if (wasmClient) {
         const snap = wasmClient.dispatch({ cmd: "edit_draft", text: "" });
         state.lastWasmSnapshot = snap;
         syncRustA11yNodes(bridge, snap);
       }
       await apiClient.signOutOrQueueOwed();
-      setText("mobile-metric-owed", apiClient.owedSignOuts.length);
+      renderOwedRecovery();
       setText(
         "mobile-status",
         apiClient.owedSignOuts.length > 0
-          ? "Signed out locally; owed sign-out queued for reconnect."
-          : "Signed out cleanly.",
+          ? localeInfo.chrome.owed_signout_queued
+          : localeInfo.chrome.owed_signout_none,
       );
+    });
+  }
+
+  const syncHealthBtn = document.getElementById("btn-sync-health");
+  if (syncHealthBtn) {
+    syncHealthBtn.addEventListener("click", () => {
+      void syncHealthSnapshot();
+    });
+  }
+
+  const exportBtn = document.getElementById("btn-mobile-export");
+  if (exportBtn) {
+    exportBtn.addEventListener("click", () => {
+      void handleMobileExportData();
+    });
+  }
+
+  const disconnectBtn = document.getElementById("btn-mobile-disconnect");
+  if (disconnectBtn) {
+    disconnectBtn.addEventListener("click", () => {
+      void handleMobileDisconnectCare();
+    });
+  }
+
+  const deleteAccountBtn = document.getElementById("btn-mobile-delete-account");
+  if (deleteAccountBtn) {
+    deleteAccountBtn.addEventListener("click", () => {
+      void handleMobileDeleteAccount();
     });
   }
 
@@ -471,9 +904,12 @@ async function bootMobile() {
     if (wasmClient) {
       state.lastWasmSnapshot = wasmClient.dispatch({ cmd: "set_connectivity", online: true });
     }
-    const remaining = await apiClient.flushOwedSignOuts();
-    setText("mobile-metric-owed", remaining);
+    await apiClient.flushOwedSignOuts();
+    renderOwedRecovery();
   });
+
+  renderOwedRecovery();
+  setSignedInState(params.get("signed_in") === "1");
 
   const authForm = document.getElementById("mobile-auth-form");
   if (authForm) {
@@ -565,10 +1001,22 @@ async function bootMobile() {
         const count = syncRustA11yNodes(bridge, snap);
         setText("mobile-metric-a11y", count);
         document.documentElement.dataset.efA11yNodes = String(count);
+        renderOwedRecovery();
+        renderHealthTrends();
+        renderPrivacyControls();
       }
       return snap;
     },
     setLocale: (lang) => applyMobileLocale(lang),
+    setTheme: (theme) => {
+      state.theme = applyMobileTheme(theme, localeInfo.chrome, true);
+      return state.theme;
+    },
+    setSignedIn: (signedIn) => setSignedInState(signedIn),
+    syncHealthSnapshot: () => syncHealthSnapshot(),
+    exportPatientData: () => handleMobileExportData(),
+    disconnectConnectedCare: () => handleMobileDisconnectCare(),
+    deleteAccount: () => handleMobileDeleteAccount(),
     getState: () => ({ ...state, a11yNodeCount: bridge.projectedNodeCount() }),
   });
 

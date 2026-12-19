@@ -2,11 +2,15 @@
 //! production observability exclusion (`EF-PUBLIC-0001` & `EF-PUBLIC-0002`).
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 use crate::dei::{
-    DeiSearchQuery, DeiStateShard, render_dei_index_html, render_dei_state_html, sample_dei_shards,
+    DeiSearchQuery, DeiStateShard, render_dei_finder_html, render_dei_state_html, sample_dei_shards,
 };
 use crate::demo::{DemoTurnOutcome, SyntheticDemoEngine};
 use crate::html::{RobotsPolicy, escape_html, render_semantic_page};
@@ -28,6 +32,7 @@ pub struct PublicRequest {
     pub method: String,
     pub path_and_query: String,
     pub client_ip: String,
+    pub headers: BTreeMap<String, String>,
     pub body: Vec<u8>,
 }
 
@@ -38,6 +43,7 @@ impl PublicRequest {
             method: "GET".to_owned(),
             path_and_query: path_and_query.into(),
             client_ip: client_ip.into(),
+            headers: BTreeMap::new(),
             body: Vec::new(),
         }
     }
@@ -52,8 +58,25 @@ impl PublicRequest {
             method: "POST".to_owned(),
             path_and_query: path_and_query.into(),
             client_ip: client_ip.into(),
+            headers: BTreeMap::new(),
             body,
         }
+    }
+
+    /// Attaches an HTTP request header (stored normalized to lowercase ASCII).
+    #[must_use]
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers
+            .insert(name.into().to_ascii_lowercase(), value.into());
+        self
+    }
+
+    /// Looks up a request header value case-insensitively.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
     }
 }
 
@@ -149,6 +172,116 @@ struct HealthPayload {
     status: &'static str,
 }
 
+/// Zero-PHI atomic Prometheus counters/gauges for [`PublicSiteRouter`].
+#[derive(Debug)]
+struct PublicMetrics {
+    requests_2xx: AtomicU64,
+    requests_4xx: AtomicU64,
+    requests_5xx: AtomicU64,
+    #[cfg(not(target_arch = "wasm32"))]
+    started_at: Instant,
+    #[cfg(target_arch = "wasm32")]
+    started_ms: AtomicU64,
+}
+
+impl Clone for PublicMetrics {
+    fn clone(&self) -> Self {
+        Self {
+            requests_2xx: AtomicU64::new(self.requests_2xx.load(Ordering::Relaxed)),
+            requests_4xx: AtomicU64::new(self.requests_4xx.load(Ordering::Relaxed)),
+            requests_5xx: AtomicU64::new(self.requests_5xx.load(Ordering::Relaxed)),
+            #[cfg(not(target_arch = "wasm32"))]
+            started_at: self.started_at,
+            #[cfg(target_arch = "wasm32")]
+            started_ms: AtomicU64::new(self.started_ms.load(Ordering::Relaxed)),
+        }
+    }
+}
+
+impl PublicMetrics {
+    fn new() -> Self {
+        Self {
+            requests_2xx: AtomicU64::new(0),
+            requests_4xx: AtomicU64::new(0),
+            requests_5xx: AtomicU64::new(0),
+            #[cfg(not(target_arch = "wasm32"))]
+            started_at: Instant::now(),
+            #[cfg(target_arch = "wasm32")]
+            started_ms: AtomicU64::new(0),
+        }
+    }
+
+    fn record_status(&self, status: u16) {
+        match status {
+            200..=299 => {
+                self.requests_2xx.fetch_add(1, Ordering::Relaxed);
+            }
+            400..=499 => {
+                self.requests_4xx.fetch_add(1, Ordering::Relaxed);
+            }
+            500..=599 => {
+                self.requests_5xx.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+
+    fn uptime_seconds(&self, now_ms: u64) -> u64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = now_ms;
+            self.started_at.elapsed().as_secs()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let start = self.started_ms.load(Ordering::Relaxed);
+            if start == 0 {
+                let _ = self.started_ms.compare_exchange(
+                    0,
+                    now_ms,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                );
+                0
+            } else {
+                now_ms.saturating_sub(start) / 1_000
+            }
+        }
+    }
+
+    fn render_prometheus(&self, now_ms: u64) -> String {
+        let r2 = self.requests_2xx.load(Ordering::Relaxed);
+        let r4 = self.requests_4xx.load(Ordering::Relaxed);
+        let r5 = self.requests_5xx.load(Ordering::Relaxed);
+        let uptime_secs = self.uptime_seconds(now_ms);
+        let mut out = String::with_capacity(384);
+        let _ = writeln!(
+            out,
+            "# HELP ef_public_http_requests_total Total HTTP requests handled by ef-public-site by status class."
+        );
+        let _ = writeln!(out, "# TYPE ef_public_http_requests_total counter");
+        let _ = writeln!(
+            out,
+            "ef_public_http_requests_total{{status_class=\"2xx\"}} {r2}"
+        );
+        let _ = writeln!(
+            out,
+            "ef_public_http_requests_total{{status_class=\"4xx\"}} {r4}"
+        );
+        let _ = writeln!(
+            out,
+            "ef_public_http_requests_total{{status_class=\"5xx\"}} {r5}"
+        );
+        let _ = writeln!(
+            out,
+            "# HELP ef_public_uptime_seconds Seconds elapsed since ef-public-site started."
+        );
+        let _ = writeln!(out, "# TYPE ef_public_uptime_seconds gauge");
+        let _ = writeln!(out, "ef_public_uptime_seconds {uptime_secs}");
+        out
+    }
+}
+
 /// Semantic HTML public site router with zero clinical DB credentials or secrets.
 #[derive(Debug, Clone)]
 pub struct PublicSiteRouter {
@@ -157,6 +290,7 @@ pub struct PublicSiteRouter {
     demo: SyntheticDemoEngine,
     dei_shards: BTreeMap<String, DeiStateShard>,
     ingress: PublicIngressGuard,
+    metrics: PublicMetrics,
 }
 
 impl PublicSiteRouter {
@@ -173,6 +307,7 @@ impl PublicSiteRouter {
             demo: SyntheticDemoEngine::new(5),
             dei_shards,
             ingress: PublicIngressGuard::new(60, 60_000),
+            metrics: PublicMetrics::new(),
         }
     }
 
@@ -204,8 +339,28 @@ impl PublicSiteRouter {
         &self.demo
     }
 
-    /// Dispatches a public HTTP request with ingress checks, cache headers, and semantic HTML rendering.
+    /// Dispatches a public HTTP request with ingress checks, cache headers, `X-Request-Id`
+    /// propagation, and semantic HTML rendering.
     pub fn handle(&mut self, req: &PublicRequest, now_ms: u64) -> PublicResponse {
+        let request_id = ef_core::HttpRequestId::parse_or_generate(
+            req.header(ef_core::REQUEST_ID_HEADER),
+            "public",
+        );
+        let mut resp = self.dispatch_handle(req, now_ms);
+        resp.headers.insert(
+            ef_core::REQUEST_ID_HEADER.to_owned(),
+            request_id.as_str().to_owned(),
+        );
+        self.metrics.record_status(resp.status);
+        resp
+    }
+
+    /// Alias for [`Self::handle`] matching the server request-handler naming convention.
+    pub fn handle_request(&mut self, req: &PublicRequest, now_ms: u64) -> PublicResponse {
+        self.handle(req, now_ms)
+    }
+
+    fn dispatch_handle(&mut self, req: &PublicRequest, now_ms: u64) -> PublicResponse {
         if let Err(code) = self.ingress.check(&req.client_ip, req.body.len(), now_ms) {
             let msg = if code == 413 {
                 "Payload Too Large (64 KiB limit exceeded)"
@@ -312,7 +467,13 @@ impl PublicSiteRouter {
             ("POST", "/demo/turn") => self.handle_demo_turn(&req.body),
             ("GET", "/recovery") | ("GET", "/recovery/") | ("GET", "/dei") | ("GET", "/dei/") => {
                 let shards: Vec<DeiStateShard> = self.dei_shards.values().cloned().collect();
-                PublicResponse::html(200, "public, max-age=300", render_dei_index_html(&shards))
+                let query = parse_dei_query(raw_query);
+                let cache_control = if raw_query.is_some_and(|q| !q.is_empty()) {
+                    "public, max-age=120"
+                } else {
+                    "public, max-age=300"
+                };
+                PublicResponse::html(200, cache_control, render_dei_finder_html(&shards, &query))
             }
             ("GET", "/dei/search") | ("GET", "/recovery/search") => {
                 self.handle_dei_search(raw_query)
@@ -329,11 +490,17 @@ impl PublicSiteRouter {
                 "public, max-age=3600",
                 self.render_sitemap_xml(),
             ),
-            ("GET", "/health") | ("GET", "/readyz") => {
+            ("GET", "/health") | ("GET", "/healthz") | ("GET", "/readyz") => {
                 let body = serde_json::to_string(&HealthPayload { status: "ok" })
                     .unwrap_or_else(|_| "{\"status\":\"ok\"}".to_owned());
                 PublicResponse::text(200, "application/json", "no-store", body)
             }
+            ("GET", "/metrics") => PublicResponse::text(
+                200,
+                "text/plain; version=0.0.4; charset=utf-8",
+                "no-store",
+                self.metrics.render_prometheus(now_ms),
+            ),
             ("GET", p) if self.legal.get(p).is_some() => match self.legal.render_html(p) {
                 Ok(html) => PublicResponse::html(200, "public, max-age=300", html),
                 Err(_) => self.render_not_found(p),
@@ -381,8 +548,20 @@ impl PublicSiteRouter {
 
     fn handle_dei_search(&self, raw_query: Option<&str>) -> PublicResponse {
         let query = parse_dei_query(raw_query);
+        let state_filter = query
+            .state
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase);
         let mut all_facilities = Vec::new();
         for shard in self.dei_shards.values() {
+            if let Some(ref st) = state_filter
+                && shard.state_code.to_ascii_lowercase() != *st
+                && shard.state_name.to_ascii_lowercase() != *st
+            {
+                continue;
+            }
             for fac in shard.filter(&query) {
                 all_facilities.push(fac.clone());
             }
@@ -483,6 +662,7 @@ fn parse_dei_query(raw_query: Option<&str>) -> DeiSearchQuery {
         };
         let decoded = decode_query_value(v);
         match k {
+            "state" => query.state = Some(decoded),
             "city" => query.city = Some(decoded),
             "service" => query.service = Some(decoded),
             "q" => query.text = Some(decoded),
@@ -493,5 +673,40 @@ fn parse_dei_query(raw_query: Option<&str>) -> DeiSearchQuery {
 }
 
 fn decode_query_value(raw: &str) -> String {
-    raw.replace('+', " ").replace("%20", " ")
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'+' => {
+                out.push(b' ');
+                idx += 1;
+            }
+            b'%' if idx + 2 < bytes.len() => {
+                if let (Some(hi), Some(lo)) =
+                    (hex_nibble(bytes[idx + 1]), hex_nibble(bytes[idx + 2]))
+                {
+                    out.push((hi << 4) | lo);
+                    idx += 3;
+                } else {
+                    out.push(b'%');
+                    idx += 1;
+                }
+            }
+            other => {
+                out.push(other);
+                idx += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }

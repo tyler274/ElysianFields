@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": "e345d09",
+  "revision": "92b9b0f",
   "inventory_source": "docs/reference/scope-inventory.json",
   "ledger_source": "specs/ledger.toml",
   "summary": {
@@ -31,7 +31,7 @@
         "web/elysianfields/mobile",
         "web/elysianfields/mobile/index.html"
       ],
-      "single_owner_proof": "253 LOC, 0 mirrored CSS rules, 1:1 accesskit::NodeId bijection; hosts compiled ef_clinic_client.wasm (1.734 MiB) & ef_mobile_client.wasm (1.682 MiB) with 12-locale Rust-owned chrome, CSS logical RTL, and BiDi isolation verified across 42 views (7 scripts x 2 surfaces x 3 browsers)."
+      "single_owner_proof": "253 LOC, 0 mirrored CSS rules, 1:1 accesskit::NodeId bijection; hosts compiled ef_clinic_client.wasm (1.734 MiB, 4-tab Clinic workstation) & ef_mobile_client.wasm (1.682 MiB, Mobile PWA Health Trends & Records under SignInHoldsNothing) with 12-locale Rust-owned chrome (133 x 12 = 1,596 strings), WCAG 2.1 AA Dark/Light, 200% zoom, Privacy Cover, CSS logical RTL, and BiDi isolation."
     },
     {
       "name": "Chrome MV3 Semantic-HTML Extension Popup",
@@ -43,7 +43,7 @@
         "extension/manifest.json",
         "web/mv3-popup/popup.html"
       ],
-      "single_owner_proof": "4,347 B uncompressed popup UI (0.41% of 1.0 MiB cap), 0 inline scripts, 15.6 ms Chromium / 36 ms Firefox / 19 ms WebKit cold open, 0 CSP violations."
+      "single_owner_proof": "16,287 B uncompressed popup UI (< 20 KiB, 1.55% of 1.0 MiB cap), 12-locale RTL (he/ar), WCAG 2.1 AA Dark/Light, local zero-PHI SHA-256 Quick-Capture Triage, 0 inline scripts, 15.6 ms Chromium / 36 ms Firefox / 19 ms WebKit cold open, 0 CSP violations."
     },
     {
       "name": "Native Android & iOS Stateless OS Lifecycle and Health Adapters",
@@ -61,18 +61,21 @@
         "platform/ios/Sources/ElysianMobileShim/ApnsHandler.swift",
         "platform/ios/Package.swift",
         "platform/android/src/test/kotlin/fields/elysian/mobile/ElysianMobileShimTest.kt",
-        "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift"
+        "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift",
+        "platform/android/build.gradle.kts",
+        "platform/android/src/main/AndroidManifest.xml"
       ],
-      "single_owner_proof": "Executable stateless Kotlin (kotlinc + java ElysianMobileShimTest.kt) & Swift (swift test on macos-15) OS shims verified byte-identical on EFSS v1 framing; Rust owns lifecycle, restore, outbox, and AccessKit tree."
+      "single_owner_proof": "Clean-room Android Gradle project + SwiftPM package with executable stateless Kotlin & Swift OS shims verified byte-identical on EFSS v1 framing; Rust owns lifecycle, restore, outbox, and AccessKit tree."
     },
     {
       "name": "Public Site & Dei Recovery Finder Semantic HTML Surface",
       "decision": "Architecture Section 5",
       "paths": [
         "crates/ef-public-site/src/lib.rs",
-        "deploy/Containerfile.public"
+        "deploy/Containerfile.public",
+        "deploy/Caddyfile"
       ],
-      "single_owner_proof": "Standalone TCP semantic zero-JS HTML for public, legal, and crisis-first Dei pages verified JS-disabled across Chromium, Firefox, WebKit and rootless uid=10001 OCI container."
+      "single_owner_proof": "Standalone TCP semantic zero-JS HTML + searchable /dei?state=&service=&q= crisis-first recovery finder with XSS-safe escaping verified across Chromium, Firefox, WebKit and rootless uid=10001 OCI container."
     }
   ],
   "items": [
@@ -94,7 +97,7 @@
         "docs/m3/verification-report.md",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -107,7 +110,7 @@
       "evidence_paths": [
         "docs/reference/scope-inventory.json"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "out-of-scope"
     },
     {
@@ -120,7 +123,7 @@
       "evidence_paths": [
         "docs/reference/scope-inventory.json"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "out-of-scope"
     },
     {
@@ -133,7 +136,7 @@
       "evidence_paths": [
         "docs/reference/scope-inventory.json"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "out-of-scope"
     },
     {
@@ -143,7 +146,9 @@
       "classification": "retain-as-tooling",
       "replacement_targets": [
         "crates/m1-mobile-lifecycle/platform/android/README.md",
-        "platform/android"
+        "platform/android",
+        "platform/android/build.gradle.kts",
+        "platform/android/src/main/AndroidManifest.xml"
       ],
       "requirement_ids": [],
       "evidence_paths": [
@@ -152,7 +157,7 @@
         "platform/android/src/test/kotlin/fields/elysian/mobile/ElysianMobileShimTest.kt",
         "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "retained-as-tooling"
     },
     {
@@ -167,7 +172,7 @@
       "evidence_paths": [
         "docs/m4/rehearsal-and-rollout.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "retained-as-tooling"
     },
     {
@@ -185,7 +190,7 @@
         "crates/ef-boundaries/tests/workspace_boundaries.rs",
         "docs/m3/verification-report.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "retained-as-tooling"
     },
     {
@@ -206,7 +211,7 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -224,9 +229,10 @@
         "crates/ef-public-site/tests/scn_m3_0018_0019_public_and_dei.rs",
         "docs/m3/verification-report.md",
         "scripts/browser_e2e.py",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "crates/ef-public-site/tests/dei_finder_filtering.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -247,7 +253,7 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -268,9 +274,10 @@
         "docs/m1/decision-review.md",
         "docs/m3/verification-report.md",
         "scripts/browser_e2e.py",
+        "scripts/test_extension_popup.py",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -292,9 +299,11 @@
         "docs/m3/verification-report.md",
         "docs/m4/rehearsal-and-rollout.md",
         "docs/m5/disposition-and-retirement.md",
-        "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs"
+        "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs",
+        "crates/ef-migration-rehearsal/tests/connected_care_live_roundtrip.rs",
+        "crates/ef-clinic-server/tests/workflow_http_api.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -315,9 +324,10 @@
         "crates/ef-clinic-workflows/tests/m3_inc1_scenarios.rs",
         "crates/ef-clinic-server/tests/vertical_slice_e2e.rs",
         "docs/m3/verification-report.md",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "crates/ef-clinic-server/tests/workflow_http_api.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -341,7 +351,7 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-boundaries/tests/workspace_boundaries.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -352,7 +362,8 @@
       "replacement_targets": [
         "crates/ef-core",
         "crates/ef-clinic-server",
-        "crates/ef-mobile-server"
+        "crates/ef-mobile-server",
+        "deploy/Caddyfile"
       ],
       "requirement_ids": [
         "EF-PLATFORM-0001"
@@ -362,9 +373,10 @@
         "crates/ef-clinic-server/tests/vertical_slice_e2e.rs",
         "docs/m2/verification-and-estimate.md",
         "scripts/browser_e2e.py",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "scripts/verify_compose_stack.sh"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -395,9 +407,11 @@
         "scripts/verify_postgres_migrations.sh",
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-clinic-server/tests/multi_instance_scale.rs",
-        "scripts/verify_pgwire_live.sh"
+        "scripts/verify_pgwire_live.sh",
+        "crates/ef-clinic-server/tests/telemetry_and_shutdown.rs",
+        "crates/ef-clinic-server/tests/workflow_http_api.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -423,9 +437,11 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-mobile-client/tests/live_mobile_fullstack.rs",
         "platform/android/src/test/kotlin/fields/elysian/mobile/ElysianMobileShimTest.kt",
-        "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift"
+        "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift",
+        "crates/ef-mobile-desktop/tests/live_mobile_worker_e2e.rs",
+        "crates/ef-mobile-desktop/tests/health_trends_records.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -455,9 +471,12 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-mobile-client/tests/live_mobile_fullstack.rs",
         "scripts/verify_pgwire_live.sh",
-        "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs"
+        "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs",
+        "crates/ef-migration-rehearsal/tests/connected_care_live_roundtrip.rs",
+        "scripts/verify_compose_stack.sh",
+        "crates/ef-mobile-server/tests/telemetry_and_shutdown.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -469,7 +488,9 @@
         "crates/ef-mobile-client",
         "crates/ef-ui-catalog",
         "web/elysianfields",
-        "web/elysianfields/mobile/index.html"
+        "web/elysianfields/mobile/index.html",
+        "crates/ef-mobile-desktop",
+        "assets/desktop/curie-mobile.svg"
       ],
       "requirement_ids": [
         "EF-MOBILE-0001",
@@ -483,9 +504,14 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-mobile-client/tests/live_mobile_fullstack.rs",
         "scripts/browser_e2e.py",
-        "scripts/qa_multilingual_gui.py"
+        "scripts/qa_multilingual_gui.py",
+        "scripts/run_desktop.sh",
+        "scripts/qa_ux_accessibility.py",
+        "scripts/package_desktop.py",
+        "crates/ef-mobile-desktop/tests/live_mobile_worker_e2e.rs",
+        "crates/ef-mobile-desktop/tests/health_trends_records.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -495,7 +521,8 @@
       "classification": "replace",
       "replacement_targets": [
         "crates/ef-mobile-client",
-        "crates/ef-mobile-domain"
+        "crates/ef-mobile-domain",
+        "crates/ef-mobile-desktop"
       ],
       "requirement_ids": [
         "EF-MOBILE-0001",
@@ -505,9 +532,10 @@
         "crates/ef-mobile-client/tests/m3_mobile_scenarios.rs",
         "docs/m3/verification-report.md",
         "docs/m5/disposition-and-retirement.md",
-        "crates/ef-mobile-client/tests/live_mobile_fullstack.rs"
+        "crates/ef-mobile-client/tests/live_mobile_fullstack.rs",
+        "crates/ef-mobile-desktop/tests/live_mobile_worker_e2e.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -518,7 +546,8 @@
       "replacement_targets": [
         "crates/ef-mobile-domain",
         "crates/ef-mobile-client",
-        "crates/m1-mobile-lifecycle"
+        "crates/m1-mobile-lifecycle",
+        "crates/ef-mobile-desktop"
       ],
       "requirement_ids": [
         "EF-MOBILE-0003"
@@ -530,9 +559,10 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-mobile-client/tests/live_mobile_fullstack.rs",
         "platform/android/src/test/kotlin/fields/elysian/mobile/ElysianMobileShimTest.kt",
-        "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift"
+        "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift",
+        "crates/ef-mobile-desktop/tests/health_trends_records.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -558,7 +588,7 @@
         "platform/android/src/test/kotlin/fields/elysian/mobile/ElysianMobileShimTest.kt",
         "platform/ios/Tests/ElysianMobileShimTests/ElysianMobileShimTests.swift"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -582,7 +612,7 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-mobile-client/tests/live_mobile_fullstack.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -605,7 +635,7 @@
         "docs/m3/verification-report.md",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -614,13 +644,15 @@
       "zone": "Tooling",
       "classification": "retain-as-tooling",
       "replacement_targets": [
-        "docs/m4/rehearsal-and-rollout.md"
+        "docs/m4/rehearsal-and-rollout.md",
+        "crates/ef-core/src/telemetry.rs"
       ],
       "requirement_ids": [],
       "evidence_paths": [
-        "docs/m4/rehearsal-and-rollout.md"
+        "docs/m4/rehearsal-and-rollout.md",
+        "crates/ef-clinic-server/tests/telemetry_and_shutdown.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "retained-as-tooling"
     },
     {
@@ -642,7 +674,7 @@
         "docs/m4/rehearsal-and-rollout.md",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -668,9 +700,11 @@
         "crates/ef-clinic-workflows/tests/m3_inc1_scenarios.rs",
         "docs/m2/verification-and-estimate.md",
         "docs/m3/verification-report.md",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "crates/ef-clinic-desktop/tests/workstation_tabs_e2e.rs",
+        "crates/ef-clinic-server/tests/workflow_http_api.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -681,7 +715,9 @@
       "replacement_targets": [
         "crates/ef-clinic-client",
         "crates/ef-ui-catalog",
-        "web/elysianfields"
+        "web/elysianfields",
+        "crates/ef-clinic-desktop",
+        "assets/desktop/curie-clinic.svg"
       ],
       "requirement_ids": [
         "EF-CLINIC-0001",
@@ -704,9 +740,14 @@
         "docs/m3/verification-report.md",
         "scripts/browser_e2e.py",
         "docs/m5/disposition-and-retirement.md",
-        "scripts/qa_multilingual_gui.py"
+        "scripts/qa_multilingual_gui.py",
+        "scripts/run_desktop.sh",
+        "scripts/qa_ux_accessibility.py",
+        "scripts/package_desktop.py",
+        "crates/ef-clinic-desktop/tests/live_clinic_worker_e2e.rs",
+        "crates/ef-clinic-desktop/tests/workstation_tabs_e2e.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -735,7 +776,7 @@
         "crates/ef-clinic-server/tests/multi_instance_scale.rs",
         "scripts/verify_pgwire_live.sh"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -757,7 +798,7 @@
         "docs/m5/disposition-and-retirement.md",
         "crates/ef-clinic-server/tests/multi_instance_scale.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -767,7 +808,8 @@
       "classification": "replace",
       "replacement_targets": [
         "crates/ef-clinic-client",
-        "crates/ef-clinic-domain"
+        "crates/ef-clinic-domain",
+        "crates/ef-clinic-desktop"
       ],
       "requirement_ids": [
         "EF-CLINIC-0001",
@@ -777,9 +819,11 @@
       "evidence_paths": [
         "crates/ef-clinic-client/tests/m2_physician_journey.rs",
         "docs/m2/verification-and-estimate.md",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "crates/ef-clinic-desktop/tests/live_clinic_worker_e2e.rs",
+        "crates/ef-clinic-desktop/tests/workstation_tabs_e2e.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -799,7 +843,7 @@
         "scripts/browser_e2e.py",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -820,7 +864,7 @@
         "docs/m3/verification-report.md",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -855,9 +899,13 @@
         "crates/ef-clinic-server/tests/multi_instance_scale.rs",
         "deploy/docker-compose.yml",
         "scripts/verify_pgwire_live.sh",
-        "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs"
+        "crates/ef-migration-rehearsal/tests/live_three_server_e2e.rs",
+        "crates/ef-migration-rehearsal/tests/connected_care_live_roundtrip.rs",
+        "scripts/verify_compose_stack.sh",
+        "crates/ef-clinic-server/tests/telemetry_and_shutdown.rs",
+        "crates/ef-clinic-server/tests/workflow_http_api.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -880,7 +928,7 @@
         "docs/m2/verification-and-estimate.md",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -890,7 +938,8 @@
       "classification": "replace",
       "replacement_targets": [
         "crates/ef-public-site",
-        "deploy/Containerfile.public"
+        "deploy/Containerfile.public",
+        "deploy/Caddyfile"
       ],
       "requirement_ids": [
         "EF-PUBLIC-0001",
@@ -901,9 +950,12 @@
         "docs/m3/verification-report.md",
         "scripts/browser_e2e.py",
         "docs/m5/disposition-and-retirement.md",
-        "deploy/Containerfile.public"
+        "deploy/Containerfile.public",
+        "scripts/verify_compose_stack.sh",
+        "crates/ef-public-site/tests/telemetry_and_shutdown.rs",
+        "crates/ef-public-site/tests/dei_finder_filtering.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -921,9 +973,10 @@
         "crates/ef-public-site/tests/scn_m3_0018_0019_public_and_dei.rs",
         "docs/m3/verification-report.md",
         "scripts/browser_e2e.py",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "crates/ef-public-site/tests/dei_finder_filtering.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -943,7 +996,7 @@
         "docs/m3/verification-report.md",
         "docs/m5/disposition-and-retirement.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -954,7 +1007,11 @@
       "replacement_targets": [
         "crates/ef-harness",
         "crates/ef-clinical-lib",
-        "crates/ef-migration-rehearsal"
+        "crates/ef-migration-rehearsal",
+        "crates/ef-clinic-server",
+        "crates/ef-mobile-server",
+        "crates/ef-public-site",
+        "crates/ef-core/src/telemetry.rs"
       ],
       "requirement_ids": [
         "EF-HARNESS-0001",
@@ -965,9 +1022,12 @@
         "crates/ef-clinical-lib/tests/m3_inc4_clinical_lib_and_guardrails.rs",
         "docs/m3/verification-report.md",
         "docs/m4/rehearsal-and-rollout.md",
-        "docs/m5/disposition-and-retirement.md"
+        "docs/m5/disposition-and-retirement.md",
+        "crates/ef-clinic-server/tests/telemetry_and_shutdown.rs",
+        "crates/ef-mobile-server/tests/telemetry_and_shutdown.rs",
+        "crates/ef-public-site/tests/telemetry_and_shutdown.rs"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-ready-for-staged-cutover"
     },
     {
@@ -991,9 +1051,10 @@
         "docs/m2/verification-and-estimate.md",
         "scripts/browser_e2e.py",
         "docs/m5/disposition-and-retirement.md",
-        "scripts/qa_multilingual_gui.py"
+        "scripts/qa_multilingual_gui.py",
+        "scripts/qa_ux_accessibility.py"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -1015,9 +1076,10 @@
         "docs/m1/decision-review.md",
         "docs/m2/verification-and-estimate.md",
         "docs/m5/disposition-and-retirement.md",
-        "scripts/qa_multilingual_gui.py"
+        "scripts/qa_multilingual_gui.py",
+        "scripts/qa_ux_accessibility.py"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "verified-with-hardware-signoff-gate"
     },
     {
@@ -1029,13 +1091,19 @@
         "scripts/dev-check.sh",
         "scripts/ci_scope.py",
         "scripts/ci_timings.py",
-        "scripts/run_local_stack.sh"
+        "scripts/run_local_stack.sh",
+        "scripts/run_desktop.sh",
+        "scripts/package_desktop.py",
+        ".github/workflows/release.yml",
+        "scripts/generate_sbom.py",
+        "scripts/check_book.py"
       ],
       "requirement_ids": [],
       "evidence_paths": [
-        "docs/ci/budgets.md"
+        "docs/ci/budgets.md",
+        "scripts/verify_compose_stack.sh"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "retained-as-tooling"
     },
     {
@@ -1052,7 +1120,7 @@
         "docs/wall/isolation-and-canary.md",
         "book/src/clean-room-protocol.md"
       ],
-      "revision": "e345d09",
+      "revision": "92b9b0f",
       "retirement_status": "retained-as-tooling"
     }
   ]

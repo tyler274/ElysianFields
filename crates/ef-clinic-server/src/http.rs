@@ -39,6 +39,17 @@ impl HttpMethod {
             _ => None,
         }
     }
+
+    /// Returns the canonical uppercase HTTP method token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Head => "HEAD",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+        }
+    }
 }
 
 /// Parsed HTTP/1.1 request passed into the headless clinic router.
@@ -156,6 +167,15 @@ impl HttpResponse {
         resp.set_header("Content-Type", "text/event-stream; charset=utf-8");
         resp.set_header("X-Accel-Buffering", "no");
         resp.body = stream_body.into_bytes();
+        resp
+    }
+
+    /// Constructs a zero-PHI Prometheus exposition (`0.0.4`) response carrying `ClinicalNoStore` headers.
+    #[must_use]
+    pub fn prometheus_metrics(body: String) -> Self {
+        let mut resp = Self::base(200, CachePolicy::ClinicalNoStore);
+        resp.set_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+        resp.body = body.into_bytes();
         resp
     }
 
@@ -324,6 +344,7 @@ fn format_sse_frame(event_id: u64, event_name: &str, event: &ChatStreamEvent) ->
 const fn status_reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        201 => "Created",
         308 => "Permanent Redirect",
         400 => "Bad Request",
         401 => "Unauthorized",

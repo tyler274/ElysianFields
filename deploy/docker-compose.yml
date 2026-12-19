@@ -16,7 +16,7 @@ services:
       - ../crates/ef-clinic-server/migrations:/migrations/clinic:ro
       - ../crates/ef-mobile-server/migrations:/migrations/mobile:ro
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${EF_PG_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${EF_PG_USER:-elysian} -d ef_clinic && pg_isready -U ${EF_PG_USER:-elysian} -d ef_mobile"]
       interval: 5s
@@ -106,6 +106,38 @@ services:
       - ALL
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/health >/dev/null && curl -fsS http://127.0.0.1:8082/readyz >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  gateway:
+    image: caddy:2-alpine
+    profiles:
+      - gateway
+    depends_on:
+      clinic:
+        condition: service_healthy
+      mobile:
+        condition: service_healthy
+      public-site:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /config
+      - /data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null"]
       interval: 10s
       timeout: 3s
       retries: 5

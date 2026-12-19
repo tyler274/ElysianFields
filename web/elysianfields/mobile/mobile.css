@@ -1,5 +1,22 @@
-:root {
-  color-scheme: light dark;
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-page: #0f172a;
+  --bg-panel: #1e293b;
+  --bg-input: #020617;
+  --bg-subtle: #0f172a;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --border-subtle: #475569;
+  --accent-bg: #1d4ed8;
+  --accent-text: #ffffff;
+  --danger-bg: #b91c1c;
+  --danger-text: #ffffff;
+  --focus-ring: #93c5fd;
+  --crisis-bg: #3f1d2e;
+  --crisis-border: #be123c;
+  --crisis-text: #fff1f2;
+  --crisis-link: #fde68a;
   font-family:
     "Noto Sans",
     "Noto Sans Hebrew",
@@ -13,6 +30,26 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-page: #f8fafc;
+  --bg-panel: #ffffff;
+  --bg-input: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --border-subtle: #64748b;
+  --accent-bg: #1d4ed8;
+  --accent-text: #ffffff;
+  --danger-bg: #b91c1c;
+  --danger-text: #ffffff;
+  --focus-ring: #1d4ed8;
+  --crisis-bg: #fff1f2;
+  --crisis-border: #9f1239;
+  --crisis-text: #881337;
+  --crisis-link: #881337;
 }
 
 *,
@@ -29,8 +66,8 @@ body {
   max-width: 100%;
   overflow-x: clip;
   line-height: 1.55;
-  background: #0f172a;
-  color: #f1f5f9;
+  background: var(--bg-page);
+  color: var(--text-primary);
 }
 
 .ef-sr-only {
@@ -50,7 +87,8 @@ body {
   width: 100%;
   max-width: 100%;
   margin-inline: auto;
-  padding: 1rem;
+  padding-block: clamp(0.65rem, 3vw, 1rem);
+  padding-inline: clamp(0.65rem, 3vw, 1rem);
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
@@ -97,6 +135,7 @@ body {
   font-size: 1.25rem;
   line-height: 1.4;
   overflow-wrap: break-word;
+  max-width: 100%;
 }
 
 .status-banner {
@@ -104,8 +143,9 @@ body {
   padding-block: 0.65rem;
   padding-inline: 0.85rem;
   border-radius: 0.5rem;
-  background: #1e293b;
-  border: 1px solid #334155;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
   font-size: 0.9rem;
   line-height: 1.5;
   overflow-wrap: break-word;
@@ -114,14 +154,16 @@ body {
 .crisis-banner {
   padding: 0.85rem;
   border-radius: 0.5rem;
-  background: #3f1d2e;
-  border: 1px solid #be123c;
+  background: var(--crisis-bg);
+  border: 1px solid var(--crisis-border);
+  color: var(--crisis-text);
 }
 
 .crisis-banner h2 {
   margin: 0 0 0.45rem 0;
   font-size: 1rem;
   line-height: 1.45;
+  color: var(--crisis-text);
   overflow-wrap: break-word;
 }
 
@@ -133,11 +175,12 @@ body {
   gap: 0.35rem;
   font-size: 0.9rem;
   line-height: 1.5;
+  color: var(--crisis-text);
 }
 
 .crisis-list a,
 .crisis-tel {
-  color: #fde68a;
+  color: var(--crisis-link);
   font-weight: 700;
   direction: ltr;
   unicode-bidi: isolate;
@@ -155,8 +198,9 @@ body {
   min-width: 0;
   padding: 0.9rem;
   border-radius: 0.5rem;
-  background: #1e293b;
-  border: 1px solid #334155;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
@@ -168,6 +212,83 @@ body {
   font-size: 1rem;
   line-height: 1.45;
   overflow-wrap: break-word;
+}
+
+.card h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.owed-recovery-banner,
+.health-notice {
+  margin: 0;
+  padding-block: 0.55rem;
+  padding-inline: 0.75rem;
+  border-radius: 0.4rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 4px solid var(--accent-bg);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.health-notice[hidden],
+.health-trends-content[hidden] {
+  display: none;
+}
+
+.health-trends-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.health-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+@media (max-width: 320px) {
+  .health-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.health-tile {
+  padding-block: 0.55rem;
+  padding-inline: 0.7rem;
+  border-radius: 0.4rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.health-tile dt {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  overflow-wrap: break-word;
+}
+
+.health-tile dd {
+  margin: 0.2rem 0 0 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
+html[dir="rtl"] .health-tile dd {
+  text-align: right;
 }
 
 .stack-form {
@@ -186,9 +307,9 @@ body {
   padding-block: 0.6rem;
   padding-inline: 0.75rem;
   border-radius: 0.45rem;
-  border: 1px solid #475569;
-  background: #020617;
-  color: #f8fafc;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-primary);
   font-size: 0.95rem;
   line-height: 1.5;
   font-family: inherit;
@@ -198,7 +319,7 @@ body {
 .header-controls .touch-select {
   width: auto;
   max-width: 100%;
-  background: #1e293b;
+  background: var(--bg-panel);
 }
 
 input[type="email"],
@@ -219,28 +340,70 @@ html[dir="rtl"] #verify-dob {
   align-items: center;
   justify-content: center;
   min-height: 44px;
+  height: auto;
+  max-width: 100%;
   padding-block: 0.6rem;
   padding-inline: 0.9rem;
   border-radius: 0.45rem;
-  border: 1px solid #475569;
-  background: #0f172a;
-  color: #f8fafc;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 0.92rem;
   font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
   text-align: start;
+  white-space: normal;
   overflow-wrap: break-word;
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .touch-btn-primary {
-  background: #2563eb;
-  border-color: #3b82f6;
-  color: #ffffff;
+  background: var(--accent-bg);
+  border-color: var(--accent-bg);
+  color: var(--accent-text);
   text-align: center;
+}
+
+.touch-btn-danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+  color: var(--danger-text);
+  text-align: center;
+}
+
+.privacy-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.privacy-controls[hidden],
+.privacy-summary[hidden],
+.privacy-receipt[hidden] {
+  display: none;
+}
+
+.privacy-summary,
+.privacy-receipt {
+  margin: 0;
+  padding-block: 0.55rem;
+  padding-inline: 0.75rem;
+  border-radius: 0.4rem;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 4px solid var(--accent-bg);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.privacy-receipt {
+  border-inline-start-color: var(--danger-bg);
 }
 
 .touch-btn:focus-visible,
@@ -248,7 +411,7 @@ html[dir="rtl"] #verify-dob {
 .touch-textarea:focus-visible,
 .touch-select:focus-visible,
 a:focus-visible {
-  outline: 3px solid #93c5fd;
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -275,8 +438,9 @@ a:focus-visible {
   padding-block: 0.55rem;
   padding-inline: 0.75rem;
   border-radius: 0.4rem;
-  background: #0f172a;
-  border: 1px solid #334155;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
   line-height: 1.55;
   overflow-wrap: break-word;
   unicode-bidi: plaintext;
@@ -284,20 +448,22 @@ a:focus-visible {
 
 .metric-grid {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(11rem, 45%)) minmax(0, 1fr);
   gap: 0.35rem 0.75rem;
   margin: 0;
   font-size: 0.85rem;
 }
 
 .metric-grid dt {
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-weight: 600;
+  overflow-wrap: break-word;
 }
 
 .metric-grid dd {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
   direction: ltr;
   unicode-bidi: isolate;
@@ -305,4 +471,15 @@ a:focus-visible {
 
 html[dir="rtl"] .metric-grid dd {
   text-align: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

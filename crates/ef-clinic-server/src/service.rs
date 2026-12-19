@@ -3,8 +3,12 @@
 //! Cross-compiles cleanly on both native hosts and `wasm32-unknown-unknown`.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt::Write as _;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 use ef_clinic_domain::auth::{
     AuthAuthority, AuthError, EmailAddress, PhysicianAccount, SignInMode, VerificationTokenKind,
@@ -120,6 +124,124 @@ struct ClientChatSnapshotWire {
     archived: bool,
 }
 
+/// Zero-PHI atomic Prometheus counters/gauges for [`ClinicService`].
+#[derive(Debug)]
+struct ClinicMetrics {
+    requests_2xx: AtomicU64,
+    requests_3xx: AtomicU64,
+    requests_4xx: AtomicU64,
+    requests_5xx: AtomicU64,
+    sse_streams_total: AtomicU64,
+    initial_clock_secs: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    started_at: Instant,
+}
+
+impl ClinicMetrics {
+    fn new(initial_clock_secs: u64) -> Self {
+        Self {
+            requests_2xx: AtomicU64::new(0),
+            requests_3xx: AtomicU64::new(0),
+            requests_4xx: AtomicU64::new(0),
+            requests_5xx: AtomicU64::new(0),
+            sse_streams_total: AtomicU64::new(0),
+            initial_clock_secs,
+            #[cfg(not(target_arch = "wasm32"))]
+            started_at: Instant::now(),
+        }
+    }
+
+    fn record_status(&self, status: u16) {
+        match status {
+            200..=299 => {
+                self.requests_2xx.fetch_add(1, Ordering::Relaxed);
+            }
+            300..=399 => {
+                self.requests_3xx.fetch_add(1, Ordering::Relaxed);
+            }
+            400..=499 => {
+                self.requests_4xx.fetch_add(1, Ordering::Relaxed);
+            }
+            500..=599 => {
+                self.requests_5xx.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+
+    fn record_sse_stream(&self) {
+        self.sse_streams_total.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn uptime_seconds(&self, current_clock_secs: u64) -> u64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (current_clock_secs, self.initial_clock_secs);
+            self.started_at.elapsed().as_secs()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            current_clock_secs.saturating_sub(self.initial_clock_secs)
+        }
+    }
+
+    fn render_prometheus(&self, wal_seq: u64, uptime_secs: u64, db_ready: bool) -> String {
+        let r2 = self.requests_2xx.load(Ordering::Relaxed);
+        let r3 = self.requests_3xx.load(Ordering::Relaxed);
+        let r4 = self.requests_4xx.load(Ordering::Relaxed);
+        let r5 = self.requests_5xx.load(Ordering::Relaxed);
+        let sse = self.sse_streams_total.load(Ordering::Relaxed);
+        let ready_val = u8::from(db_ready);
+        let mut out = String::with_capacity(640);
+        let _ = writeln!(
+            out,
+            "# HELP ef_clinic_http_requests_total Total HTTP requests handled by ef-clinic-server by status class."
+        );
+        let _ = writeln!(out, "# TYPE ef_clinic_http_requests_total counter");
+        let _ = writeln!(
+            out,
+            "ef_clinic_http_requests_total{{status_class=\"2xx\"}} {r2}"
+        );
+        let _ = writeln!(
+            out,
+            "ef_clinic_http_requests_total{{status_class=\"3xx\"}} {r3}"
+        );
+        let _ = writeln!(
+            out,
+            "ef_clinic_http_requests_total{{status_class=\"4xx\"}} {r4}"
+        );
+        let _ = writeln!(
+            out,
+            "ef_clinic_http_requests_total{{status_class=\"5xx\"}} {r5}"
+        );
+        let _ = writeln!(
+            out,
+            "# HELP ef_clinic_sse_streams_total Total SSE streams served by ef-clinic-server."
+        );
+        let _ = writeln!(out, "# TYPE ef_clinic_sse_streams_total counter");
+        let _ = writeln!(out, "ef_clinic_sse_streams_total {sse}");
+        let _ = writeln!(
+            out,
+            "# HELP ef_clinic_wal_seq Highest durable WAL sequence number observed by ef-clinic-server."
+        );
+        let _ = writeln!(out, "# TYPE ef_clinic_wal_seq gauge");
+        let _ = writeln!(out, "ef_clinic_wal_seq {wal_seq}");
+        let _ = writeln!(
+            out,
+            "# HELP ef_clinic_uptime_seconds Seconds elapsed since ef-clinic-server started."
+        );
+        let _ = writeln!(out, "# TYPE ef_clinic_uptime_seconds gauge");
+        let _ = writeln!(out, "ef_clinic_uptime_seconds {uptime_secs}");
+        let _ = writeln!(
+            out,
+            "# HELP ef_clinic_db_ready Backing store liveness indicator (1 = ready, 0 = unavailable)."
+        );
+        let _ = writeln!(out, "# TYPE ef_clinic_db_ready gauge");
+        let _ = writeln!(out, "ef_clinic_db_ready {ready_val}");
+        out
+    }
+}
+
 /// Authoritative headless Curie Clinic vertical-slice service.
 pub struct ClinicService {
     auth: AuthAuthority,
@@ -141,10 +263,12 @@ pub struct ClinicService {
     pub(crate) today_also_reviewed: usize,
     pub(crate) matching_engine: MessageMatchingEngine,
     pub(crate) reply_engine: MessageReplyEngine,
+    pub(crate) reply_conversation_workspaces: BTreeMap<String, WorkspaceId>,
     pub(crate) patient_memories: BTreeMap<WorkspaceId, PatientMemoryStore>,
     pub(crate) connected_care: ConnectedCareBridge,
     pub(crate) invitation_pairs: BTreeMap<InvitationId, PairKey>,
     pub(crate) intelligence: crate::intelligence::ClinicIntelligenceState,
+    metrics: ClinicMetrics,
 }
 
 impl ClinicService {
@@ -175,10 +299,12 @@ impl ClinicService {
             today_also_reviewed: 0,
             matching_engine: MessageMatchingEngine::new(),
             reply_engine: MessageReplyEngine::new(),
+            reply_conversation_workspaces: BTreeMap::new(),
             patient_memories: BTreeMap::new(),
             connected_care: ConnectedCareBridge::new(),
             invitation_pairs: BTreeMap::new(),
             intelligence: crate::intelligence::ClinicIntelligenceState::default(),
+            metrics: ClinicMetrics::new(initial_clock_secs),
         }
     }
 
@@ -276,9 +402,17 @@ impl ClinicService {
         self.web_dir = Some(dir);
     }
 
-    /// Durably seeds a Today queue item.
+    /// Durably seeds or updates a Today queue item (replacing by `item_id` when version advances).
     pub fn seed_today_item(&mut self, item: TodayQueueItem) -> Result<(), ClinicServiceError> {
-        self.today_candidates.push(item.clone());
+        if let Some(existing) = self
+            .today_candidates
+            .iter_mut()
+            .find(|c| c.item_id == item.item_id)
+        {
+            *existing = item.clone();
+        } else {
+            self.today_candidates.push(item.clone());
+        }
         self.wal.append(&WalEntry::AddTodayItem { item })?;
         Ok(())
     }
@@ -291,6 +425,176 @@ impl ClinicService {
         self.scheduled_visits.push(visit.clone());
         self.wal.append(&WalEntry::AddScheduledVisit { visit })?;
         Ok(())
+    }
+
+    /// Durably seeds a patient memory entry (`ChartRecord` or `PhysicianInstruction`).
+    pub fn seed_memory_entry(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        topic: impl Into<String>,
+        statement: impl Into<String>,
+        observed_at: impl Into<String>,
+        authority: ef_clinic_workflows::memory::MemoryAuthority,
+    ) -> Result<String, ClinicServiceError> {
+        let topic = topic.into();
+        let statement = statement.into();
+        let observed_at = observed_at.into();
+        let store = self
+            .patient_memories
+            .entry(workspace_id.clone())
+            .or_insert_with(|| PatientMemoryStore::new(workspace_id.clone()));
+        let entry_id = store.record_entry(
+            topic.clone(),
+            statement.clone(),
+            observed_at.clone(),
+            authority,
+        );
+        self.wal.append(&WalEntry::MemoryRecordEntry {
+            workspace_id: workspace_id.clone(),
+            topic,
+            statement,
+            observed_at,
+            authority,
+        })?;
+        Ok(entry_id)
+    }
+
+    /// Durably seeds realistic demo Today items, scheduled visit, channel health, and patient
+    /// memory entries for `workspace_id` so live `--server` demo mode starts populated.
+    pub fn seed_demo_workflows(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        patient_display_name: impl Into<String>,
+    ) -> Result<(), ClinicServiceError> {
+        use ef_clinic_workflows::memory::MemoryAuthority;
+        use ef_clinic_workflows::today::{TodayItemKind, TodayUrgency};
+
+        let now = self.clock_secs;
+        let display_name = patient_display_name.into();
+        self.set_channel_health("portal-inbox", ChannelHealthStatus::Connected)?;
+        self.seed_today_item(TodayQueueItem {
+            item_id: format!("today-urgent-{}", workspace_id.as_str()),
+            workspace_id: Some(workspace_id.clone()),
+            urgency: TodayUrgency::Now,
+            waiting_since_epoch_secs: now.saturating_sub(900),
+            kind: TodayItemKind::UrgentClinicalConcern,
+            version_id: 1,
+            summary: format!("Elevated potassium 5.6 mEq/L on BMP for {display_name}"),
+            can_mark_done: true,
+        })?;
+        self.seed_today_item(TodayQueueItem {
+            item_id: format!("today-briefing-{}", workspace_id.as_str()),
+            workspace_id: Some(workspace_id.clone()),
+            urgency: TodayUrgency::Today,
+            waiting_since_epoch_secs: now.saturating_sub(3_600),
+            kind: TodayItemKind::PreparedVisitBriefing,
+            version_id: 1,
+            summary: format!("Prepared follow-up visit briefing for {display_name}"),
+            can_mark_done: true,
+        })?;
+        self.seed_scheduled_visit(ScheduledVisitEntry {
+            workspace_id: workspace_id.clone(),
+            display_name: display_name.clone(),
+            scheduled_at_epoch_secs: now.saturating_add(3_600),
+            briefing_ready: true,
+        })?;
+        self.seed_memory_entry(
+            workspace_id,
+            "Glycemic control",
+            "HbA1c improved from 7.4% to 6.8% on Metformin 1000 mg BID.",
+            "2026-10-15",
+            MemoryAuthority::ChartRecord,
+        )?;
+        self.seed_memory_entry(
+            workspace_id,
+            "Medication preference",
+            "Confirm home blood pressure log before adjusting lisinopril.",
+            "2026-10-16",
+            MemoryAuthority::PhysicianInstruction,
+        )?;
+        self.seed_demo_reply_conversation(workspace_id, &display_name)?;
+        Ok(())
+    }
+
+    /// Durably seeds a linked patient message conversation and completed AI review reply card
+    /// for `workspace_id` so live `--server` mode boots with a reviewable Messages card.
+    pub fn seed_demo_reply_conversation(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        patient_display_name: &str,
+    ) -> Result<String, ClinicServiceError> {
+        let conversation_id = format!("conv-{}-msg-1", workspace_id.as_str());
+        let message_id = format!("msg-{}-1", workspace_id.as_str());
+        let message_body = format!(
+            "Hi Dr. Curie, this is {patient_display_name}. My post-lunch blood sugar was 186 mg/dL today—should I change my Metformin dose before Friday's visit?"
+        );
+        self.apply_seed_reply_conversation(
+            &conversation_id,
+            workspace_id.clone(),
+            &message_id,
+            &message_body,
+            true,
+        );
+        self.wal.append(&WalEntry::SeedReplyConversation {
+            conversation_id: conversation_id.clone(),
+            workspace_id: workspace_id.clone(),
+            message_id,
+            message_body,
+            channel_connected: true,
+        })?;
+
+        let proposed_reply_text = Some(
+            "Thank you for sharing your afternoon reading. Please continue Metformin 1000 mg twice daily for now, log your readings over the next few days, and we will review dose options together at your upcoming visit."
+                .to_owned(),
+        );
+        let basis_citations = vec![self.default_cited_source.clone()];
+        let flagged_concern = Some(
+            "Post-prandial hyperglycemia (186 mg/dL); assess titration at follow-up.".to_owned(),
+        );
+        if let Ok((review_id, for_patient)) = self.reply_engine.start_review(&conversation_id) {
+            let _ = self.reply_engine.complete_review(
+                &conversation_id,
+                ReviewCompletion {
+                    review_id,
+                    for_patient: for_patient.clone(),
+                    proposed_reply_text: proposed_reply_text.clone(),
+                    basis_citations: basis_citations.clone(),
+                    flagged_concern: flagged_concern.clone(),
+                    answered_by_human_reply: false,
+                },
+            );
+            self.wal.append(&WalEntry::ReplyCompleteReview {
+                conversation_id: conversation_id.clone(),
+                for_patient,
+                proposed_reply_text,
+                basis_citations,
+                flagged_concern,
+                answered_by_human_reply: false,
+            })?;
+        }
+        Ok(conversation_id)
+    }
+
+    pub(crate) fn apply_seed_reply_conversation(
+        &mut self,
+        conversation_id: &str,
+        workspace_id: WorkspaceId,
+        message_id: &str,
+        message_body: &str,
+        channel_connected: bool,
+    ) {
+        self.reply_engine.register_conversation(
+            conversation_id.to_owned(),
+            workspace_id.clone(),
+            channel_connected,
+        );
+        self.reply_conversation_workspaces
+            .insert(conversation_id.to_owned(), workspace_id);
+        let _ = self.reply_engine.receive_patient_message(
+            conversation_id,
+            message_id.to_owned(),
+            message_body.to_owned(),
+        );
     }
 
     /// Durably updates a practice communication channel health status (`TodaySaysSo`).
@@ -415,12 +719,39 @@ impl ClinicService {
     /// Routes and executes a single HTTP/1.1 request attributed to `client_ip` with
     /// per-IP sliding-window ingress rate limiting and cross-instance WAL synchronization.
     pub fn handle_request_from_ip(&mut self, req: &HttpRequest, client_ip: &str) -> HttpResponse {
-        // Live DB liveness probe bypasses WAL replay so a broken DB immediately reports 503.
         let (pathname, _) = req.split_target();
-        if pathname == "/elysianfields/api/health" {
-            return self.route_health(req);
-        }
+        let is_sse_route = pathname.ends_with("/stream")
+            || pathname == "/elysianfields/api/patient-workspaces/events";
+        let request_id = ef_core::HttpRequestId::parse_or_generate(
+            req.header(ef_core::REQUEST_ID_HEADER),
+            "clinic",
+        );
 
+        let mut resp = if pathname == "/elysianfields/api/health"
+            || pathname == "/elysianfields/api/healthz"
+        {
+            // Live DB liveness probe bypasses WAL replay so a broken DB immediately reports 503.
+            self.route_health(req)
+        } else if pathname == "/elysianfields/api/metrics" {
+            // Zero-PHI Prometheus scrape bypasses WAL replay so observability stays up during DB faults.
+            self.route_metrics(req)
+        } else {
+            self.handle_locked_request_from_ip(req, client_ip)
+        };
+
+        resp.set_header(ef_core::REQUEST_ID_HEADER, request_id.as_str());
+        self.metrics.record_status(resp.status);
+        if is_sse_route && resp.status == 200 {
+            self.metrics.record_sse_stream();
+        }
+        resp
+    }
+
+    fn handle_locked_request_from_ip(
+        &mut self,
+        req: &HttpRequest,
+        client_ip: &str,
+    ) -> HttpResponse {
         let _lock = match self.wal.acquire_cross_instance_lock() {
             Ok(guard) => guard,
             Err(err) => return wal_failure_response(&err),
@@ -437,6 +768,20 @@ impl ClinicService {
             let _ = self.wal.release_pg_advisory_lock();
         }
         resp
+    }
+
+    fn route_metrics(&mut self, req: &HttpRequest) -> HttpResponse {
+        if !matches!(req.method, HttpMethod::Get | HttpMethod::Head) {
+            return HttpResponse::method_not_allowed();
+        }
+        let db_ready = self.wal.check_health().is_ok();
+        let wal_seq = self.wal.wal_seq();
+        let uptime_secs = self.metrics.uptime_seconds(self.clock_secs);
+        HttpResponse::prometheus_metrics(self.metrics.render_prometheus(
+            wal_seq,
+            uptime_secs,
+            db_ready,
+        ))
     }
 
     fn route_health(&mut self, req: &HttpRequest) -> HttpResponse {
@@ -585,7 +930,15 @@ impl ClinicService {
             ["replies", conversation_id, action] => {
                 self.route_replies(req, conversation_id, Some(action))
             }
-            ["patients", workspace_id, "memory"] => self.route_patient_memory(req, workspace_id),
+            ["workspaces", workspace_id, "replies"] => {
+                self.route_workspace_replies(req, workspace_id)
+            }
+            ["patients", workspace_id, "memory"] | ["workspaces", workspace_id, "memory"] => {
+                self.route_patient_memory(req, workspace_id)
+            }
+            ["workspaces", workspace_id, "connected-care", "invitations"] => {
+                self.route_workspace_connected_care_create_invitation(req, workspace_id)
+            }
             ["patients", workspace_id, "search"] => {
                 self.route_patient_semantic_search(req, workspace_id)
             }
@@ -1571,7 +1924,15 @@ impl ClinicService {
                     .put(&workspace_id, chat_id.as_str(), text, expected_revision);
             }
             WalEntry::AddTodayItem { item } => {
-                self.today_candidates.push(item);
+                if let Some(existing) = self
+                    .today_candidates
+                    .iter_mut()
+                    .find(|c| c.item_id == item.item_id)
+                {
+                    *existing = item;
+                } else {
+                    self.today_candidates.push(item);
+                }
             }
             WalEntry::AddScheduledVisit { visit } => {
                 self.scheduled_visits.push(visit);
@@ -1635,6 +1996,21 @@ impl ClinicService {
             }
             WalEntry::UndoMessageMove { conversation_id } => {
                 let _ = self.matching_engine.undo_move(&conversation_id);
+            }
+            WalEntry::SeedReplyConversation {
+                conversation_id,
+                workspace_id,
+                message_id,
+                message_body,
+                channel_connected,
+            } => {
+                self.apply_seed_reply_conversation(
+                    &conversation_id,
+                    workspace_id,
+                    &message_id,
+                    &message_body,
+                    channel_connected,
+                );
             }
             WalEntry::ReplyCompleteReview {
                 conversation_id,
