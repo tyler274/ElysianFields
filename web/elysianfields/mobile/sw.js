@@ -8,6 +8,7 @@ const PRECACHE_ASSETS = [
   "./index.html",
   "./mobile.css",
   "./mobile-boot.js",
+  "./love-elf.svg",
   "./manifest.webmanifest",
   "./wasm-manifest.json",
   "../a11y-bridge.js",

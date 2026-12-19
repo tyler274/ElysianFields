@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Elysian Fields Miss Pink Elf">
+  <title>Elysian Fields Miss Pink Elf</title>
+  <rect x="12" y="12" width="232" height="232" rx="48" fill="#7A3E6D"/>
+  <path d="M86 176 L38 96 L112 128 Z" fill="#F4A7C3"/>
+  <path d="M170 176 L218 96 L144 128 Z" fill="#FF8FBF"/>
+  <path d="M128 40 L176 128 L128 216 L80 128 Z" fill="#E8B4F0"/>
+  <path d="M128 72 L156 128 L128 184 L100 128 Z" fill="#FFF7FB"/>
+  <path d="M128 96 L142 128 L128 160 L114 128 Z" fill="#FF8FBF"/>
+  <circle cx="128" cy="128" r="7" fill="#FFF7FB"/>
+  <circle cx="128" cy="52" r="6" fill="#FFF7FB"/>
+</svg>
