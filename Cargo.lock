@@ -2434,6 +2434,7 @@ name = "ef-engine-mcp"
 version = "0.1.0"
 dependencies = [
  "ef-asset-pipeline",
+ "ef-card-assets",
  "ef-currency-wars",
  "ef-hsr-sets",
  "ef-mtg-corpus",
@@ -2634,6 +2635,21 @@ dependencies = [
 name = "ef-mtg-cr"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-importer"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-sets",
+ "ef-mtg-cards",
+ "ef-mtg-cr",
+ "ef-mtg-oracle",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
