@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all nine vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all ten vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -25,6 +25,11 @@
 //! 9. Beyond-Arena animated 3D card models, extreme token/combo clarity, London
 //!    Mulligan + Bo3 sideboard deckbuilder, and interactive match replay parity
 //!    (`ef-mtg-deckbuilder`, `ef-arena-table-ux`, `ef-match-controller`)
+//! 10. Bevy 3D tabletop runtime, extended MTG mechanics parity suite, 4-player
+//!     Commander lobby (Rule 0, redaction, timers, emotes, reconnect, spectator
+//!     delay), and 5-world HSR story campaign across all 356 cards
+//!     (`ef-bevy-table-3d`, `ef-mtg-mechanics`, `ef-commander-lobby`,
+//!     `ef-story-campaign-ux`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -39,12 +44,17 @@ use ef_arena_table_ux::{
     ArenaTableLayoutFrame, ArrowFilterMode, ArrowKind, Board3dBudget, CameraFocusTarget,
     CastabilityGlow, ClusterSplitRequest, CombatRole, DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
     FullControlMode, HandCardInput, ManaPoolSummary, ModelLodTier, PermanentVisualSnapshot,
-    SeatSnapshotInput, SfxCue, StackVisualEntry, StaticAbilityBadge, TableArrow,
-    TacticalClarityMode, build_arrow_set, build_battlefield_layout, build_hand_fan,
+    SeatSnapshotInput, SfxCue, StackVisualEntry, StaticAbilityBadge, TACTICAL_GHOST_MAX_OPACITY,
+    TableArrow, TacticalClarityMode, build_arrow_set, build_battlefield_layout, build_hand_fan,
     build_phase_strip, build_stack_overlay, cluster_permanents, format_arrow_label, split_cluster,
 };
 use ef_arena_ux::{ManaSourceSpec, SourcePriority, auto_tap_for_cost};
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
+use ef_bevy_table_3d::{
+    BudgetTelemetryResource, ClarityTransitionState, CommanderCameraRig,
+    DEFAULT_CLARITY_TRANSITION_SECS, PendingTableFrame, RuntimeTimeStep, SwarmClusterTransform,
+    TabletopSyncEvent, VfxTriggerQueue, build_headless_tabletop_3d_app,
+};
 use ef_campaign_meta::{
     CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
     StationAccess, TrailblazerAspect, WorldArc, advance_chapter, build_parlor_car_hub,
@@ -52,6 +62,7 @@ use ef_campaign_meta::{
     verify_campaign_spoiler_firewall,
 };
 use ef_cloth_hair_sim::{BodyCapsule, HosieryPreset};
+use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
@@ -84,6 +95,7 @@ use ef_mtg_deckbuilder::{
     CardCatalogSnapshot, CatalogCardEntry, DeckFormat, LandKind, LondonMulliganState, Rarity,
     SideboardSwap, apply_sideboard_swap, export_decklist, parse_decklist, validate_deck_legality,
 };
+use ef_mtg_mechanics::run_mechanics_parity_suite;
 use ef_mtg_oracle::{ingest_atomic_cards_json, wild_showcase_catalog};
 use ef_mtg_politics::RedactedZoneView;
 use ef_mtg_rules::{
@@ -122,6 +134,7 @@ use ef_scene_studio::{
     undo,
 };
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
+use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_tabletop_3d::{
     CardPoseState, TabletopCard, TutorialHighlightPulse, build_headless_tabletop_app,
     spawn_card_slab,
@@ -282,6 +295,9 @@ pub enum VerticalSliceError {
     /// Pillar 8 (Campaign Meta & Production Ops) invariant failed.
     #[error("pillar 8 (campaign meta & production ops) failed: {0}")]
     CampaignAndProductionOps(String),
+    /// Pillar 10 (Bevy 3D Tabletop, Mechanics, Commander Lobby & Story Campaign) invariant failed.
+    #[error("pillar 10 (bevy 3d, mechanics, lobby & story) failed: {0}")]
+    Bevy3dMechanicsLobbyStory(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -568,6 +584,39 @@ pub struct BeyondArenaAndMatchReport {
     pub pillar_digest: u64,
 }
 
+/// Telemetry captured for Pillar 10: Bevy 3D Tabletop Runtime, Extended MTG Mechanics,
+/// Commander Lobby & 5-World HSR Story Campaign.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 10 JSON telemetry report."
+)]
+pub struct Bevy3dMechanicsLobbyStoryReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub bevy_3d_active_entities: usize,
+    pub bevy_3d_hero_count: usize,
+    pub bevy_3d_total_tokens_represented: u64,
+    pub bevy_3d_budget_ok: bool,
+    pub bevy_3d_clarity_converged_150ms: bool,
+    pub bevy_3d_camera_pan_ok: bool,
+    pub mechanics_checks_total: usize,
+    pub mechanics_checks_passed: usize,
+    pub lobby_player_count: usize,
+    pub lobby_rule0_consensus: bool,
+    pub lobby_redaction_verified: bool,
+    pub lobby_emote_deliveries: usize,
+    pub lobby_reconnect_missed_events: usize,
+    pub lobby_spectator_delay_ok: bool,
+    pub story_encounters_completed: usize,
+    pub story_worlds_covered: usize,
+    pub story_boss_phase2_triggers: usize,
+    pub story_hsr_catalog_cards: usize,
+    pub story_total_xp_awarded: u32,
+    pub story_total_cards_unlocked: usize,
+    pub pillar_digest: u64,
+}
+
 /// Structured report emitted by [`run_headless_vertical_slice`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerticalSliceReport {
@@ -582,10 +631,11 @@ pub struct VerticalSliceReport {
     pub pathtrace_rig_and_studio: PathTraceRigStudioReport,
     pub campaign_meta_and_production_ops: CampaignAndProductionOpsReport,
     pub beyond_arena_and_interactive_match: BeyondArenaAndMatchReport,
+    pub bevy_3d_mechanics_lobby_story: Bevy3dMechanicsLobbyStoryReport,
     pub all_pillars_passed: bool,
 }
 
-/// Executes all nine headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all ten headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -604,6 +654,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let pathtrace_rig_and_studio = run_pillar_7_pathtrace_rig_and_studio()?;
     let campaign_meta_and_production_ops = run_pillar_8_campaign_meta_and_production_ops()?;
     let beyond_arena_and_interactive_match = run_pillar_9_beyond_arena_and_interactive_match()?;
+    let bevy_3d_mechanics_lobby_story = run_pillar_10_bevy_3d_mechanics_lobby_story()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -617,7 +668,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && campaign_meta_and_production_ops.status == PillarStatus::Passed
         && campaign_meta_and_production_ops.passed
         && beyond_arena_and_interactive_match.status == PillarStatus::Passed
-        && beyond_arena_and_interactive_match.passed;
+        && beyond_arena_and_interactive_match.passed
+        && bevy_3d_mechanics_lobby_story.status == PillarStatus::Passed
+        && bevy_3d_mechanics_lobby_story.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -631,6 +684,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         pathtrace_rig_and_studio,
         campaign_meta_and_production_ops,
         beyond_arena_and_interactive_match,
+        bevy_3d_mechanics_lobby_story,
         all_pillars_passed,
     })
 }
@@ -1506,7 +1560,7 @@ fn run_pillar_6_universal_mtg_and_penacony()
         )));
     }
 
-    // 5. Full HSR planar catalogs (316 cards: 246 PEN + 30 PE2 + 20 XLU + 20 AMP) + Penacony Draft.
+    // 5. Full HSR planar catalogs (356 cards: 246 PEN + 30 PE2 + 20 XLU + 20 AMP + 20 HSS + 20 JVI) + Penacony Draft.
     let all_records = all_hsr_card_records();
     let total_hsr_card_records = all_records.len();
     let exp_stats = planar_expansion_stats();
@@ -2665,6 +2719,338 @@ Sideboard
         parity_axes_passed,
         parity_axes_total,
         parity_overall_score_pct: matrix.overall_score_pct,
+        pillar_digest,
+    })
+}
+
+fn build_pillar10_frame(
+    seats: &[SeatSnapshotInput],
+    snaps: &[PermanentVisualSnapshot],
+    budget: Board3dBudget,
+    clarity_mode: TacticalClarityMode,
+    camera_focus: CameraFocusTarget,
+) -> ArenaTableLayoutFrame {
+    let clusters = cluster_permanents(snaps, &budget, clarity_mode);
+    let battlefield = build_battlefield_layout(PlayerId(0), seats, &clusters, camera_focus);
+    let phase_strip = build_phase_strip(
+        StepOrPhase::PrecombatMain,
+        PlayerId(0),
+        &[],
+        FullControlMode::Off,
+        Vec::new(),
+        Vec::new(),
+    );
+    let arrows = build_arrow_set(
+        &[],
+        ArrowFilterMode::AllActive,
+        DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
+        None,
+    );
+    ArenaTableLayoutFrame {
+        clarity_mode,
+        budget,
+        clusters,
+        stack_overlay: ef_arena_table_ux::StackOverlayLayout::default(),
+        battlefield,
+        hand_fan: ef_arena_table_ux::HandFanLayout::default(),
+        peripheral_dock: ef_arena_table_ux::PeripheralCastDock::default(),
+        phase_strip,
+        arrows,
+        hover_inspector: None,
+        active_sfx_cues: Vec::new(),
+    }
+}
+
+fn run_pillar_10_bevy_3d_mechanics_lobby_story()
+-> Result<Bevy3dMechanicsLobbyStoryReport, VerticalSliceError> {
+    // 1. Headless Bevy 0.20.1 Tabletop3dRuntimePlugin: 1,000+ tokens, 150ms clarity convergence, 4p camera pan.
+    let mut app = build_headless_tabletop_3d_app();
+    let budget = Board3dBudget {
+        max_hero_3d_models: 8,
+        max_total_3d_entities: 20,
+    };
+    let seats: Vec<SeatSnapshotInput> = (0..4_u32)
+        .map(|seat_id| SeatSnapshotInput {
+            player_id: PlayerId(seat_id),
+            display_name: format!("Seat {seat_id}"),
+            life: 40,
+            commander_damage_received: BTreeMap::new(),
+            hand_count: 7,
+            library_count: 92,
+            graveyard_count: 0,
+            mana_pool: ManaPoolSummary::default(),
+            static_badges: Vec::new(),
+            seat_color_hex: "#4488ff".to_owned(),
+            is_active_turn: seat_id == 0,
+            has_priority: seat_id == 0,
+        })
+        .collect();
+    let mut snaps = Vec::with_capacity(1_048);
+    for idx in 0..4_usize {
+        snaps.push(PermanentVisualSnapshot {
+            object_id: ObjectId(1 + idx as u64),
+            owner: PlayerId(idx as u32),
+            controller: PlayerId(idx as u32),
+            card_def_id: CardDefId::new(format!("cmd_{idx}")),
+            name: format!("Commander {idx}"),
+            is_token: false,
+            is_commander: true,
+            is_mythic: true,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(4),
+            base_toughness: Some(4),
+            effective_power: Some(4),
+            effective_toughness: Some(4),
+            marked_damage: 0,
+            counters: BTreeMap::new(),
+            keywords: BTreeSet::new(),
+            attachment_signature: Vec::new(),
+            combat_role: CombatRole::Idle,
+            path_aura_id: Some("harmony".to_owned()),
+        });
+    }
+    for idx in 0..20_usize {
+        snaps.push(PermanentVisualSnapshot {
+            object_id: ObjectId(100 + idx as u64),
+            owner: PlayerId((idx % 4) as u32),
+            controller: PlayerId((idx % 4) as u32),
+            card_def_id: CardDefId::new(format!("hero_{idx}")),
+            name: format!("Hero {idx}"),
+            is_token: false,
+            is_commander: false,
+            is_mythic: false,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(2),
+            base_toughness: Some(2),
+            effective_power: Some(2),
+            effective_toughness: Some(2),
+            marked_damage: 0,
+            counters: BTreeMap::new(),
+            keywords: BTreeSet::new(),
+            attachment_signature: Vec::new(),
+            combat_role: CombatRole::Idle,
+            path_aura_id: Some("hunt".to_owned()),
+        });
+    }
+    for idx in 0..1_024_usize {
+        snaps.push(PermanentVisualSnapshot {
+            object_id: ObjectId(1_000 + idx as u64),
+            owner: PlayerId(0),
+            controller: PlayerId(0),
+            card_def_id: CardDefId::new("tok_goblin"),
+            name: "Goblin".to_owned(),
+            is_token: true,
+            is_commander: false,
+            is_mythic: false,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(1),
+            base_toughness: Some(1),
+            effective_power: Some(1),
+            effective_toughness: Some(1),
+            marked_damage: 0,
+            counters: BTreeMap::new(),
+            keywords: BTreeSet::new(),
+            attachment_signature: Vec::new(),
+            combat_role: CombatRole::Idle,
+            path_aura_id: Some("destruction".to_owned()),
+        });
+    }
+
+    let mut frame = build_pillar10_frame(
+        &seats,
+        &snaps,
+        budget,
+        TacticalClarityMode::Cinematic3d,
+        CameraFocusTarget::Overview,
+    );
+    app.world_mut()
+        .resource_mut::<PendingTableFrame>()
+        .set(frame.clone());
+    app.update();
+
+    let telemetry = app.world().resource::<BudgetTelemetryResource>().clone();
+    let bevy_3d_budget_ok = telemetry.budget_ok
+        && telemetry.hero_3d_count <= budget.max_hero_3d_models
+        && telemetry.total_3d_count <= budget.max_total_3d_entities
+        && telemetry.total_tokens_represented == 1_048;
+
+    frame.toggle_clarity_mode();
+    frame.toggle_clarity_mode();
+    app.world_mut().resource_mut::<RuntimeTimeStep>().dt_secs = 0.05;
+    app.world_mut()
+        .resource_mut::<PendingTableFrame>()
+        .set(frame);
+    app.update();
+    let mid_progress = app.world().resource::<ClarityTransitionState>().progress;
+    app.update();
+    app.update();
+    let clarity_done = app.world().resource::<ClarityTransitionState>().clone();
+    let mut tf_query = app.world_mut().query::<&SwarmClusterTransform>();
+    let all_flat = tf_query
+        .iter(app.world())
+        .all(|tf| tf.current_elevation == 0.0 && tf.is_flat_tactical(TACTICAL_GHOST_MAX_OPACITY));
+    let clarity_event_ok = app
+        .world()
+        .resource::<VfxTriggerQueue>()
+        .events
+        .iter()
+        .any(|ev| {
+            matches!(
+                ev,
+                TabletopSyncEvent::ClarityModeChanged {
+                    previous: TacticalClarityMode::Cinematic3d,
+                    next: TacticalClarityMode::TacticalFlatOverlay,
+                    ..
+                }
+            )
+        });
+    let bevy_3d_clarity_converged_150ms = clarity_done.active_mode
+        == TacticalClarityMode::TacticalFlatOverlay
+        && (clarity_done.transition_duration_secs - DEFAULT_CLARITY_TRANSITION_SECS).abs()
+            <= 1.0e-6
+        && mid_progress < 1.0
+        && (clarity_done.progress - 1.0).abs() <= 1.0e-6
+        && all_flat
+        && clarity_event_ok;
+
+    let targets = [
+        CameraFocusTarget::Overview,
+        CameraFocusTarget::ActiveSeat(PlayerId(2)),
+        CameraFocusTarget::CombatLane,
+        CameraFocusTarget::StackCenter,
+    ];
+    let mut settled = 0_usize;
+    for target in targets {
+        let cam_frame = build_pillar10_frame(
+            &seats,
+            &snaps,
+            budget,
+            TacticalClarityMode::TacticalFlatOverlay,
+            target,
+        );
+        app.world_mut()
+            .resource_mut::<PendingTableFrame>()
+            .set(cam_frame);
+        for _ in 0..30 {
+            app.update();
+        }
+        let rig = app.world().resource::<CommanderCameraRig>();
+        if rig.focus_target == target
+            && rig.eye_distance_to_target() < 0.01
+            && rig.look_at_distance_to_target() < 0.01
+        {
+            settled += 1;
+        }
+    }
+    let bevy_3d_camera_pan_ok = settled == targets.len();
+
+    // 2. Extended MTG mechanics parity suite (7/7 CR modules).
+    let mechanics = run_mechanics_parity_suite();
+    if !mechanics.all_passed || mechanics.total != 7 {
+        return Err(VerticalSliceError::Bevy3dMechanicsLobbyStory(format!(
+            "mechanics parity failed: {}/{}",
+            mechanics.passed, mechanics.total
+        )));
+    }
+
+    // 3. 4-player Commander lobby simulation.
+    let lobby = simulate_commander_lobby_session();
+    let lobby_spectator_delay_ok =
+        lobby.spectator_delay.hidden_before_delay && lobby.spectator_delay.visible_at_delay;
+    if lobby.player_count != 4
+        || lobby.final_phase != RoomPhase::InMatch
+        || !lobby.rule0_consensus
+        || !lobby.redaction_verified
+        || !lobby_spectator_delay_ok
+    {
+        return Err(VerticalSliceError::Bevy3dMechanicsLobbyStory(format!(
+            "commander lobby failed: players={}, phase={:?}, rule0={}, redacted={}, delay={lobby_spectator_delay_ok}",
+            lobby.player_count, lobby.final_phase, lobby.rule0_consensus, lobby.redaction_verified
+        )));
+    }
+
+    // 4. 5-world HSR story campaign showcase across all 356 full-descriptor cards.
+    let exp_stats = planar_expansion_stats();
+    let story = run_story_campaign_showcase();
+    if exp_stats.total_cards != ALL_HSR_RECORDS_SIZE
+        || exp_stats.total_cards != 356
+        || story.encounters_completed != 5
+        || story.worlds_covered.len() != 5
+        || story.boss_phase2_triggers != 5
+    {
+        return Err(VerticalSliceError::Bevy3dMechanicsLobbyStory(format!(
+            "story campaign failed: cards={}, encounters={}, worlds={}, phase2={}",
+            exp_stats.total_cards,
+            story.encounters_completed,
+            story.worlds_covered.len(),
+            story.boss_phase2_triggers
+        )));
+    }
+
+    let passed = bevy_3d_budget_ok
+        && bevy_3d_clarity_converged_150ms
+        && bevy_3d_camera_pan_ok
+        && mechanics.all_passed
+        && lobby.rule0_consensus
+        && lobby.redaction_verified
+        && lobby_spectator_delay_ok
+        && lobby.emote_deliveries == 2
+        && lobby.reconnect_missed_events >= 1
+        && story.encounters_completed == 5
+        && story.boss_phase2_triggers == 5
+        && exp_stats.total_cards == 356;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}",
+            telemetry.active_entities,
+            telemetry.total_tokens_represented,
+            mechanics.passed,
+            lobby.player_count,
+            lobby.reconnect_missed_events,
+            story.encounters_completed,
+            story.total_xp_awarded,
+            exp_stats.total_cards
+        )
+        .as_bytes(),
+    );
+
+    Ok(Bevy3dMechanicsLobbyStoryReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        bevy_3d_active_entities: telemetry.active_entities,
+        bevy_3d_hero_count: telemetry.hero_3d_count,
+        bevy_3d_total_tokens_represented: telemetry.total_tokens_represented,
+        bevy_3d_budget_ok,
+        bevy_3d_clarity_converged_150ms,
+        bevy_3d_camera_pan_ok,
+        mechanics_checks_total: mechanics.total,
+        mechanics_checks_passed: mechanics.passed,
+        lobby_player_count: lobby.player_count,
+        lobby_rule0_consensus: lobby.rule0_consensus,
+        lobby_redaction_verified: lobby.redaction_verified,
+        lobby_emote_deliveries: lobby.emote_deliveries,
+        lobby_reconnect_missed_events: lobby.reconnect_missed_events,
+        lobby_spectator_delay_ok,
+        story_encounters_completed: story.encounters_completed,
+        story_worlds_covered: story.worlds_covered.len(),
+        story_boss_phase2_triggers: story.boss_phase2_triggers,
+        story_hsr_catalog_cards: exp_stats.total_cards,
+        story_total_xp_awarded: story.total_xp_awarded,
+        story_total_cards_unlocked: story.total_cards_unlocked,
         pillar_digest,
     })
 }

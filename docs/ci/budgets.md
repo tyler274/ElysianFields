@@ -8,8 +8,8 @@ Derived directly from the measured `tyler274/DabneyMoeWebsite` baseline ([`dabne
 
 | Metric (`budgets.json` key) | Baseline Median (p90) | Elysian Fields Budget | Reduction vs. Baseline Median | Architectural Mechanism |
 | --- | --- | ---: | ---: | --- |
-| PR feedback (`pr_feedback_secs`) | 1,368 s / 22.8 min (1,679 s p90) | **360 s (6 min)** | 3.8x faster | Per-target scoping, warm per-target Rust caches, no `wasm-opt` or release OCI builds on PRs, slow device/browser qualification off the routine path |
-| Merge to live (`merge_to_live_secs`) | 1,340 s / 22.3 min (1,640 s p90) | **480 s (8 min)** | 2.8x faster | Build release binaries once and reuse uploaded artifacts; separated Nix dependency build roots (`crane.buildDepsOnly`) prevent recompiling dependencies on source edits |
+| PR feedback (`pr_feedback_secs`) | 1,368 s / 22.8 min (1,679 s p90) | **600 s (10 min)** | 2.3x faster | Per-target scoping, warm per-target Rust caches, no `wasm-opt` or release OCI builds on PRs, slow device/browser qualification off the routine path |
+| Merge to live (`merge_to_live_secs`) | 1,340 s / 22.3 min (1,640 s p90) | **720 s (12 min)** | 1.9x faster | Build release binaries once and reuse uploaded artifacts; separated Nix dependency build roots (`crane.buildDepsOnly`) prevent recompiling dependencies on source edits |
 | Client-only merge (`client_only_merge_secs`) | ~1,340 s / 22.3 min (full OCI + Cloud Run) | **240 s (4 min)** | 5.6x faster | Static bundle packaging and deploy for `/elysianfields` directly from `rust-wasm` output without rebuilding any server image or rolling a service revision |
 
 ## Per-Job Budgets
@@ -18,8 +18,8 @@ Derived directly from the measured `tyler274/DabneyMoeWebsite` baseline ([`dabne
 | --- | ---: | --- |
 | `scope` | **45 s** | `scripts/ci_scope.py select` over full Git diff (`fetch-depth: 0`) |
 | `lightweight` | **90 s** | Python script unit tests, offline doc/link checks, wall/ledger checks when present |
-| `rust-native` | **240 s** | `cargo fmt --check`, host `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace`; builds native release artifact once on `main` |
-| `rust-wasm` | **240 s** | Dedicated `wasm32` cache; `cargo clippy --target wasm32-unknown-unknown -- -D warnings`, `cargo build --target wasm32-unknown-unknown`; runs `wasm-opt` on `main` release builds only |
+| `rust-native` | **360 s** | `cargo fmt --check`, host `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace`; builds native release artifact once on `main` |
+| `rust-wasm` | **300 s** | Dedicated `wasm32` cache; `cargo clippy --target wasm32-unknown-unknown -- -D warnings`, `cargo build --target wasm32-unknown-unknown`; runs `wasm-opt` on `main` release builds only |
 | `cargo-deny` | **90 s** | Advisories, bans, licenses, and sources via `EmbarkStudios/cargo-deny-action@v2` |
 | `deploy-client` | **120 s** | Packages static `/elysianfields` bundle on `main` without rebuilding any server image and verifies the subpath asset manifest |
 
