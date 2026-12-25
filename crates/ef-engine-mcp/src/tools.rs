@@ -1,0 +1,1770 @@
+//! Twelve typed headless MCP and CLI tool handlers for Elysian Fields.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use ef_asset_pipeline::{
+    ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AtlasRectInput, AudioStemSpec, BoneDef,
+    BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
+    HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec, StemKind,
+    VertexSkinSample, validate_asset_manifest,
+};
+use ef_mtg_corpus::{
+    CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
+    fnv1a_64, run_all_judge_scenarios, run_corpus_suite,
+};
+use ef_mtg_cr::{ComprehensiveRules, RuleEntry, RuleNumber};
+use ef_mtg_oracle::wild_showcase_catalog;
+use ef_mtg_rules::{
+    BaseCharacteristics, Color, ColorIdentity, EffectModification, FormatRules, GameAction,
+    GameEngine, GameState, Layer, ObjectId, PlayerId, PtSublayer, SimulationState,
+};
+use ef_mtg_subgames::{
+    DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
+    evaluate_with_dependencies,
+};
+use ef_scene_studio::{
+    DEFAULT_MAX_HISTORY_DEPTH, EfSceneDoc, NodeKind, SceneEditCommand, SceneHistoryStack,
+    SceneNode, SceneScriptGraph, ScriptEdge, ScriptNode, ScriptNodeKind, apply_edit,
+    compute_scene_digest, validate_scene_doc, validate_script_graph,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::EngineMcpError;
+
+/// Relative path from the workspace root to the official checked-in Comprehensive Rules.
+pub const DEFAULT_CR_RELATIVE_PATH: &str = "assets/rules/MagicCompRules-20261106.txt";
+
+/// Pinned SHA-256 hex digest of `assets/rules/MagicCompRules-20261106.txt`.
+pub const EXPECTED_CR_SHA256: &str =
+    "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829";
+
+/// Minimum required average clause compilation coverage across the 26 wild showcase cards.
+pub const MIN_SHOWCASE_COVERAGE_PCT: f32 = 80.0;
+
+/// Expected number of wild showcase cards in `ef-mtg-oracle`.
+pub const EXPECTED_SHOWCASE_CARD_COUNT: usize = 26;
+
+/// Expected number of Judge Scenarios in `ef-mtg-corpus`.
+pub const EXPECTED_JUDGE_SCENARIO_COUNT: usize = 20;
+
+/// Default regression threshold percentage for `perf-baseline.json` comparisons.
+const DEFAULT_MAX_REGRESSION_PCT: f64 = 10.0;
+
+/// MCP tool descriptor emitted by `tools/list` and `ef-cli mcp list-tools`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolDefinition {
+    /// Stable tool identifier.
+    pub name: &'static str,
+    /// Human-readable description of the tool.
+    pub description: &'static str,
+    /// JSON Schema describing accepted `arguments`.
+    #[serde(rename = "inputSchema")]
+    pub input_schema: Value,
+}
+
+/// Resolves the local Comprehensive Rules path without touching the network.
+#[must_use]
+pub fn resolve_default_cr_path() -> PathBuf {
+    let cwd_candidate = PathBuf::from(DEFAULT_CR_RELATIVE_PATH);
+    if cwd_candidate.is_file() {
+        return cwd_candidate;
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DEFAULT_CR_RELATIVE_PATH)
+}
+
+/// Returns all 12 registered typed tool definitions with JSON Schemas.
+#[must_use]
+pub fn list_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition {
+            name: "lookup_cr_rule",
+            description: "Query local MagicCompRules-20261106.txt for an exact rule, major section, extended subrule, glossary term, or keyword.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Rule number (e.g. 613.8b), major section (e.g. 613), glossary term, or keyword." },
+                    "rule_id": { "type": "string", "description": "Alias for query." },
+                    "rules_path": { "type": "string", "description": "Optional override path to local CR text file." },
+                    "include_examples": { "type": "boolean", "description": "Include Example blocks in matches (default true)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches returned (default 20)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_game_state",
+            description: "Inspect a GameState or SimulationState JSON snapshot (or default starter fixture), reporting players, zones, stack, priority, legal actions, and hash.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "snapshot_json": { "type": "string", "description": "Optional serialized SimulationState or GameState JSON." },
+                    "game_state": { "type": "object", "description": "Optional inline GameState or SimulationState JSON object." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "step_simulation",
+            description: "Apply a deterministic action sequence or advance turn phases on ef-mtg-rules, returning before/after snapshots and FNV-1a state hashes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "snapshot_json": { "type": "string", "description": "Optional serialized SimulationState JSON." },
+                    "steps": { "type": "integer", "minimum": 0, "maximum": 200, "description": "Number of deterministic phase steps to advance when actions is omitted (default 1)." },
+                    "actions": { "type": "array", "description": "Optional typed GameAction list executed in sequence." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "explain_layers",
+            description: "Run ef-mtg-subgames CR 613.8 dependency solver on a showcase preset (blood-moon, humility) or supplied base/effects.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string", "enum": ["blood-moon", "blood_moon", "humility", "humility_opalescence"], "description": "Showcase interaction preset (default blood-moon)." },
+                    "base": { "type": "object", "description": "Optional BaseCharacteristics JSON." },
+                    "effects": { "type": "array", "description": "Optional DependentEffect JSON array." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_subgame_test",
+            description: "Run nested Shahrazad CR 727/730 subgame scenario with configurable depth and max_depth guard.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "depth": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Requested nesting depth (default 2)." },
+                    "max_depth": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Configured fail-closed max_depth limit (default 3)." },
+                    "starting_life": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Subgame starting life total (default 20)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_corpus_suite",
+            description: "Execute ef-mtg-corpus 20 Judge Scenarios and/or simulated games across all 6 multiplayer formats, emitting deterministic corpus_hash.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "games_per_format": { "type": "integer", "minimum": 0, "maximum": 500, "description": "Games per multiplayer format (default 20; 0 skips simulated corpus)." },
+                    "seed": { "type": "integer", "description": "Deterministic root PRNG seed." },
+                    "max_turns_per_game": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum turns per simulated game (default 24)." },
+                    "include_judge_scenarios": { "type": "boolean", "description": "Run all 20 Judge Scenarios (default true)." },
+                    "expected_hash": { "type": "string", "description": "Optional expected 16-char hex FNV-1a corpus_hash." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "profile_engine_perf",
+            description: "Time deterministic CR parse/lookup, layer dependency resolution, Oracle showcase compile, Judge Scenarios, and corpus mini-run with optional baseline ratchet.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "baseline_path": { "type": "string", "description": "Optional path to perf-baseline.json for regression ratchet checks." },
+                    "games_per_format": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Games per format for the timed corpus run (default 5)." },
+                    "seed": { "type": "integer", "description": "Deterministic PRNG seed." },
+                    "max_regression_pct": { "type": "number", "minimum": 0.0, "description": "Allowed percentage regression above baseline (default 10.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "verify_ci_gate",
+            description: "Run full headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, and sample Scene Studio validation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "rules_path": { "type": "string", "description": "Optional override path to local CR text file." },
+                    "baseline_path": { "type": "string", "description": "Optional path to perf-baseline.json." },
+                    "games_per_format": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Games per multiplayer format (default 20)." },
+                    "seed": { "type": "integer", "description": "Deterministic root PRNG seed." },
+                    "expected_corpus_hash": { "type": "string", "description": "Optional expected 16-char hex FNV-1a corpus_hash." },
+                    "min_showcase_coverage_pct": { "type": "number", "minimum": 0.0, "maximum": 100.0, "description": "Minimum average clause coverage across the 26 showcase cards (default 80.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "validate_asset_manifest",
+            description: "Parse an AssetPipelineManifest JSON and DistributionProfile, run ef_asset_pipeline::validate_asset_manifest, and return a structured report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "manifest_json": { "type": "string", "description": "Serialized AssetPipelineManifest JSON." },
+                    "manifest": { "type": "object", "description": "Inline AssetPipelineManifest JSON object." },
+                    "distribution_profile": { "type": "string", "enum": ["commercial", "non_commercial", "non-commercial"], "description": "Distribution profile for audio licensing (default commercial)." },
+                    "profile": { "type": "string", "enum": ["commercial", "non_commercial", "non-commercial"], "description": "Alias for distribution_profile." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_scene",
+            description: "Parse an EfSceneDoc JSON, run validate_scene_doc and compute_scene_digest, and return node counts, digest, and diagnostics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene_json": { "type": "string", "description": "Serialized EfSceneDoc JSON." },
+                    "scene": { "type": "object", "description": "Inline EfSceneDoc JSON object." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "apply_scene_edit",
+            description: "Parse EfSceneDoc and SceneEditCommand JSON, apply via ef_scene_studio::apply_edit, and return updated doc, digests before/after, and edit outcome.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene_json": { "type": "string", "description": "Serialized EfSceneDoc JSON." },
+                    "scene": { "type": "object", "description": "Inline EfSceneDoc JSON object." },
+                    "command_json": { "type": "string", "description": "Serialized SceneEditCommand JSON." },
+                    "command": { "type": "object", "description": "Inline SceneEditCommand JSON object." },
+                    "dry_run": { "type": "boolean", "description": "Validate and compute resulting digest without committing the edit flag (default false)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "validate_script_graph",
+            description: "Parse a SceneScriptGraph JSON (or EfSceneDoc containing script_graph), run validate_script_graph, and return topological order, cycle nodes, and diagnostics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "script_graph_json": { "type": "string", "description": "Serialized SceneScriptGraph JSON (or EfSceneDoc with script_graph)." },
+                    "script_graph": { "type": "object", "description": "Inline SceneScriptGraph JSON object." },
+                    "graph": { "type": "object", "description": "Alias for script_graph." }
+                },
+                "additionalProperties": false
+            }),
+        },
+    ]
+}
+
+/// Strictly dispatches one of the 12 typed tools with JSON arguments.
+pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
+    let map = match args {
+        Value::Null => serde_json::Map::new(),
+        Value::Object(m) => m,
+        _ => {
+            return Err(EngineMcpError::InvalidParams(
+                "tool arguments must be a JSON object".to_owned(),
+            ));
+        }
+    };
+
+    match name {
+        "lookup_cr_rule" => handle_lookup_cr_rule(&map),
+        "inspect_game_state" => handle_inspect_game_state(&map),
+        "step_simulation" => handle_step_simulation(&map),
+        "explain_layers" => handle_explain_layers(&map),
+        "run_subgame_test" => handle_run_subgame_test(&map),
+        "run_corpus_suite" => handle_run_corpus_suite(&map),
+        "profile_engine_perf" => handle_profile_engine_perf(&map),
+        "verify_ci_gate" => handle_verify_ci_gate(&map),
+        "validate_asset_manifest" => handle_validate_asset_manifest(&map),
+        "inspect_scene" => handle_inspect_scene(&map),
+        "apply_scene_edit" => handle_apply_scene_edit(&map),
+        "validate_script_graph" => handle_validate_script_graph(&map),
+        other => Err(EngineMcpError::UnknownTool(other.to_owned())),
+    }
+}
+
+fn opt_str<'a>(
+    map: &'a serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<&'a str>, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a string"
+        ))),
+    }
+}
+
+fn opt_bool(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    default: bool,
+) -> Result<bool, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a boolean"
+        ))),
+    }
+}
+
+fn opt_u64(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    default: u64,
+) -> Result<u64, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Number(n)) => n.as_u64().ok_or_else(|| {
+            EngineMcpError::InvalidParams(format!(
+                "parameter '{key}' must be a non-negative integer"
+            ))
+        }),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a non-negative integer"
+        ))),
+    }
+}
+
+fn opt_f64(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    default: f64,
+) -> Result<f64, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Number(n)) => n.as_f64().ok_or_else(|| {
+            EngineMcpError::InvalidParams(format!("parameter '{key}' must be a finite number"))
+        }),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a finite number"
+        ))),
+    }
+}
+
+fn parse_typed_arg<T: for<'de> Deserialize<'de>>(
+    map: &serde_json::Map<String, Value>,
+    str_key: &str,
+    obj_keys: &[&str],
+    label: &str,
+) -> Result<T, EngineMcpError> {
+    if let Some(raw) = opt_str(map, str_key)? {
+        return serde_json::from_str(raw).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid {label} JSON in '{str_key}': {err}"))
+        });
+    }
+    for key in obj_keys {
+        if let Some(value) = map.get(*key)
+            && !value.is_null()
+        {
+            return serde_json::from_value(value.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid {label} object in '{key}': {err}"))
+            });
+        }
+    }
+    Err(EngineMcpError::InvalidParams(format!(
+        "missing required {label} parameter ('{str_key}')"
+    )))
+}
+
+fn format_rule_match(entry: &RuleEntry, include_examples: bool) -> Value {
+    let examples = if include_examples {
+        entry.examples.clone()
+    } else {
+        Vec::new()
+    };
+    json!({
+        "number": entry.number.to_string(),
+        "text": entry.text,
+        "examples": examples,
+    })
+}
+
+fn handle_lookup_cr_rule(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let query = opt_str(map, "query")?
+        .or(opt_str(map, "rule_id")?)
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .ok_or_else(|| {
+            EngineMcpError::InvalidParams("missing non-empty 'query' (or 'rule_id')".to_owned())
+        })?;
+    let include_examples = opt_bool(map, "include_examples", true)?;
+    let limit = usize::try_from(opt_u64(map, "limit", 20)?)
+        .unwrap_or(20)
+        .clamp(1, 200);
+    let path = match opt_str(map, "rules_path")? {
+        Some(p) => PathBuf::from(p),
+        None => resolve_default_cr_path(),
+    };
+
+    let raw = fs::read_to_string(&path)?;
+    let cr = ComprehensiveRules::parse(&raw)?;
+
+    let mut matches = Vec::new();
+    let mut match_kind = "none";
+    let mut total_matches = 0usize;
+
+    if let Ok(rule_num) = query.parse::<RuleNumber>() {
+        if rule_num.sub.is_none() {
+            let entries: Vec<&RuleEntry> = cr.rules_under(rule_num.major).collect();
+            total_matches = entries.len();
+            if total_matches > 0 {
+                match_kind = "major_section";
+                matches = entries
+                    .into_iter()
+                    .take(limit)
+                    .map(|e| format_rule_match(e, include_examples))
+                    .collect();
+            }
+        } else if let Some(entry) = cr.get_rule(rule_num) {
+            match_kind = "exact_rule";
+            total_matches = 1;
+            matches.push(format_rule_match(entry, include_examples));
+        }
+    } else if let Some(ext) = cr.get_extended_rule(query) {
+        match_kind = "extended_rule";
+        total_matches = 1;
+        let examples = if include_examples {
+            ext.examples.clone()
+        } else {
+            Vec::new()
+        };
+        matches.push(json!({
+            "number": ext.code,
+            "text": ext.text,
+            "examples": examples,
+        }));
+    } else if let Some(def) = cr.glossary_lookup(query) {
+        match_kind = "glossary";
+        total_matches = 1;
+        matches.push(json!({
+            "number": format!("glossary:{query}"),
+            "text": def,
+            "examples": [],
+        }));
+    } else {
+        let needle = query.to_ascii_lowercase();
+        let keyword_hits: Vec<(&RuleNumber, &String)> = cr
+            .rules
+            .iter()
+            .filter(|(num, entry)| {
+                (num.major == 701 || num.major == 702)
+                    && num.letter.is_none()
+                    && entry.text.to_ascii_lowercase().contains(&needle)
+            })
+            .map(|(n, e)| (n, &e.text))
+            .collect();
+        if !keyword_hits.is_empty() {
+            match_kind = "keyword";
+            total_matches = keyword_hits.len();
+            matches = keyword_hits
+                .into_iter()
+                .take(limit)
+                .map(|(n, text)| {
+                    json!({
+                        "number": n.to_string(),
+                        "text": text,
+                        "examples": [],
+                    })
+                })
+                .collect();
+        } else {
+            let text_hits: Vec<&RuleEntry> = cr
+                .rules
+                .values()
+                .filter(|entry| entry.text.to_ascii_lowercase().contains(&needle))
+                .collect();
+            total_matches = text_hits.len();
+            if total_matches > 0 {
+                match_kind = "text_search";
+                matches = text_hits
+                    .into_iter()
+                    .take(limit)
+                    .map(|e| format_rule_match(e, include_examples))
+                    .collect();
+            }
+        }
+    }
+
+    Ok(json!({
+        "effective_date": cr.effective_date,
+        "query": query,
+        "rules_path": path.display().to_string(),
+        "match_kind": match_kind,
+        "total_matches": total_matches,
+        "matches": matches,
+    }))
+}
+
+fn starter_engine() -> Result<GameEngine, EngineMcpError> {
+    let engine = GameEngine::new(
+        FormatRules::Commander,
+        vec![PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)],
+    )?;
+    Ok(engine)
+}
+
+fn summarize_game_state(state: &GameState, engine: Option<&GameEngine>) -> Value {
+    let players: Vec<Value> = state
+        .players
+        .iter()
+        .map(|(id, ps)| {
+            json!({
+                "id": id.0,
+                "life": ps.life,
+                "poison_counters": ps.poison_counters,
+                "status": ps.status,
+            })
+        })
+        .collect();
+    let zones: Vec<Value> = state
+        .zones
+        .iter()
+        .map(|(zid, z)| {
+            json!({
+                "zone_id": zid.0,
+                "kind": z.kind().to_string(),
+                "owner": z.owner().map(|p| p.0),
+                "count": z.len(),
+            })
+        })
+        .collect();
+    let stack_items: Vec<Value> = state
+        .stack
+        .iter_top_down()
+        .map(|item| serde_json::to_value(item).unwrap_or(Value::Null))
+        .collect();
+    let sbas = state.check_state_based_actions();
+    let legal_actions: Vec<Value> = match (engine, state.priority.holder()) {
+        (Some(eng), Some(holder)) => eng
+            .legal_actions(holder)
+            .into_iter()
+            .map(|opt| {
+                json!({
+                    "label": opt.label,
+                    "cr_rule_ref": opt.cr_rule_ref,
+                    "action": opt.action,
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let canonical = state.to_snapshot_json().unwrap_or_default();
+    let state_hash = fnv1a_64(canonical.as_bytes());
+
+    json!({
+        "format": state.format,
+        "turn": state.turn_order.turn_number(),
+        "active_player": state.turn_order.active_player().0,
+        "phase": state.phase,
+        "priority_holder": state.priority.holder().map(|p| p.0),
+        "players": players,
+        "zones": zones,
+        "permanent_count": state.permanents.len(),
+        "stack_depth": state.stack.len(),
+        "stack": stack_items,
+        "pending_sba_count": sbas.len(),
+        "legal_actions": legal_actions,
+        "state_hash": state_hash,
+        "state_hash_hex": format!("{state_hash:016x}"),
+    })
+}
+
+fn handle_inspect_game_state(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let raw_value: Option<Value> = if let Some(s) = opt_str(map, "snapshot_json")? {
+        Some(serde_json::from_str(s).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid snapshot_json: {err}"))
+        })?)
+    } else {
+        map.get("game_state").filter(|v| !v.is_null()).cloned()
+    };
+
+    match raw_value {
+        None => {
+            let engine = starter_engine()?;
+            let mut summary = summarize_game_state(&engine.state.game, Some(&engine));
+            if let Some(obj) = summary.as_object_mut() {
+                let _ = obj.insert("source".to_owned(), json!("starter_commander_fixture"));
+            }
+            Ok(summary)
+        }
+        Some(val) => {
+            if let Ok(sim) = serde_json::from_value::<SimulationState>(val.clone()) {
+                let engine = GameEngine {
+                    state: sim,
+                    checkpoints: ef_mtg_rules::CheckpointStack::new(),
+                };
+                let mut summary = summarize_game_state(&engine.state.game, Some(&engine));
+                if let Some(obj) = summary.as_object_mut() {
+                    let _ = obj.insert("source".to_owned(), json!("simulation_state"));
+                }
+                Ok(summary)
+            } else {
+                let gs: GameState = serde_json::from_value(val).map_err(|err| {
+                    EngineMcpError::InvalidParams(format!(
+                        "payload is neither valid SimulationState nor GameState JSON: {err}"
+                    ))
+                })?;
+                let mut summary = summarize_game_state(&gs, None);
+                if let Some(obj) = summary.as_object_mut() {
+                    let _ = obj.insert("source".to_owned(), json!("game_state"));
+                }
+                Ok(summary)
+            }
+        }
+    }
+}
+
+fn handle_step_simulation(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let mut engine = if let Some(raw) = opt_str(map, "snapshot_json")? {
+        let sim: SimulationState = serde_json::from_str(raw).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid SimulationState snapshot_json: {err}"))
+        })?;
+        GameEngine {
+            state: sim,
+            checkpoints: ef_mtg_rules::CheckpointStack::new(),
+        }
+    } else {
+        starter_engine()?
+    };
+
+    let before = summarize_game_state(&engine.state.game, Some(&engine));
+    let before_hash = before
+        .get("state_hash_hex")
+        .cloned()
+        .unwrap_or_else(|| json!(""));
+    let mut events = Vec::new();
+    let steps_executed: usize;
+
+    if let Some(actions_val) = map.get("actions").filter(|v| !v.is_null()) {
+        let actions: Vec<GameAction> =
+            serde_json::from_value(actions_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'actions' array: {err}"))
+            })?;
+        for action in actions {
+            let actor = engine
+                .state
+                .game
+                .priority
+                .holder()
+                .unwrap_or_else(|| engine.state.game.turn_order.active_player());
+            match engine.apply_action(actor, action) {
+                Ok(res) => {
+                    events.push(json!({
+                        "outcome": "applied",
+                        "player": actor.0,
+                        "summary": res.record.summary,
+                        "sba_count": res.sba_actions.len(),
+                    }));
+                }
+                Err(reason) => {
+                    events.push(json!({
+                        "outcome": "rejected",
+                        "player": actor.0,
+                        "reason": reason,
+                        "hint": reason.plain_language_hint(),
+                    }));
+                }
+            }
+        }
+        steps_executed = events.len();
+    } else {
+        let steps = usize::try_from(opt_u64(map, "steps", 1)?)
+            .unwrap_or(1)
+            .min(200);
+        for step_idx in 0..steps {
+            let combat_summary = engine.advance_phase();
+            events.push(json!({
+                "outcome": "phase_advanced",
+                "step": step_idx + 1,
+                "turn": engine.state.game.turn_order.turn_number(),
+                "phase": engine.state.game.phase,
+                "combat_occurred": combat_summary.is_some(),
+            }));
+        }
+        steps_executed = steps;
+    }
+
+    let after = summarize_game_state(&engine.state.game, Some(&engine));
+    let after_hash = after
+        .get("state_hash_hex")
+        .cloned()
+        .unwrap_or_else(|| json!(""));
+    let snapshot_json = serde_json::to_string(&engine.state)?;
+
+    Ok(json!({
+        "steps_executed": steps_executed,
+        "state_hash_before": before_hash,
+        "state_hash_after": after_hash,
+        "before": before,
+        "after": after,
+        "events": events,
+        "snapshot_json": snapshot_json,
+    }))
+}
+
+fn preset_blood_moon_urborg() -> (BaseCharacteristics, Vec<DependentEffect>) {
+    let target = ObjectId(10);
+    let base = BaseCharacteristics {
+        object_id: target,
+        name: "Urborg, Tomb of Yawgmoth".to_owned(),
+        controller: PlayerId(1),
+        types: vec!["Legendary".to_owned(), "Land".to_owned()],
+        colors: ColorIdentity::EMPTY,
+        keywords: BTreeSet::new(),
+        power: 0,
+        toughness: 0,
+        counters: BTreeMap::new(),
+        text_tags: Vec::new(),
+    };
+    let effects = vec![
+        DependentEffect {
+            id: 1,
+            label: "Blood Moon".to_owned(),
+            layer: Layer::Type,
+            timestamp: 100,
+            target,
+            depends_on: Vec::new(),
+            modification: EffectModification::SetTypes(vec![
+                "Land".to_owned(),
+                "Mountain".to_owned(),
+            ]),
+        },
+        DependentEffect {
+            id: 2,
+            label: "Urborg (dependent on Blood Moon)".to_owned(),
+            layer: Layer::Type,
+            timestamp: 50,
+            target,
+            depends_on: vec![1],
+            modification: EffectModification::RemoveType("Swamp".to_owned()),
+        },
+    ];
+    (base, effects)
+}
+
+fn preset_humility_opalescence() -> (BaseCharacteristics, Vec<DependentEffect>) {
+    let target = ObjectId(20);
+    let base = BaseCharacteristics {
+        object_id: target,
+        name: "Opalescence Target Enchantment".to_owned(),
+        controller: PlayerId(1),
+        types: vec!["Enchantment".to_owned(), "Creature".to_owned()],
+        colors: ColorIdentity::from_color(Color::White),
+        keywords: BTreeSet::new(),
+        power: 0,
+        toughness: 0,
+        counters: BTreeMap::new(),
+        text_tags: Vec::new(),
+    };
+    let effects = vec![
+        DependentEffect {
+            id: 10,
+            label: "Humility".to_owned(),
+            layer: Layer::PowerToughness(PtSublayer::SetBasePt),
+            timestamp: 1,
+            target,
+            depends_on: vec![20],
+            modification: EffectModification::SetBasePt {
+                power: 1,
+                toughness: 1,
+            },
+        },
+        DependentEffect {
+            id: 20,
+            label: "Opalescence".to_owned(),
+            layer: Layer::PowerToughness(PtSublayer::SetBasePt),
+            timestamp: 2,
+            target,
+            depends_on: vec![10],
+            modification: EffectModification::SetBasePt {
+                power: 4,
+                toughness: 4,
+            },
+        },
+    ];
+    (base, effects)
+}
+
+fn handle_explain_layers(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let (preset_label, base, effects) = if let (Some(base_val), Some(eff_val)) = (
+        map.get("base").filter(|v| !v.is_null()),
+        map.get("effects").filter(|v| !v.is_null()),
+    ) {
+        let base: BaseCharacteristics =
+            serde_json::from_value(base_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'base' BaseCharacteristics: {err}"))
+            })?;
+        let effects: Vec<DependentEffect> =
+            serde_json::from_value(eff_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'effects' array: {err}"))
+            })?;
+        ("custom", base, effects)
+    } else {
+        let preset = opt_str(map, "preset")?.unwrap_or("blood-moon");
+        match preset {
+            "blood-moon" | "blood_moon" => {
+                let (b, e) = preset_blood_moon_urborg();
+                ("blood-moon", b, e)
+            }
+            "humility" | "humility_opalescence" => {
+                let (b, e) = preset_humility_opalescence();
+                ("humility", b, e)
+            }
+            other => {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "unknown layers preset '{other}' (expected 'blood-moon' or 'humility')"
+                )));
+            }
+        }
+    };
+
+    let report = evaluate_with_dependencies(base, &effects);
+    let topo_order: Vec<u64> = report.trace.iter().map(|entry| entry.effect_id).collect();
+    let cycle_detected = !report.detected_cycles.is_empty();
+    let used_timestamp_fallback = report
+        .trace
+        .iter()
+        .any(|entry| entry.order_reason == OrderReason::TimestampFallbackCycle);
+
+    Ok(json!({
+        "preset": preset_label,
+        "cycle_detected": cycle_detected,
+        "used_timestamp_fallback": used_timestamp_fallback,
+        "detected_cycles": report.detected_cycles,
+        "topological_order": topo_order,
+        "trace": report.trace,
+        "final_characteristics": report.characteristics,
+    }))
+}
+
+fn handle_run_subgame_test(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let depth = usize::try_from(opt_u64(map, "depth", 2)?).unwrap_or(2);
+    let max_depth = usize::try_from(opt_u64(map, "max_depth", 3)?).unwrap_or(3);
+    let starting_life_raw = opt_u64(map, "starting_life", 20)?;
+    let starting_life = i32::try_from(starting_life_raw).unwrap_or(20).max(1);
+
+    if depth == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'depth' must be >= 1".to_owned(),
+        ));
+    }
+
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let mut main_state = GameState::new_game(FormatRules::Commander, vec![p1, p2])?;
+    if let Some(ps) = main_state.players.get_mut(&p1) {
+        ps.life = 39;
+    }
+    if let Some(ps) = main_state.players.get_mut(&p2) {
+        ps.life = 25;
+    }
+    let life_before = json!({
+        "p1": main_state.players[&p1].life,
+        "p2": main_state.players[&p2].life,
+    });
+
+    let cfg = SubgameConfig {
+        max_depth,
+        starting_life,
+        penalty: SubgameLossPenalty::HalveLifeRoundedUp,
+        source_spell_name: "Shahrazad".to_owned(),
+    };
+    let mut session = SubgameSession::new();
+    let mut guard_error: Option<String> = None;
+
+    for level in 0..depth {
+        let mut libs = BTreeMap::new();
+        if level == 0 {
+            let _ = libs.insert(p1, vec![ObjectId(101), ObjectId(102)]);
+            let _ = libs.insert(p2, vec![ObjectId(201)]);
+        } else {
+            let _ = libs.insert(p1, vec![ObjectId(300 + level as u64)]);
+        }
+        let parent_ref = session
+            .active_state()
+            .cloned()
+            .unwrap_or_else(|| main_state.clone());
+        if let Err(err) = session.enter_subgame(cfg.clone(), &parent_ref, libs) {
+            if matches!(err, SubgameError::MaxDepthExceeded { .. }) {
+                guard_error = Some(err.to_string());
+                break;
+            }
+            return Err(err.into());
+        }
+    }
+
+    let max_depth_reached = session.current_depth();
+    let mut total_returned_cards = 0usize;
+    let mut last_life_deltas = BTreeMap::new();
+    let mut current_state = main_state;
+
+    while session.current_depth() > 0 {
+        let losers = if session.current_depth() == 1 {
+            vec![p1, p2]
+        } else {
+            vec![p1]
+        };
+        let (restored, report) = session.resolve_current_subgame(&losers)?;
+        total_returned_cards += report.returned_library_cards;
+        last_life_deltas = report.life_deltas;
+        current_state = restored;
+    }
+
+    let rollback_ok = session.current_depth() == 0;
+    let life_after = json!({
+        "p1": current_state.players[&p1].life,
+        "p2": current_state.players[&p2].life,
+    });
+    let passed = guard_error.is_none() && rollback_ok && max_depth_reached == depth;
+
+    Ok(json!({
+        "passed": passed,
+        "guard_triggered": guard_error.is_some(),
+        "error": guard_error,
+        "depth_requested": depth,
+        "max_depth": max_depth,
+        "max_depth_reached": max_depth_reached,
+        "rollback_ok": rollback_ok,
+        "life_before": life_before,
+        "life_after": life_after,
+        "outer_life_deltas": last_life_deltas,
+        "returned_library_cards": total_returned_cards,
+    }))
+}
+
+fn handle_run_corpus_suite(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let games_per_format = usize::try_from(opt_u64(
+        map,
+        "games_per_format",
+        DEFAULT_GAMES_PER_FORMAT as u64,
+    )?)
+    .unwrap_or(DEFAULT_GAMES_PER_FORMAT);
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+    let max_turns = u32::try_from(opt_u64(
+        map,
+        "max_turns_per_game",
+        u64::from(DEFAULT_MAX_TURNS_PER_GAME),
+    )?)
+    .unwrap_or(DEFAULT_MAX_TURNS_PER_GAME)
+    .max(1);
+    let include_judge = opt_bool(map, "include_judge_scenarios", true)?;
+    let expected_hash = opt_str(map, "expected_hash")?;
+
+    let mut violations = Vec::new();
+    let mut judge_passed = 0usize;
+    let mut judge_total = 0usize;
+    let mut judge_hash_hex = String::new();
+    let mut judge_ok = true;
+
+    if include_judge {
+        let judge_report = run_all_judge_scenarios();
+        judge_total = judge_report.scenario_results.len();
+        judge_passed = judge_report
+            .scenario_results
+            .iter()
+            .filter(|r| r.passed)
+            .count();
+        judge_hash_hex = format!("{:016x}", judge_report.corpus_hash);
+        judge_ok = judge_report.all_passed;
+        violations.extend(judge_report.invariant_violations);
+    }
+
+    let mut corpus_hash = 0u64;
+    let mut corpus_hash_hex = String::new();
+    let mut games_played = 0usize;
+    let mut format_counts = BTreeMap::new();
+    let mut corpus_ok = true;
+    let mut duration_ms = 0u64;
+
+    if games_per_format > 0 {
+        let cfg = CorpusRunConfig {
+            seed,
+            games_per_format,
+            max_turns_per_game: max_turns,
+            ..CorpusRunConfig::default()
+        };
+        let report = run_corpus_suite(&cfg);
+        corpus_hash = report.corpus_hash;
+        corpus_hash_hex = format!("{corpus_hash:016x}");
+        games_played = report.games_played;
+        format_counts = report.format_counts;
+        corpus_ok = report.all_passed;
+        duration_ms = report.duration_ms;
+        violations.extend(report.invariant_violations);
+    }
+
+    let expected_hash_match =
+        expected_hash.map(|expected| corpus_hash_hex.eq_ignore_ascii_case(expected.trim()));
+    let hash_ok = expected_hash_match.unwrap_or(true);
+    let all_passed = judge_ok && corpus_ok && hash_ok && violations.is_empty();
+
+    Ok(json!({
+        "all_passed": all_passed,
+        "games_played": games_played,
+        "seed": seed,
+        "corpus_hash": corpus_hash,
+        "corpus_hash_hex": corpus_hash_hex,
+        "expected_hash_match": expected_hash_match,
+        "judge_scenarios_passed": judge_passed,
+        "judge_scenarios_total": judge_total,
+        "judge_corpus_hash_hex": judge_hash_hex,
+        "format_counts": format_counts,
+        "violations": violations,
+        "duration_ms": duration_ms,
+    }))
+}
+
+fn elapsed_ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.0
+}
+
+fn check_perf_baseline(
+    baseline_path: &Path,
+    metrics: &BTreeMap<String, f64>,
+    default_max_regression_pct: f64,
+) -> Result<(bool, Vec<Value>), EngineMcpError> {
+    let raw = fs::read_to_string(baseline_path)?;
+    let doc: Value = serde_json::from_str(&raw)
+        .map_err(|err| EngineMcpError::InvalidParams(format!("invalid baseline JSON: {err}")))?;
+    let max_reg = doc
+        .get("max_regression_pct")
+        .and_then(Value::as_f64)
+        .unwrap_or(default_max_regression_pct);
+    let mut regressions = Vec::new();
+
+    if let Some(table) = doc
+        .get("engine_metrics")
+        .and_then(Value::as_object)
+        .or_else(|| doc.as_object())
+    {
+        for (metric, measured) in metrics {
+            let Some(entry) = table.get(metric) else {
+                continue;
+            };
+            let (baseline, max_allowed) = if let Some(obj) = entry.as_object() {
+                let b = obj.get("baseline").and_then(Value::as_f64);
+                let m = obj.get("max_allowed").and_then(Value::as_f64);
+                (b, m)
+            } else {
+                (entry.as_f64(), None)
+            };
+
+            if let Some(cap) = max_allowed
+                && *measured > cap
+            {
+                regressions.push(json!({
+                    "metric": metric,
+                    "measured": measured,
+                    "max_allowed": cap,
+                    "reason": "exceeded_max_allowed",
+                }));
+                continue;
+            }
+            if let Some(base) = baseline
+                && base > 0.0
+            {
+                let pct_delta = ((*measured - base) / base) * 100.0;
+                if max_allowed.is_none() && pct_delta > max_reg {
+                    regressions.push(json!({
+                        "metric": metric,
+                        "measured": measured,
+                        "baseline": base,
+                        "delta_pct": pct_delta,
+                        "max_regression_pct": max_reg,
+                        "reason": "exceeded_regression_pct",
+                    }));
+                }
+            }
+        }
+    }
+
+    Ok((regressions.is_empty(), regressions))
+}
+
+fn handle_profile_engine_perf(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let games_per_format = usize::try_from(opt_u64(map, "games_per_format", 5)?).unwrap_or(5);
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+    let max_reg_pct = opt_f64(map, "max_regression_pct", DEFAULT_MAX_REGRESSION_PCT)?;
+    let baseline_path = opt_str(map, "baseline_path")?.map(PathBuf::from);
+
+    let cr_path = resolve_default_cr_path();
+    let t0 = Instant::now();
+    let cr_raw = fs::read_to_string(&cr_path)?;
+    let cr = ComprehensiveRules::parse(&cr_raw)?;
+    let rule_613_8b: RuleNumber = "613.8b"
+        .parse()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("rule parse failed: {err}")))?;
+    let found_rule = cr.get_rule(rule_613_8b).is_some();
+    let cr_parse_lookup_ms = elapsed_ms(t0);
+
+    let (bm_base, bm_effects) = preset_blood_moon_urborg();
+    let (hm_base, hm_effects) = preset_humility_opalescence();
+    let t1 = Instant::now();
+    for _ in 0..100 {
+        let _ = evaluate_with_dependencies(bm_base.clone(), &bm_effects);
+        let _ = evaluate_with_dependencies(hm_base.clone(), &hm_effects);
+    }
+    let layer_eval_us = (t1.elapsed().as_secs_f64() * 1_000_000.0) / 200.0;
+
+    let t2 = Instant::now();
+    let catalog = wild_showcase_catalog();
+    let showcase_26_cards_ms = elapsed_ms(t2);
+
+    let t3 = Instant::now();
+    let judge_report = run_all_judge_scenarios();
+    let judge_20_scenarios_ms = elapsed_ms(t3);
+
+    let t4 = Instant::now();
+    let corpus_report = run_corpus_suite(&CorpusRunConfig {
+        seed,
+        games_per_format,
+        max_turns_per_game: DEFAULT_MAX_TURNS_PER_GAME,
+        ..CorpusRunConfig::default()
+    });
+    let corpus_ms = elapsed_ms(t4);
+
+    let mut metrics = BTreeMap::new();
+    let _ = metrics.insert("cr_parse_lookup_ms".to_owned(), cr_parse_lookup_ms);
+    let _ = metrics.insert("layer_eval_p95_us".to_owned(), layer_eval_us);
+    let _ = metrics.insert("showcase_26_cards_ms".to_owned(), showcase_26_cards_ms);
+    let _ = metrics.insert("judge_20_scenarios_ms".to_owned(), judge_20_scenarios_ms);
+    let _ = metrics.insert("corpus_ms".to_owned(), corpus_ms);
+
+    let (within_budget, regressions) = match baseline_path.as_deref() {
+        Some(path) => check_perf_baseline(path, &metrics, max_reg_pct)?,
+        None => (true, Vec::new()),
+    };
+
+    Ok(json!({
+        "within_budget": within_budget,
+        "cr_rule_613_8b_found": found_rule,
+        "showcase_card_count": catalog.len(),
+        "judge_all_passed": judge_report.all_passed,
+        "corpus_games_played": corpus_report.games_played,
+        "corpus_hash_hex": format!("{:016x}", corpus_report.corpus_hash),
+        "metrics": metrics,
+        "baseline_checked": baseline_path.is_some(),
+        "regressions": regressions,
+    }))
+}
+
+fn sample_valid_asset_manifest() -> AssetPipelineManifest {
+    let identity = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let bones = vec![
+        BoneDef {
+            name: "hips".to_owned(),
+            parent_index: None,
+            humanoid_slot: Some(HumanoidSlot::Hips),
+        },
+        BoneDef {
+            name: "spine".to_owned(),
+            parent_index: Some(0),
+            humanoid_slot: Some(HumanoidSlot::Spine),
+        },
+        BoneDef {
+            name: "head".to_owned(),
+            parent_index: Some(1),
+            humanoid_slot: Some(HumanoidSlot::Head),
+        },
+        BoneDef {
+            name: "left_upper_leg".to_owned(),
+            parent_index: Some(0),
+            humanoid_slot: Some(HumanoidSlot::LeftUpperLeg),
+        },
+        BoneDef {
+            name: "right_upper_leg".to_owned(),
+            parent_index: Some(0),
+            humanoid_slot: Some(HumanoidSlot::RightUpperLeg),
+        },
+    ];
+    let inverse_bind_matrices = vec![identity; bones.len()];
+    AssetPipelineManifest {
+        schema_version: ASSET_PIPELINE_SCHEMA_VERSION.to_owned(),
+        bundle_id: "ci_gate_sample_bundle".to_owned(),
+        lod_budget: LodBudget::default(),
+        meshes: vec![GltfVrmAssetSpec {
+            asset_id: "sample_hero_rig".to_owned(),
+            meshes: Vec::new(),
+            vertex_count: 120,
+            triangle_count: 80,
+            bones,
+            skin_samples: vec![VertexSkinSample {
+                joints: [0, 1, 0, 0],
+                weights: [0.6, 0.4, 0.0, 0.0],
+            }],
+            inverse_bind_matrices,
+            material_refs: vec!["hero_mat".to_owned()],
+            morph_targets: Vec::new(),
+        }],
+        atlas_inputs: vec![
+            AtlasRectInput {
+                id: "card_frame".to_owned(),
+                width: 64,
+                height: 64,
+                padding: 2,
+            },
+            AtlasRectInput {
+                id: "icon_path".to_owned(),
+                width: 32,
+                height: 32,
+                padding: 2,
+            },
+        ],
+        atlas_max_dim: 256,
+        atlas_compression: CompressionFormat::Ktx2Uastc,
+        materials: vec![MaterialManifest {
+            material_id: "hero_mat".to_owned(),
+            pbr_channels: vec![PbrChannelSpec {
+                channel: PbrChannelKind::BaseColor,
+                asset_key: "textures/hero_albedo.ktx2".to_owned(),
+                compression: CompressionFormat::Ktx2Uastc,
+                srgb: true,
+                min_dim: 64,
+                max_dim: 2048,
+            }],
+            hosiery: None,
+            compression_profile: CompressionFormat::Ktx2Uastc,
+        }],
+        audio_stems: vec![
+            AudioStemSpec {
+                id: "boss_phase_1".to_owned(),
+                kind: StemKind::MusicLoop,
+                sample_rate_hz: 48_000,
+                channels: 2,
+                frame_count: 48_000 * 4,
+                loop_start_frame: Some(0),
+                loop_end_frame: Some(48_000 * 4),
+                target_lufs: -16.0,
+                peak_dbtp: -1.5,
+                cloned_voice: false,
+                fallback_voice_id: None,
+                license_tag: "commercial-cleared".to_owned(),
+            },
+            AudioStemSpec {
+                id: "boss_phase_2".to_owned(),
+                kind: StemKind::MusicLoop,
+                sample_rate_hz: 48_000,
+                channels: 2,
+                frame_count: 48_000 * 4,
+                loop_start_frame: Some(0),
+                loop_end_frame: Some(48_000 * 4),
+                target_lufs: -14.0,
+                peak_dbtp: -1.2,
+                cloned_voice: false,
+                fallback_voice_id: None,
+                license_tag: "commercial-cleared".to_owned(),
+            },
+        ],
+        boss_phase_edges: vec![BossPhaseTransitionEdge {
+            from_stem_id: "boss_phase_1".to_owned(),
+            to_stem_id: "boss_phase_2".to_owned(),
+            phase_index: 2,
+            crossfade_ms: 800,
+            stinger_stem_id: None,
+        }],
+        craft_requests: Vec::new(),
+    }
+}
+
+fn sample_valid_scene_doc() -> EfSceneDoc {
+    let mut doc = EfSceneDoc::new("ci_gate_parlor_car", "Parlor Car CI Sample");
+    doc.nodes.push(SceneNode::new(
+        "stage_root",
+        "Stage Root",
+        NodeKind::StageRoot,
+    ));
+    let mut cam = SceneNode::new("cam_main", "Main Camera", NodeKind::CameraRig);
+    cam.parent_id = Some("stage_root".to_owned());
+    doc.nodes.push(cam);
+
+    let mut graph = SceneScriptGraph::new("ci_gate_script");
+    graph.nodes.push(ScriptNode::with_default_ports(
+        "enter",
+        "On Scene Enter",
+        ScriptNodeKind::OnSceneEnter,
+    ));
+    graph.nodes.push(ScriptNode::with_default_ports(
+        "cue",
+        "Play Opening Cue",
+        ScriptNodeKind::PlayAudioCue {
+            cue_id: "boss_phase_1".to_owned(),
+        },
+    ));
+    graph
+        .edges
+        .push(ScriptEdge::new("enter", "exec", "cue", "exec"));
+    doc.script_graph = Some(graph);
+    doc
+}
+
+fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let rules_path = match opt_str(map, "rules_path")? {
+        Some(p) => PathBuf::from(p),
+        None => resolve_default_cr_path(),
+    };
+    let games_per_format = usize::try_from(opt_u64(
+        map,
+        "games_per_format",
+        DEFAULT_GAMES_PER_FORMAT as u64,
+    )?)
+    .unwrap_or(DEFAULT_GAMES_PER_FORMAT);
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+    let expected_hash = opt_str(map, "expected_corpus_hash")?;
+    let min_coverage = opt_f64(
+        map,
+        "min_showcase_coverage_pct",
+        f64::from(MIN_SHOWCASE_COVERAGE_PCT),
+    )? as f32;
+    let baseline_path = opt_str(map, "baseline_path")?.map(PathBuf::from);
+
+    let mut checks = Vec::new();
+    let mut violations = Vec::new();
+
+    // 1. CR mirror integrity & SHA-256 check.
+    let (cr_ok, cr_sha256, cr_detail) = match fs::read(&rules_path) {
+        Ok(bytes) => {
+            let digest = sha256_hex(&bytes);
+            let sha_ok = digest == EXPECTED_CR_SHA256;
+            let text_res = std::str::from_utf8(&bytes)
+                .map_err(|err| format!("utf-8 error: {err}"))
+                .and_then(|s| ComprehensiveRules::parse(s).map_err(|err| err.to_string()));
+            match text_res {
+                Ok(cr) => {
+                    let has_613_8b = "613.8b"
+                        .parse::<RuleNumber>()
+                        .ok()
+                        .and_then(|n| cr.get_rule(n))
+                        .is_some();
+                    let has_727_4 = "727.4"
+                        .parse::<RuleNumber>()
+                        .ok()
+                        .and_then(|n| cr.get_rule(n))
+                        .is_some();
+                    let ok = sha_ok && has_613_8b && has_727_4;
+                    let detail = format!(
+                        "sha256_match={sha_ok}, rule_613_8b={has_613_8b}, rule_727_4={has_727_4}, rules={}",
+                        cr.rules.len()
+                    );
+                    (ok, digest, detail)
+                }
+                Err(err) => (false, digest, format!("parse failed: {err}")),
+            }
+        }
+        Err(err) => (false, String::new(), format!("read failed: {err}")),
+    };
+    checks.push(json!({
+        "name": "cr_mirror_integrity",
+        "passed": cr_ok,
+        "detail": cr_detail,
+    }));
+
+    // 2. 26 wild showcase Oracle card coverage >= threshold.
+    let catalog = wild_showcase_catalog();
+    let showcase_count = catalog.len();
+    let avg_coverage = if catalog.is_empty() {
+        0.0_f32
+    } else {
+        catalog.iter().map(|c| c.metrics.coverage_pct).sum::<f32>() / catalog.len() as f32
+    };
+    let oracle_ok = showcase_count == EXPECTED_SHOWCASE_CARD_COUNT && avg_coverage >= min_coverage;
+    checks.push(json!({
+        "name": "oracle_showcase_coverage",
+        "passed": oracle_ok,
+        "detail": format!("cards={showcase_count}/{EXPECTED_SHOWCASE_CARD_COUNT}, avg_coverage_pct={avg_coverage:.2}, min={min_coverage:.2}"),
+    }));
+
+    // 3. 20/20 Judge Scenarios.
+    let judge_report = run_all_judge_scenarios();
+    let judge_passed = judge_report
+        .scenario_results
+        .iter()
+        .filter(|s| s.passed)
+        .count();
+    let judge_total = judge_report.scenario_results.len();
+    let judge_ok = judge_report.all_passed && judge_passed == EXPECTED_JUDGE_SCENARIO_COUNT;
+    violations.extend(judge_report.invariant_violations);
+    checks.push(json!({
+        "name": "judge_scenarios",
+        "passed": judge_ok,
+        "detail": format!("passed={judge_passed}/{judge_total}, hash={:016x}", judge_report.corpus_hash),
+    }));
+
+    // 4. Deterministic corpus with 0 violations.
+    let corpus_report = run_corpus_suite(&CorpusRunConfig {
+        seed,
+        games_per_format,
+        max_turns_per_game: DEFAULT_MAX_TURNS_PER_GAME,
+        ..CorpusRunConfig::default()
+    });
+    let corpus_hash_hex = format!("{:016x}", corpus_report.corpus_hash);
+    let hash_match = expected_hash
+        .map(|exp| corpus_hash_hex.eq_ignore_ascii_case(exp.trim()))
+        .unwrap_or(true);
+    let corpus_ok = corpus_report.all_passed && hash_match;
+    violations.extend(corpus_report.invariant_violations);
+    checks.push(json!({
+        "name": "deterministic_corpus",
+        "passed": corpus_ok,
+        "detail": format!(
+            "games_played={}, violations={}, hash={corpus_hash_hex}, hash_match={hash_match}",
+            corpus_report.games_played,
+            violations.len()
+        ),
+    }));
+
+    // 5. Sample ef-asset-pipeline manifest validation.
+    let asset_summary = validate_asset_manifest(
+        &sample_valid_asset_manifest(),
+        DistributionProfile::Commercial,
+    );
+    checks.push(json!({
+        "name": "asset_pipeline_manifest",
+        "passed": asset_summary.passed,
+        "detail": format!("bundle={}, total_issues={}", asset_summary.bundle_id, asset_summary.total_issues),
+    }));
+
+    // 6. Sample ef-scene-studio doc/script validation.
+    let sample_scene = sample_valid_scene_doc();
+    let scene_report = validate_scene_doc(&sample_scene);
+    let scene_digest = compute_scene_digest(&sample_scene);
+    checks.push(json!({
+        "name": "scene_studio_validation",
+        "passed": scene_report.valid,
+        "detail": format!("scene_id={}, issues={}, digest={scene_digest:016x}", sample_scene.scene_id, scene_report.issues.len()),
+    }));
+
+    let mut perf_ok = true;
+    if let Some(bp) = baseline_path.as_deref() {
+        let mut metrics = BTreeMap::new();
+        let _ = metrics.insert(
+            "judge_20_scenarios_ms".to_owned(),
+            judge_report.duration_ms as f64,
+        );
+        let _ = metrics.insert(
+            "corpus_120_games_ms".to_owned(),
+            corpus_report.duration_ms as f64,
+        );
+        let (ok, regs) = check_perf_baseline(bp, &metrics, DEFAULT_MAX_REGRESSION_PCT)?;
+        perf_ok = ok;
+        checks.push(json!({
+            "name": "perf_baseline_ratchet",
+            "passed": ok,
+            "detail": format!("regressions={}", regs.len()),
+        }));
+    }
+
+    let passed = cr_ok
+        && oracle_ok
+        && judge_ok
+        && corpus_ok
+        && asset_summary.passed
+        && scene_report.valid
+        && perf_ok;
+    let exit_code = if passed {
+        0
+    } else if !hash_match {
+        2
+    } else if !perf_ok {
+        3
+    } else {
+        1
+    };
+
+    Ok(json!({
+        "passed": passed,
+        "status": if passed { "pass" } else { "fail" },
+        "exit_code": exit_code,
+        "checks": checks,
+        "cr_sha256": cr_sha256,
+        "showcase_cards": showcase_count,
+        "showcase_coverage_pct": avg_coverage,
+        "judge_passed": judge_passed,
+        "judge_total": judge_total,
+        "games_played": corpus_report.games_played,
+        "corpus_hash": corpus_report.corpus_hash,
+        "corpus_hash_hex": corpus_hash_hex,
+        "violations": violations,
+    }))
+}
+
+fn parse_distribution_profile(raw: &str) -> Result<DistributionProfile, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "commercial" => Ok(DistributionProfile::Commercial),
+        "non_commercial" | "non-commercial" | "noncommercial" => {
+            Ok(DistributionProfile::NonCommercial)
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid distribution_profile '{other}' (expected 'commercial' or 'non-commercial')"
+        ))),
+    }
+}
+
+fn handle_validate_asset_manifest(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let manifest: AssetPipelineManifest =
+        parse_typed_arg(map, "manifest_json", &["manifest"], "AssetPipelineManifest")?;
+    let profile_raw = opt_str(map, "distribution_profile")?
+        .or(opt_str(map, "profile")?)
+        .unwrap_or("commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    let summary = validate_asset_manifest(&manifest, profile);
+    let mesh_ok = summary.mesh_reports.iter().all(|r| r.issues.is_empty());
+    let atlas_ok = summary.atlas_error.is_none();
+    let materials_ok = summary.material_reports.iter().all(|r| r.issues.is_empty());
+    let audio_ok = summary.audio_report.passed;
+    let plans_ok = summary.craft_errors.is_empty();
+
+    Ok(json!({
+        "passed": summary.passed,
+        "valid": summary.passed,
+        "mesh_ok": mesh_ok,
+        "atlas_ok": atlas_ok,
+        "materials_ok": materials_ok,
+        "audio_ok": audio_ok,
+        "plans_ok": plans_ok,
+        "total_issues": summary.total_issues,
+        "summary": summary,
+    }))
+}
+
+fn handle_inspect_scene(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let doc: EfSceneDoc = parse_typed_arg(map, "scene_json", &["scene"], "EfSceneDoc")?;
+    let report = validate_scene_doc(&doc);
+    let digest = compute_scene_digest(&doc);
+
+    Ok(json!({
+        "valid": report.valid,
+        "schema_version": doc.schema_version,
+        "scene_id": doc.scene_id,
+        "title": doc.title,
+        "node_count": doc.nodes.len(),
+        "has_script_graph": doc.script_graph.is_some(),
+        "scene_digest": digest,
+        "scene_digest_hex": format!("{digest:016x}"),
+        "diagnostics": report,
+    }))
+}
+
+fn handle_apply_scene_edit(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let original: EfSceneDoc = parse_typed_arg(map, "scene_json", &["scene"], "EfSceneDoc")?;
+    let cmd: SceneEditCommand =
+        parse_typed_arg(map, "command_json", &["command"], "SceneEditCommand")?;
+    let dry_run = opt_bool(map, "dry_run", false)?;
+
+    let mut working = original.clone();
+    let mut history = SceneHistoryStack::new(DEFAULT_MAX_HISTORY_DEPTH);
+    let outcome = apply_edit(&mut working, &mut history, cmd)?;
+    let returned_scene = if dry_run { original } else { working };
+
+    Ok(json!({
+        "applied": !dry_run,
+        "dry_run": dry_run,
+        "scene_digest_before": outcome.digest_before,
+        "scene_digest_before_hex": format!("{:016x}", outcome.digest_before),
+        "scene_digest_after": outcome.digest_after,
+        "scene_digest_after_hex": format!("{:016x}", outcome.digest_after),
+        "outcome": outcome,
+        "scene": returned_scene,
+    }))
+}
+
+fn handle_validate_script_graph(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let raw_val: Value = if let Some(s) = opt_str(map, "script_graph_json")? {
+        serde_json::from_str(s).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid script_graph_json: {err}"))
+        })?
+    } else if let Some(v) = map.get("script_graph").filter(|v| !v.is_null()) {
+        v.clone()
+    } else if let Some(v) = map.get("graph").filter(|v| !v.is_null()) {
+        v.clone()
+    } else {
+        return Err(EngineMcpError::InvalidParams(
+            "missing required SceneScriptGraph parameter ('script_graph_json' or 'graph')"
+                .to_owned(),
+        ));
+    };
+
+    let graph: SceneScriptGraph =
+        if let Ok(g) = serde_json::from_value::<SceneScriptGraph>(raw_val.clone()) {
+            g
+        } else {
+            let doc: EfSceneDoc = serde_json::from_value(raw_val).map_err(|err| {
+                EngineMcpError::InvalidParams(format!(
+                    "payload is neither valid SceneScriptGraph nor EfSceneDoc JSON: {err}"
+                ))
+            })?;
+            doc.script_graph.ok_or_else(|| {
+                EngineMcpError::InvalidParams(
+                    "supplied EfSceneDoc contains no embedded script_graph".to_owned(),
+                )
+            })?
+        };
+
+    let report = validate_script_graph(&graph);
+    Ok(json!({
+        "valid": report.valid,
+        "graph_id": graph.graph_id,
+        "node_count": graph.nodes.len(),
+        "edge_count": graph.edges.len(),
+        "topological_order": report.topo_order,
+        "cycle_nodes": report.cycle_nodes,
+        "issues": report.issues,
+    }))
+}
+
+/// Computes a lowercase hexadecimal FIPS 180-4 SHA-256 digest with zero external dependencies.
+#[must_use]
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
+        0xc671_78f2,
+    ];
+
+    let mut h: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity(data.len() + 72);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in padded.as_chunks::<64>().0 {
+        let mut w = [0u32; 64];
+        for (idx, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[idx] = u32::from_be_bytes(*word);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    let mut out = String::with_capacity(64);
+    for word in h {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{word:08x}");
+    }
+    out
+}

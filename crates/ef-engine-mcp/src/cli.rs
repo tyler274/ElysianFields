@@ -1,0 +1,718 @@
+//! Zero-dependency developer CLI parser and dispatcher for `ef-cli`.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::tools::{call_tool, list_tool_definitions};
+
+/// Output formatting preference selected via `--json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliOutputMode {
+    /// Human-readable text summary.
+    Human,
+    /// Pretty-printed JSON stdout.
+    Json,
+}
+
+/// Supported preset selectors for `ef-cli engine layers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerPreset {
+    /// *Blood Moon* + *Urborg* CR 613.8 acyclic dependency.
+    BloodMoonUrborg,
+    /// *Humility* + *Opalescence* CR 613.8b cycle fallback.
+    HumilityOpalescence,
+}
+
+impl LayerPreset {
+    fn as_tool_str(self) -> &'static str {
+        match self {
+            Self::BloodMoonUrborg => "blood-moon",
+            Self::HumilityOpalescence => "humility",
+        }
+    }
+}
+
+/// Supported edit execution mode for `ef-cli scene edit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditExecutionMode {
+    /// Commit the edit and emit the updated scene document.
+    Apply,
+    /// Validate and preview digest changes without committing.
+    DryRun,
+}
+
+/// Structured command produced by [`parse_args`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliCommand {
+    /// Print CLI usage help.
+    Help,
+    /// `cr lookup <rule_id> [--rules <path>] [--json]`
+    CrLookup {
+        query: String,
+        rules_path: Option<PathBuf>,
+        mode: CliOutputMode,
+    },
+    /// `engine inspect [--json]`
+    EngineInspect { mode: CliOutputMode },
+    /// `engine step [--steps <n>] [--json]`
+    EngineStep { steps: u64, mode: CliOutputMode },
+    /// `engine layers [--preset blood-moon|humility] [--json]`
+    EngineLayers {
+        preset: LayerPreset,
+        mode: CliOutputMode,
+    },
+    /// `engine subgame [--depth <n>] [--max-depth <n>] [--json]`
+    EngineSubgame {
+        depth: u64,
+        max_depth: u64,
+        mode: CliOutputMode,
+    },
+    /// `corpus run [--games-per-format <n>] [--seed <n>] [--json]`
+    CorpusRun {
+        games_per_format: u64,
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `perf profile [--baseline <path>] [--json]`
+    PerfProfile {
+        baseline_path: Option<PathBuf>,
+        mode: CliOutputMode,
+    },
+    /// `ci verify [--rules <path>] [--baseline <path>] [--games-per-format <n>] [--json]`
+    CiVerify {
+        rules_path: Option<PathBuf>,
+        baseline_path: Option<PathBuf>,
+        games_per_format: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `asset validate --manifest <path> [--profile commercial|non-commercial] [--json]`
+    AssetValidate {
+        manifest_path: PathBuf,
+        profile: String,
+        mode: CliOutputMode,
+    },
+    /// `scene inspect --scene <path> [--json]`
+    SceneInspect {
+        scene_path: PathBuf,
+        mode: CliOutputMode,
+    },
+    /// `scene edit --scene <path> --command <path> [--dry-run] [--json]`
+    SceneEdit {
+        scene_path: PathBuf,
+        command_path: PathBuf,
+        execution: EditExecutionMode,
+        mode: CliOutputMode,
+    },
+    /// `scene validate-script --graph <path> [--json]`
+    SceneValidateScript {
+        graph_path: PathBuf,
+        mode: CliOutputMode,
+    },
+    /// `mcp list-tools [--json]`
+    McpListTools { mode: CliOutputMode },
+}
+
+/// Deterministic exit code and rendered output returned by [`run_cli`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliRunResult {
+    /// Exit status (`0` OK, `1` check failed, `2` usage error).
+    pub exit_code: i32,
+    /// Rendered stdout (or stderr message on usage error).
+    pub output: String,
+}
+
+const HELP_TEXT: &str = "\
+ef-cli - Unified headless developer CLI for Elysian Fields
+
+USAGE:
+  ef-cli cr lookup <rule_id> [--rules <path>] [--json]
+  ef-cli engine inspect [--json]
+  ef-cli engine step [--steps <n>] [--json]
+  ef-cli engine layers [--preset blood-moon|humility] [--json]
+  ef-cli engine subgame [--depth <n>] [--max-depth <n>] [--json]
+  ef-cli corpus run [--games-per-format <n>] [--seed <n>] [--json]
+  ef-cli perf profile [--baseline <path>] [--json]
+  ef-cli ci verify [--rules <path>] [--baseline <path>] [--games-per-format <n>] [--json]
+  ef-cli asset validate --manifest <path> [--profile commercial|non-commercial] [--json]
+  ef-cli scene inspect --scene <path> [--json]
+  ef-cli scene edit --scene <path> --command <path> [--dry-run] [--json]
+  ef-cli scene validate-script --graph <path> [--json]
+  ef-cli mcp list-tools [--json]
+  ef-cli --help | -h
+";
+
+fn take_value(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
+    let next = args
+        .get(*idx + 1)
+        .ok_or_else(|| format!("missing value for flag '{flag}'"))?;
+    *idx += 1;
+    Ok(next.clone())
+}
+
+fn parse_u64_flag(args: &[String], idx: &mut usize, flag: &str) -> Result<u64, String> {
+    let raw = take_value(args, idx, flag)?;
+    raw.parse::<u64>()
+        .map_err(|err| format!("invalid integer for '{flag}' ('{raw}'): {err}"))
+}
+
+/// Parses CLI arguments (excluding argv[0]) into a typed [`CliCommand`].
+pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
+    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+        return Ok(CliCommand::Help);
+    }
+
+    let first = args[0].as_str();
+    let second = args.get(1).map(String::as_str);
+
+    match (first, second) {
+        ("cr", Some("lookup")) => parse_cr_lookup(&args[2..]),
+        ("engine", Some("inspect")) => Ok(CliCommand::EngineInspect {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("engine", Some("step")) => parse_engine_step(&args[2..]),
+        ("engine", Some("layers")) => parse_engine_layers(&args[2..]),
+        ("engine", Some("subgame")) => parse_engine_subgame(&args[2..]),
+        ("corpus", Some("run")) => parse_corpus_run(&args[2..]),
+        ("perf", Some("profile")) => parse_perf_profile(&args[2..]),
+        ("ci", Some("verify")) => parse_ci_verify(&args[2..]),
+        ("asset", Some("validate")) => parse_asset_validate(&args[2..]),
+        ("scene", Some("inspect")) => parse_scene_inspect(&args[2..]),
+        ("scene", Some("edit")) => parse_scene_edit(&args[2..]),
+        ("scene", Some("validate-script")) => parse_scene_validate_script(&args[2..]),
+        ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        _ => Err(format!(
+            "unrecognized command '{}'; run with --help for usage",
+            args.join(" ")
+        )),
+    }
+}
+
+fn parse_mode_only(args: &[String]) -> Result<CliOutputMode, String> {
+    let mut mode = CliOutputMode::Human;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unexpected argument '{other}'")),
+        }
+    }
+    Ok(mode)
+}
+
+fn parse_cr_lookup(args: &[String]) -> Result<CliCommand, String> {
+    let mut query: Option<String> = None;
+    let mut rules_path: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--rules" => rules_path = Some(PathBuf::from(take_value(args, &mut i, "--rules")?)),
+            "--json" => mode = CliOutputMode::Json,
+            other if other.starts_with('-') => {
+                return Err(format!("unknown flag '{other}' for 'cr lookup'"));
+            }
+            pos => {
+                if query.is_some() {
+                    return Err(format!("unexpected extra positional argument '{pos}'"));
+                }
+                query = Some(pos.to_owned());
+            }
+        }
+        i += 1;
+    }
+
+    let query = query.ok_or_else(|| "missing required <rule_id> for 'cr lookup'".to_owned())?;
+    Ok(CliCommand::CrLookup {
+        query,
+        rules_path,
+        mode,
+    })
+}
+
+fn parse_engine_step(args: &[String]) -> Result<CliCommand, String> {
+    let mut steps = 1u64;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--steps" => steps = parse_u64_flag(args, &mut i, "--steps")?,
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'engine step'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::EngineStep { steps, mode })
+}
+
+fn parse_engine_layers(args: &[String]) -> Result<CliCommand, String> {
+    let mut preset = LayerPreset::BloodMoonUrborg;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--preset" => {
+                let raw = take_value(args, &mut i, "--preset")?;
+                preset = match raw.as_str() {
+                    "blood-moon" | "blood_moon" => LayerPreset::BloodMoonUrborg,
+                    "humility" | "humility_opalescence" => LayerPreset::HumilityOpalescence,
+                    other => {
+                        return Err(format!(
+                            "invalid preset '{other}' (expected 'blood-moon' or 'humility')"
+                        ));
+                    }
+                };
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'engine layers'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::EngineLayers { preset, mode })
+}
+
+fn parse_engine_subgame(args: &[String]) -> Result<CliCommand, String> {
+    let mut depth = 2u64;
+    let mut max_depth = 3u64;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--depth" => depth = parse_u64_flag(args, &mut i, "--depth")?,
+            "--max-depth" => max_depth = parse_u64_flag(args, &mut i, "--max-depth")?,
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'engine subgame'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::EngineSubgame {
+        depth,
+        max_depth,
+        mode,
+    })
+}
+
+fn parse_corpus_run(args: &[String]) -> Result<CliCommand, String> {
+    let mut games_per_format = 20u64;
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--games-per-format" => {
+                games_per_format = parse_u64_flag(args, &mut i, "--games-per-format")?;
+            }
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'corpus run'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::CorpusRun {
+        games_per_format,
+        seed,
+        mode,
+    })
+}
+
+fn parse_perf_profile(args: &[String]) -> Result<CliCommand, String> {
+    let mut baseline_path: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--baseline" => {
+                baseline_path = Some(PathBuf::from(take_value(args, &mut i, "--baseline")?));
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'perf profile'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::PerfProfile {
+        baseline_path,
+        mode,
+    })
+}
+
+fn parse_ci_verify(args: &[String]) -> Result<CliCommand, String> {
+    let mut rules_path: Option<PathBuf> = None;
+    let mut baseline_path: Option<PathBuf> = None;
+    let mut games_per_format: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--rules" => rules_path = Some(PathBuf::from(take_value(args, &mut i, "--rules")?)),
+            "--baseline" => {
+                baseline_path = Some(PathBuf::from(take_value(args, &mut i, "--baseline")?));
+            }
+            "--games-per-format" => {
+                games_per_format = Some(parse_u64_flag(args, &mut i, "--games-per-format")?);
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'ci verify'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::CiVerify {
+        rules_path,
+        baseline_path,
+        games_per_format,
+        mode,
+    })
+}
+
+fn parse_asset_validate(args: &[String]) -> Result<CliCommand, String> {
+    let mut manifest_path: Option<PathBuf> = None;
+    let mut profile = "commercial".to_owned();
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--manifest" => {
+                manifest_path = Some(PathBuf::from(take_value(args, &mut i, "--manifest")?));
+            }
+            "--profile" => {
+                profile = take_value(args, &mut i, "--profile")?;
+                match profile.as_str() {
+                    "commercial" | "non-commercial" | "non_commercial" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid profile '{other}' (expected 'commercial' or 'non-commercial')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'asset validate'")),
+        }
+        i += 1;
+    }
+    let manifest_path =
+        manifest_path.ok_or_else(|| "missing required --manifest <path>".to_owned())?;
+    Ok(CliCommand::AssetValidate {
+        manifest_path,
+        profile,
+        mode,
+    })
+}
+
+fn parse_scene_inspect(args: &[String]) -> Result<CliCommand, String> {
+    let mut scene_path: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--scene" => scene_path = Some(PathBuf::from(take_value(args, &mut i, "--scene")?)),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'scene inspect'")),
+        }
+        i += 1;
+    }
+    let scene_path = scene_path.ok_or_else(|| "missing required --scene <path>".to_owned())?;
+    Ok(CliCommand::SceneInspect { scene_path, mode })
+}
+
+fn parse_scene_edit(args: &[String]) -> Result<CliCommand, String> {
+    let mut scene_path: Option<PathBuf> = None;
+    let mut command_path: Option<PathBuf> = None;
+    let mut execution = EditExecutionMode::Apply;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--scene" => scene_path = Some(PathBuf::from(take_value(args, &mut i, "--scene")?)),
+            "--command" => {
+                command_path = Some(PathBuf::from(take_value(args, &mut i, "--command")?));
+            }
+            "--dry-run" => execution = EditExecutionMode::DryRun,
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'scene edit'")),
+        }
+        i += 1;
+    }
+    let scene_path = scene_path.ok_or_else(|| "missing required --scene <path>".to_owned())?;
+    let command_path =
+        command_path.ok_or_else(|| "missing required --command <path>".to_owned())?;
+    Ok(CliCommand::SceneEdit {
+        scene_path,
+        command_path,
+        execution,
+        mode,
+    })
+}
+
+fn parse_scene_validate_script(args: &[String]) -> Result<CliCommand, String> {
+    let mut graph_path: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--graph" => graph_path = Some(PathBuf::from(take_value(args, &mut i, "--graph")?)),
+            "--json" => mode = CliOutputMode::Json,
+            other => {
+                return Err(format!(
+                    "unknown flag '{other}' for 'scene validate-script'"
+                ));
+            }
+        }
+        i += 1;
+    }
+    let graph_path = graph_path.ok_or_else(|| "missing required --graph <path>".to_owned())?;
+    Ok(CliCommand::SceneValidateScript { graph_path, mode })
+}
+
+fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
+    match mode {
+        CliOutputMode::Json => {
+            serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_owned())
+        }
+        CliOutputMode::Human => {
+            let pretty = serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_owned());
+            format!("[{label}]\n{pretty}")
+        }
+    }
+}
+
+fn check_passed_exit(value: &Value, keys: &[&str]) -> i32 {
+    for key in keys {
+        if let Some(flag) = value.get(*key).and_then(Value::as_bool) {
+            return if flag { 0 } else { 1 };
+        }
+    }
+    0
+}
+
+/// Parses and executes a CLI invocation, returning a deterministic exit code and output string.
+#[must_use]
+pub fn run_cli(args: &[String]) -> CliRunResult {
+    let cmd = match parse_args(args) {
+        Ok(c) => c,
+        Err(msg) => {
+            return CliRunResult {
+                exit_code: 2,
+                output: format!("usage error: {msg}"),
+            };
+        }
+    };
+
+    match cmd {
+        CliCommand::Help => CliRunResult {
+            exit_code: 0,
+            output: HELP_TEXT.to_owned(),
+        },
+        CliCommand::McpListTools { mode } => {
+            let defs = list_tool_definitions();
+            let val = json!({
+                "count": defs.len(),
+                "tools": defs,
+            });
+            CliRunResult {
+                exit_code: 0,
+                output: render_output(&val, mode, "mcp list-tools"),
+            }
+        }
+        CliCommand::CrLookup {
+            query,
+            rules_path,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("query".to_owned(), json!(query));
+            if let Some(p) = rules_path {
+                let _ = payload.insert("rules_path".to_owned(), json!(p.display().to_string()));
+            }
+            exec_tool("lookup_cr_rule", Value::Object(payload), mode, &[])
+        }
+        CliCommand::EngineInspect { mode } => exec_tool("inspect_game_state", json!({}), mode, &[]),
+        CliCommand::EngineStep { steps, mode } => {
+            exec_tool("step_simulation", json!({ "steps": steps }), mode, &[])
+        }
+        CliCommand::EngineLayers { preset, mode } => exec_tool(
+            "explain_layers",
+            json!({ "preset": preset.as_tool_str() }),
+            mode,
+            &[],
+        ),
+        CliCommand::EngineSubgame {
+            depth,
+            max_depth,
+            mode,
+        } => exec_tool(
+            "run_subgame_test",
+            json!({ "depth": depth, "max_depth": max_depth }),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::CorpusRun {
+            games_per_format,
+            seed,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("games_per_format".to_owned(), json!(games_per_format));
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "run_corpus_suite",
+                Value::Object(payload),
+                mode,
+                &["all_passed"],
+            )
+        }
+        CliCommand::PerfProfile {
+            baseline_path,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(p) = baseline_path {
+                let _ = payload.insert("baseline_path".to_owned(), json!(p.display().to_string()));
+            }
+            exec_tool(
+                "profile_engine_perf",
+                Value::Object(payload),
+                mode,
+                &["within_budget"],
+            )
+        }
+        CliCommand::CiVerify {
+            rules_path,
+            baseline_path,
+            games_per_format,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(p) = rules_path {
+                let _ = payload.insert("rules_path".to_owned(), json!(p.display().to_string()));
+            }
+            if let Some(p) = baseline_path {
+                let _ = payload.insert("baseline_path".to_owned(), json!(p.display().to_string()));
+            }
+            if let Some(g) = games_per_format {
+                let _ = payload.insert("games_per_format".to_owned(), json!(g));
+            }
+            exec_tool("verify_ci_gate", Value::Object(payload), mode, &["passed"])
+        }
+        CliCommand::AssetValidate {
+            manifest_path,
+            profile,
+            mode,
+        } => match fs::read_to_string(&manifest_path) {
+            Ok(raw) => exec_tool(
+                "validate_asset_manifest",
+                json!({ "manifest_json": raw, "distribution_profile": profile }),
+                mode,
+                &["passed"],
+            ),
+            Err(err) => CliRunResult {
+                exit_code: 2,
+                output: format!(
+                    "usage error: failed to read manifest '{}': {err}",
+                    manifest_path.display()
+                ),
+            },
+        },
+        CliCommand::SceneInspect { scene_path, mode } => match fs::read_to_string(&scene_path) {
+            Ok(raw) => exec_tool(
+                "inspect_scene",
+                json!({ "scene_json": raw }),
+                mode,
+                &["valid"],
+            ),
+            Err(err) => CliRunResult {
+                exit_code: 2,
+                output: format!(
+                    "usage error: failed to read scene '{}': {err}",
+                    scene_path.display()
+                ),
+            },
+        },
+        CliCommand::SceneEdit {
+            scene_path,
+            command_path,
+            execution,
+            mode,
+        } => {
+            let scene_raw = match fs::read_to_string(&scene_path) {
+                Ok(s) => s,
+                Err(err) => {
+                    return CliRunResult {
+                        exit_code: 2,
+                        output: format!(
+                            "usage error: failed to read scene '{}': {err}",
+                            scene_path.display()
+                        ),
+                    };
+                }
+            };
+            let cmd_raw = match fs::read_to_string(&command_path) {
+                Ok(s) => s,
+                Err(err) => {
+                    return CliRunResult {
+                        exit_code: 2,
+                        output: format!(
+                            "usage error: failed to read command '{}': {err}",
+                            command_path.display()
+                        ),
+                    };
+                }
+            };
+            exec_tool(
+                "apply_scene_edit",
+                json!({
+                    "scene_json": scene_raw,
+                    "command_json": cmd_raw,
+                    "dry_run": execution == EditExecutionMode::DryRun,
+                }),
+                mode,
+                &[],
+            )
+        }
+        CliCommand::SceneValidateScript { graph_path, mode } => {
+            match fs::read_to_string(&graph_path) {
+                Ok(raw) => exec_tool(
+                    "validate_script_graph",
+                    json!({ "script_graph_json": raw }),
+                    mode,
+                    &["valid"],
+                ),
+                Err(err) => CliRunResult {
+                    exit_code: 2,
+                    output: format!(
+                        "usage error: failed to read script graph '{}': {err}",
+                        graph_path.display()
+                    ),
+                },
+            }
+        }
+    }
+}
+
+fn exec_tool(
+    tool_name: &str,
+    args: Value,
+    mode: CliOutputMode,
+    pass_keys: &[&str],
+) -> CliRunResult {
+    match call_tool(tool_name, args) {
+        Ok(val) => {
+            let exit_code = check_passed_exit(&val, pass_keys);
+            CliRunResult {
+                exit_code,
+                output: render_output(&val, mode, tool_name),
+            }
+        }
+        Err(err) => CliRunResult {
+            exit_code: 1,
+            output: match mode {
+                CliOutputMode::Json => json!({ "error": err.to_string() }).to_string(),
+                CliOutputMode::Human => format!("error ({tool_name}): {err}"),
+            },
+        },
+    }
+}

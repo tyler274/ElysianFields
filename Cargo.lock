@@ -2280,6 +2280,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-card-assets"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-pipeline",
+ "ef-cloth-hair-sim",
+ "ef-hsr-sets",
+ "ef-stage3d-core",
+ "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-clinic-client"
 version = "0.1.0"
 dependencies = [
@@ -2410,6 +2424,27 @@ name = "ef-encoder"
 version = "0.1.0"
 dependencies = [
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-engine-mcp"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-pipeline",
+ "ef-currency-wars",
+ "ef-hsr-sets",
+ "ef-mtg-corpus",
+ "ef-mtg-cr",
+ "ef-mtg-oracle",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
+ "ef-roguelike-core",
+ "ef-roguelike-pvpve",
+ "ef-scene-studio",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
