@@ -1,0 +1,18 @@
+[package]
+name = "ef-arena-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless Arena-grade UX brain: auto-tapper, priority stops, stack and combat preview models, and adaptive onboarding tooltips."
+
+[dependencies]
+ef-mtg-cards = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-mtg-tutorial = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

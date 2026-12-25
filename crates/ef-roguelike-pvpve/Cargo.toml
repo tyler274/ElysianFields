@@ -1,0 +1,19 @@
+[package]
+name = "ef-roguelike-pvpve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless experimental PvPvE roguelike betrayal layer enabling dynamic co-op defection, trash-can rummaging, suspicion redaction, and heist win conditions."
+
+[dependencies]
+ef-currency-wars = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-roguelike-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

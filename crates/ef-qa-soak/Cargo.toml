@@ -1,0 +1,22 @@
+[package]
+name = "ef-qa-soak"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic multi-game Commander and multi-run roguelike QA soak harness verifying invariants across 1,000+ simulations."
+
+[dependencies]
+ef-currency-wars = { workspace = true }
+ef-hsr-sets = { workspace = true }
+ef-mtg-cards = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-roguelike-core = { workspace = true }
+ef-story-duel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

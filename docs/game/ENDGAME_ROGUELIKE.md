@@ -244,3 +244,43 @@ Endgame modes reuse the live-switchable 4-tier **`GuidanceLevel`** policy (`Hand
 - **Zero GPU / OS Coupling:** Both `ef-roguelike-core` and `ef-currency-wars` depend solely on `ef-mtg-rules`, `serde`, `serde_json`, and `thiserror` (`edition = "2024"`, workspace lints enabled). They compile identically on host, authoritative server, and `wasm32`.
 - **Single Source of Synergy Truth:** Solo and co-op modes share `evaluate_equations_from_counts` and `evaluate_bonds`, preventing rule drift between 1-player runs and 4-player Archenemy pods.
 - **Related Specifications:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`HSR_PLANAR_SETS.md`](./HSR_PLANAR_SETS.md) · [`INSCRYPTION_META_DESIGN.md`](./INSCRYPTION_META_DESIGN.md) · [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)
+
+---
+
+## 7. Experimental PvPvE Mode: The Trashy Raccoon Betrayal
+
+Implemented in the headless **`ef-roguelike-pvpve`** crate, *The Trashy Raccoon* layers optional social-deduction defection onto 2–4 player co-op raids without altering the baseline cooperative contract.
+
+### 7.1 Strict Lobby Opt-In (`PureCoOpOnly` Default)
+
+- **`BetrayalLobbyRule::PureCoOpOnly` (Default):** Fails closed with `PvPvEError::BetrayalDisabled` on every betrayal command—pure co-op squads can never be ambushed by an unannounced traitor.
+- **`BetrayalLobbyRule::PvPvEBetrayalEnabled { extraction_stash_target, max_syndicate_size }`:** Explicitly enables covert sabotage, overt betrayal, accusations, Trash Syndicates, and Dumpster Escape Pod extraction for consenting pods.
+
+### 7.2 Covert-to-Overt Lifecycle & Auto-Unmasking
+
+| Stage | State | Allowed Actions & Consequences |
+| --- | --- | --- |
+| **Loyalist** | `Allegiance::Loyalist` | Defends `loyalist_squad_hp` and `shared_loot_gold`; may accuse suspects or declare overt betrayal |
+| **Covert Raccoon** | `Allegiance::CovertRaccoon` | Rummages domain trash cans (`RummageTrashcan`), skims `shared_loot_gold` (`SkimSharedLoot`), and slips negative curios (`SlipNegativeCurio`); every illicit move raises hidden `suspicion` |
+| **Auto-Unmask (`100+`)** | `Allegiance::OvertRaccoon { mode: SoloHeist, .. }` | Reaching `suspicion >= 100` automatically unmasks the thief, detaches them from the Loyalist pool, assigns `personal_hp` and `bounty_gold`, and fires `"aha-trashcan-betrayal-stinger"` |
+| **Overt Betrayal** | `OvertRaccoon` / `RaccoonSyndicate` | Voluntarily breaks ranks (`SoloHeist`, `BossOpportunist`, or `FormTrashSyndicate`), fires `"aha-trashcan-betrayal-stinger"`, and opens lawful PvP targeting against Loyalists and rival raccoons |
+
+### 7.3 Trash Syndicates & Dumpster Extraction Win Condition
+
+- **Trash Syndicate Alliances:** An overt raccoon in `FormTrashSyndicate` stance can invite partners (`AcceptSyndicate`) up to `max_syndicate_size`. Syndicate allies cannot PvP-target one another (friendly fire blocked) and pool their `stash_value` toward extraction.
+- **Formal Accusations (`AccuseSeat`):** Catching a `CovertRaccoon` unmasks them immediately, fires `"aha-trashcan-betrayal-stinger"`, and awards Loyalist bounty gold. Falsely accusing an innocent `Loyalist` pays table compensation gold and raises `chaos_meter`.
+- **Dumpster Escape Pod (`AttemptDumpsterExtraction`):** Any `OvertRaccoon` or `RaccoonSyndicate` meeting `extraction_stash_target` claims an immediate `PvPvEOutcome::RaccoonHeistVictory { winners }` before Loyalists finish the boss (`LoyalistVictory`) or wipe (`BossWipeDefeat`).
+
+### 7.4 Fog-of-War Suspicion Redaction
+
+`redact_pvpve_for_seat(state, viewer)` enforces strict seat-based visibility:
+
+- **Loyalists** observe only `RedactedAllegianceView::LoyalistOrUnproven { suspicion_tier }` (`Calm` `0..=24`, `Shifty` `25..=59`, `RattlingCans` `60..=99`, `CaughtRedHanded` `100+`)—never the `CovertRaccoon` variant, exact `suspicion`, `stolen_gold`, or `contraband_curios`.
+- **Covert raccoons** see `SelfCovertRaccoon` strictly for their own seat.
+- **Victims** see only `own_planted_curios` slipped onto their own seat.
+
+### 7.5 Onboarding & Fairness Safeguards
+
+- The mode is strictly opt-in behind `PvPvEBetrayalEnabled`; newcomers using **`HandHeld`** or **`ContextualHints`** in standard co-op remain completely shielded from betrayal mechanics.
+- In opted-in betrayal pods, `HandHeld` clarifies coarse `SuspicionTier` meanings, false-accusation compensation rules, and PvP targeting boundaries before confirming an action—without ever leaking hidden covert roles.
+- Consistent with co-op raids, PvPvE pods run forward deterministically with full `serde_json` snapshot parity and no mid-turn rewind once hidden rolls or accusations commit.

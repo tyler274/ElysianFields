@@ -1983,6 +1983,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "ef-arena-ux"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cards",
+ "ef-mtg-rules",
+ "ef-mtg-tutorial",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-boundaries"
 version = "0.1.0"
 dependencies = [
@@ -2121,6 +2133,24 @@ name = "ef-extension"
 version = "0.1.0"
 dependencies = [
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-game-shell"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "bevy",
+ "ef-currency-wars",
+ "ef-hsr-sets",
+ "ef-mtg-rules",
+ "ef-mtg-tutorial",
+ "ef-roguelike-core",
+ "ef-stage3d-core",
+ "ef-story-duel",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2310,10 +2340,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-qa-soak"
+version = "0.1.0"
+dependencies = [
+ "ef-currency-wars",
+ "ef-hsr-sets",
+ "ef-mtg-cards",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-roguelike-core",
+ "ef-story-duel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-roguelike-core"
 version = "0.1.0"
 dependencies = [
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-roguelike-pvpve"
+version = "0.1.0"
+dependencies = [
+ "ef-currency-wars",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-roguelike-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
