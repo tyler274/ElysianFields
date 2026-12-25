@@ -18,6 +18,7 @@ use ef_mtg_cr::CrError;
 use ef_mtg_importer::ImporterError;
 use ef_mtg_rules::TurnOrderError;
 use ef_mtg_subgames::SubgameError;
+use ef_mtg_tournament::TournamentError;
 use ef_render_pathtrace::PathTraceError;
 use ef_rig_anim::RigAnimError;
 use ef_scene_studio::SceneStudioError;
@@ -86,6 +87,9 @@ pub enum EngineMcpError {
     /// Multi-backend GPU golden capture, integrity, or ratchet verification error.
     #[error("gpu-golden error: {0}")]
     GpuGolden(#[from] GpuGoldenError),
+    /// 14-format tournament corpus or Swiss bracket execution error.
+    #[error("tournament error: {0}")]
+    Tournament(#[from] TournamentError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),

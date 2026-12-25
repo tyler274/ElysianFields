@@ -225,6 +225,31 @@ pub enum CliCommand {
         perturbation: Option<String>,
         mode: CliOutputMode,
     },
+    /// `tournament scenarios [--category all|stack|layers|replacement|loops|commander|multiplayer] [--json]`
+    TournamentScenarios {
+        category: String,
+        mode: CliOutputMode,
+    },
+    /// `tournament corpus [--games-per-format <n>] [--seed <n>] [--json]`
+    TournamentCorpus {
+        games_per_format: Option<u64>,
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `tournament threats [--seats <n>] [--seed <n>] [--json]`
+    TournamentThreats {
+        seats: Option<u64>,
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `tournament swiss [--players <n>] [--rounds <n>] [--format cedh|commander|duel|bo3] [--seed <n>] [--json]`
+    TournamentSwiss {
+        players: Option<u64>,
+        rounds: Option<u64>,
+        format: String,
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -239,7 +264,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (29 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (33 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -271,6 +296,10 @@ USAGE:
   ef-cli diff gui [--json]
   ef-cli diff compare-frames --scene card|hosiery|fishnet|boss [--mode tier1|tier3|tier4] [--resolution <n>] [--perturbation <f>] [--json]
   ef-cli diff gpu-golden --out <dir> [--resolution <n>] [--perturbation <f>] [--json]
+  ef-cli tournament scenarios [--category all|stack|layers|replacement|loops|commander|multiplayer] [--json]
+  ef-cli tournament corpus [--games-per-format <n>] [--seed <n>] [--json]
+  ef-cli tournament threats [--seats <n>] [--seed <n>] [--json]
+  ef-cli tournament swiss [--players <n>] [--rounds <n>] [--format cedh|commander|duel|bo3] [--seed <n>] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -343,6 +372,10 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         }),
         ("diff", Some("compare-frames")) => parse_diff_compare_frames(&args[2..]),
         ("diff", Some("gpu-golden")) => parse_diff_gpu_golden(&args[2..]),
+        ("tournament", Some("scenarios")) => parse_tournament_scenarios(&args[2..]),
+        ("tournament", Some("corpus")) => parse_tournament_corpus(&args[2..]),
+        ("tournament", Some("threats")) => parse_tournament_threats(&args[2..]),
+        ("tournament", Some("swiss")) => parse_tournament_swiss(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -1254,6 +1287,111 @@ fn parse_diff_gpu_golden(args: &[String]) -> Result<CliCommand, String> {
     })
 }
 
+fn parse_tournament_scenarios(args: &[String]) -> Result<CliCommand, String> {
+    let mut category = "all".to_owned();
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--category" => {
+                let raw = take_value(args, &mut i, "--category")?;
+                match raw.as_str() {
+                    "all" | "stack" | "layers" | "replacement" | "loops" | "commander"
+                    | "multiplayer" => category = raw,
+                    other => {
+                        return Err(format!(
+                            "invalid category '{other}' (expected 'all', 'stack', 'layers', 'replacement', 'loops', 'commander', or 'multiplayer')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => {
+                return Err(format!("unknown flag '{other}' for 'tournament scenarios'"));
+            }
+        }
+        i += 1;
+    }
+    Ok(CliCommand::TournamentScenarios { category, mode })
+}
+
+fn parse_tournament_corpus(args: &[String]) -> Result<CliCommand, String> {
+    let mut games_per_format: Option<u64> = None;
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--games-per-format" => {
+                games_per_format = Some(parse_u64_flag(args, &mut i, "--games-per-format")?);
+            }
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'tournament corpus'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::TournamentCorpus {
+        games_per_format,
+        seed,
+        mode,
+    })
+}
+
+fn parse_tournament_threats(args: &[String]) -> Result<CliCommand, String> {
+    let mut seats: Option<u64> = None;
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--seats" => seats = Some(parse_u64_flag(args, &mut i, "--seats")?),
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'tournament threats'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::TournamentThreats { seats, seed, mode })
+}
+
+fn parse_tournament_swiss(args: &[String]) -> Result<CliCommand, String> {
+    let mut players: Option<u64> = None;
+    let mut rounds: Option<u64> = None;
+    let mut format = "cedh".to_owned();
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--players" => players = Some(parse_u64_flag(args, &mut i, "--players")?),
+            "--rounds" => rounds = Some(parse_u64_flag(args, &mut i, "--rounds")?),
+            "--format" => {
+                let raw = take_value(args, &mut i, "--format")?;
+                match raw.as_str() {
+                    "cedh" | "commander" | "duel" | "bo3" => format = raw,
+                    other => {
+                        return Err(format!(
+                            "invalid format '{other}' (expected 'cedh', 'commander', 'duel', or 'bo3')"
+                        ));
+                    }
+                }
+            }
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'tournament swiss'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::TournamentSwiss {
+        players,
+        rounds,
+        format,
+        seed,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -1844,6 +1982,71 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             }
             exec_tool(
                 "ratchet_gpu_goldens",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::TournamentScenarios { category, mode } => exec_tool(
+            "run_tournament_scenarios",
+            json!({ "category": category }),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::TournamentCorpus {
+            games_per_format,
+            seed,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(g) = games_per_format {
+                let _ = payload.insert("games_per_format".to_owned(), json!(g));
+            }
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "run_multiplayer_corpus",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::TournamentThreats { seats, seed, mode } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(n) = seats {
+                let _ = payload.insert("seats".to_owned(), json!(n));
+            }
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "evaluate_table_threats",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::TournamentSwiss {
+            players,
+            rounds,
+            format,
+            seed,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(p) = players {
+                let _ = payload.insert("players".to_owned(), json!(p));
+            }
+            if let Some(r) = rounds {
+                let _ = payload.insert("rounds".to_owned(), json!(r));
+            }
+            let _ = payload.insert("format".to_owned(), json!(format));
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "run_swiss_tournament",
                 Value::Object(payload),
                 mode,
                 &["passed"],

@@ -1,4 +1,4 @@
-//! Twenty-nine typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Thirty-three typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -42,6 +42,11 @@ use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
 };
+use ef_mtg_bot_ai::{
+    BotActionChoice, DeckArchetype, LegalActionFlags, SeatBoardSummary, all_archetypes,
+    archetype_profile, build_archetype_deck_blueprint, choose_multiplayer_action,
+    evaluate_multiplayer_threats,
+};
 use ef_mtg_bulk::{
     BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json,
     generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
@@ -61,9 +66,16 @@ use ef_mtg_rules::{
     BaseCharacteristics, Color, ColorIdentity, EffectModification, FormatRules, GameAction,
     GameEngine, GameState, Layer, ObjectId, PlayerId, PtSublayer, SimulationState,
 };
+use ef_mtg_scenario_dsl::{ScenarioCategory, run_all_tournament_scenarios};
 use ef_mtg_subgames::{
     DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
     evaluate_with_dependencies,
+};
+use ef_mtg_tournament::{
+    DEFAULT_BASE_SEED as DEFAULT_TOURNAMENT_SEED,
+    DEFAULT_GAMES_PER_FORMAT as DEFAULT_TOURNAMENT_GAMES_PER_FORMAT,
+    DEFAULT_MAX_TURNS_PER_GAME as DEFAULT_TOURNAMENT_MAX_TURNS, SwissTournamentConfig,
+    TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
 };
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, Ray,
@@ -140,6 +152,27 @@ const DEFAULT_BULK_BATCH_SIZE: usize = 25;
 /// Default square resolution for GPU golden baseline ratchet verification.
 const DEFAULT_GPU_GOLDEN_RESOLUTION: u32 = 16;
 
+/// Expected number of executable tournament & judge scenarios in `ef-mtg-scenario-dsl`.
+const EXPECTED_TOURNAMENT_SCENARIO_COUNT: usize = 40;
+
+/// Expected number of bot AI deck archetypes in `ef-mtg-bot-ai`.
+const EXPECTED_ARCHETYPE_COUNT: usize = 10;
+
+/// Expected number of tournament formats in `ef-mtg-tournament`.
+const EXPECTED_TOURNAMENT_FORMAT_COUNT: usize = 14;
+
+/// Default games per format for the fast `run_multiplayer_corpus` MCP call and CI gate #20.
+const CI_TOURNAMENT_GAMES_PER_FORMAT: usize = 5;
+
+/// Default representative pod seat count for `evaluate_table_threats`.
+const DEFAULT_THREAT_POD_SEATS: usize = 4;
+
+/// Default player count for `run_swiss_tournament`.
+const DEFAULT_SWISS_PLAYERS: usize = 8;
+
+/// Default round count for `run_swiss_tournament`.
+const DEFAULT_SWISS_ROUNDS: usize = 3;
+
 /// Honest baseline ratchet for the built-in 100-card MTG archetype benchmark corpus.
 const ARCHETYPE_100_BASELINE: CoverageRatchetBaseline = CoverageRatchetBaseline {
     min_avg_ir_coverage_pct: 47.0,
@@ -191,7 +224,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 29 registered typed tool definitions with JSON Schemas.
+/// Returns all 33 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -292,7 +325,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 17-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, and LFS + GPU golden gate.",
+            description: "Run full 20-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, and 14-format tournament corpus + Swiss gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -596,10 +629,61 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_tournament_scenarios",
+            description: "Execute ef-mtg-scenario-dsl 40 tournament & judge scenarios (TS-01..TS-40) with CR 104.4b loop guard and zone conservation checks, returning structured TournamentScenarioSuiteReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "category": { "type": "string", "enum": ["all", "stack", "layers", "replacement", "loops", "commander", "multiplayer"], "description": "Scenario category filter (default all)." },
+                    "include_outcomes": { "type": "boolean", "description": "Include full per-scenario ScenarioOutcome array instead of compact summaries (default false)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_multiplayer_corpus",
+            description: "Execute ef-mtg-tournament deterministic multiplayer corpus across all 14 formats (2p-6p), returning TournamentCorpusReport JSON with elimination, commander kill, loop draw, and violation stats.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "games_per_format": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Games per format across all 14 formats (default 5)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Optional deterministic root PRNG seed." },
+                    "max_turns_per_game": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Optional maximum turns per simulated game." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "evaluate_table_threats",
+            description: "Validate all 10 ef-mtg-bot-ai DeckArchetype blueprints and run multiplayer threat assessment and action policy on a representative 2..=6 player Commander/cEDH pod (Voltron near-21 commander damage, combo threat, Goad obligation, Monarch/Initiative).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seats": { "type": "integer", "minimum": 2, "maximum": 6, "description": "Representative pod seat count (default 4)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Optional deterministic seed for blueprint generation and policy evaluation." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_swiss_tournament",
+            description: "Run a deterministic ef-mtg-tournament Swiss bracket (2p Bo3 or 4p pod) with rematch avoidance and OMW% tiebreakers, returning SwissTournamentReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "players": { "type": "integer", "minimum": 2, "maximum": 128, "description": "Registered player count, must be a multiple of the format table size (default 8)." },
+                    "rounds": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Number of Swiss rounds (default 3)." },
+                    "format": { "type": "string", "enum": ["cedh", "commander", "duel", "bo3"], "description": "Swiss tournament format (default cedh)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Optional deterministic seed for seating and match simulation." }
+                },
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 29 typed tools with JSON arguments.
+/// Strictly dispatches one of the 33 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -641,6 +725,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_bulk_mtg_campaign" => handle_run_bulk_mtg_campaign(&map),
         "plan_lfs_publish" => handle_plan_lfs_publish(&map),
         "ratchet_gpu_goldens" => handle_ratchet_gpu_goldens(&map),
+        "run_tournament_scenarios" => handle_run_tournament_scenarios(&map),
+        "run_multiplayer_corpus" => handle_run_multiplayer_corpus(&map),
+        "evaluate_table_threats" => handle_evaluate_table_threats(&map),
+        "run_swiss_tournament" => handle_run_swiss_tournament(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -1950,6 +2038,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": lfs_golden_detail,
     }));
 
+    // 18. 40/40 executable tournament & judge scenarios (TS-01..TS-40).
+    let (tourn_scenarios_ok, tourn_scenarios_detail) = run_tournament_scenarios_ci_check();
+    checks.push(json!({
+        "name": "tournament_scenarios_40_gate",
+        "passed": tourn_scenarios_ok,
+        "detail": tourn_scenarios_detail,
+    }));
+
+    // 19. 10 DeckArchetypes valid + 4p/6p threat ranking + Goad compliance + lethal combo HoldInteraction.
+    let (bot_threat_ok, bot_threat_detail) = run_multiplayer_bot_threat_ci_check();
+    checks.push(json!({
+        "name": "multiplayer_bot_threat_gate",
+        "passed": bot_threat_ok,
+        "detail": bot_threat_detail,
+    }));
+
+    // 20. 14-format tournament corpus (5 games/format = 70 games, 0 violations) + 8p/3r cEDH Swiss.
+    let (tourn_corpus_ok, tourn_corpus_detail) = run_multi_format_tournament_corpus_ci_check();
+    checks.push(json!({
+        "name": "multi_format_tournament_corpus_gate",
+        "passed": tourn_corpus_ok,
+        "detail": tourn_corpus_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -1987,6 +2099,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && baker_ok
         && bulk_ok
         && lfs_golden_ok
+        && tourn_scenarios_ok
+        && bot_threat_ok
+        && tourn_corpus_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -4325,6 +4440,500 @@ fn run_lfs_and_gpu_golden_ci_check() -> (bool, String) {
     match outcome {
         Ok(pair) => pair,
         Err(err) => (false, format!("lfs/gpu-golden gate error: {err}")),
+    }
+}
+
+fn parse_scenario_category_filter(raw: &str) -> Result<Option<ScenarioCategory>, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" => Ok(None),
+        "stack" | "stack_priority" => Ok(Some(ScenarioCategory::StackPriority)),
+        "layers" | "layers_and_deps" => Ok(Some(ScenarioCategory::LayersAndDeps)),
+        "replacement" | "replacement_chains" => Ok(Some(ScenarioCategory::ReplacementChains)),
+        "loops" | "loops_and_draws" => Ok(Some(ScenarioCategory::LoopsAndDraws)),
+        "commander" | "commander_rules" => Ok(Some(ScenarioCategory::CommanderRules)),
+        "multiplayer" | "multiplayer_elimination" => {
+            Ok(Some(ScenarioCategory::MultiplayerElimination))
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid category '{other}' (expected 'all', 'stack', 'layers', 'replacement', 'loops', 'commander', or 'multiplayer')"
+        ))),
+    }
+}
+
+fn parse_swiss_format(raw: &str) -> Result<TournamentFormat, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cedh" | "competitive_edh_4p" => Ok(TournamentFormat::CompetitiveEdh4p),
+        "commander" | "commander_4p" => Ok(TournamentFormat::Commander4p),
+        "duel" | "duel_commander_1v1" => Ok(TournamentFormat::DuelCommander1v1),
+        "bo3" | "constructed_bo3" => Ok(TournamentFormat::ConstructedBo3),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid swiss format '{other}' (expected 'cedh', 'commander', 'duel', or 'bo3')"
+        ))),
+    }
+}
+
+fn handle_run_tournament_scenarios(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let category_raw = opt_str(map, "category")?.unwrap_or("all");
+    let filter = parse_scenario_category_filter(category_raw)?;
+    let include_outcomes = opt_bool(map, "include_outcomes", false)?;
+
+    let report = run_all_tournament_scenarios(filter);
+    let mut payload = json!({
+        "category_filter": category_raw.trim().to_ascii_lowercase(),
+        "total": report.total,
+        "passed_count": report.passed_count,
+        "failed_count": report.failed_count,
+        "by_category": report.by_category,
+        "passed": report.passed,
+        "suite_hash": report.suite_hash,
+        "suite_hash_hex": format!("{:016x}", report.suite_hash),
+    });
+
+    if let Some(obj) = payload.as_object_mut() {
+        if include_outcomes {
+            let _ = obj.insert(
+                "outcomes".to_owned(),
+                serde_json::to_value(&report.outcomes)?,
+            );
+        } else {
+            let summaries: Vec<Value> = report
+                .outcomes
+                .iter()
+                .map(|o| {
+                    json!({
+                        "id": o.id,
+                        "name": o.name,
+                        "category": o.category,
+                        "passed": o.passed,
+                        "assertions_checked": o.assertions_checked,
+                        "failure_count": o.failures.len(),
+                        "cr_refs": o.cr_refs,
+                        "digest_hex": format!("{:016x}", o.digest),
+                    })
+                })
+                .collect();
+            let _ = obj.insert("outcome_summaries".to_owned(), Value::Array(summaries));
+        }
+    }
+    Ok(payload)
+}
+
+fn handle_run_multiplayer_corpus(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let games_raw = opt_u64(
+        map,
+        "games_per_format",
+        CI_TOURNAMENT_GAMES_PER_FORMAT as u64,
+    )?;
+    let games_per_format = usize::try_from(games_raw)
+        .unwrap_or(DEFAULT_TOURNAMENT_GAMES_PER_FORMAT)
+        .max(1);
+    if games_per_format > 200 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'games_per_format' must be within 1..=200 (got {games_per_format})"
+        )));
+    }
+    let base_seed = opt_u64(map, "seed", DEFAULT_TOURNAMENT_SEED)?;
+    let max_turns_raw = opt_u64(
+        map,
+        "max_turns_per_game",
+        u64::from(DEFAULT_TOURNAMENT_MAX_TURNS),
+    )?;
+    let max_turns_per_game = u32::try_from(max_turns_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'max_turns_per_game' exceeds u32::MAX".to_owned())
+    })?;
+    if max_turns_per_game == 0 || max_turns_per_game > 200 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'max_turns_per_game' must be within 1..=200 (got {max_turns_per_game})"
+        )));
+    }
+
+    let cfg = TournamentCorpusConfig {
+        games_per_format,
+        base_seed,
+        max_turns_per_game,
+    };
+    let report = run_tournament_corpus(&cfg);
+    let mut payload = serde_json::to_value(&report)?;
+    if let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert(
+            "corpus_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.corpus_hash)),
+        );
+        let _ = obj.insert("base_seed".to_owned(), json!(base_seed));
+        let _ = obj.insert("games_per_format".to_owned(), json!(games_per_format));
+        let _ = obj.insert("max_turns_per_game".to_owned(), json!(max_turns_per_game));
+    }
+    Ok(payload)
+}
+
+fn build_representative_pod(seat_count: usize) -> Vec<SeatBoardSummary> {
+    let mut seats = Vec::with_capacity(seat_count);
+    // Seat 1: evaluator, goaded by Seat 2 (CR 701.15).
+    seats.push(SeatBoardSummary {
+        player: PlayerId(1),
+        life: 38,
+        commander_damage_dealt_max: 6,
+        total_power: 8,
+        creature_count: 3,
+        cards_in_hand: 5,
+        open_mana: 3,
+        combo_pieces_in_play: 0,
+        is_monarch: false,
+        has_initiative: false,
+        is_goaded_by: Some(PlayerId(2)),
+    });
+    // Seat 2: Voltron commander threat near lethal 21 commander damage + Monarch + goader.
+    if seat_count >= 2 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(2),
+            life: 36,
+            commander_damage_dealt_max: 19,
+            total_power: 14,
+            creature_count: 3,
+            cards_in_hand: 4,
+            open_mana: 2,
+            combo_pieces_in_play: 0,
+            is_monarch: true,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 3: Lethal combo assembly with open interaction mana + Initiative.
+    if seat_count >= 3 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(3),
+            life: 33,
+            commander_damage_dealt_max: 4,
+            total_power: 2,
+            creature_count: 2,
+            cards_in_hand: 6,
+            open_mana: 4,
+            combo_pieces_in_play: 2,
+            is_monarch: false,
+            has_initiative: true,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 4: Midrange value engine.
+    if seat_count >= 4 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(4),
+            life: 40,
+            commander_damage_dealt_max: 7,
+            total_power: 7,
+            creature_count: 3,
+            cards_in_hand: 5,
+            open_mana: 3,
+            combo_pieces_in_play: 1,
+            is_monarch: false,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 5: Board-presence stax threat.
+    if seat_count >= 5 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(5),
+            life: 35,
+            commander_damage_dealt_max: 3,
+            total_power: 9,
+            creature_count: 4,
+            cards_in_hand: 3,
+            open_mana: 2,
+            combo_pieces_in_play: 0,
+            is_monarch: false,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 6: Political ramp seat.
+    if seat_count >= 6 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(6),
+            life: 39,
+            commander_damage_dealt_max: 0,
+            total_power: 5,
+            creature_count: 2,
+            cards_in_hand: 4,
+            open_mana: 5,
+            combo_pieces_in_play: 0,
+            is_monarch: false,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    seats
+}
+
+fn validate_all_archetypes(seed: u64) -> (bool, Vec<Value>) {
+    let mut all_valid = true;
+    let mut summaries = Vec::with_capacity(EXPECTED_ARCHETYPE_COUNT);
+    for (idx, arch) in all_archetypes().into_iter().enumerate() {
+        let profile = archetype_profile(arch);
+        let seat = PlayerId(u32::try_from(idx).unwrap_or(0).saturating_add(1));
+        let bp = build_archetype_deck_blueprint(arch, seat, seed);
+        let weights_ok = [
+            profile.aggression,
+            profile.interaction_hold,
+            profile.combo_focus,
+            profile.political_bias,
+        ]
+        .into_iter()
+        .all(|w| w.is_finite() && (0.0..=1.0).contains(&w));
+        let valid = weights_ok
+            && bp.card_names.len() == bp.target_deck_size
+            && bp.card_names.first().map(String::as_str) == Some(bp.commander_name.as_str())
+            && bp.blueprint_hash != 0;
+        if !valid {
+            all_valid = false;
+        }
+        summaries.push(json!({
+            "archetype": arch,
+            "display_name": profile.display_name,
+            "commander_name": bp.commander_name,
+            "deck_size": bp.card_names.len(),
+            "target_deck_size": bp.target_deck_size,
+            "valid": valid,
+            "blueprint_hash_hex": format!("{:016x}", bp.blueprint_hash),
+        }));
+    }
+    (
+        all_valid && summaries.len() == EXPECTED_ARCHETYPE_COUNT,
+        summaries,
+    )
+}
+
+fn handle_evaluate_table_threats(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seats_raw = opt_u64(map, "seats", DEFAULT_THREAT_POD_SEATS as u64)?;
+    let seats = usize::try_from(seats_raw).unwrap_or(DEFAULT_THREAT_POD_SEATS);
+    if !(2..=6).contains(&seats) {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'seats' must be within 2..=6 (got {seats})"
+        )));
+    }
+    let seed = opt_u64(map, "seed", DEFAULT_TOURNAMENT_SEED)?;
+
+    let (all_archetypes_valid, archetype_summaries) = validate_all_archetypes(seed);
+    let pod = build_representative_pod(seats);
+    let evaluator = PlayerId(1);
+    let threat_report =
+        evaluate_multiplayer_threats(evaluator, DeckArchetype::CedhMidrangeValue, &pod);
+
+    let goad_decision = choose_multiplayer_action(
+        evaluator,
+        DeckArchetype::VoltronCommanderDamage,
+        &pod,
+        LegalActionFlags::ATTACK | LegalActionFlags::PASS_PRIORITY,
+        seed,
+    );
+    let interaction_decision = choose_multiplayer_action(
+        evaluator,
+        DeckArchetype::CedhMidrangeValue,
+        &pod,
+        LegalActionFlags::ATTACK
+            | LegalActionFlags::HOLD_INTERACTION
+            | LegalActionFlags::PASS_PRIORITY,
+        seed,
+    );
+
+    let goad_respected = if seats >= 3 {
+        !threat_report.goad_forced_non_source_targets.is_empty()
+            && !threat_report
+                .goad_forced_non_source_targets
+                .contains(&PlayerId(2))
+            && goad_decision.choice == BotActionChoice::AttackTarget
+            && goad_decision.target_player != Some(PlayerId(2))
+    } else {
+        true
+    };
+    let combo_hold_verified = if seats >= 3 {
+        interaction_decision.choice == BotActionChoice::HoldInteraction
+            && interaction_decision.target_player == Some(PlayerId(3))
+    } else {
+        true
+    };
+    let ranked_sorted = threat_report
+        .ranked_targets
+        .windows(2)
+        .all(|w| w[0].score >= w[1].score);
+    let evaluator_excluded = threat_report
+        .ranked_targets
+        .iter()
+        .all(|t| t.target != evaluator);
+    let passed = all_archetypes_valid
+        && goad_respected
+        && combo_hold_verified
+        && ranked_sorted
+        && evaluator_excluded
+        && threat_report.ranked_targets.len() == seats - 1;
+
+    Ok(json!({
+        "passed": passed,
+        "seats": seats,
+        "seed": seed,
+        "archetype_count": archetype_summaries.len(),
+        "all_archetypes_valid": all_archetypes_valid,
+        "archetypes": archetype_summaries,
+        "threat_report": threat_report,
+        "goad_decision": goad_decision,
+        "interaction_decision": interaction_decision,
+        "goad_respected": goad_respected,
+        "combo_hold_verified": combo_hold_verified,
+    }))
+}
+
+fn handle_run_swiss_tournament(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let players_raw = opt_u64(map, "players", DEFAULT_SWISS_PLAYERS as u64)?;
+    let player_count = usize::try_from(players_raw).unwrap_or(DEFAULT_SWISS_PLAYERS);
+    let rounds_raw = opt_u64(map, "rounds", DEFAULT_SWISS_ROUNDS as u64)?;
+    let rounds = usize::try_from(rounds_raw).unwrap_or(DEFAULT_SWISS_ROUNDS);
+    let format_raw = opt_str(map, "format")?.unwrap_or("cedh");
+    let format = parse_swiss_format(format_raw)?;
+    let seed = opt_u64(map, "seed", DEFAULT_TOURNAMENT_SEED)?;
+
+    let cfg = SwissTournamentConfig {
+        player_count,
+        rounds,
+        format,
+        seed,
+    };
+    let report = run_swiss_tournament(&cfg)?;
+
+    Ok(json!({
+        "format": report.format,
+        "rounds_completed": report.rounds_completed,
+        "total_matches": report.total_matches,
+        "standings": report.standings,
+        "champion_id": report.champion_id,
+        "invariant_violations": report.invariant_violations,
+        "passed": report.passed,
+        "tournament_hash": report.tournament_hash,
+        "tournament_hash_hex": format!("{:016x}", report.tournament_hash),
+    }))
+}
+
+fn run_tournament_scenarios_ci_check() -> (bool, String) {
+    let report = run_all_tournament_scenarios(None);
+    let ok = report.passed
+        && report.total == EXPECTED_TOURNAMENT_SCENARIO_COUNT
+        && report.passed_count == EXPECTED_TOURNAMENT_SCENARIO_COUNT
+        && report.failed_count == 0
+        && report.by_category.len() == ScenarioCategory::ALL.len();
+    let detail = format!(
+        "passed={}/{}, failed={}, categories={}, suite_hash={:016x}",
+        report.passed_count,
+        report.total,
+        report.failed_count,
+        report.by_category.len(),
+        report.suite_hash,
+    );
+    (ok, detail)
+}
+
+fn run_multiplayer_bot_threat_ci_check() -> (bool, String) {
+    let (archetypes_ok, summaries) = validate_all_archetypes(DEFAULT_TOURNAMENT_SEED);
+    let mut goad_ok = true;
+    let mut combo_hold_ok = true;
+    let mut ranking_ok = true;
+
+    for seats in [4usize, 6usize] {
+        let pod = build_representative_pod(seats);
+        let evaluator = PlayerId(1);
+        let report =
+            evaluate_multiplayer_threats(evaluator, DeckArchetype::CedhMidrangeValue, &pod);
+        let sorted = report
+            .ranked_targets
+            .windows(2)
+            .all(|w| w[0].score >= w[1].score);
+        let excluded = report.ranked_targets.iter().all(|t| t.target != evaluator);
+        if !sorted || !excluded || report.ranked_targets.len() != seats - 1 {
+            ranking_ok = false;
+        }
+
+        let goad_decision = choose_multiplayer_action(
+            evaluator,
+            DeckArchetype::VoltronCommanderDamage,
+            &pod,
+            LegalActionFlags::ATTACK | LegalActionFlags::PASS_PRIORITY,
+            DEFAULT_TOURNAMENT_SEED,
+        );
+        if report.goad_forced_non_source_targets.is_empty()
+            || report.goad_forced_non_source_targets.contains(&PlayerId(2))
+            || goad_decision.choice != BotActionChoice::AttackTarget
+            || goad_decision.target_player == Some(PlayerId(2))
+        {
+            goad_ok = false;
+        }
+
+        let hold_decision = choose_multiplayer_action(
+            evaluator,
+            DeckArchetype::CedhMidrangeValue,
+            &pod,
+            LegalActionFlags::ATTACK
+                | LegalActionFlags::HOLD_INTERACTION
+                | LegalActionFlags::PASS_PRIORITY,
+            DEFAULT_TOURNAMENT_SEED,
+        );
+        if hold_decision.choice != BotActionChoice::HoldInteraction
+            || hold_decision.target_player != Some(PlayerId(3))
+        {
+            combo_hold_ok = false;
+        }
+    }
+
+    let ok = archetypes_ok && ranking_ok && goad_ok && combo_hold_ok;
+    let detail = format!(
+        "archetypes={}/{EXPECTED_ARCHETYPE_COUNT}, archetypes_valid={archetypes_ok}, ranking_4p_6p={ranking_ok}, goad_compliant={goad_ok}, combo_hold={combo_hold_ok}",
+        summaries.len(),
+    );
+    (ok, detail)
+}
+
+fn run_multi_format_tournament_corpus_ci_check() -> (bool, String) {
+    let corpus = run_tournament_corpus(&TournamentCorpusConfig {
+        games_per_format: CI_TOURNAMENT_GAMES_PER_FORMAT,
+        base_seed: DEFAULT_TOURNAMENT_SEED,
+        max_turns_per_game: DEFAULT_TOURNAMENT_MAX_TURNS,
+    });
+    let expected_games = EXPECTED_TOURNAMENT_FORMAT_COUNT * CI_TOURNAMENT_GAMES_PER_FORMAT;
+    let corpus_ok = corpus.passed
+        && corpus.formats_tested == EXPECTED_TOURNAMENT_FORMAT_COUNT
+        && corpus.total_games == expected_games
+        && corpus.total_violations == 0;
+
+    let swiss_res = run_swiss_tournament(&SwissTournamentConfig {
+        player_count: DEFAULT_SWISS_PLAYERS,
+        rounds: DEFAULT_SWISS_ROUNDS,
+        format: TournamentFormat::CompetitiveEdh4p,
+        seed: DEFAULT_TOURNAMENT_SEED,
+    });
+    match swiss_res {
+        Ok(swiss) => {
+            let swiss_ok = swiss.passed
+                && swiss.rounds_completed == DEFAULT_SWISS_ROUNDS
+                && swiss.invariant_violations.is_empty()
+                && swiss.champion_id.is_some();
+            let ok = corpus_ok && swiss_ok;
+            let detail = format!(
+                "games={}/{expected_games}, formats={}, violations={}, corpus_hash={:016x}, swiss_passed={swiss_ok}, swiss_matches={}, swiss_hash={:016x}",
+                corpus.total_games,
+                corpus.formats_tested,
+                corpus.total_violations,
+                corpus.corpus_hash,
+                swiss.total_matches,
+                swiss.tournament_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("swiss tournament error: {err}")),
     }
 }
 

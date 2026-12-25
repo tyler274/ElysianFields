@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (29 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (33 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -107,12 +107,12 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn tools_list_exposes_exactly_twenty_nine_typed_tools() {
+fn tools_list_exposes_exactly_thirty_three_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 29, "expected exactly 29 MCP tools");
+    assert_eq!(tools.len(), 33, "expected exactly 33 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -144,6 +144,10 @@ fn tools_list_exposes_exactly_twenty_nine_typed_tools() {
         "run_bulk_mtg_campaign",
         "plan_lfs_publish",
         "ratchet_gpu_goldens",
+        "run_tournament_scenarios",
+        "run_multiplayer_corpus",
+        "evaluate_table_threats",
+        "run_swiss_tournament",
     ];
     for name in expected {
         let entry = tools
@@ -204,7 +208,7 @@ fn jsonrpc_error_codes_and_notifications() {
 }
 
 #[test]
-fn all_twenty_nine_tools_execute_end_to_end_via_jsonrpc() {
+fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     // 1. lookup_cr_rule
     let cr_res = call_tool_rpc(10, "lookup_cr_rule", json!({ "query": "613.8b" }));
     assert_eq!(cr_res["match_kind"].as_str(), Some("exact_rule"));
@@ -275,7 +279,7 @@ fn all_twenty_nine_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(17));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(20));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -328,6 +332,21 @@ fn all_twenty_nine_tools_execute_end_to_end_via_jsonrpc() {
         Some("lfs_and_gpu_golden_gate")
     );
     assert_eq!(ci["checks"][16]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][17]["name"].as_str(),
+        Some("tournament_scenarios_40_gate")
+    );
+    assert_eq!(ci["checks"][17]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][18]["name"].as_str(),
+        Some("multiplayer_bot_threat_gate")
+    );
+    assert_eq!(ci["checks"][18]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][19]["name"].as_str(),
+        Some("multi_format_tournament_corpus_gate")
+    );
+    assert_eq!(ci["checks"][19]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -995,6 +1014,93 @@ fn all_twenty_nine_tools_execute_end_to_end_via_jsonrpc() {
         }),
     );
     assert_eq!(gold_traversal["error"]["code"].as_i64(), Some(-32602));
+
+    // 30. run_tournament_scenarios (all 40 + category filter + include_outcomes)
+    let ts_all = call_tool_rpc(58, "run_tournament_scenarios", json!({ "category": "all" }));
+    assert_eq!(ts_all["passed"].as_bool(), Some(true));
+    assert_eq!(ts_all["total"].as_u64(), Some(40));
+    assert_eq!(ts_all["passed_count"].as_u64(), Some(40));
+    assert_eq!(ts_all["failed_count"].as_u64(), Some(0));
+    assert_eq!(ts_all["by_category"].as_object().map(|m| m.len()), Some(6));
+    assert_eq!(
+        ts_all["outcome_summaries"].as_array().map(Vec::len),
+        Some(40)
+    );
+    assert!(ts_all.get("outcomes").is_none());
+
+    let ts_loops = call_tool_rpc(
+        59,
+        "run_tournament_scenarios",
+        json!({ "category": "loops", "include_outcomes": true }),
+    );
+    assert_eq!(ts_loops["passed"].as_bool(), Some(true));
+    assert!(ts_loops["total"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(
+        ts_loops["outcomes"].as_array().map(Vec::len),
+        ts_loops["total"].as_u64().map(|n| n as usize)
+    );
+
+    // 31. run_multiplayer_corpus (14 formats * 5 games = 70 games, 0 violations)
+    let mp_corpus = call_tool_rpc(
+        60,
+        "run_multiplayer_corpus",
+        json!({ "games_per_format": 5 }),
+    );
+    assert_eq!(mp_corpus["passed"].as_bool(), Some(true));
+    assert_eq!(mp_corpus["formats_tested"].as_u64(), Some(14));
+    assert_eq!(mp_corpus["total_games"].as_u64(), Some(70));
+    assert_eq!(mp_corpus["total_violations"].as_u64(), Some(0));
+    assert!(mp_corpus["corpus_hash"].as_u64().is_some());
+
+    // 32. evaluate_table_threats (10 archetypes + 4p/6p Goad & combo hold)
+    let threats_4p = call_tool_rpc(61, "evaluate_table_threats", json!({ "seats": 4 }));
+    assert_eq!(threats_4p["passed"].as_bool(), Some(true));
+    assert_eq!(threats_4p["archetype_count"].as_u64(), Some(10));
+    assert_eq!(threats_4p["all_archetypes_valid"].as_bool(), Some(true));
+    assert_eq!(threats_4p["goad_respected"].as_bool(), Some(true));
+    assert_eq!(threats_4p["combo_hold_verified"].as_bool(), Some(true));
+    assert_eq!(
+        threats_4p["threat_report"]["ranked_targets"]
+            .as_array()
+            .map(Vec::len),
+        Some(3)
+    );
+
+    let threats_6p = call_tool_rpc(62, "evaluate_table_threats", json!({ "seats": 6 }));
+    assert_eq!(threats_6p["passed"].as_bool(), Some(true));
+    assert_eq!(threats_6p["goad_respected"].as_bool(), Some(true));
+    assert_eq!(
+        threats_6p["threat_report"]["ranked_targets"]
+            .as_array()
+            .map(Vec::len),
+        Some(5)
+    );
+
+    // 33. run_swiss_tournament (8p/3r cEDH + 4p/2r Bo3)
+    let swiss_cedh = call_tool_rpc(
+        63,
+        "run_swiss_tournament",
+        json!({ "players": 8, "rounds": 3, "format": "cedh" }),
+    );
+    assert_eq!(swiss_cedh["passed"].as_bool(), Some(true));
+    assert_eq!(swiss_cedh["rounds_completed"].as_u64(), Some(3));
+    assert_eq!(swiss_cedh["total_matches"].as_u64(), Some(6));
+    assert_eq!(swiss_cedh["standings"].as_array().map(Vec::len), Some(8));
+    assert_eq!(
+        swiss_cedh["invariant_violations"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert!(swiss_cedh["champion_id"].is_number());
+    assert!(swiss_cedh["tournament_hash"].as_u64().is_some());
+
+    let swiss_bo3 = call_tool_rpc(
+        64,
+        "run_swiss_tournament",
+        json!({ "players": 4, "rounds": 2, "format": "bo3" }),
+    );
+    assert_eq!(swiss_bo3["passed"].as_bool(), Some(true));
+    assert_eq!(swiss_bo3["rounds_completed"].as_u64(), Some(2));
+    assert_eq!(swiss_bo3["total_matches"].as_u64(), Some(4));
 }
 
 #[test]
@@ -1041,7 +1147,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(29));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(33));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1057,8 +1163,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(29));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(29));
+    assert_eq!(list_json["count"].as_u64(), Some(33));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(33));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1072,7 +1178,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(17));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(20));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -1660,4 +1766,79 @@ fn ef_cli_e2_campaign_baker_bulk_lfs_and_golden_subcommands() {
     assert_eq!(golden_bad_json["passed"].as_bool(), Some(false));
 
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn ef_cli_tournament_subcommands_end_to_end() {
+    let scen_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["tournament", "scenarios", "--category", "all", "--json"])
+        .output()
+        .expect("spawn ef-cli tournament scenarios");
+    assert!(
+        scen_out.status.success(),
+        "tournament scenarios failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&scen_out.stdout),
+        String::from_utf8_lossy(&scen_out.stderr)
+    );
+    let scen_json: Value = serde_json::from_slice(&scen_out.stdout).expect("valid scenarios JSON");
+    assert_eq!(scen_json["passed"].as_bool(), Some(true));
+    assert_eq!(scen_json["total"].as_u64(), Some(40));
+    assert_eq!(scen_json["passed_count"].as_u64(), Some(40));
+
+    let corpus_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["tournament", "corpus", "--games-per-format", "5", "--json"])
+        .output()
+        .expect("spawn ef-cli tournament corpus");
+    assert!(
+        corpus_out.status.success(),
+        "tournament corpus failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&corpus_out.stdout),
+        String::from_utf8_lossy(&corpus_out.stderr)
+    );
+    let corpus_json: Value = serde_json::from_slice(&corpus_out.stdout).expect("valid corpus JSON");
+    assert_eq!(corpus_json["passed"].as_bool(), Some(true));
+    assert_eq!(corpus_json["formats_tested"].as_u64(), Some(14));
+    assert_eq!(corpus_json["total_games"].as_u64(), Some(70));
+    assert_eq!(corpus_json["total_violations"].as_u64(), Some(0));
+
+    let threats_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["tournament", "threats", "--seats", "4", "--json"])
+        .output()
+        .expect("spawn ef-cli tournament threats");
+    assert!(
+        threats_out.status.success(),
+        "tournament threats failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&threats_out.stdout),
+        String::from_utf8_lossy(&threats_out.stderr)
+    );
+    let threats_json: Value =
+        serde_json::from_slice(&threats_out.stdout).expect("valid threats JSON");
+    assert_eq!(threats_json["passed"].as_bool(), Some(true));
+    assert_eq!(threats_json["goad_respected"].as_bool(), Some(true));
+    assert_eq!(threats_json["archetype_count"].as_u64(), Some(10));
+
+    let swiss_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "tournament",
+            "swiss",
+            "--players",
+            "8",
+            "--rounds",
+            "3",
+            "--format",
+            "cedh",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli tournament swiss");
+    assert!(
+        swiss_out.status.success(),
+        "tournament swiss failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&swiss_out.stdout),
+        String::from_utf8_lossy(&swiss_out.stderr)
+    );
+    let swiss_json: Value = serde_json::from_slice(&swiss_out.stdout).expect("valid swiss JSON");
+    assert_eq!(swiss_json["passed"].as_bool(), Some(true));
+    assert_eq!(swiss_json["rounds_completed"].as_u64(), Some(3));
+    assert_eq!(swiss_json["total_matches"].as_u64(), Some(6));
 }
