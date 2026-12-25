@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (14 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (17 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -107,12 +107,12 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn tools_list_exposes_exactly_fourteen_typed_tools() {
+fn tools_list_exposes_exactly_seventeen_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 14, "expected exactly 14 MCP tools");
+    assert_eq!(tools.len(), 17, "expected exactly 17 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -129,6 +129,9 @@ fn tools_list_exposes_exactly_fourteen_typed_tools() {
         "validate_script_graph",
         "inspect_hsr_set",
         "generate_card_assets",
+        "import_mtg_set",
+        "plan_swarm_rule_worklist",
+        "audit_lfs_assets",
     ];
     for name in expected {
         let entry = tools
@@ -189,7 +192,7 @@ fn jsonrpc_error_codes_and_notifications() {
 }
 
 #[test]
-fn all_fourteen_tools_execute_end_to_end_via_jsonrpc() {
+fn all_seventeen_tools_execute_end_to_end_via_jsonrpc() {
     // 1. lookup_cr_rule
     let cr_res = call_tool_rpc(10, "lookup_cr_rule", json!({ "query": "613.8b" }));
     assert_eq!(cr_res["match_kind"].as_str(), Some("exact_rule"));
@@ -260,12 +263,17 @@ fn all_fourteen_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(7));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(8));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
     );
     assert_eq!(ci["checks"][6]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][7]["name"].as_str(),
+        Some("importer_and_lfs_gate")
+    );
+    assert_eq!(ci["checks"][7]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -414,6 +422,127 @@ fn all_fourteen_tools_execute_end_to_end_via_jsonrpc() {
         }),
     );
     assert_eq!(traversal_err["error"]["code"].as_i64(), Some(-32602));
+
+    // 15. import_mtg_set (inline JSON + worklist/rust emit + traversal rejected)
+    let sample_import_json = json!([
+        {
+            "name": "Lightning Bolt",
+            "set": "tst",
+            "collector_number": "001",
+            "mana_cost": "{R}",
+            "type_line": "Instant",
+            "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+            "color_identity": ["R"]
+        },
+        {
+            "name": "Shahrazad",
+            "set": "tst",
+            "collector_number": "002",
+            "mana_cost": "{W}{W}",
+            "type_line": "Sorcery",
+            "oracle_text": "Players play a Magic subgame, using their libraries as their decks. Each player who doesn't win the subgame loses half their life, rounded up.",
+            "color_identity": ["W"]
+        }
+    ])
+    .to_string();
+    let imp_dir = unique_temp_dir("importer_rpc");
+    let worklist_path = imp_dir.join("worklist.json");
+    let rust_path = imp_dir.join("tst_cards.rs");
+    let imp_res = call_tool_rpc(
+        29,
+        "import_mtg_set",
+        json!({
+            "json": sample_import_json,
+            "format": "auto",
+            "lane_count": 2,
+            "out_worklist": worklist_path.display().to_string(),
+            "out_rust": rust_path.display().to_string(),
+        }),
+    );
+    assert_eq!(imp_res["set_code"].as_str(), Some("TST"));
+    assert_eq!(imp_res["source_format"].as_str(), Some("scryfall_list"));
+    assert_eq!(imp_res["total_cards"].as_u64(), Some(2));
+    assert_eq!(imp_res["auto_complete_count"].as_u64(), Some(1));
+    assert_eq!(imp_res["manual_swarm_count"].as_u64(), Some(1));
+    assert!(imp_res["code_hash"].as_u64().is_some());
+    assert!(imp_res["worklist_hash"].as_u64().is_some());
+    assert!(worklist_path.is_file());
+    assert!(rust_path.is_file());
+    let _ = fs::remove_dir_all(&imp_dir);
+
+    let imp_traversal = call_rpc(
+        30,
+        "tools/call",
+        json!({
+            "name": "import_mtg_set",
+            "arguments": {
+                "input_path": "../escape.json",
+            }
+        }),
+    );
+    assert_eq!(imp_traversal["error"]["code"].as_i64(), Some(-32602));
+
+    // 16. plan_swarm_rule_worklist (determinism check)
+    let wl_a = call_tool_rpc(
+        31,
+        "plan_swarm_rule_worklist",
+        json!({ "json": sample_import_json, "format": "auto", "lanes": 2 }),
+    );
+    let wl_b = call_tool_rpc(
+        32,
+        "plan_swarm_rule_worklist",
+        json!({ "json": sample_import_json, "format": "auto", "lanes": 2 }),
+    );
+    assert_eq!(wl_a["set_code"].as_str(), Some("TST"));
+    assert_eq!(wl_a["lane_count"].as_u64(), Some(2));
+    assert_eq!(wl_a["total_tasks"].as_u64(), Some(1));
+    assert_eq!(wl_a["worklist_hash"], wl_b["worklist_hash"]);
+    assert_eq!(wl_a["worklist_hash"], imp_res["worklist_hash"]);
+
+    // 17. audit_lfs_assets (passing clean tree + fail-closed untracked large .bin)
+    let lfs_dir = unique_temp_dir("lfs_rpc");
+    let clean_lfs = lfs_dir.join("clean");
+    let bad_lfs = lfs_dir.join("bad");
+    fs::create_dir_all(&clean_lfs).expect("create clean lfs dir");
+    fs::create_dir_all(&bad_lfs).expect("create bad lfs dir");
+    fs::write(clean_lfs.join("card.png"), [0x89, b'P', b'N', b'G', 0, 1]).expect("write png");
+    fs::write(clean_lfs.join("slab.glb"), [b'g', b'l', b'T', b'F', 2, 0]).expect("write glb");
+    fs::write(clean_lfs.join("manifest.json"), b"{}").expect("write json");
+    fs::write(bad_lfs.join("large_raw.bin"), vec![0u8; 110_000]).expect("write large bin");
+
+    let lfs_ok = call_tool_rpc(
+        33,
+        "audit_lfs_assets",
+        json!({
+            "dir": clean_lfs.display().to_string(),
+            "virtual_prefix": "assets/generated_cards/test_set",
+            "max_non_lfs_bytes": 102_400,
+        }),
+    );
+    assert_eq!(lfs_ok["passed"].as_bool(), Some(true));
+    assert_eq!(lfs_ok["total_files"].as_u64(), Some(3));
+    assert_eq!(lfs_ok["lfs_tracked_files"].as_u64(), Some(2));
+    assert_eq!(lfs_ok["plain_text_files"].as_u64(), Some(1));
+    assert!(lfs_ok.get("entries").is_none());
+
+    let lfs_fail = call_tool_rpc(
+        34,
+        "audit_lfs_assets",
+        json!({
+            "dir": bad_lfs.display().to_string(),
+            "max_non_lfs_bytes": 102_400,
+            "include_entries": true,
+        }),
+    );
+    assert_eq!(lfs_fail["passed"].as_bool(), Some(false));
+    assert_eq!(
+        lfs_fail["untracked_large_binaries"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(lfs_fail["entries"].as_array().map(Vec::len), Some(1));
+    let _ = fs::remove_dir_all(&lfs_dir);
 }
 
 #[test]
@@ -460,7 +589,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(14));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(17));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -476,8 +605,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(14));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(14));
+    assert_eq!(list_json["count"].as_u64(), Some(17));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(17));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -491,7 +620,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(7));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(8));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -592,4 +721,133 @@ fn ef_cli_cards_inspect_and_full_penacony_generation_are_deterministic() {
 
     let _ = fs::remove_dir_all(&dir_a);
     let _ = fs::remove_dir_all(&dir_b);
+}
+
+#[test]
+fn ef_cli_import_and_lfs_audit_subcommands() {
+    let tmp = unique_temp_dir("cli_import_lfs");
+    fs::create_dir_all(&tmp).expect("create temp dir");
+    let input_path = tmp.join("sample_set.json");
+    let worklist_path = tmp.join("out_worklist.json");
+    let rust_path = tmp.join("sample_cards.rs");
+    let payload = json!({
+        "data": {
+            "code": "SMP",
+            "name": "Sample CLI Set",
+            "cards": [
+                {
+                    "name": "Lightning Bolt",
+                    "number": "001",
+                    "manaCost": "{R}",
+                    "typeLine": "Instant",
+                    "text": "Lightning Bolt deals 3 damage to any target.",
+                    "colorIdentity": ["R"]
+                },
+                {
+                    "name": "Shahrazad",
+                    "number": "002",
+                    "manaCost": "{W}{W}",
+                    "typeLine": "Sorcery",
+                    "text": "Players play a Magic subgame, using their libraries as their decks. Each player who doesn't win the subgame loses half their life, rounded up.",
+                    "colorIdentity": ["W"]
+                }
+            ]
+        }
+    });
+    fs::write(&input_path, serde_json::to_string_pretty(&payload).unwrap()).expect("write input");
+
+    let imp_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "import",
+            "set",
+            "--input",
+            &input_path.display().to_string(),
+            "--format",
+            "auto",
+            "--out-worklist",
+            &worklist_path.display().to_string(),
+            "--out-rust",
+            &rust_path.display().to_string(),
+            "--lanes",
+            "2",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli import set");
+    assert!(
+        imp_out.status.success(),
+        "import set failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&imp_out.stdout),
+        String::from_utf8_lossy(&imp_out.stderr)
+    );
+    let imp_json: Value = serde_json::from_slice(&imp_out.stdout).expect("valid import JSON");
+    assert_eq!(imp_json["set_code"].as_str(), Some("SMP"));
+    assert_eq!(imp_json["auto_complete_count"].as_u64(), Some(1));
+    assert_eq!(imp_json["manual_swarm_count"].as_u64(), Some(1));
+    assert!(worklist_path.is_file());
+    assert!(rust_path.is_file());
+
+    let wl_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "import",
+            "worklist",
+            "--input",
+            &input_path.display().to_string(),
+            "--format",
+            "mtgjson-set",
+            "--lanes",
+            "2",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli import worklist");
+    assert!(wl_out.status.success(), "import worklist failed");
+    let wl_json: Value = serde_json::from_slice(&wl_out.stdout).expect("valid worklist JSON");
+    assert_eq!(wl_json["worklist_hash"], imp_json["worklist_hash"]);
+    assert_eq!(wl_json["lane_count"].as_u64(), Some(2));
+
+    let clean_dir = tmp.join("clean_assets");
+    let bad_dir = tmp.join("bad_assets");
+    fs::create_dir_all(&clean_dir).expect("create clean_assets");
+    fs::create_dir_all(&bad_dir).expect("create bad_assets");
+    fs::write(clean_dir.join("a.png"), [0x89, b'P', b'N', b'G', 0, 1]).expect("write png");
+    fs::write(clean_dir.join("a.svg"), b"<svg></svg>").expect("write svg");
+    fs::write(bad_dir.join("oversized.bin"), vec![0u8; 110_000]).expect("write bin");
+
+    let lfs_ok = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "assets",
+            "audit-lfs",
+            "--dir",
+            &clean_dir.display().to_string(),
+            "--virtual-prefix",
+            "assets/generated_cards/sample",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli assets audit-lfs ok");
+    assert!(
+        lfs_ok.status.success(),
+        "assets audit-lfs ok failed: {}",
+        String::from_utf8_lossy(&lfs_ok.stdout)
+    );
+    let ok_json: Value = serde_json::from_slice(&lfs_ok.stdout).expect("valid audit JSON");
+    assert_eq!(ok_json["passed"].as_bool(), Some(true));
+    assert_eq!(ok_json["lfs_tracked_files"].as_u64(), Some(1));
+
+    let lfs_bad = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "assets",
+            "audit-lfs",
+            "--dir",
+            &bad_dir.display().to_string(),
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli assets audit-lfs bad");
+    assert_eq!(lfs_bad.status.code(), Some(1));
+    let bad_json: Value = serde_json::from_slice(&lfs_bad.stdout).expect("valid bad audit JSON");
+    assert_eq!(bad_json["passed"].as_bool(), Some(false));
+
+    let _ = fs::remove_dir_all(&tmp);
 }

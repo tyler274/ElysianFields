@@ -8,6 +8,7 @@ pub mod tools;
 use ef_card_assets::CardAssetError;
 use ef_hsr_sets::DraftError;
 use ef_mtg_cr::CrError;
+use ef_mtg_importer::ImporterError;
 use ef_mtg_rules::TurnOrderError;
 use ef_mtg_subgames::SubgameError;
 use ef_scene_studio::SceneStudioError;
@@ -46,6 +47,9 @@ pub enum EngineMcpError {
     /// Penacony Commander Draft simulation error.
     #[error("draft error: {0}")]
     Draft(#[from] DraftError),
+    /// Offline MTG/HSR set importer or Git-LFS audit error.
+    #[error("importer error: {0}")]
+    Importer(#[from] ImporterError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),

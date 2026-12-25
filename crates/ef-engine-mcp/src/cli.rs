@@ -125,6 +125,30 @@ pub enum CliCommand {
         profile: String,
         mode: CliOutputMode,
     },
+    /// `import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]`
+    ImportSet {
+        input_path: PathBuf,
+        format: String,
+        out_worklist: Option<PathBuf>,
+        out_rust: Option<PathBuf>,
+        lanes: u64,
+        mode: CliOutputMode,
+    },
+    /// `import worklist --input <path> [--format ...] [--lanes <n>] [--json]`
+    ImportWorklist {
+        input_path: PathBuf,
+        format: String,
+        lanes: u64,
+        mode: CliOutputMode,
+    },
+    /// `assets audit-lfs --dir <path> [--gitattributes <path>] [--virtual-prefix <prefix>] [--max-non-lfs-bytes <n>] [--json]`
+    AssetsAuditLfs {
+        dir: PathBuf,
+        gitattributes_path: Option<PathBuf>,
+        virtual_prefix: Option<String>,
+        max_non_lfs_bytes: u64,
+        mode: CliOutputMode,
+    },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -139,7 +163,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (14 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (17 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -151,11 +175,14 @@ USAGE:
   ef-cli perf profile [--baseline <path>] [--json]
   ef-cli ci verify [--rules <path>] [--baseline <path>] [--games-per-format <n>] [--json]
   ef-cli asset validate --manifest <path> [--profile commercial|non-commercial] [--json]
+  ef-cli assets audit-lfs --dir <path> [--gitattributes <path>] [--virtual-prefix <prefix>] [--max-non-lfs-bytes <n>] [--json]
   ef-cli scene inspect --scene <path> [--json]
   ef-cli scene edit --scene <path> --command <path> [--dry-run] [--json]
   ef-cli scene validate-script --graph <path> [--json]
   ef-cli cards inspect [--set penacony|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]
   ef-cli cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]
+  ef-cli import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]
+  ef-cli import worklist --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--lanes <n>] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -200,6 +227,9 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("scene", Some("validate-script")) => parse_scene_validate_script(&args[2..]),
         ("cards", Some("inspect")) => parse_cards_inspect(&args[2..]),
         ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
+        ("import", Some("set")) => parse_import_set(&args[2..]),
+        ("import", Some("worklist")) => parse_import_worklist(&args[2..]),
+        ("assets", Some("audit-lfs")) => parse_assets_audit_lfs(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -577,6 +607,122 @@ fn parse_cards_generate(args: &[String]) -> Result<CliCommand, String> {
     })
 }
 
+fn validate_format_flag(raw: &str) -> Result<(), String> {
+    match raw {
+        "auto" | "mtgjson-set" | "mtgjson-atomic" | "scryfall" | "hsr-custom" => Ok(()),
+        other => Err(format!(
+            "invalid format '{other}' (expected 'auto', 'mtgjson-set', 'mtgjson-atomic', 'scryfall', or 'hsr-custom')"
+        )),
+    }
+}
+
+fn parse_import_set(args: &[String]) -> Result<CliCommand, String> {
+    let mut input_path: Option<PathBuf> = None;
+    let mut format = "auto".to_owned();
+    let mut out_worklist: Option<PathBuf> = None;
+    let mut out_rust: Option<PathBuf> = None;
+    let mut lanes = 4u64;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--input" => input_path = Some(PathBuf::from(take_value(args, &mut i, "--input")?)),
+            "--format" => {
+                format = take_value(args, &mut i, "--format")?;
+                validate_format_flag(&format)?;
+            }
+            "--out-worklist" => {
+                out_worklist = Some(PathBuf::from(take_value(args, &mut i, "--out-worklist")?));
+            }
+            "--out-rust" => {
+                out_rust = Some(PathBuf::from(take_value(args, &mut i, "--out-rust")?));
+            }
+            "--lanes" => lanes = parse_u64_flag(args, &mut i, "--lanes")?,
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'import set'")),
+        }
+        i += 1;
+    }
+
+    let input_path = input_path.ok_or_else(|| "missing required --input <path>".to_owned())?;
+    Ok(CliCommand::ImportSet {
+        input_path,
+        format,
+        out_worklist,
+        out_rust,
+        lanes,
+        mode,
+    })
+}
+
+fn parse_import_worklist(args: &[String]) -> Result<CliCommand, String> {
+    let mut input_path: Option<PathBuf> = None;
+    let mut format = "auto".to_owned();
+    let mut lanes = 4u64;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--input" => input_path = Some(PathBuf::from(take_value(args, &mut i, "--input")?)),
+            "--format" => {
+                format = take_value(args, &mut i, "--format")?;
+                validate_format_flag(&format)?;
+            }
+            "--lanes" => lanes = parse_u64_flag(args, &mut i, "--lanes")?,
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'import worklist'")),
+        }
+        i += 1;
+    }
+
+    let input_path = input_path.ok_or_else(|| "missing required --input <path>".to_owned())?;
+    Ok(CliCommand::ImportWorklist {
+        input_path,
+        format,
+        lanes,
+        mode,
+    })
+}
+
+fn parse_assets_audit_lfs(args: &[String]) -> Result<CliCommand, String> {
+    let mut dir: Option<PathBuf> = None;
+    let mut gitattributes_path: Option<PathBuf> = None;
+    let mut virtual_prefix: Option<String> = None;
+    let mut max_non_lfs_bytes = crate::tools::DEFAULT_MAX_NON_LFS_BYTES;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dir" => dir = Some(PathBuf::from(take_value(args, &mut i, "--dir")?)),
+            "--gitattributes" => {
+                gitattributes_path =
+                    Some(PathBuf::from(take_value(args, &mut i, "--gitattributes")?));
+            }
+            "--virtual-prefix" => {
+                virtual_prefix = Some(take_value(args, &mut i, "--virtual-prefix")?);
+            }
+            "--max-non-lfs-bytes" => {
+                max_non_lfs_bytes = parse_u64_flag(args, &mut i, "--max-non-lfs-bytes")?;
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'assets audit-lfs'")),
+        }
+        i += 1;
+    }
+
+    let dir = dir.ok_or_else(|| "missing required --dir <path>".to_owned())?;
+    Ok(CliCommand::AssetsAuditLfs {
+        dir,
+        gitattributes_path,
+        virtual_prefix,
+        max_non_lfs_bytes,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -832,6 +978,70 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             mode,
             &["passed"],
         ),
+        CliCommand::ImportSet {
+            input_path,
+            format,
+            out_worklist,
+            out_rust,
+            lanes,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert(
+                "input_path".to_owned(),
+                json!(input_path.display().to_string()),
+            );
+            let _ = payload.insert("format".to_owned(), json!(format));
+            let _ = payload.insert("lane_count".to_owned(), json!(lanes));
+            if let Some(p) = out_worklist {
+                let _ = payload.insert("out_worklist".to_owned(), json!(p.display().to_string()));
+            }
+            if let Some(p) = out_rust {
+                let _ = payload.insert("out_rust".to_owned(), json!(p.display().to_string()));
+            }
+            exec_tool("import_mtg_set", Value::Object(payload), mode, &[])
+        }
+        CliCommand::ImportWorklist {
+            input_path,
+            format,
+            lanes,
+            mode,
+        } => exec_tool(
+            "plan_swarm_rule_worklist",
+            json!({
+                "input_path": input_path.display().to_string(),
+                "format": format,
+                "lanes": lanes,
+            }),
+            mode,
+            &[],
+        ),
+        CliCommand::AssetsAuditLfs {
+            dir,
+            gitattributes_path,
+            virtual_prefix,
+            max_non_lfs_bytes,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("dir".to_owned(), json!(dir.display().to_string()));
+            let _ = payload.insert("max_non_lfs_bytes".to_owned(), json!(max_non_lfs_bytes));
+            if let Some(p) = gitattributes_path {
+                let _ = payload.insert(
+                    "gitattributes_path".to_owned(),
+                    json!(p.display().to_string()),
+                );
+            }
+            if let Some(prefix) = virtual_prefix {
+                let _ = payload.insert("virtual_prefix".to_owned(), json!(prefix));
+            }
+            exec_tool(
+                "audit_lfs_assets",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
     }
 }
 

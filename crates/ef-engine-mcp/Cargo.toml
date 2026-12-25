@@ -21,6 +21,7 @@ ef-currency-wars = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-cr = { workspace = true }
+ef-mtg-importer = { workspace = true }
 ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }

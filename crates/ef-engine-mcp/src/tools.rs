@@ -1,4 +1,4 @@
-//! Fourteen typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Seventeen typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -24,6 +24,11 @@ use ef_mtg_corpus::{
     fnv1a_64, run_all_judge_scenarios, run_corpus_suite,
 };
 use ef_mtg_cr::{ComprehensiveRules, RuleEntry, RuleNumber};
+use ef_mtg_importer::{
+    ImportFormat, audit_lfs_directory, audit_lfs_directory_with_prefix, build_swarm_worklist,
+    canonical_gitattributes, generate_rust_set_module, parse_auto_detect, parse_set_import,
+    synthesize_set_rules,
+};
 use ef_mtg_oracle::wild_showcase_catalog;
 use ef_mtg_rules::{
     BaseCharacteristics, Color, ColorIdentity, EffectModification, FormatRules, GameAction,
@@ -77,6 +82,15 @@ pub const EXPECTED_PENACONY_MYTHIC_COUNT: usize = 16;
 /// Default regression threshold percentage for `perf-baseline.json` comparisons.
 const DEFAULT_MAX_REGRESSION_PCT: f64 = 10.0;
 
+/// Relative path from the workspace root to the checked-in `.gitattributes` policy.
+pub const DEFAULT_GITATTRIBUTES_RELATIVE_PATH: &str = ".gitattributes";
+
+/// Default fail-closed byte threshold for untracked non-LFS binary files (`100 KiB`).
+pub const DEFAULT_MAX_NON_LFS_BYTES: u64 = 102_400;
+
+/// Default parallel lane count for swarm rule worklist sharding.
+const DEFAULT_SWARM_LANE_COUNT: usize = 4;
+
 /// MCP tool descriptor emitted by `tools/list` and `ef-cli mcp list-tools`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolDefinition {
@@ -101,7 +115,20 @@ pub fn resolve_default_cr_path() -> PathBuf {
         .join(DEFAULT_CR_RELATIVE_PATH)
 }
 
-/// Returns all 14 registered typed tool definitions with JSON Schemas.
+/// Resolves the local `.gitattributes` path if present on disk.
+#[must_use]
+pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
+    let cwd_candidate = PathBuf::from(DEFAULT_GITATTRIBUTES_RELATIVE_PATH);
+    if cwd_candidate.is_file() {
+        return Some(cwd_candidate);
+    }
+    let root_candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DEFAULT_GITATTRIBUTES_RELATIVE_PATH);
+    root_candidate.is_file().then_some(root_candidate)
+}
+
+/// Returns all 17 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -202,7 +229,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, and Penacony 246-card set + Mythic asset smoke pass.",
+            description: "Run full headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, and offline importer + Git-LFS hygiene gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -298,10 +325,58 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "import_mtg_set",
+            description: "Parse an offline MTG/HSR set JSON payload (MTGJSON set, MTGJSON AtomicCards, Scryfall list, or custom HSR set), run 3-tier rule synthesis with CR citations, and optionally emit a sharded SwarmWorklist JSON and/or Rust module file.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "input_path": { "type": "string", "description": "Path to local JSON set export (rejects '..' traversal). Mutually exclusive with 'json'." },
+                    "json": { "type": "string", "description": "Inline JSON set export string. Mutually exclusive with 'input_path'." },
+                    "format": { "type": "string", "enum": ["auto", "mtgjson-set", "mtgjson-atomic", "scryfall", "hsr-custom"], "description": "Input format override (default auto)." },
+                    "out_worklist": { "type": "string", "description": "Optional output path for deterministic SwarmWorklist JSON (rejects '..' traversal)." },
+                    "out_rust": { "type": "string", "description": "Optional output path for generated Rust set module .rs file (rejects '..' traversal)." },
+                    "lane_count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Parallel worker lanes when writing out_worklist (default 4)." },
+                    "cr_rules_path": { "type": "string", "description": "Optional local MagicCompRules text file override for live CR excerpts." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_swarm_rule_worklist",
+            description: "Build a deterministic, priority-sorted, round-robin sharded SwarmWorklist for all PartialAssist and ManualSwarmRequired cards in an offline set import.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "input_path": { "type": "string", "description": "Path to local JSON set export (rejects '..' traversal). Mutually exclusive with 'json'." },
+                    "json": { "type": "string", "description": "Inline JSON set export string. Mutually exclusive with 'input_path'." },
+                    "format": { "type": "string", "enum": ["auto", "mtgjson-set", "mtgjson-atomic", "scryfall", "hsr-custom"], "description": "Input format override (default auto)." },
+                    "lanes": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Number of disjoint parallel worker lanes (default 4)." },
+                    "cr_rules_path": { "type": "string", "description": "Optional local MagicCompRules text file override for live CR excerpts." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_lfs_assets",
+            description: "Audit a local asset directory against .gitattributes Git-LFS rules and the fail-closed non-LFS binary size guard, returning summary stats (entries omitted by default unless include_entries=true).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "dir": { "type": "string", "description": "Target directory to audit (non-empty, rejects '..' traversal)." },
+                    "gitattributes_path": { "type": "string", "description": "Optional .gitattributes file override (defaults to workspace root .gitattributes or canonical policy)." },
+                    "virtual_prefix": { "type": "string", "description": "Optional repo-relative prefix prepended before rule matching (e.g. 'assets/generated_cards/penacony')." },
+                    "max_non_lfs_bytes": { "type": "integer", "minimum": 0, "description": "Maximum allowed byte size for untracked non-LFS binary files (default 102400)." },
+                    "include_entries": { "type": "boolean", "description": "Include per-file audit entries array in response (default false)." }
+                },
+                "required": ["dir"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 14 typed tools with JSON arguments.
+/// Strictly dispatches one of the 17 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -328,6 +403,9 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "validate_script_graph" => handle_validate_script_graph(&map),
         "inspect_hsr_set" => handle_inspect_hsr_set(&map),
         "generate_card_assets" => handle_generate_card_assets(&map),
+        "import_mtg_set" => handle_import_mtg_set(&map),
+        "plan_swarm_rule_worklist" => handle_plan_swarm_rule_worklist(&map),
+        "audit_lfs_assets" => handle_audit_lfs_assets(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -1557,6 +1635,14 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         ),
     }));
 
+    // 8. Offline multi-format importer, deterministic worklist/codegen, and Git-LFS binary guard.
+    let (importer_lfs_ok, importer_lfs_detail) = run_importer_and_lfs_ci_check();
+    checks.push(json!({
+        "name": "importer_and_lfs_gate",
+        "passed": importer_lfs_ok,
+        "detail": importer_lfs_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -1584,6 +1670,7 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && asset_summary.passed
         && scene_report.valid
         && pen_ok
+        && importer_lfs_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -1751,27 +1838,31 @@ fn unique_smoke_temp_dir(label: &str) -> PathBuf {
     ))
 }
 
-fn validate_safe_out_dir(raw: &str) -> Result<PathBuf, EngineMcpError> {
+fn validate_safe_path(raw: &str, param_name: &str) -> Result<PathBuf, EngineMcpError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(EngineMcpError::InvalidParams(
-            "parameter 'out_dir' must be non-empty".to_owned(),
-        ));
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{param_name}' must be non-empty"
+        )));
     }
     if trimmed.contains('\0') {
-        return Err(EngineMcpError::InvalidParams(
-            "parameter 'out_dir' must not contain null bytes".to_owned(),
-        ));
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{param_name}' must not contain null bytes"
+        )));
     }
     let path = Path::new(trimmed);
     for component in path.components() {
         if matches!(component, Component::ParentDir) {
             return Err(EngineMcpError::InvalidParams(format!(
-                "parameter 'out_dir' must not contain '..' path traversal: '{trimmed}'"
+                "parameter '{param_name}' must not contain '..' path traversal: '{trimmed}'"
             )));
         }
     }
     Ok(path.to_path_buf())
+}
+
+fn validate_safe_out_dir(raw: &str) -> Result<PathBuf, EngineMcpError> {
+    validate_safe_path(raw, "out_dir")
 }
 
 fn draft_report_to_json(report: &DraftPodReport) -> Value {
@@ -2058,6 +2149,365 @@ fn handle_generate_card_assets(
         "bundle_hash_hex": format!("{:016x}", report.bundle_hash),
         "elapsed_ms": elapsed_ms_val,
     }))
+}
+
+fn parse_import_format(raw: &str) -> Result<Option<ImportFormat>, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Ok(None),
+        "mtgjson-set" | "mtgjson_set" | "mtg_json_set" => Ok(Some(ImportFormat::MtgJsonSet)),
+        "mtgjson-atomic" | "mtgjson_atomic" | "mtg_json_atomic" => {
+            Ok(Some(ImportFormat::MtgJsonAtomic))
+        }
+        "scryfall" | "scryfall-list" | "scryfall_list" => Ok(Some(ImportFormat::ScryfallList)),
+        "hsr-custom" | "custom-hsr" | "custom_hsr_set" => Ok(Some(ImportFormat::CustomHsrSet)),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid format '{other}' (expected 'auto', 'mtgjson-set', 'mtgjson-atomic', 'scryfall', or 'hsr-custom')"
+        ))),
+    }
+}
+
+fn read_gitattributes_policy(
+    explicit_path: Option<&str>,
+) -> Result<(String, String), EngineMcpError> {
+    if let Some(raw) = explicit_path {
+        let path = validate_safe_path(raw, "gitattributes_path")?;
+        let text = fs::read_to_string(&path)?;
+        return Ok((path.display().to_string(), text));
+    }
+    if let Some(default_path) = resolve_default_gitattributes_path() {
+        let text = fs::read_to_string(&default_path)?;
+        return Ok((default_path.display().to_string(), text));
+    }
+    Ok((
+        "canonical_default".to_owned(),
+        canonical_gitattributes().to_owned(),
+    ))
+}
+
+fn load_and_synthesize_import(
+    map: &serde_json::Map<String, Value>,
+) -> Result<ef_mtg_importer::SetImportReport, EngineMcpError> {
+    let input_path_opt = opt_str(map, "input_path")?;
+    let inline_json_opt = opt_str(map, "json")?;
+
+    let raw_json = match (input_path_opt, inline_json_opt) {
+        (Some(_), Some(_)) => {
+            return Err(EngineMcpError::InvalidParams(
+                "provide either 'input_path' or 'json', not both".to_owned(),
+            ));
+        }
+        (Some(raw_path), None) => {
+            let safe_path = validate_safe_path(raw_path, "input_path")?;
+            fs::read_to_string(&safe_path)?
+        }
+        (None, Some(raw)) => raw.to_owned(),
+        (None, None) => {
+            return Err(EngineMcpError::InvalidParams(
+                "missing required parameter: provide 'input_path' or 'json'".to_owned(),
+            ));
+        }
+    };
+
+    let format_raw = opt_str(map, "format")?.unwrap_or("auto");
+    let format_override = parse_import_format(format_raw)?;
+    let normalized = match format_override {
+        Some(fmt) => parse_set_import(fmt, &raw_json)?,
+        None => parse_auto_detect(&raw_json)?,
+    };
+
+    let cr_text = match opt_str(map, "cr_rules_path")? {
+        Some(raw_cr) => {
+            let safe_cr = validate_safe_path(raw_cr, "cr_rules_path")?;
+            Some(fs::read_to_string(&safe_cr)?)
+        }
+        None => {
+            let default_cr = resolve_default_cr_path();
+            default_cr
+                .is_file()
+                .then(|| fs::read_to_string(&default_cr).ok())
+                .flatten()
+        }
+    };
+
+    Ok(synthesize_set_rules(&normalized, cr_text.as_deref()))
+}
+
+fn ensure_parent_dir(path: &Path) -> Result<(), EngineMcpError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(())
+}
+
+fn handle_import_mtg_set(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let report = load_and_synthesize_import(map)?;
+    let lane_count_raw = opt_u64(map, "lane_count", DEFAULT_SWARM_LANE_COUNT as u64)?;
+    if lane_count_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'lane_count' must be >= 1".to_owned(),
+        ));
+    }
+    let lane_count = usize::try_from(lane_count_raw)
+        .unwrap_or(DEFAULT_SWARM_LANE_COUNT)
+        .min(64);
+
+    let mut worklist_hash: Option<u64> = None;
+    let mut worklist_hash_hex: Option<String> = None;
+    let mut written_worklist: Option<String> = None;
+    if let Some(raw_out) = opt_str(map, "out_worklist")? {
+        let out_path = validate_safe_path(raw_out, "out_worklist")?;
+        let worklist = build_swarm_worklist(&report, lane_count);
+        ensure_parent_dir(&out_path)?;
+        let serialized = serde_json::to_string_pretty(&worklist)?;
+        fs::write(&out_path, serialized)?;
+        worklist_hash = Some(worklist.worklist_hash);
+        worklist_hash_hex = Some(format!("{:016x}", worklist.worklist_hash));
+        written_worklist = Some(out_path.display().to_string());
+    }
+
+    let mut code_hash: Option<u64> = None;
+    let mut code_hash_hex: Option<String> = None;
+    let mut written_rust: Option<String> = None;
+    if let Some(raw_rust) = opt_str(map, "out_rust")? {
+        let out_path = validate_safe_path(raw_rust, "out_rust")?;
+        let bundle = generate_rust_set_module(&report);
+        ensure_parent_dir(&out_path)?;
+        fs::write(&out_path, &bundle.module_code)?;
+        code_hash = Some(bundle.code_hash);
+        code_hash_hex = Some(format!("{:016x}", bundle.code_hash));
+        written_rust = Some(out_path.display().to_string());
+    }
+
+    Ok(json!({
+        "set_code": report.set_code,
+        "set_name": report.set_name,
+        "source_format": report.source_format.as_str(),
+        "total_cards": report.total_cards,
+        "auto_complete_count": report.auto_complete_count,
+        "partial_assist_count": report.partial_assist_count,
+        "manual_swarm_count": report.manual_swarm_count,
+        "auto_synthesis_pct": report.auto_synthesis_pct,
+        "import_hash": report.import_hash,
+        "import_hash_hex": format!("{:016x}", report.import_hash),
+        "cards": report.cards,
+        "code_hash": code_hash,
+        "code_hash_hex": code_hash_hex,
+        "worklist_hash": worklist_hash,
+        "worklist_hash_hex": worklist_hash_hex,
+        "out_worklist": written_worklist,
+        "out_rust": written_rust,
+    }))
+}
+
+fn handle_plan_swarm_rule_worklist(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let lanes_raw = opt_u64(map, "lanes", DEFAULT_SWARM_LANE_COUNT as u64)?;
+    if lanes_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'lanes' must be >= 1".to_owned(),
+        ));
+    }
+    let lanes = usize::try_from(lanes_raw)
+        .unwrap_or(DEFAULT_SWARM_LANE_COUNT)
+        .min(64);
+    let report = load_and_synthesize_import(map)?;
+    let worklist = build_swarm_worklist(&report, lanes);
+
+    Ok(json!({
+        "set_code": worklist.set_code,
+        "total_tasks": worklist.total_tasks,
+        "lane_count": worklist.lane_count,
+        "worklist_hash": worklist.worklist_hash,
+        "worklist_hash_hex": format!("{:016x}", worklist.worklist_hash),
+        "lanes": worklist.lanes,
+    }))
+}
+
+fn handle_audit_lfs_assets(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let dir_raw = opt_str(map, "dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'dir'".to_owned())
+    })?;
+    let dir = validate_safe_path(dir_raw, "dir")?;
+    let (gitattributes_source, gitattributes) =
+        read_gitattributes_policy(opt_str(map, "gitattributes_path")?)?;
+    let max_non_lfs_bytes = opt_u64(map, "max_non_lfs_bytes", DEFAULT_MAX_NON_LFS_BYTES)?;
+    let include_entries = opt_bool(map, "include_entries", false)?;
+
+    let virtual_prefix = match opt_str(map, "virtual_prefix")? {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.contains('\0') {
+                return Err(EngineMcpError::InvalidParams(
+                    "parameter 'virtual_prefix' must not contain null bytes".to_owned(),
+                ));
+            }
+            if Path::new(trimmed)
+                .components()
+                .any(|c| matches!(c, Component::ParentDir))
+            {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "parameter 'virtual_prefix' must not contain '..' path traversal: '{trimmed}'"
+                )));
+            }
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        None => None,
+    };
+
+    let report = match virtual_prefix.as_deref() {
+        Some(prefix) => {
+            audit_lfs_directory_with_prefix(&dir, prefix, &gitattributes, max_non_lfs_bytes)?
+        }
+        None => audit_lfs_directory(&dir, &gitattributes, max_non_lfs_bytes)?,
+    };
+
+    let mut payload = json!({
+        "root_dir": report.root_dir,
+        "passed": report.passed,
+        "total_files": report.total_files,
+        "lfs_tracked_files": report.lfs_tracked_files,
+        "plain_text_files": report.plain_text_files,
+        "untracked_large_binaries": report.untracked_large_binaries,
+        "total_lfs_bytes": report.total_lfs_bytes,
+        "max_non_lfs_bytes": max_non_lfs_bytes,
+        "manifest_hash": report.manifest_hash,
+        "manifest_hash_hex": format!("{:016x}", report.manifest_hash),
+        "virtual_prefix": virtual_prefix,
+        "gitattributes_source": gitattributes_source,
+        "entry_count": report.entries.len(),
+    });
+    if include_entries && let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert("entries".to_owned(), serde_json::to_value(&report.entries)?);
+    }
+    Ok(payload)
+}
+
+fn run_importer_and_lfs_ci_check() -> (bool, String) {
+    let fixture = r#"[
+  {
+    "name": "Lightning Bolt",
+    "set": "efx",
+    "set_name": "Elysian CI Fixture",
+    "collector_number": "001",
+    "mana_cost": "{R}",
+    "type_line": "Instant",
+    "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+    "color_identity": ["R"]
+  },
+  {
+    "name": "Shahrazad",
+    "set": "efx",
+    "collector_number": "002",
+    "mana_cost": "{W}{W}",
+    "type_line": "Sorcery",
+    "oracle_text": "Players play a Magic subgame, using their libraries as their decks. Each player who doesn't win the subgame loses half their life, rounded up.",
+    "color_identity": ["W"]
+  },
+  {
+    "name": "Astral Express Ticket",
+    "set": "efx",
+    "collector_number": "003",
+    "mana_cost": "{2}",
+    "type_line": "Artifact",
+    "oracle_text": "Draw two cards.",
+    "color_identity": []
+  }
+]"#;
+
+    let parsed = match parse_auto_detect(fixture) {
+        Ok(p) => p,
+        Err(err) => return (false, format!("fixture parse failed: {err}")),
+    };
+    let hsr_sample_ok = hss_set()
+        .into_iter()
+        .take(1)
+        .collect::<Vec<_>>()
+        .first()
+        .is_some_and(|card| {
+            serde_json::to_string(&json!({
+                "set_code": "HSS",
+                "set_name": "Herta Space Station",
+                "cards": [card],
+            }))
+            .ok()
+            .and_then(|raw| parse_auto_detect(&raw).ok())
+            .is_some_and(|imp| {
+                imp.source_format == ImportFormat::CustomHsrSet && imp.cards.len() == 1
+            })
+        });
+
+    let report = synthesize_set_rules(&parsed, None);
+    let tiers_ok = report.total_cards == 3
+        && report.auto_complete_count >= 1
+        && report.manual_swarm_count >= 1;
+
+    let wl_a = build_swarm_worklist(&report, 2);
+    let wl_b = build_swarm_worklist(&report, 2);
+    let worklist_ok =
+        wl_a.lane_count == 2 && wl_a.total_tasks >= 1 && wl_a.worklist_hash == wl_b.worklist_hash;
+
+    let code_a = generate_rust_set_module(&report);
+    let code_b = generate_rust_set_module(&report);
+    let codegen_ok = !code_a.module_code.is_empty() && code_a.code_hash == code_b.code_hash;
+
+    let (_, gitattrs) = match read_gitattributes_policy(None) {
+        Ok(pair) => pair,
+        Err(err) => return (false, format!("gitattributes read failed: {err}")),
+    };
+
+    let tmp_root = unique_smoke_temp_dir("importer_lfs_ci");
+    let clean_dir = tmp_root.join("clean");
+    let bad_dir = tmp_root.join("bad");
+    let write_res = (|| -> Result<(), std::io::Error> {
+        fs::create_dir_all(&clean_dir)?;
+        fs::create_dir_all(&bad_dir)?;
+        fs::write(clean_dir.join("card.png"), [0x89, b'P', b'N', b'G', 0, 1])?;
+        fs::write(clean_dir.join("slab.glb"), [b'g', b'l', b'T', b'F', 2, 0])?;
+        fs::write(clean_dir.join("cue.wav"), [b'R', b'I', b'F', b'F', 0, 0])?;
+        fs::write(clean_dir.join("card.svg"), b"<svg></svg>")?;
+        fs::write(clean_dir.join("manifest.json"), b"{}")?;
+        fs::write(bad_dir.join("untracked_blob.bin"), vec![0u8; 110_000])?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_dir_all(&tmp_root);
+        return (false, format!("temp fixture write failed: {err}"));
+    }
+
+    let clean_audit = audit_lfs_directory_with_prefix(
+        &clean_dir,
+        "assets/generated_cards/ci_smoke",
+        &gitattrs,
+        DEFAULT_MAX_NON_LFS_BYTES,
+    );
+    let bad_audit = audit_lfs_directory(&bad_dir, &gitattrs, DEFAULT_MAX_NON_LFS_BYTES);
+    let _ = fs::remove_dir_all(&tmp_root);
+
+    let (clean_ok, clean_tracked) = match clean_audit {
+        Ok(rep) => (
+            rep.passed && rep.lfs_tracked_files == 3,
+            rep.lfs_tracked_files,
+        ),
+        Err(err) => return (false, format!("clean LFS audit failed: {err}")),
+    };
+    let bad_blocked = match bad_audit {
+        Ok(rep) => !rep.passed && !rep.untracked_large_binaries.is_empty(),
+        Err(err) => return (false, format!("bad LFS audit failed: {err}")),
+    };
+
+    let ok = hsr_sample_ok && tiers_ok && worklist_ok && codegen_ok && clean_ok && bad_blocked;
+    let detail = format!(
+        "auto={}, partial={}, manual={}, hsr_sample={hsr_sample_ok}, worklist_hash={:016x}, code_hash={:016x}, clean_lfs_tracked={clean_tracked}, bad_bin_blocked={bad_blocked}",
+        report.auto_complete_count,
+        report.partial_assist_count,
+        report.manual_swarm_count,
+        wl_a.worklist_hash,
+        code_a.code_hash,
+    );
+    (ok, detail)
 }
 
 /// Computes a lowercase hexadecimal FIPS 180-4 SHA-256 digest with zero external dependencies.
