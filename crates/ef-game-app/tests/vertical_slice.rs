@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_eight_pillars() {
+fn library_vertical_slice_passes_all_nine_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -153,6 +153,28 @@ fn library_vertical_slice_passes_all_eight_pillars() {
     assert_eq!(p8.gpu_golden.resolution, 16);
     assert_eq!(p8.gpu_golden.captured_count, 4);
 
+    // Pillar 9: Beyond-Arena 3D models, swarm clarity, deckbuilder, mulligan, replay parity & 6-axis matrix
+    let p9 = &report.beyond_arena_and_interactive_match;
+    assert_eq!(p9.status, PillarStatus::Passed);
+    assert!(p9.passed);
+    assert!(p9.deck_round_trip_lossless);
+    assert!(p9.standard_legality_passed);
+    assert_eq!(p9.mulligan_free_first_required_bottom, 0);
+    assert!(p9.sideboard_pool_conserved);
+    assert!(p9.budget_3d_respected);
+    assert_eq!(p9.stress_permanent_count, 1028);
+    assert!(p9.cluster_split_conserved);
+    assert_eq!(p9.stack_raw_triggers, 40);
+    assert_eq!(p9.stack_cluster_count, 1);
+    assert!(p9.combo_loop_banner_count >= 1);
+    assert!(p9.arrow_auto_filtered);
+    assert!(p9.tactical_flat_ghost_ok);
+    assert!(p9.clarity_whoosh_emitted);
+    assert!(p9.concede_cleanup_verified);
+    assert!(p9.replay_digest_match);
+    assert_eq!(p9.parity_axes_total, 6);
+    assert_eq!(p9.parity_axes_passed, 6);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -229,6 +251,12 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p8.lfs_publish.argv_only_git_verified);
     assert!(p8.gpu_golden.passed);
     assert!(p8.gpu_golden.lfs_audit_passed);
+    let p9 = &report.beyond_arena_and_interactive_match;
+    assert_eq!(p9.status, PillarStatus::Passed);
+    assert!(p9.passed);
+    assert!(p9.replay_digest_match);
+    assert_eq!(p9.parity_axes_total, 6);
+    assert_eq!(p9.parity_axes_passed, 6);
 }
 
 #[test]

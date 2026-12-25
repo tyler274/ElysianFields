@@ -5,6 +5,7 @@ pub mod cli;
 pub mod mcp;
 pub mod tools;
 
+use ef_arena_table_ux::ClusterError;
 use ef_asset_baker::AssetBakerError;
 use ef_campaign_meta::CampaignMetaError;
 use ef_card_assets::CardAssetError;
@@ -13,8 +14,10 @@ use ef_diff_render::DiffRenderError;
 use ef_gpu_golden::GpuGoldenError;
 use ef_hsr_sets::DraftError;
 use ef_lfs_publisher::LfsPublishError;
+use ef_match_controller::MatchError;
 use ef_mtg_bulk::BulkImporterError;
 use ef_mtg_cr::CrError;
+use ef_mtg_deckbuilder::{DeckParseError, MulliganError, SideboardError};
 use ef_mtg_importer::ImporterError;
 use ef_mtg_rules::TurnOrderError;
 use ef_mtg_subgames::SubgameError;
@@ -90,6 +93,21 @@ pub enum EngineMcpError {
     /// 14-format tournament corpus or Swiss bracket execution error.
     #[error("tournament error: {0}")]
     Tournament(#[from] TournamentError),
+    /// Decklist parsing error.
+    #[error("deck parse error: {0}")]
+    DeckParse(#[from] DeckParseError),
+    /// London Mulligan transition error.
+    #[error("mulligan error: {0}")]
+    Mulligan(#[from] MulliganError),
+    /// Best-of-three sideboard swap error.
+    #[error("sideboard error: {0}")]
+    Sideboard(#[from] SideboardError),
+    /// Token/permanent cluster split error.
+    #[error("cluster error: {0}")]
+    Cluster(#[from] ClusterError),
+    /// Interactive match controller or replay error.
+    #[error("match controller error: {0}")]
+    Match(#[from] MatchError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),

@@ -250,6 +250,34 @@ pub enum CliCommand {
         seed: Option<u64>,
         mode: CliOutputMode,
     },
+    /// `deck parse-mulligan [--format standard|commander|limited|bo1-wishboard|hsr-story-duel] [--seed <n>] [--mulligans <n>] [--free-first] [--file <path>] [--json]`
+    DeckParseMulligan {
+        format: String,
+        seed: Option<u64>,
+        mulligans: Option<u64>,
+        free_first: bool,
+        file: Option<PathBuf>,
+        mode: CliOutputMode,
+    },
+    /// `arena layout [--mode 1v1|4p-commander] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--stress] [--tokens <n>] [--triggers <n>] [--json]`
+    ArenaLayout {
+        viewport_mode: String,
+        clarity_mode: String,
+        stress: bool,
+        tokens: Option<u64>,
+        triggers: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `match step [--format bo3-1v1|commander-4p] [--seed <n>] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--split <n>] [--json]`
+    MatchStep {
+        format: String,
+        seed: Option<u64>,
+        clarity_mode: String,
+        split: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `arena parity [--json]`
+    ArenaParity { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -264,7 +292,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (33 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (37 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -300,6 +328,10 @@ USAGE:
   ef-cli tournament corpus [--games-per-format <n>] [--seed <n>] [--json]
   ef-cli tournament threats [--seats <n>] [--seed <n>] [--json]
   ef-cli tournament swiss [--players <n>] [--rounds <n>] [--format cedh|commander|duel|bo3] [--seed <n>] [--json]
+  ef-cli deck parse-mulligan [--format standard|commander|limited|bo1-wishboard|hsr-story-duel] [--seed <n>] [--mulligans <n>] [--free-first] [--file <path>] [--json]
+  ef-cli arena layout [--mode 1v1|4p-commander] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--stress] [--tokens <n>] [--triggers <n>] [--json]
+  ef-cli arena parity [--json]
+  ef-cli match step [--format bo3-1v1|commander-4p] [--seed <n>] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--split <n>] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -376,6 +408,12 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("tournament", Some("corpus")) => parse_tournament_corpus(&args[2..]),
         ("tournament", Some("threats")) => parse_tournament_threats(&args[2..]),
         ("tournament", Some("swiss")) => parse_tournament_swiss(&args[2..]),
+        ("deck", Some("parse-mulligan")) => parse_deck_parse_mulligan(&args[2..]),
+        ("arena", Some("layout")) => parse_arena_layout(&args[2..]),
+        ("arena", Some("parity")) => Ok(CliCommand::ArenaParity {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("match", Some("step")) => parse_match_step(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -1392,6 +1430,94 @@ fn parse_tournament_swiss(args: &[String]) -> Result<CliCommand, String> {
     })
 }
 
+fn parse_deck_parse_mulligan(args: &[String]) -> Result<CliCommand, String> {
+    let mut format = "standard".to_owned();
+    let mut seed: Option<u64> = None;
+    let mut mulligans: Option<u64> = None;
+    let mut free_first = false;
+    let mut file: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--format" => format = take_value(args, &mut i, "--format")?,
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--mulligans" => mulligans = Some(parse_u64_flag(args, &mut i, "--mulligans")?),
+            "--free-first" => free_first = true,
+            "--file" => file = Some(PathBuf::from(take_value(args, &mut i, "--file")?)),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'deck parse-mulligan'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::DeckParseMulligan {
+        format,
+        seed,
+        mulligans,
+        free_first,
+        file,
+        mode,
+    })
+}
+
+fn parse_arena_layout(args: &[String]) -> Result<CliCommand, String> {
+    let mut viewport_mode = "4p-commander".to_owned();
+    let mut clarity_mode = "cinematic_3d".to_owned();
+    let mut stress = true;
+    let mut tokens: Option<u64> = None;
+    let mut triggers: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--mode" => viewport_mode = take_value(args, &mut i, "--mode")?,
+            "--clarity" => clarity_mode = take_value(args, &mut i, "--clarity")?,
+            "--stress" => stress = true,
+            "--no-stress" => stress = false,
+            "--tokens" => tokens = Some(parse_u64_flag(args, &mut i, "--tokens")?),
+            "--triggers" => triggers = Some(parse_u64_flag(args, &mut i, "--triggers")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'arena layout'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::ArenaLayout {
+        viewport_mode,
+        clarity_mode,
+        stress,
+        tokens,
+        triggers,
+        mode,
+    })
+}
+
+fn parse_match_step(args: &[String]) -> Result<CliCommand, String> {
+    let mut format = "bo3-1v1".to_owned();
+    let mut seed: Option<u64> = None;
+    let mut clarity_mode = "tactical_flat_overlay".to_owned();
+    let mut split: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--format" => format = take_value(args, &mut i, "--format")?,
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--clarity" => clarity_mode = take_value(args, &mut i, "--clarity")?,
+            "--split" => split = Some(parse_u64_flag(args, &mut i, "--split")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'match step'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::MatchStep {
+        format,
+        seed,
+        clarity_mode,
+        split,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -2051,6 +2177,96 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
                 mode,
                 &["passed"],
             )
+        }
+        CliCommand::DeckParseMulligan {
+            format,
+            seed,
+            mulligans,
+            free_first,
+            file,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("format".to_owned(), json!(format));
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            if let Some(m) = mulligans {
+                let _ = payload.insert("mulligans".to_owned(), json!(m));
+            }
+            if free_first {
+                let _ = payload.insert("free_first_mulligan".to_owned(), json!(true));
+            }
+            if let Some(path) = file {
+                match fs::read_to_string(&path) {
+                    Ok(text) => {
+                        let _ = payload.insert("decklist_text".to_owned(), json!(text));
+                    }
+                    Err(err) => {
+                        return CliRunResult {
+                            exit_code: 1,
+                            output: format!("error reading decklist '{}': {err}", path.display()),
+                        };
+                    }
+                }
+            }
+            exec_tool(
+                "parse_decklist_and_mulligan",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::ArenaLayout {
+            viewport_mode,
+            clarity_mode,
+            stress,
+            tokens,
+            triggers,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("mode".to_owned(), json!(viewport_mode));
+            let _ = payload.insert("clarity_mode".to_owned(), json!(clarity_mode));
+            let _ = payload.insert("token_swarm_stress".to_owned(), json!(stress));
+            if let Some(t) = tokens {
+                let _ = payload.insert("token_count".to_owned(), json!(t));
+            }
+            if let Some(tr) = triggers {
+                let _ = payload.insert("stacked_triggers".to_owned(), json!(tr));
+            }
+            exec_tool(
+                "render_arena_table_layout",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::MatchStep {
+            format,
+            seed,
+            clarity_mode,
+            split,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("format".to_owned(), json!(format));
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            let _ = payload.insert("clarity_mode".to_owned(), json!(clarity_mode));
+            if let Some(sp) = split {
+                let _ = payload.insert("split_token_count".to_owned(), json!(sp));
+            }
+            exec_tool(
+                "step_interactive_match",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::ArenaParity { mode } => {
+            exec_tool("check_arena_parity_matrix", json!({}), mode, &["passed"])
         }
     }
 }
