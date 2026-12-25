@@ -302,6 +302,25 @@ pub enum CliCommand {
     VoiceResolve { mode: CliOutputMode },
     /// `vfx compile [--json]`
     VfxCompile { mode: CliOutputMode },
+    /// `roguelike simulate [--seed <n>] [--ascension <n>] [--json]`
+    RoguelikeSimulate {
+        seed: Option<u64>,
+        ascension: Option<u8>,
+        mode: CliOutputMode,
+    },
+    /// `roguelike verify-daily [--seed-key <key>] [--actions <json>] [--json]`
+    RoguelikeVerifyDaily {
+        seed_key: Option<String>,
+        actions_json: Option<String>,
+        mode: CliOutputMode,
+    },
+    /// `pvpve simulate [--seed <n>] [--json]`
+    PvpveSimulate {
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `meta evaluate [--json]`
+    MetaEvaluate { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -316,7 +335,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (45 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (49 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -364,6 +383,10 @@ USAGE:
   ef-cli audio license-audit [--profile commercial|non-commercial] [--json]
   ef-cli voice resolve [--json]
   ef-cli vfx compile [--json]
+  ef-cli roguelike simulate [--seed <n>] [--ascension <n>] [--json]
+  ef-cli roguelike verify-daily [--seed-key <key>] [--actions <json>] [--json]
+  ef-cli pvpve simulate [--seed <n>] [--json]
+  ef-cli meta evaluate [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -466,6 +489,12 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("vfx", Some("compile")) => Ok(CliCommand::VfxCompile {
             mode: parse_mode_only(&args[2..])?,
         }),
+        ("roguelike", Some("simulate")) => parse_roguelike_simulate(&args[2..]),
+        ("roguelike", Some("verify-daily")) => parse_roguelike_verify_daily(&args[2..]),
+        ("pvpve", Some("simulate")) => parse_pvpve_simulate(&args[2..]),
+        ("meta", Some("evaluate")) => Ok(CliCommand::MetaEvaluate {
+            mode: parse_mode_only(&args[2..])?,
+        }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -510,6 +539,75 @@ fn parse_audio_license_audit(args: &[String]) -> Result<CliCommand, String> {
         i += 1;
     }
     Ok(CliCommand::AudioLicenseAudit { profile, mode })
+}
+
+fn parse_roguelike_simulate(args: &[String]) -> Result<CliCommand, String> {
+    let mut seed: Option<u64> = None;
+    let mut ascension: Option<u8> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--ascension" => {
+                let raw = parse_u64_flag(args, &mut i, "--ascension")?;
+                if raw > 20 {
+                    return Err(format!(
+                        "invalid integer for '--ascension' ('{raw}'): must be in 0..=20"
+                    ));
+                }
+                ascension = Some(u8::try_from(raw).unwrap_or(0));
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'roguelike simulate'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::RoguelikeSimulate {
+        seed,
+        ascension,
+        mode,
+    })
+}
+
+fn parse_roguelike_verify_daily(args: &[String]) -> Result<CliCommand, String> {
+    let mut seed_key: Option<String> = None;
+    let mut actions_json: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--seed-key" => seed_key = Some(take_value(args, &mut i, "--seed-key")?),
+            "--actions" => actions_json = Some(take_value(args, &mut i, "--actions")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => {
+                return Err(format!(
+                    "unknown flag '{other}' for 'roguelike verify-daily'"
+                ));
+            }
+        }
+        i += 1;
+    }
+    Ok(CliCommand::RoguelikeVerifyDaily {
+        seed_key,
+        actions_json,
+        mode,
+    })
+}
+
+fn parse_pvpve_simulate(args: &[String]) -> Result<CliCommand, String> {
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'pvpve simulate'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::PvpveSimulate { seed, mode })
 }
 
 fn parse_cr_lookup(args: &[String]) -> Result<CliCommand, String> {
@@ -2424,6 +2522,68 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::VfxCompile { mode } => {
             exec_tool("compile_vfx_choreography", json!({}), mode, &["passed"])
+        }
+        CliCommand::RoguelikeSimulate {
+            seed,
+            ascension,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            if let Some(a) = ascension {
+                let _ = payload.insert("ascension".to_owned(), json!(a));
+            }
+            exec_tool(
+                "simulate_roguelike_run",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::RoguelikeVerifyDaily {
+            seed_key,
+            actions_json,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(key) = seed_key {
+                let _ = payload.insert("seed_key".to_owned(), json!(key));
+            }
+            if let Some(raw) = actions_json {
+                let parsed: Value = match serde_json::from_str(&raw) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!("usage error: invalid JSON for '--actions': {err}"),
+                        };
+                    }
+                };
+                let _ = payload.insert("actions".to_owned(), parsed);
+            }
+            exec_tool(
+                "verify_daily_challenge_seed",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::PvpveSimulate { seed, mode } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "simulate_pvpve_raccoon_betrayal",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::MetaEvaluate { mode } => {
+            exec_tool("evaluate_meta_progression", json!({}), mode, &["passed"])
         }
     }
 }

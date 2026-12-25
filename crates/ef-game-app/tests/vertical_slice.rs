@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_eleven_pillars() {
+fn library_vertical_slice_passes_all_twelve_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -220,6 +220,28 @@ fn library_vertical_slice_passes_all_eleven_pillars() {
     assert!(p11.vfx_turbo_faster_than_cinematic);
     assert!(p11.vfx_skip_zero_blocking_ms);
 
+    // Pillar 12: Roguelike run engine, PvPvE betrayal & meta-progression
+    let p12 = &report.roguelike_pvpve_and_meta_progression;
+    assert_eq!(p12.status, PillarStatus::Passed);
+    assert!(p12.passed);
+    assert!(p12.roguelike_boss_defeated);
+    assert_eq!(p12.roguelike_total_layers, 10);
+    assert_eq!(p12.roguelike_nodes_cleared, 10);
+    assert!(p12.roguelike_score > 0);
+    assert!(p12.roguelike_deterministic);
+    assert!(p12.daily_seed_verified);
+    assert!(p12.daily_rejects_bad_logs);
+    assert_eq!(p12.pvpve_branches_verified, 3);
+    assert!(p12.pvpve_economy_conserved_all);
+    assert!(p12.pvpve_deterministic);
+    assert_eq!(p12.meta_max_ascension_unlocked, 3);
+    assert!(p12.meta_mythic_percent.is_some());
+    assert_eq!(p12.meta_unlocked_cosmetics_count, 1);
+    assert!(p12.meta_wildcard_total > 0);
+    assert_eq!(p12.meta_save_schema_version, 2);
+    assert!(p12.meta_save_roundtrip_verified);
+    assert!(p12.meta_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -320,6 +342,14 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p11.voice_timeline_monotonic);
     assert_eq!(p11.vfx_total_entries, 15);
     assert!(p11.vfx_all_skip_modes_non_blocking);
+    let p12 = &report.roguelike_pvpve_and_meta_progression;
+    assert_eq!(p12.status, PillarStatus::Passed);
+    assert!(p12.passed);
+    assert!(p12.roguelike_boss_defeated);
+    assert!(p12.daily_seed_verified);
+    assert_eq!(p12.pvpve_branches_verified, 3);
+    assert!(p12.pvpve_economy_conserved_all);
+    assert!(p12.meta_save_roundtrip_verified);
 }
 
 #[test]

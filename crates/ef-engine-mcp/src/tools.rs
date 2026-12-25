@@ -1,4 +1,4 @@
-//! Forty-five typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Forty-nine typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -66,6 +66,9 @@ use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
 };
+use ef_meta_progression::{
+    MAX_ASCENSION, RankTier, SAVE_SCHEMA_VERSION_V2, evaluate_meta_progression_showcase,
+};
 use ef_mtg_bot_ai::{
     BotActionChoice, DeckArchetype, LegalActionFlags, SeatBoardSummary, all_archetypes,
     archetype_profile, build_archetype_deck_blueprint, choose_multiplayer_action,
@@ -109,6 +112,7 @@ use ef_mtg_tournament::{
     DEFAULT_MAX_TURNS_PER_GAME as DEFAULT_TOURNAMENT_MAX_TURNS, SwissTournamentConfig,
     TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
 };
+use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, Ray,
     RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3, VramArenaUsage,
@@ -117,6 +121,10 @@ use ef_render_pathtrace::{
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
     retarget_clip, sample_clip,
+};
+use ef_roguelike_run_engine::{
+    ChallengeAction, DEFAULT_SIMULATION_LAYERS, simulate_roguelike_run,
+    simulate_roguelike_run_with_ascension, verify_daily_challenge_seed,
 };
 use ef_scene_studio::{
     DEFAULT_MAX_HISTORY_DEPTH, EfSceneDoc, GizmoAxis, GizmoDragInput, GizmoMode, NodeKind,
@@ -208,6 +216,15 @@ const DEFAULT_THREAT_POD_SEATS: usize = 4;
 /// Default player count for `run_swiss_tournament`.
 const DEFAULT_SWISS_PLAYERS: usize = 8;
 
+/// Default seed for `simulate_roguelike_run` and CI gate #31.
+const DEFAULT_ROGUELIKE_SIM_SEED: u64 = 2026_1225;
+
+/// Default seed for `simulate_pvpve_raccoon_betrayal` and CI gate #32.
+const DEFAULT_PVPVE_SIM_SEED: u64 = 0;
+
+/// Default daily challenge key for `verify_daily_challenge_seed`.
+const DEFAULT_DAILY_CHALLENGE_KEY: &str = "daily:2026-12-25";
+
 /// Default round count for `run_swiss_tournament`.
 const DEFAULT_SWISS_ROUNDS: usize = 3;
 
@@ -262,7 +279,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 45 registered typed tool definitions with JSON Schemas.
+/// Returns all 49 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -363,7 +380,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 30-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, and VFX choreography turbo/skip modes gate.",
+            description: "Run full 33-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, and meta-progression ladder/ascension/save gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -856,10 +873,54 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "simulate_roguelike_run",
+            description: "Run ef_roguelike_run_engine::simulate_roguelike_run(seed) (or with optional ascension tier 0..=20) from layer 0 through DomainBoss and FinalAeonBoss, verifying DAG clearance and deterministic FNV-1a replay digest.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic 64-bit run seed (default 20261225)." },
+                    "ascension": { "type": "integer", "minimum": 0, "maximum": 20, "description": "Optional ascension tier 0..=20 (default 0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "simulate_pvpve_raccoon_betrayal",
+            description: "Run ef_pvpve_betrayal_engine::simulate_pvpve_raccoon_betrayal(seed) across a 4-player Co-Op raid culminating in Trashy Raccoon betrayal, bounty escrow, terminal settlement, and strict economy conservation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic 64-bit raid seed selecting betrayer seat, heist pct, and outcome branch (default 0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "evaluate_meta_progression",
+            description: "Run ef_meta_progression::evaluate_meta_progression_showcase() verifying ranked ladder updates into Mythic, Ascension progression, cosmetic unlock, wildcard rewards, and tamper-evident v2 save round-trip.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "verify_daily_challenge_seed",
+            description: "Run ef_roguelike_run_engine::verify_daily_challenge_seed(seed_key, action_log) verifying deterministic FNV-1a replay digest, score computation, and causal action-log validity.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed_key": { "type": "string", "description": "Daily or weekly challenge seed key (default 'daily:2026-12-25')." },
+                    "actions": { "type": "array", "description": "Optional ChallengeAction log array to verify instead of the canonical 4-action showcase log." }
+                },
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 45 typed tools with JSON arguments.
+/// Strictly dispatches one of the 49 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -917,6 +978,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "resolve_voice_cast_cue" => handle_resolve_voice_cast_cue(&map),
         "compile_vfx_choreography" => handle_compile_vfx_choreography(&map),
         "audit_commercial_audio_gate" => handle_audit_commercial_audio_gate(&map),
+        "simulate_roguelike_run" => handle_simulate_roguelike_run(&map),
+        "simulate_pvpve_raccoon_betrayal" => handle_simulate_pvpve_raccoon_betrayal(&map),
+        "evaluate_meta_progression" => handle_evaluate_meta_progression(&map),
+        "verify_daily_challenge_seed" => handle_verify_daily_challenge_seed(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2330,6 +2395,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": vfx_choreo_detail,
     }));
 
+    // 31. Branching roguelike run engine & deterministic daily challenge seed verification.
+    let (roguelike_ok, roguelike_detail) = run_roguelike_run_engine_ci_check();
+    checks.push(json!({
+        "name": "roguelike_run_engine_and_daily_seed",
+        "passed": roguelike_ok,
+        "detail": roguelike_detail,
+    }));
+
+    // 32. 4-player PvPvE Trashy Raccoon betrayal across all 3 outcomes with strict economy conservation.
+    let (pvpve_ok, pvpve_detail) = run_pvpve_betrayal_ci_check();
+    checks.push(json!({
+        "name": "pvpve_raccoon_betrayal_conservation",
+        "passed": pvpve_ok,
+        "detail": pvpve_detail,
+    }));
+
+    // 33. Ranked ladder, Ascension A0-A20, cosmetics, wildcards & tamper-evident v2 save round-trip.
+    let (meta_ok, meta_detail) = run_meta_progression_ci_check();
+    checks.push(json!({
+        "name": "meta_progression_ladder_ascension_save",
+        "passed": meta_ok,
+        "detail": meta_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2380,6 +2469,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && audio_dir_ok
         && voice_bridge_ok
         && vfx_choreo_ok
+        && roguelike_ok
+        && pvpve_ok
+        && meta_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -6809,6 +6901,235 @@ fn run_vfx_choreography_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("vfx choreography error: {err}")),
+    }
+}
+
+fn default_daily_challenge_actions() -> Vec<ChallengeAction> {
+    vec![
+        ChallengeAction::EnterNode { node_id: 0 },
+        ChallengeAction::ClearNode {
+            node_id: 0,
+            turns_taken: 5,
+            life_remaining: 36,
+        },
+        ChallengeAction::PickDraft {
+            offer_id: 1,
+            choice_index: Some(0),
+        },
+        ChallengeAction::UpgradeCard {
+            card_def_id: "hss-001".to_owned(),
+        },
+    ]
+}
+
+fn handle_simulate_roguelike_run(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed = opt_u64(map, "seed", DEFAULT_ROGUELIKE_SIM_SEED)?;
+    let ascension_u64 = opt_u64(map, "ascension", 0)?;
+    if ascension_u64 > u64::from(MAX_ASCENSION) {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'ascension' must be in 0..={MAX_ASCENSION} (got {ascension_u64})"
+        )));
+    }
+    let ascension = u8::try_from(ascension_u64).unwrap_or(0);
+    let report = if ascension == 0 {
+        simulate_roguelike_run(seed)
+    } else {
+        simulate_roguelike_run_with_ascension(seed, ascension)
+    };
+    let check_report = if ascension == 0 {
+        simulate_roguelike_run(seed)
+    } else {
+        simulate_roguelike_run_with_ascension(seed, ascension)
+    };
+    let deterministic = report == check_report;
+    let passed = deterministic
+        && report.boss_defeated
+        && report.total_layers == DEFAULT_SIMULATION_LAYERS
+        && report.nodes_visited == DEFAULT_SIMULATION_LAYERS
+        && report.nodes_cleared == DEFAULT_SIMULATION_LAYERS
+        && report.score > 0
+        && report.final_deck_size >= 6;
+    Ok(json!({
+        "passed": passed,
+        "seed": report.seed,
+        "ascension": report.ascension,
+        "total_layers": report.total_layers,
+        "nodes_visited": report.nodes_visited,
+        "nodes_cleared": report.nodes_cleared,
+        "boss_defeated": report.boss_defeated,
+        "final_deck_size": report.final_deck_size,
+        "upgraded_cards": report.upgraded_cards,
+        "removed_cards": report.removed_cards,
+        "curios_collected": report.curios_collected,
+        "active_equations": report.active_equations,
+        "score": report.score,
+        "replay_digest": report.replay_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_simulate_pvpve_raccoon_betrayal(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed = opt_u64(map, "seed", DEFAULT_PVPVE_SIM_SEED)?;
+    let report = simulate_pvpve_raccoon_betrayal(seed);
+    let check_report = simulate_pvpve_raccoon_betrayal(seed);
+    let deterministic = report == check_report;
+    let terminal_phase_ok = matches!(
+        report.final_phase,
+        RaidPhase::SurvivorsWin | RaidPhase::ArchRaccoonWins | RaidPhase::BossWins
+    );
+    let passed = deterministic
+        && report.player_count == 4
+        && report.economy_conserved
+        && terminal_phase_ok
+        && !report.emitted_cues.is_empty();
+    Ok(json!({
+        "passed": passed,
+        "seed": report.seed,
+        "session_id": report.session_id,
+        "player_count": report.player_count,
+        "final_phase": report.final_phase,
+        "economy_conserved": report.economy_conserved,
+        "emitted_cue_count": report.emitted_cues.len(),
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_evaluate_meta_progression(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = evaluate_meta_progression_showcase();
+    let check_report = evaluate_meta_progression_showcase();
+    let deterministic = report == check_report;
+    let passed = deterministic
+        && report.final_ladder.tier == RankTier::Mythic
+        && report.mythic_percent.is_some()
+        && report.max_ascension_unlocked == 3
+        && report.unlocked_cosmetics_count == 1
+        && report.wildcard_total > 0
+        && report.save_schema_version == SAVE_SCHEMA_VERSION_V2
+        && report.save_roundtrip_verified;
+    Ok(json!({
+        "passed": passed,
+        "final_tier": report.final_ladder.tier,
+        "matches_played": report.matches_played,
+        "mythic_percent": report.mythic_percent,
+        "max_ascension_unlocked": report.max_ascension_unlocked,
+        "remaining_shards": report.remaining_shards,
+        "unlocked_cosmetics_count": report.unlocked_cosmetics_count,
+        "wildcard_total": report.wildcard_total,
+        "save_schema_version": report.save_schema_version,
+        "save_digest": report.save_digest,
+        "save_roundtrip_verified": report.save_roundtrip_verified,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_verify_daily_challenge_seed(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed_key = opt_str(map, "seed_key")?.unwrap_or(DEFAULT_DAILY_CHALLENGE_KEY);
+    let actions: Vec<ChallengeAction> = match map.get("actions") {
+        None | Some(Value::Null) => default_daily_challenge_actions(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid 'actions' array: {err}"))
+        })?,
+    };
+    let report = verify_daily_challenge_seed(seed_key, &actions);
+    let check_report = verify_daily_challenge_seed(seed_key, &actions);
+    let deterministic = report == check_report;
+    let passed = deterministic && report.verified;
+    Ok(json!({
+        "passed": passed,
+        "verified": report.verified,
+        "seed_key": seed_key,
+        "seed": report.derived_seed,
+        "ascension": report.ascension,
+        "actions_replayed": report.actions_replayed,
+        "score": report.score,
+        "replay_digest": report.replay_digest,
+        "failure_reason": report.failure_reason,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn run_roguelike_run_engine_ci_check() -> (bool, String) {
+    let sim = handle_simulate_roguelike_run(&serde_json::Map::new());
+    let daily_ok = handle_verify_daily_challenge_seed(&serde_json::Map::new());
+    let empty_key = verify_daily_challenge_seed("   ", &[]);
+    let causal_bad = verify_daily_challenge_seed(
+        DEFAULT_DAILY_CHALLENGE_KEY,
+        &[ChallengeAction::ClearNode {
+            node_id: 9,
+            turns_taken: 2,
+            life_remaining: 30,
+        }],
+    );
+    match (sim, daily_ok) {
+        (Ok(s), Ok(d)) => {
+            let ok = s["passed"].as_bool() == Some(true)
+                && d["passed"].as_bool() == Some(true)
+                && !empty_key.verified
+                && !causal_bad.verified;
+            let detail = format!(
+                "layers={}, cleared={}, boss={}, score={}, daily_verified={}, rejects_bad_logs={}",
+                s["total_layers"].as_u64().unwrap_or(0),
+                s["nodes_cleared"].as_u64().unwrap_or(0),
+                s["boss_defeated"].as_bool().unwrap_or(false),
+                s["score"].as_u64().unwrap_or(0),
+                d["verified"].as_bool().unwrap_or(false),
+                !empty_key.verified && !causal_bad.verified,
+            );
+            (ok, detail)
+        }
+        (sim_err, daily_err) => (
+            false,
+            format!("roguelike check error: sim={sim_err:?}, daily={daily_err:?}"),
+        ),
+    }
+}
+
+fn run_pvpve_betrayal_ci_check() -> (bool, String) {
+    let r0 = simulate_pvpve_raccoon_betrayal(0);
+    let r1 = simulate_pvpve_raccoon_betrayal(256);
+    let r2 = simulate_pvpve_raccoon_betrayal(512);
+    let r0_dup = simulate_pvpve_raccoon_betrayal(0);
+    let det_ok = r0 == r0_dup;
+    let branches_ok = r0.final_phase == RaidPhase::SurvivorsWin
+        && r1.final_phase == RaidPhase::ArchRaccoonWins
+        && r2.final_phase == RaidPhase::BossWins;
+    let econ_ok = r0.economy_conserved && r1.economy_conserved && r2.economy_conserved;
+    let ok = det_ok && branches_ok && econ_ok;
+    let detail = format!(
+        "deterministic={det_ok}, branches_3_of_3={branches_ok}, economy_conserved={econ_ok}"
+    );
+    (ok, detail)
+}
+
+fn run_meta_progression_ci_check() -> (bool, String) {
+    match handle_evaluate_meta_progression(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "tier={}, mythic_pct={}, asc={}, cosmetics={}, wildcards={}, save_v={}, roundtrip={}",
+                v["final_tier"].as_str().unwrap_or(""),
+                v["mythic_percent"].as_u64().unwrap_or(0),
+                v["max_ascension_unlocked"].as_u64().unwrap_or(0),
+                v["unlocked_cosmetics_count"].as_u64().unwrap_or(0),
+                v["wildcard_total"].as_u64().unwrap_or(0),
+                v["save_schema_version"].as_u64().unwrap_or(0),
+                v["save_roundtrip_verified"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("meta progression error: {err}")),
     }
 }
 

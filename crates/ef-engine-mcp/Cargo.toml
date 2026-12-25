@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 45 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, and commercial audio licensing tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 49 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, and meta-progression tools."
 
 [[bin]]
 name = "ef-cli"
@@ -31,6 +31,7 @@ ef-gpu-golden = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-match-controller = { workspace = true }
+ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
 ef-mtg-bot-ai = { workspace = true }
 ef-mtg-corpus = { workspace = true }
@@ -44,10 +45,12 @@ ef-mtg-rules = { workspace = true }
 ef-mtg-scenario-dsl = { workspace = true }
 ef-mtg-subgames = { workspace = true }
 ef-mtg-tournament = { workspace = true }
+ef-pvpve-betrayal-engine = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
+ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
 ef-story-campaign-ux = { workspace = true }
 ef-vfx-timeline = { workspace = true }

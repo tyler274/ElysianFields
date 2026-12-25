@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all eleven vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twelve vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -36,6 +36,12 @@
 //!     and synchronized VFX choreography (`Cinematic`/`FastTurbo`/
 //!     `InstantTacticalSkip` `0ms` blocking) (`ef-audio-director`,
 //!     `ef-voice-cast-bridge`, `ef-vfx-timeline`)
+//! 12. Branching roguelike run engine & daily challenge seed verification,
+//!     4-player PvPvE Trashy Raccoon betrayal across all 3 outcomes with strict
+//!     economy conservation, and meta-progression ranked ladder / Ascension /
+//!     cosmetic unlock / tamper-evident v2 save round-trip
+//!     (`ef-roguelike-run-engine`, `ef-pvpve-betrayal-engine`,
+//!     `ef-meta-progression`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -96,6 +102,7 @@ use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
 };
+use ef_meta_progression::{RankTier, SAVE_SCHEMA_VERSION_V2, evaluate_meta_progression_showcase};
 use ef_mtg_bulk::{
     BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json, enforce_ratchet,
     generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
@@ -123,6 +130,7 @@ use ef_net_commander::{
     AuthoritativeServerState, CommanderNetCommand, NetCommandError, PublicTableEntity,
     PublicTableState, SeatPrivateSnapshot, build_headless_net_app,
 };
+use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameGenSupport, FrameTimingSample, GraphicsApiKind,
     HardwareCapabilities, Ray, RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3,
@@ -136,6 +144,9 @@ use ef_roguelike_core::{ExpeditionMode, RoguelikeRunState, ThresholdProtocol};
 use ef_roguelike_pvpve::{
     BETRAYAL_STINGER_CUE, BetrayalLobbyRule, BetrayalMode, DEFAULT_EXTRACTION_STASH_TARGET,
     PvPvERaidState, RaccoonAction, RedactedAllegianceView, redact_pvpve_for_seat,
+};
+use ef_roguelike_run_engine::{
+    ChallengeAction, DEFAULT_SIMULATION_LAYERS, simulate_roguelike_run, verify_daily_challenge_seed,
 };
 use ef_scene_studio::{
     AssetFileSnapshot, EfSceneDoc, GizmoAxis, GizmoDragInput, GizmoMode, HotReloadEventKind,
@@ -316,6 +327,9 @@ pub enum VerticalSliceError {
     /// Pillar 11 (Audio Director, Voice Cast Bridge & VFX Choreography) invariant failed.
     #[error("pillar 11 (audio, voice & vfx choreography) failed: {0}")]
     AudioVoiceVfxChoreography(String),
+    /// Pillar 12 (Roguelike Run Engine, PvPvE Betrayal & Meta-Progression) invariant failed.
+    #[error("pillar 12 (roguelike, pvpve & meta-progression) failed: {0}")]
+    RoguelikePvpveAndMetaProgression(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -684,10 +698,44 @@ pub struct VerticalSliceReport {
     pub beyond_arena_and_interactive_match: BeyondArenaAndMatchReport,
     pub bevy_3d_mechanics_lobby_story: Bevy3dMechanicsLobbyStoryReport,
     pub audio_voice_vfx_choreography: AudioVoiceVfxChoreographyReport,
+    pub roguelike_pvpve_and_meta_progression: RoguelikePvpveAndMetaReport,
     pub all_pillars_passed: bool,
 }
 
-/// Executes all eleven headless Elysian Fields vertical-slice pillars end-to-end.
+/// Telemetry captured for Pillar 12: Roguelike Run Engine, PvPvE Betrayal & Meta-Progression.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 12 JSON telemetry report."
+)]
+pub struct RoguelikePvpveAndMetaReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub roguelike_seed: u64,
+    pub roguelike_total_layers: usize,
+    pub roguelike_nodes_cleared: usize,
+    pub roguelike_boss_defeated: bool,
+    pub roguelike_score: u64,
+    pub roguelike_replay_digest: u64,
+    pub roguelike_deterministic: bool,
+    pub daily_seed_verified: bool,
+    pub daily_rejects_bad_logs: bool,
+    pub pvpve_branches_verified: usize,
+    pub pvpve_economy_conserved_all: bool,
+    pub pvpve_deterministic: bool,
+    pub meta_final_tier: RankTier,
+    pub meta_mythic_percent: Option<u8>,
+    pub meta_max_ascension_unlocked: u8,
+    pub meta_unlocked_cosmetics_count: usize,
+    pub meta_wildcard_total: u32,
+    pub meta_save_schema_version: u32,
+    pub meta_save_digest: u64,
+    pub meta_save_roundtrip_verified: bool,
+    pub meta_deterministic: bool,
+    pub pillar_digest: u64,
+}
+
+/// Executes all twelve headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -708,6 +756,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let beyond_arena_and_interactive_match = run_pillar_9_beyond_arena_and_interactive_match()?;
     let bevy_3d_mechanics_lobby_story = run_pillar_10_bevy_3d_mechanics_lobby_story()?;
     let audio_voice_vfx_choreography = run_pillar_11_audio_voice_vfx_choreography()?;
+    let roguelike_pvpve_and_meta_progression =
+        run_pillar_12_roguelike_pvpve_and_meta_progression()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -725,7 +775,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && bevy_3d_mechanics_lobby_story.status == PillarStatus::Passed
         && bevy_3d_mechanics_lobby_story.passed
         && audio_voice_vfx_choreography.status == PillarStatus::Passed
-        && audio_voice_vfx_choreography.passed;
+        && audio_voice_vfx_choreography.passed
+        && roguelike_pvpve_and_meta_progression.status == PillarStatus::Passed
+        && roguelike_pvpve_and_meta_progression.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -741,6 +793,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         beyond_arena_and_interactive_match,
         bevy_3d_mechanics_lobby_story,
         audio_voice_vfx_choreography,
+        roguelike_pvpve_and_meta_progression,
         all_pillars_passed,
     })
 }
@@ -3259,6 +3312,154 @@ fn run_pillar_11_audio_voice_vfx_choreography()
         vfx_turbo_faster_than_cinematic,
         vfx_skip_zero_blocking_ms,
         vfx_suite_digest: vfx.suite_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_12_roguelike_pvpve_and_meta_progression()
+-> Result<RoguelikePvpveAndMetaReport, VerticalSliceError> {
+    // 1. Branching roguelike run engine & deterministic daily challenge seed check.
+    let run_a = simulate_roguelike_run(VERTICAL_SLICE_RUN_SEED);
+    let run_b = simulate_roguelike_run(VERTICAL_SLICE_RUN_SEED);
+    let roguelike_deterministic = run_a == run_b;
+    let daily_actions = [
+        ChallengeAction::EnterNode { node_id: 0 },
+        ChallengeAction::ClearNode {
+            node_id: 0,
+            turns_taken: 5,
+            life_remaining: 36,
+        },
+        ChallengeAction::PickDraft {
+            offer_id: 1,
+            choice_index: Some(0),
+        },
+        ChallengeAction::UpgradeCard {
+            card_def_id: "hss-001".to_owned(),
+        },
+    ];
+    let daily_ok = verify_daily_challenge_seed("daily:2026-12-25", &daily_actions);
+    let daily_empty = verify_daily_challenge_seed("   ", &[]);
+    let daily_bad_order = verify_daily_challenge_seed(
+        "daily:2026-12-25",
+        &[ChallengeAction::ClearNode {
+            node_id: 4,
+            turns_taken: 2,
+            life_remaining: 25,
+        }],
+    );
+    let daily_rejects_bad_logs = !daily_empty.verified && !daily_bad_order.verified;
+    if !roguelike_deterministic
+        || !run_a.boss_defeated
+        || run_a.total_layers != DEFAULT_SIMULATION_LAYERS
+        || run_a.nodes_cleared != DEFAULT_SIMULATION_LAYERS
+        || !daily_ok.verified
+        || !daily_rejects_bad_logs
+    {
+        return Err(VerticalSliceError::RoguelikePvpveAndMetaProgression(
+            format!(
+                "roguelike engine failed: det={roguelike_deterministic}, boss={}, layers={}, cleared={}, daily={}, rejects={daily_rejects_bad_logs}",
+                run_a.boss_defeated, run_a.total_layers, run_a.nodes_cleared, daily_ok.verified
+            ),
+        ));
+    }
+
+    // 2. PvPvE Trashy Raccoon betrayal across all 3 outcomes with strict economy conservation.
+    let raid_0 = simulate_pvpve_raccoon_betrayal(0);
+    let raid_1 = simulate_pvpve_raccoon_betrayal(256);
+    let raid_2 = simulate_pvpve_raccoon_betrayal(512);
+    let raid_0_dup = simulate_pvpve_raccoon_betrayal(0);
+    let pvpve_deterministic = raid_0 == raid_0_dup;
+    let pvpve_branches_verified = usize::from(raid_0.final_phase == RaidPhase::SurvivorsWin)
+        + usize::from(raid_1.final_phase == RaidPhase::ArchRaccoonWins)
+        + usize::from(raid_2.final_phase == RaidPhase::BossWins);
+    let pvpve_economy_conserved_all =
+        raid_0.economy_conserved && raid_1.economy_conserved && raid_2.economy_conserved;
+    if !pvpve_deterministic || pvpve_branches_verified != 3 || !pvpve_economy_conserved_all {
+        return Err(VerticalSliceError::RoguelikePvpveAndMetaProgression(
+            format!(
+                "pvpve betrayal failed: det={pvpve_deterministic}, branches={pvpve_branches_verified}/3, conserved={pvpve_economy_conserved_all}"
+            ),
+        ));
+    }
+
+    // 3. Meta-progression ranked ladder, Ascension, cosmetics, wildcards & v2 save round-trip.
+    let meta_a = evaluate_meta_progression_showcase();
+    let meta_b = evaluate_meta_progression_showcase();
+    let meta_deterministic = meta_a == meta_b;
+    if !meta_deterministic
+        || meta_a.final_ladder.tier != RankTier::Mythic
+        || meta_a.mythic_percent.is_none()
+        || meta_a.max_ascension_unlocked != 3
+        || meta_a.unlocked_cosmetics_count != 1
+        || meta_a.wildcard_total == 0
+        || meta_a.save_schema_version != SAVE_SCHEMA_VERSION_V2
+        || !meta_a.save_roundtrip_verified
+    {
+        return Err(VerticalSliceError::RoguelikePvpveAndMetaProgression(
+            format!(
+                "meta-progression failed: det={meta_deterministic}, tier={:?}, asc={}, cosmetics={}, wildcards={}, save_v={}, roundtrip={}",
+                meta_a.final_ladder.tier,
+                meta_a.max_ascension_unlocked,
+                meta_a.unlocked_cosmetics_count,
+                meta_a.wildcard_total,
+                meta_a.save_schema_version,
+                meta_a.save_roundtrip_verified
+            ),
+        ));
+    }
+
+    let passed = roguelike_deterministic
+        && run_a.boss_defeated
+        && daily_ok.verified
+        && daily_rejects_bad_logs
+        && pvpve_deterministic
+        && pvpve_branches_verified == 3
+        && pvpve_economy_conserved_all
+        && meta_deterministic
+        && meta_a.save_roundtrip_verified;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            run_a.replay_digest,
+            run_a.score,
+            daily_ok.replay_digest,
+            pvpve_branches_verified,
+            meta_a.save_digest,
+            meta_a.max_ascension_unlocked,
+            meta_a.wildcard_total
+        )
+        .as_bytes(),
+    );
+
+    Ok(RoguelikePvpveAndMetaReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        roguelike_seed: run_a.seed,
+        roguelike_total_layers: run_a.total_layers,
+        roguelike_nodes_cleared: run_a.nodes_cleared,
+        roguelike_boss_defeated: run_a.boss_defeated,
+        roguelike_score: run_a.score,
+        roguelike_replay_digest: run_a.replay_digest,
+        roguelike_deterministic,
+        daily_seed_verified: daily_ok.verified,
+        daily_rejects_bad_logs,
+        pvpve_branches_verified,
+        pvpve_economy_conserved_all,
+        pvpve_deterministic,
+        meta_final_tier: meta_a.final_ladder.tier,
+        meta_mythic_percent: meta_a.mythic_percent,
+        meta_max_ascension_unlocked: meta_a.max_ascension_unlocked,
+        meta_unlocked_cosmetics_count: meta_a.unlocked_cosmetics_count,
+        meta_wildcard_total: meta_a.wildcard_total,
+        meta_save_schema_version: meta_a.save_schema_version,
+        meta_save_digest: meta_a.save_digest,
+        meta_save_roundtrip_verified: meta_a.save_roundtrip_verified,
+        meta_deterministic,
         pillar_digest,
     })
 }
