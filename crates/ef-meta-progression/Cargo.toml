@@ -1,0 +1,16 @@
+[package]
+name = "ef-meta-progression"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ef-campaign-meta.workspace = true
+ef-mtg-deckbuilder.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

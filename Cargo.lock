@@ -2582,6 +2582,7 @@ dependencies = [
  "ef-hsr-sets",
  "ef-lfs-publisher",
  "ef-match-controller",
+ "ef-meta-progression",
  "ef-mtg-bot-ai",
  "ef-mtg-bulk",
  "ef-mtg-corpus",
@@ -2595,10 +2596,12 @@ dependencies = [
  "ef-mtg-scenario-dsl",
  "ef-mtg-subgames",
  "ef-mtg-tournament",
+ "ef-pvpve-betrayal-engine",
  "ef-render-pathtrace",
  "ef-rig-anim",
  "ef-roguelike-core",
  "ef-roguelike-pvpve",
+ "ef-roguelike-run-engine",
  "ef-scene-studio",
  "ef-story-campaign-ux",
  "ef-vfx-timeline",
@@ -2641,6 +2644,7 @@ dependencies = [
  "ef-hsr-sets",
  "ef-lfs-publisher",
  "ef-match-controller",
+ "ef-meta-progression",
  "ef-mtg-bulk",
  "ef-mtg-corpus",
  "ef-mtg-deckbuilder",
@@ -2651,10 +2655,12 @@ dependencies = [
  "ef-mtg-subgames",
  "ef-mtg-tutorial",
  "ef-net-commander",
+ "ef-pvpve-betrayal-engine",
  "ef-render-pathtrace",
  "ef-rig-anim",
  "ef-roguelike-core",
  "ef-roguelike-pvpve",
+ "ef-roguelike-run-engine",
  "ef-scene-studio",
  "ef-stage3d-core",
  "ef-story-campaign-ux",
@@ -2741,6 +2747,17 @@ dependencies = [
  "ef-mtg-politics",
  "ef-mtg-rules",
  "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-meta-progression"
+version = "0.1.0"
+dependencies = [
+ "ef-campaign-meta",
+ "ef-mtg-deckbuilder",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3057,6 +3074,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-pvpve-betrayal-engine"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-lobby",
+ "ef-currency-wars",
+ "ef-mtg-rules",
+ "ef-roguelike-pvpve",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-qa-soak"
 version = "0.1.0"
 dependencies = [
@@ -3110,6 +3140,20 @@ version = "0.1.0"
 dependencies = [
  "ef-currency-wars",
  "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-roguelike-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-roguelike-run-engine"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-sets",
+ "ef-match-controller",
+ "ef-mtg-deckbuilder",
  "ef-mtg-rules",
  "ef-roguelike-core",
  "serde",

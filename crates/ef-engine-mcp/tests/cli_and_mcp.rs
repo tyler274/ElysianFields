@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (45 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (49 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 45, "expected exactly 45 MCP tools");
+    assert_eq!(tools.len(), 49, "expected exactly 49 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -160,6 +160,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "resolve_voice_cast_cue",
         "compile_vfx_choreography",
         "audit_commercial_audio_gate",
+        "simulate_roguelike_run",
+        "simulate_pvpve_raccoon_betrayal",
+        "evaluate_meta_progression",
+        "verify_daily_challenge_seed",
     ];
     for name in expected {
         let entry = tools
@@ -291,7 +295,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(30));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(33));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1202,7 +1206,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(45));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(49));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1218,8 +1222,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(45));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(45));
+    assert_eq!(list_json["count"].as_u64(), Some(49));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(49));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1233,7 +1237,22 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(30));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(33));
+    assert_eq!(
+        verify_json["checks"][30]["name"].as_str(),
+        Some("roguelike_run_engine_and_daily_seed")
+    );
+    assert_eq!(verify_json["checks"][30]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][31]["name"].as_str(),
+        Some("pvpve_raccoon_betrayal_conservation")
+    );
+    assert_eq!(verify_json["checks"][31]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][32]["name"].as_str(),
+        Some("meta_progression_ladder_ascension_save")
+    );
+    assert_eq!(verify_json["checks"][32]["passed"].as_bool(), Some(true));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -2203,4 +2222,134 @@ fn ef_cli_g22_tools_pass_end_to_end() {
         fail_closed["blocked_assets"].as_array().map(Vec::len),
         Some(1)
     );
+}
+
+#[test]
+fn ef_cli_g23_tools_pass_end_to_end() {
+    // 1. roguelike simulate
+    let rl_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "roguelike",
+            "simulate",
+            "--seed",
+            "20261225",
+            "--ascension",
+            "3",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli roguelike simulate");
+    assert!(
+        rl_out.status.success(),
+        "roguelike simulate failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&rl_out.stdout),
+        String::from_utf8_lossy(&rl_out.stderr)
+    );
+    let rl_json: Value = serde_json::from_slice(&rl_out.stdout).expect("valid roguelike JSON");
+    assert_eq!(rl_json["passed"].as_bool(), Some(true));
+    assert_eq!(rl_json["boss_defeated"].as_bool(), Some(true));
+    assert_eq!(rl_json["ascension"].as_u64(), Some(3));
+    assert_eq!(rl_json["total_layers"].as_u64(), Some(10));
+    assert_eq!(rl_json["nodes_cleared"].as_u64(), Some(10));
+    assert_eq!(rl_json["deterministic"].as_bool(), Some(true));
+
+    // Invalid ascension > 20 fails with usage error exit code 2.
+    let bad_asc = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["roguelike", "simulate", "--ascension", "21"])
+        .output()
+        .expect("spawn ef-cli bad ascension");
+    assert_eq!(bad_asc.status.code(), Some(2));
+
+    // 2. pvpve simulate across all 3 outcome branches
+    for (seed, expected_phase) in [
+        ("0", "survivors_win"),
+        ("256", "arch_raccoon_wins"),
+        ("512", "boss_wins"),
+    ] {
+        let pvpve_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(["pvpve", "simulate", "--seed", seed, "--json"])
+            .output()
+            .expect("spawn ef-cli pvpve simulate");
+        assert!(
+            pvpve_out.status.success(),
+            "pvpve simulate ({seed}) failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&pvpve_out.stdout),
+            String::from_utf8_lossy(&pvpve_out.stderr)
+        );
+        let pvpve_json: Value =
+            serde_json::from_slice(&pvpve_out.stdout).expect("valid pvpve JSON");
+        assert_eq!(pvpve_json["passed"].as_bool(), Some(true));
+        assert_eq!(pvpve_json["economy_conserved"].as_bool(), Some(true));
+        assert_eq!(pvpve_json["deterministic"].as_bool(), Some(true));
+        assert_eq!(pvpve_json["final_phase"].as_str(), Some(expected_phase));
+    }
+
+    // 3. meta evaluate
+    let meta_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["meta", "evaluate", "--json"])
+        .output()
+        .expect("spawn ef-cli meta evaluate");
+    assert!(
+        meta_out.status.success(),
+        "meta evaluate failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&meta_out.stdout),
+        String::from_utf8_lossy(&meta_out.stderr)
+    );
+    let meta_json: Value = serde_json::from_slice(&meta_out.stdout).expect("valid meta JSON");
+    assert_eq!(meta_json["passed"].as_bool(), Some(true));
+    assert_eq!(meta_json["final_tier"].as_str(), Some("Mythic"));
+    assert_eq!(meta_json["max_ascension_unlocked"].as_u64(), Some(3));
+    assert_eq!(meta_json["unlocked_cosmetics_count"].as_u64(), Some(1));
+    assert_eq!(meta_json["save_schema_version"].as_u64(), Some(2));
+    assert_eq!(meta_json["save_roundtrip_verified"].as_bool(), Some(true));
+    assert_eq!(meta_json["deterministic"].as_bool(), Some(true));
+
+    // 4. roguelike verify-daily (valid + causal failure + JSON-RPC ascension guard)
+    let daily_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "roguelike",
+            "verify-daily",
+            "--seed-key",
+            "daily:2026-12-25",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli roguelike verify-daily");
+    assert!(
+        daily_out.status.success(),
+        "verify-daily failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&daily_out.stdout),
+        String::from_utf8_lossy(&daily_out.stderr)
+    );
+    let daily_json: Value = serde_json::from_slice(&daily_out.stdout).expect("valid daily JSON");
+    assert_eq!(daily_json["passed"].as_bool(), Some(true));
+    assert_eq!(daily_json["verified"].as_bool(), Some(true));
+    assert_eq!(daily_json["actions_replayed"].as_u64(), Some(4));
+    assert_eq!(daily_json["deterministic"].as_bool(), Some(true));
+
+    let bad_daily = call_tool_rpc(
+        230,
+        "verify_daily_challenge_seed",
+        json!({
+            "seed_key": "daily:2026-12-25",
+            "actions": [{
+                "action": "clear_node",
+                "node_id": 7,
+                "turns_taken": 3,
+                "life_remaining": 30
+            }]
+        }),
+    );
+    assert_eq!(bad_daily["passed"].as_bool(), Some(false));
+    assert_eq!(bad_daily["verified"].as_bool(), Some(false));
+
+    let rpc_bad_asc = call_rpc(
+        231,
+        "tools/call",
+        json!({
+            "name": "simulate_roguelike_run",
+            "arguments": { "ascension": 21 }
+        }),
+    );
+    assert_eq!(rpc_bad_asc["error"]["code"].as_i64(), Some(-32602));
 }
