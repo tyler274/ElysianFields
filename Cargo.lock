@@ -2733,6 +2733,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-bot-ai"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-sets",
+ "ef-mtg-cards",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-bulk"
 version = "0.1.0"
 dependencies = [
@@ -2830,12 +2843,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-scenario-dsl"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cards",
+ "ef-mtg-cr",
+ "ef-mtg-oracle",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-subgames"
 version = "0.1.0"
 dependencies = [
  "ef-mtg-cards",
  "ef-mtg-cr",
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-tournament"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-sets",
+ "ef-mtg-cards",
+ "ef-mtg-corpus",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
