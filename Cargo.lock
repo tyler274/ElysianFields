@@ -2420,6 +2420,57 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-diff-gameplay"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-ux",
+ "ef-currency-wars",
+ "ef-hsr-sets",
+ "ef-mtg-cards",
+ "ef-mtg-corpus",
+ "ef-mtg-oracle",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
+ "ef-net-commander",
+ "ef-roguelike-core",
+ "ef-roguelike-pvpve",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-diff-gui"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "bevy",
+ "ef-arena-ux",
+ "ef-game-shell",
+ "ef-mtg-rules",
+ "ef-mtg-tutorial",
+ "ef-roguelike-ui",
+ "ef-scene-studio",
+ "ef-tabletop-3d",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-diff-render"
+version = "0.1.0"
+dependencies = [
+ "ef-card-assets",
+ "ef-cloth-hair-sim",
+ "ef-render-pathtrace",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-encoder"
 version = "0.1.0"
 dependencies = [

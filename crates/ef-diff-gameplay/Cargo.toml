@@ -1,0 +1,27 @@
+[package]
+name = "ef-diff-gameplay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless gameplay and rules differential testing crate: 5 independent oracles, recursive JSON-pointer StateDivergence tracing, server/client redaction parity, and deterministic SplitMix64 fuzzing."
+
+[dependencies]
+ef-arena-ux = { workspace = true }
+ef-currency-wars = { workspace = true }
+ef-hsr-sets = { workspace = true }
+ef-mtg-cards = { workspace = true }
+ef-mtg-corpus = { workspace = true }
+ef-mtg-oracle = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-mtg-subgames = { workspace = true }
+ef-net-commander = { workspace = true }
+ef-roguelike-core = { workspace = true }
+ef-roguelike-pvpve = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

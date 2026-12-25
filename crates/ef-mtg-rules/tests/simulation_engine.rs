@@ -1019,3 +1019,85 @@ fn explainable_illegal_actions_legal_enumeration_and_checkpoint_rewind() {
             .all(|s| !matches!(s, SbaAction::PlayerLoses { player, .. } if *player == p2))
     );
 }
+
+#[test]
+fn cr_704_5h_deathtouch_blocker_destroys_attacker_in_engine() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2]).expect("init");
+
+    let mut attacker = make_creature(
+        10,
+        p1,
+        "Iron Beast",
+        ManaCost::new(vec![ManaSymbol::Generic(4)]),
+        4,
+        4,
+        [],
+        CommanderStatus::Standard,
+    );
+    attacker.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(attacker, ZoneKind::Battlefield, None);
+
+    let mut blocker = make_creature(
+        20,
+        p2,
+        "Venom Viper",
+        ManaCost::new(vec![ManaSymbol::Generic(1)]),
+        1,
+        1,
+        [KeywordAbility::Deathtouch],
+        CommanderStatus::Standard,
+    );
+    blocker.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(blocker, ZoneKind::Battlefield, None);
+
+    advance_to_phase(&mut engine, Phase::Combat(CombatStep::DeclareAttackers));
+    let _ = engine
+        .apply_action(
+            p1,
+            GameAction::DeclareAttackers {
+                declarations: vec![AttackerDeclaration {
+                    attacker: ObjectId(10),
+                    defender: p2,
+                }],
+            },
+        )
+        .expect("declare attacker");
+    let _ = engine
+        .apply_action(p1, GameAction::PassPriority)
+        .expect("p1 pass");
+    let _ = engine
+        .apply_action(p2, GameAction::PassPriority)
+        .expect("p2 pass");
+    assert_eq!(
+        engine.state.game.phase,
+        Phase::Combat(CombatStep::DeclareBlockers)
+    );
+    let _ = engine
+        .apply_action(
+            p2,
+            GameAction::DeclareBlockers {
+                declarations: vec![BlockerDeclaration {
+                    blocker: ObjectId(20),
+                    attacker: ObjectId(10),
+                }],
+            },
+        )
+        .expect("declare blocker");
+    let _ = engine
+        .apply_action(p1, GameAction::PassPriority)
+        .expect("p1 pass to damage");
+    let _ = engine
+        .apply_action(p2, GameAction::PassPriority)
+        .expect("p2 pass to damage");
+
+    assert!(!engine.state.game.permanents.contains_key(&ObjectId(10)));
+    assert!(!engine.state.game.permanents.contains_key(&ObjectId(20)));
+    assert!(engine.state.game.zones.values().any(|z| {
+        z.kind() == ZoneKind::Graveyard && z.owner() == Some(p1) && z.contains(ObjectId(10))
+    }));
+    assert!(engine.state.game.zones.values().any(|z| {
+        z.kind() == ZoneKind::Graveyard && z.owner() == Some(p2) && z.contains(ObjectId(20))
+    }));
+}

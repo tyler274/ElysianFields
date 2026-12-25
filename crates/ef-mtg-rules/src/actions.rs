@@ -1266,56 +1266,11 @@ impl GameEngine {
 
         for sba in sbas {
             if let SbaAction::DestroyPermanent { object_id, .. } = sba {
-                let is_creature = self
-                    .state
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(|m| m.kind == CardKind::Creature);
-                if !is_creature {
-                    // CR 704.5f and CR 704.5g apply only to creatures, not lands or non-creature permanents.
+                let Some(outcome) = self.destroy_creature_with_replacements(object_id) else {
                     continue;
-                }
-                let owner = self
-                    .state
-                    .objects
-                    .get(&object_id)
-                    .map_or(PlayerId(0), |m| m.owner);
-                let commander_status = self
-                    .state
-                    .objects
-                    .get(&object_id)
-                    .map_or(CommanderStatus::Standard, |m| m.commander_status);
-                let outcome = apply_replacement(
-                    ReplacementEvent::ZoneChange {
-                        object_id,
-                        commander_status,
-                        from: ZoneKind::Battlefield,
-                        to: ZoneKind::Graveyard,
-                    },
-                    &mut self.state.replacements,
-                );
-                let dest = match outcome {
-                    ReplacementOutcome::Replaced {
-                        resulting_event: ReplacementEvent::ZoneChange { to, .. },
-                        ..
-                    } => to,
-                    _ => ZoneKind::Graveyard,
                 };
                 outcomes.push(outcome);
                 applied_sbas.push(sba);
-                let _ = self.state.game.permanents.remove(&object_id);
-                let dest_owner = if dest == ZoneKind::Command {
-                    None
-                } else {
-                    Some(owner)
-                };
-                let _ = self.move_object_between_zones(
-                    object_id,
-                    ZoneKind::Battlefield,
-                    None,
-                    dest,
-                    dest_owner,
-                );
             } else {
                 applied_sbas.push(sba);
                 remaining_sbas.push(sba);
@@ -1327,6 +1282,64 @@ impl GameEngine {
         }
 
         (applied_sbas, outcomes)
+    }
+
+    fn destroy_creature_with_replacements(
+        &mut self,
+        object_id: ObjectId,
+    ) -> Option<ReplacementOutcome> {
+        if !self.state.game.permanents.contains_key(&object_id) {
+            return None;
+        }
+        let is_creature = self
+            .state
+            .objects
+            .get(&object_id)
+            .is_some_and(|m| m.kind == CardKind::Creature);
+        if !is_creature {
+            // CR 704.5f, CR 704.5g, and CR 704.5h apply only to creatures.
+            return None;
+        }
+        let owner = self
+            .state
+            .objects
+            .get(&object_id)
+            .map_or(PlayerId(0), |m| m.owner);
+        let commander_status = self
+            .state
+            .objects
+            .get(&object_id)
+            .map_or(CommanderStatus::Standard, |m| m.commander_status);
+        let outcome = apply_replacement(
+            ReplacementEvent::ZoneChange {
+                object_id,
+                commander_status,
+                from: ZoneKind::Battlefield,
+                to: ZoneKind::Graveyard,
+            },
+            &mut self.state.replacements,
+        );
+        let dest = match outcome {
+            ReplacementOutcome::Replaced {
+                resulting_event: ReplacementEvent::ZoneChange { to, .. },
+                ..
+            } => to,
+            _ => ZoneKind::Graveyard,
+        };
+        let _ = self.state.game.permanents.remove(&object_id);
+        let dest_owner = if dest == ZoneKind::Command {
+            None
+        } else {
+            Some(owner)
+        };
+        let _ = self.move_object_between_zones(
+            object_id,
+            ZoneKind::Battlefield,
+            None,
+            dest,
+            dest_owner,
+        );
+        Some(outcome)
     }
 
     /// Ensures a commander permanent carries the CR 903.9a command-zone replacement effect.
@@ -1383,6 +1396,10 @@ impl GameEngine {
             if let Some(perm) = self.state.game.permanents.get_mut(&obj_id) {
                 perm.marked_damage = c.marked_damage;
             }
+        }
+        // CR 704.5h: combat damage summary includes deathtouch kills that marked_damage alone cannot represent.
+        for &obj_id in &summary.creatures_to_destroy {
+            let _ = self.destroy_creature_with_replacements(obj_id);
         }
         let _ = self.run_sba_with_replacements();
         summary
