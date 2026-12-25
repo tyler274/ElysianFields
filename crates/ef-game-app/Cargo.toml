@@ -34,11 +34,16 @@ bevy = { workspace = true, features = [
 ] }
 bevy_replicon = { workspace = true }
 ef-arena-ux = { workspace = true }
+ef-asset-baker = { workspace = true }
+ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-game-shell = { workspace = true }
+ef-gpu-golden = { workspace = true }
 ef-hsr-sets = { workspace = true }
+ef-lfs-publisher = { workspace = true }
+ef-mtg-bulk = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }

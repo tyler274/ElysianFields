@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (24 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (29 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -107,12 +107,12 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn tools_list_exposes_exactly_twenty_four_typed_tools() {
+fn tools_list_exposes_exactly_twenty_nine_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 24, "expected exactly 24 MCP tools");
+    assert_eq!(tools.len(), 29, "expected exactly 29 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -139,6 +139,11 @@ fn tools_list_exposes_exactly_twenty_four_typed_tools() {
         "run_gameplay_diff_suite",
         "run_gui_diff_suite",
         "compare_render_frames",
+        "inspect_campaign_state",
+        "bake_production_assets",
+        "run_bulk_mtg_campaign",
+        "plan_lfs_publish",
+        "ratchet_gpu_goldens",
     ];
     for name in expected {
         let entry = tools
@@ -199,7 +204,7 @@ fn jsonrpc_error_codes_and_notifications() {
 }
 
 #[test]
-fn all_twenty_four_tools_execute_end_to_end_via_jsonrpc() {
+fn all_twenty_nine_tools_execute_end_to_end_via_jsonrpc() {
     // 1. lookup_cr_rule
     let cr_res = call_tool_rpc(10, "lookup_cr_rule", json!({ "query": "613.8b" }));
     assert_eq!(cr_res["match_kind"].as_str(), Some("exact_rule"));
@@ -270,7 +275,7 @@ fn all_twenty_four_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(13));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(17));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -303,6 +308,26 @@ fn all_twenty_four_tools_execute_end_to_end_via_jsonrpc() {
         Some("gui_interaction_diff_gate")
     );
     assert_eq!(ci["checks"][12]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][13]["name"].as_str(),
+        Some("campaign_meta_gate")
+    );
+    assert_eq!(ci["checks"][13]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][14]["name"].as_str(),
+        Some("production_baker_gate")
+    );
+    assert_eq!(ci["checks"][14]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][15]["name"].as_str(),
+        Some("bulk_mtg_ratchet_gate")
+    );
+    assert_eq!(ci["checks"][15]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][16]["name"].as_str(),
+        Some("lfs_and_gpu_golden_gate")
+    );
+    assert_eq!(ci["checks"][16]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -796,6 +821,180 @@ fn all_twenty_four_tools_execute_end_to_end_via_jsonrpc() {
             .is_some_and(|r| !r.is_empty()),
         "expected non-empty failure_reasons at perturbation=0.85: {cmp_fail}"
     );
+
+    // 25. inspect_campaign_state (all worlds + filtered world)
+    let camp_all = call_tool_rpc(46, "inspect_campaign_state", json!({}));
+    assert_eq!(camp_all["passed"].as_bool(), Some(true));
+    assert_eq!(camp_all["world_count"].as_u64(), Some(6));
+    assert_eq!(camp_all["volume_count"].as_u64(), Some(23));
+    assert_eq!(camp_all["stage3d_act_slot_count"].as_u64(), Some(51));
+    assert_eq!(
+        camp_all["clinic_is_dormant_decoupled"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(camp_all["spoiler_firewall_passed"].as_bool(), Some(true));
+    assert_eq!(camp_all["save_roundtrip_ok"].as_bool(), Some(true));
+    assert!(camp_all["save_checksum_fnv1a"].as_u64().is_some());
+
+    let camp_pen = call_tool_rpc(47, "inspect_campaign_state", json!({ "world": "penacony" }));
+    assert_eq!(camp_pen["passed"].as_bool(), Some(true));
+    assert_eq!(camp_pen["chapters_count"].as_u64(), Some(4));
+
+    // 26. bake_production_assets (sample + traversal rejected)
+    let bake_dir = unique_temp_dir("baker_rpc");
+    let bake_res = call_tool_rpc(
+        48,
+        "bake_production_assets",
+        json!({
+            "set": "penacony-set2",
+            "out_dir": bake_dir.display().to_string(),
+            "scope": "sample",
+            "profile": "non-commercial",
+        }),
+    );
+    assert_eq!(bake_res["passed"].as_bool(), Some(true));
+    assert_eq!(bake_res["set_code"].as_str(), Some("PE2"));
+    assert!(bake_res["vrm_glbs_validated"].as_u64().unwrap_or(0) > 0);
+    assert!(bake_dir.join("bake_report.json").is_file());
+    let _ = fs::remove_dir_all(&bake_dir);
+
+    let bake_traversal = call_rpc(
+        49,
+        "tools/call",
+        json!({
+            "name": "bake_production_assets",
+            "arguments": {
+                "set": "penacony-set2",
+                "out_dir": "../escape_bake",
+            }
+        }),
+    );
+    assert_eq!(bake_traversal["error"]["code"].as_i64(), Some(-32602));
+
+    // 27. run_bulk_mtg_campaign (archetype 100 + synthetic scale)
+    let bulk_arch = call_tool_rpc(
+        50,
+        "run_bulk_mtg_campaign",
+        json!({ "lanes": 4, "batch_size": 25 }),
+    );
+    assert_eq!(bulk_arch["passed"].as_bool(), Some(true));
+    assert_eq!(bulk_arch["total_cards"].as_u64(), Some(100));
+    assert_eq!(bulk_arch["ratchet_passed"].as_bool(), Some(true));
+    assert!(bulk_arch["worklist_hash"].as_u64().is_some());
+    assert!(bulk_arch["campaign_hash"].as_u64().is_some());
+
+    let bulk_scale = call_tool_rpc(
+        51,
+        "run_bulk_mtg_campaign",
+        json!({ "lanes": 4, "batch_size": 10, "scale": 20 }),
+    );
+    assert_eq!(bulk_scale["passed"].as_bool(), Some(true));
+    assert_eq!(bulk_scale["corpus_mode"].as_str(), Some("synthetic_scale"));
+    assert_eq!(bulk_scale["total_cards"].as_u64(), Some(20));
+
+    // 28. plan_lfs_publish (audit in place + promote + invalid slug + traversal)
+    let lfs_pub_dir = unique_temp_dir("lfs_pub_rpc");
+    let pub_src = lfs_pub_dir.join("src");
+    let pub_stage = lfs_pub_dir.join("stage");
+    fs::create_dir_all(&pub_src).expect("create lfs pub src");
+    fs::write(pub_src.join("art.png"), [0x89, b'P', b'N', b'G', 9, 9]).expect("write png");
+    fs::write(pub_src.join("manifest.json"), b"{}").expect("write json");
+
+    let lfs_audit_only = call_tool_rpc(
+        52,
+        "plan_lfs_publish",
+        json!({
+            "source_dir": pub_src.display().to_string(),
+            "set_slug": "smoke_set",
+        }),
+    );
+    assert_eq!(lfs_audit_only["passed"].as_bool(), Some(true));
+    assert_eq!(lfs_audit_only["mode"].as_str(), Some("audit_in_place"));
+    assert_eq!(
+        lfs_audit_only["upload_plan"]["auto_push"].as_bool(),
+        Some(false)
+    );
+    assert!(lfs_audit_only["upload_plan"]["steps"].is_array());
+
+    let lfs_promote = call_tool_rpc(
+        53,
+        "plan_lfs_publish",
+        json!({
+            "source_dir": pub_src.display().to_string(),
+            "set_slug": "smoke_set",
+            "stage_dir": pub_stage.display().to_string(),
+        }),
+    );
+    assert_eq!(lfs_promote["passed"].as_bool(), Some(true));
+    assert_eq!(lfs_promote["mode"].as_str(), Some("promote"));
+    assert_eq!(lfs_promote["files_copied"].as_u64(), Some(2));
+    assert!(pub_stage.join("smoke_set/art.png").is_file());
+    let _ = fs::remove_dir_all(&lfs_pub_dir);
+
+    let lfs_bad_slug = call_rpc(
+        54,
+        "tools/call",
+        json!({
+            "name": "plan_lfs_publish",
+            "arguments": {
+                "source_dir": "dist/card_assets/penacony",
+                "set_slug": "Bad;Slug!",
+            }
+        }),
+    );
+    assert_eq!(
+        lfs_bad_slug["result"]["isError"].as_bool(),
+        Some(true),
+        "invalid slug should fail closed: {lfs_bad_slug}"
+    );
+
+    // 29. ratchet_gpu_goldens (clean pass + high perturbation fail closed with heatmap + traversal)
+    let golden_dir = unique_temp_dir("gpu_golden_rpc");
+    let gold_ok = call_tool_rpc(
+        55,
+        "ratchet_gpu_goldens",
+        json!({
+            "out_dir": golden_dir.display().to_string(),
+            "resolution": 16,
+            "perturbation": 0.0,
+            "backends": ["software_reference"],
+        }),
+    );
+    assert_eq!(gold_ok["passed"].as_bool(), Some(true));
+    assert_eq!(gold_ok["lfs_audit_passed"].as_bool(), Some(true));
+    assert_eq!(gold_ok["captured_fresh"].as_bool(), Some(true));
+    assert_eq!(gold_ok["captured_count"].as_u64(), Some(4));
+    assert_eq!(gold_ok["nan_or_inf_total"].as_u64(), Some(0));
+
+    let gold_fail = call_tool_rpc(
+        56,
+        "ratchet_gpu_goldens",
+        json!({
+            "out_dir": golden_dir.display().to_string(),
+            "resolution": 16,
+            "perturbation": 0.5,
+        }),
+    );
+    assert_eq!(gold_fail["passed"].as_bool(), Some(false));
+    assert_eq!(gold_fail["lfs_audit_passed"].as_bool(), Some(true));
+    assert_eq!(gold_fail["captured_fresh"].as_bool(), Some(false));
+    assert!(
+        gold_fail["heatmap_paths"]
+            .as_array()
+            .is_some_and(|p| !p.is_empty()),
+        "expected diff heatmap paths on regression: {gold_fail}"
+    );
+    let _ = fs::remove_dir_all(&golden_dir);
+
+    let gold_traversal = call_rpc(
+        57,
+        "tools/call",
+        json!({
+            "name": "ratchet_gpu_goldens",
+            "arguments": { "out_dir": "../escape_goldens" }
+        }),
+    );
+    assert_eq!(gold_traversal["error"]["code"].as_i64(), Some(-32602));
 }
 
 #[test]
@@ -842,7 +1041,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(24));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(29));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -858,8 +1057,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(24));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(24));
+    assert_eq!(list_json["count"].as_u64(), Some(29));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(29));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -873,7 +1072,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(13));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(17));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -1315,4 +1514,150 @@ fn ef_cli_diff_subcommands_end_to_end() {
     let cmp_fail_json: Value =
         serde_json::from_slice(&cmp_fail_out.stdout).expect("valid compare-frames fail JSON");
     assert_eq!(cmp_fail_json["passed"].as_bool(), Some(false));
+}
+
+#[test]
+fn ef_cli_e2_campaign_baker_bulk_lfs_and_golden_subcommands() {
+    let camp_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["campaign", "inspect", "--world", "amphoreus", "--json"])
+        .output()
+        .expect("spawn ef-cli campaign inspect");
+    assert!(
+        camp_out.status.success(),
+        "campaign inspect failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&camp_out.stdout),
+        String::from_utf8_lossy(&camp_out.stderr)
+    );
+    let camp_json: Value = serde_json::from_slice(&camp_out.stdout).expect("valid campaign JSON");
+    assert_eq!(camp_json["passed"].as_bool(), Some(true));
+    assert_eq!(camp_json["world_count"].as_u64(), Some(6));
+    assert_eq!(camp_json["volume_count"].as_u64(), Some(23));
+    assert_eq!(camp_json["stage3d_act_slot_count"].as_u64(), Some(51));
+    assert_eq!(
+        camp_json["clinic_is_dormant_decoupled"].as_bool(),
+        Some(true)
+    );
+
+    let tmp = unique_temp_dir("cli_e2_ops");
+    let bake_out_dir = tmp.join("bake_pe2");
+    let bake_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "assets",
+            "bake",
+            "--set",
+            "penacony-set2",
+            "--out",
+            &bake_out_dir.display().to_string(),
+            "--scope",
+            "sample",
+            "--profile",
+            "non-commercial",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli assets bake");
+    assert!(
+        bake_out.status.success(),
+        "assets bake failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&bake_out.stdout),
+        String::from_utf8_lossy(&bake_out.stderr)
+    );
+    let bake_json: Value = serde_json::from_slice(&bake_out.stdout).expect("valid bake JSON");
+    assert_eq!(bake_json["passed"].as_bool(), Some(true));
+    assert_eq!(bake_json["set_code"].as_str(), Some("PE2"));
+
+    let bulk_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "import",
+            "bulk-benchmark",
+            "--lanes",
+            "4",
+            "--batch-size",
+            "25",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli import bulk-benchmark");
+    assert!(
+        bulk_out.status.success(),
+        "import bulk-benchmark failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&bulk_out.stdout),
+        String::from_utf8_lossy(&bulk_out.stderr)
+    );
+    let bulk_json: Value = serde_json::from_slice(&bulk_out.stdout).expect("valid bulk JSON");
+    assert_eq!(bulk_json["passed"].as_bool(), Some(true));
+    assert_eq!(bulk_json["total_cards"].as_u64(), Some(100));
+    assert_eq!(bulk_json["ratchet_passed"].as_bool(), Some(true));
+
+    let lfs_stage_dir = tmp.join("lfs_stage");
+    let lfs_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "assets",
+            "lfs-plan",
+            "--source",
+            &bake_out_dir.display().to_string(),
+            "--set",
+            "pe2_smoke",
+            "--stage-dir",
+            &lfs_stage_dir.display().to_string(),
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli assets lfs-plan");
+    assert!(
+        lfs_out.status.success(),
+        "assets lfs-plan failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&lfs_out.stdout),
+        String::from_utf8_lossy(&lfs_out.stderr)
+    );
+    let lfs_json: Value = serde_json::from_slice(&lfs_out.stdout).expect("valid lfs JSON");
+    assert_eq!(lfs_json["passed"].as_bool(), Some(true));
+    assert_eq!(lfs_json["upload_plan"]["auto_push"].as_bool(), Some(false));
+
+    let golden_out_dir = tmp.join("goldens");
+    let golden_ok = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "diff",
+            "gpu-golden",
+            "--out",
+            &golden_out_dir.display().to_string(),
+            "--resolution",
+            "16",
+            "--perturbation",
+            "0.0",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli diff gpu-golden ok");
+    assert!(
+        golden_ok.status.success(),
+        "diff gpu-golden ok failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&golden_ok.stdout),
+        String::from_utf8_lossy(&golden_ok.stderr)
+    );
+    let golden_ok_json: Value =
+        serde_json::from_slice(&golden_ok.stdout).expect("valid golden ok JSON");
+    assert_eq!(golden_ok_json["passed"].as_bool(), Some(true));
+    assert_eq!(golden_ok_json["lfs_audit_passed"].as_bool(), Some(true));
+
+    let golden_bad = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "diff",
+            "gpu-golden",
+            "--out",
+            &golden_out_dir.display().to_string(),
+            "--resolution",
+            "16",
+            "--perturbation",
+            "0.5",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli diff gpu-golden bad");
+    assert_eq!(golden_bad.status.code(), Some(1));
+    let golden_bad_json: Value =
+        serde_json::from_slice(&golden_bad.stdout).expect("valid golden bad JSON");
+    assert_eq!(golden_bad_json["passed"].as_bool(), Some(false));
+
+    let _ = fs::remove_dir_all(&tmp);
 }

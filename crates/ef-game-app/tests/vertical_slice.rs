@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_seven_pillars() {
+fn library_vertical_slice_passes_all_eight_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -120,6 +120,39 @@ fn library_vertical_slice_passes_all_seven_pillars() {
     assert_eq!(p7.scene_studio.hot_reload_added_events, 1);
     assert_eq!(p7.scene_studio.hot_reload_modified_events, 1);
 
+    // Pillar 8: Campaign meta, asset baker, bulk MTG ratchet, LFS publisher, GPU golden
+    let p8 = &report.campaign_meta_and_production_ops;
+    assert_eq!(p8.status, PillarStatus::Passed);
+    assert!(p8.passed);
+    assert!(p8.temp_dirs_cleaned);
+    assert_eq!(p8.campaign_meta.world_count, 6);
+    assert_eq!(p8.campaign_meta.volume_count, 23);
+    assert_eq!(p8.campaign_meta.stage3d_act_slot_count, 51);
+    assert!(p8.campaign_meta.spoiler_firewall_passed);
+    assert_eq!(
+        p8.campaign_meta.dormant_clinic_slot_access,
+        "dormant_decoupled"
+    );
+    assert!(p8.campaign_meta.destruction_aspect_unlocked);
+    assert!(p8.campaign_meta.save_round_trip_verified);
+    assert_eq!(p8.campaign_meta.advanced_current_world, "Jarilo-VI");
+    assert_eq!(p8.campaign_meta.unlocked_stage3d_acts, 2);
+    assert!(p8.asset_bake.passed);
+    assert!(p8.asset_bake.vrm_glbs_validated >= 1);
+    assert!(p8.asset_bake.key_art_pngs >= 1);
+    assert!(p8.asset_bake.total_bytes > 0);
+    assert_eq!(p8.mtg_bulk.archetype_cards_parsed, 100);
+    assert_eq!(p8.mtg_bulk.total_cards, 100);
+    assert!(p8.mtg_bulk.ratchet_passed);
+    assert!(p8.lfs_publish.files_copied > 0);
+    assert!(p8.lfs_publish.lfs_tracked_files > 0);
+    assert!(p8.lfs_publish.noop_dry_run_only);
+    assert!(p8.lfs_publish.argv_only_git_verified);
+    assert!(p8.gpu_golden.passed);
+    assert!(p8.gpu_golden.lfs_audit_passed);
+    assert_eq!(p8.gpu_golden.resolution, 16);
+    assert_eq!(p8.gpu_golden.captured_count, 4);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -183,6 +216,19 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
             .scene_studio
             .undo_restored_digest
     );
+    let p8 = &report.campaign_meta_and_production_ops;
+    assert_eq!(p8.status, PillarStatus::Passed);
+    assert!(p8.passed);
+    assert!(p8.temp_dirs_cleaned);
+    assert_eq!(p8.campaign_meta.world_count, 6);
+    assert_eq!(p8.campaign_meta.volume_count, 23);
+    assert_eq!(p8.campaign_meta.stage3d_act_slot_count, 51);
+    assert!(p8.asset_bake.passed);
+    assert!(p8.mtg_bulk.ratchet_passed);
+    assert_eq!(p8.mtg_bulk.total_cards, 100);
+    assert!(p8.lfs_publish.argv_only_git_verified);
+    assert!(p8.gpu_golden.passed);
+    assert!(p8.gpu_golden.lfs_audit_passed);
 }
 
 #[test]

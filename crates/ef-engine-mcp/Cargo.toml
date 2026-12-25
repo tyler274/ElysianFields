@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 24 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, and differential-testing tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 29 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, and GPU-golden tools."
 
 [[bin]]
 name = "ef-cli"
@@ -16,12 +16,17 @@ path = "src/bin/ef-engine-mcp.rs"
 
 [dependencies]
 ef-asset-pipeline = { workspace = true }
+ef-asset-baker = { workspace = true }
+ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-diff-gameplay = { workspace = true }
 ef-diff-gui = { workspace = true }
 ef-diff-render = { workspace = true }
+ef-gpu-golden = { workspace = true }
 ef-hsr-sets = { workspace = true }
+ef-lfs-publisher = { workspace = true }
+ef-mtg-bulk = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-cr = { workspace = true }
 ef-mtg-importer = { workspace = true }

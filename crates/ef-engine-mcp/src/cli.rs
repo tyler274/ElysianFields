@@ -194,6 +194,37 @@ pub enum CliCommand {
         perturbation: Option<String>,
         mode: CliOutputMode,
     },
+    /// `campaign inspect [--world <w>] [--json]`
+    CampaignInspect { world: String, mode: CliOutputMode },
+    /// `assets bake --set <set> --out <dir> [--scope sample|mythics|full] [--profile non-commercial|commercial] [--json]`
+    AssetsBake {
+        set: String,
+        out_dir: PathBuf,
+        scope: String,
+        profile: String,
+        mode: CliOutputMode,
+    },
+    /// `import bulk-benchmark [--lanes <n>] [--batch-size <n>] [--scale <n>] [--json]`
+    ImportBulkBenchmark {
+        lanes: Option<u64>,
+        batch_size: Option<u64>,
+        scale: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `assets lfs-plan --source <dir> --set <slug> [--stage-dir <dir>] [--json]`
+    AssetsLfsPlan {
+        source_dir: PathBuf,
+        set_slug: String,
+        stage_dir: Option<PathBuf>,
+        mode: CliOutputMode,
+    },
+    /// `diff gpu-golden --out <dir> [--resolution <n>] [--perturbation <f>] [--json]`
+    DiffGpuGolden {
+        out_dir: PathBuf,
+        resolution: Option<u64>,
+        perturbation: Option<String>,
+        mode: CliOutputMode,
+    },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -208,7 +239,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (24 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (29 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -219,8 +250,11 @@ USAGE:
   ef-cli corpus run [--games-per-format <n>] [--seed <n>] [--json]
   ef-cli perf profile [--baseline <path>] [--json]
   ef-cli ci verify [--rules <path>] [--baseline <path>] [--games-per-format <n>] [--json]
+  ef-cli campaign inspect [--world herta-space-station|jarilo-vi|xianzhou-luofu|penacony|amphoreus|planarcadia|all] [--json]
   ef-cli asset validate --manifest <path> [--profile commercial|non-commercial] [--json]
+  ef-cli assets bake --set penacony|penacony-set2|xianzhou|amphoreus --out <dir> [--scope sample|mythics|full] [--profile non-commercial|commercial] [--json]
   ef-cli assets audit-lfs --dir <path> [--gitattributes <path>] [--virtual-prefix <prefix>] [--max-non-lfs-bytes <n>] [--json]
+  ef-cli assets lfs-plan --source <dir> --set <slug> [--stage-dir <dir>] [--json]
   ef-cli scene inspect --scene <path> [--json]
   ef-cli scene edit --scene <path> --command <path> [--dry-run] [--json]
   ef-cli scene validate-script --graph <path> [--json]
@@ -231,10 +265,12 @@ USAGE:
   ef-cli cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]
   ef-cli import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]
   ef-cli import worklist --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--lanes <n>] [--json]
+  ef-cli import bulk-benchmark [--lanes <n>] [--batch-size <n>] [--scale <n>] [--json]
   ef-cli diff render [--resolution <n>] [--out-heatmaps <dir>] [--json]
   ef-cli diff gameplay [--fuzz-seeds <n>] [--steps <n>] [--seed <n>] [--json]
   ef-cli diff gui [--json]
   ef-cli diff compare-frames --scene card|hosiery|fishnet|boss [--mode tier1|tier3|tier4] [--resolution <n>] [--perturbation <f>] [--json]
+  ef-cli diff gpu-golden --out <dir> [--resolution <n>] [--perturbation <f>] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -295,13 +331,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
         ("import", Some("set")) => parse_import_set(&args[2..]),
         ("import", Some("worklist")) => parse_import_worklist(&args[2..]),
+        ("import", Some("bulk-benchmark")) => parse_import_bulk_benchmark(&args[2..]),
+        ("campaign", Some("inspect")) => parse_campaign_inspect(&args[2..]),
         ("assets", Some("audit-lfs")) => parse_assets_audit_lfs(&args[2..]),
+        ("assets", Some("bake")) => parse_assets_bake(&args[2..]),
+        ("assets", Some("lfs-plan")) => parse_assets_lfs_plan(&args[2..]),
         ("diff", Some("render")) => parse_diff_render(&args[2..]),
         ("diff", Some("gameplay")) => parse_diff_gameplay(&args[2..]),
         ("diff", Some("gui")) => Ok(CliCommand::DiffGui {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("diff", Some("compare-frames")) => parse_diff_compare_frames(&args[2..]),
+        ("diff", Some("gpu-golden")) => parse_diff_gpu_golden(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -1027,6 +1068,192 @@ fn parse_diff_compare_frames(args: &[String]) -> Result<CliCommand, String> {
     })
 }
 
+fn parse_campaign_inspect(args: &[String]) -> Result<CliCommand, String> {
+    let mut world = "all".to_owned();
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--world" => {
+                world = take_value(args, &mut i, "--world")?;
+                match world.as_str() {
+                    "herta-space-station"
+                    | "jarilo-vi"
+                    | "xianzhou-luofu"
+                    | "penacony"
+                    | "amphoreus"
+                    | "planarcadia"
+                    | "all" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid world '{other}' (expected 'herta-space-station', 'jarilo-vi', 'xianzhou-luofu', 'penacony', 'amphoreus', 'planarcadia', or 'all')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'campaign inspect'")),
+        }
+        i += 1;
+    }
+
+    Ok(CliCommand::CampaignInspect { world, mode })
+}
+
+fn parse_assets_bake(args: &[String]) -> Result<CliCommand, String> {
+    let mut set = "penacony-set2".to_owned();
+    let mut out_dir: Option<PathBuf> = None;
+    let mut scope = "sample".to_owned();
+    let mut profile = "non-commercial".to_owned();
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--set" => {
+                set = take_value(args, &mut i, "--set")?;
+                match set.as_str() {
+                    "penacony" | "penacony-set2" | "xianzhou" | "amphoreus" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', or 'amphoreus')"
+                        ));
+                    }
+                }
+            }
+            "--out" => out_dir = Some(PathBuf::from(take_value(args, &mut i, "--out")?)),
+            "--scope" => {
+                scope = take_value(args, &mut i, "--scope")?;
+                match scope.as_str() {
+                    "sample" | "mythics" | "full" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid scope '{other}' (expected 'sample', 'mythics', or 'full')"
+                        ));
+                    }
+                }
+            }
+            "--profile" => {
+                profile = take_value(args, &mut i, "--profile")?;
+                match profile.as_str() {
+                    "non-commercial" | "non_commercial" | "commercial" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid profile '{other}' (expected 'non-commercial' or 'commercial')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'assets bake'")),
+        }
+        i += 1;
+    }
+
+    let out_dir = out_dir.ok_or_else(|| "missing required --out <dir>".to_owned())?;
+    Ok(CliCommand::AssetsBake {
+        set,
+        out_dir,
+        scope,
+        profile,
+        mode,
+    })
+}
+
+fn parse_import_bulk_benchmark(args: &[String]) -> Result<CliCommand, String> {
+    let mut lanes: Option<u64> = None;
+    let mut batch_size: Option<u64> = None;
+    let mut scale: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--lanes" => lanes = Some(parse_u64_flag(args, &mut i, "--lanes")?),
+            "--batch-size" => batch_size = Some(parse_u64_flag(args, &mut i, "--batch-size")?),
+            "--scale" => scale = Some(parse_u64_flag(args, &mut i, "--scale")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => {
+                return Err(format!(
+                    "unknown flag '{other}' for 'import bulk-benchmark'"
+                ));
+            }
+        }
+        i += 1;
+    }
+
+    Ok(CliCommand::ImportBulkBenchmark {
+        lanes,
+        batch_size,
+        scale,
+        mode,
+    })
+}
+
+fn parse_assets_lfs_plan(args: &[String]) -> Result<CliCommand, String> {
+    let mut source_dir: Option<PathBuf> = None;
+    let mut set_slug: Option<String> = None;
+    let mut stage_dir: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--source" => source_dir = Some(PathBuf::from(take_value(args, &mut i, "--source")?)),
+            "--set" => set_slug = Some(take_value(args, &mut i, "--set")?),
+            "--stage-dir" => {
+                stage_dir = Some(PathBuf::from(take_value(args, &mut i, "--stage-dir")?));
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'assets lfs-plan'")),
+        }
+        i += 1;
+    }
+
+    let source_dir = source_dir.ok_or_else(|| "missing required --source <dir>".to_owned())?;
+    let set_slug = set_slug.ok_or_else(|| "missing required --set <slug>".to_owned())?;
+    Ok(CliCommand::AssetsLfsPlan {
+        source_dir,
+        set_slug,
+        stage_dir,
+        mode,
+    })
+}
+
+fn parse_diff_gpu_golden(args: &[String]) -> Result<CliCommand, String> {
+    let mut out_dir: Option<PathBuf> = None;
+    let mut resolution: Option<u64> = None;
+    let mut perturbation: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => out_dir = Some(PathBuf::from(take_value(args, &mut i, "--out")?)),
+            "--resolution" => resolution = Some(parse_u64_flag(args, &mut i, "--resolution")?),
+            "--perturbation" => {
+                let raw = parse_f64_flag_str(args, &mut i, "--perturbation")?;
+                if raw.parse::<f64>().is_ok_and(|v| v < 0.0) {
+                    return Err(format!("'--perturbation' must be non-negative ('{raw}')"));
+                }
+                perturbation = Some(raw);
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'diff gpu-golden'")),
+        }
+        i += 1;
+    }
+
+    let out_dir = out_dir.ok_or_else(|| "missing required --out <dir>".to_owned())?;
+    Ok(CliCommand::DiffGpuGolden {
+        out_dir,
+        resolution,
+        perturbation,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -1517,6 +1744,106 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             }
             exec_tool(
                 "compare_render_frames",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::CampaignInspect { world, mode } => exec_tool(
+            "inspect_campaign_state",
+            json!({ "world": world }),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::AssetsBake {
+            set,
+            out_dir,
+            scope,
+            profile,
+            mode,
+        } => exec_tool(
+            "bake_production_assets",
+            json!({
+                "set": set,
+                "out_dir": out_dir.display().to_string(),
+                "scope": scope,
+                "profile": profile,
+            }),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::ImportBulkBenchmark {
+            lanes,
+            batch_size,
+            scale,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(n) = lanes {
+                let _ = payload.insert("lanes".to_owned(), json!(n));
+            }
+            if let Some(b) = batch_size {
+                let _ = payload.insert("batch_size".to_owned(), json!(b));
+            }
+            if let Some(s) = scale {
+                let _ = payload.insert("scale".to_owned(), json!(s));
+            }
+            exec_tool(
+                "run_bulk_mtg_campaign",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::AssetsLfsPlan {
+            source_dir,
+            set_slug,
+            stage_dir,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert(
+                "source_dir".to_owned(),
+                json!(source_dir.display().to_string()),
+            );
+            let _ = payload.insert("set_slug".to_owned(), json!(set_slug));
+            if let Some(sd) = stage_dir {
+                let _ = payload.insert("stage_dir".to_owned(), json!(sd.display().to_string()));
+            }
+            exec_tool(
+                "plan_lfs_publish",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::DiffGpuGolden {
+            out_dir,
+            resolution,
+            perturbation,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("out_dir".to_owned(), json!(out_dir.display().to_string()));
+            if let Some(res) = resolution {
+                let _ = payload.insert("resolution".to_owned(), json!(res));
+            }
+            if let Some(p_raw) = perturbation {
+                let p_num = match p_raw.parse::<f64>() {
+                    Ok(v) if v.is_finite() && v >= 0.0 => v,
+                    _ => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!(
+                                "usage error: invalid non-negative number for --perturbation '{p_raw}'"
+                            ),
+                        };
+                    }
+                };
+                let _ = payload.insert("perturbation".to_owned(), json!(p_num));
+            }
+            exec_tool(
+                "ratchet_gpu_goldens",
                 Value::Object(payload),
                 mode,
                 &["passed"],

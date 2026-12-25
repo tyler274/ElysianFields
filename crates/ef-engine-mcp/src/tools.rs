@@ -1,15 +1,22 @@
-//! Twenty-four typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Twenty-nine typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
 use ef_asset_pipeline::{
     ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AtlasRectInput, AudioStemSpec, BoneDef,
     BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
     HosierySidecarSpec, HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec,
     StemKind, VertexSkinSample, validate_asset_manifest,
+};
+use ef_campaign_meta::{
+    CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
+    StationAccess, WorldArc, build_parlor_car_hub, canonical_campaign_chapters, find_station,
+    fnv1a_state_checksum, load_and_verify_campaign_json, save_campaign_json,
+    verify_campaign_spoiler_firewall,
 };
 use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
@@ -21,12 +28,23 @@ use ef_diff_render::{
     CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
     render_canonical_scene, run_render_diff_suite,
 };
+use ef_gpu_golden::{
+    GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
+};
 use ef_hsr_sets::{
     ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardRarity, DraftPodReport, HsrCardSpec,
-    PENACONY_FACE_COUNT, PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PenaconyCardRecord,
+    PENACONY_FACE_COUNT, PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PenaconyCardRecord, PlanarSetId,
     XIANZHOU_LUOFU_SET_SIZE, all_hsr_card_records, amphoreus_set, full_catalog, hss_set,
     jarilo_set, penacony_full_set, penacony_set_stats, penacony_set2, planar_expansion_stats,
     simulate_penacony_draft, xianzhou_luofu_set,
+};
+use ef_lfs_publisher::{
+    CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
+    build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
+};
+use ef_mtg_bulk::{
+    BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json,
+    generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
 };
 use ef_mtg_corpus::{
     CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
@@ -116,6 +134,26 @@ const EXPECTED_GAMEPLAY_ORACLE_COUNT: usize = 5;
 /// Default parallel lane count for swarm rule worklist sharding.
 const DEFAULT_SWARM_LANE_COUNT: usize = 4;
 
+/// Default batch size for chunked bulk MTGJSON campaigns.
+const DEFAULT_BULK_BATCH_SIZE: usize = 25;
+
+/// Default square resolution for GPU golden baseline ratchet verification.
+const DEFAULT_GPU_GOLDEN_RESOLUTION: u32 = 16;
+
+/// Honest baseline ratchet for the built-in 100-card MTG archetype benchmark corpus.
+const ARCHETYPE_100_BASELINE: CoverageRatchetBaseline = CoverageRatchetBaseline {
+    min_avg_ir_coverage_pct: 47.0,
+    min_auto_synthesis_pct: 40.0,
+    max_manual_swarm_pct: 50.0,
+};
+
+/// Honest baseline ratchet for synthetic scale benchmark corpora (`count >= 10`).
+const SYNTHETIC_SCALE_BASELINE: CoverageRatchetBaseline = CoverageRatchetBaseline {
+    min_avg_ir_coverage_pct: 50.0,
+    min_auto_synthesis_pct: 50.0,
+    max_manual_swarm_pct: 35.0,
+};
+
 /// MCP tool descriptor emitted by `tools/list` and `ef-cli mcp list-tools`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolDefinition {
@@ -153,7 +191,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 24 registered typed tool definitions with JSON Schemas.
+/// Returns all 29 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -254,7 +292,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 13-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, and GUI interaction diff gate.",
+            description: "Run full 17-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, and LFS + GPU golden gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -490,10 +528,78 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "inspect_campaign_state",
+            description: "Inspect the 6-world / 23-volume / 51-act Astral Express meta-campaign DAG, Parlor Car hub stations (verifying DormantClinicCartridgeSlot is DormantDecoupled), Spoiler Firewall status, and checksummed save round-trip digest.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string", "enum": ["herta-space-station", "jarilo-vi", "xianzhou-luofu", "penacony", "amphoreus", "planarcadia", "all"], "description": "Optional world filter (default all)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "bake_production_assets",
+            description: "Run ef-asset-baker to produce layered key-art PNGs + PBR foil maps, validated 19-bone VRM glTF 2.0 summon rigs with 8 capsules and hosiery sidecars, and offline Voicebox PCM WAV line packs, returning AssetBakeReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "set": { "type": "string", "enum": ["penacony", "penacony-set2", "xianzhou", "amphoreus"], "description": "Target expanded HSR planar set (default penacony-set2)." },
+                    "out_dir": { "type": "string", "description": "Output directory path (non-empty, rejects '..' traversal)." },
+                    "scope": { "type": "string", "enum": ["sample", "mythics", "full"], "description": "Baking scope (default sample)." },
+                    "profile": { "type": "string", "enum": ["non-commercial", "non_commercial", "commercial"], "description": "Distribution licensing profile for audio gating (default non-commercial)." }
+                },
+                "required": ["out_dir"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_bulk_mtg_campaign",
+            description: "Execute a chunked bulk MTGJSON AtomicCards synthesis campaign with honest coverage ratchet enforcement and disjoint lane sharding over the built-in 100-card archetype corpus or a deterministic synthetic scale corpus.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "lanes": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Balanced disjoint worker lane count (default 4)." },
+                    "batch_size": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Cards synthesized per bounded chunk (default 25)." },
+                    "scale": { "type": "integer", "minimum": 0, "maximum": 50000, "description": "Optional synthetic scale corpus size; when omitted uses the built-in 100-card archetype corpus." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_lfs_publish",
+            description: "Audit source_dir against root .gitattributes (optionally promoting to stage_dir via promote_dist_to_lfs_stage), emit a content-addressed CdnPackIndex summary, zero-duplicate LfsDeltaPlan, and injection-proof argv-only git lfs LfsUploadPlan (zero shell execution, zero auto-push).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source_dir": { "type": "string", "description": "Source asset directory to audit or promote (rejects '..' traversal)." },
+                    "set_slug": { "type": "string", "description": "Strictly validated lowercase set slug matching [a-z0-9_-]." },
+                    "stage_dir": { "type": "string", "description": "Optional destination stage root directory for audited promotion (rejects '..' traversal)." }
+                },
+                "required": ["source_dir", "set_slug"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "ratchet_gpu_goldens",
+            description: "Capture a multi-backend GPU golden PNG baseline if missing under out_dir and verify fresh canonical renders against monotonic PSNR/SSIM/OKLab-Edge floors, HDR finiteness, and root .gitattributes LFS policy.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "out_dir": { "type": "string", "description": "Golden baseline directory path (non-empty, rejects '..' traversal)." },
+                    "resolution": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "Square capture resolution (default 16)." },
+                    "perturbation": { "type": "number", "minimum": 0.0, "description": "Deterministic artifact perturbation amplitude for negative regression testing (default 0.0)." },
+                    "backends": { "type": "array", "items": { "type": "string" }, "description": "Optional backend targets (default all 5 backends)." }
+                },
+                "required": ["out_dir"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 24 typed tools with JSON arguments.
+/// Strictly dispatches one of the 29 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -530,6 +636,11 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_gameplay_diff_suite" => handle_run_gameplay_diff_suite(&map),
         "run_gui_diff_suite" => handle_run_gui_diff_suite(&map),
         "compare_render_frames" => handle_compare_render_frames(&map),
+        "inspect_campaign_state" => handle_inspect_campaign_state(&map),
+        "bake_production_assets" => handle_bake_production_assets(&map),
+        "run_bulk_mtg_campaign" => handle_run_bulk_mtg_campaign(&map),
+        "plan_lfs_publish" => handle_plan_lfs_publish(&map),
+        "ratchet_gpu_goldens" => handle_ratchet_gpu_goldens(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -1807,6 +1918,38 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": gui_diff_detail,
     }));
 
+    // 14. Cross-genre meta-campaign DAG, Spoiler Firewall, DormantDecoupled slot & save round-trip.
+    let (campaign_meta_ok, campaign_meta_detail) = run_campaign_meta_ci_check();
+    checks.push(json!({
+        "name": "campaign_meta_gate",
+        "passed": campaign_meta_ok,
+        "detail": campaign_meta_detail,
+    }));
+
+    // 15. Production baker PE2 sample (19-bone VRM rigs, key-art PNGs, Voicebox cues, hosiery sidecars).
+    let (baker_ok, baker_detail) = run_production_baker_ci_check();
+    checks.push(json!({
+        "name": "production_baker_gate",
+        "passed": baker_ok,
+        "detail": baker_detail,
+    }));
+
+    // 16. Bulk MTGJSON 100-card archetype campaign with honest coverage ratchet.
+    let (bulk_ok, bulk_detail) = run_bulk_mtg_ratchet_ci_check();
+    checks.push(json!({
+        "name": "bulk_mtg_ratchet_gate",
+        "passed": bulk_ok,
+        "detail": bulk_detail,
+    }));
+
+    // 17. Git-LFS pack index / delta / argv-only upload plan + 16x16 SoftwareReference GPU golden gate.
+    let (lfs_golden_ok, lfs_golden_detail) = run_lfs_and_gpu_golden_ci_check();
+    checks.push(json!({
+        "name": "lfs_and_gpu_golden_gate",
+        "passed": lfs_golden_ok,
+        "detail": lfs_golden_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -1840,6 +1983,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && render_diff_ok
         && gameplay_diff_ok
         && gui_diff_ok
+        && campaign_meta_ok
+        && baker_ok
+        && bulk_ok
+        && lfs_golden_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -3554,6 +3701,630 @@ fn run_gui_diff_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("gui diff suite error: {err}")),
+    }
+}
+
+fn parse_world_filter(raw: &str) -> Result<Option<WorldArc>, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" => Ok(None),
+        "herta-space-station" | "herta_space_station" | "hss" => {
+            Ok(Some(WorldArc::HertaSpaceStation))
+        }
+        "jarilo-vi" | "jarilo_vi" | "jrl" => Ok(Some(WorldArc::JariloVI)),
+        "xianzhou-luofu" | "xianzhou_luofu" | "xianzhou" | "xlu" => {
+            Ok(Some(WorldArc::XianzhouLuofu))
+        }
+        "penacony" | "pen" | "pnc" => Ok(Some(WorldArc::Penacony)),
+        "amphoreus" | "amp" => Ok(Some(WorldArc::Amphoreus)),
+        "planarcadia" | "pln" => Ok(Some(WorldArc::Planarcadia)),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid world '{other}' (expected 'herta-space-station', 'jarilo-vi', 'xianzhou-luofu', 'penacony', 'amphoreus', 'planarcadia', or 'all')"
+        ))),
+    }
+}
+
+fn parse_planar_set(raw: &str) -> Result<PlanarSetId, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "penacony" | "pen" => Ok(PlanarSetId::PenaconySet1),
+        "penacony-set2" | "penacony_set2" | "pe2" => Ok(PlanarSetId::PenaconySet2),
+        "xianzhou" | "xianzhou-luofu" | "xianzhou_luofu" | "xlu" => Ok(PlanarSetId::XianzhouLuofu),
+        "amphoreus" | "amp" => Ok(PlanarSetId::Amphoreus),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', or 'amphoreus')"
+        ))),
+    }
+}
+
+fn parse_bake_scope(raw: &str) -> Result<BakeScope, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "sample" => Ok(BakeScope::Sample),
+        "mythics" => Ok(BakeScope::Mythics),
+        "full" => Ok(BakeScope::Full),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid scope '{other}' (expected 'sample', 'mythics', or 'full')"
+        ))),
+    }
+}
+
+fn parse_gpu_backend_target(raw: &str) -> Result<GpuBackendTarget, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "vulkan_ray_query" | "vulkan-ray-query" | "vulkan" => Ok(GpuBackendTarget::VulkanRayQuery),
+        "dx12_dxr12" | "dx12-dxr12" | "dx12" => Ok(GpuBackendTarget::Dx12Dxr12),
+        "metal34_rt" | "metal34-rt" | "metal" => Ok(GpuBackendTarget::Metal34Rt),
+        "webgpu_compute" | "web_gpu_compute" | "webgpu-compute" | "webgpu" => {
+            Ok(GpuBackendTarget::WebGpuCompute)
+        }
+        "software_reference" | "software-reference" | "software" => {
+            Ok(GpuBackendTarget::SoftwareReference)
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid backend '{other}' (expected 'vulkan_ray_query', 'dx12_dxr12', 'metal34_rt', 'webgpu_compute', or 'software_reference')"
+        ))),
+    }
+}
+
+fn parse_gpu_backends_arg(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Vec<GpuBackendTarget>, EngineMcpError> {
+    match map.get("backends") {
+        None | Some(Value::Null) => Ok(GpuBackendTarget::ALL.to_vec()),
+        Some(Value::Array(items)) => {
+            if items.is_empty() {
+                return Err(EngineMcpError::InvalidParams(
+                    "parameter 'backends' must not be empty".to_owned(),
+                ));
+            }
+            let mut parsed = Vec::with_capacity(items.len());
+            for item in items {
+                let raw = item.as_str().ok_or_else(|| {
+                    EngineMcpError::InvalidParams(
+                        "every entry in 'backends' must be a string".to_owned(),
+                    )
+                })?;
+                parsed.push(parse_gpu_backend_target(raw)?);
+            }
+            Ok(parsed)
+        }
+        Some(_) => Err(EngineMcpError::InvalidParams(
+            "parameter 'backends' must be an array of strings".to_owned(),
+        )),
+    }
+}
+
+fn handle_inspect_campaign_state(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let world_raw = opt_str(map, "world")?.unwrap_or("all");
+    let world_filter = parse_world_filter(world_raw)?;
+
+    let chapters = canonical_campaign_chapters();
+    let world_count = WorldArc::ALL.len();
+    let volume_count = chapters.len();
+    let stage3d_act_slot_count: usize = chapters
+        .iter()
+        .map(|chapter| chapter.stage3d_act_slot_ids.len())
+        .sum();
+    let firewall_res = verify_campaign_spoiler_firewall(&chapters);
+    let spoiler_firewall_passed = firewall_res.is_ok();
+    let spoiler_firewall_error = firewall_res.err().map(|err| err.to_string());
+
+    let state = CampaignState::default();
+    let hub = build_parlor_car_hub(&state);
+    let clinic_is_dormant_decoupled =
+        find_station(&hub, ParlorCarStation::DormantClinicCartridgeSlot)
+            .is_some_and(|station| station.access == StationAccess::DormantDecoupled);
+
+    let saved_json = save_campaign_json(&state)?;
+    let reloaded = load_and_verify_campaign_json(&saved_json)?;
+    let save_checksum_fnv1a = fnv1a_state_checksum(&reloaded);
+    let save_roundtrip_ok = reloaded == state;
+
+    let filtered_chapters: Vec<Value> = chapters
+        .iter()
+        .filter(|chapter| world_filter.is_none_or(|w| chapter.world == w))
+        .map(|chapter| {
+            json!({
+                "chapter_id": chapter.chapter_id,
+                "world": chapter.world,
+                "volume_number": chapter.volume_number,
+                "book_number": chapter.book_number,
+                "title": chapter.title,
+                "genre_beat": chapter.genre_beat,
+                "stage3d_act_count": chapter.stage3d_act_slot_ids.len(),
+                "unlocks_aspect": chapter.unlocks_aspect,
+            })
+        })
+        .collect();
+
+    let passed = world_count == 6
+        && volume_count == CANONICAL_VOLUME_COUNT
+        && stage3d_act_slot_count == CANONICAL_ACT_SLOT_COUNT
+        && spoiler_firewall_passed
+        && clinic_is_dormant_decoupled
+        && save_roundtrip_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "world_filter": world_raw.trim().to_ascii_lowercase(),
+        "world_count": world_count,
+        "volume_count": volume_count,
+        "stage3d_act_slot_count": stage3d_act_slot_count,
+        "unlocked_aspects": state.unlocked_aspects,
+        "completed_worlds": state.completed_worlds,
+        "clinic_station_access": if clinic_is_dormant_decoupled { "dormant_decoupled" } else { "unexpected" },
+        "clinic_is_dormant_decoupled": clinic_is_dormant_decoupled,
+        "spoiler_firewall_passed": spoiler_firewall_passed,
+        "spoiler_firewall_error": spoiler_firewall_error,
+        "save_roundtrip_ok": save_roundtrip_ok,
+        "save_checksum_fnv1a": save_checksum_fnv1a,
+        "save_checksum_hex": format!("{save_checksum_fnv1a:016x}"),
+        "hub_stations": hub.stations,
+        "chapters_count": filtered_chapters.len(),
+        "chapters": filtered_chapters,
+    }))
+}
+
+fn handle_bake_production_assets(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let set_raw = opt_str(map, "set")?.unwrap_or("penacony-set2");
+    let set_id = parse_planar_set(set_raw)?;
+    let out_dir_raw = opt_str(map, "out_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'out_dir'".to_owned())
+    })?;
+    let out_dir = validate_safe_out_dir(out_dir_raw)?;
+    let scope_raw = opt_str(map, "scope")?.unwrap_or("sample");
+    let scope = parse_bake_scope(scope_raw)?;
+    let profile_raw = opt_str(map, "profile")?.unwrap_or("non-commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    let cfg = AssetBakeConfig {
+        scope,
+        profile,
+        ..AssetBakeConfig::default()
+    };
+    let report = bake_set_production_assets(set_id, &out_dir, &cfg)?;
+    let mut payload = serde_json::to_value(&report)?;
+    if let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert(
+            "bake_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.bake_hash)),
+        );
+        let _ = obj.insert("out_dir".to_owned(), json!(out_dir.display().to_string()));
+        let _ = obj.insert("scope".to_owned(), json!(scope));
+        let _ = obj.insert("profile".to_owned(), json!(profile));
+    }
+    Ok(payload)
+}
+
+fn handle_run_bulk_mtg_campaign(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let lanes_raw = opt_u64(map, "lanes", DEFAULT_SWARM_LANE_COUNT as u64)?;
+    if lanes_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'lanes' must be >= 1".to_owned(),
+        ));
+    }
+    let lane_count = usize::try_from(lanes_raw)
+        .unwrap_or(DEFAULT_SWARM_LANE_COUNT)
+        .min(64);
+
+    let batch_size_raw = opt_u64(map, "batch_size", DEFAULT_BULK_BATCH_SIZE as u64)?;
+    if batch_size_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'batch_size' must be >= 1".to_owned(),
+        ));
+    }
+    let batch_size = usize::try_from(batch_size_raw)
+        .unwrap_or(DEFAULT_BULK_BATCH_SIZE)
+        .min(10_000);
+
+    let scale_opt = match map.get("scale") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let n = v.as_u64().ok_or_else(|| {
+                EngineMcpError::InvalidParams(
+                    "parameter 'scale' must be a non-negative integer".to_owned(),
+                )
+            })?;
+            if n > 50_000 {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "parameter 'scale' exceeds maximum 50000 (got {n})"
+                )));
+            }
+            Some(usize::try_from(n).unwrap_or(0))
+        }
+    };
+
+    let (corpus_mode, import, baseline) = match scale_opt {
+        Some(n) => {
+            let baseline = if n >= 10 {
+                SYNTHETIC_SCALE_BASELINE
+            } else {
+                CoverageRatchetBaseline::default()
+            };
+            (
+                "synthetic_scale",
+                generate_synthetic_scale_corpus(n),
+                baseline,
+            )
+        }
+        None => {
+            let raw = archetype_100_atomic_json();
+            let parsed = parse_set_import(ImportFormat::MtgJsonAtomic, &raw)?;
+            ("archetype_100", parsed, ARCHETYPE_100_BASELINE)
+        }
+    };
+
+    let cfg = BulkImportConfig {
+        batch_size,
+        lane_count,
+        cr_rules_enabled: false,
+    };
+    let report = run_bulk_atomic_campaign(&import, &cfg, &baseline, None);
+
+    Ok(json!({
+        "passed": report.ratchet_passed,
+        "corpus_mode": corpus_mode,
+        "set_code": report.set_code,
+        "total_cards": report.total_cards,
+        "batches_processed": report.batches_processed,
+        "batch_size": batch_size,
+        "lane_count": report.worklist.lane_count,
+        "auto_complete_count": report.auto_complete_count,
+        "partial_assist_count": report.partial_assist_count,
+        "manual_swarm_count": report.manual_swarm_count,
+        "avg_ir_coverage_pct": report.avg_ir_coverage_pct,
+        "auto_synthesis_pct": report.auto_synthesis_pct,
+        "manual_swarm_pct": manual_swarm_pct(&report),
+        "ratchet_passed": report.ratchet_passed,
+        "ratchet_violations": report.ratchet_violations,
+        "total_tasks": report.worklist.total_tasks,
+        "worklist_hash": report.worklist.worklist_hash,
+        "worklist_hash_hex": format!("{:016x}", report.worklist.worklist_hash),
+        "campaign_hash": report.campaign_hash,
+        "campaign_hash_hex": format!("{:016x}", report.campaign_hash),
+        "elapsed_ms": report.elapsed_ms,
+        "batches": report.batches,
+    }))
+}
+
+fn handle_plan_lfs_publish(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let source_raw = opt_str(map, "source_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'source_dir'".to_owned())
+    })?;
+    let source_dir = validate_safe_path(source_raw, "source_dir")?;
+
+    let set_slug = opt_str(map, "set_slug")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'set_slug'".to_owned())
+    })?;
+    validate_set_slug(set_slug)?;
+
+    let stage_dir_opt = match opt_str(map, "stage_dir")? {
+        Some(raw) => Some(validate_safe_out_dir(raw)?),
+        None => None,
+    };
+
+    let (gitattributes_source, gitattributes) = read_gitattributes_policy(None)?;
+    let virtual_prefix = format!("assets/generated_cards/{set_slug}");
+
+    let (mode, staged_dir, files_copied, audit_report) = match stage_dir_opt {
+        Some(stage_root) => {
+            let cfg = PromoteConfig {
+                source_dir: source_dir.clone(),
+                stage_root,
+                set_slug: set_slug.to_owned(),
+                virtual_prefix,
+                max_non_lfs_bytes: DEFAULT_MAX_NON_LFS_BYTES,
+            };
+            let promotion = promote_dist_to_lfs_stage(&cfg, &gitattributes)?;
+            (
+                "promote",
+                Some(promotion.staged_dir.display().to_string()),
+                promotion.files_copied,
+                promotion.audit_report,
+            )
+        }
+        None => {
+            let report = audit_lfs_directory_with_prefix(
+                &source_dir,
+                &virtual_prefix,
+                &gitattributes,
+                DEFAULT_MAX_NON_LFS_BYTES,
+            )?;
+            ("audit_in_place", None, 0usize, report)
+        }
+    };
+
+    let pack_index = build_cdn_pack_index(&audit_report, set_slug);
+    let empty_prev = CdnPackIndex {
+        schema_version: CDN_PACK_SCHEMA_VERSION,
+        set_slug: set_slug.to_owned(),
+        entries: Vec::new(),
+        total_bytes: 0,
+        total_lfs_bytes: 0,
+        index_hash: 0,
+    };
+    let delta = diff_pack_indices(&empty_prev, &pack_index);
+    let upload_plan = build_lfs_upload_plan(&delta, set_slug, "origin", "main")?;
+
+    Ok(json!({
+        "passed": audit_report.passed,
+        "mode": mode,
+        "set_slug": set_slug,
+        "source_dir": source_dir.display().to_string(),
+        "staged_dir": staged_dir,
+        "files_copied": files_copied,
+        "gitattributes_source": gitattributes_source,
+        "total_files": audit_report.total_files,
+        "lfs_tracked_files": audit_report.lfs_tracked_files,
+        "plain_text_files": audit_report.plain_text_files,
+        "untracked_large_binaries": audit_report.untracked_large_binaries,
+        "total_lfs_bytes": audit_report.total_lfs_bytes,
+        "pack_index": {
+            "schema_version": pack_index.schema_version,
+            "set_slug": pack_index.set_slug,
+            "entry_count": pack_index.entries.len(),
+            "total_bytes": pack_index.total_bytes,
+            "total_lfs_bytes": pack_index.total_lfs_bytes,
+            "index_hash": pack_index.index_hash,
+            "index_hash_hex": format!("{:016x}", pack_index.index_hash),
+        },
+        "delta": {
+            "added_oid_count": delta.added_oids.len(),
+            "changed_oid_count": delta.changed_oids.len(),
+            "unchanged_oid_count": delta.unchanged_oids.len(),
+            "removed_path_count": delta.removed_paths.len(),
+            "bytes_to_upload": delta.bytes_to_upload,
+        },
+        "upload_plan": {
+            "set_slug": upload_plan.set_slug,
+            "remote_name": upload_plan.remote_name,
+            "branch_name": upload_plan.branch_name,
+            "dry_run_only": upload_plan.dry_run_only,
+            "auto_push": false,
+            "step_count": upload_plan.steps.len(),
+            "bytes_to_upload": upload_plan.bytes_to_upload,
+            "steps": upload_plan.steps,
+        },
+    }))
+}
+
+fn handle_ratchet_gpu_goldens(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let out_dir_raw = opt_str(map, "out_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'out_dir'".to_owned())
+    })?;
+    let out_dir = validate_safe_out_dir(out_dir_raw)?;
+    let resolution_raw = opt_u64(map, "resolution", u64::from(DEFAULT_GPU_GOLDEN_RESOLUTION))?;
+    let resolution = u32::try_from(resolution_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'resolution' exceeds u32::MAX".to_owned())
+    })?;
+    if resolution == 0 || resolution > 1024 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'resolution' must be within 1..=1024 (got {resolution})"
+        )));
+    }
+    let perturbation = opt_f64(map, "perturbation", 0.0)? as f32;
+    if !perturbation.is_finite() || perturbation < 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'perturbation' must be finite and non-negative".to_owned(),
+        ));
+    }
+    let backends = parse_gpu_backends_arg(map)?;
+
+    let (_gitattrs_source, gitattributes) = read_gitattributes_policy(None)?;
+    let manifest_path = out_dir.join(GOLDEN_MANIFEST_FILENAME);
+    let captured_fresh = !manifest_path.is_file();
+    if captured_fresh {
+        let _ = capture_golden_baseline(&out_dir, resolution, &backends)?;
+    }
+    let report = verify_against_goldens(&out_dir, resolution, perturbation, &gitattributes)?;
+    let nan_or_inf_total: usize = report.outcomes.iter().map(|o| o.nan_or_inf_count).sum();
+    let heatmap_paths: Vec<String> = report
+        .outcomes
+        .iter()
+        .filter_map(|o| o.heatmap_path.clone())
+        .collect();
+
+    let mut payload = serde_json::to_value(&report)?;
+    if let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert("out_dir".to_owned(), json!(out_dir.display().to_string()));
+        let _ = obj.insert("captured_fresh".to_owned(), json!(captured_fresh));
+        let _ = obj.insert("nan_or_inf_total".to_owned(), json!(nan_or_inf_total));
+        let _ = obj.insert("heatmap_paths".to_owned(), json!(heatmap_paths));
+        let _ = obj.insert(
+            "manifest_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.manifest.manifest_hash)),
+        );
+        let _ = obj.insert(
+            "report_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.report_hash)),
+        );
+    }
+    Ok(payload)
+}
+
+fn run_campaign_meta_ci_check() -> (bool, String) {
+    let chapters = canonical_campaign_chapters();
+    let worlds = WorldArc::ALL.len();
+    let volumes = chapters.len();
+    let acts: usize = chapters.iter().map(|c| c.stage3d_act_slot_ids.len()).sum();
+    let firewall_ok = verify_campaign_spoiler_firewall(&chapters).is_ok();
+
+    let state = CampaignState::default();
+    let hub = build_parlor_car_hub(&state);
+    let clinic_dormant = find_station(&hub, ParlorCarStation::DormantClinicCartridgeSlot)
+        .is_some_and(|s| s.access == StationAccess::DormantDecoupled);
+
+    let (save_ok, tamper_rejected, checksum_hex) = match save_campaign_json(&state) {
+        Ok(saved) => {
+            let roundtrip = load_and_verify_campaign_json(&saved);
+            let rt_ok = roundtrip.as_ref().is_ok_and(|loaded| loaded == &state);
+            let csum = roundtrip.as_ref().map_or(0u64, fnv1a_state_checksum);
+            let mut tampered = saved;
+            if let Some(pos) = tampered.find("\"total_stage3d_acts_unlocked\": 0") {
+                tampered.replace_range(
+                    pos..pos + "\"total_stage3d_acts_unlocked\": 0".len(),
+                    "\"total_stage3d_acts_unlocked\": 1",
+                );
+            }
+            let rej = load_and_verify_campaign_json(&tampered).is_err();
+            (rt_ok, rej, format!("{csum:016x}"))
+        }
+        Err(_) => (false, false, String::new()),
+    };
+
+    let ok = worlds == 6
+        && volumes == CANONICAL_VOLUME_COUNT
+        && acts == CANONICAL_ACT_SLOT_COUNT
+        && firewall_ok
+        && clinic_dormant
+        && save_ok
+        && tamper_rejected;
+    let detail = format!(
+        "worlds={worlds}/6, volumes={volumes}/{CANONICAL_VOLUME_COUNT}, acts={acts}/{CANONICAL_ACT_SLOT_COUNT}, firewall={firewall_ok}, clinic_dormant={clinic_dormant}, save_roundtrip={save_ok}, tamper_rejected={tamper_rejected}, checksum={checksum_hex}"
+    );
+    (ok, detail)
+}
+
+fn run_production_baker_ci_check() -> (bool, String) {
+    let tmp_dir = unique_smoke_temp_dir("baker_pe2_ci");
+    let cfg = AssetBakeConfig {
+        scope: BakeScope::Sample,
+        profile: DistributionProfile::NonCommercial,
+        ..AssetBakeConfig::default()
+    };
+    let result = bake_set_production_assets(PlanarSetId::PenaconySet2, &tmp_dir, &cfg);
+    let _ = fs::remove_dir_all(&tmp_dir);
+    match result {
+        Ok(report) => {
+            let ok = report.passed
+                && report.set_code == "PE2"
+                && report.cards_baked > 0
+                && report.vrm_glbs_validated > 0
+                && report.key_art_pngs == report.cards_baked * 3
+                && report.voicebox_cues > 0;
+            let detail = format!(
+                "set={}, cards={}, key_art_pngs={}, vrm_19bone_validated={}, voicebox_cues={}, hosiery_sidecars={}, bake_hash={:016x}",
+                report.set_code,
+                report.cards_baked,
+                report.key_art_pngs,
+                report.vrm_glbs_validated,
+                report.voicebox_cues,
+                report.hosiery_sidecars,
+                report.bake_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("production baker error: {err}")),
+    }
+}
+
+fn run_bulk_mtg_ratchet_ci_check() -> (bool, String) {
+    let raw = archetype_100_atomic_json();
+    let parsed = match parse_set_import(ImportFormat::MtgJsonAtomic, &raw) {
+        Ok(p) => p,
+        Err(err) => return (false, format!("archetype_100 parse error: {err}")),
+    };
+    let cfg = BulkImportConfig {
+        batch_size: DEFAULT_BULK_BATCH_SIZE,
+        lane_count: DEFAULT_SWARM_LANE_COUNT,
+        cr_rules_enabled: false,
+    };
+    let report = run_bulk_atomic_campaign(&parsed, &cfg, &ARCHETYPE_100_BASELINE, None);
+    let ok = report.total_cards == 100
+        && report.ratchet_passed
+        && report.worklist.lane_count == DEFAULT_SWARM_LANE_COUNT;
+    let detail = format!(
+        "cards={}, batches={}, auto={}, partial={}, manual={}, avg_ir_pct={:.2}, ratchet_passed={}, campaign_hash={:016x}",
+        report.total_cards,
+        report.batches_processed,
+        report.auto_complete_count,
+        report.partial_assist_count,
+        report.manual_swarm_count,
+        report.avg_ir_coverage_pct,
+        report.ratchet_passed,
+        report.campaign_hash,
+    );
+    (ok, detail)
+}
+
+fn run_lfs_and_gpu_golden_ci_check() -> (bool, String) {
+    let (_, gitattrs) = match read_gitattributes_policy(None) {
+        Ok(pair) => pair,
+        Err(err) => return (false, format!("gitattributes read error: {err}")),
+    };
+    let tmp_root = unique_smoke_temp_dir("lfs_gpu_golden_ci");
+    let lfs_src = tmp_root.join("lfs_src");
+    let lfs_stage = tmp_root.join("lfs_stage");
+    let golden_dir = tmp_root.join("gpu_goldens");
+
+    let write_res = (|| -> Result<(), std::io::Error> {
+        fs::create_dir_all(&lfs_src)?;
+        fs::write(lfs_src.join("plate.png"), [0x89, b'P', b'N', b'G', 1, 2])?;
+        fs::write(lfs_src.join("meta.json"), b"{}")?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_dir_all(&tmp_root);
+        return (false, format!("temp fixture write error: {err}"));
+    }
+
+    let outcome = (|| -> Result<(bool, String), EngineMcpError> {
+        let promo = promote_dist_to_lfs_stage(
+            &PromoteConfig {
+                source_dir: lfs_src.clone(),
+                stage_root: lfs_stage.clone(),
+                set_slug: "ci_smoke".to_owned(),
+                virtual_prefix: "assets/generated_cards/ci_smoke".to_owned(),
+                max_non_lfs_bytes: DEFAULT_MAX_NON_LFS_BYTES,
+            },
+            &gitattrs,
+        )?;
+        let idx = build_cdn_pack_index(&promo.audit_report, "ci_smoke");
+        let empty = CdnPackIndex {
+            schema_version: CDN_PACK_SCHEMA_VERSION,
+            set_slug: "ci_smoke".to_owned(),
+            entries: Vec::new(),
+            total_bytes: 0,
+            total_lfs_bytes: 0,
+            index_hash: 0,
+        };
+        let delta_first = diff_pack_indices(&empty, &idx);
+        let delta_repeat = diff_pack_indices(&idx, &idx);
+        let plan = build_lfs_upload_plan(&delta_first, "ci_smoke", "origin", "main")?;
+        let plan_ok = !plan.steps.is_empty()
+            && plan.steps.iter().all(|s| s.program == "git")
+            && delta_repeat.bytes_to_upload == 0;
+
+        let _manifest = capture_golden_baseline(
+            &golden_dir,
+            DEFAULT_GPU_GOLDEN_RESOLUTION,
+            &[GpuBackendTarget::SoftwareReference],
+        )?;
+        let golden =
+            verify_against_goldens(&golden_dir, DEFAULT_GPU_GOLDEN_RESOLUTION, 0.0, &gitattrs)?;
+
+        let ok = promo.passed && plan_ok && golden.passed && golden.lfs_audit_passed;
+        let detail = format!(
+            "lfs_files_copied={}, dedup_repeat_bytes={}, upload_steps={}, golden_count={}, lfs_audit={}, report_hash={:016x}",
+            promo.files_copied,
+            delta_repeat.bytes_to_upload,
+            plan.steps.len(),
+            golden.captured_count,
+            golden.lfs_audit_passed,
+            golden.report_hash,
+        );
+        Ok((ok, detail))
+    })();
+
+    let _ = fs::remove_dir_all(&tmp_root);
+    match outcome {
+        Ok(pair) => pair,
+        Err(err) => (false, format!("lfs/gpu-golden gate error: {err}")),
     }
 }
 

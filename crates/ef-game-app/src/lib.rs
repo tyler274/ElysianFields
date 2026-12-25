@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all seven vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all eight vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -18,14 +18,28 @@
 //! 7. Path-tracing tier/BVH/hosiery/budget audits, 19-bone humanoid retargeting
 //!    with cloth-capsule export, and Scene Studio gizmo/undo/inspector/hot-reload
 //!    (`ef-render-pathtrace`, `ef-rig-anim`, `ef-cloth-hair-sim`, `ef-scene-studio`)
+//! 8. Meta-campaign progression & save integrity, sample production asset baking,
+//!    bulk MTG coverage ratchet, Git-LFS CDN pack/upload planning, and GPU golden
+//!    baseline verification (`ef-campaign-meta`, `ef-asset-baker`, `ef-mtg-bulk`,
+//!    `ef-lfs-publisher`, `ef-gpu-golden`)
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use accesskit::Role;
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::{Quat, State, Transform, Vec3, With};
 use ef_arena_ux::{ManaSourceSpec, SourcePriority, auto_tap_for_cost};
+use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
+use ef_campaign_meta::{
+    CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
+    StationAccess, TrailblazerAspect, WorldArc, advance_chapter, build_parlor_car_hub,
+    canonical_campaign_chapters, find_station, load_and_verify_campaign_json, save_campaign_json,
+    verify_campaign_spoiler_firewall,
+};
 use ef_cloth_hair_sim::{BodyCapsule, HosieryPreset};
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
@@ -36,13 +50,22 @@ use ef_game_shell::{
     RulesEngineResource, ShellCommand, ShellErrorLog, ShellRootNode, TutorialDirectorResource,
     build_headless_shell_app,
 };
+use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
 use ef_hsr_sets::{
     ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, BossPhaseSaga, BossPhaseSpec, ElementalType,
-    PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PathIdentity, XIANZHOU_LUOFU_SET_SIZE,
+    PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PathIdentity, PlanarSetId, XIANZHOU_LUOFU_SET_SIZE,
     all_hsr_card_records, planar_expansion_stats, simulate_penacony_draft,
 };
+use ef_lfs_publisher::{
+    CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
+    build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
+};
+use ef_mtg_bulk::{
+    BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json, enforce_ratchet,
+    generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
+};
 use ef_mtg_corpus::{fnv1a_64, run_all_judge_scenarios};
-use ef_mtg_oracle::wild_showcase_catalog;
+use ef_mtg_oracle::{ingest_atomic_cards_json, wild_showcase_catalog};
 use ef_mtg_politics::RedactedZoneView;
 use ef_mtg_rules::{
     BaseCharacteristics, CardDefId, CardKind, Color, ColorIdentity, CommanderStatus,
@@ -103,6 +126,15 @@ const VERTICAL_SLICE_RUN_SEED: u64 = 0xE175_1A4F;
 
 /// Default loopback-only Voicebox base endpoint validated in Pillar 4.
 const LOOPBACK_VOICEBOX_ENDPOINT: &str = "http://127.0.0.1:17493";
+
+/// Repository `.gitattributes` rules embedded for offline LFS auditing in Pillar 8.
+const REPO_GITATTRIBUTES: &str = include_str!("../../../.gitattributes");
+
+/// Non-LFS binary guard ceiling matching repository `.gitattributes` policy (100 KiB).
+const MAX_NON_LFS_BYTES: u64 = 100 * 1024;
+
+/// Monotonic counter keeping Pillar 8 temp directories unique within a process.
+static PILLAR8_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Embedded early-arc (`book-01`) Stage3D v1.0 fixture used for Pillar 4 verification.
 const EMBEDDED_STAGE3D_ACT_JSON: &str = r#"{
@@ -228,6 +260,9 @@ pub enum VerticalSliceError {
     /// Pillar 7 (Path-Tracing, Rig Retargeting & Scene Studio) invariant failed.
     #[error("pillar 7 (pathtrace, rig & studio) failed: {0}")]
     PathTraceRigStudio(String),
+    /// Pillar 8 (Campaign Meta & Production Ops) invariant failed.
+    #[error("pillar 8 (campaign meta & production ops) failed: {0}")]
+    CampaignAndProductionOps(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -396,6 +431,91 @@ pub struct PathTraceRigStudioReport {
     pub pillar_digest: u64,
 }
 
+/// Meta-campaign DAG, spoiler firewall, Parlor Car hub, and save round-trip telemetry for Pillar 8.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignMetaAudit {
+    pub world_count: usize,
+    pub volume_count: usize,
+    pub stage3d_act_slot_count: usize,
+    pub spoiler_firewall_passed: bool,
+    pub dormant_clinic_slot_access: String,
+    pub destruction_aspect_unlocked: bool,
+    pub advanced_current_world: String,
+    pub unlocked_stage3d_acts: usize,
+    pub save_round_trip_verified: bool,
+}
+
+/// Sample production asset-bake telemetry for Pillar 8.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetBakeAudit {
+    pub set_code: String,
+    pub cards_baked: usize,
+    pub key_art_pngs: usize,
+    pub vrm_glbs_validated: usize,
+    pub voicebox_cues: usize,
+    pub hosiery_sidecars: usize,
+    pub total_bytes: u64,
+    pub bake_hash: u64,
+    pub passed: bool,
+}
+
+/// Bulk MTGJSON corpus parsing and coverage ratchet telemetry for Pillar 8.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MtgBulkAudit {
+    pub archetype_cards_parsed: usize,
+    pub total_cards: usize,
+    pub batches_processed: usize,
+    pub auto_complete_count: usize,
+    pub partial_assist_count: usize,
+    pub manual_swarm_count: usize,
+    pub avg_ir_coverage_pct: f32,
+    pub auto_synthesis_pct: f32,
+    pub manual_swarm_pct: f32,
+    pub ratchet_passed: bool,
+    pub campaign_hash: u64,
+}
+
+/// Git-LFS promotion, CDN pack-index diff, and argv-only upload plan telemetry for Pillar 8.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LfsPublishAudit {
+    pub set_slug: String,
+    pub files_copied: usize,
+    pub lfs_tracked_files: usize,
+    pub plain_text_files: usize,
+    pub added_oids_count: usize,
+    pub bytes_to_upload: u64,
+    pub pack_index_hash: u64,
+    pub upload_step_count: usize,
+    pub noop_dry_run_only: bool,
+    pub argv_only_git_verified: bool,
+}
+
+/// Software-reference GPU golden capture and verification telemetry for Pillar 8.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GpuGoldenAudit {
+    pub backend: String,
+    pub resolution: u32,
+    pub captured_count: usize,
+    pub manifest_hash: u64,
+    pub report_hash: u64,
+    pub lfs_audit_passed: bool,
+    pub passed: bool,
+}
+
+/// Telemetry captured for Pillar 8: Campaign Meta and Production Operations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CampaignAndProductionOpsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub campaign_meta: CampaignMetaAudit,
+    pub asset_bake: AssetBakeAudit,
+    pub mtg_bulk: MtgBulkAudit,
+    pub lfs_publish: LfsPublishAudit,
+    pub gpu_golden: GpuGoldenAudit,
+    pub temp_dirs_cleaned: bool,
+    pub pillar_digest: u64,
+}
+
 /// Structured report emitted by [`run_headless_vertical_slice`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerticalSliceReport {
@@ -408,10 +528,11 @@ pub struct VerticalSliceReport {
     pub dormant_clinic: DormantClinicReport,
     pub universal_mtg_and_penacony: UniversalMtgPenaconyReport,
     pub pathtrace_rig_and_studio: PathTraceRigStudioReport,
+    pub campaign_meta_and_production_ops: CampaignAndProductionOpsReport,
     pub all_pillars_passed: bool,
 }
 
-/// Executes all seven headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all eight headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -428,6 +549,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let dormant_clinic = run_pillar_5_dormant_clinic(&mut shell_app)?;
     let universal_mtg_and_penacony = run_pillar_6_universal_mtg_and_penacony()?;
     let pathtrace_rig_and_studio = run_pillar_7_pathtrace_rig_and_studio()?;
+    let campaign_meta_and_production_ops = run_pillar_8_campaign_meta_and_production_ops()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -437,7 +559,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && universal_mtg_and_penacony.status == PillarStatus::Passed
         && universal_mtg_and_penacony.passed
         && pathtrace_rig_and_studio.status == PillarStatus::Passed
-        && pathtrace_rig_and_studio.passed;
+        && pathtrace_rig_and_studio.passed
+        && campaign_meta_and_production_ops.status == PillarStatus::Passed
+        && campaign_meta_and_production_ops.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -449,6 +573,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         dormant_clinic,
         universal_mtg_and_penacony,
         pathtrace_rig_and_studio,
+        campaign_meta_and_production_ops,
         all_pillars_passed,
     })
 }
@@ -1690,6 +1815,362 @@ fn run_pillar_7_pathtrace_rig_and_studio() -> Result<PathTraceRigStudioReport, V
             hot_reload_added_events,
             hot_reload_modified_events,
         },
+        pillar_digest,
+    })
+}
+
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn new(label: &str) -> Result<Self, VerticalSliceError> {
+        let id = PILLAR8_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let path = std::env::temp_dir().join(format!("ef-game-app-p8-{label}-{pid}-{id}"));
+        if path.exists() {
+            fs::remove_dir_all(&path).map_err(|err| {
+                VerticalSliceError::CampaignAndProductionOps(format!(
+                    "failed to clear stale temp dir `{label}`: {err}"
+                ))
+            })?;
+        }
+        fs::create_dir_all(&path).map_err(|err| {
+            VerticalSliceError::CampaignAndProductionOps(format!(
+                "failed to create temp dir `{label}`: {err}"
+            ))
+        })?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn is_shell_safe_arg(arg: &str) -> bool {
+    !arg.chars().any(|ch| {
+        matches!(
+            ch,
+            ';' | '|' | '&' | '$' | '`' | '>' | '<' | '\n' | '\r' | '\0'
+        )
+    })
+}
+
+fn run_pillar_8_campaign_meta_and_production_ops()
+-> Result<CampaignAndProductionOpsReport, VerticalSliceError> {
+    // 1. Meta-campaign DAG (6 worlds, 23 volumes, 51 Stage3D act slots), spoiler firewall,
+    //    Parlor Car dormant clinic decoupling, HSS prologue advancement, and save round-trip.
+    let chapters = canonical_campaign_chapters();
+    let world_set: BTreeSet<WorldArc> = chapters.iter().map(|node| node.world).collect();
+    let volume_set: BTreeSet<u8> = chapters.iter().map(|node| node.volume_number).collect();
+    let stage3d_act_slot_count: usize = chapters
+        .iter()
+        .map(|node| node.stage3d_act_slot_ids.len())
+        .sum();
+    if world_set.len() != WorldArc::ALL.len()
+        || volume_set.len() != CANONICAL_VOLUME_COUNT
+        || stage3d_act_slot_count != CANONICAL_ACT_SLOT_COUNT
+    {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "campaign DAG mismatch: worlds={}, volumes={}, acts={stage3d_act_slot_count}",
+            world_set.len(),
+            volume_set.len()
+        )));
+    }
+
+    verify_campaign_spoiler_firewall(&chapters)
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+
+    let mut campaign_state = CampaignState::default();
+    let initial_hub = build_parlor_car_hub(&campaign_state);
+    let initial_clinic = find_station(&initial_hub, ParlorCarStation::DormantClinicCartridgeSlot)
+        .ok_or_else(|| {
+        VerticalSliceError::CampaignAndProductionOps(
+            "missing DormantClinicCartridgeSlot in Parlor Car hub".to_owned(),
+        )
+    })?;
+    if initial_clinic.access != StationAccess::DormantDecoupled {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "expected DormantDecoupled clinic slot, got {:?}",
+            initial_clinic.access
+        )));
+    }
+
+    let prologue_outcome = advance_chapter(&mut campaign_state, "hss-n0-1-awakening")
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    let destruction_aspect_unlocked = campaign_state
+        .unlocked_aspects
+        .contains(&TrailblazerAspect::Destruction);
+    if !destruction_aspect_unlocked || prologue_outcome.stage3d_acts_added != 1 {
+        return Err(VerticalSliceError::CampaignAndProductionOps(
+            "HSS prologue advancement did not verify Destruction aspect and act slot".to_owned(),
+        ));
+    }
+
+    let curio_outcome = advance_chapter(&mut campaign_state, "nc1-curio-vault")
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    if curio_outcome.world_completed != Some(WorldArc::HertaSpaceStation)
+        || campaign_state.current_world != WorldArc::JariloVI
+    {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "expected HSS completion advancing to Jarilo-VI, got completed={:?}, current={:?}",
+            curio_outcome.world_completed, campaign_state.current_world
+        )));
+    }
+
+    let post_hub = build_parlor_car_hub(&campaign_state);
+    let post_clinic = find_station(&post_hub, ParlorCarStation::DormantClinicCartridgeSlot)
+        .ok_or_else(|| {
+            VerticalSliceError::CampaignAndProductionOps(
+                "missing DormantClinicCartridgeSlot after progression".to_owned(),
+            )
+        })?;
+    if post_clinic.access != StationAccess::DormantDecoupled {
+        return Err(VerticalSliceError::CampaignAndProductionOps(
+            "DormantClinicCartridgeSlot changed state after campaign progression".to_owned(),
+        ));
+    }
+
+    let saved_json = save_campaign_json(&campaign_state)
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    let reloaded_state = load_and_verify_campaign_json(&saved_json)
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    let save_round_trip_verified = reloaded_state == campaign_state;
+    if !save_round_trip_verified {
+        return Err(VerticalSliceError::CampaignAndProductionOps(
+            "campaign save JSON round-trip mismatch".to_owned(),
+        ));
+    }
+
+    // 2. Sample production asset baking into a clean temp dir.
+    let bake_temp = TempDirGuard::new("bake")?;
+    let bake_cfg = AssetBakeConfig {
+        art_width: 64,
+        art_height: 90,
+        scope: BakeScope::Sample,
+        ..AssetBakeConfig::default()
+    };
+    let bake_report =
+        bake_set_production_assets(PlanarSetId::PenaconySet2, bake_temp.path(), &bake_cfg)
+            .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    if !bake_report.passed
+        || bake_report.vrm_glbs_validated < 1
+        || bake_report.key_art_pngs < 1
+        || bake_report.total_bytes == 0
+    {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "asset bake invariant failed: passed={}, vrm={}, pngs={}, bytes={}",
+            bake_report.passed,
+            bake_report.vrm_glbs_validated,
+            bake_report.key_art_pngs,
+            bake_report.total_bytes
+        )));
+    }
+
+    // 3. Bulk MTGJSON archetype compilation + 100-card chunked campaign & coverage ratchet.
+    let archetype_json = archetype_100_atomic_json();
+    let archetype_cards = ingest_atomic_cards_json(&archetype_json)
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    let archetype_cards_parsed = archetype_cards.len();
+    if archetype_cards_parsed != 100 {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "expected 100 parsed archetype AtomicCards, got {archetype_cards_parsed}"
+        )));
+    }
+
+    // `ef-mtg-importer` is not a direct dependency of `ef-game-app`, so execute the
+    // chunked bulk ratchet over `ef-mtg-bulk::generate_synthetic_scale_corpus(100)`.
+    let bulk_corpus = generate_synthetic_scale_corpus(100);
+    let bulk_cfg = BulkImportConfig {
+        batch_size: 25,
+        lane_count: 4,
+        cr_rules_enabled: false,
+    };
+    let bulk_baseline = CoverageRatchetBaseline {
+        min_avg_ir_coverage_pct: 40.0,
+        min_auto_synthesis_pct: 35.0,
+        max_manual_swarm_pct: 55.0,
+    };
+    let bulk_report = run_bulk_atomic_campaign(&bulk_corpus, &bulk_cfg, &bulk_baseline, None);
+    let bulk_manual_pct = manual_swarm_pct(&bulk_report);
+    if !bulk_report.ratchet_passed || bulk_report.total_cards != 100 {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "bulk ratchet failed: passed={}, total={}, violations={:?}",
+            bulk_report.ratchet_passed, bulk_report.total_cards, bulk_report.ratchet_violations
+        )));
+    }
+    enforce_ratchet(&bulk_report)
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+
+    // 4. Git-LFS promotion audit against root `.gitattributes`, CDN pack-index diff,
+    //    and pure argv-only `git` upload plan verification.
+    let stage_temp = TempDirGuard::new("lfs-stage")?;
+    let set_slug = "pe2_sample";
+    let promote_cfg = PromoteConfig {
+        source_dir: bake_temp.path().to_path_buf(),
+        stage_root: stage_temp.path().to_path_buf(),
+        set_slug: set_slug.to_owned(),
+        virtual_prefix: format!("assets/generated_cards/{set_slug}"),
+        max_non_lfs_bytes: MAX_NON_LFS_BYTES,
+    };
+    let promotion = promote_dist_to_lfs_stage(&promote_cfg, REPO_GITATTRIBUTES)
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    if !promotion.passed || promotion.lfs_tracked_files == 0 {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "LFS promotion failed: passed={}, lfs_files={}",
+            promotion.passed, promotion.lfs_tracked_files
+        )));
+    }
+
+    let empty_index = CdnPackIndex {
+        schema_version: CDN_PACK_SCHEMA_VERSION,
+        set_slug: set_slug.to_owned(),
+        entries: Vec::new(),
+        total_bytes: 0,
+        total_lfs_bytes: 0,
+        index_hash: 0,
+    };
+    let pack_index = build_cdn_pack_index(&promotion.audit_report, set_slug);
+    let delta = diff_pack_indices(&empty_index, &pack_index);
+    let upload_plan = build_lfs_upload_plan(&delta, set_slug, "origin", "main")
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+
+    let noop_delta = diff_pack_indices(&pack_index, &pack_index);
+    let noop_plan = build_lfs_upload_plan(&noop_delta, set_slug, "origin", "main")
+        .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    let argv_only_git_verified = !upload_plan.steps.is_empty()
+        && upload_plan
+            .steps
+            .iter()
+            .chain(noop_plan.steps.iter())
+            .all(|step| {
+                step.program == "git" && step.args.iter().all(|arg| is_shell_safe_arg(arg))
+            });
+    if !argv_only_git_verified || !noop_plan.dry_run_only {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "LFS upload plan verification failed: argv_only={argv_only_git_verified}, noop_dry_run={}",
+            noop_plan.dry_run_only
+        )));
+    }
+
+    // 5. 16x16 SoftwareReference GPU golden baseline capture and clean verification.
+    let golden_temp = TempDirGuard::new("gpu-golden")?;
+    let golden_resolution = 16_u32;
+    let golden_backend = GpuBackendTarget::SoftwareReference;
+    let golden_manifest =
+        capture_golden_baseline(golden_temp.path(), golden_resolution, &[golden_backend])
+            .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    let golden_report = verify_against_goldens(
+        golden_temp.path(),
+        golden_resolution,
+        0.0,
+        REPO_GITATTRIBUTES,
+    )
+    .map_err(|err| VerticalSliceError::CampaignAndProductionOps(err.to_string()))?;
+    if !golden_report.passed
+        || !golden_report.lfs_audit_passed
+        || golden_report.captured_count != golden_manifest.entries.len()
+    {
+        return Err(VerticalSliceError::CampaignAndProductionOps(format!(
+            "GPU golden verification failed: passed={}, lfs_audit={}, count={}",
+            golden_report.passed, golden_report.lfs_audit_passed, golden_report.captured_count
+        )));
+    }
+
+    // Clean up all temporary directories explicitly before returning and confirm removal.
+    let bake_path = bake_temp.path().to_path_buf();
+    let stage_path = stage_temp.path().to_path_buf();
+    let golden_path = golden_temp.path().to_path_buf();
+    drop(bake_temp);
+    drop(stage_temp);
+    drop(golden_temp);
+    let temp_dirs_cleaned = !bake_path.exists() && !stage_path.exists() && !golden_path.exists();
+    if !temp_dirs_cleaned {
+        return Err(VerticalSliceError::CampaignAndProductionOps(
+            "one or more Pillar 8 temp directories remained after cleanup".to_owned(),
+        ));
+    }
+
+    let digest_input = format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}",
+        world_set.len(),
+        volume_set.len(),
+        stage3d_act_slot_count,
+        bake_report.bake_hash,
+        bulk_report.campaign_hash,
+        pack_index.index_hash,
+        golden_manifest.manifest_hash,
+        golden_report.report_hash
+    );
+    let pillar_digest = fnv1a_64(digest_input.as_bytes());
+
+    Ok(CampaignAndProductionOpsReport {
+        status: PillarStatus::Passed,
+        passed: true,
+        campaign_meta: CampaignMetaAudit {
+            world_count: world_set.len(),
+            volume_count: volume_set.len(),
+            stage3d_act_slot_count,
+            spoiler_firewall_passed: true,
+            dormant_clinic_slot_access: "dormant_decoupled".to_owned(),
+            destruction_aspect_unlocked,
+            advanced_current_world: campaign_state.current_world.display_name().to_owned(),
+            unlocked_stage3d_acts: campaign_state.total_stage3d_acts_unlocked,
+            save_round_trip_verified,
+        },
+        asset_bake: AssetBakeAudit {
+            set_code: bake_report.set_code,
+            cards_baked: bake_report.cards_baked,
+            key_art_pngs: bake_report.key_art_pngs,
+            vrm_glbs_validated: bake_report.vrm_glbs_validated,
+            voicebox_cues: bake_report.voicebox_cues,
+            hosiery_sidecars: bake_report.hosiery_sidecars,
+            total_bytes: bake_report.total_bytes,
+            bake_hash: bake_report.bake_hash,
+            passed: bake_report.passed,
+        },
+        mtg_bulk: MtgBulkAudit {
+            archetype_cards_parsed,
+            total_cards: bulk_report.total_cards,
+            batches_processed: bulk_report.batches_processed,
+            auto_complete_count: bulk_report.auto_complete_count,
+            partial_assist_count: bulk_report.partial_assist_count,
+            manual_swarm_count: bulk_report.manual_swarm_count,
+            avg_ir_coverage_pct: bulk_report.avg_ir_coverage_pct,
+            auto_synthesis_pct: bulk_report.auto_synthesis_pct,
+            manual_swarm_pct: bulk_manual_pct,
+            ratchet_passed: bulk_report.ratchet_passed,
+            campaign_hash: bulk_report.campaign_hash,
+        },
+        lfs_publish: LfsPublishAudit {
+            set_slug: set_slug.to_owned(),
+            files_copied: promotion.files_copied,
+            lfs_tracked_files: promotion.lfs_tracked_files,
+            plain_text_files: promotion.plain_text_files,
+            added_oids_count: delta.added_oids.len(),
+            bytes_to_upload: delta.bytes_to_upload,
+            pack_index_hash: pack_index.index_hash,
+            upload_step_count: upload_plan.steps.len(),
+            noop_dry_run_only: noop_plan.dry_run_only,
+            argv_only_git_verified,
+        },
+        gpu_golden: GpuGoldenAudit {
+            backend: golden_backend.display_name().to_owned(),
+            resolution: golden_resolution,
+            captured_count: golden_report.captured_count,
+            manifest_hash: golden_manifest.manifest_hash,
+            report_hash: golden_report.report_hash,
+            lfs_audit_passed: golden_report.lfs_audit_passed,
+            passed: golden_report.passed,
+        },
+        temp_dirs_cleaned,
         pillar_digest,
     })
 }

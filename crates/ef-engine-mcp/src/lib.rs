@@ -5,10 +5,15 @@ pub mod cli;
 pub mod mcp;
 pub mod tools;
 
+use ef_asset_baker::AssetBakerError;
+use ef_campaign_meta::CampaignMetaError;
 use ef_card_assets::CardAssetError;
 use ef_diff_gui::DiffGuiError;
 use ef_diff_render::DiffRenderError;
+use ef_gpu_golden::GpuGoldenError;
 use ef_hsr_sets::DraftError;
+use ef_lfs_publisher::LfsPublishError;
+use ef_mtg_bulk::BulkImporterError;
 use ef_mtg_cr::CrError;
 use ef_mtg_importer::ImporterError;
 use ef_mtg_rules::TurnOrderError;
@@ -66,6 +71,21 @@ pub enum EngineMcpError {
     /// Headless GUI differential snapshot, audit, or replay error.
     #[error("diff-gui error: {0}")]
     DiffGui(#[from] DiffGuiError),
+    /// Cross-genre meta-campaign hub, Spoiler Firewall, or save persistence error.
+    #[error("campaign-meta error: {0}")]
+    CampaignMeta(#[from] CampaignMetaError),
+    /// Production key-art, 19-bone VRM rig, or Voicebox line pack baking error.
+    #[error("asset-baker error: {0}")]
+    AssetBaker(#[from] AssetBakerError),
+    /// Bulk MTGJSON campaign configuration, parsing, or coverage ratchet error.
+    #[error("mtg-bulk error: {0}")]
+    MtgBulk(#[from] BulkImporterError),
+    /// Git-LFS staging promotion, slug validation, or argv upload-plan error.
+    #[error("lfs-publish error: {0}")]
+    LfsPublish(#[from] LfsPublishError),
+    /// Multi-backend GPU golden capture, integrity, or ratchet verification error.
+    #[error("gpu-golden error: {0}")]
+    GpuGolden(#[from] GpuGoldenError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),
