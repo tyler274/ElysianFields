@@ -1,0 +1,203 @@
+name: Game CI
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ef-game-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-traceability:
+    name: PR traceability & hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run PR traceability unit tests
+        run: python3 -m unittest scripts/test_check_pr_traceability.py -v
+      - name: Check PR body and commit hygiene
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          COMMITS_RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check_pr_traceability.py
+      - name: Run clean-room audit across crates/
+        run: |
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          # Spoiler-firewall validator and its unit tests legitimately reference
+          # the early-volume forbidden term in order to reject it.
+          NIHILUX_ALLOWLIST = {
+              "crates/ef-stage3d-core/src/validate.rs",
+              "crates/ef-stage3d-core/tests/stage3d_validation.rs",
+          }
+
+          patterns = [
+              ("xmage", re.compile(r"xmage", re.IGNORECASE), set()),
+              ("tyler274", re.compile(r"tyler274", re.IGNORECASE), set()),
+              (
+                  "/home/",
+                  re.compile(r"/home/(?!user(?:/|[\"'`\s),]|$))[A-Za-z0-9_.-]+"),
+                  set(),
+              ),
+              ("~/code", re.compile(r"~/code"), set()),
+              ("DAB-", re.compile(r"DAB-"), set()),
+              ("P-DAB-", re.compile(r"P-DAB-"), set()),
+              ("nihilux", re.compile(r"nihilux", re.IGNORECASE), NIHILUX_ALLOWLIST),
+          ]
+
+          violations = []
+          scanned = 0
+          for path in sorted(Path("crates").rglob("*")):
+              if not path.is_file() or "target" in path.parts:
+                  continue
+              if path.suffix not in (".rs", ".toml"):
+                  continue
+              rel = path.as_posix()
+              scanned += 1
+              try:
+                  content = path.read_text(encoding="utf-8")
+              except UnicodeDecodeError:
+                  continue
+              for line_no, line in enumerate(content.splitlines(), start=1):
+                  for label, regex, allowlist in patterns:
+                      if rel in allowlist:
+                          continue
+                      if regex.search(line):
+                          violations.append((rel, line_no, label, line.strip()))
+
+          if violations:
+              print(
+                  f"Clean-room crate audit FAILED: {len(violations)} hit(s) "
+                  f"across {scanned} file(s):",
+                  file=sys.stderr,
+              )
+              for rel, line_no, label, snippet in violations:
+                  print(f"  - {rel}:{line_no} [{label}] {snippet}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Clean-room crate audit OK: {scanned} file(s) scanned, 0 violations.")
+          PY
+
+  game-engine-ci:
+    name: Game engine CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install fast Linux linker (lld + clang)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lld clang
+      - name: Show pinned Rust toolchain
+        run: |
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ef-game-ci-v1
+          shared-key: ef-game-ci-v1
+          cache-on-failure: true
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Discover workspace ef-* crates
+        id: discover
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          root = Path(".")
+          workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+          members = workspace.get("workspace", {}).get("members", [])
+
+          desktop_raw = subprocess.check_output(
+              ["python3", "scripts/ci_scope.py", "desktop-crates"],
+              text=True,
+          ).strip()
+          desktop_set = {
+              tok for tok in desktop_raw.split() if tok != "-p"
+          }
+
+          headless_ef = []
+          desktop_ef = []
+          for member in members:
+              if not member.startswith("crates/ef-"):
+                  continue
+              manifest_path = root / member / "Cargo.toml"
+              if not manifest_path.is_file():
+                  continue
+              pkg = tomllib.loads(manifest_path.read_text(encoding="utf-8")).get("package", {})
+              name = pkg.get("name")
+              if not isinstance(name, str) or not name:
+                  continue
+              if name in desktop_set:
+                  desktop_ef.append(name)
+              else:
+                  headless_ef.append(name)
+
+          headless_args = " ".join(f"-p {name}" for name in headless_ef)
+          desktop_args = " ".join(f"-p {name}" for name in desktop_ef)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"headless_args={headless_args}\n")
+              fh.write(f"desktop_args={desktop_args}\n")
+
+          print(f"Discovered {len(headless_ef)} headless ef-* crate(s) and {len(desktop_ef)} desktop ef-* crate(s).")
+          PY
+      - name: Run Clippy on workspace ef-* crates
+        env:
+          HEADLESS_ARGS: ${{ steps.discover.outputs.headless_args }}
+          DESKTOP_ARGS: ${{ steps.discover.outputs.desktop_args }}
+        run: |
+          set -euo pipefail
+          if [ -n "${HEADLESS_ARGS}" ]; then
+            # shellcheck disable=SC2086
+            cargo clippy --all-targets ${HEADLESS_ARGS} -- -D warnings
+          fi
+          if [ -n "${DESKTOP_ARGS}" ]; then
+            # shellcheck disable=SC2086
+            cargo clippy --all-targets ${DESKTOP_ARGS} -- -D warnings
+          fi
+      - name: Run tests across all workspace ef-* crates
+        env:
+          HEADLESS_ARGS: ${{ steps.discover.outputs.headless_args }}
+          DESKTOP_ARGS: ${{ steps.discover.outputs.desktop_args }}
+        run: |
+          set -euo pipefail
+          if [ -n "${HEADLESS_ARGS}" ]; then
+            # shellcheck disable=SC2086
+            cargo test --locked ${HEADLESS_ARGS}
+          fi
+          if [ -n "${DESKTOP_ARGS}" ]; then
+            # shellcheck disable=SC2086
+            cargo test --locked ${DESKTOP_ARGS}
+          fi
+      - name: Run ef-cli CI verification gates
+        run: cargo run --locked -p ef-engine-mcp --bin ef-cli -- ci verify --json
+      - name: Run headless vertical slice
+        run: cargo run --locked -p ef-game-app -- --headless-vertical-slice
