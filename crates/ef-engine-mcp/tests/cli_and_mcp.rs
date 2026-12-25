@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (41 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (45 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 41, "expected exactly 41 MCP tools");
+    assert_eq!(tools.len(), 45, "expected exactly 45 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -152,6 +152,14 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "render_arena_table_layout",
         "step_interactive_match",
         "check_arena_parity_matrix",
+        "step_bevy_table_3d_scene",
+        "verify_rules_mechanics_suite",
+        "simulate_commander_lobby_session",
+        "run_story_tutorial_encounter",
+        "step_audio_director",
+        "resolve_voice_cast_cue",
+        "compile_vfx_choreography",
+        "audit_commercial_audio_gate",
     ];
     for name in expected {
         let entry = tools
@@ -283,7 +291,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(27));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(30));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1194,7 +1202,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(41));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(45));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1210,8 +1218,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(41));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(41));
+    assert_eq!(list_json["count"].as_u64(), Some(45));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(45));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1225,7 +1233,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(27));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(30));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -2068,4 +2076,131 @@ fn ef_cli_g21_tools_pass_end_to_end() {
     assert_eq!(story_json["hsr_catalog_cards"].as_u64(), Some(356));
     assert_eq!(story_json["encounters_completed"].as_u64(), Some(5));
     assert_eq!(story_json["boss_phase2_triggers"].as_u64(), Some(5));
+}
+
+#[test]
+fn ef_cli_g22_tools_pass_end_to_end() {
+    let audio_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["audio", "step", "--json"])
+        .output()
+        .expect("spawn ef-cli audio step");
+    assert!(
+        audio_out.status.success(),
+        "audio step failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&audio_out.stdout),
+        String::from_utf8_lossy(&audio_out.stderr)
+    );
+    let audio_json: Value = serde_json::from_slice(&audio_out.stdout).expect("valid audio JSON");
+    assert_eq!(audio_json["passed"].as_bool(), Some(true));
+    assert_eq!(
+        audio_json["boss_phase_stinger_emitted"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(audio_json["ducked_music_gain_db"].as_f64(), Some(-6.0));
+    assert_eq!(audio_json["recovered_music_gain_db"].as_f64(), Some(0.0));
+    assert_eq!(
+        audio_json["commercial_blocked_fail_closed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        audio_json["commercial_resolved_passed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        audio_json["non_commercial_attribution_ok"].as_bool(),
+        Some(true)
+    );
+
+    let voice_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["voice", "resolve", "--json"])
+        .output()
+        .expect("spawn ef-cli voice resolve");
+    assert!(
+        voice_out.status.success(),
+        "voice resolve failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&voice_out.stdout),
+        String::from_utf8_lossy(&voice_out.stderr)
+    );
+    let voice_json: Value = serde_json::from_slice(&voice_out.stdout).expect("valid voice JSON");
+    assert_eq!(voice_json["passed"].as_bool(), Some(true));
+    assert_eq!(voice_json["canonical_profile_count"].as_u64(), Some(9));
+    assert_eq!(voice_json["timeline_monotonic"].as_bool(), Some(true));
+    assert!(
+        voice_json["commercial_fallback_count"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1
+    );
+
+    let vfx_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["vfx", "compile", "--json"])
+        .output()
+        .expect("spawn ef-cli vfx compile");
+    assert!(
+        vfx_out.status.success(),
+        "vfx compile failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&vfx_out.stdout),
+        String::from_utf8_lossy(&vfx_out.stderr)
+    );
+    let vfx_json: Value = serde_json::from_slice(&vfx_out.stdout).expect("valid vfx JSON");
+    assert_eq!(vfx_json["passed"].as_bool(), Some(true));
+    assert_eq!(vfx_json["total_entries"].as_u64(), Some(15));
+    assert_eq!(vfx_json["all_sorted_chronologically"].as_bool(), Some(true));
+    assert_eq!(
+        vfx_json["all_skip_modes_non_blocking"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        vfx_json["turbo_faster_than_cinematic"].as_bool(),
+        Some(true)
+    );
+
+    for profile in ["commercial", "non-commercial"] {
+        let audit_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(["audio", "license-audit", "--profile", profile, "--json"])
+            .output()
+            .expect("spawn ef-cli audio license-audit");
+        assert!(
+            audit_out.status.success(),
+            "audio license-audit ({profile}) failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&audit_out.stdout),
+            String::from_utf8_lossy(&audit_out.stderr)
+        );
+        let audit_json: Value =
+            serde_json::from_slice(&audit_out.stdout).expect("valid audit JSON");
+        assert_eq!(audit_json["passed"].as_bool(), Some(true));
+        assert_eq!(
+            audit_json["commercial_blocked_fail_closed"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            audit_json["commercial_resolved_passed"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            audit_json["non_commercial_attribution_ok"].as_bool(),
+            Some(true)
+        );
+    }
+
+    // Custom unbacked wiki-cloned voice MUST fail closed under commercial profile.
+    let fail_closed = call_tool_rpc(
+        220,
+        "audit_commercial_audio_gate",
+        json!({
+            "distribution_profile": "commercial",
+            "assets": [{
+                "asset_id": "vo.wiki.missing_fallback",
+                "source_kind": "wiki_cloned_voice",
+                "non_commercial_only": true,
+                "fallback_design_prompt": null,
+                "narrator_fallback_id": null
+            }]
+        }),
+    );
+    assert_eq!(fail_closed["passed"].as_bool(), Some(false));
+    assert_eq!(
+        fail_closed["blocked_assets"].as_array().map(Vec::len),
+        Some(1)
+    );
 }

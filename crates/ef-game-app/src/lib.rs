@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all ten vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all eleven vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -30,6 +30,12 @@
 //!     delay), and 5-world HSR story campaign across all 356 cards
 //!     (`ef-bevy-table-3d`, `ef-mtg-mechanics`, `ef-commander-lobby`,
 //!     `ef-story-campaign-ux`)
+//! 11. Adaptive HOYO-MiX audio director (`-6.0 dB` ducking + Boss Phase 2
+//!     stinger + fail-closed commercial voice gate), offline 9-speaker voice
+//!     cast bridge (non-verbal tags, lexicon overrides, monotonic subtitles),
+//!     and synchronized VFX choreography (`Cinematic`/`FastTurbo`/
+//!     `InstantTacticalSkip` `0ms` blocking) (`ef-audio-director`,
+//!     `ef-voice-cast-bridge`, `ef-vfx-timeline`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -50,6 +56,10 @@ use ef_arena_table_ux::{
 };
 use ef_arena_ux::{ManaSourceSpec, SourcePriority, auto_tap_for_cost};
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
+use ef_audio_director::{
+    CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, MusicCueEvent,
+    step_audio_director_showcase,
+};
 use ef_bevy_table_3d::{
     BudgetTelemetryResource, ClarityTransitionState, CommanderCameraRig,
     DEFAULT_CLARITY_TRANSITION_SECS, PendingTableFrame, RuntimeTimeStep, SwarmClusterTransform,
@@ -143,6 +153,11 @@ use ef_vfx_summon::{
     ActiveSummons, BossPhaseAudioDirector, SummonSequence, advance_summons_by,
     build_headless_vfx_app,
 };
+use ef_vfx_timeline::{
+    AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
+    validate_choreography,
+};
+use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
 use ef_vrm_stage::{
     SpeakingState, StageActorRig, StageCameraRig, StagePlaybackMode, StageTheaterController,
     VoiceboxEndpoint, build_headless_stage_app,
@@ -298,6 +313,9 @@ pub enum VerticalSliceError {
     /// Pillar 10 (Bevy 3D Tabletop, Mechanics, Commander Lobby & Story Campaign) invariant failed.
     #[error("pillar 10 (bevy 3d, mechanics, lobby & story) failed: {0}")]
     Bevy3dMechanicsLobbyStory(String),
+    /// Pillar 11 (Audio Director, Voice Cast Bridge & VFX Choreography) invariant failed.
+    #[error("pillar 11 (audio, voice & vfx choreography) failed: {0}")]
+    AudioVoiceVfxChoreography(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -617,6 +635,39 @@ pub struct Bevy3dMechanicsLobbyStoryReport {
     pub pillar_digest: u64,
 }
 
+/// Telemetry captured for Pillar 11: Audio Director, Voice Cast Bridge & VFX Choreography.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 11 JSON telemetry report."
+)]
+pub struct AudioVoiceVfxChoreographyReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub world_key: String,
+    pub emitted_cue_count: usize,
+    pub boss_phase_stinger_emitted: bool,
+    pub ducked_music_gain_db: f32,
+    pub recovered_music_gain_db: f32,
+    pub commercial_blocked_fail_closed: bool,
+    pub commercial_resolved_passed: bool,
+    pub non_commercial_attribution_ok: bool,
+    pub voice_canonical_profile_count: usize,
+    pub voice_commercial_fallback_count: usize,
+    pub voice_lexicon_term_count: usize,
+    pub voice_subtitle_span_count: usize,
+    pub voice_timeline_monotonic: bool,
+    pub voice_timeline_end_ms: u64,
+    pub vfx_total_entries: usize,
+    pub vfx_total_keyframes: usize,
+    pub vfx_all_sorted_chronologically: bool,
+    pub vfx_all_skip_modes_non_blocking: bool,
+    pub vfx_turbo_faster_than_cinematic: bool,
+    pub vfx_skip_zero_blocking_ms: bool,
+    pub vfx_suite_digest: u64,
+    pub pillar_digest: u64,
+}
+
 /// Structured report emitted by [`run_headless_vertical_slice`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerticalSliceReport {
@@ -632,10 +683,11 @@ pub struct VerticalSliceReport {
     pub campaign_meta_and_production_ops: CampaignAndProductionOpsReport,
     pub beyond_arena_and_interactive_match: BeyondArenaAndMatchReport,
     pub bevy_3d_mechanics_lobby_story: Bevy3dMechanicsLobbyStoryReport,
+    pub audio_voice_vfx_choreography: AudioVoiceVfxChoreographyReport,
     pub all_pillars_passed: bool,
 }
 
-/// Executes all ten headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all eleven headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -655,6 +707,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let campaign_meta_and_production_ops = run_pillar_8_campaign_meta_and_production_ops()?;
     let beyond_arena_and_interactive_match = run_pillar_9_beyond_arena_and_interactive_match()?;
     let bevy_3d_mechanics_lobby_story = run_pillar_10_bevy_3d_mechanics_lobby_story()?;
+    let audio_voice_vfx_choreography = run_pillar_11_audio_voice_vfx_choreography()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -670,7 +723,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && beyond_arena_and_interactive_match.status == PillarStatus::Passed
         && beyond_arena_and_interactive_match.passed
         && bevy_3d_mechanics_lobby_story.status == PillarStatus::Passed
-        && bevy_3d_mechanics_lobby_story.passed;
+        && bevy_3d_mechanics_lobby_story.passed
+        && audio_voice_vfx_choreography.status == PillarStatus::Passed
+        && audio_voice_vfx_choreography.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -685,6 +740,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         campaign_meta_and_production_ops,
         beyond_arena_and_interactive_match,
         bevy_3d_mechanics_lobby_story,
+        audio_voice_vfx_choreography,
         all_pillars_passed,
     })
 }
@@ -3051,6 +3107,158 @@ fn run_pillar_10_bevy_3d_mechanics_lobby_story()
         story_hsr_catalog_cards: exp_stats.total_cards,
         story_total_xp_awarded: story.total_xp_awarded,
         story_total_cards_unlocked: story.total_cards_unlocked,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_11_audio_voice_vfx_choreography()
+-> Result<AudioVoiceVfxChoreographyReport, VerticalSliceError> {
+    // 1. Adaptive HOYO-MiX audio director, -6.0 dB ducking, and commercial licensing gate.
+    let audio = step_audio_director_showcase();
+    let boss_phase_stinger_emitted = audio
+        .emitted_cue_events
+        .iter()
+        .any(|ev| matches!(ev, MusicCueEvent::FireStinger { .. }));
+    let duck_ok = (audio.ducked_music_gain_db - DEFAULT_DUCK_ATTENUATION_DB).abs() < 1e-4;
+    let recovered_ok = audio.recovered_music_gain_db.abs() < 1e-4;
+    let commercial_blocked_fail_closed = !audio.commercial_blocked_report.passed
+        && audio.commercial_blocked_report.blocked_assets.len() == 1;
+    let commercial_resolved_passed = audio.commercial_resolved_report.passed
+        && audio.commercial_resolved_report.substituted_count == 1;
+    let non_commercial_attribution_ok = audio.non_commercial_report.passed
+        && audio.non_commercial_report.attribution_required_count >= 1;
+
+    if !boss_phase_stinger_emitted
+        || !duck_ok
+        || !recovered_ok
+        || !commercial_blocked_fail_closed
+        || !commercial_resolved_passed
+        || !non_commercial_attribution_ok
+    {
+        return Err(VerticalSliceError::AudioVoiceVfxChoreography(format!(
+            "audio director failed: stinger={boss_phase_stinger_emitted}, duck={}, recovered={}, blocked={commercial_blocked_fail_closed}, resolved={commercial_resolved_passed}, non_comm={non_commercial_attribution_ok}",
+            audio.ducked_music_gain_db, audio.recovered_music_gain_db
+        )));
+    }
+
+    // 2. Offline voice cast bridge (9 speakers, tags, lexicon overrides, monotonic subtitles).
+    let voice = resolve_voice_cast_cue_showcase();
+    let fallback_ids_match = DEFAULT_FALLBACK_NARRATOR_ID == CANONICAL_NARRATOR_FALLBACK_ID;
+    let all_tagged_have_lexicon = voice
+        .tagged_lines
+        .iter()
+        .all(|line| !line.lexicon_substitutions.is_empty());
+    let has_non_verbal_tags = voice.tagged_lines.iter().any(|line| !line.tags.is_empty());
+    if !fallback_ids_match
+        || voice.canonical_profile_count != 9
+        || voice.commercial_fallback_count < 1
+        || voice.lexicon_term_count < 7
+        || !all_tagged_have_lexicon
+        || !has_non_verbal_tags
+        || !voice.timeline_monotonic
+        || voice.timeline_end_ms == 0
+    {
+        return Err(VerticalSliceError::AudioVoiceVfxChoreography(format!(
+            "voice bridge failed: profiles={}, fallbacks={}, lexicon={}, monotonic={}, end_ms={}",
+            voice.canonical_profile_count,
+            voice.commercial_fallback_count,
+            voice.lexicon_term_count,
+            voice.timeline_monotonic,
+            voice.timeline_end_ms
+        )));
+    }
+
+    // 3. Synchronized VFX choreography (5 kinds x 3 pace modes, 0ms blocking skip).
+    let vfx = compile_vfx_choreography_showcase();
+    let mut vfx_turbo_faster_than_cinematic = true;
+    let mut vfx_skip_zero_blocking_ms = true;
+    for &kind in &ChoreographyKind::ALL {
+        let cin = compile_choreography(kind, 1_001, AnimationPaceMode::Cinematic);
+        let turbo = compile_choreography(kind, 1_001, AnimationPaceMode::FastTurbo);
+        let skip = compile_choreography(kind, 1_001, AnimationPaceMode::InstantTacticalSkip);
+        if validate_choreography(&cin).is_err()
+            || validate_choreography(&turbo).is_err()
+            || validate_choreography(&skip).is_err()
+        {
+            vfx_turbo_faster_than_cinematic = false;
+        }
+        if turbo.total_duration_ms >= cin.total_duration_ms {
+            vfx_turbo_faster_than_cinematic = false;
+        }
+        if skip.blocking_duration_ms != 0 || skip.total_duration_ms != 0 {
+            vfx_skip_zero_blocking_ms = false;
+        }
+    }
+    if vfx.total_entries != 15
+        || !vfx.all_sorted_chronologically
+        || !vfx.all_skip_modes_non_blocking
+        || !vfx_turbo_faster_than_cinematic
+        || !vfx_skip_zero_blocking_ms
+    {
+        return Err(VerticalSliceError::AudioVoiceVfxChoreography(format!(
+            "vfx choreography failed: entries={}, sorted={}, skip_non_blocking={}, turbo_faster={vfx_turbo_faster_than_cinematic}, skip_zero={vfx_skip_zero_blocking_ms}",
+            vfx.total_entries, vfx.all_sorted_chronologically, vfx.all_skip_modes_non_blocking
+        )));
+    }
+
+    let passed = boss_phase_stinger_emitted
+        && duck_ok
+        && recovered_ok
+        && commercial_blocked_fail_closed
+        && commercial_resolved_passed
+        && non_commercial_attribution_ok
+        && fallback_ids_match
+        && voice.canonical_profile_count == 9
+        && voice.timeline_monotonic
+        && vfx.total_entries == 15
+        && vfx.all_sorted_chronologically
+        && vfx.all_skip_modes_non_blocking
+        && vfx_turbo_faster_than_cinematic
+        && vfx_skip_zero_blocking_ms;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}|{}",
+            audio.world_key,
+            audio.emitted_cue_events.len(),
+            audio.ducked_music_gain_db,
+            voice.canonical_profile_count,
+            voice.timeline_end_ms,
+            vfx.total_entries,
+            vfx.total_keyframes,
+            vfx.suite_digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(AudioVoiceVfxChoreographyReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        world_key: audio.world_key,
+        emitted_cue_count: audio.emitted_cue_events.len(),
+        boss_phase_stinger_emitted,
+        ducked_music_gain_db: audio.ducked_music_gain_db,
+        recovered_music_gain_db: audio.recovered_music_gain_db,
+        commercial_blocked_fail_closed,
+        commercial_resolved_passed,
+        non_commercial_attribution_ok,
+        voice_canonical_profile_count: voice.canonical_profile_count,
+        voice_commercial_fallback_count: voice.commercial_fallback_count,
+        voice_lexicon_term_count: voice.lexicon_term_count,
+        voice_subtitle_span_count: voice.subtitle_timeline.len(),
+        voice_timeline_monotonic: voice.timeline_monotonic,
+        voice_timeline_end_ms: voice.timeline_end_ms,
+        vfx_total_entries: vfx.total_entries,
+        vfx_total_keyframes: vfx.total_keyframes,
+        vfx_all_sorted_chronologically: vfx.all_sorted_chronologically,
+        vfx_all_skip_modes_non_blocking: vfx.all_skip_modes_non_blocking,
+        vfx_turbo_faster_than_cinematic,
+        vfx_skip_zero_blocking_ms,
+        vfx_suite_digest: vfx.suite_digest,
         pillar_digest,
     })
 }

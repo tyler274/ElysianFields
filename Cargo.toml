@@ -78,6 +78,9 @@ members = [
     "crates/ef-mtg-mechanics",
     "crates/ef-commander-lobby",
     "crates/ef-story-campaign-ux",
+    "crates/ef-audio-director",
+    "crates/ef-voice-cast-bridge",
+    "crates/ef-vfx-timeline",
 ]
 
 [workspace.package]
@@ -155,6 +158,9 @@ ef-bevy-table-3d = { path = "crates/ef-bevy-table-3d" }
 ef-mtg-mechanics = { path = "crates/ef-mtg-mechanics" }
 ef-commander-lobby = { path = "crates/ef-commander-lobby" }
 ef-story-campaign-ux = { path = "crates/ef-story-campaign-ux" }
+ef-audio-director = { path = "crates/ef-audio-director" }
+ef-voice-cast-bridge = { path = "crates/ef-voice-cast-bridge" }
+ef-vfx-timeline = { path = "crates/ef-vfx-timeline" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
