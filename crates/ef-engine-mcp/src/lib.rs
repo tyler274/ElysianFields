@@ -11,6 +11,8 @@ use ef_mtg_cr::CrError;
 use ef_mtg_importer::ImporterError;
 use ef_mtg_rules::TurnOrderError;
 use ef_mtg_subgames::SubgameError;
+use ef_render_pathtrace::PathTraceError;
+use ef_rig_anim::RigAnimError;
 use ef_scene_studio::SceneStudioError;
 use thiserror::Error;
 
@@ -50,6 +52,12 @@ pub enum EngineMcpError {
     /// Offline MTG/HSR set importer or Git-LFS audit error.
     #[error("importer error: {0}")]
     Importer(#[from] ImporterError),
+    /// Headless path-tracing or hosiery ray-bounce error.
+    #[error("path-trace error: {0}")]
+    PathTrace(#[from] PathTraceError),
+    /// Humanoid skeleton validation, FK solving, or clip retargeting error.
+    #[error("rig animation error: {0}")]
+    RigAnim(#[from] RigAnimError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),

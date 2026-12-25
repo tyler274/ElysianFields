@@ -13,7 +13,7 @@ USAGE:
     ef-game-app --help | -h
 
 OPTIONS:
-    --headless-vertical-slice    Run all 5 vertical-slice pillars headlessly and print JSON telemetry (default).
+    --headless-vertical-slice    Run all 7 vertical-slice pillars headlessly and print JSON telemetry (default).
     -h, --help                   Show this usage message.
 ";
 

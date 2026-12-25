@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_five_pillars() {
+fn library_vertical_slice_passes_all_seven_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -73,6 +73,58 @@ fn library_vertical_slice_passes_all_five_pillars() {
     );
     assert_eq!(report.dormant_clinic.cartridge_state, "inactive_decoupled");
     assert_eq!(report.dormant_clinic.shell_error_count, 0);
+
+    // Pillar 6: Universal MTG subgames/layers, Oracle showcase, Judge Scenarios, Penacony/Planar catalogs
+    let p6 = &report.universal_mtg_and_penacony;
+    assert_eq!(p6.status, PillarStatus::Passed);
+    assert!(p6.passed);
+    assert_eq!(p6.subgame_max_depth_reached, 2);
+    assert!(p6.subgame_max_depth_guard_rejected);
+    assert_eq!(p6.subgame_returned_library_cards, 4);
+    assert!(p6.layer_dependency_order_verified);
+    assert_eq!(p6.layer_dependency_trace_len, 2);
+    assert_eq!(p6.showcase_card_count, 26);
+    assert!(p6.showcase_avg_coverage_pct >= 80.0);
+    assert_eq!(p6.judge_scenarios_total, 20);
+    assert_eq!(p6.judge_scenarios_passed, 20);
+    assert_eq!(p6.total_hsr_card_records, 316);
+    assert_eq!(p6.penacony_set1_count, 246);
+    assert_eq!(p6.penacony_set2_count, 30);
+    assert_eq!(p6.xianzhou_luofu_count, 20);
+    assert_eq!(p6.amphoreus_count, 20);
+    assert_eq!(p6.draft_total_drafted_cards, 240);
+    assert_eq!(p6.draft_seat_count, 4);
+    assert_eq!(p6.draft_legal_decks_count, 4);
+
+    // Pillar 7: Path-tracing, 19-bone rig retargeting + cloth capsules, Scene Studio
+    let p7 = &report.pathtrace_rig_and_studio;
+    assert_eq!(p7.status, PillarStatus::Passed);
+    assert!(p7.passed);
+    assert!(p7.pathtrace.bvh_ray_hit);
+    assert!(p7.pathtrace.hosiery_energy_conserved);
+    assert!(p7.pathtrace.hosiery_energy_sum <= 1.0 + 1e-5);
+    assert!(p7.pathtrace.desktop_120hz_budget_passed);
+    assert_eq!(p7.rig_retarget.bone_count, 19);
+    assert!(p7.rig_retarget.max_quat_norm_err < 1e-4);
+    assert_eq!(p7.rig_retarget.exported_cloth_capsule_count, 8);
+    assert!(p7.scene_studio.undo_restored_digest);
+    assert_eq!(
+        p7.scene_studio.scene_digest_before_edit,
+        p7.scene_studio.scene_digest_after_undo
+    );
+    assert_ne!(
+        p7.scene_studio.scene_digest_before_edit,
+        p7.scene_studio.scene_digest_after_edit
+    );
+    assert!(p7.scene_studio.inspector_valid);
+    assert_eq!(p7.scene_studio.hot_reload_added_events, 1);
+    assert_eq!(p7.scene_studio.hot_reload_modified_events, 1);
+
+    // Full serde_json round-trip
+    let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
+    let decoded: VerticalSliceReport =
+        serde_json::from_str(&encoded).expect("report should deserialize back from JSON");
+    assert_eq!(decoded, report);
 }
 
 #[test]
@@ -110,6 +162,27 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
         0
     );
     assert_eq!(report.dormant_clinic.cartridge_state, "inactive_decoupled");
+    assert!(report.universal_mtg_and_penacony.passed);
+    assert_eq!(
+        report.universal_mtg_and_penacony.total_hsr_card_records,
+        316
+    );
+    assert_eq!(report.universal_mtg_and_penacony.judge_scenarios_passed, 20);
+    assert!(report.pathtrace_rig_and_studio.passed);
+    assert_eq!(report.pathtrace_rig_and_studio.rig_retarget.bone_count, 19);
+    assert_eq!(
+        report
+            .pathtrace_rig_and_studio
+            .rig_retarget
+            .exported_cloth_capsule_count,
+        8
+    );
+    assert!(
+        report
+            .pathtrace_rig_and_studio
+            .scene_studio
+            .undo_restored_digest
+    );
 }
 
 #[test]

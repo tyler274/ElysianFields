@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 12 typed MTG, CI, perf, asset pipeline, and Scene Studio tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 20 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, and rig-anim tools."
 
 [[bin]]
 name = "ef-cli"
@@ -26,6 +26,8 @@ ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }
 ef-mtg-subgames = { workspace = true }
+ef-render-pathtrace = { workspace = true }
+ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
 ef-scene-studio = { workspace = true }

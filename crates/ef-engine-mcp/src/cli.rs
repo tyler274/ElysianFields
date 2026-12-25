@@ -110,7 +110,29 @@ pub enum CliCommand {
         graph_path: PathBuf,
         mode: CliOutputMode,
     },
-    /// `cards inspect [--set penacony|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]`
+    /// `scene gizmo --scene <path> --node <id> --mode translate|rotate|scale --axis x|y|z|xy|xz|yz|uniform --delta <f> [--snap-step <f>] [--json]`
+    SceneGizmo {
+        scene_path: PathBuf,
+        node_id: String,
+        gizmo_mode: String,
+        axis: String,
+        delta: String,
+        snap_step: Option<String>,
+        mode: CliOutputMode,
+    },
+    /// `render check [--profile desktop-120|desktop-60|handheld|mobile] [--json]`
+    RenderCheck {
+        profile: String,
+        mode: CliOutputMode,
+    },
+    /// `rig retarget [--source-scale <f>] [--target-scale <f>] [--gesture <g>] [--json]`
+    RigRetarget {
+        source_scale: Option<String>,
+        target_scale: Option<String>,
+        gesture: Option<String>,
+        mode: CliOutputMode,
+    },
+    /// `cards inspect [--set penacony|penacony-set2|xianzhou|amphoreus|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]`
     CardsInspect {
         set: String,
         draft_sim: bool,
@@ -163,7 +185,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (17 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (20 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -179,7 +201,10 @@ USAGE:
   ef-cli scene inspect --scene <path> [--json]
   ef-cli scene edit --scene <path> --command <path> [--dry-run] [--json]
   ef-cli scene validate-script --graph <path> [--json]
-  ef-cli cards inspect [--set penacony|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]
+  ef-cli scene gizmo --scene <path> --node <id> --mode translate|rotate|scale --axis x|y|z|xy|xz|yz|uniform --delta <f> [--snap-step <f>] [--json]
+  ef-cli render check [--profile desktop-120|desktop-60|handheld|mobile] [--json]
+  ef-cli rig retarget [--source-scale <f>] [--target-scale <f>] [--gesture <g>] [--json]
+  ef-cli cards inspect [--set penacony|penacony-set2|xianzhou|amphoreus|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]
   ef-cli cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]
   ef-cli import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]
   ef-cli import worklist --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--lanes <n>] [--json]
@@ -199,6 +224,17 @@ fn parse_u64_flag(args: &[String], idx: &mut usize, flag: &str) -> Result<u64, S
     let raw = take_value(args, idx, flag)?;
     raw.parse::<u64>()
         .map_err(|err| format!("invalid integer for '{flag}' ('{raw}'): {err}"))
+}
+
+fn parse_f64_flag_str(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
+    let raw = take_value(args, idx, flag)?;
+    let parsed = raw
+        .parse::<f64>()
+        .map_err(|err| format!("invalid number for '{flag}' ('{raw}'): {err}"))?;
+    if !parsed.is_finite() {
+        return Err(format!("non-finite number for '{flag}' ('{raw}')"));
+    }
+    Ok(raw)
 }
 
 /// Parses CLI arguments (excluding argv[0]) into a typed [`CliCommand`].
@@ -225,6 +261,9 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("scene", Some("inspect")) => parse_scene_inspect(&args[2..]),
         ("scene", Some("edit")) => parse_scene_edit(&args[2..]),
         ("scene", Some("validate-script")) => parse_scene_validate_script(&args[2..]),
+        ("scene", Some("gizmo")) => parse_scene_gizmo(&args[2..]),
+        ("render", Some("check")) => parse_render_check(&args[2..]),
+        ("rig", Some("retarget")) => parse_rig_retarget(&args[2..]),
         ("cards", Some("inspect")) => parse_cards_inspect(&args[2..]),
         ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
         ("import", Some("set")) => parse_import_set(&args[2..]),
@@ -515,6 +554,130 @@ fn parse_scene_validate_script(args: &[String]) -> Result<CliCommand, String> {
     Ok(CliCommand::SceneValidateScript { graph_path, mode })
 }
 
+fn parse_scene_gizmo(args: &[String]) -> Result<CliCommand, String> {
+    let mut scene_path: Option<PathBuf> = None;
+    let mut node_id: Option<String> = None;
+    let mut gizmo_mode: Option<String> = None;
+    let mut axis: Option<String> = None;
+    let mut delta: Option<String> = None;
+    let mut snap_step: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--scene" => scene_path = Some(PathBuf::from(take_value(args, &mut i, "--scene")?)),
+            "--node" => node_id = Some(take_value(args, &mut i, "--node")?),
+            "--mode" => {
+                let raw = take_value(args, &mut i, "--mode")?;
+                match raw.as_str() {
+                    "translate" | "rotate" | "scale" => gizmo_mode = Some(raw),
+                    other => {
+                        return Err(format!(
+                            "invalid mode '{other}' (expected 'translate', 'rotate', or 'scale')"
+                        ));
+                    }
+                }
+            }
+            "--axis" => {
+                let raw = take_value(args, &mut i, "--axis")?;
+                match raw.as_str() {
+                    "x" | "y" | "z" | "xy" | "xz" | "yz" | "uniform" => axis = Some(raw),
+                    other => {
+                        return Err(format!(
+                            "invalid axis '{other}' (expected 'x', 'y', 'z', 'xy', 'xz', 'yz', or 'uniform')"
+                        ));
+                    }
+                }
+            }
+            "--delta" => delta = Some(parse_f64_flag_str(args, &mut i, "--delta")?),
+            "--snap-step" => {
+                let raw = parse_f64_flag_str(args, &mut i, "--snap-step")?;
+                if raw.parse::<f64>().is_ok_and(|v| v < 0.0) {
+                    return Err(format!("'--snap-step' must be non-negative ('{raw}')"));
+                }
+                snap_step = Some(raw);
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'scene gizmo'")),
+        }
+        i += 1;
+    }
+
+    let scene_path = scene_path.ok_or_else(|| "missing required --scene <path>".to_owned())?;
+    let node_id = node_id.ok_or_else(|| "missing required --node <id>".to_owned())?;
+    let gizmo_mode = gizmo_mode.ok_or_else(|| "missing required --mode <mode>".to_owned())?;
+    let axis = axis.ok_or_else(|| "missing required --axis <axis>".to_owned())?;
+    let delta = delta.ok_or_else(|| "missing required --delta <f>".to_owned())?;
+
+    Ok(CliCommand::SceneGizmo {
+        scene_path,
+        node_id,
+        gizmo_mode,
+        axis,
+        delta,
+        snap_step,
+        mode,
+    })
+}
+
+fn parse_render_check(args: &[String]) -> Result<CliCommand, String> {
+    let mut profile = "desktop-120".to_owned();
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--profile" => {
+                profile = take_value(args, &mut i, "--profile")?;
+                match profile.as_str() {
+                    "desktop-120" | "desktop-60" | "handheld" | "mobile" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid profile '{other}' (expected 'desktop-120', 'desktop-60', 'handheld', or 'mobile')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'render check'")),
+        }
+        i += 1;
+    }
+
+    Ok(CliCommand::RenderCheck { profile, mode })
+}
+
+fn parse_rig_retarget(args: &[String]) -> Result<CliCommand, String> {
+    let mut source_scale: Option<String> = None;
+    let mut target_scale: Option<String> = None;
+    let mut gesture: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--source-scale" => {
+                source_scale = Some(parse_f64_flag_str(args, &mut i, "--source-scale")?);
+            }
+            "--target-scale" => {
+                target_scale = Some(parse_f64_flag_str(args, &mut i, "--target-scale")?);
+            }
+            "--gesture" => gesture = Some(take_value(args, &mut i, "--gesture")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'rig retarget'")),
+        }
+        i += 1;
+    }
+
+    Ok(CliCommand::RigRetarget {
+        source_scale,
+        target_scale,
+        gesture,
+        mode,
+    })
+}
+
 fn parse_cards_inspect(args: &[String]) -> Result<CliCommand, String> {
     let mut set = "penacony".to_owned();
     let mut draft_sim = false;
@@ -526,10 +689,11 @@ fn parse_cards_inspect(args: &[String]) -> Result<CliCommand, String> {
             "--set" => {
                 set = take_value(args, &mut i, "--set")?;
                 match set.as_str() {
-                    "penacony" | "hss" | "jarilo-vi" | "all" => {}
+                    "penacony" | "penacony-set2" | "xianzhou" | "amphoreus" | "hss"
+                    | "jarilo-vi" | "all" => {}
                     other => {
                         return Err(format!(
-                            "invalid set '{other}' (expected 'penacony', 'hss', 'jarilo-vi', or 'all')"
+                            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', 'amphoreus', 'hss', 'jarilo-vi', or 'all')"
                         ));
                     }
                 }
@@ -946,6 +1110,100 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
                     ),
                 },
             }
+        }
+        CliCommand::SceneGizmo {
+            scene_path,
+            node_id,
+            gizmo_mode,
+            axis,
+            delta,
+            snap_step,
+            mode,
+        } => {
+            let delta_num = match delta.parse::<f64>() {
+                Ok(v) if v.is_finite() => v,
+                _ => {
+                    return CliRunResult {
+                        exit_code: 2,
+                        output: format!("usage error: invalid finite number for --delta '{delta}'"),
+                    };
+                }
+            };
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert(
+                "scene_path".to_owned(),
+                json!(scene_path.display().to_string()),
+            );
+            let _ = payload.insert("node_id".to_owned(), json!(node_id));
+            let _ = payload.insert("mode".to_owned(), json!(gizmo_mode));
+            let _ = payload.insert("axis".to_owned(), json!(axis));
+            let _ = payload.insert("delta".to_owned(), json!(delta_num));
+            if let Some(step_raw) = snap_step {
+                let step_num = match step_raw.parse::<f64>() {
+                    Ok(v) if v.is_finite() && v >= 0.0 => v,
+                    _ => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!(
+                                "usage error: invalid non-negative number for --snap-step '{step_raw}'"
+                            ),
+                        };
+                    }
+                };
+                let _ = payload.insert("snap_step".to_owned(), json!(step_num));
+            }
+            exec_tool("apply_gizmo_edit", Value::Object(payload), mode, &[])
+        }
+        CliCommand::RenderCheck { profile, mode } => exec_tool(
+            "select_render_tier",
+            json!({ "profile": profile }),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::RigRetarget {
+            source_scale,
+            target_scale,
+            gesture,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(raw) = source_scale {
+                let val = match raw.parse::<f64>() {
+                    Ok(v) if v.is_finite() => v,
+                    _ => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!(
+                                "usage error: invalid finite number for --source-scale '{raw}'"
+                            ),
+                        };
+                    }
+                };
+                let _ = payload.insert("source_scale".to_owned(), json!(val));
+            }
+            if let Some(raw) = target_scale {
+                let val = match raw.parse::<f64>() {
+                    Ok(v) if v.is_finite() => v,
+                    _ => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!(
+                                "usage error: invalid finite number for --target-scale '{raw}'"
+                            ),
+                        };
+                    }
+                };
+                let _ = payload.insert("target_scale".to_owned(), json!(val));
+            }
+            if let Some(g) = gesture {
+                let _ = payload.insert("gesture".to_owned(), json!(g));
+            }
+            exec_tool(
+                "retarget_humanoid_clip",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
         }
         CliCommand::CardsInspect {
             set,

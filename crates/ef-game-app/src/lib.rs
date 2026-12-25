@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all five vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all seven vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -12,14 +12,21 @@
 //!    cue validation (`ef-stage3d-core`, `ef-vrm-stage`)
 //! 5. Dormant clinic cartridge isolation and AccessKit region verification
 //!    (`ef-game-shell`, `accesskit`)
+//! 6. Universal MTG subgames/layers, Oracle showcase compilation, Judge Scenarios,
+//!    and Penacony/Planar catalogs + Commander Draft (`ef-mtg-subgames`,
+//!    `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-hsr-sets`)
+//! 7. Path-tracing tier/BVH/hosiery/budget audits, 19-bone humanoid retargeting
+//!    with cloth-capsule export, and Scene Studio gizmo/undo/inspector/hot-reload
+//!    (`ef-render-pathtrace`, `ef-rig-anim`, `ef-cloth-hair-sim`, `ef-scene-studio`)
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use accesskit::Role;
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::{Quat, State, Transform, Vec3, With};
 use ef_arena_ux::{ManaSourceSpec, SourcePriority, auto_tap_for_cost};
+use ef_cloth_hair_sim::{BodyCapsule, HosieryPreset};
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
@@ -29,22 +36,48 @@ use ef_game_shell::{
     RulesEngineResource, ShellCommand, ShellErrorLog, ShellRootNode, TutorialDirectorResource,
     build_headless_shell_app,
 };
-use ef_hsr_sets::{BossPhaseSaga, BossPhaseSpec, ElementalType, PathIdentity};
+use ef_hsr_sets::{
+    ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, BossPhaseSaga, BossPhaseSpec, ElementalType,
+    PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PathIdentity, XIANZHOU_LUOFU_SET_SIZE,
+    all_hsr_card_records, planar_expansion_stats, simulate_penacony_draft,
+};
+use ef_mtg_corpus::{fnv1a_64, run_all_judge_scenarios};
+use ef_mtg_oracle::wild_showcase_catalog;
 use ef_mtg_politics::RedactedZoneView;
 use ef_mtg_rules::{
-    CardDefId, CardKind, Color, ColorIdentity, CommanderStatus, FormatRules, GameAction,
-    GameEngine, ManaCost, ManaSymbol, ObjectId, ObjectMetadata, PlayerId, SpellTiming,
-    SummoningSickness, TapState, TargetRequirement, ZoneKind,
+    BaseCharacteristics, CardDefId, CardKind, Color, ColorIdentity, CommanderStatus,
+    EffectModification, FormatRules, GameAction, GameEngine, GameState, Layer, ManaCost,
+    ManaSymbol, ObjectId, ObjectMetadata, PlayerId, SpellTiming, SummoningSickness, TapState,
+    TargetRequirement, ZoneKind,
+};
+use ef_mtg_subgames::{
+    DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
+    evaluate_with_dependencies,
 };
 use ef_mtg_tutorial::GuidanceLevel;
 use ef_net_commander::{
     AuthoritativeServerState, CommanderNetCommand, NetCommandError, PublicTableEntity,
     PublicTableState, SeatPrivateSnapshot, build_headless_net_app,
 };
+use ef_render_pathtrace::{
+    BvhTree, CapabilityLevel, FrameGenSupport, FrameTimingSample, GraphicsApiKind,
+    HardwareCapabilities, Ray, RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3,
+    VramArenaUsage, audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier,
+};
+use ef_rig_anim::{
+    HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
+    retarget_clip,
+};
 use ef_roguelike_core::{ExpeditionMode, RoguelikeRunState, ThresholdProtocol};
 use ef_roguelike_pvpve::{
     BETRAYAL_STINGER_CUE, BetrayalLobbyRule, BetrayalMode, DEFAULT_EXTRACTION_STASH_TARGET,
     PvPvERaidState, RaccoonAction, RedactedAllegianceView, redact_pvpve_for_seat,
+};
+use ef_scene_studio::{
+    AssetFileSnapshot, EfSceneDoc, GizmoAxis, GizmoDragInput, GizmoMode, HotReloadEventKind,
+    HotReloadTracker, NodeKind, SceneHistoryStack, SceneNode, SnapMode, SnapSettings, apply_edit,
+    compute_gizmo_edit, compute_scene_digest, inspect_scene_hierarchy, reconcile_asset_snapshots,
+    undo,
 };
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
 use ef_tabletop_3d::{
@@ -189,6 +222,12 @@ pub enum VerticalSliceError {
     /// Pillar 5 (Dormant Clinic Cartridge) invariant failed.
     #[error("pillar 5 (dormant clinic cartridge) failed: {0}")]
     DormantClinic(String),
+    /// Pillar 6 (Universal MTG & Penacony) invariant failed.
+    #[error("pillar 6 (universal mtg & penacony) failed: {0}")]
+    UniversalMtgPenacony(String),
+    /// Pillar 7 (Path-Tracing, Rig Retargeting & Scene Studio) invariant failed.
+    #[error("pillar 7 (pathtrace, rig & studio) failed: {0}")]
+    PathTraceRigStudio(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -282,6 +321,81 @@ pub struct DormantClinicReport {
     pub shell_error_count: usize,
 }
 
+/// Telemetry captured for Pillar 6: Universal MTG Rules, Judge Scenarios, and Penacony/Planar Catalogs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UniversalMtgPenaconyReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub subgame_max_depth_reached: usize,
+    pub subgame_max_depth_guard_rejected: bool,
+    pub subgame_returned_library_cards: usize,
+    pub layer_dependency_order_verified: bool,
+    pub layer_dependency_trace_len: usize,
+    pub showcase_card_count: usize,
+    pub showcase_avg_coverage_pct: f32,
+    pub judge_scenarios_passed: usize,
+    pub judge_scenarios_total: usize,
+    pub judge_corpus_hash: u64,
+    pub total_hsr_card_records: usize,
+    pub penacony_set1_count: usize,
+    pub penacony_set2_count: usize,
+    pub xianzhou_luofu_count: usize,
+    pub amphoreus_count: usize,
+    pub draft_seed: u64,
+    pub draft_total_drafted_cards: usize,
+    pub draft_legal_decks_count: usize,
+    pub draft_seat_count: usize,
+    pub draft_hash: u64,
+}
+
+/// Path-tracing, BVH ray query, hosiery bounce, and budget telemetry for Pillar 7.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PathTraceAudit {
+    pub desktop_render_tier: String,
+    pub mobile_render_tier: String,
+    pub bvh_triangle_count: usize,
+    pub bvh_ray_hit: bool,
+    pub hosiery_energy_sum: f32,
+    pub hosiery_energy_conserved: bool,
+    pub desktop_120hz_budget_passed: bool,
+    pub desktop_120hz_observed_ms: f32,
+}
+
+/// 19-bone humanoid retargeting and cloth-collider capsule export telemetry for Pillar 7.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RigRetargetAudit {
+    pub source_scale: f32,
+    pub target_scale: f32,
+    pub bone_count: usize,
+    pub hip_scale_ratio: f32,
+    pub max_quat_norm_err: f32,
+    pub exported_cloth_capsule_count: usize,
+}
+
+/// Scene Studio gizmo, undo digest, inspector, and hot-reload telemetry for Pillar 7.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneStudioAudit {
+    pub scene_digest_before_edit: u64,
+    pub scene_digest_after_edit: u64,
+    pub scene_digest_after_undo: u64,
+    pub undo_restored_digest: bool,
+    pub inspector_node_count: usize,
+    pub inspector_valid: bool,
+    pub hot_reload_added_events: usize,
+    pub hot_reload_modified_events: usize,
+}
+
+/// Telemetry captured for Pillar 7: Path-Tracing, Humanoid Rig Retargeting, and Scene Studio.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PathTraceRigStudioReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub pathtrace: PathTraceAudit,
+    pub rig_retarget: RigRetargetAudit,
+    pub scene_studio: SceneStudioAudit,
+    pub pillar_digest: u64,
+}
+
 /// Structured report emitted by [`run_headless_vertical_slice`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerticalSliceReport {
@@ -292,10 +406,12 @@ pub struct VerticalSliceReport {
     pub roguelike_pvpve: RoguelikePvPvEReport,
     pub stage3d_theater: Stage3dTheaterReport,
     pub dormant_clinic: DormantClinicReport,
+    pub universal_mtg_and_penacony: UniversalMtgPenaconyReport,
+    pub pathtrace_rig_and_studio: PathTraceRigStudioReport,
     pub all_pillars_passed: bool,
 }
 
-/// Executes all five headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all seven headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -310,12 +426,18 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let roguelike_pvpve = run_pillar_3_roguelike_pvpve()?;
     let stage3d_theater = run_pillar_4_stage3d_theater()?;
     let dormant_clinic = run_pillar_5_dormant_clinic(&mut shell_app)?;
+    let universal_mtg_and_penacony = run_pillar_6_universal_mtg_and_penacony()?;
+    let pathtrace_rig_and_studio = run_pillar_7_pathtrace_rig_and_studio()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
         && roguelike_pvpve.status == PillarStatus::Passed
         && stage3d_theater.status == PillarStatus::Passed
-        && dormant_clinic.status == PillarStatus::Passed;
+        && dormant_clinic.status == PillarStatus::Passed
+        && universal_mtg_and_penacony.status == PillarStatus::Passed
+        && universal_mtg_and_penacony.passed
+        && pathtrace_rig_and_studio.status == PillarStatus::Passed
+        && pathtrace_rig_and_studio.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -325,6 +447,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         roguelike_pvpve,
         stage3d_theater,
         dormant_clinic,
+        universal_mtg_and_penacony,
+        pathtrace_rig_and_studio,
         all_pillars_passed,
     })
 }
@@ -1031,5 +1155,541 @@ fn run_pillar_5_dormant_clinic(
         accesskit_role: format!("{role:?}"),
         accesskit_label: label,
         shell_error_count,
+    })
+}
+
+fn run_pillar_6_universal_mtg_and_penacony()
+-> Result<UniversalMtgPenaconyReport, VerticalSliceError> {
+    // 1. Nested Shahrazad CR 727/730 subgame stack + max_depth guard.
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let mut main_state = GameState::new_game(FormatRules::Commander, vec![p1, p2])
+        .map_err(|err| VerticalSliceError::UniversalMtgPenacony(err.to_string()))?;
+    if let Some(player) = main_state.players.get_mut(&p1) {
+        player.life = 39;
+    }
+    if let Some(player) = main_state.players.get_mut(&p2) {
+        player.life = 25;
+    }
+
+    let mut outer_libs = BTreeMap::new();
+    outer_libs.insert(p1, vec![ObjectId(101), ObjectId(102)]);
+    outer_libs.insert(p2, vec![ObjectId(201)]);
+
+    let cfg = SubgameConfig {
+        max_depth: 2,
+        starting_life: 20,
+        penalty: SubgameLossPenalty::HalveLifeRoundedUp,
+        source_spell_name: "Shahrazad".to_owned(),
+    };
+    let mut session = SubgameSession::new();
+    session
+        .enter_subgame(cfg.clone(), &main_state, outer_libs)
+        .map_err(|err| VerticalSliceError::UniversalMtgPenacony(err.to_string()))?;
+    let outer_active = session.active_state().cloned().ok_or_else(|| {
+        VerticalSliceError::UniversalMtgPenacony("outer subgame state missing".to_owned())
+    })?;
+    let mut inner_libs = BTreeMap::new();
+    inner_libs.insert(p1, vec![ObjectId(301)]);
+    session
+        .enter_subgame(cfg.clone(), &outer_active, inner_libs)
+        .map_err(|err| VerticalSliceError::UniversalMtgPenacony(err.to_string()))?;
+    let subgame_max_depth_reached = session.current_depth();
+    if subgame_max_depth_reached != 2 {
+        return Err(VerticalSliceError::UniversalMtgPenacony(format!(
+            "expected nested subgame depth 2, got {subgame_max_depth_reached}"
+        )));
+    }
+
+    let depth3_err = session.enter_subgame(cfg, &outer_active, BTreeMap::new());
+    let subgame_max_depth_guard_rejected = matches!(
+        depth3_err,
+        Err(SubgameError::MaxDepthExceeded {
+            current_depth: 2,
+            max_depth: 2
+        })
+    );
+    if !subgame_max_depth_guard_rejected {
+        return Err(VerticalSliceError::UniversalMtgPenacony(
+            "expected depth 3 subgame to fail closed with MaxDepthExceeded".to_owned(),
+        ));
+    }
+
+    let (restored_outer, inner_report) = session
+        .resolve_current_subgame(&[p1])
+        .map_err(|err| VerticalSliceError::UniversalMtgPenacony(err.to_string()))?;
+    if restored_outer.players.get(&p1).map(|p| p.life) != Some(10) {
+        return Err(VerticalSliceError::UniversalMtgPenacony(
+            "inner Shahrazad unwind did not halve p1 life 20 -> 10".to_owned(),
+        ));
+    }
+    let (restored_main, outer_report) = session
+        .resolve_current_subgame(&[p1, p2])
+        .map_err(|err| VerticalSliceError::UniversalMtgPenacony(err.to_string()))?;
+    if restored_main.players.get(&p1).map(|p| p.life) != Some(19)
+        || restored_main.players.get(&p2).map(|p| p.life) != Some(12)
+        || session.current_depth() != 0
+    {
+        return Err(VerticalSliceError::UniversalMtgPenacony(
+            "outer Shahrazad unwind life totals or depth mismatch".to_owned(),
+        ));
+    }
+    let subgame_returned_library_cards =
+        inner_report.returned_library_cards + outer_report.returned_library_cards;
+
+    // 2. CR 613.8 Blood Moon + Urborg dependency resolution.
+    let urborg_id = ObjectId(10);
+    let urborg_base = BaseCharacteristics {
+        object_id: urborg_id,
+        name: "Urborg, Tomb of Yawgmoth".to_owned(),
+        controller: p1,
+        types: vec!["Legendary".to_owned(), "Land".to_owned()],
+        colors: ColorIdentity::EMPTY,
+        keywords: BTreeSet::new(),
+        power: 0,
+        toughness: 0,
+        counters: BTreeMap::new(),
+        text_tags: Vec::new(),
+    };
+    let layer_effects = vec![
+        DependentEffect {
+            id: 1,
+            label: "Blood Moon".to_owned(),
+            layer: Layer::Type,
+            timestamp: 100,
+            target: urborg_id,
+            depends_on: Vec::new(),
+            modification: EffectModification::SetTypes(vec![
+                "Land".to_owned(),
+                "Mountain".to_owned(),
+            ]),
+        },
+        DependentEffect {
+            id: 2,
+            label: "Urborg (dependent on Blood Moon)".to_owned(),
+            layer: Layer::Type,
+            timestamp: 50,
+            target: urborg_id,
+            depends_on: vec![1],
+            modification: EffectModification::RemoveType("Swamp".to_owned()),
+        },
+    ];
+    let layer_report = evaluate_with_dependencies(urborg_base, &layer_effects);
+    let layer_dependency_order_verified = layer_report.detected_cycles.is_empty()
+        && layer_report.trace.len() == 2
+        && layer_report.trace[0].effect_id == 1
+        && layer_report.trace[1].effect_id == 2
+        && layer_report.trace[1].order_reason == OrderReason::DependencyEdge
+        && layer_report
+            .characteristics
+            .types
+            .contains(&"Mountain".to_owned())
+        && !layer_report
+            .characteristics
+            .types
+            .contains(&"Swamp".to_owned());
+    if !layer_dependency_order_verified {
+        return Err(VerticalSliceError::UniversalMtgPenacony(
+            "CR 613.8 Blood Moon / Urborg dependency ordering failed".to_owned(),
+        ));
+    }
+
+    // 3. Oracle compiler over 26 wild showcase cards (average coverage >= 80.0%).
+    let showcase = wild_showcase_catalog();
+    let showcase_card_count = showcase.len();
+    if showcase_card_count != 26 {
+        return Err(VerticalSliceError::UniversalMtgPenacony(format!(
+            "expected 26 wild showcase cards, got {showcase_card_count}"
+        )));
+    }
+    let coverage_sum: f32 = showcase.iter().map(|card| card.metrics.coverage_pct).sum();
+    let showcase_avg_coverage_pct = coverage_sum / showcase_card_count as f32;
+    if !showcase_avg_coverage_pct.is_finite() || showcase_avg_coverage_pct < 80.0 {
+        return Err(VerticalSliceError::UniversalMtgPenacony(format!(
+            "wild showcase avg coverage {showcase_avg_coverage_pct:.2}% below 80.0%"
+        )));
+    }
+
+    // 4. All 20 executable Judge Scenarios (skip full 120-game soak to keep debug runtime < 2s).
+    let judge_report = run_all_judge_scenarios();
+    let judge_scenarios_total = judge_report.scenario_results.len();
+    let judge_scenarios_passed = judge_report
+        .scenario_results
+        .iter()
+        .filter(|res| res.passed)
+        .count();
+    if !judge_report.all_passed || judge_scenarios_total != 20 || judge_scenarios_passed != 20 {
+        return Err(VerticalSliceError::UniversalMtgPenacony(format!(
+            "judge scenarios failed: {judge_scenarios_passed}/{judge_scenarios_total}"
+        )));
+    }
+
+    // 5. Full HSR planar catalogs (316 cards: 246 PEN + 30 PE2 + 20 XLU + 20 AMP) + Penacony Draft.
+    let all_records = all_hsr_card_records();
+    let total_hsr_card_records = all_records.len();
+    let exp_stats = planar_expansion_stats();
+    if total_hsr_card_records != ALL_HSR_RECORDS_SIZE
+        || exp_stats.penacony_set1_cards != PENACONY_SET_SIZE
+        || exp_stats.penacony_set2_cards != PENACONY_SET2_SIZE
+        || exp_stats.xianzhou_luofu_cards != XIANZHOU_LUOFU_SET_SIZE
+        || exp_stats.amphoreus_cards != AMPHOREUS_SET_SIZE
+    {
+        return Err(VerticalSliceError::UniversalMtgPenacony(format!(
+            "planar catalog count mismatch: total={total_hsr_card_records}, pen={}, pe2={}, xlu={}, amp={}",
+            exp_stats.penacony_set1_cards,
+            exp_stats.penacony_set2_cards,
+            exp_stats.xianzhou_luofu_cards,
+            exp_stats.amphoreus_cards
+        )));
+    }
+
+    let draft = simulate_penacony_draft(VERTICAL_SLICE_RUN_SEED)
+        .map_err(|err| VerticalSliceError::UniversalMtgPenacony(err.to_string()))?;
+    let draft_seat_count = draft.seats.len();
+    let draft_legal_decks_count = draft
+        .seats
+        .iter()
+        .filter(|seat| seat.is_legal_commander_deck)
+        .count();
+    if draft.total_drafted_cards != 240
+        || draft_seat_count != 4
+        || draft_legal_decks_count != draft_seat_count
+    {
+        return Err(VerticalSliceError::UniversalMtgPenacony(format!(
+            "penacony draft invariant mismatch: drafted={}, legal={draft_legal_decks_count}/{draft_seat_count}",
+            draft.total_drafted_cards
+        )));
+    }
+
+    Ok(UniversalMtgPenaconyReport {
+        status: PillarStatus::Passed,
+        passed: true,
+        subgame_max_depth_reached,
+        subgame_max_depth_guard_rejected,
+        subgame_returned_library_cards,
+        layer_dependency_order_verified,
+        layer_dependency_trace_len: layer_report.trace.len(),
+        showcase_card_count,
+        showcase_avg_coverage_pct,
+        judge_scenarios_passed,
+        judge_scenarios_total,
+        judge_corpus_hash: judge_report.corpus_hash,
+        total_hsr_card_records,
+        penacony_set1_count: exp_stats.penacony_set1_cards,
+        penacony_set2_count: exp_stats.penacony_set2_cards,
+        xianzhou_luofu_count: exp_stats.xianzhou_luofu_cards,
+        amphoreus_count: exp_stats.amphoreus_cards,
+        draft_seed: draft.seed,
+        draft_total_drafted_cards: draft.total_drafted_cards,
+        draft_legal_decks_count,
+        draft_seat_count,
+        draft_hash: draft.draft_hash,
+    })
+}
+
+fn run_pillar_7_pathtrace_rig_and_studio() -> Result<PathTraceRigStudioReport, VerticalSliceError> {
+    // 1. Path-tracing tier selection, BVH ray hit, energy-conserving hosiery bounce, and 120 Hz budget.
+    let desktop_caps = HardwareCapabilities {
+        api: GraphicsApiKind::VulkanRayQuery,
+        vram_mb: 12_288,
+        rt_cores_tier: CapabilityLevel::Full,
+        tensor_ml_tier: CapabilityLevel::Full,
+        omm_ser_support: CapabilityLevel::Full,
+        max_ray_depth: 4,
+        supports_frame_gen: FrameGenSupport::HardwareAssisted,
+        features: RtFeatureFlags::RAY_QUERY
+            .union(RtFeatureFlags::RT_PIPELINE)
+            .union(RtFeatureFlags::COOPERATIVE_MATRIX)
+            .union(RtFeatureFlags::FRAME_GEN),
+    };
+    let desktop_plan = select_render_tier(&desktop_caps);
+    if !matches!(
+        desktop_plan.tier,
+        RenderTier::Tier1DesktopPathTrace | RenderTier::Tier3NeuralAssisted
+    ) {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "expected desktop RT tier, got {:?}",
+            desktop_plan.tier
+        )));
+    }
+
+    let mobile_caps = HardwareCapabilities {
+        api: GraphicsApiKind::WebGpuCompute,
+        vram_mb: 2_048,
+        rt_cores_tier: CapabilityLevel::None,
+        tensor_ml_tier: CapabilityLevel::None,
+        omm_ser_support: CapabilityLevel::None,
+        max_ray_depth: 1,
+        supports_frame_gen: FrameGenSupport::Unavailable,
+        features: RtFeatureFlags::NONE,
+    };
+    let mobile_plan = select_render_tier(&mobile_caps);
+    if mobile_plan.tier != RenderTier::Tier4MobileWebGpu {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "expected mobile WebGPU fallback Tier4MobileWebGpu, got {:?}",
+            mobile_plan.tier
+        )));
+    }
+
+    let bvh = BvhTree::build(vec![
+        Triangle::new(
+            PtVec3::new(-1.0, -1.0, 2.0),
+            PtVec3::new(1.0, -1.0, 2.0),
+            PtVec3::new(1.0, 1.0, 2.0),
+            1,
+        ),
+        Triangle::new(
+            PtVec3::new(-1.0, -1.0, 2.0),
+            PtVec3::new(1.0, 1.0, 2.0),
+            PtVec3::new(-1.0, 1.0, 2.0),
+            1,
+        ),
+    ]);
+    let ray = Ray::new(
+        PtVec3::new(0.0, 0.0, 0.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.01,
+        10.0,
+    );
+    let hit = bvh.intersect_ray(&ray).ok_or_else(|| {
+        VerticalSliceError::PathTraceRigStudio("BVH ray query missed target quad".to_owned())
+    })?;
+    if !hit.t.is_finite() || (hit.t - 2.0).abs() > 1e-4 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "unexpected BVH ray hit distance: {}",
+            hit.t
+        )));
+    }
+
+    let hosiery = HosieryPreset::Denier15SheerSilk.optical_params();
+    let bounce = evaluate_hosiery_ray_bounce(&hosiery, 1.15, 1.08, 0.72, [0.35, 0.65])
+        .map_err(|err| VerticalSliceError::PathTraceRigStudio(err.to_string()))?;
+    let hosiery_energy_conserved = bounce.energy_sum.is_finite() && bounce.energy_sum <= 1.0 + 1e-5;
+    if !hosiery_energy_conserved {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "hosiery bounce violated energy conservation: {}",
+            bounce.energy_sum
+        )));
+    }
+
+    let timing = FrameTimingSample {
+        total_ms: 7.4,
+        bvh_build_ms: 0.7,
+        pathtrace_ms: 4.1,
+        upscale_ms: 1.6,
+        ui_ms: 0.8,
+    };
+    let vram = VramArenaUsage {
+        geometry_mb: 128,
+        radiance_cache_mb: 32,
+        upscaler_mb: 96,
+        textures_mb: 256,
+    };
+    let budget = audit_frame_budget(TargetProfile::Desktop120Hz, &timing, &vram);
+    if !budget.passed {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "Desktop120Hz budget audit failed: {:?}",
+            budget.violations
+        )));
+    }
+
+    // 2. 19-bone humanoid retargeting (1.80m -> 1.52m) + 8 cloth-collider capsules.
+    let source_scale = 1.80_f32;
+    let target_scale = 1.52_f32;
+    let source_skel = HumanoidSkeleton::standard_vrm_skeleton(source_scale);
+    let target_skel = HumanoidSkeleton::standard_vrm_skeleton(target_scale);
+    let rig_bone_count = target_skel.bones.len();
+    if source_skel.bones.len() != 19 || rig_bone_count != 19 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "expected 19-bone VRM skeletons, got src={}, tgt={rig_bone_count}",
+            source_skel.bones.len()
+        )));
+    }
+    let clip = build_stage3d_beat_clip("wave");
+    let retargeted = retarget_clip(
+        &source_skel,
+        &target_skel,
+        &clip,
+        &RetargetConfig {
+            extract_root_motion: true,
+            clamp_floor_y: true,
+        },
+    )
+    .map_err(|err| VerticalSliceError::PathTraceRigStudio(err.to_string()))?;
+    if !retargeted.max_quat_norm_err.is_finite() || retargeted.max_quat_norm_err >= 1e-4 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "retarget max_quat_norm_err {} exceeded 1e-4",
+            retargeted.max_quat_norm_err
+        )));
+    }
+
+    let world_poses = target_skel
+        .compute_world_poses(&BTreeMap::new())
+        .map_err(|err| VerticalSliceError::PathTraceRigStudio(err.to_string()))?;
+    let sim_capsules: Vec<BodyCapsule> =
+        extract_cloth_collider_capsules(&target_skel, &world_poses)
+            .into_iter()
+            .map(|capsule| capsule.to_sim_capsule())
+            .collect();
+    if sim_capsules.len() != 8 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "expected 8 exported cloth-collider capsules, got {}",
+            sim_capsules.len()
+        )));
+    }
+    for (idx, capsule) in sim_capsules.iter().enumerate() {
+        capsule.validate().map_err(|err| {
+            VerticalSliceError::PathTraceRigStudio(format!(
+                "exported cloth capsule {idx} invalid: {err}"
+            ))
+        })?;
+    }
+
+    // 3. Scene Studio snapped Translate gizmo -> apply_edit -> undo digest -> inspector -> hot reload.
+    let mut doc = EfSceneDoc::new("vs-stage-01", "Vertical Slice Stage");
+    let root = SceneNode::new("stage_root", "Stage Root", NodeKind::StageRoot);
+    let mut actor = SceneNode::new("actor_stelle", "Stelle", NodeKind::CharacterActor);
+    actor.parent_id = Some("stage_root".to_owned());
+    actor.asset_ref = Some("characters/stelle.vrm".to_owned());
+    doc.nodes.push(root);
+    doc.nodes.push(actor);
+
+    let scene_digest_before_edit = compute_scene_digest(&doc);
+    let mut history = SceneHistoryStack::default();
+    let drag = compute_gizmo_edit(
+        &doc,
+        &GizmoDragInput {
+            node_id: "actor_stelle".to_owned(),
+            mode: GizmoMode::Translate,
+            axis: GizmoAxis::X,
+            delta: 1.37,
+            snap: SnapSettings {
+                translate_step: 0.25,
+                mode: SnapMode::Grid,
+                ..SnapSettings::default()
+            },
+        },
+    )
+    .map_err(|err| VerticalSliceError::PathTraceRigStudio(err.to_string()))?;
+    if (drag.after.translation[0] - 1.25).abs() > 1e-5 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "expected snapped X translation 1.25, got {}",
+            drag.after.translation[0]
+        )));
+    }
+
+    let apply_outcome = apply_edit(&mut doc, &mut history, drag.command)
+        .map_err(|err| VerticalSliceError::PathTraceRigStudio(err.to_string()))?;
+    let scene_digest_after_edit = apply_outcome.digest_after;
+    if scene_digest_after_edit == scene_digest_before_edit {
+        return Err(VerticalSliceError::PathTraceRigStudio(
+            "apply_edit did not change scene digest".to_owned(),
+        ));
+    }
+
+    let inspector = inspect_scene_hierarchy(&doc, Some("actor_stelle"));
+    let inspector_valid = inspector.validation.is_valid() && inspector.selected.is_some();
+    if !inspector_valid || inspector.node_count != 2 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "scene inspector check failed: valid={inspector_valid}, nodes={}",
+            inspector.node_count
+        )));
+    }
+
+    let undo_outcome = undo(&mut doc, &mut history)
+        .map_err(|err| VerticalSliceError::PathTraceRigStudio(err.to_string()))?;
+    let scene_digest_after_undo = undo_outcome.digest_after;
+    let undo_restored_digest = scene_digest_after_undo == scene_digest_before_edit;
+    if !undo_restored_digest {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "undo digest mismatch: before={scene_digest_before_edit:#x}, after_undo={scene_digest_after_undo:#x}"
+        )));
+    }
+
+    let mut tracker = HotReloadTracker::new();
+    let v1_events = reconcile_asset_snapshots(
+        &mut tracker,
+        &doc,
+        &[AssetFileSnapshot {
+            logical_path: "characters/stelle.vrm".to_owned(),
+            content_hash_fnv1a: 0x1111_2222_3333_4444,
+            size_bytes: 4096,
+        }],
+    );
+    let hot_reload_added_events = v1_events
+        .iter()
+        .filter(|evt| {
+            evt.kind == HotReloadEventKind::Added
+                && evt.affected_node_ids == vec!["actor_stelle".to_owned()]
+        })
+        .count();
+
+    let v2_events = reconcile_asset_snapshots(
+        &mut tracker,
+        &doc,
+        &[AssetFileSnapshot {
+            logical_path: "characters/stelle.vrm".to_owned(),
+            content_hash_fnv1a: 0x5555_6666_7777_8888,
+            size_bytes: 4224,
+        }],
+    );
+    let hot_reload_modified_events = v2_events
+        .iter()
+        .filter(|evt| {
+            evt.kind == HotReloadEventKind::Modified
+                && evt.affected_node_ids == vec!["actor_stelle".to_owned()]
+        })
+        .count();
+    if hot_reload_added_events != 1 || hot_reload_modified_events != 1 {
+        return Err(VerticalSliceError::PathTraceRigStudio(format!(
+            "hot-reload reconciliation mismatch: added={hot_reload_added_events}, modified={hot_reload_modified_events}"
+        )));
+    }
+
+    let digest_input = format!(
+        "{:?}|{:?}|{}|{:.6}|{}|{}|{}|{}",
+        desktop_plan.tier,
+        mobile_plan.tier,
+        bvh.triangle_count(),
+        bounce.energy_sum,
+        rig_bone_count,
+        sim_capsules.len(),
+        scene_digest_before_edit,
+        scene_digest_after_edit
+    );
+    let pillar_digest = fnv1a_64(digest_input.as_bytes());
+
+    Ok(PathTraceRigStudioReport {
+        status: PillarStatus::Passed,
+        passed: true,
+        pathtrace: PathTraceAudit {
+            desktop_render_tier: format!("{:?}", desktop_plan.tier),
+            mobile_render_tier: format!("{:?}", mobile_plan.tier),
+            bvh_triangle_count: bvh.triangle_count(),
+            bvh_ray_hit: true,
+            hosiery_energy_sum: bounce.energy_sum,
+            hosiery_energy_conserved,
+            desktop_120hz_budget_passed: budget.passed,
+            desktop_120hz_observed_ms: budget.observed_frame_ms,
+        },
+        rig_retarget: RigRetargetAudit {
+            source_scale,
+            target_scale,
+            bone_count: rig_bone_count,
+            hip_scale_ratio: retargeted.hip_scale_ratio,
+            max_quat_norm_err: retargeted.max_quat_norm_err,
+            exported_cloth_capsule_count: sim_capsules.len(),
+        },
+        scene_studio: SceneStudioAudit {
+            scene_digest_before_edit,
+            scene_digest_after_edit,
+            scene_digest_after_undo,
+            undo_restored_digest,
+            inspector_node_count: inspector.node_count,
+            inspector_valid,
+            hot_reload_added_events,
+            hot_reload_modified_events,
+        },
+        pillar_digest,
     })
 }

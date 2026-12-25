@@ -1,4 +1,4 @@
-//! Seventeen typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Twenty typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -8,16 +8,19 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use ef_asset_pipeline::{
     ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AtlasRectInput, AudioStemSpec, BoneDef,
     BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
-    HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec, StemKind,
-    VertexSkinSample, validate_asset_manifest,
+    HosierySidecarSpec, HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec,
+    StemKind, VertexSkinSample, validate_asset_manifest,
 };
 use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
     penacony_mythic_asset_inputs,
 };
 use ef_hsr_sets::{
-    CardRarity, DraftPodReport, HsrCardSpec, PENACONY_FACE_COUNT, PENACONY_SET_SIZE, full_catalog,
-    hss_set, jarilo_set, penacony_full_set, penacony_set_stats, simulate_penacony_draft,
+    ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardRarity, DraftPodReport, HsrCardSpec,
+    PENACONY_FACE_COUNT, PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PenaconyCardRecord,
+    XIANZHOU_LUOFU_SET_SIZE, all_hsr_card_records, amphoreus_set, full_catalog, hss_set,
+    jarilo_set, penacony_full_set, penacony_set_stats, penacony_set2, planar_expansion_stats,
+    simulate_penacony_draft, xianzhou_luofu_set,
 };
 use ef_mtg_corpus::{
     CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
@@ -38,10 +41,20 @@ use ef_mtg_subgames::{
     DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
     evaluate_with_dependencies,
 };
+use ef_render_pathtrace::{
+    BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, Ray,
+    RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3, VramArenaUsage,
+    audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier as pathtrace_select_tier,
+};
+use ef_rig_anim::{
+    HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
+    retarget_clip, sample_clip,
+};
 use ef_scene_studio::{
-    DEFAULT_MAX_HISTORY_DEPTH, EfSceneDoc, NodeKind, SceneEditCommand, SceneHistoryStack,
-    SceneNode, SceneScriptGraph, ScriptEdge, ScriptNode, ScriptNodeKind, apply_edit,
-    compute_scene_digest, validate_scene_doc, validate_script_graph,
+    DEFAULT_MAX_HISTORY_DEPTH, EfSceneDoc, GizmoAxis, GizmoDragInput, GizmoMode, NodeKind,
+    SceneEditCommand, SceneHistoryStack, SceneNode, SceneScriptGraph, ScriptEdge, ScriptNode,
+    ScriptNodeKind, SnapMode, SnapSettings, apply_edit, compute_gizmo_edit, compute_scene_digest,
+    inspect_scene_hierarchy, undo, validate_scene_doc, validate_script_graph,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -128,7 +141,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 17 registered typed tool definitions with JSON Schemas.
+/// Returns all 20 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -229,7 +242,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, and offline importer + Git-LFS hygiene gate.",
+            description: "Run full 10-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, and rig retarget + gizmo edit gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -299,11 +312,11 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "inspect_hsr_set",
-            description: "Inspect HSR card set counts (penacony, hss, jarilo-vi, or all), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
+            description: "Inspect HSR card set counts (penacony, penacony-set2, xianzhou, amphoreus, hss, jarilo-vi, or all — 316 full-descriptor records + 37 core catalog stats), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "set": { "type": "string", "enum": ["penacony", "hss", "jarilo-vi", "all"], "description": "Target HSR set identifier (default penacony)." },
+                    "set": { "type": "string", "enum": ["penacony", "penacony-set2", "xianzhou", "amphoreus", "hss", "jarilo-vi", "all"], "description": "Target HSR set identifier (default penacony)." },
                     "draft_sim": { "type": "boolean", "description": "Run deterministic 4-player Penacony Commander Draft simulation (default false)." },
                     "seed": { "type": "integer", "minimum": 0, "description": "Deterministic SplitMix64 seed for draft simulation." }
                 },
@@ -373,10 +386,54 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "select_render_tier",
+            description: "Run deterministic path-tracing tier selection for a target hardware profile, execute a smoke BVH ray query, evaluate an energy-conserving hosiery ray bounce (energy_sum <= 1.0 + 1e-5), and audit frame/VRAM budgets.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string", "enum": ["desktop-120", "desktop-60", "handheld", "mobile"], "description": "Target hardware/performance profile (default desktop-120)." },
+                    "vram_mb": { "type": "integer", "minimum": 0, "description": "Optional VRAM capacity override in MiB." },
+                    "hosiery_denier": { "type": "number", "exclusiveMinimum": 0.0, "description": "Optional hosiery denier value for optical ray-bounce verification (default 15.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "retarget_humanoid_clip",
+            description: "Build source and target 19-bone VRM humanoid skeletons, synthesize a Stage3D beat gesture clip, retarget across proportions, solve FK world poses, and export 8 cloth-collider capsules.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source_scale": { "type": "number", "exclusiveMinimum": 0.0, "description": "Source skeleton height scale in meters (default 1.80)." },
+                    "target_scale": { "type": "number", "exclusiveMinimum": 0.0, "description": "Target skeleton height scale in meters (default 1.52)." },
+                    "gesture": { "type": "string", "description": "Optional Stage3D beat gesture identifier (default speak_calm)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "apply_gizmo_edit",
+            description: "Apply a snapped, validated transform gizmo edit to a node in an EfSceneDoc (supplied via scene_path or scene_json), returning before/after digests, transforms, hierarchy inspector snapshot, and updated_scene.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene_path": { "type": "string", "description": "Path to EfSceneDoc JSON file (rejects '..' traversal). Mutually exclusive with 'scene_json'." },
+                    "scene_json": { "type": "string", "description": "Inline serialized EfSceneDoc JSON string. Mutually exclusive with 'scene_path'." },
+                    "node_id": { "type": "string", "description": "Target node identifier inside the scene document." },
+                    "mode": { "type": "string", "enum": ["translate", "rotate", "scale"], "description": "Gizmo transform manipulation mode." },
+                    "axis": { "type": "string", "enum": ["x", "y", "z", "xy", "xz", "yz", "uniform"], "description": "Gizmo axis or plane constraint." },
+                    "delta": { "type": "number", "description": "Signed drag delta (units for translate/scale, degrees for rotate)." },
+                    "snap_step": { "type": "number", "minimum": 0.0, "description": "Optional grid snapping step size for the active mode." }
+                },
+                "required": ["node_id", "mode", "axis", "delta"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 17 typed tools with JSON arguments.
+/// Strictly dispatches one of the 20 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -406,6 +463,9 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "import_mtg_set" => handle_import_mtg_set(&map),
         "plan_swarm_rule_worklist" => handle_plan_swarm_rule_worklist(&map),
         "audit_lfs_assets" => handle_audit_lfs_assets(&map),
+        "select_render_tier" => handle_select_render_tier(&map),
+        "retarget_humanoid_clip" => handle_retarget_humanoid_clip(&map),
+        "apply_gizmo_edit" => handle_apply_gizmo_edit(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -1643,6 +1703,22 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": importer_lfs_detail,
     }));
 
+    // 9. Path-tracing tier selection, BVH smoke ray hit, hosiery energy conservation, and Desktop120Hz budget.
+    let (pathtrace_ok, pathtrace_detail) = run_pathtrace_and_hosiery_ci_check();
+    checks.push(json!({
+        "name": "pathtrace_and_hosiery_ray_gate",
+        "passed": pathtrace_ok,
+        "detail": pathtrace_detail,
+    }));
+
+    // 10. 19-bone humanoid retargeting (1.80 -> 1.52) and snapped gizmo edit + undo digest round-trip.
+    let (rig_gizmo_ok, rig_gizmo_detail) = run_rig_retarget_and_gizmo_ci_check();
+    checks.push(json!({
+        "name": "rig_retarget_and_gizmo_gate",
+        "passed": rig_gizmo_ok,
+        "detail": rig_gizmo_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -1671,6 +1747,8 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && scene_report.valid
         && pen_ok
         && importer_lfs_ok
+        && pathtrace_ok
+        && rig_gizmo_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -1914,6 +1992,62 @@ fn count_by_rarity(cards: &[HsrCardSpec]) -> (usize, usize, usize, usize) {
     (commons, uncommons, rares, mythics)
 }
 
+fn summarize_planar_records(
+    set_key: &str,
+    set_code: &str,
+    records: &[PenaconyCardRecord],
+) -> Value {
+    let specs: Vec<HsrCardSpec> = records.iter().map(|r| r.spec.clone()).collect();
+    let (commons, uncommons, rares, mythics) = count_by_rarity(&specs);
+    let total_faces: usize = records.iter().map(PenaconyCardRecord::face_count).sum();
+    let designated_commanders = records
+        .iter()
+        .filter(|r| r.assets.is_designated_commander)
+        .count();
+    let hosiery_tagged_count = records
+        .iter()
+        .filter(|r| r.assets.hosiery_preset_key.is_some())
+        .count();
+    let boss_saga_cards = records
+        .iter()
+        .filter(|r| r.spec.boss_saga.is_some())
+        .count();
+    let sample_commanders: Vec<Value> = records
+        .iter()
+        .filter(|r| r.assets.is_designated_commander || r.spec.can_be_commander)
+        .take(10)
+        .map(|r| {
+            json!({
+                "id": r.spec.id.as_str(),
+                "collector_number": r.assets.collector_number,
+                "name": r.spec.name,
+                "back_face_name": r.assets.back_face_name,
+                "color_identity": r.spec.color_identity.to_string(),
+                "is_designated_commander": r.assets.is_designated_commander,
+                "summon_3d_archetype": r.assets.summon_3d_archetype,
+                "hosiery_preset_key": r.assets.hosiery_preset_key,
+            })
+        })
+        .collect();
+
+    json!({
+        "set": set_key,
+        "set_code": set_code,
+        "unique_cards": records.len(),
+        "total_faces": total_faces,
+        "commons": commons,
+        "uncommons": uncommons,
+        "rares": rares,
+        "mythics": mythics,
+        "designated_commanders": designated_commanders,
+        "double_faced_cards": total_faces.saturating_sub(records.len()),
+        "boss_saga_cards": boss_saga_cards,
+        "hosiery_tagged_count": hosiery_tagged_count,
+        "sample_commanders": sample_commanders,
+        "draft_sim": Value::Null,
+    })
+}
+
 fn handle_inspect_hsr_set(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
     let set_raw = opt_str(map, "set")?.unwrap_or("penacony");
     let set_norm = set_raw.trim().to_ascii_lowercase();
@@ -1970,17 +2104,50 @@ fn handle_inspect_hsr_set(map: &serde_json::Map<String, Value>) -> Result<Value,
                 "draft_sim": draft_payload,
             }))
         }
-        "hss" | "jarilo-vi" | "all" => {
-            let cards = match set_norm.as_str() {
-                "hss" => hss_set(),
-                "jarilo-vi" => jarilo_set(),
-                _ => full_catalog(),
-            };
-            if draft_sim && set_norm != "all" {
+        "penacony-set2" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(
+                    "draft_sim is only supported for set 'penacony' or 'all', got 'penacony-set2'"
+                        .to_owned(),
+                ));
+            }
+            let records = penacony_set2();
+            debug_assert_eq!(records.len(), PENACONY_SET2_SIZE);
+            Ok(summarize_planar_records("penacony-set2", "PE2", &records))
+        }
+        "xianzhou" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(
+                    "draft_sim is only supported for set 'penacony' or 'all', got 'xianzhou'"
+                        .to_owned(),
+                ));
+            }
+            let records = xianzhou_luofu_set();
+            debug_assert_eq!(records.len(), XIANZHOU_LUOFU_SET_SIZE);
+            Ok(summarize_planar_records("xianzhou", "XLU", &records))
+        }
+        "amphoreus" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(
+                    "draft_sim is only supported for set 'penacony' or 'all', got 'amphoreus'"
+                        .to_owned(),
+                ));
+            }
+            let records = amphoreus_set();
+            debug_assert_eq!(records.len(), AMPHOREUS_SET_SIZE);
+            Ok(summarize_planar_records("amphoreus", "AMP", &records))
+        }
+        "hss" | "jarilo-vi" => {
+            if draft_sim {
                 return Err(EngineMcpError::InvalidParams(format!(
                     "draft_sim is only supported for set 'penacony' or 'all', got '{set_norm}'"
                 )));
             }
+            let cards = if set_norm == "hss" {
+                hss_set()
+            } else {
+                jarilo_set()
+            };
             let (commons, uncommons, rares, mythics) = count_by_rarity(&cards);
             let inputs: Vec<CardAssetInput> = cards
                 .iter()
@@ -2004,16 +2171,6 @@ fn handle_inspect_hsr_set(map: &serde_json::Map<String, Value>) -> Result<Value,
                     })
                 })
                 .collect();
-            let designated_commanders = if set_norm == "all" {
-                EXPECTED_PENACONY_COMMANDER_COUNT
-            } else {
-                0
-            };
-            let draft_payload = if draft_sim {
-                Some(draft_report_to_json(&simulate_penacony_draft(seed)?))
-            } else {
-                None
-            };
 
             Ok(json!({
                 "set": set_norm,
@@ -2023,15 +2180,80 @@ fn handle_inspect_hsr_set(map: &serde_json::Map<String, Value>) -> Result<Value,
                 "uncommons": uncommons,
                 "rares": rares,
                 "mythics": mythics,
-                "designated_commanders": designated_commanders,
+                "designated_commanders": 0,
                 "double_faced_cards": 0,
                 "hosiery_tagged_count": hosiery_tagged_count,
+                "sample_commanders": sample_commanders,
+                "draft_sim": Value::Null,
+            }))
+        }
+        "all" => {
+            let records = all_hsr_card_records();
+            debug_assert_eq!(records.len(), ALL_HSR_RECORDS_SIZE);
+            let exp_stats = planar_expansion_stats();
+            let core_cards = full_catalog();
+            let (core_commons, core_uncommons, core_rares, core_mythics) =
+                count_by_rarity(&core_cards);
+            let specs: Vec<HsrCardSpec> = records.iter().map(|r| r.spec.clone()).collect();
+            let (commons, uncommons, rares, mythics) = count_by_rarity(&specs);
+            let hosiery_tagged_count = records
+                .iter()
+                .filter(|r| r.assets.hosiery_preset_key.is_some())
+                .count();
+            let designated_commanders = records
+                .iter()
+                .filter(|r| r.assets.is_designated_commander)
+                .count();
+            let sample_commanders: Vec<Value> = records
+                .iter()
+                .filter(|r| r.assets.is_designated_commander)
+                .map(|r| {
+                    json!({
+                        "id": r.spec.id.as_str(),
+                        "collector_number": r.assets.collector_number,
+                        "name": r.spec.name,
+                        "back_face_name": r.assets.back_face_name,
+                        "color_identity": r.spec.color_identity.to_string(),
+                        "summon_3d_archetype": r.assets.summon_3d_archetype,
+                        "hosiery_preset_key": r.assets.hosiery_preset_key,
+                    })
+                })
+                .collect();
+            let draft_payload = if draft_sim {
+                Some(draft_report_to_json(&simulate_penacony_draft(seed)?))
+            } else {
+                None
+            };
+
+            Ok(json!({
+                "set": "all",
+                "unique_cards": exp_stats.total_cards,
+                "full_descriptor_cards": exp_stats.total_cards,
+                "total_faces": exp_stats.total_faces,
+                "expansion_cards": exp_stats.expansion_cards,
+                "commons": commons,
+                "uncommons": uncommons,
+                "rares": rares,
+                "mythics": mythics,
+                "designated_commanders": designated_commanders,
+                "double_faced_cards": exp_stats.total_faces.saturating_sub(exp_stats.total_cards),
+                "boss_saga_cards": exp_stats.boss_saga_cards,
+                "hosiery_tagged_count": hosiery_tagged_count,
+                "core_catalog_cards": core_cards.len(),
+                "core_catalog": {
+                    "unique_cards": core_cards.len(),
+                    "commons": core_commons,
+                    "uncommons": core_uncommons,
+                    "rares": core_rares,
+                    "mythics": core_mythics,
+                },
+                "planar_expansion": exp_stats,
                 "sample_commanders": sample_commanders,
                 "draft_sim": draft_payload,
             }))
         }
         other => Err(EngineMcpError::InvalidParams(format!(
-            "invalid set '{other}' (expected 'penacony', 'hss', 'jarilo-vi', or 'all')"
+            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', 'amphoreus', 'hss', 'jarilo-vi', or 'all')"
         ))),
     }
 }
@@ -2506,6 +2728,556 @@ fn run_importer_and_lfs_ci_check() -> (bool, String) {
         report.manual_swarm_count,
         wl_a.worklist_hash,
         code_a.code_hash,
+    );
+    (ok, detail)
+}
+
+fn build_hosiery_sidecar_for_denier(denier: f32) -> Result<HosierySidecarSpec, EngineMcpError> {
+    if !denier.is_finite() || denier <= 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'hosiery_denier' must be finite and strictly positive".to_owned(),
+        ));
+    }
+    let extinction_sigma = (denier / 15.0) * 16.0;
+    let rest_thickness = (0.02 + denier * 0.0012).clamp(0.02, 0.14);
+    let payload = json!({
+        "preset": null,
+        "optical_params": {
+            "denier": denier,
+            "extinction_sigma": extinction_sigma,
+            "rest_thickness": rest_thickness,
+            "sheen_strength": 0.42,
+            "anisotropy": 0.78,
+            "pattern": "SolidWeave",
+            "lattice_pitch_mm": 0.30,
+            "cord_radius_mm": 0.03,
+            "knot_bulge_strength": 0.0
+        },
+        "min_transmittance": 0.0,
+        "max_transmittance": 1.0,
+        "max_absorption_sigma": 200.0,
+        "guide_buffer_checksum": 1,
+        "guide_buffer_len": 1
+    });
+    serde_json::from_value(payload).map_err(|err| {
+        EngineMcpError::CheckFailed(format!("failed to construct hosiery optical params: {err}"))
+    })
+}
+
+fn render_profile_fixture(
+    profile: &str,
+    vram_override: Option<u32>,
+) -> Result<
+    (
+        HardwareCapabilities,
+        TargetProfile,
+        FrameTimingSample,
+        VramArenaUsage,
+    ),
+    EngineMcpError,
+> {
+    match profile {
+        "desktop-120" => {
+            let vram_mb = vram_override.unwrap_or(16_384);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::VulkanRayQuery,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::Full,
+                tensor_ml_tier: CapabilityLevel::Full,
+                omm_ser_support: CapabilityLevel::Full,
+                max_ray_depth: 4,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::HardwareAssisted,
+                features: RtFeatureFlags::RAY_QUERY
+                    .union(RtFeatureFlags::RT_PIPELINE)
+                    .union(RtFeatureFlags::OPACITY_MICROMAPS)
+                    .union(RtFeatureFlags::SHADER_EXECUTION_REORDERING)
+                    .union(RtFeatureFlags::COOPERATIVE_MATRIX)
+                    .union(RtFeatureFlags::FRAME_GEN),
+            };
+            let timing = FrameTimingSample {
+                total_ms: 7.2,
+                bvh_build_ms: 0.6,
+                pathtrace_ms: 4.1,
+                upscale_ms: 1.5,
+                ui_ms: 0.8,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 128,
+                radiance_cache_mb: 32,
+                upscaler_mb: 96,
+                textures_mb: 256,
+            };
+            Ok((caps, TargetProfile::Desktop120Hz, timing, vram))
+        }
+        "desktop-60" => {
+            let vram_mb = vram_override.unwrap_or(8_192);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::VulkanRayQuery,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::Full,
+                tensor_ml_tier: CapabilityLevel::Basic,
+                omm_ser_support: CapabilityLevel::Basic,
+                max_ray_depth: 3,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::OpticalFlow,
+                features: RtFeatureFlags::RAY_QUERY.union(RtFeatureFlags::RT_PIPELINE),
+            };
+            let timing = FrameTimingSample {
+                total_ms: 12.8,
+                bvh_build_ms: 0.9,
+                pathtrace_ms: 7.2,
+                upscale_ms: 2.8,
+                ui_ms: 1.2,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 128,
+                radiance_cache_mb: 0,
+                upscaler_mb: 96,
+                textures_mb: 256,
+            };
+            Ok((caps, TargetProfile::Desktop60Hz, timing, vram))
+        }
+        "handheld" => {
+            let vram_mb = vram_override.unwrap_or(4_096);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::VulkanRayQuery,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::Basic,
+                tensor_ml_tier: CapabilityLevel::None,
+                omm_ser_support: CapabilityLevel::None,
+                max_ray_depth: 2,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::OpticalFlow,
+                features: RtFeatureFlags::RAY_QUERY,
+            };
+            let timing = FrameTimingSample {
+                total_ms: 14.2,
+                bvh_build_ms: 1.2,
+                pathtrace_ms: 6.5,
+                upscale_ms: 4.0,
+                ui_ms: 1.5,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 48,
+                radiance_cache_mb: 0,
+                upscaler_mb: 36,
+                textures_mb: 128,
+            };
+            Ok((caps, TargetProfile::Handheld60Hz, timing, vram))
+        }
+        "mobile" => {
+            let vram_mb = vram_override.unwrap_or(2_048);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::WebGpuCompute,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::None,
+                tensor_ml_tier: CapabilityLevel::None,
+                omm_ser_support: CapabilityLevel::None,
+                max_ray_depth: 1,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::Unavailable,
+                features: RtFeatureFlags::NONE,
+            };
+            let timing = FrameTimingSample {
+                total_ms: 24.5,
+                bvh_build_ms: 2.1,
+                pathtrace_ms: 12.4,
+                upscale_ms: 6.0,
+                ui_ms: 2.5,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 24,
+                radiance_cache_mb: 0,
+                upscaler_mb: 24,
+                textures_mb: 48,
+            };
+            Ok((caps, TargetProfile::MobileWebGpu30Hz, timing, vram))
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid profile '{other}' (expected 'desktop-120', 'desktop-60', 'handheld', or 'mobile')"
+        ))),
+    }
+}
+
+fn build_smoke_bvh() -> BvhTree {
+    let tris = vec![
+        Triangle::new(
+            PtVec3::new(-1.0, -1.0, 2.0),
+            PtVec3::new(1.0, -1.0, 2.0),
+            PtVec3::new(1.0, 1.0, 2.0),
+            7,
+        ),
+        Triangle::new(
+            PtVec3::new(-1.0, -1.0, 2.0),
+            PtVec3::new(1.0, 1.0, 2.0),
+            PtVec3::new(-1.0, 1.0, 2.0),
+            7,
+        ),
+    ];
+    BvhTree::build(tris)
+}
+
+fn handle_select_render_tier(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let profile_raw = opt_str(map, "profile")?
+        .unwrap_or("desktop-120")
+        .trim()
+        .to_ascii_lowercase();
+    let vram_override = match map.get("vram_mb") {
+        None | Some(Value::Null) => None,
+        Some(_) => {
+            let val = opt_u64(map, "vram_mb", 0)?;
+            let parsed = u32::try_from(val).map_err(|_err| {
+                EngineMcpError::InvalidParams("parameter 'vram_mb' exceeds u32::MAX".to_owned())
+            })?;
+            Some(parsed)
+        }
+    };
+    let denier = opt_f64(map, "hosiery_denier", 15.0)? as f32;
+
+    let (caps, target_profile, timing, vram) = render_profile_fixture(&profile_raw, vram_override)?;
+    let tier_plan = pathtrace_select_tier(&caps);
+
+    let bvh = build_smoke_bvh();
+    let ray = Ray::new(
+        PtVec3::new(0.0, 0.0, 0.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.001,
+        100.0,
+    );
+    let ray_hit = bvh.intersect_ray(&ray);
+
+    let sidecar = build_hosiery_sidecar_for_denier(denier)?;
+    let bounce =
+        evaluate_hosiery_ray_bounce(&sidecar.optical_params, 1.15, 1.05, 0.85, [0.25, 0.5])?;
+    let energy_conserved = bounce.energy_sum.is_finite() && bounce.energy_sum <= 1.0 + 1e-5;
+
+    let frame_budget = audit_frame_budget(target_profile, &timing, &vram);
+    let passed = ray_hit.is_some() && energy_conserved && frame_budget.passed;
+
+    Ok(json!({
+        "profile": profile_raw,
+        "passed": passed,
+        "tier_plan": tier_plan,
+        "bvh_smoke": {
+            "triangle_count": bvh.triangle_count(),
+            "node_count": bvh.node_count(),
+            "hit": ray_hit.is_some(),
+            "hit_t": ray_hit.map(|h| h.t),
+            "material_id": ray_hit.map(|h| h.material_id),
+        },
+        "hosiery_bounce": {
+            "denier": denier,
+            "transmittance": bounce.transmittance,
+            "reflectance": bounce.reflectance,
+            "absorbed": bounce.absorbed,
+            "fishnet_coverage": bounce.fishnet_coverage,
+            "energy_sum": bounce.energy_sum,
+            "energy_conserved": energy_conserved,
+        },
+        "frame_budget": frame_budget,
+    }))
+}
+
+fn handle_retarget_humanoid_clip(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let source_scale = opt_f64(map, "source_scale", 1.80)? as f32;
+    let target_scale = opt_f64(map, "target_scale", 1.52)? as f32;
+    if !source_scale.is_finite() || source_scale <= 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'source_scale' must be finite and strictly positive".to_owned(),
+        ));
+    }
+    if !target_scale.is_finite() || target_scale <= 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'target_scale' must be finite and strictly positive".to_owned(),
+        ));
+    }
+    let gesture = opt_str(map, "gesture")?
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .unwrap_or("speak_calm");
+
+    let source = HumanoidSkeleton::standard_vrm_skeleton(source_scale);
+    let target = HumanoidSkeleton::standard_vrm_skeleton(target_scale);
+    let clip = build_stage3d_beat_clip(gesture);
+    let retargeted = retarget_clip(
+        &source,
+        &target,
+        &clip,
+        &RetargetConfig {
+            extract_root_motion: true,
+            clamp_floor_y: true,
+        },
+    )?;
+    let mid_frame = sample_clip(&retargeted.clip, retargeted.clip.duration_secs * 0.5);
+    let world_poses = target.compute_world_poses(&mid_frame.poses)?;
+    let capsules = extract_cloth_collider_capsules(&target, &world_poses);
+    let bone_count = target.bones.len();
+    let capsule_count = capsules.len();
+    let passed = bone_count == 19 && capsule_count == 8 && retargeted.max_quat_norm_err < 1e-4;
+
+    Ok(json!({
+        "passed": passed,
+        "source_scale": source_scale,
+        "target_scale": target_scale,
+        "gesture": gesture,
+        "clip_name": retargeted.clip.name,
+        "duration_secs": retargeted.clip.duration_secs,
+        "hip_scale_ratio": retargeted.hip_scale_ratio,
+        "max_quat_norm_err": retargeted.max_quat_norm_err,
+        "bone_count": bone_count,
+        "capsule_count": capsule_count,
+        "root_motion": retargeted.root_motion,
+        "capsules": capsules,
+    }))
+}
+
+fn parse_gizmo_mode(raw: &str) -> Result<GizmoMode, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "translate" => Ok(GizmoMode::Translate),
+        "rotate" => Ok(GizmoMode::Rotate),
+        "scale" => Ok(GizmoMode::Scale),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid gizmo mode '{other}' (expected 'translate', 'rotate', or 'scale')"
+        ))),
+    }
+}
+
+fn parse_gizmo_axis(raw: &str) -> Result<GizmoAxis, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "x" => Ok(GizmoAxis::X),
+        "y" => Ok(GizmoAxis::Y),
+        "z" => Ok(GizmoAxis::Z),
+        "xy" => Ok(GizmoAxis::XY),
+        "xz" => Ok(GizmoAxis::XZ),
+        "yz" => Ok(GizmoAxis::YZ),
+        "uniform" => Ok(GizmoAxis::Uniform),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid gizmo axis '{other}' (expected 'x', 'y', 'z', 'xy', 'xz', 'yz', or 'uniform')"
+        ))),
+    }
+}
+
+fn handle_apply_gizmo_edit(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let scene_path_opt = opt_str(map, "scene_path")?;
+    let scene_json_opt = opt_str(map, "scene_json")?;
+    let raw_scene = match (scene_path_opt, scene_json_opt) {
+        (Some(_), Some(_)) => {
+            return Err(EngineMcpError::InvalidParams(
+                "provide either 'scene_path' or 'scene_json', not both".to_owned(),
+            ));
+        }
+        (Some(raw_path), None) => {
+            let safe_path = validate_safe_path(raw_path, "scene_path")?;
+            fs::read_to_string(&safe_path)?
+        }
+        (None, Some(raw)) => raw.to_owned(),
+        (None, None) => {
+            return Err(EngineMcpError::InvalidParams(
+                "missing required parameter: provide 'scene_path' or 'scene_json'".to_owned(),
+            ));
+        }
+    };
+    let doc: EfSceneDoc = serde_json::from_str(&raw_scene)
+        .map_err(|err| EngineMcpError::InvalidParams(format!("invalid EfSceneDoc JSON: {err}")))?;
+
+    let node_id = opt_str(map, "node_id")?
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| {
+            EngineMcpError::InvalidParams("missing non-empty parameter 'node_id'".to_owned())
+        })?
+        .to_owned();
+    let mode_raw = opt_str(map, "mode")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'mode'".to_owned())
+    })?;
+    let axis_raw = opt_str(map, "axis")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'axis'".to_owned())
+    })?;
+    let delta_val = map.get("delta").and_then(Value::as_f64).ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required finite number parameter 'delta'".to_owned())
+    })?;
+    let delta = delta_val as f32;
+    if !delta.is_finite() {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'delta' must be finite".to_owned(),
+        ));
+    }
+
+    let mode = parse_gizmo_mode(mode_raw)?;
+    let axis = parse_gizmo_axis(axis_raw)?;
+    let snap_step = match map.get("snap_step") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let step = v.as_f64().ok_or_else(|| {
+                EngineMcpError::InvalidParams(
+                    "parameter 'snap_step' must be a finite number".to_owned(),
+                )
+            })? as f32;
+            if !step.is_finite() || step < 0.0 {
+                return Err(EngineMcpError::InvalidParams(
+                    "parameter 'snap_step' must be finite and non-negative".to_owned(),
+                ));
+            }
+            Some(step)
+        }
+    };
+
+    let mut snap = SnapSettings::default();
+    if let Some(step) = snap_step {
+        snap.mode = SnapMode::Grid;
+        match mode {
+            GizmoMode::Translate => snap.translate_step = step,
+            GizmoMode::Rotate => snap.rotate_step_deg = step,
+            GizmoMode::Scale => snap.scale_step = step,
+        }
+    }
+
+    let input = GizmoDragInput {
+        node_id: node_id.clone(),
+        mode,
+        axis,
+        delta,
+        snap,
+    };
+    let gizmo_res = compute_gizmo_edit(&doc, &input)?;
+    let mut updated = doc;
+    let mut history = SceneHistoryStack::new(DEFAULT_MAX_HISTORY_DEPTH);
+    let outcome = apply_edit(&mut updated, &mut history, gizmo_res.command)?;
+    let inspector = inspect_scene_hierarchy(&updated, Some(&node_id));
+
+    Ok(json!({
+        "node_id": node_id,
+        "mode": mode_raw.trim().to_ascii_lowercase(),
+        "axis": axis_raw.trim().to_ascii_lowercase(),
+        "delta": delta,
+        "snap_step": snap_step,
+        "digest_before": outcome.digest_before,
+        "digest_before_hex": format!("{:016x}", outcome.digest_before),
+        "digest_after": outcome.digest_after,
+        "digest_after_hex": format!("{:016x}", outcome.digest_after),
+        "before_transform": gizmo_res.before,
+        "after_transform": gizmo_res.after,
+        "inspector": inspector,
+        "updated_scene": updated,
+    }))
+}
+
+fn run_pathtrace_and_hosiery_ci_check() -> (bool, String) {
+    let (desktop_caps, desktop_profile, desktop_timing, desktop_vram) =
+        match render_profile_fixture("desktop-120", None) {
+            Ok(data) => data,
+            Err(err) => return (false, format!("desktop fixture failed: {err}")),
+        };
+    let (mobile_caps, _, _, _) = match render_profile_fixture("mobile", None) {
+        Ok(data) => data,
+        Err(err) => return (false, format!("mobile fixture failed: {err}")),
+    };
+    let desktop_plan = pathtrace_select_tier(&desktop_caps);
+    let mobile_plan = pathtrace_select_tier(&mobile_caps);
+    let desktop_ok =
+        desktop_plan.tier == RenderTier::Tier3NeuralAssisted && desktop_plan.enable_nrc;
+    let mobile_ok = mobile_plan.tier == RenderTier::Tier4MobileWebGpu
+        && !mobile_plan.enable_nrc
+        && mobile_plan.max_bounces <= 1;
+
+    let bvh = build_smoke_bvh();
+    let ray = Ray::new(
+        PtVec3::new(0.0, 0.0, 0.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.001,
+        100.0,
+    );
+    let bvh_hit = bvh.intersect_ray(&ray);
+    let bvh_ok = bvh_hit.is_some();
+
+    let sidecar = match build_hosiery_sidecar_for_denier(15.0) {
+        Ok(s) => s,
+        Err(err) => return (false, format!("hosiery sidecar failed: {err}")),
+    };
+    let bounce =
+        match evaluate_hosiery_ray_bounce(&sidecar.optical_params, 1.15, 1.05, 0.85, [0.25, 0.5]) {
+            Ok(b) => b,
+            Err(err) => return (false, format!("hosiery ray bounce failed: {err}")),
+        };
+    let energy_ok = bounce.energy_sum.is_finite() && bounce.energy_sum <= 1.0 + 1e-5;
+
+    let budget = audit_frame_budget(desktop_profile, &desktop_timing, &desktop_vram);
+    let budget_ok = budget.passed;
+
+    let ok = desktop_ok && mobile_ok && bvh_ok && energy_ok && budget_ok;
+    let detail = format!(
+        "desktop_tier={:?}, mobile_tier={:?}, bvh_hit={bvh_ok}, hosiery_energy_sum={:.6}, desktop_120hz_budget={budget_ok}",
+        desktop_plan.tier, mobile_plan.tier, bounce.energy_sum,
+    );
+    (ok, detail)
+}
+
+fn run_rig_retarget_and_gizmo_ci_check() -> (bool, String) {
+    let source = HumanoidSkeleton::standard_vrm_skeleton(1.80);
+    let target = HumanoidSkeleton::standard_vrm_skeleton(1.52);
+    let clip = build_stage3d_beat_clip("speak_calm");
+    let retargeted = match retarget_clip(
+        &source,
+        &target,
+        &clip,
+        &RetargetConfig {
+            extract_root_motion: true,
+            clamp_floor_y: true,
+        },
+    ) {
+        Ok(r) => r,
+        Err(err) => return (false, format!("retarget failed: {err}")),
+    };
+    let mid_frame = sample_clip(&retargeted.clip, retargeted.clip.duration_secs * 0.5);
+    let world_poses = match target.compute_world_poses(&mid_frame.poses) {
+        Ok(w) => w,
+        Err(err) => return (false, format!("FK solve failed: {err}")),
+    };
+    let capsules = extract_cloth_collider_capsules(&target, &world_poses);
+    let rig_ok =
+        target.bones.len() == 19 && capsules.len() == 8 && retargeted.max_quat_norm_err < 1e-4;
+
+    let mut scene = sample_valid_scene_doc();
+    let digest_before = compute_scene_digest(&scene);
+    let mut history = SceneHistoryStack::new(DEFAULT_MAX_HISTORY_DEPTH);
+    let drag = GizmoDragInput {
+        node_id: "cam_main".to_owned(),
+        mode: GizmoMode::Translate,
+        axis: GizmoAxis::X,
+        delta: 1.13,
+        snap: SnapSettings {
+            translate_step: 0.25,
+            rotate_step_deg: 15.0,
+            scale_step: 0.1,
+            mode: SnapMode::Grid,
+        },
+    };
+    let gizmo_res = match compute_gizmo_edit(&scene, &drag) {
+        Ok(r) => r,
+        Err(err) => return (false, format!("gizmo compute failed: {err}")),
+    };
+    let snapped_ok = (gizmo_res.after.translation[0] - 1.25).abs() < 1e-5;
+    let edit_outcome = match apply_edit(&mut scene, &mut history, gizmo_res.command) {
+        Ok(o) => o,
+        Err(err) => return (false, format!("gizmo apply failed: {err}")),
+    };
+    let inspector = inspect_scene_hierarchy(&scene, Some("cam_main"));
+    let inspector_ok = inspector.validation.valid && inspector.selected.is_some();
+    let undo_outcome = match undo(&mut scene, &mut history) {
+        Ok(o) => o,
+        Err(err) => return (false, format!("gizmo undo failed: {err}")),
+    };
+    let undo_ok = edit_outcome.digest_after != digest_before
+        && undo_outcome.digest_after == digest_before
+        && compute_scene_digest(&scene) == digest_before;
+
+    let ok = rig_ok && snapped_ok && inspector_ok && undo_ok;
+    let detail = format!(
+        "bones={}, capsules={}, max_quat_err={:.2e}, snapped_ok={snapped_ok}, undo_restored={undo_ok}, inspector_valid={inspector_ok}",
+        target.bones.len(),
+        capsules.len(),
+        retargeted.max_quat_norm_err,
     );
     (ok, detail)
 }

@@ -34,15 +34,23 @@ bevy = { workspace = true, features = [
 ] }
 bevy_replicon = { workspace = true }
 ef-arena-ux = { workspace = true }
+ef-card-assets = { workspace = true }
+ef-cloth-hair-sim = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-game-shell = { workspace = true }
 ef-hsr-sets = { workspace = true }
+ef-mtg-corpus = { workspace = true }
+ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }
+ef-mtg-subgames = { workspace = true }
 ef-mtg-tutorial = { workspace = true }
 ef-net-commander = { workspace = true }
+ef-render-pathtrace = { workspace = true }
+ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
+ef-scene-studio = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-tabletop-3d = { workspace = true }

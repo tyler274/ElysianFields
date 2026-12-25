@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (17 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (20 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -107,12 +107,12 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn tools_list_exposes_exactly_seventeen_typed_tools() {
+fn tools_list_exposes_exactly_twenty_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 17, "expected exactly 17 MCP tools");
+    assert_eq!(tools.len(), 20, "expected exactly 20 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -132,6 +132,9 @@ fn tools_list_exposes_exactly_seventeen_typed_tools() {
         "import_mtg_set",
         "plan_swarm_rule_worklist",
         "audit_lfs_assets",
+        "select_render_tier",
+        "retarget_humanoid_clip",
+        "apply_gizmo_edit",
     ];
     for name in expected {
         let entry = tools
@@ -192,7 +195,7 @@ fn jsonrpc_error_codes_and_notifications() {
 }
 
 #[test]
-fn all_seventeen_tools_execute_end_to_end_via_jsonrpc() {
+fn all_twenty_tools_execute_end_to_end_via_jsonrpc() {
     // 1. lookup_cr_rule
     let cr_res = call_tool_rpc(10, "lookup_cr_rule", json!({ "query": "613.8b" }));
     assert_eq!(cr_res["match_kind"].as_str(), Some("exact_rule"));
@@ -263,7 +266,7 @@ fn all_seventeen_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(8));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(10));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -274,6 +277,16 @@ fn all_seventeen_tools_execute_end_to_end_via_jsonrpc() {
         Some("importer_and_lfs_gate")
     );
     assert_eq!(ci["checks"][7]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][8]["name"].as_str(),
+        Some("pathtrace_and_hosiery_ray_gate")
+    );
+    assert_eq!(ci["checks"][8]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][9]["name"].as_str(),
+        Some("rig_retarget_and_gizmo_gate")
+    );
+    assert_eq!(ci["checks"][9]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -387,6 +400,45 @@ fn all_seventeen_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(
         pen["draft_sim"]["seat_summaries"].as_array().map(Vec::len),
         Some(4)
+    );
+
+    // 13b. inspect_hsr_set planar expansion ("penacony-set2", "xianzhou", "amphoreus", "all")
+    let pe2 = call_tool_rpc(126, "inspect_hsr_set", json!({ "set": "penacony-set2" }));
+    assert_eq!(pe2["set_code"].as_str(), Some("PE2"));
+    assert_eq!(pe2["unique_cards"].as_u64(), Some(30));
+    assert_eq!(pe2["designated_commanders"].as_u64(), Some(5));
+
+    let xlu = call_tool_rpc(127, "inspect_hsr_set", json!({ "set": "xianzhou" }));
+    assert_eq!(xlu["set_code"].as_str(), Some("XLU"));
+    assert_eq!(xlu["unique_cards"].as_u64(), Some(20));
+
+    let amp = call_tool_rpc(128, "inspect_hsr_set", json!({ "set": "amphoreus" }));
+    assert_eq!(amp["set_code"].as_str(), Some("AMP"));
+    assert_eq!(amp["unique_cards"].as_u64(), Some(20));
+
+    let all_sets = call_tool_rpc(129, "inspect_hsr_set", json!({ "set": "all" }));
+    assert_eq!(all_sets["unique_cards"].as_u64(), Some(316));
+    assert_eq!(all_sets["full_descriptor_cards"].as_u64(), Some(316));
+    assert_eq!(all_sets["expansion_cards"].as_u64(), Some(70));
+    assert_eq!(all_sets["total_faces"].as_u64(), Some(317));
+    assert_eq!(all_sets["designated_commanders"].as_u64(), Some(10));
+    assert_eq!(all_sets["core_catalog_cards"].as_u64(), Some(37));
+    assert_eq!(all_sets["core_catalog"]["unique_cards"].as_u64(), Some(37));
+    assert_eq!(
+        all_sets["planar_expansion"]["penacony_set1_cards"].as_u64(),
+        Some(246)
+    );
+    assert_eq!(
+        all_sets["planar_expansion"]["penacony_set2_cards"].as_u64(),
+        Some(30)
+    );
+    assert_eq!(
+        all_sets["planar_expansion"]["xianzhou_luofu_cards"].as_u64(),
+        Some(20)
+    );
+    assert_eq!(
+        all_sets["planar_expansion"]["amphoreus_cards"].as_u64(),
+        Some(20)
     );
 
     // 14. generate_card_assets (mythics + path traversal rejected)
@@ -543,6 +595,100 @@ fn all_seventeen_tools_execute_end_to_end_via_jsonrpc() {
     );
     assert_eq!(lfs_fail["entries"].as_array().map(Vec::len), Some(1));
     let _ = fs::remove_dir_all(&lfs_dir);
+
+    // 18. select_render_tier (desktop-120 + mobile WebGPU + hosiery energy conservation)
+    let rt_desktop = call_tool_rpc(
+        35,
+        "select_render_tier",
+        json!({ "profile": "desktop-120", "hosiery_denier": 20.0 }),
+    );
+    assert_eq!(rt_desktop["passed"].as_bool(), Some(true));
+    assert_eq!(
+        rt_desktop["tier_plan"]["tier"].as_str(),
+        Some("Tier3NeuralAssisted")
+    );
+    assert_eq!(rt_desktop["bvh_smoke"]["hit"].as_bool(), Some(true));
+    assert_eq!(
+        rt_desktop["hosiery_bounce"]["energy_conserved"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(rt_desktop["frame_budget"]["passed"].as_bool(), Some(true));
+
+    let rt_mobile = call_tool_rpc(36, "select_render_tier", json!({ "profile": "mobile" }));
+    assert_eq!(rt_mobile["passed"].as_bool(), Some(true));
+    assert_eq!(
+        rt_mobile["tier_plan"]["tier"].as_str(),
+        Some("Tier4MobileWebGpu")
+    );
+
+    // 19. retarget_humanoid_clip (1.80 -> 1.52, 19 bones, 8 capsules)
+    let rig_res = call_tool_rpc(
+        37,
+        "retarget_humanoid_clip",
+        json!({ "source_scale": 1.80, "target_scale": 1.52, "gesture": "speak_calm" }),
+    );
+    assert_eq!(rig_res["passed"].as_bool(), Some(true));
+    assert_eq!(rig_res["bone_count"].as_u64(), Some(19));
+    assert_eq!(rig_res["capsule_count"].as_u64(), Some(8));
+    let quat_err = rig_res["max_quat_norm_err"].as_f64().expect("quat err");
+    assert!(
+        quat_err < 1e-4,
+        "expected max_quat_norm_err < 1e-4, got {quat_err}"
+    );
+    let ratio = rig_res["hip_scale_ratio"]
+        .as_f64()
+        .expect("hip_scale_ratio");
+    assert!(
+        (ratio - (1.52 / 1.80)).abs() < 1e-3,
+        "unexpected hip_scale_ratio: {ratio}"
+    );
+
+    // 20. apply_gizmo_edit (inline scene_json + snapped translate + traversal rejected)
+    let gizmo_res = call_tool_rpc(
+        38,
+        "apply_gizmo_edit",
+        json!({
+            "scene_json": scene_json,
+            "node_id": "cam_main",
+            "mode": "translate",
+            "axis": "x",
+            "delta": 1.13,
+            "snap_step": 0.25,
+        }),
+    );
+    assert_ne!(gizmo_res["digest_before"], gizmo_res["digest_after"]);
+    let after_x = gizmo_res["after_transform"]["translation"][0]
+        .as_f64()
+        .expect("after translation x");
+    assert!(
+        (after_x - 1.25).abs() < 1e-5,
+        "expected snapped x=1.25, got {after_x}"
+    );
+    assert_eq!(
+        gizmo_res["inspector"]["validation"]["valid"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        gizmo_res["inspector"]["selected"]["id"].as_str(),
+        Some("cam_main")
+    );
+    assert!(gizmo_res["updated_scene"]["nodes"].is_array());
+
+    let gizmo_traversal = call_rpc(
+        39,
+        "tools/call",
+        json!({
+            "name": "apply_gizmo_edit",
+            "arguments": {
+                "scene_path": "../escape.scene.json",
+                "node_id": "cam_main",
+                "mode": "translate",
+                "axis": "x",
+                "delta": 1.0,
+            }
+        }),
+    );
+    assert_eq!(gizmo_traversal["error"]["code"].as_i64(), Some(-32602));
 }
 
 #[test]
@@ -589,7 +735,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(17));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(20));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -605,8 +751,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(17));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(17));
+    assert_eq!(list_json["count"].as_u64(), Some(20));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(20));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -620,7 +766,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(8));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(10));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -848,6 +994,100 @@ fn ef_cli_import_and_lfs_audit_subcommands() {
     assert_eq!(lfs_bad.status.code(), Some(1));
     let bad_json: Value = serde_json::from_slice(&lfs_bad.stdout).expect("valid bad audit JSON");
     assert_eq!(bad_json["passed"].as_bool(), Some(false));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn ef_cli_render_rig_and_scene_gizmo_subcommands() {
+    let render_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["render", "check", "--profile", "desktop-120", "--json"])
+        .output()
+        .expect("spawn ef-cli render check");
+    assert!(
+        render_out.status.success(),
+        "render check failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&render_out.stdout),
+        String::from_utf8_lossy(&render_out.stderr)
+    );
+    let render_json: Value = serde_json::from_slice(&render_out.stdout).expect("valid render JSON");
+    assert_eq!(render_json["passed"].as_bool(), Some(true));
+    assert_eq!(render_json["bvh_smoke"]["hit"].as_bool(), Some(true));
+    assert_eq!(
+        render_json["hosiery_bounce"]["energy_conserved"].as_bool(),
+        Some(true)
+    );
+
+    let rig_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "rig",
+            "retarget",
+            "--source-scale",
+            "1.80",
+            "--target-scale",
+            "1.52",
+            "--gesture",
+            "speak_calm",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli rig retarget");
+    assert!(
+        rig_out.status.success(),
+        "rig retarget failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&rig_out.stdout),
+        String::from_utf8_lossy(&rig_out.stderr)
+    );
+    let rig_json: Value = serde_json::from_slice(&rig_out.stdout).expect("valid rig JSON");
+    assert_eq!(rig_json["passed"].as_bool(), Some(true));
+    assert_eq!(rig_json["bone_count"].as_u64(), Some(19));
+    assert_eq!(rig_json["capsule_count"].as_u64(), Some(8));
+
+    let tmp = unique_temp_dir("cli_gizmo");
+    fs::create_dir_all(&tmp).expect("create temp dir");
+    let scene_path = tmp.join("parlor_car.scene.json");
+    fs::write(
+        &scene_path,
+        serde_json::to_string_pretty(&sample_scene()).unwrap(),
+    )
+    .expect("write scene JSON");
+
+    let gizmo_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "scene",
+            "gizmo",
+            "--scene",
+            &scene_path.display().to_string(),
+            "--node",
+            "cam_main",
+            "--mode",
+            "translate",
+            "--axis",
+            "x",
+            "--delta",
+            "1.13",
+            "--snap-step",
+            "0.25",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli scene gizmo");
+    assert!(
+        gizmo_out.status.success(),
+        "scene gizmo failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&gizmo_out.stdout),
+        String::from_utf8_lossy(&gizmo_out.stderr)
+    );
+    let gizmo_json: Value = serde_json::from_slice(&gizmo_out.stdout).expect("valid gizmo JSON");
+    assert_ne!(gizmo_json["digest_before"], gizmo_json["digest_after"]);
+    let x = gizmo_json["after_transform"]["translation"][0]
+        .as_f64()
+        .expect("translation x");
+    assert!((x - 1.25).abs() < 1e-5, "expected snapped x=1.25, got {x}");
+    assert_eq!(
+        gizmo_json["inspector"]["validation"]["valid"].as_bool(),
+        Some(true)
+    );
 
     let _ = fs::remove_dir_all(&tmp);
 }
