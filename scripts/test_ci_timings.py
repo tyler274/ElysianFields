@@ -156,7 +156,7 @@ class CiTimingsTests(unittest.TestCase):
                     "--summary",
                     str(out_md),
                 ],
-                api=_fake_api(event="pull_request", native_secs=300, total_end_sec=310),
+                api=_fake_api(event="pull_request", native_secs=420, total_end_sec=430),
             )
             self.assertEqual(rc, 1)
             md = out_md.read_text(encoding="utf-8")
