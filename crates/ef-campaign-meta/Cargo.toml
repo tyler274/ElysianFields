@@ -1,0 +1,20 @@
+[package]
+name = "ef-campaign-meta"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Cross-genre Astral Express Parlor Car meta-campaign hub, 6-world progression DAG, 51 Stage3D act slots, Trailblazer aspect unlocks, Spoiler Firewall, and checksummed save persistence."
+
+[dependencies]
+ef-hsr-sets = { workspace = true }
+ef-roguelike-core = { workspace = true }
+ef-roguelike-pvpve = { workspace = true }
+ef-stage3d-core = { workspace = true }
+ef-story-duel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "ef-gpu-golden"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Multi-backend GPU golden capture specs, monotonic PSNR/SSIM/OKLab-Edge ratchet verifier, diff-heatmap regression emitter, and Git-LFS golden PNG auditing."
+
+[dependencies]
+ef-diff-render = { workspace = true }
+ef-mtg-importer = { workspace = true }
+ef-render-pathtrace = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

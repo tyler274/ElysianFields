@@ -1,0 +1,17 @@
+[package]
+name = "ef-lfs-publisher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Git-LFS staging promoter, content-addressed CDN pack index builder, zero-duplicate delta diffing, and argv-only git-lfs upload plan emitter."
+
+[dependencies]
+ef-card-assets = { workspace = true }
+ef-mtg-importer = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
