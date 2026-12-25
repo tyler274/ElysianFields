@@ -1,15 +1,23 @@
-//! Twelve typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Fourteen typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ef_asset_pipeline::{
     ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AtlasRectInput, AudioStemSpec, BoneDef,
     BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
     HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec, StemKind,
     VertexSkinSample, validate_asset_manifest,
+};
+use ef_card_assets::{
+    CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
+    penacony_mythic_asset_inputs,
+};
+use ef_hsr_sets::{
+    CardRarity, DraftPodReport, HsrCardSpec, PENACONY_FACE_COUNT, PENACONY_SET_SIZE, full_catalog,
+    hss_set, jarilo_set, penacony_full_set, penacony_set_stats, simulate_penacony_draft,
 };
 use ef_mtg_corpus::{
     CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
@@ -51,6 +59,21 @@ pub const EXPECTED_SHOWCASE_CARD_COUNT: usize = 26;
 /// Expected number of Judge Scenarios in `ef-mtg-corpus`.
 pub const EXPECTED_JUDGE_SCENARIO_COUNT: usize = 20;
 
+/// Expected number of Penacony (`PEN`) unique cards.
+pub const EXPECTED_PENACONY_CARD_COUNT: usize = PENACONY_SET_SIZE;
+
+/// Expected number of Penacony (`PEN`) total faces including DFC back faces.
+pub const EXPECTED_PENACONY_FACE_COUNT: usize = PENACONY_FACE_COUNT;
+
+/// Expected number of Penacony (`PEN`) designated commanders.
+pub const EXPECTED_PENACONY_COMMANDER_COUNT: usize = 5;
+
+/// Expected number of Penacony (`PEN`) drafted cards across 4 seats.
+pub const EXPECTED_PENACONY_DRAFTED_COUNT: usize = 240;
+
+/// Expected number of Penacony (`PEN`) Mythic cards.
+pub const EXPECTED_PENACONY_MYTHIC_COUNT: usize = 16;
+
 /// Default regression threshold percentage for `perf-baseline.json` comparisons.
 const DEFAULT_MAX_REGRESSION_PCT: f64 = 10.0;
 
@@ -78,7 +101,7 @@ pub fn resolve_default_cr_path() -> PathBuf {
         .join(DEFAULT_CR_RELATIVE_PATH)
 }
 
-/// Returns all 12 registered typed tool definitions with JSON Schemas.
+/// Returns all 14 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -179,7 +202,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, and sample Scene Studio validation.",
+            description: "Run full headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, and Penacony 246-card set + Mythic asset smoke pass.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -247,10 +270,38 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "inspect_hsr_set",
+            description: "Inspect HSR card set counts (penacony, hss, jarilo-vi, or all), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "set": { "type": "string", "enum": ["penacony", "hss", "jarilo-vi", "all"], "description": "Target HSR set identifier (default penacony)." },
+                    "draft_sim": { "type": "boolean", "description": "Run deterministic 4-player Penacony Commander Draft simulation (default false)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic SplitMix64 seed for draft simulation." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "generate_card_assets",
+            description: "Generate deterministic 2D (SVG/PNG/PoT atlas), 3D (GLB slabs + 5-bone summon rigs + hosiery sidecars), and Audio (PCM WAV cues) card assets for an HSR set into out_dir and return the build report summary.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "set": { "type": "string", "enum": ["penacony", "hss", "jarilo-vi"], "description": "Target HSR set identifier (default penacony)." },
+                    "out_dir": { "type": "string", "description": "Output directory path (non-empty, rejects '..' traversal)." },
+                    "scope": { "type": "string", "enum": ["mythics", "full"], "description": "Generation scope: mythics only or full set (default mythics)." },
+                    "profile": { "type": "string", "enum": ["non-commercial", "non_commercial", "commercial"], "description": "Distribution licensing profile for audio gating (default non-commercial)." }
+                },
+                "required": ["out_dir"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 12 typed tools with JSON arguments.
+/// Strictly dispatches one of the 14 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -275,6 +326,8 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "inspect_scene" => handle_inspect_scene(&map),
         "apply_scene_edit" => handle_apply_scene_edit(&map),
         "validate_script_graph" => handle_validate_script_graph(&map),
+        "inspect_hsr_set" => handle_inspect_hsr_set(&map),
+        "generate_card_assets" => handle_generate_card_assets(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -1441,6 +1494,69 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": format!("scene_id={}, issues={}, digest={scene_digest:016x}", sample_scene.scene_id, scene_report.issues.len()),
     }));
 
+    // 7. Penacony 246-card set integrity, deterministic 4p draft, and Mythic asset smoke pass.
+    let pen_stats = penacony_set_stats();
+    let pen_counts_ok = pen_stats.total_cards == EXPECTED_PENACONY_CARD_COUNT
+        && pen_stats.total_faces == EXPECTED_PENACONY_FACE_COUNT
+        && pen_stats.designated_commanders == EXPECTED_PENACONY_COMMANDER_COUNT;
+    let (pen_draft_ok, pen_draft_detail) = match simulate_penacony_draft(seed) {
+        Ok(report) => {
+            let all_decks_legal = report.seats.iter().all(|s| s.is_legal_commander_deck);
+            let ok =
+                report.total_drafted_cards == EXPECTED_PENACONY_DRAFTED_COUNT && all_decks_legal;
+            (
+                ok,
+                format!(
+                    "drafted={}/{EXPECTED_PENACONY_DRAFTED_COUNT}, all_decks_legal={all_decks_legal}, draft_hash={:016x}",
+                    report.total_drafted_cards, report.draft_hash
+                ),
+            )
+        }
+        Err(err) => (false, format!("draft_error={err}")),
+    };
+    let mythic_inputs = penacony_mythic_asset_inputs();
+    let smoke_dir = unique_smoke_temp_dir("pen_mythic_ci");
+    let smoke_cfg = CardAssetBuildConfig {
+        distribution_profile: DistributionProfile::NonCommercial,
+        ..CardAssetBuildConfig::default()
+    };
+    let (pen_assets_ok, pen_assets_detail) = match generate_card_assets_for_inputs(
+        "pen",
+        &mythic_inputs,
+        &smoke_dir,
+        &smoke_cfg,
+    ) {
+        Ok(asset_report) => {
+            let ok = asset_report.total_cards == EXPECTED_PENACONY_MYTHIC_COUNT
+                && asset_report.mesh_validation_passed
+                && asset_report.material_validation_passed
+                && asset_report.audio_validation_passed;
+            (
+                ok,
+                format!(
+                    "mythics={}/{EXPECTED_PENACONY_MYTHIC_COUNT}, atlas={}x{}, bundle_hash={:016x}",
+                    asset_report.total_cards,
+                    asset_report.atlas_width,
+                    asset_report.atlas_height,
+                    asset_report.bundle_hash
+                ),
+            )
+        }
+        Err(err) => (false, format!("asset_error={err}")),
+    };
+    let _ = fs::remove_dir_all(&smoke_dir);
+    let pen_ok = pen_counts_ok && pen_draft_ok && pen_assets_ok;
+    checks.push(json!({
+        "name": "penacony_set_and_assets",
+        "passed": pen_ok,
+        "detail": format!(
+            "cards={}/{EXPECTED_PENACONY_CARD_COUNT}, faces={}/{EXPECTED_PENACONY_FACE_COUNT}, commanders={}/{EXPECTED_PENACONY_COMMANDER_COUNT}, {pen_draft_detail}, {pen_assets_detail}",
+            pen_stats.total_cards,
+            pen_stats.total_faces,
+            pen_stats.designated_commanders
+        ),
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -1467,6 +1583,7 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && corpus_ok
         && asset_summary.passed
         && scene_report.valid
+        && pen_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -1621,6 +1738,325 @@ fn handle_validate_script_graph(
         "topological_order": report.topo_order,
         "cycle_nodes": report.cycle_nodes,
         "issues": report.issues,
+    }))
+}
+
+fn unique_smoke_temp_dir(label: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    std::env::temp_dir().join(format!(
+        "ef_engine_mcp_{label}_{}_{nanos}",
+        std::process::id()
+    ))
+}
+
+fn validate_safe_out_dir(raw: &str) -> Result<PathBuf, EngineMcpError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'out_dir' must be non-empty".to_owned(),
+        ));
+    }
+    if trimmed.contains('\0') {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'out_dir' must not contain null bytes".to_owned(),
+        ));
+    }
+    let path = Path::new(trimmed);
+    for component in path.components() {
+        if matches!(component, Component::ParentDir) {
+            return Err(EngineMcpError::InvalidParams(format!(
+                "parameter 'out_dir' must not contain '..' path traversal: '{trimmed}'"
+            )));
+        }
+    }
+    Ok(path.to_path_buf())
+}
+
+fn draft_report_to_json(report: &DraftPodReport) -> Value {
+    let all_decks_legal = report.seats.iter().all(|s| s.is_legal_commander_deck);
+    let seat_summaries: Vec<Value> = report
+        .seats
+        .iter()
+        .map(|s| {
+            json!({
+                "seat_index": s.seat_index,
+                "commander_id": s.commander_id.as_str(),
+                "commander_name": s.commander_name,
+                "commander_color_identity": s.commander_color_identity.to_string(),
+                "drafted_pool_size": s.drafted_pool_size,
+                "on_color_drafted_count": s.on_color_drafted_count,
+                "off_color_drafted_count": s.off_color_drafted_count,
+                "basic_filler_count": s.basic_filler_count,
+                "deck_total_size": s.deck_total_size,
+                "is_legal_commander_deck": s.is_legal_commander_deck,
+            })
+        })
+        .collect();
+
+    json!({
+        "seed": report.seed,
+        "draft_hash": report.draft_hash,
+        "draft_hash_hex": format!("{:016x}", report.draft_hash),
+        "total_pool_size": report.total_pool_size,
+        "drafted_count": report.total_drafted_cards,
+        "leftover_count": report.leftover_card_ids.len(),
+        "all_decks_legal": all_decks_legal,
+        "seat_summaries": seat_summaries,
+    })
+}
+
+fn count_by_rarity(cards: &[HsrCardSpec]) -> (usize, usize, usize, usize) {
+    let mut commons = 0usize;
+    let mut uncommons = 0usize;
+    let mut rares = 0usize;
+    let mut mythics = 0usize;
+    for card in cards {
+        match card.rarity {
+            CardRarity::Common => commons += 1,
+            CardRarity::Uncommon => uncommons += 1,
+            CardRarity::Rare => rares += 1,
+            CardRarity::Mythic => mythics += 1,
+        }
+    }
+    (commons, uncommons, rares, mythics)
+}
+
+fn handle_inspect_hsr_set(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let set_raw = opt_str(map, "set")?.unwrap_or("penacony");
+    let set_norm = set_raw.trim().to_ascii_lowercase();
+    let draft_sim = opt_bool(map, "draft_sim", false)?;
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+
+    match set_norm.as_str() {
+        "penacony" => {
+            let stats = penacony_set_stats();
+            let records = penacony_full_set();
+            let hosiery_tagged_count = records
+                .iter()
+                .filter(|r| r.assets.hosiery_preset_key.is_some())
+                .count();
+            let sample_commanders: Vec<Value> = records
+                .iter()
+                .filter(|r| r.assets.is_designated_commander)
+                .map(|r| {
+                    json!({
+                        "id": r.spec.id.as_str(),
+                        "collector_number": r.assets.collector_number,
+                        "name": r.spec.name,
+                        "back_face_name": r.assets.back_face_name,
+                        "color_identity": r.spec.color_identity.to_string(),
+                        "summon_3d_archetype": r.assets.summon_3d_archetype,
+                        "hosiery_preset_key": r.assets.hosiery_preset_key,
+                    })
+                })
+                .collect();
+            let draft_payload = if draft_sim {
+                Some(draft_report_to_json(&simulate_penacony_draft(seed)?))
+            } else {
+                None
+            };
+
+            Ok(json!({
+                "set": "penacony",
+                "unique_cards": stats.total_cards,
+                "total_faces": stats.total_faces,
+                "commons": stats.common.total(),
+                "uncommons": stats.uncommon.total(),
+                "rares": stats.rare.total(),
+                "mythics": stats.mythic.total(),
+                "designated_commanders": stats.designated_commanders,
+                "double_faced_cards": stats.double_faced_cards,
+                "hosiery_tagged_count": hosiery_tagged_count,
+                "sample_commanders": sample_commanders,
+                "rarity_breakdown": {
+                    "common": stats.common,
+                    "uncommon": stats.uncommon,
+                    "rare": stats.rare,
+                    "mythic": stats.mythic,
+                },
+                "draft_sim": draft_payload,
+            }))
+        }
+        "hss" | "jarilo-vi" | "all" => {
+            let cards = match set_norm.as_str() {
+                "hss" => hss_set(),
+                "jarilo-vi" => jarilo_set(),
+                _ => full_catalog(),
+            };
+            if draft_sim && set_norm != "all" {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "draft_sim is only supported for set 'penacony' or 'all', got '{set_norm}'"
+                )));
+            }
+            let (commons, uncommons, rares, mythics) = count_by_rarity(&cards);
+            let inputs: Vec<CardAssetInput> = cards
+                .iter()
+                .enumerate()
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect();
+            let hosiery_tagged_count = inputs
+                .iter()
+                .filter(|inp| inp.hosiery_preset_key.is_some())
+                .count();
+            let sample_commanders: Vec<Value> = cards
+                .iter()
+                .filter(|c| c.can_be_commander)
+                .take(5)
+                .map(|c| {
+                    json!({
+                        "id": c.id.as_str(),
+                        "name": c.name,
+                        "color_identity": c.color_identity.to_string(),
+                        "set": c.set.as_code(),
+                    })
+                })
+                .collect();
+            let designated_commanders = if set_norm == "all" {
+                EXPECTED_PENACONY_COMMANDER_COUNT
+            } else {
+                0
+            };
+            let draft_payload = if draft_sim {
+                Some(draft_report_to_json(&simulate_penacony_draft(seed)?))
+            } else {
+                None
+            };
+
+            Ok(json!({
+                "set": set_norm,
+                "unique_cards": cards.len(),
+                "total_faces": cards.len(),
+                "commons": commons,
+                "uncommons": uncommons,
+                "rares": rares,
+                "mythics": mythics,
+                "designated_commanders": designated_commanders,
+                "double_faced_cards": 0,
+                "hosiery_tagged_count": hosiery_tagged_count,
+                "sample_commanders": sample_commanders,
+                "draft_sim": draft_payload,
+            }))
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid set '{other}' (expected 'penacony', 'hss', 'jarilo-vi', or 'all')"
+        ))),
+    }
+}
+
+fn handle_generate_card_assets(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let set_norm = opt_str(map, "set")?
+        .unwrap_or("penacony")
+        .trim()
+        .to_ascii_lowercase();
+    let out_dir_raw = opt_str(map, "out_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'out_dir'".to_owned())
+    })?;
+    let out_dir = validate_safe_out_dir(out_dir_raw)?;
+    let scope = opt_str(map, "scope")?
+        .unwrap_or("mythics")
+        .trim()
+        .to_ascii_lowercase();
+    let profile_raw = opt_str(map, "profile")?.unwrap_or("non-commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    let (set_code, inputs): (&str, Vec<CardAssetInput>) = match (set_norm.as_str(), scope.as_str())
+    {
+        ("penacony", "mythics") => ("pen", penacony_mythic_asset_inputs()),
+        ("penacony", "full") => ("pen", penacony_asset_inputs()),
+        ("hss", "mythics") => (
+            "hss",
+            hss_set()
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.rarity == CardRarity::Mythic)
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        ("hss", "full") => (
+            "hss",
+            hss_set()
+                .iter()
+                .enumerate()
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        ("jarilo-vi", "mythics") => (
+            "jrl",
+            jarilo_set()
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.rarity == CardRarity::Mythic)
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        ("jarilo-vi", "full") => (
+            "jrl",
+            jarilo_set()
+                .iter()
+                .enumerate()
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        (set_other, scope_other) => {
+            if !matches!(set_other, "penacony" | "hss" | "jarilo-vi") {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "invalid set '{set_other}' (expected 'penacony', 'hss', or 'jarilo-vi')"
+                )));
+            }
+            return Err(EngineMcpError::InvalidParams(format!(
+                "invalid scope '{scope_other}' (expected 'mythics' or 'full')"
+            )));
+        }
+    };
+
+    let config = CardAssetBuildConfig {
+        distribution_profile: profile,
+        ..CardAssetBuildConfig::default()
+    };
+    let start = Instant::now();
+    let report = generate_card_assets_for_inputs(set_code, &inputs, &out_dir, &config)?;
+    let elapsed_ms_val = elapsed_ms(start);
+    let total_bytes = report.total_svg_bytes
+        + report.total_png_bytes
+        + report.total_glb_bytes
+        + report.total_wav_bytes
+        + report.total_sidecar_bytes;
+    let passed = report.mesh_validation_passed
+        && report.material_validation_passed
+        && report.audio_validation_passed;
+
+    Ok(json!({
+        "passed": passed,
+        "set": set_norm,
+        "set_code": report.set_code,
+        "scope": scope,
+        "profile": match profile {
+            DistributionProfile::Commercial => "commercial",
+            DistributionProfile::NonCommercial => "non-commercial",
+        },
+        "out_dir": out_dir.display().to_string(),
+        "manifest_path": out_dir.join("set_asset_manifest.json").display().to_string(),
+        "total_cards": report.total_cards,
+        "total_svg_bytes": report.total_svg_bytes,
+        "total_png_bytes": report.total_png_bytes,
+        "total_glb_bytes": report.total_glb_bytes,
+        "total_wav_bytes": report.total_wav_bytes,
+        "total_sidecar_bytes": report.total_sidecar_bytes,
+        "total_bytes": total_bytes,
+        "atlas_width": report.atlas_width,
+        "atlas_height": report.atlas_height,
+        "atlas_utilization": report.atlas_utilization,
+        "mesh_validation_passed": report.mesh_validation_passed,
+        "material_validation_passed": report.material_validation_passed,
+        "audio_validation_passed": report.audio_validation_passed,
+        "craft_plan_count": report.craft_plan_count,
+        "bundle_hash": report.bundle_hash,
+        "bundle_hash_hex": format!("{:016x}", report.bundle_hash),
+        "elapsed_ms": elapsed_ms_val,
     }))
 }
 

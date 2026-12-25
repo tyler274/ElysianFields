@@ -16,6 +16,7 @@ path = "src/bin/ef-engine-mcp.rs"
 
 [dependencies]
 ef-asset-pipeline = { workspace = true }
+ef-card-assets = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-mtg-corpus = { workspace = true }

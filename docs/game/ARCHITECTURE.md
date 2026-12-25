@@ -7,7 +7,7 @@ Authoritative architecture specification for the **Elysian Fields** clean-room c
 ## 1. Architectural Principles
 
 1. **Core P0 product pillar.** Full MTG + Commander rules simulation, enjoyable single-player story encounters, multiplayer 4-player Commander pods, and gentle, live-switchable new-player tutorialization form one unified P0 pillar (see [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)). Onboarding executes directly on the real rules engine rather than a simplified substitute.
-2. **Single authoritative domain state.** Rules evaluation, adaptive tutorial guidance, multiplayer politics and hidden-information redaction, typed card blueprints, HSR planar mechanics, story/pod orchestration, endgame roguelike, economy & PvPvE betrayal progression, headless UX planning, deterministic soak verification, 120 Hz hair/cloth/hosiery physics math, recursive subgames/dependencies, universal Oracle IR compilation, extended multiplayer corpus verification, asset validation/atlas/audio tooling, declarative Scene Studio authoring, unified CLI/MCP tooling, campaign progression, and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-asset-pipeline`, `ef-scene-studio`, `ef-engine-mcp`). ECS presentation and app crates (`ef-game-shell`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-roguelike-ui`, `ef-game-app`) complete the **27-crate game subsystem**. Clients render projections and submit typed commands; clients never hold a second authoritative game store. See [`UNIVERSAL_MTG_ENGINE_AND_MCP.md`](./UNIVERSAL_MTG_ENGINE_AND_MCP.md) and [`ASSET_TOOLING_AND_BEVY_STUDIO.md`](./ASSET_TOOLING_AND_BEVY_STUDIO.md) for the universal engine, developer CLI/MCP, asset pipeline, and Scene Studio specifications.
+2. **Single authoritative domain state.** Rules evaluation, adaptive tutorial guidance, multiplayer politics and hidden-information redaction, typed card blueprints, HSR planar mechanics, story/pod orchestration, endgame roguelike, economy & PvPvE betrayal progression, headless UX planning, deterministic soak verification, 120 Hz hair/cloth/hosiery physics math, recursive subgames/dependencies, universal Oracle IR compilation, extended multiplayer corpus verification, asset validation/atlas/audio tooling, headless 2D/3D/audio card asset generation, declarative Scene Studio authoring, unified CLI/MCP tooling, campaign progression, and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-asset-pipeline`, `ef-card-assets`, `ef-scene-studio`, `ef-engine-mcp`). ECS presentation and app crates (`ef-game-shell`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-roguelike-ui`, `ef-game-app`) complete the **28-crate game subsystem**. Clients render projections and submit typed commands; clients never hold a second authoritative game store. See [`UNIVERSAL_MTG_ENGINE_AND_MCP.md`](./UNIVERSAL_MTG_ENGINE_AND_MCP.md), [`ASSET_TOOLING_AND_BEVY_STUDIO.md`](./ASSET_TOOLING_AND_BEVY_STUDIO.md), and [`CARD_ASSET_PRODUCTION.md`](./CARD_ASSET_PRODUCTION.md) for the universal engine, developer CLI/MCP, asset pipeline, card asset production, and Scene Studio specifications.
 3. **Headless core purity.** Domain and server crates never depend on `bevy_render`, `wgpu`, windowing, audio backends, or browser APIs. Workspace architecture tests in `ef-boundaries` enforce this boundary continuously.
 4. **Compile-time invariants.** Card zones, phases, steps, colors, mana costs, loss conditions, guidance tiers, distribution profiles, and stage zones are modeled as exhaustive Rust enums and newtypes with `#[lints] workspace = true` (`edition = "2024"`, Rust toolchain pinned by `rust-toolchain.toml`). Boolean flag soup, raw stringly-typed IDs, and wildcard fallback arms are prohibited.
 5. **Dual-target delivery.** The client targets native desktop (Linux, macOS, Windows) and WebAssembly (`wasm32-unknown-unknown`) mounted under the `/elysianfields` subpath. Release builds use symbol stripping and ThinLTO to stay within CI size and latency budgets.
@@ -38,8 +38,9 @@ flowchart TB
         ORACLE["ef-mtg-oracle\n23 layouts, Oracle-to-IR\n& 26 wild showcase cards"]
         CORPUS["ef-mtg-corpus\n6 multiplayer formats, 20 Judge\nScenarios & 120-game corpus"]
         ASSETS["ef-asset-pipeline\nMesh/rig, PoT atlas, PBR/hosiery\nsidecars, audio & Craft plans"]
+        CARDASSETS["ef-card-assets\nHeadless 2D SVG/PNG, 3D GLB\n& PCM WAV card generator (PEN 246)"]
         STUDIO["ef-scene-studio\nEfSceneDoc, Undo/Redo stack\n& SceneScriptGraph DAG"]
-        MCP["ef-engine-mcp\nef-cli & stdio JSON-RPC 2.0\nMCP server (12 typed tools)"]
+        MCP["ef-engine-mcp\nef-cli & stdio JSON-RPC 2.0\nMCP server (14 typed tools)"]
     end
 
     subgraph Presentation["Bevy 0.20.1 ECS Presentation, Physics, Replication & App Layer (7 Crates)"]
@@ -117,12 +118,18 @@ flowchart TB
     CR --> CORPUS
     CLOTHHAIR --> ASSETS
     STAGE --> ASSETS
+    HSRSETS --> CARDASSETS
+    ASSETS --> CARDASSETS
+    CLOTHHAIR --> CARDASSETS
+    VFX --> CARDASSETS
     CR --> MCP
     RULES --> MCP
     SUBGAMES --> MCP
     ORACLE --> MCP
     CORPUS --> MCP
     ASSETS --> MCP
+    CARDASSETS --> MCP
+    HSRSETS --> MCP
     STUDIO --> MCP
     Dormant -. "inactive feature gate only" .- Presentation
 ```
@@ -135,10 +142,10 @@ flowchart TB
 | Physics & Secondary Motion | `avian3d 0.8.0` + `ef-cloth-hair-sim` | Card deal/hover/slam springs, grave/exile stacks, tabletop dice/tokens, plus `120 Hz` XPBD Cosserat hair, garment cloth & hosiery simulation | Deterministic fixed timestep decoupled from render FPS; see [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md) |
 | Multiplayer Replication | `bevy_replicon 0.45.11` | Server-authoritative entity/state replication, per-client visibility filtering, typed client commands | Native UDP/WebTransport + `wasm32` WebSocket/WebTransport transport |
 | Accessibility | `AccessKit 0.24.1` | Semantic UI tree for hand, battlefield, stack rail, priority controls, roguelike/Currency Wars panels, card oracle text, and stage subtitles | Full keyboard & screen-reader parity alongside 3D mouse/touch gestures |
-| Rules, Domain & Tooling (20 Pure-Rust Crates) | `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-asset-pipeline`, `ef-scene-studio`, `ef-engine-mcp` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero `bevy_render`/`wgpu`/OS dependencies | Compiles identically on host, server, and `wasm32` (CLI/MCP binaries target host) |
+| Rules, Domain & Tooling (21 Pure-Rust Crates) | `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-asset-pipeline`, `ef-card-assets`, `ef-scene-studio`, `ef-engine-mcp` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero `bevy_render`/`wgpu`/OS dependencies | Compiles identically on host, server, and `wasm32` (CLI/MCP binaries target host) |
 | ECS Presentation & App (7 Crates) | `ef-game-shell`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-roguelike-ui`, `ef-game-app` | Bevy `0.20.1` shell, tabletop physics, hidden-info multiplayer, WGSL summon VFX, VRM stage theater, roguelike UI presenter, and runnable vertical-slice binary | Default features remain headless; `ef-game-app/native-window` gates `bevy_render`/`bevy_winit` |
 
-### 2.2 Complete 27-Crate Game Inventory
+### 2.2 Complete 28-Crate Game Inventory
 
 | # | Crate | Layer | Key Dependencies / Scope |
 | --- | --- | --- | --- |
@@ -168,7 +175,8 @@ flowchart TB
 | 24 | `ef-mtg-corpus` | Headless QA | 6 multiplayer format harnesses, 20 Judge Scenarios, deterministic 120-game corpus & FNV-1a hash |
 | 25 | `ef-asset-pipeline` | Headless Tooling | glTF/VRM skinning validation, PoT atlas packing, PBR/hosiery sidecars, audio gate & Craft plans |
 | 26 | `ef-scene-studio` | Headless Studio | `EfSceneDoc` validator/digest, bounded Undo/Redo stack, `SceneScriptGraph` DAG & plugin |
-| 27 | `ef-engine-mcp` | Headless CLI / MCP | Unified `ef-cli` developer CLI and stdio JSON-RPC 2.0 `ef-engine-mcp` server (12 typed tools) |
+| 27 | `ef-engine-mcp` | Headless CLI / MCP | Unified `ef-cli` developer CLI and stdio JSON-RPC 2.0 `ef-engine-mcp` server (14 typed tools) |
+| 28 | `ef-card-assets` | Headless Tooling | Pure-Rust 2D (`SVG`/`PNG`/PoT atlas), 3D (glTF 2.0 `.glb` slabs & 5-bone summon rigs + hosiery sidecars), Audio (PCM `.wav`) & `PEN` 246-card bridge |
 
 ---
 
@@ -197,6 +205,7 @@ flowchart TB
 - **`ef-arena-ux`**: Headless Arena-grade UX planner computing auto-tapper previews, CR 500–514 priority stops, stack/combat preview projections, Bezier targeting arc descriptors, and adaptive onboarding tooltips (zero `bevy_render`/`wgpu` dependencies).
 - **`ef-qa-soak`**: Deterministic multi-game Commander, tutorial, constructed, and roguelike soak harness verifying invariants across 1,000+ offline simulations in `< 2 s` (zero `bevy_render`/`wgpu` dependencies).
 - **`ef-cloth-hair-sim`**: Pure-Rust deterministic `120 Hz` XPBD Cosserat hair guide-strand solver, panel garment cloth solver, and strain-coupled stockings/fishnets Beer–Lambert optical model (zero Bevy/`bevy_render`/`wgpu` dependencies; detailed in [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md)).
+- **`ef-card-assets`**: Pure-Rust headless 2D (`SVG`/`PNG`/PoT atlas), 3D (glTF 2.0 `.glb` slabs & 5-bone skinned humanoid summon rigs + hosiery sidecars), and Audio (16-bit PCM `.wav` cues) card asset generator bridging the 246-card (247-face) Penacony set (`ef-hsr-sets::penacony_full`) through `ef-asset-pipeline` validators (zero GPU/window dependencies; detailed in [`CARD_ASSET_PRODUCTION.md`](./CARD_ASSET_PRODUCTION.md)).
 
 ### 3.2 ECS Presentation, Networking & Client UX Crates
 
@@ -266,7 +275,7 @@ Traditional desktop card-engine clients often leak full board internals or block
 
 Elysian Fields shares a repository with the dormant clinical product suite (`ef-clinic-*`, `ef-mobile-*`, `ef-connected-care`, `ef-clinical-lib`, `ef-patient-bank`, `ef-extension`, `ef-public-site`). Strict product isolation rules keep these boundaries permanent:
 
-1. **Zero game-to-clinic imports.** No crate under the 27-crate game subsystem (`ef-mtg-*`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-*`, `ef-currency-wars`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-asset-pipeline`, `ef-scene-studio`, `ef-engine-mcp`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
+1. **Zero game-to-clinic imports.** No crate under the 28-crate game subsystem (`ef-mtg-*`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-*`, `ef-currency-wars`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-asset-pipeline`, `ef-card-assets`, `ef-scene-studio`, `ef-engine-mcp`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
 2. **Zero clinic-to-game imports.** Clinical crates never import Bevy game assets, card engines, or stage-play manifests.
 3. **Feature & route gate only.** The game launcher exposes the clinic suite conceptually as an inactive, unmounted cartridge slot (see `INSCRYPTION_META_DESIGN.md`). Enabling any bridge requires an explicit workspace feature flag and separate authenticated process boundary so zero protected health data, clinical accounts, or clinical persistence ever enter a game bundle.
 4. **Automated enforcement.** `ef-boundaries` validates dependency graphs and forbids cross-product leakage during workspace checks.
@@ -275,7 +284,7 @@ Elysian Fields shares a repository with the dormant clinical product suite (`ef-
 
 ## 6. Workspace Crate Roadmap (`G0`–`G11`)
 
-For the Wave `P1`–`P3` pre-production execution plan and vertical-slice exit criteria, see [`PREPRODUCTION_ROADMAP.md`](./PREPRODUCTION_ROADMAP.md). For 3D card/rig/shader/audio contracts and `/elysianfields` `wasm32` streaming budgets, see [`ASSET_AND_AUDIO_PIPELINE.md`](./ASSET_AND_AUDIO_PIPELINE.md). For `120 Hz` hair, garment cloth, and physically-accurate stockings/fishnets simulation and shading, see [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md). For tiered hardware path tracing (`bevy_solari 0.20.1`), pluggable upscalers, neural rendering, demodulation guide buffers, and VRAM/frame-time budgets, see [`PATH_TRACING_NEURAL_RENDERING.md`](./PATH_TRACING_NEURAL_RENDERING.md).
+For the Wave `P1`–`P3` pre-production execution plan and vertical-slice exit criteria, see [`PREPRODUCTION_ROADMAP.md`](./PREPRODUCTION_ROADMAP.md). For 3D card/rig/shader/audio contracts and `/elysianfields` `wasm32` streaming budgets, see [`ASSET_AND_AUDIO_PIPELINE.md`](./ASSET_AND_AUDIO_PIPELINE.md). For headless 2D/3D/audio card asset production across the 246-card `PEN` set, see [`CARD_ASSET_PRODUCTION.md`](./CARD_ASSET_PRODUCTION.md). For `120 Hz` hair, garment cloth, and physically-accurate stockings/fishnets simulation and shading, see [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md). For tiered hardware path tracing (`bevy_solari 0.20.1`), pluggable upscalers, neural rendering, demodulation guide buffers, and VRAM/frame-time budgets, see [`PATH_TRACING_NEURAL_RENDERING.md`](./PATH_TRACING_NEURAL_RENDERING.md).
 
 | Phase | Scope | Primary Crates / Artifacts | Exit Gate |
 | --- | --- | --- | --- |
@@ -290,4 +299,4 @@ For the Wave `P1`–`P3` pre-production execution plan and vertical-slice exit c
 | **G8** | `Amphoreus` & `Planarcadia` sets, Elation meta-rule twists, full Books 1–4B Spoiler Firewall audit | `assets/sets/amphoreus/*`, `assets/sets/planarcadia/*` | Complete campaign arc progression + firewall lint pass |
 | **G9** | `wasm32` web delivery optimization under `/elysianfields`, cross-platform packaging, AccessKit screen-reader certification, CI budget lock | `web/`, CI pipelines | Native + `wasm32` release parity within defined CI budgets |
 | **G10** | Endgame roguelike loop: 3-plane Divergent & Simulated Universe DAG, Currency Wars economy/shop/Star-Merge/Bonds/synthesis, PvPvE betrayal layer, Threshold Protocol `0..=8`, 2–4p Co-Op Archenemy raids, and `GuidanceLevel` tooltips | `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-roguelike-ui`, `docs/game/ENDGAME_ROGUELIKE.md` | Pure-Rust headless unit & integration suites green (`fmt`, `clippy -D warnings`, `test --offline`), zero `bevy_render`/`wgpu` deps |
-| **G11** | `120 Hz` XPBD Cosserat hair, panel cloth & physically-accurate stockings/fishnets optics + tiered hardware path-tracing, pluggable `UpscalerBackend`, NRC/NTC neural rendering & demodulation contracts, universal MTG engine/CLI/MCP, asset pipeline & Scene Studio | `ef-cloth-hair-sim`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-game-app`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-asset-pipeline`, `ef-scene-studio`, `ef-engine-mcp`, `docs/game/HAIR_CLOTH_HOSIERY_SPEC.md`, `docs/game/PATH_TRACING_NEURAL_RENDERING.md`, `docs/game/UNIVERSAL_MTG_ENGINE_AND_MCP.md`, `docs/game/ASSET_TOOLING_AND_BEVY_STUDIO.md` | All 27 game crates green offline (`fmt`, `clippy -D warnings`, `test --offline`), clean-room doc & link verification passing, formal verification touchpoints mapped |
+| **G11** | `120 Hz` XPBD Cosserat hair, panel cloth & physically-accurate stockings/fishnets optics + tiered hardware path-tracing, pluggable `UpscalerBackend`, NRC/NTC neural rendering & demodulation contracts, universal MTG engine/CLI/MCP, asset pipeline, headless card asset generation (`PEN` 246-card set) & Scene Studio | `ef-cloth-hair-sim`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-game-app`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-asset-pipeline`, `ef-card-assets`, `ef-scene-studio`, `ef-engine-mcp`, `docs/game/HAIR_CLOTH_HOSIERY_SPEC.md`, `docs/game/PATH_TRACING_NEURAL_RENDERING.md`, `docs/game/UNIVERSAL_MTG_ENGINE_AND_MCP.md`, `docs/game/ASSET_TOOLING_AND_BEVY_STUDIO.md`, `docs/game/CARD_ASSET_PRODUCTION.md` | All 28 game crates green offline (`fmt`, `clippy -D warnings`, `test --offline`), clean-room doc & link verification passing, formal verification touchpoints mapped |

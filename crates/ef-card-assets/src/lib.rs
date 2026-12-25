@@ -6,6 +6,7 @@ pub mod error;
 pub mod gen_2d;
 pub mod gen_3d;
 pub mod gen_audio;
+pub mod penacony_bridge;
 pub mod pipeline;
 pub mod types;
 
@@ -21,6 +22,10 @@ pub use gen_3d::{
 pub use gen_audio::{
     MAX_SAFE_PEAK_LINEAR, build_audio_graph, cues_for_card, generate_card_sfx_wav,
     measure_wav_peak_dbtp,
+};
+pub use penacony_bridge::{
+    DEFAULT_FALLBACK_VOICE_ID, map_summon_archetype, penacony_asset_inputs,
+    penacony_mythic_asset_inputs, penacony_record_to_asset_input,
 };
 pub use pipeline::{
     CardSidecarDocument, GeneratedCardBundle, SetAssetBuildReport, generate_card_assets_for_inputs,

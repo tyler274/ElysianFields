@@ -1,7 +1,10 @@
-//! End-to-end integration tests for `ef-engine-mcp` (12 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (14 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
+use std::fs;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ef_asset_pipeline::{
     ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AudioStemSpec, CompressionFormat,
@@ -93,13 +96,23 @@ fn sample_manifest(cloned_voice: bool) -> AssetPipelineManifest {
     }
 }
 
+fn unique_temp_dir(label: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    std::env::temp_dir().join(format!(
+        "ef_engine_mcp_test_{label}_{}_{nanos}",
+        std::process::id()
+    ))
+}
+
 #[test]
-fn tools_list_exposes_exactly_twelve_typed_tools() {
+fn tools_list_exposes_exactly_fourteen_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 12, "expected exactly 12 MCP tools");
+    assert_eq!(tools.len(), 14, "expected exactly 14 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -114,6 +127,8 @@ fn tools_list_exposes_exactly_twelve_typed_tools() {
         "inspect_scene",
         "apply_scene_edit",
         "validate_script_graph",
+        "inspect_hsr_set",
+        "generate_card_assets",
     ];
     for name in expected {
         let entry = tools
@@ -174,7 +189,7 @@ fn jsonrpc_error_codes_and_notifications() {
 }
 
 #[test]
-fn all_twelve_tools_execute_end_to_end_via_jsonrpc() {
+fn all_fourteen_tools_execute_end_to_end_via_jsonrpc() {
     // 1. lookup_cr_rule
     let cr_res = call_tool_rpc(10, "lookup_cr_rule", json!({ "query": "613.8b" }));
     assert_eq!(cr_res["match_kind"].as_str(), Some("exact_rule"));
@@ -245,7 +260,12 @@ fn all_twelve_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(6));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(7));
+    assert_eq!(
+        ci["checks"][6]["name"].as_str(),
+        Some("penacony_set_and_assets")
+    );
+    assert_eq!(ci["checks"][6]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -340,6 +360,60 @@ fn all_twelve_tools_execute_end_to_end_via_jsonrpc() {
     );
     assert_eq!(script_cyc["valid"].as_bool(), Some(false));
     assert_eq!(script_cyc["cycle_nodes"].as_array().map(Vec::len), Some(2));
+
+    // 13. inspect_hsr_set (with draft_sim)
+    let pen = call_tool_rpc(
+        26,
+        "inspect_hsr_set",
+        json!({ "set": "penacony", "draft_sim": true, "seed": 42 }),
+    );
+    assert_eq!(pen["unique_cards"].as_u64(), Some(246));
+    assert_eq!(pen["total_faces"].as_u64(), Some(247));
+    assert_eq!(pen["commons"].as_u64(), Some(100));
+    assert_eq!(pen["uncommons"].as_u64(), Some(80));
+    assert_eq!(pen["rares"].as_u64(), Some(50));
+    assert_eq!(pen["mythics"].as_u64(), Some(16));
+    assert_eq!(pen["designated_commanders"].as_u64(), Some(5));
+    assert_eq!(pen["draft_sim"]["drafted_count"].as_u64(), Some(240));
+    assert_eq!(pen["draft_sim"]["all_decks_legal"].as_bool(), Some(true));
+    assert_eq!(
+        pen["draft_sim"]["seat_summaries"].as_array().map(Vec::len),
+        Some(4)
+    );
+
+    // 14. generate_card_assets (mythics + path traversal rejected)
+    let mythic_dir = unique_temp_dir("mythics_rpc");
+    let gen_res = call_tool_rpc(
+        27,
+        "generate_card_assets",
+        json!({
+            "set": "penacony",
+            "out_dir": mythic_dir.display().to_string(),
+            "scope": "mythics",
+            "profile": "non-commercial",
+        }),
+    );
+    assert_eq!(gen_res["passed"].as_bool(), Some(true));
+    assert_eq!(gen_res["total_cards"].as_u64(), Some(16));
+    assert_eq!(gen_res["mesh_validation_passed"].as_bool(), Some(true));
+    assert_eq!(gen_res["material_validation_passed"].as_bool(), Some(true));
+    assert_eq!(gen_res["audio_validation_passed"].as_bool(), Some(true));
+    assert!(mythic_dir.join("set_asset_manifest.json").is_file());
+    let _ = fs::remove_dir_all(&mythic_dir);
+
+    let traversal_err = call_rpc(
+        28,
+        "tools/call",
+        json!({
+            "name": "generate_card_assets",
+            "arguments": {
+                "set": "penacony",
+                "out_dir": "dist/../escape",
+                "scope": "mythics",
+            }
+        }),
+    );
+    assert_eq!(traversal_err["error"]["code"].as_i64(), Some(-32602));
 }
 
 #[test]
@@ -386,7 +460,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(12));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(14));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -402,8 +476,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(12));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(12));
+    assert_eq!(list_json["count"].as_u64(), Some(14));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(14));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -417,6 +491,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(7));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -426,4 +501,95 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .output()
         .expect("spawn ef-cli bad cmd");
     assert_eq!(usage_err.status.code(), Some(2));
+}
+
+#[test]
+fn ef_cli_cards_inspect_and_full_penacony_generation_are_deterministic() {
+    let inspect_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "cards",
+            "inspect",
+            "--set",
+            "penacony",
+            "--draft-sim",
+            "--seed",
+            "42",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli cards inspect");
+    assert!(
+        inspect_out.status.success(),
+        "cards inspect failed: stderr={}",
+        String::from_utf8_lossy(&inspect_out.stderr)
+    );
+    let inspect_json: Value = serde_json::from_slice(&inspect_out.stdout).expect("valid JSON");
+    assert_eq!(inspect_json["unique_cards"].as_u64(), Some(246));
+    assert_eq!(inspect_json["total_faces"].as_u64(), Some(247));
+    assert_eq!(
+        inspect_json["draft_sim"]["drafted_count"].as_u64(),
+        Some(240)
+    );
+
+    let dir_a = unique_temp_dir("pen_full_a");
+    let dir_b = unique_temp_dir("pen_full_b");
+
+    let run_a = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "cards",
+            "generate",
+            "--set",
+            "penacony",
+            "--scope",
+            "full",
+            "--out",
+            &dir_a.display().to_string(),
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli cards generate run A");
+    assert!(
+        run_a.status.success(),
+        "cards generate A failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&run_a.stdout),
+        String::from_utf8_lossy(&run_a.stderr)
+    );
+    let json_a: Value = serde_json::from_slice(&run_a.stdout).expect("valid JSON A");
+    assert_eq!(json_a["passed"].as_bool(), Some(true));
+    assert_eq!(json_a["total_cards"].as_u64(), Some(246));
+    assert_eq!(json_a["mesh_validation_passed"].as_bool(), Some(true));
+    assert_eq!(json_a["material_validation_passed"].as_bool(), Some(true));
+    assert_eq!(json_a["audio_validation_passed"].as_bool(), Some(true));
+    assert!(dir_a.join("set_asset_manifest.json").is_file());
+    assert!(dir_a.join("svg/pen-001.svg").is_file());
+    assert!(dir_a.join("svg/pen-246.svg").is_file());
+    assert!(dir_a.join("png/pen-001.png").is_file());
+    assert!(dir_a.join("glb/pen-001_slab.glb").is_file());
+    assert!(dir_a.join("sidecars/pen-001.json").is_file());
+
+    let run_b = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "cards",
+            "generate",
+            "--set",
+            "penacony",
+            "--scope",
+            "full",
+            "--out",
+            &dir_b.display().to_string(),
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli cards generate run B");
+    assert!(
+        run_b.status.success(),
+        "cards generate B failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&run_b.stdout),
+        String::from_utf8_lossy(&run_b.stderr)
+    );
+    let json_b: Value = serde_json::from_slice(&run_b.stdout).expect("valid JSON B");
+    assert_eq!(json_a["bundle_hash"], json_b["bundle_hash"]);
+
+    let _ = fs::remove_dir_all(&dir_a);
+    let _ = fs::remove_dir_all(&dir_b);
 }

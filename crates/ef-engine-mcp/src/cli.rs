@@ -110,6 +110,21 @@ pub enum CliCommand {
         graph_path: PathBuf,
         mode: CliOutputMode,
     },
+    /// `cards inspect [--set penacony|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]`
+    CardsInspect {
+        set: String,
+        draft_sim: bool,
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]`
+    CardsGenerate {
+        set: String,
+        out_dir: PathBuf,
+        scope: String,
+        profile: String,
+        mode: CliOutputMode,
+    },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -124,7 +139,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields
+ef-cli - Unified headless developer CLI for Elysian Fields (14 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -139,6 +154,8 @@ USAGE:
   ef-cli scene inspect --scene <path> [--json]
   ef-cli scene edit --scene <path> --command <path> [--dry-run] [--json]
   ef-cli scene validate-script --graph <path> [--json]
+  ef-cli cards inspect [--set penacony|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]
+  ef-cli cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -181,6 +198,8 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("scene", Some("inspect")) => parse_scene_inspect(&args[2..]),
         ("scene", Some("edit")) => parse_scene_edit(&args[2..]),
         ("scene", Some("validate-script")) => parse_scene_validate_script(&args[2..]),
+        ("cards", Some("inspect")) => parse_cards_inspect(&args[2..]),
+        ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -466,6 +485,98 @@ fn parse_scene_validate_script(args: &[String]) -> Result<CliCommand, String> {
     Ok(CliCommand::SceneValidateScript { graph_path, mode })
 }
 
+fn parse_cards_inspect(args: &[String]) -> Result<CliCommand, String> {
+    let mut set = "penacony".to_owned();
+    let mut draft_sim = false;
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--set" => {
+                set = take_value(args, &mut i, "--set")?;
+                match set.as_str() {
+                    "penacony" | "hss" | "jarilo-vi" | "all" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid set '{other}' (expected 'penacony', 'hss', 'jarilo-vi', or 'all')"
+                        ));
+                    }
+                }
+            }
+            "--draft-sim" => draft_sim = true,
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'cards inspect'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::CardsInspect {
+        set,
+        draft_sim,
+        seed,
+        mode,
+    })
+}
+
+fn parse_cards_generate(args: &[String]) -> Result<CliCommand, String> {
+    let mut set = "penacony".to_owned();
+    let mut out_dir: Option<PathBuf> = None;
+    let mut scope = "mythics".to_owned();
+    let mut profile = "non-commercial".to_owned();
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--set" => {
+                set = take_value(args, &mut i, "--set")?;
+                match set.as_str() {
+                    "penacony" | "hss" | "jarilo-vi" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid set '{other}' (expected 'penacony', 'hss', or 'jarilo-vi')"
+                        ));
+                    }
+                }
+            }
+            "--out" => out_dir = Some(PathBuf::from(take_value(args, &mut i, "--out")?)),
+            "--scope" => {
+                scope = take_value(args, &mut i, "--scope")?;
+                match scope.as_str() {
+                    "mythics" | "full" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid scope '{other}' (expected 'mythics' or 'full')"
+                        ));
+                    }
+                }
+            }
+            "--profile" => {
+                profile = take_value(args, &mut i, "--profile")?;
+                match profile.as_str() {
+                    "non-commercial" | "non_commercial" | "commercial" => {}
+                    other => {
+                        return Err(format!(
+                            "invalid profile '{other}' (expected 'non-commercial' or 'commercial')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'cards generate'")),
+        }
+        i += 1;
+    }
+    let out_dir = out_dir.ok_or_else(|| "missing required --out <dir>".to_owned())?;
+    Ok(CliCommand::CardsGenerate {
+        set,
+        out_dir,
+        scope,
+        profile,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -690,6 +801,37 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
                 },
             }
         }
+        CliCommand::CardsInspect {
+            set,
+            draft_sim,
+            seed,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("set".to_owned(), json!(set));
+            let _ = payload.insert("draft_sim".to_owned(), json!(draft_sim));
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool("inspect_hsr_set", Value::Object(payload), mode, &[])
+        }
+        CliCommand::CardsGenerate {
+            set,
+            out_dir,
+            scope,
+            profile,
+            mode,
+        } => exec_tool(
+            "generate_card_assets",
+            json!({
+                "set": set,
+                "out_dir": out_dir.display().to_string(),
+                "scope": scope,
+                "profile": profile,
+            }),
+            mode,
+            &["passed"],
+        ),
     }
 }
 

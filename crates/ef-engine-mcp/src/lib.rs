@@ -5,6 +5,8 @@ pub mod cli;
 pub mod mcp;
 pub mod tools;
 
+use ef_card_assets::CardAssetError;
+use ef_hsr_sets::DraftError;
 use ef_mtg_cr::CrError;
 use ef_mtg_rules::TurnOrderError;
 use ef_mtg_subgames::SubgameError;
@@ -38,6 +40,12 @@ pub enum EngineMcpError {
     /// Scene Studio document, edit, or script error.
     #[error("scene studio error: {0}")]
     SceneStudio(#[from] SceneStudioError),
+    /// Headless card asset generation or validation error.
+    #[error("card asset error: {0}")]
+    CardAsset(#[from] CardAssetError),
+    /// Penacony Commander Draft simulation error.
+    #[error("draft error: {0}")]
+    Draft(#[from] DraftError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),
