@@ -36,6 +36,9 @@ members = [
     "crates/ef-story-duel",
     "crates/ef-roguelike-core",
     "crates/ef-currency-wars",
+    "crates/ef-mtg-politics",
+    "crates/ef-mtg-cards",
+    "crates/ef-hsr-sets",
 ]
 
 [workspace.package]
@@ -69,6 +72,9 @@ ef-mtg-tutorial = { path = "crates/ef-mtg-tutorial" }
 ef-story-duel = { path = "crates/ef-story-duel" }
 ef-roguelike-core = { path = "crates/ef-roguelike-core" }
 ef-currency-wars = { path = "crates/ef-currency-wars" }
+ef-mtg-politics = { path = "crates/ef-mtg-politics" }
+ef-mtg-cards = { path = "crates/ef-mtg-cards" }
+ef-hsr-sets = { path = "crates/ef-hsr-sets" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

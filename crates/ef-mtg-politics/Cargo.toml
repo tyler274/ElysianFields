@@ -1,0 +1,16 @@
+[package]
+name = "ef-mtg-politics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust multiplayer Commander politics (Goad, Monarch, Initiative, Voting, Deals) and hidden-information redaction."
+
+[dependencies]
+ef-mtg-rules = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

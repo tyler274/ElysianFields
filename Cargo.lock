@@ -2137,6 +2137,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-hsr-sets"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-migration-rehearsal"
 version = "0.1.0"
 dependencies = [
@@ -2214,9 +2224,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-cards"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cr",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-cr"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-politics"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
