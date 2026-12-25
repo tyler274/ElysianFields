@@ -1,4 +1,4 @@
-//! Twenty typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Twenty-four typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -14,6 +14,12 @@ use ef_asset_pipeline::{
 use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
     penacony_mythic_asset_inputs,
+};
+use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
+use ef_diff_gui::run_gui_diff_suite;
+use ef_diff_render::{
+    CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
+    render_canonical_scene, run_render_diff_suite,
 };
 use ef_hsr_sets::{
     ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardRarity, DraftPodReport, HsrCardSpec,
@@ -101,6 +107,12 @@ pub const DEFAULT_GITATTRIBUTES_RELATIVE_PATH: &str = ".gitattributes";
 /// Default fail-closed byte threshold for untracked non-LFS binary files (`100 KiB`).
 pub const DEFAULT_MAX_NON_LFS_BYTES: u64 = 102_400;
 
+/// Default base seed for differential gameplay fuzzing.
+const DEFAULT_GAMEPLAY_DIFF_BASE_SEED: u64 = 0xD1FF_F022;
+
+/// Expected number of independent oracles in `ef-diff-gameplay`.
+const EXPECTED_GAMEPLAY_ORACLE_COUNT: usize = 5;
+
 /// Default parallel lane count for swarm rule worklist sharding.
 const DEFAULT_SWARM_LANE_COUNT: usize = 4;
 
@@ -141,7 +153,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 20 registered typed tool definitions with JSON Schemas.
+/// Returns all 24 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -242,7 +254,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 10-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, and rig retarget + gizmo edit gate.",
+            description: "Run full 13-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, and GUI interaction diff gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -430,10 +442,58 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_render_diff_suite",
+            description: "Execute all four canonical differential rendering scenes comparing SupersampledReference against Tier1PathTrace, Tier3NeuralAssisted, and Tier4MobileWebGpu, optionally emitting diff-heatmap PNG files.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "resolution": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "Square render resolution for canonical scenes (default 32)." },
+                    "heatmap_out_dir": { "type": "string", "description": "Optional output directory for <scene>.heatmap.png files (rejects '..' traversal)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_gameplay_diff_suite",
+            description: "Execute all 5 independent gameplay/rules differential oracles plus the deterministic SplitMix64 differential fuzzer and return GameplayDiffSuiteReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed_count": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Number of deterministic fuzz seeds (default 10)." },
+                    "steps_per_seed": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Differential fuzz steps per seed (default 15)." },
+                    "base_seed": { "type": "integer", "minimum": 0, "description": "Base SplitMix64 seed (default 3523211298 / 0xD1FFF022)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_gui_diff_suite",
+            description: "Boot headless Bevy 0.20.1 + AccessKit 0.24.1 shell across all 4 canonical GUI differential scenarios, verifying guidance-matrix distinction and zero a11y/isolation violations.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "compare_render_frames",
+            description: "Render SupersampledReference vs the selected tier (tier1, tier3, or tier4) with optional perturbation amplitude and return perceptual/HDR RenderDiffReport metrics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene": { "type": "string", "enum": ["card", "hosiery", "fishnet", "boss"], "description": "Canonical scene selector (default hosiery)." },
+                    "mode": { "type": "string", "enum": ["tier1", "tier3", "tier4"], "description": "Candidate render tier (default tier3)." },
+                    "resolution": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "Square render resolution (default 32)." },
+                    "perturbation": { "type": "number", "minimum": 0.0, "description": "Deterministic artifact perturbation amplitude for negative testing (default 0.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 20 typed tools with JSON arguments.
+/// Strictly dispatches one of the 24 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -466,6 +526,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "select_render_tier" => handle_select_render_tier(&map),
         "retarget_humanoid_clip" => handle_retarget_humanoid_clip(&map),
         "apply_gizmo_edit" => handle_apply_gizmo_edit(&map),
+        "run_render_diff_suite" => handle_run_render_diff_suite(&map),
+        "run_gameplay_diff_suite" => handle_run_gameplay_diff_suite(&map),
+        "run_gui_diff_suite" => handle_run_gui_diff_suite(&map),
+        "compare_render_frames" => handle_compare_render_frames(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -1719,6 +1783,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": rig_gizmo_detail,
     }));
 
+    // 11. Cross-tier differential rendering suite at resolution 32 with zero HDR NaN/Inf.
+    let (render_diff_ok, render_diff_detail) = run_render_diff_ci_check();
+    checks.push(json!({
+        "name": "render_diff_gate",
+        "passed": render_diff_ok,
+        "detail": render_diff_detail,
+    }));
+
+    // 12. Five-oracle gameplay differential suite + compact deterministic fuzz campaign.
+    let (gameplay_diff_ok, gameplay_diff_detail) = run_gameplay_diff_ci_check();
+    checks.push(json!({
+        "name": "gameplay_diff_gate",
+        "passed": gameplay_diff_ok,
+        "detail": gameplay_diff_detail,
+    }));
+
+    // 13. Four-scenario headless GUI + AccessKit differential suite.
+    let (gui_diff_ok, gui_diff_detail) = run_gui_diff_ci_check();
+    checks.push(json!({
+        "name": "gui_interaction_diff_gate",
+        "passed": gui_diff_ok,
+        "detail": gui_diff_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -1749,6 +1837,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && importer_lfs_ok
         && pathtrace_ok
         && rig_gizmo_ok
+        && render_diff_ok
+        && gameplay_diff_ok
+        && gui_diff_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -3280,6 +3371,190 @@ fn run_rig_retarget_and_gizmo_ci_check() -> (bool, String) {
         retargeted.max_quat_norm_err,
     );
     (ok, detail)
+}
+
+fn parse_diff_scene(raw: &str) -> Result<CanonicalDiffScene, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "card" => Ok(CanonicalDiffScene::CardFoilTabletop),
+        "hosiery" => Ok(CanonicalDiffScene::HosierySheerGradient),
+        "fishnet" => Ok(CanonicalDiffScene::FishnetMoireStress),
+        "boss" => Ok(CanonicalDiffScene::BossSummonVfxBloom),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid scene '{other}' (expected 'card', 'hosiery', 'fishnet', or 'boss')"
+        ))),
+    }
+}
+
+fn parse_diff_mode(raw: &str) -> Result<RenderMode, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "tier1" => Ok(RenderMode::Tier1PathTrace),
+        "tier3" => Ok(RenderMode::Tier3NeuralAssisted),
+        "tier4" => Ok(RenderMode::Tier4MobileWebGpu),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid mode '{other}' (expected 'tier1', 'tier3', or 'tier4')"
+        ))),
+    }
+}
+
+fn parse_render_resolution(map: &serde_json::Map<String, Value>) -> Result<u32, EngineMcpError> {
+    let raw = opt_u64(map, "resolution", 32)?;
+    let res = u32::try_from(raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'resolution' exceeds u32::MAX".to_owned())
+    })?;
+    if res == 0 || res > 1024 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'resolution' must be within 1..=1024 (got {res})"
+        )));
+    }
+    Ok(res)
+}
+
+fn handle_run_render_diff_suite(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let resolution = parse_render_resolution(map)?;
+    let heatmap_out_dir = match opt_str(map, "heatmap_out_dir")? {
+        Some(raw) => Some(validate_safe_path(raw, "heatmap_out_dir")?),
+        None => None,
+    };
+    let cfg = RenderDiffSuiteConfig {
+        resolution,
+        heatmap_out_dir,
+    };
+    let report = run_render_diff_suite(&cfg)?;
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn handle_run_gameplay_diff_suite(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed_count_raw = opt_u64(map, "seed_count", 10)?;
+    let seed_count = u32::try_from(seed_count_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'seed_count' exceeds u32::MAX".to_owned())
+    })?;
+    if seed_count == 0 || seed_count > 1000 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'seed_count' must be within 1..=1000 (got {seed_count})"
+        )));
+    }
+    let steps_raw = opt_u64(map, "steps_per_seed", 15)?;
+    let steps_per_seed = u32::try_from(steps_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'steps_per_seed' exceeds u32::MAX".to_owned())
+    })?;
+    if steps_per_seed == 0 || steps_per_seed > 500 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'steps_per_seed' must be within 1..=500 (got {steps_per_seed})"
+        )));
+    }
+    let base_seed = opt_u64(map, "base_seed", DEFAULT_GAMEPLAY_DIFF_BASE_SEED)?;
+    let cfg = DiffFuzzConfig {
+        seed_count,
+        steps_per_seed,
+        base_seed,
+    };
+    let report = run_gameplay_diff_suite(&cfg);
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn handle_run_gui_diff_suite(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_gui_diff_suite()?;
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn handle_compare_render_frames(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let scene_raw = opt_str(map, "scene")?.unwrap_or("hosiery");
+    let mode_raw = opt_str(map, "mode")?.unwrap_or("tier3");
+    let scene = parse_diff_scene(scene_raw)?;
+    let mode = parse_diff_mode(mode_raw)?;
+    let resolution = parse_render_resolution(map)?;
+    let perturbation = opt_f64(map, "perturbation", 0.0)? as f32;
+    if !perturbation.is_finite() || perturbation < 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'perturbation' must be finite and non-negative".to_owned(),
+        ));
+    }
+
+    let (ref_srgb, _ref_hdr) =
+        render_canonical_scene(scene, RenderMode::SupersampledReference, resolution, 0.0)?;
+    let (cand_srgb, cand_hdr) = render_canonical_scene(scene, mode, resolution, perturbation)?;
+    let threshold = match scene {
+        CanonicalDiffScene::HosierySheerGradient | CanonicalDiffScene::FishnetMoireStress => {
+            RenderDiffThreshold::hosiery_moire_guard()
+        }
+        CanonicalDiffScene::CardFoilTabletop | CanonicalDiffScene::BossSummonVfxBloom => {
+            RenderDiffThreshold::strict_cross_tier()
+        }
+    };
+    let name = format!("{}__{}", scene.display_name(), mode.label());
+    let report = compare_frames(&name, &ref_srgb, &cand_srgb, Some(&cand_hdr), &threshold)?;
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn run_render_diff_ci_check() -> (bool, String) {
+    let cfg = RenderDiffSuiteConfig {
+        resolution: 32,
+        heatmap_out_dir: None,
+    };
+    match run_render_diff_suite(&cfg) {
+        Ok(report) => {
+            let nan_inf_total: usize = report
+                .scene_reports
+                .iter()
+                .map(|r| r.metrics.nan_or_inf_count)
+                .sum();
+            let ok = report.passed && nan_inf_total == 0;
+            let detail = format!(
+                "resolution={}, comparisons={}, nan_or_inf={nan_inf_total}, suite_hash={:016x}",
+                report.resolution,
+                report.scene_reports.len(),
+                report.suite_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("render diff suite error: {err}")),
+    }
+}
+
+fn run_gameplay_diff_ci_check() -> (bool, String) {
+    let cfg = DiffFuzzConfig {
+        seed_count: 6,
+        steps_per_seed: 12,
+        base_seed: DEFAULT_GAMEPLAY_DIFF_BASE_SEED,
+    };
+    let report = run_gameplay_diff_suite(&cfg);
+    let oracles_passed = report.oracles.iter().filter(|o| o.passed).count();
+    let oracles_total = report.oracles.len();
+    let ok = report.passed
+        && oracles_total == EXPECTED_GAMEPLAY_ORACLE_COUNT
+        && oracles_passed == EXPECTED_GAMEPLAY_ORACLE_COUNT
+        && report.total_divergences == 0;
+    let detail = format!(
+        "oracles={oracles_passed}/{oracles_total}, fuzz_seeds={}, fuzz_steps={}, divergences={}, suite_hash={:016x}",
+        report.fuzz.seeds_run, report.fuzz.total_steps, report.total_divergences, report.suite_hash,
+    );
+    (ok, detail)
+}
+
+fn run_gui_diff_ci_check() -> (bool, String) {
+    match run_gui_diff_suite() {
+        Ok(report) => {
+            let passed_scenarios = report.scenarios.iter().filter(|s| s.passed).count();
+            let total_scenarios = report.scenarios.len();
+            let ok = report.passed
+                && report.guidance_matrix_distinct
+                && report.total_a11y_violations == 0;
+            let detail = format!(
+                "scenarios={passed_scenarios}/{total_scenarios}, guidance_matrix_distinct={}, a11y_violations={}, suite_hash={:016x}",
+                report.guidance_matrix_distinct, report.total_a11y_violations, report.suite_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gui diff suite error: {err}")),
+    }
 }
 
 /// Computes a lowercase hexadecimal FIPS 180-4 SHA-256 digest with zero external dependencies.

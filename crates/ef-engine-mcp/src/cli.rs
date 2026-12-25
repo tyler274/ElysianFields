@@ -171,6 +171,29 @@ pub enum CliCommand {
         max_non_lfs_bytes: u64,
         mode: CliOutputMode,
     },
+    /// `diff render [--resolution <n>] [--out-heatmaps <dir>] [--json]`
+    DiffRender {
+        resolution: Option<u64>,
+        out_heatmaps: Option<PathBuf>,
+        mode: CliOutputMode,
+    },
+    /// `diff gameplay [--fuzz-seeds <n>] [--steps <n>] [--seed <n>] [--json]`
+    DiffGameplay {
+        fuzz_seeds: Option<u64>,
+        steps: Option<u64>,
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `diff gui [--json]`
+    DiffGui { mode: CliOutputMode },
+    /// `diff compare-frames --scene card|hosiery|fishnet|boss [--mode tier1|tier3|tier4] [--resolution <n>] [--perturbation <f>] [--json]`
+    DiffCompareFrames {
+        scene: String,
+        render_mode: String,
+        resolution: Option<u64>,
+        perturbation: Option<String>,
+        mode: CliOutputMode,
+    },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -185,7 +208,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (20 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (24 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -208,6 +231,10 @@ USAGE:
   ef-cli cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]
   ef-cli import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]
   ef-cli import worklist --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--lanes <n>] [--json]
+  ef-cli diff render [--resolution <n>] [--out-heatmaps <dir>] [--json]
+  ef-cli diff gameplay [--fuzz-seeds <n>] [--steps <n>] [--seed <n>] [--json]
+  ef-cli diff gui [--json]
+  ef-cli diff compare-frames --scene card|hosiery|fishnet|boss [--mode tier1|tier3|tier4] [--resolution <n>] [--perturbation <f>] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -269,6 +296,12 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("import", Some("set")) => parse_import_set(&args[2..]),
         ("import", Some("worklist")) => parse_import_worklist(&args[2..]),
         ("assets", Some("audit-lfs")) => parse_assets_audit_lfs(&args[2..]),
+        ("diff", Some("render")) => parse_diff_render(&args[2..]),
+        ("diff", Some("gameplay")) => parse_diff_gameplay(&args[2..]),
+        ("diff", Some("gui")) => Ok(CliCommand::DiffGui {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("diff", Some("compare-frames")) => parse_diff_compare_frames(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -887,6 +920,113 @@ fn parse_assets_audit_lfs(args: &[String]) -> Result<CliCommand, String> {
     })
 }
 
+fn parse_diff_render(args: &[String]) -> Result<CliCommand, String> {
+    let mut resolution: Option<u64> = None;
+    let mut out_heatmaps: Option<PathBuf> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--resolution" => resolution = Some(parse_u64_flag(args, &mut i, "--resolution")?),
+            "--out-heatmaps" => {
+                out_heatmaps = Some(PathBuf::from(take_value(args, &mut i, "--out-heatmaps")?));
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'diff render'")),
+        }
+        i += 1;
+    }
+
+    Ok(CliCommand::DiffRender {
+        resolution,
+        out_heatmaps,
+        mode,
+    })
+}
+
+fn parse_diff_gameplay(args: &[String]) -> Result<CliCommand, String> {
+    let mut fuzz_seeds: Option<u64> = None;
+    let mut steps: Option<u64> = None;
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--fuzz-seeds" => fuzz_seeds = Some(parse_u64_flag(args, &mut i, "--fuzz-seeds")?),
+            "--steps" => steps = Some(parse_u64_flag(args, &mut i, "--steps")?),
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'diff gameplay'")),
+        }
+        i += 1;
+    }
+
+    Ok(CliCommand::DiffGameplay {
+        fuzz_seeds,
+        steps,
+        seed,
+        mode,
+    })
+}
+
+fn parse_diff_compare_frames(args: &[String]) -> Result<CliCommand, String> {
+    let mut scene: Option<String> = None;
+    let mut render_mode = "tier3".to_owned();
+    let mut resolution: Option<u64> = None;
+    let mut perturbation: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--scene" => {
+                let raw = take_value(args, &mut i, "--scene")?;
+                match raw.as_str() {
+                    "card" | "hosiery" | "fishnet" | "boss" => scene = Some(raw),
+                    other => {
+                        return Err(format!(
+                            "invalid scene '{other}' (expected 'card', 'hosiery', 'fishnet', or 'boss')"
+                        ));
+                    }
+                }
+            }
+            "--mode" => {
+                let raw = take_value(args, &mut i, "--mode")?;
+                match raw.as_str() {
+                    "tier1" | "tier3" | "tier4" => render_mode = raw,
+                    other => {
+                        return Err(format!(
+                            "invalid mode '{other}' (expected 'tier1', 'tier3', or 'tier4')"
+                        ));
+                    }
+                }
+            }
+            "--resolution" => resolution = Some(parse_u64_flag(args, &mut i, "--resolution")?),
+            "--perturbation" => {
+                let raw = parse_f64_flag_str(args, &mut i, "--perturbation")?;
+                if raw.parse::<f64>().is_ok_and(|v| v < 0.0) {
+                    return Err(format!("'--perturbation' must be non-negative ('{raw}')"));
+                }
+                perturbation = Some(raw);
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'diff compare-frames'")),
+        }
+        i += 1;
+    }
+
+    let scene = scene.ok_or_else(|| "missing required --scene <scene>".to_owned())?;
+    Ok(CliCommand::DiffCompareFrames {
+        scene,
+        render_mode,
+        resolution,
+        perturbation,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -1295,6 +1435,88 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             }
             exec_tool(
                 "audit_lfs_assets",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::DiffRender {
+            resolution,
+            out_heatmaps,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(res) = resolution {
+                let _ = payload.insert("resolution".to_owned(), json!(res));
+            }
+            if let Some(dir) = out_heatmaps {
+                let _ = payload.insert(
+                    "heatmap_out_dir".to_owned(),
+                    json!(dir.display().to_string()),
+                );
+            }
+            exec_tool(
+                "run_render_diff_suite",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::DiffGameplay {
+            fuzz_seeds,
+            steps,
+            seed,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(n) = fuzz_seeds {
+                let _ = payload.insert("seed_count".to_owned(), json!(n));
+            }
+            if let Some(s) = steps {
+                let _ = payload.insert("steps_per_seed".to_owned(), json!(s));
+            }
+            if let Some(b) = seed {
+                let _ = payload.insert("base_seed".to_owned(), json!(b));
+            }
+            exec_tool(
+                "run_gameplay_diff_suite",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::DiffGui { mode } => {
+            exec_tool("run_gui_diff_suite", json!({}), mode, &["passed"])
+        }
+        CliCommand::DiffCompareFrames {
+            scene,
+            render_mode,
+            resolution,
+            perturbation,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            let _ = payload.insert("scene".to_owned(), json!(scene));
+            let _ = payload.insert("mode".to_owned(), json!(render_mode));
+            if let Some(res) = resolution {
+                let _ = payload.insert("resolution".to_owned(), json!(res));
+            }
+            if let Some(p_raw) = perturbation {
+                let p_num = match p_raw.parse::<f64>() {
+                    Ok(v) if v.is_finite() && v >= 0.0 => v,
+                    _ => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!(
+                                "usage error: invalid non-negative number for --perturbation '{p_raw}'"
+                            ),
+                        };
+                    }
+                };
+                let _ = payload.insert("perturbation".to_owned(), json!(p_num));
+            }
+            exec_tool(
+                "compare_render_frames",
                 Value::Object(payload),
                 mode,
                 &["passed"],

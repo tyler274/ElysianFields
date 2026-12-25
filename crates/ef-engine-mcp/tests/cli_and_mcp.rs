@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (20 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (24 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -107,12 +107,12 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn tools_list_exposes_exactly_twenty_typed_tools() {
+fn tools_list_exposes_exactly_twenty_four_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 20, "expected exactly 20 MCP tools");
+    assert_eq!(tools.len(), 24, "expected exactly 24 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -135,6 +135,10 @@ fn tools_list_exposes_exactly_twenty_typed_tools() {
         "select_render_tier",
         "retarget_humanoid_clip",
         "apply_gizmo_edit",
+        "run_render_diff_suite",
+        "run_gameplay_diff_suite",
+        "run_gui_diff_suite",
+        "compare_render_frames",
     ];
     for name in expected {
         let entry = tools
@@ -195,7 +199,7 @@ fn jsonrpc_error_codes_and_notifications() {
 }
 
 #[test]
-fn all_twenty_tools_execute_end_to_end_via_jsonrpc() {
+fn all_twenty_four_tools_execute_end_to_end_via_jsonrpc() {
     // 1. lookup_cr_rule
     let cr_res = call_tool_rpc(10, "lookup_cr_rule", json!({ "query": "613.8b" }));
     assert_eq!(cr_res["match_kind"].as_str(), Some("exact_rule"));
@@ -266,7 +270,7 @@ fn all_twenty_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(10));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(13));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -287,6 +291,18 @@ fn all_twenty_tools_execute_end_to_end_via_jsonrpc() {
         Some("rig_retarget_and_gizmo_gate")
     );
     assert_eq!(ci["checks"][9]["passed"].as_bool(), Some(true));
+    assert_eq!(ci["checks"][10]["name"].as_str(), Some("render_diff_gate"));
+    assert_eq!(ci["checks"][10]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][11]["name"].as_str(),
+        Some("gameplay_diff_gate")
+    );
+    assert_eq!(ci["checks"][11]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][12]["name"].as_str(),
+        Some("gui_interaction_diff_gate")
+    );
+    assert_eq!(ci["checks"][12]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -689,6 +705,97 @@ fn all_twenty_tools_execute_end_to_end_via_jsonrpc() {
         }),
     );
     assert_eq!(gizmo_traversal["error"]["code"].as_i64(), Some(-32602));
+
+    // 21. run_render_diff_suite (clean + heatmap emission + path traversal rejected)
+    let hm_dir = unique_temp_dir("render_diff_hm");
+    let rd_res = call_tool_rpc(
+        40,
+        "run_render_diff_suite",
+        json!({
+            "resolution": 32,
+            "heatmap_out_dir": hm_dir.display().to_string(),
+        }),
+    );
+    assert_eq!(rd_res["passed"].as_bool(), Some(true));
+    assert_eq!(rd_res["resolution"].as_u64(), Some(32));
+    assert_eq!(rd_res["scene_reports"].as_array().map(Vec::len), Some(12));
+    assert_eq!(
+        rd_res["heatmap_files_written"].as_array().map(Vec::len),
+        Some(4)
+    );
+    assert!(rd_res["suite_hash"].as_u64().is_some());
+    assert!(hm_dir.join("hosiery_sheer_gradient.heatmap.png").is_file());
+    let _ = fs::remove_dir_all(&hm_dir);
+
+    let rd_traversal = call_rpc(
+        41,
+        "tools/call",
+        json!({
+            "name": "run_render_diff_suite",
+            "arguments": { "heatmap_out_dir": "../escape_hm" }
+        }),
+    );
+    assert_eq!(rd_traversal["error"]["code"].as_i64(), Some(-32602));
+
+    // 22. run_gameplay_diff_suite (5/5 oracles + deterministic fuzz)
+    let gd_res = call_tool_rpc(
+        42,
+        "run_gameplay_diff_suite",
+        json!({
+            "seed_count": 4,
+            "steps_per_seed": 8,
+            "base_seed": 0xD1FF_F022u64,
+        }),
+    );
+    assert_eq!(gd_res["passed"].as_bool(), Some(true));
+    assert_eq!(gd_res["oracles"].as_array().map(Vec::len), Some(5));
+    assert_eq!(gd_res["total_divergences"].as_u64(), Some(0));
+    assert_eq!(gd_res["fuzz"]["seeds_run"].as_u64(), Some(4));
+    assert_eq!(gd_res["fuzz"]["passed"].as_bool(), Some(true));
+    assert!(gd_res["suite_hash"].as_u64().is_some());
+
+    // 23. run_gui_diff_suite (4 scenarios, guidance matrix distinct, 0 a11y violations)
+    let gui_res = call_tool_rpc(43, "run_gui_diff_suite", json!({}));
+    assert_eq!(gui_res["passed"].as_bool(), Some(true));
+    assert_eq!(gui_res["scenarios"].as_array().map(Vec::len), Some(4));
+    assert_eq!(gui_res["guidance_matrix_distinct"].as_bool(), Some(true));
+    assert_eq!(gui_res["total_a11y_violations"].as_u64(), Some(0));
+    assert!(gui_res["suite_hash"].as_u64().is_some());
+
+    // 24. compare_render_frames (clean passes + high perturbation fails cleanly)
+    let cmp_ok = call_tool_rpc(
+        44,
+        "compare_render_frames",
+        json!({
+            "scene": "hosiery",
+            "mode": "tier3",
+            "resolution": 32,
+            "perturbation": 0.0,
+        }),
+    );
+    assert_eq!(cmp_ok["passed"].as_bool(), Some(true));
+    assert_eq!(cmp_ok["failure_reasons"].as_array().map(Vec::len), Some(0));
+    assert_eq!(cmp_ok["metrics"]["nan_or_inf_count"].as_u64(), Some(0));
+    assert!(cmp_ok["frame_hash_ref"].as_u64().is_some());
+    assert!(cmp_ok["frame_hash_cand"].as_u64().is_some());
+
+    let cmp_fail = call_tool_rpc(
+        45,
+        "compare_render_frames",
+        json!({
+            "scene": "fishnet",
+            "mode": "tier3",
+            "resolution": 32,
+            "perturbation": 0.85,
+        }),
+    );
+    assert_eq!(cmp_fail["passed"].as_bool(), Some(false));
+    assert!(
+        cmp_fail["failure_reasons"]
+            .as_array()
+            .is_some_and(|r| !r.is_empty()),
+        "expected non-empty failure_reasons at perturbation=0.85: {cmp_fail}"
+    );
 }
 
 #[test]
@@ -735,7 +842,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(20));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(24));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -751,8 +858,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(20));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(20));
+    assert_eq!(list_json["count"].as_u64(), Some(24));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(24));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -766,7 +873,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(10));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(13));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -1090,4 +1197,122 @@ fn ef_cli_render_rig_and_scene_gizmo_subcommands() {
     );
 
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn ef_cli_diff_subcommands_end_to_end() {
+    let hm_dir = unique_temp_dir("cli_diff_hm");
+    let rd_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "diff",
+            "render",
+            "--resolution",
+            "32",
+            "--out-heatmaps",
+            &hm_dir.display().to_string(),
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli diff render");
+    assert!(
+        rd_out.status.success(),
+        "diff render failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&rd_out.stdout),
+        String::from_utf8_lossy(&rd_out.stderr)
+    );
+    let rd_json: Value = serde_json::from_slice(&rd_out.stdout).expect("valid diff render JSON");
+    assert_eq!(rd_json["passed"].as_bool(), Some(true));
+    assert_eq!(
+        rd_json["heatmap_files_written"].as_array().map(Vec::len),
+        Some(4)
+    );
+    assert!(hm_dir.join("card_foil_tabletop.heatmap.png").is_file());
+    let _ = fs::remove_dir_all(&hm_dir);
+
+    let gd_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "diff",
+            "gameplay",
+            "--fuzz-seeds",
+            "4",
+            "--steps",
+            "8",
+            "--seed",
+            "3523211298",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli diff gameplay");
+    assert!(
+        gd_out.status.success(),
+        "diff gameplay failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&gd_out.stdout),
+        String::from_utf8_lossy(&gd_out.stderr)
+    );
+    let gd_json: Value = serde_json::from_slice(&gd_out.stdout).expect("valid diff gameplay JSON");
+    assert_eq!(gd_json["passed"].as_bool(), Some(true));
+    assert_eq!(gd_json["oracles"].as_array().map(Vec::len), Some(5));
+    assert_eq!(gd_json["total_divergences"].as_u64(), Some(0));
+
+    let gui_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["diff", "gui", "--json"])
+        .output()
+        .expect("spawn ef-cli diff gui");
+    assert!(
+        gui_out.status.success(),
+        "diff gui failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&gui_out.stdout),
+        String::from_utf8_lossy(&gui_out.stderr)
+    );
+    let gui_json: Value = serde_json::from_slice(&gui_out.stdout).expect("valid diff gui JSON");
+    assert_eq!(gui_json["passed"].as_bool(), Some(true));
+    assert_eq!(gui_json["guidance_matrix_distinct"].as_bool(), Some(true));
+    assert_eq!(gui_json["total_a11y_violations"].as_u64(), Some(0));
+
+    let cmp_ok_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "diff",
+            "compare-frames",
+            "--scene",
+            "hosiery",
+            "--mode",
+            "tier3",
+            "--resolution",
+            "32",
+            "--perturbation",
+            "0.0",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli diff compare-frames ok");
+    assert!(
+        cmp_ok_out.status.success(),
+        "diff compare-frames clean failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&cmp_ok_out.stdout),
+        String::from_utf8_lossy(&cmp_ok_out.stderr)
+    );
+    let cmp_ok_json: Value =
+        serde_json::from_slice(&cmp_ok_out.stdout).expect("valid compare-frames ok JSON");
+    assert_eq!(cmp_ok_json["passed"].as_bool(), Some(true));
+
+    let cmp_fail_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "diff",
+            "compare-frames",
+            "--scene",
+            "boss",
+            "--mode",
+            "tier1",
+            "--resolution",
+            "32",
+            "--perturbation",
+            "1.0",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli diff compare-frames fail");
+    assert_eq!(cmp_fail_out.status.code(), Some(1));
+    let cmp_fail_json: Value =
+        serde_json::from_slice(&cmp_fail_out.stdout).expect("valid compare-frames fail JSON");
+    assert_eq!(cmp_fail_json["passed"].as_bool(), Some(false));
 }

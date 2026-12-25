@@ -6,6 +6,8 @@ pub mod mcp;
 pub mod tools;
 
 use ef_card_assets::CardAssetError;
+use ef_diff_gui::DiffGuiError;
+use ef_diff_render::DiffRenderError;
 use ef_hsr_sets::DraftError;
 use ef_mtg_cr::CrError;
 use ef_mtg_importer::ImporterError;
@@ -58,6 +60,12 @@ pub enum EngineMcpError {
     /// Humanoid skeleton validation, FK solving, or clip retargeting error.
     #[error("rig animation error: {0}")]
     RigAnim(#[from] RigAnimError),
+    /// Differential rendering frame validation, scene rendering, or PNG emission error.
+    #[error("diff-render error: {0}")]
+    DiffRender(#[from] DiffRenderError),
+    /// Headless GUI differential snapshot, audit, or replay error.
+    #[error("diff-gui error: {0}")]
+    DiffGui(#[from] DiffGuiError),
     /// Headless verification check failed.
     #[error("check failed: {0}")]
     CheckFailed(String),
