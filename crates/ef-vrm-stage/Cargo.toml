@@ -1,0 +1,23 @@
+[package]
+name = "ef-vrm-stage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless Bevy 0.20.1 3D stage play theater, VRM expression pose driver, and loopback-guarded Voicebox cue bridge."
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_state",
+] }
+ef-stage3d-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

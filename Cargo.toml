@@ -43,6 +43,10 @@ members = [
     "crates/ef-arena-ux",
     "crates/ef-game-shell",
     "crates/ef-qa-soak",
+    "crates/ef-tabletop-3d",
+    "crates/ef-net-commander",
+    "crates/ef-vfx-summon",
+    "crates/ef-vrm-stage",
 ]
 
 [workspace.package]
@@ -52,9 +56,11 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-# Pinned Bevy + AccessKit versions for M1 feasibility and clean-room UI foundation.
+# Pinned Bevy + AccessKit + physics + replication versions for clean-room game foundation.
 accesskit = "0.24.1"
+avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32"] }
 bevy = { version = "0.20.1", default-features = false }
+bevy_replicon = "0.45.11"
 elysian-smoke = { path = "crates/elysian-smoke" }
 # Shared serialization and typed-error crates for M2/M3 headless services and clients.
 ef-core = { path = "crates/ef-core" }
@@ -83,6 +89,10 @@ ef-roguelike-pvpve = { path = "crates/ef-roguelike-pvpve" }
 ef-arena-ux = { path = "crates/ef-arena-ux" }
 ef-game-shell = { path = "crates/ef-game-shell" }
 ef-qa-soak = { path = "crates/ef-qa-soak" }
+ef-tabletop-3d = { path = "crates/ef-tabletop-3d" }
+ef-net-commander = { path = "crates/ef-net-commander" }
+ef-vfx-summon = { path = "crates/ef-vfx-summon" }
+ef-vrm-stage = { path = "crates/ef-vrm-stage" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
