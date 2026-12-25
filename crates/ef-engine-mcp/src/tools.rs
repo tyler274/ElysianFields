@@ -1,4 +1,4 @@
-//! Forty-nine typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Fifty-three typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -78,6 +78,10 @@ use ef_mtg_bulk::{
     BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json,
     generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
 };
+use ef_mtg_card_factory::{
+    CardBlueprintInput, MechanicBindingKind, canonical_showcase_batch, check_engine_binding_health,
+    compile_universal_card_batch, prioritize_outliers,
+};
 use ef_mtg_corpus::{
     CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
     fnv1a_64, run_all_judge_scenarios, run_corpus_suite,
@@ -113,10 +117,18 @@ use ef_mtg_tournament::{
     TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
 };
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
+use ef_qa_corpus_extended::{
+    ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
+};
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, Ray,
     RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3, VramArenaUsage,
     audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier as pathtrace_select_tier,
+};
+use ef_render_viewport_plan::{
+    HosieryWeaveKind, PlatformRenderTarget, adapt_hosiery_spec_for_target,
+    plan_all_platform_viewports_showcase, plan_viewport_render_graph, validate_hosiery_spec,
+    validate_pass_dag,
 };
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
@@ -225,6 +237,9 @@ const DEFAULT_PVPVE_SIM_SEED: u64 = 0;
 /// Default daily challenge key for `verify_daily_challenge_seed`.
 const DEFAULT_DAILY_CHALLENGE_KEY: &str = "daily:2026-12-25";
 
+/// Default seed for `run_extended_qa_soak`, `check_release_readiness_scorecard`, and CI gate #36.
+const DEFAULT_EXTENDED_SOAK_SEED: u64 = 2026_1225;
+
 /// Default round count for `run_swiss_tournament`.
 const DEFAULT_SWISS_ROUNDS: usize = 3;
 
@@ -279,7 +294,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 49 registered typed tool definitions with JSON Schemas.
+/// Returns all 53 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -380,7 +395,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 33-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, and meta-progression ladder/ascension/save gate.",
+            description: "Run full 36-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, and 11-axis extended QA soak + release readiness scorecard gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -917,10 +932,62 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "compile_universal_card_batch",
+            description: "Drive ef_mtg_card_factory across the 12 mechanic binding families (or an optional custom CardBlueprintInput array), returning deterministic coverage metrics, CR citations, prioritized outlier worklist, and engine binding health.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "cards": { "type": "array", "description": "Optional CardBlueprintInput array to compile instead of the canonical 12-family showcase batch." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_viewport_render_graph",
+            description: "Drive ef_render_viewport_plan for Desktop hardware RT, Mobile hybrid RT, and Browser WebGPU PBR targets (including the anisotropic stockings/fishnets optical pass validation), returning DAG and frame/VRAM budget summary JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "target": {
+                        "type": "string",
+                        "enum": ["all", "desktop", "mobile", "webgpu", "desktop_hardware_rt", "mobile_hybrid_rt", "browser_webgpu_pbr"],
+                        "description": "Platform render target to plan (default 'all')."
+                    },
+                    "width": { "type": "integer", "minimum": 64, "description": "Optional viewport width in pixels for single-target planning." },
+                    "height": { "type": "integer", "minimum": 64, "description": "Optional viewport height in pixels for single-target planning." },
+                    "hero_3d_count": { "type": "integer", "minimum": 0, "description": "Optional active 3D hero rig count for single-target planning." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_extended_qa_soak",
+            description: "Drive ef_qa_corpus_extended::run_extended_qa_soak(seed) across all 11 cross-subsystem QA soak axes and return the deterministic soak report JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic 64-bit soak seed (default 20261225)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_release_readiness_scorecard",
+            description: "Run ef_qa_corpus_extended::compute_release_readiness_scorecard on an extended QA soak run (or an optional supplied ExtendedQaSoakReport) and return the fail-closed release readiness scorecard JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic 64-bit soak seed used when 'report' is omitted (default 20261225)." },
+                    "report": { "type": "object", "description": "Optional ExtendedQaSoakReport JSON object to score directly instead of executing a fresh soak run." }
+                },
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 49 typed tools with JSON arguments.
+/// Strictly dispatches one of the 53 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -982,6 +1049,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "simulate_pvpve_raccoon_betrayal" => handle_simulate_pvpve_raccoon_betrayal(&map),
         "evaluate_meta_progression" => handle_evaluate_meta_progression(&map),
         "verify_daily_challenge_seed" => handle_verify_daily_challenge_seed(&map),
+        "compile_universal_card_batch" => handle_compile_universal_card_batch(&map),
+        "plan_viewport_render_graph" => handle_plan_viewport_render_graph(&map),
+        "run_extended_qa_soak" => handle_run_extended_qa_soak(&map),
+        "check_release_readiness_scorecard" => handle_check_release_readiness_scorecard(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2419,6 +2490,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": meta_detail,
     }));
 
+    // 34. Universal card factory 12-family compilation & engine binding health.
+    let (card_factory_ok, card_factory_detail) = run_card_factory_ci_check();
+    checks.push(json!({
+        "name": "card_factory_12_families_compilation",
+        "passed": card_factory_ok,
+        "detail": card_factory_detail,
+    }));
+
+    // 35. Multi-platform render viewport DAG/budget & anisotropic hosiery pass plan.
+    let (viewport_plan_ok, viewport_plan_detail) = run_viewport_render_plan_ci_check();
+    checks.push(json!({
+        "name": "render_viewport_multiplatform_and_hosiery",
+        "passed": viewport_plan_ok,
+        "detail": viewport_plan_detail,
+    }));
+
+    // 36. 11-axis extended QA soak & fail-closed release readiness scorecard.
+    let (extended_qa_ok, extended_qa_detail) = run_extended_qa_and_scorecard_ci_check();
+    checks.push(json!({
+        "name": "extended_qa_soak_and_release_scorecard",
+        "passed": extended_qa_ok,
+        "detail": extended_qa_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2472,6 +2567,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && roguelike_ok
         && pvpve_ok
         && meta_ok
+        && card_factory_ok
+        && viewport_plan_ok
+        && extended_qa_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -7131,6 +7229,310 @@ fn run_meta_progression_ci_check() -> (bool, String) {
         }
         Err(err) => (false, format!("meta progression error: {err}")),
     }
+}
+
+fn handle_compile_universal_card_batch(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let custom_cards = match map.get("cards") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let parsed: Vec<CardBlueprintInput> =
+                serde_json::from_value(v.clone()).map_err(|err| {
+                    EngineMcpError::InvalidParams(format!("invalid 'cards' array: {err}"))
+                })?;
+            Some(parsed)
+        }
+    };
+    let is_showcase = custom_cards.is_none();
+    let batch = custom_cards.unwrap_or_else(canonical_showcase_batch);
+    let report = compile_universal_card_batch(&batch);
+    let check_report = compile_universal_card_batch(&batch);
+    let deterministic = report == check_report && report.report_hash == check_report.report_hash;
+    let outlier_tasks = prioritize_outliers(&report);
+    let engine_health = check_engine_binding_health();
+    let expected_family_count = MechanicBindingKind::ALL.len();
+    let families_ok = if is_showcase {
+        report.covered_mechanic_families.len() == expected_family_count
+    } else {
+        true
+    };
+    let passed = deterministic
+        && report.total_cards == batch.len()
+        && families_ok
+        && engine_health.mechanics_all_passed
+        && engine_health.subgame_bridge_ready;
+
+    Ok(json!({
+        "passed": passed,
+        "total_cards": report.total_cards,
+        "full_coverage_count": report.full_coverage_count,
+        "partial_coverage_count": report.partial_coverage_count,
+        "outlier_count": report.outlier_count,
+        "full_coverage_pct": report.full_coverage_pct,
+        "compiled_or_partial_pct": report.compiled_or_partial_pct,
+        "covered_family_count": report.covered_mechanic_families.len(),
+        "expected_family_count": expected_family_count,
+        "covered_mechanic_families": report.covered_mechanic_families,
+        "outlier_task_count": outlier_tasks.len(),
+        "engine_health": engine_health,
+        "report_hash": report.report_hash,
+        "deterministic": deterministic,
+        "outlier_tasks": outlier_tasks,
+        "report": report,
+    }))
+}
+
+fn handle_plan_viewport_render_graph(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let target_raw = opt_str(map, "target")?.unwrap_or("all");
+    let target_norm = target_raw.trim().to_ascii_lowercase();
+
+    if target_norm == "all" {
+        let report = plan_all_platform_viewports_showcase();
+        let check_report = plan_all_platform_viewports_showcase();
+        let deterministic =
+            report == check_report && report.plans_digest == check_report.plans_digest;
+        let dags_ok = validate_pass_dag(&report.desktop.passes).is_ok()
+            && validate_pass_dag(&report.mobile.passes).is_ok()
+            && validate_pass_dag(&report.webgpu.passes).is_ok();
+        let hosiery_specs_ok = HosieryWeaveKind::ALL.iter().all(|weave| {
+            let spec = weave.default_spec();
+            PlatformRenderTarget::ALL.iter().all(|tgt| {
+                let adapted = adapt_hosiery_spec_for_target(&spec, *tgt, 2);
+                validate_hosiery_spec(&adapted.effective_spec, *tgt).is_ok()
+                    && adapted.fallback_mode == tgt.hosiery_fallback_mode()
+            })
+        });
+        let passed = deterministic
+            && report.all_budgets_ok
+            && report.hosiery_shader_valid
+            && dags_ok
+            && hosiery_specs_ok
+            && report.desktop.hosiery_anisotropic_pass_active
+            && !report.mobile.hosiery_anisotropic_pass_active
+            && !report.webgpu.hosiery_anisotropic_pass_active;
+
+        return Ok(json!({
+            "passed": passed,
+            "target": "all",
+            "all_budgets_ok": report.all_budgets_ok,
+            "hosiery_shader_valid": report.hosiery_shader_valid,
+            "hosiery_specs_valid": hosiery_specs_ok,
+            "dags_valid": dags_ok,
+            "desktop_pass_count": report.desktop.passes.len(),
+            "mobile_pass_count": report.mobile.passes.len(),
+            "webgpu_pass_count": report.webgpu.passes.len(),
+            "desktop_hosiery_anisotropic_active": report.desktop.hosiery_anisotropic_pass_active,
+            "mobile_hosiery_anisotropic_active": report.mobile.hosiery_anisotropic_pass_active,
+            "webgpu_hosiery_anisotropic_active": report.webgpu.hosiery_anisotropic_pass_active,
+            "canonical_diff_scenes": report.canonical_diff_scenes,
+            "rig_capsule_count": report.rig_capsule_count,
+            "clarity_transition_secs": report.clarity_transition_secs,
+            "plans_digest": report.plans_digest,
+            "deterministic": deterministic,
+            "report": report,
+        }));
+    }
+
+    let (platform, default_w, default_h, default_heroes) = match target_norm.as_str() {
+        "desktop" | "desktop_hardware_rt" => (
+            PlatformRenderTarget::DesktopHardwareRt,
+            1920_u64,
+            1080_u64,
+            2_u64,
+        ),
+        "mobile" | "mobile_hybrid_rt" => (
+            PlatformRenderTarget::MobileHybridRt,
+            1280_u64,
+            720_u64,
+            2_u64,
+        ),
+        "webgpu" | "browser_webgpu_pbr" => (
+            PlatformRenderTarget::BrowserWebGpuPbr,
+            1280_u64,
+            720_u64,
+            1_u64,
+        ),
+        other => {
+            return Err(EngineMcpError::InvalidParams(format!(
+                "invalid 'target' value '{other}' (expected 'all', 'desktop', 'mobile', or 'webgpu')"
+            )));
+        }
+    };
+
+    let width_u64 = opt_u64(map, "width", default_w)?;
+    let height_u64 = opt_u64(map, "height", default_h)?;
+    let heroes_u64 = opt_u64(map, "hero_3d_count", default_heroes)?;
+    if width_u64 < 64 || height_u64 < 64 {
+        return Err(EngineMcpError::InvalidParams(
+            "viewport 'width' and 'height' must each be >= 64".to_owned(),
+        ));
+    }
+    let width = u32::try_from(width_u64).map_err(|err| {
+        EngineMcpError::InvalidParams(format!("width out of range ({width_u64}): {err}"))
+    })?;
+    let height = u32::try_from(height_u64).map_err(|err| {
+        EngineMcpError::InvalidParams(format!("height out of range ({height_u64}): {err}"))
+    })?;
+    let hero_3d_count = usize::try_from(heroes_u64).map_err(|err| {
+        EngineMcpError::InvalidParams(format!("hero_3d_count out of range ({heroes_u64}): {err}"))
+    })?;
+
+    let plan = plan_viewport_render_graph(platform, width, height, hero_3d_count);
+    let check_plan = plan_viewport_render_graph(platform, width, height, hero_3d_count);
+    let deterministic = plan == check_plan;
+    let dag_ok = validate_pass_dag(&plan.passes).is_ok();
+    let passed = deterministic && dag_ok && plan.frame_budget_ok && plan.vram_budget_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "target": platform.label(),
+        "width": plan.width,
+        "height": plan.height,
+        "target_fps": plan.target_fps,
+        "pass_count": plan.passes.len(),
+        "total_estimated_ms": plan.total_estimated_ms,
+        "total_vram_mb": plan.total_vram_mb,
+        "frame_budget_ok": plan.frame_budget_ok,
+        "vram_budget_ok": plan.vram_budget_ok,
+        "dags_valid": dag_ok,
+        "hosiery_anisotropic_pass_active": plan.hosiery_anisotropic_pass_active,
+        "hosiery_mip_bias_ev": plan.hosiery_mip_bias_ev,
+        "selected_tier": plan.selected_tier,
+        "recommended_upscaler": plan.recommended_upscaler,
+        "deterministic": deterministic,
+        "plan": plan,
+    }))
+}
+
+fn handle_run_extended_qa_soak(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed = opt_u64(map, "seed", DEFAULT_EXTENDED_SOAK_SEED)?;
+    let report = run_extended_qa_soak(seed);
+    let check_report = run_extended_qa_soak(seed);
+    let deterministic = report == check_report && report.soak_digest == check_report.soak_digest;
+    let passed = deterministic
+        && report.all_passed
+        && report.total_axes == SoakAxisKind::ALL.len()
+        && report.passed_axes == report.total_axes
+        && report.total_violations == 0;
+
+    Ok(json!({
+        "passed": passed,
+        "seed": seed,
+        "total_axes": report.total_axes,
+        "passed_axes": report.passed_axes,
+        "total_violations": report.total_violations,
+        "all_passed": report.all_passed,
+        "soak_digest": report.soak_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_check_release_readiness_scorecard(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed = opt_u64(map, "seed", DEFAULT_EXTENDED_SOAK_SEED)?;
+    let soak_report: ExtendedQaSoakReport = match map.get("report") {
+        None | Some(Value::Null) => run_extended_qa_soak(seed),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid 'report' object: {err}"))
+        })?,
+    };
+    let scorecard = compute_release_readiness_scorecard(&soak_report);
+    let passed = scorecard.ready_for_playtest && scorecard.blocking_issues.is_empty();
+
+    Ok(json!({
+        "passed": passed,
+        "seed": seed,
+        "game_crates_count": scorecard.game_crates_count,
+        "soak_axes_passed": scorecard.soak_axes_passed,
+        "soak_axes_total": scorecard.soak_axes_total,
+        "overall_score_pct": scorecard.overall_score_pct,
+        "ready_for_playtest": scorecard.ready_for_playtest,
+        "blocking_issues": scorecard.blocking_issues,
+        "soak_digest": soak_report.soak_digest,
+        "scorecard": scorecard,
+    }))
+}
+
+fn run_card_factory_ci_check() -> (bool, String) {
+    match handle_compile_universal_card_batch(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "cards={}, families={}/{}, full={}, partial={}, outliers={}, det={}",
+                v["total_cards"].as_u64().unwrap_or(0),
+                v["covered_family_count"].as_u64().unwrap_or(0),
+                v["expected_family_count"].as_u64().unwrap_or(0),
+                v["full_coverage_count"].as_u64().unwrap_or(0),
+                v["partial_coverage_count"].as_u64().unwrap_or(0),
+                v["outlier_count"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("card factory error: {err}")),
+    }
+}
+
+fn run_viewport_render_plan_ci_check() -> (bool, String) {
+    match handle_plan_viewport_render_graph(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "budgets_ok={}, hosiery_shader={}, hosiery_specs={}, desktop_passes={}, mobile_passes={}, webgpu_passes={}, desktop_aniso={}",
+                v["all_budgets_ok"].as_bool().unwrap_or(false),
+                v["hosiery_shader_valid"].as_bool().unwrap_or(false),
+                v["hosiery_specs_valid"].as_bool().unwrap_or(false),
+                v["desktop_pass_count"].as_u64().unwrap_or(0),
+                v["mobile_pass_count"].as_u64().unwrap_or(0),
+                v["webgpu_pass_count"].as_u64().unwrap_or(0),
+                v["desktop_hosiery_anisotropic_active"]
+                    .as_bool()
+                    .unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("viewport render plan error: {err}")),
+    }
+}
+
+fn run_extended_qa_and_scorecard_ci_check() -> (bool, String) {
+    let soak = run_extended_qa_soak(DEFAULT_EXTENDED_SOAK_SEED);
+    let soak_dup = run_extended_qa_soak(DEFAULT_EXTENDED_SOAK_SEED);
+    let det_ok = soak == soak_dup && soak.soak_digest == soak_dup.soak_digest;
+    let scorecard = compute_release_readiness_scorecard(&soak);
+
+    let mut tampered = soak.clone();
+    tampered.all_passed = false;
+    tampered.total_violations = 1;
+    let tampered_card = compute_release_readiness_scorecard(&tampered);
+    let fail_closed_ok =
+        !tampered_card.ready_for_playtest && !tampered_card.blocking_issues.is_empty();
+
+    let ok = det_ok
+        && soak.all_passed
+        && soak.total_axes == SoakAxisKind::ALL.len()
+        && soak.passed_axes == soak.total_axes
+        && soak.total_violations == 0
+        && scorecard.ready_for_playtest
+        && scorecard.blocking_issues.is_empty()
+        && fail_closed_ok;
+    let detail = format!(
+        "axes={}/{}, violations={}, score_pct={:.1}, ready={}, fail_closed={}, det={det_ok}",
+        soak.passed_axes,
+        soak.total_axes,
+        soak.total_violations,
+        scorecard.overall_score_pct,
+        scorecard.ready_for_playtest,
+        fail_closed_ok,
+    );
+    (ok, detail)
 }
 
 fn run_deckbuilder_mulligan_sideboard_ci_check() -> (bool, String) {

@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (49 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (53 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 49, "expected exactly 49 MCP tools");
+    assert_eq!(tools.len(), 53, "expected exactly 53 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -164,6 +164,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "simulate_pvpve_raccoon_betrayal",
         "evaluate_meta_progression",
         "verify_daily_challenge_seed",
+        "compile_universal_card_batch",
+        "plan_viewport_render_graph",
+        "run_extended_qa_soak",
+        "check_release_readiness_scorecard",
     ];
     for name in expected {
         let entry = tools
@@ -295,7 +299,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(33));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(36));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1206,7 +1210,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(49));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(53));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1222,8 +1226,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(49));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(49));
+    assert_eq!(list_json["count"].as_u64(), Some(53));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(53));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1237,7 +1241,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(33));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(36));
     assert_eq!(
         verify_json["checks"][30]["name"].as_str(),
         Some("roguelike_run_engine_and_daily_seed")
@@ -1253,6 +1257,21 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         Some("meta_progression_ladder_ascension_save")
     );
     assert_eq!(verify_json["checks"][32]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][33]["name"].as_str(),
+        Some("card_factory_12_families_compilation")
+    );
+    assert_eq!(verify_json["checks"][33]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][34]["name"].as_str(),
+        Some("render_viewport_multiplatform_and_hosiery")
+    );
+    assert_eq!(verify_json["checks"][34]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][35]["name"].as_str(),
+        Some("extended_qa_soak_and_release_scorecard")
+    );
+    assert_eq!(verify_json["checks"][35]["passed"].as_bool(), Some(true));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -2352,4 +2371,86 @@ fn ef_cli_g23_tools_pass_end_to_end() {
         }),
     );
     assert_eq!(rpc_bad_asc["error"]["code"].as_i64(), Some(-32602));
+}
+
+#[test]
+fn card_factory_viewport_plan_extended_soak_and_scorecard_tools() {
+    let factory = call_tool_rpc(240, "compile_universal_card_batch", json!({}));
+    assert_eq!(factory["passed"].as_bool(), Some(true));
+    assert_eq!(factory["covered_family_count"].as_u64(), Some(12));
+    assert_eq!(factory["expected_family_count"].as_u64(), Some(12));
+    assert_eq!(factory["deterministic"].as_bool(), Some(true));
+    assert!(factory["outlier_task_count"].as_u64().unwrap_or(0) > 0);
+
+    let viewport_all = call_tool_rpc(241, "plan_viewport_render_graph", json!({}));
+    assert_eq!(viewport_all["passed"].as_bool(), Some(true));
+    assert_eq!(viewport_all["all_budgets_ok"].as_bool(), Some(true));
+    assert_eq!(viewport_all["hosiery_shader_valid"].as_bool(), Some(true));
+    assert_eq!(viewport_all["hosiery_specs_valid"].as_bool(), Some(true));
+    assert_eq!(viewport_all["desktop_pass_count"].as_u64(), Some(10));
+    assert_eq!(viewport_all["mobile_pass_count"].as_u64(), Some(8));
+    assert_eq!(viewport_all["webgpu_pass_count"].as_u64(), Some(7));
+    assert_eq!(
+        viewport_all["desktop_hosiery_anisotropic_active"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        viewport_all["mobile_hosiery_anisotropic_active"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        viewport_all["webgpu_hosiery_anisotropic_active"].as_bool(),
+        Some(false)
+    );
+
+    let viewport_single = call_tool_rpc(
+        242,
+        "plan_viewport_render_graph",
+        json!({ "target": "desktop", "width": 1920, "height": 1080, "hero_3d_count": 2 }),
+    );
+    assert_eq!(viewport_single["passed"].as_bool(), Some(true));
+    assert_eq!(viewport_single["pass_count"].as_u64(), Some(10));
+    assert_eq!(
+        viewport_single["hosiery_anisotropic_pass_active"].as_bool(),
+        Some(true)
+    );
+
+    let rpc_bad_target = call_rpc(
+        243,
+        "tools/call",
+        json!({
+            "name": "plan_viewport_render_graph",
+            "arguments": { "target": "invalid_target" }
+        }),
+    );
+    assert_eq!(rpc_bad_target["error"]["code"].as_i64(), Some(-32602));
+
+    let soak = call_tool_rpc(244, "run_extended_qa_soak", json!({ "seed": 42 }));
+    assert_eq!(soak["passed"].as_bool(), Some(true));
+    assert_eq!(soak["total_axes"].as_u64(), Some(11));
+    assert_eq!(soak["passed_axes"].as_u64(), Some(11));
+    assert_eq!(soak["total_violations"].as_u64(), Some(0));
+    assert_eq!(soak["deterministic"].as_bool(), Some(true));
+
+    let scorecard = call_tool_rpc(
+        245,
+        "check_release_readiness_scorecard",
+        json!({ "seed": 42 }),
+    );
+    assert_eq!(scorecard["passed"].as_bool(), Some(true));
+    assert_eq!(scorecard["ready_for_playtest"].as_bool(), Some(true));
+    assert_eq!(scorecard["soak_axes_passed"].as_u64(), Some(11));
+    assert_eq!(scorecard["soak_axes_total"].as_u64(), Some(11));
+    assert_eq!(scorecard["overall_score_pct"].as_f64(), Some(100.0));
+
+    let mut tampered_report = soak["report"].clone();
+    tampered_report["all_passed"] = json!(false);
+    tampered_report["total_violations"] = json!(1);
+    let tampered_card = call_tool_rpc(
+        246,
+        "check_release_readiness_scorecard",
+        json!({ "report": tampered_report }),
+    );
+    assert_eq!(tampered_card["passed"].as_bool(), Some(false));
+    assert_eq!(tampered_card["ready_for_playtest"].as_bool(), Some(false));
 }

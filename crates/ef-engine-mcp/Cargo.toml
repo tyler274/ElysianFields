@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 49 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, and meta-progression tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 53 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, and extended QA soak/readiness tools."
 
 [[bin]]
 name = "ef-cli"
@@ -34,6 +34,7 @@ ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
 ef-mtg-bot-ai = { workspace = true }
+ef-mtg-card-factory = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-cr = { workspace = true }
 ef-mtg-deckbuilder = { workspace = true }
@@ -46,7 +47,9 @@ ef-mtg-scenario-dsl = { workspace = true }
 ef-mtg-subgames = { workspace = true }
 ef-mtg-tournament = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
+ef-qa-corpus-extended = { workspace = true }
 ef-render-pathtrace = { workspace = true }
+ef-render-viewport-plan = { workspace = true }
 ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }

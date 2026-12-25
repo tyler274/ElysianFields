@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_twelve_pillars() {
+fn library_vertical_slice_passes_all_thirteen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -242,6 +242,30 @@ fn library_vertical_slice_passes_all_twelve_pillars() {
     assert!(p12.meta_save_roundtrip_verified);
     assert!(p12.meta_deterministic);
 
+    // Pillar 13: Universal card factory, multi-platform render viewport plan & 11-axis extended QA soak
+    let p13 = &report.card_factory_render_and_extended_qa;
+    assert_eq!(p13.status, PillarStatus::Passed);
+    assert!(p13.passed);
+    assert_eq!(p13.card_factory_total_cards, 12);
+    assert_eq!(p13.card_factory_covered_families, 12);
+    assert!(p13.card_factory_outlier_tasks > 0);
+    assert!(p13.card_factory_engine_health_ok);
+    assert!(p13.card_factory_deterministic);
+    assert!(p13.render_all_budgets_ok);
+    assert!(p13.render_hosiery_shader_valid);
+    assert_eq!(p13.render_desktop_passes, 10);
+    assert_eq!(p13.render_mobile_passes, 8);
+    assert_eq!(p13.render_webgpu_passes, 7);
+    assert!(p13.render_desktop_hosiery_active);
+    assert!(p13.render_deterministic);
+    assert_eq!(p13.soak_total_axes, 11);
+    assert_eq!(p13.soak_passed_axes, 11);
+    assert_eq!(p13.soak_total_violations, 0);
+    assert!(p13.soak_all_passed);
+    assert!((p13.scorecard_overall_score_pct - 100.0).abs() < f64::EPSILON);
+    assert!(p13.scorecard_ready_for_playtest);
+    assert_eq!(p13.scorecard_blocking_issues_count, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -350,6 +374,15 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p12.pvpve_branches_verified, 3);
     assert!(p12.pvpve_economy_conserved_all);
     assert!(p12.meta_save_roundtrip_verified);
+    let p13 = &report.card_factory_render_and_extended_qa;
+    assert_eq!(p13.status, PillarStatus::Passed);
+    assert!(p13.passed);
+    assert_eq!(p13.card_factory_covered_families, 12);
+    assert!(p13.render_all_budgets_ok);
+    assert!(p13.render_desktop_hosiery_active);
+    assert_eq!(p13.soak_passed_axes, 11);
+    assert_eq!(p13.soak_total_axes, 11);
+    assert!(p13.scorecard_ready_for_playtest);
 }
 
 #[test]

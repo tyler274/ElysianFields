@@ -107,6 +107,10 @@ use ef_mtg_bulk::{
     BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json, enforce_ratchet,
     generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
 };
+use ef_mtg_card_factory::{
+    MechanicBindingKind, check_engine_binding_health, compile_universal_card_batch_showcase,
+    prioritize_outliers,
+};
 use ef_mtg_corpus::{fnv1a_64, run_all_judge_scenarios};
 use ef_mtg_deckbuilder::{
     CardCatalogSnapshot, CatalogCardEntry, DeckFormat, LandKind, LondonMulliganState, Rarity,
@@ -131,10 +135,17 @@ use ef_net_commander::{
     PublicTableState, SeatPrivateSnapshot, build_headless_net_app,
 };
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
+use ef_qa_corpus_extended::{
+    SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
+};
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameGenSupport, FrameTimingSample, GraphicsApiKind,
     HardwareCapabilities, Ray, RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3,
     VramArenaUsage, audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier,
+};
+use ef_render_viewport_plan::{
+    HosieryWeaveKind, PlatformRenderTarget, adapt_hosiery_spec_for_target,
+    plan_all_platform_viewports_showcase, validate_hosiery_spec, validate_pass_dag,
 };
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
@@ -330,6 +341,9 @@ pub enum VerticalSliceError {
     /// Pillar 12 (Roguelike Run Engine, PvPvE Betrayal & Meta-Progression) invariant failed.
     #[error("pillar 12 (roguelike, pvpve & meta-progression) failed: {0}")]
     RoguelikePvpveAndMetaProgression(String),
+    /// Pillar 13 (Universal Card Factory, Multi-Platform Render Plan & Extended QA Soak) invariant failed.
+    #[error("pillar 13 (card factory, render viewport plan & extended qa soak) failed: {0}")]
+    CardFactoryRenderAndExtendedQa(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -699,7 +713,46 @@ pub struct VerticalSliceReport {
     pub bevy_3d_mechanics_lobby_story: Bevy3dMechanicsLobbyStoryReport,
     pub audio_voice_vfx_choreography: AudioVoiceVfxChoreographyReport,
     pub roguelike_pvpve_and_meta_progression: RoguelikePvpveAndMetaReport,
+    pub card_factory_render_and_extended_qa: CardFactoryRenderAndExtendedQaReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 13: Universal Card Factory, Multi-Platform Render Viewport Plan & Extended QA Soak.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 13 JSON telemetry report."
+)]
+pub struct CardFactoryRenderAndExtendedQaReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub card_factory_total_cards: usize,
+    pub card_factory_covered_families: usize,
+    pub card_factory_full_coverage_count: usize,
+    pub card_factory_partial_coverage_count: usize,
+    pub card_factory_outlier_count: usize,
+    pub card_factory_outlier_tasks: usize,
+    pub card_factory_engine_health_ok: bool,
+    pub card_factory_deterministic: bool,
+    pub card_factory_report_hash: u64,
+    pub render_all_budgets_ok: bool,
+    pub render_hosiery_shader_valid: bool,
+    pub render_desktop_passes: usize,
+    pub render_mobile_passes: usize,
+    pub render_webgpu_passes: usize,
+    pub render_desktop_hosiery_active: bool,
+    pub render_plans_digest: u64,
+    pub render_deterministic: bool,
+    pub soak_total_axes: usize,
+    pub soak_passed_axes: usize,
+    pub soak_total_violations: usize,
+    pub soak_all_passed: bool,
+    pub soak_digest: u64,
+    pub scorecard_game_crates_count: usize,
+    pub scorecard_overall_score_pct: f64,
+    pub scorecard_ready_for_playtest: bool,
+    pub scorecard_blocking_issues_count: usize,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 12: Roguelike Run Engine, PvPvE Betrayal & Meta-Progression.
@@ -735,7 +788,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all twelve headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all thirteen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -758,6 +811,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let audio_voice_vfx_choreography = run_pillar_11_audio_voice_vfx_choreography()?;
     let roguelike_pvpve_and_meta_progression =
         run_pillar_12_roguelike_pvpve_and_meta_progression()?;
+    let card_factory_render_and_extended_qa = run_pillar_13_card_factory_render_and_extended_qa()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -777,7 +831,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && audio_voice_vfx_choreography.status == PillarStatus::Passed
         && audio_voice_vfx_choreography.passed
         && roguelike_pvpve_and_meta_progression.status == PillarStatus::Passed
-        && roguelike_pvpve_and_meta_progression.passed;
+        && roguelike_pvpve_and_meta_progression.passed
+        && card_factory_render_and_extended_qa.status == PillarStatus::Passed
+        && card_factory_render_and_extended_qa.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -794,6 +850,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         bevy_3d_mechanics_lobby_story,
         audio_voice_vfx_choreography,
         roguelike_pvpve_and_meta_progression,
+        card_factory_render_and_extended_qa,
         all_pillars_passed,
     })
 }
@@ -3460,6 +3517,139 @@ fn run_pillar_12_roguelike_pvpve_and_meta_progression()
         meta_save_digest: meta_a.save_digest,
         meta_save_roundtrip_verified: meta_a.save_roundtrip_verified,
         meta_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_13_card_factory_render_and_extended_qa()
+-> Result<CardFactoryRenderAndExtendedQaReport, VerticalSliceError> {
+    // 1. Universal card factory across all 12 mechanic binding families.
+    let factory_a = compile_universal_card_batch_showcase();
+    let factory_b = compile_universal_card_batch_showcase();
+    let card_factory_deterministic =
+        factory_a == factory_b && factory_a.report_hash == factory_b.report_hash;
+    let outlier_tasks = prioritize_outliers(&factory_a);
+    let engine_health = check_engine_binding_health();
+    let card_factory_engine_health_ok =
+        engine_health.mechanics_all_passed && engine_health.subgame_bridge_ready;
+    if !card_factory_deterministic
+        || factory_a.covered_mechanic_families.len() != MechanicBindingKind::ALL.len()
+        || !card_factory_engine_health_ok
+    {
+        return Err(VerticalSliceError::CardFactoryRenderAndExtendedQa(format!(
+            "card factory failed: det={card_factory_deterministic}, families={}/{}, health={card_factory_engine_health_ok}",
+            factory_a.covered_mechanic_families.len(),
+            MechanicBindingKind::ALL.len()
+        )));
+    }
+
+    // 2. Multi-platform render viewport graph plan + hosiery pass validation.
+    let render_a = plan_all_platform_viewports_showcase();
+    let render_b = plan_all_platform_viewports_showcase();
+    let render_deterministic =
+        render_a == render_b && render_a.plans_digest == render_b.plans_digest;
+    let dags_ok = validate_pass_dag(&render_a.desktop.passes).is_ok()
+        && validate_pass_dag(&render_a.mobile.passes).is_ok()
+        && validate_pass_dag(&render_a.webgpu.passes).is_ok();
+    let hosiery_specs_ok = HosieryWeaveKind::ALL.iter().all(|weave| {
+        let spec = weave.default_spec();
+        PlatformRenderTarget::ALL.iter().all(|tgt| {
+            let adapted = adapt_hosiery_spec_for_target(&spec, *tgt, 2);
+            validate_hosiery_spec(&adapted.effective_spec, *tgt).is_ok()
+                && adapted.fallback_mode == tgt.hosiery_fallback_mode()
+        })
+    });
+    if !render_deterministic
+        || !render_a.all_budgets_ok
+        || !render_a.hosiery_shader_valid
+        || !dags_ok
+        || !hosiery_specs_ok
+        || !render_a.desktop.hosiery_anisotropic_pass_active
+        || render_a.mobile.hosiery_anisotropic_pass_active
+        || render_a.webgpu.hosiery_anisotropic_pass_active
+    {
+        return Err(VerticalSliceError::CardFactoryRenderAndExtendedQa(format!(
+            "render viewport plan failed: det={render_deterministic}, budgets={}, shader={}, dags={dags_ok}, hosiery_specs={hosiery_specs_ok}, desktop_aniso={}",
+            render_a.all_budgets_ok,
+            render_a.hosiery_shader_valid,
+            render_a.desktop.hosiery_anisotropic_pass_active
+        )));
+    }
+
+    // 3. 11-axis extended QA soak & fail-closed release readiness scorecard.
+    let soak = run_extended_qa_soak(VERTICAL_SLICE_RUN_SEED);
+    let scorecard = compute_release_readiness_scorecard(&soak);
+    if !soak.all_passed
+        || soak.total_axes != SoakAxisKind::ALL.len()
+        || soak.passed_axes != soak.total_axes
+        || soak.total_violations != 0
+        || !scorecard.ready_for_playtest
+        || !scorecard.blocking_issues.is_empty()
+    {
+        return Err(VerticalSliceError::CardFactoryRenderAndExtendedQa(format!(
+            "extended qa soak failed: axes={}/{}, violations={}, ready={}, blocking={}",
+            soak.passed_axes,
+            soak.total_axes,
+            soak.total_violations,
+            scorecard.ready_for_playtest,
+            scorecard.blocking_issues.len()
+        )));
+    }
+
+    let passed = card_factory_deterministic
+        && card_factory_engine_health_ok
+        && render_deterministic
+        && render_a.all_budgets_ok
+        && render_a.hosiery_shader_valid
+        && soak.all_passed
+        && scorecard.ready_for_playtest;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{}|{}|{}",
+            factory_a.report_hash,
+            outlier_tasks.len(),
+            render_a.plans_digest,
+            soak.soak_digest,
+            scorecard.soak_axes_passed,
+            scorecard.game_crates_count
+        )
+        .as_bytes(),
+    );
+
+    Ok(CardFactoryRenderAndExtendedQaReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        card_factory_total_cards: factory_a.total_cards,
+        card_factory_covered_families: factory_a.covered_mechanic_families.len(),
+        card_factory_full_coverage_count: factory_a.full_coverage_count,
+        card_factory_partial_coverage_count: factory_a.partial_coverage_count,
+        card_factory_outlier_count: factory_a.outlier_count,
+        card_factory_outlier_tasks: outlier_tasks.len(),
+        card_factory_engine_health_ok,
+        card_factory_deterministic,
+        card_factory_report_hash: factory_a.report_hash,
+        render_all_budgets_ok: render_a.all_budgets_ok,
+        render_hosiery_shader_valid: render_a.hosiery_shader_valid,
+        render_desktop_passes: render_a.desktop.passes.len(),
+        render_mobile_passes: render_a.mobile.passes.len(),
+        render_webgpu_passes: render_a.webgpu.passes.len(),
+        render_desktop_hosiery_active: render_a.desktop.hosiery_anisotropic_pass_active,
+        render_plans_digest: render_a.plans_digest,
+        render_deterministic,
+        soak_total_axes: soak.total_axes,
+        soak_passed_axes: soak.passed_axes,
+        soak_total_violations: soak.total_violations,
+        soak_all_passed: soak.all_passed,
+        soak_digest: soak.soak_digest,
+        scorecard_game_crates_count: scorecard.game_crates_count,
+        scorecard_overall_score_pct: scorecard.overall_score_pct,
+        scorecard_ready_for_playtest: scorecard.ready_for_playtest,
+        scorecard_blocking_issues_count: scorecard.blocking_issues.len(),
         pillar_digest,
     })
 }
