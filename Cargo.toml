@@ -50,6 +50,8 @@ members = [
     "crates/ef-roguelike-ui",
     "crates/ef-game-app",
     "crates/ef-cloth-hair-sim",
+    "crates/ef-mtg-subgames",
+    "crates/ef-mtg-oracle",
 ]
 
 [workspace.package]
@@ -99,6 +101,8 @@ ef-vrm-stage = { path = "crates/ef-vrm-stage" }
 ef-roguelike-ui = { path = "crates/ef-roguelike-ui" }
 ef-game-app = { path = "crates/ef-game-app" }
 ef-cloth-hair-sim = { path = "crates/ef-cloth-hair-sim" }
+ef-mtg-subgames = { path = "crates/ef-mtg-subgames" }
+ef-mtg-oracle = { path = "crates/ef-mtg-oracle" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

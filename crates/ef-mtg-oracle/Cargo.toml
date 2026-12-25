@@ -1,0 +1,18 @@
+[package]
+name = "ef-mtg-oracle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust universal MTG card layout model (all 23 layouts), CR 708/702.26/730/729/707 states, Oracle-to-IR compiler, and 26 wild showcase cards."
+
+[dependencies]
+ef-mtg-cards = { workspace = true }
+ef-mtg-cr = { workspace = true }
+ef-mtg-rules = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

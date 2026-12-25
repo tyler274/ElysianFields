@@ -2577,6 +2577,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-oracle"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cards",
+ "ef-mtg-cr",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-politics"
 version = "0.1.0"
 dependencies = [
@@ -2591,6 +2603,18 @@ name = "ef-mtg-rules"
 version = "0.1.0"
 dependencies = [
  "ef-mtg-cr",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-subgames"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cards",
+ "ef-mtg-cr",
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
