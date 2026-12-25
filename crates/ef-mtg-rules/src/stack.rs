@@ -103,4 +103,24 @@ impl Stack {
     pub fn len(&self) -> usize {
         self.items.len()
     }
+
+    /// Removes and returns all stack items matching `pred`, preserving LIFO order of remaining items.
+    pub fn remove_where<F: FnMut(&StackItem) -> bool>(&mut self, mut pred: F) -> Vec<StackItem> {
+        let mut removed = Vec::new();
+        let mut kept = Vec::with_capacity(self.items.len());
+        for item in self.items.drain(..) {
+            if pred(&item) {
+                removed.push(item);
+            } else {
+                kept.push(item);
+            }
+        }
+        self.items = kept;
+        removed
+    }
+
+    /// Removes and returns all stack items controlled by `player`, preserving LIFO order.
+    pub fn remove_by_player(&mut self, player: PlayerId) -> Vec<StackItem> {
+        self.remove_where(|item| item.controller() == player)
+    }
 }

@@ -180,6 +180,10 @@ impl PlayerState {
     }
 }
 
+const fn default_is_creature() -> bool {
+    true
+}
+
 /// Authoritative state of a permanent currently on the battlefield.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermanentState {
@@ -201,6 +205,9 @@ pub struct PermanentState {
     pub toughness: i32,
     /// Damage marked on this permanent this turn.
     pub marked_damage: u32,
+    /// Whether this permanent is currently a creature (gates CR 704.5f/704.5g SBAs).
+    #[serde(default = "default_is_creature")]
+    pub is_creature: bool,
 }
 
 impl PermanentState {
@@ -324,6 +331,10 @@ impl GameState {
         }
 
         for (&object_id, perm) in &self.permanents {
+            if !perm.is_creature {
+                // CR 704.5f and CR 704.5g apply only to creatures.
+                continue;
+            }
             let eff_toughness = perm.effective_toughness();
             if eff_toughness <= 0 {
                 actions.push(SbaAction::DestroyPermanent {
@@ -355,11 +366,18 @@ impl GameState {
                     self.turn_order.mark_eliminated(player);
                 }
                 SbaAction::DestroyPermanent { object_id, .. } => {
-                    let _ = self.permanents.remove(&object_id);
+                    let owner = self.permanents.remove(&object_id).map(|perm| perm.owner);
                     for zone in self.zones.values_mut() {
                         if zone.kind() == ZoneKind::Battlefield {
                             let _ = zone.remove(object_id);
                         }
+                    }
+                    if let Some(owner_id) = owner
+                        && let Some(graveyard) = self.zones.values_mut().find(|z| {
+                            z.kind() == ZoneKind::Graveyard && z.owner() == Some(owner_id)
+                        })
+                    {
+                        graveyard.push_top(object_id);
                     }
                 }
             }

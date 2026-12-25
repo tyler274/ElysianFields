@@ -33,6 +33,7 @@ bevy = { workspace = true, features = [
     "bevy_window",
 ] }
 bevy_replicon = { workspace = true }
+ef-arena-table-ux = { workspace = true }
 ef-arena-ux = { workspace = true }
 ef-asset-baker = { workspace = true }
 ef-campaign-meta = { workspace = true }
@@ -43,8 +44,10 @@ ef-game-shell = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
+ef-match-controller = { workspace = true }
 ef-mtg-bulk = { workspace = true }
 ef-mtg-corpus = { workspace = true }
+ef-mtg-deckbuilder = { workspace = true }
 ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }

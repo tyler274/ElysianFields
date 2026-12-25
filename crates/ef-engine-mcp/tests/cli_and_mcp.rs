@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (33 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (37 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -107,12 +107,12 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
-fn tools_list_exposes_exactly_thirty_three_typed_tools() {
+fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let resp = call_rpc(1, "tools/list", json!({}));
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 33, "expected exactly 33 MCP tools");
+    assert_eq!(tools.len(), 37, "expected exactly 37 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -148,6 +148,10 @@ fn tools_list_exposes_exactly_thirty_three_typed_tools() {
         "run_multiplayer_corpus",
         "evaluate_table_threats",
         "run_swiss_tournament",
+        "parse_decklist_and_mulligan",
+        "render_arena_table_layout",
+        "step_interactive_match",
+        "check_arena_parity_matrix",
     ];
     for name in expected {
         let entry = tools
@@ -279,7 +283,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(20));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(23));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -347,6 +351,21 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
         Some("multi_format_tournament_corpus_gate")
     );
     assert_eq!(ci["checks"][19]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][20]["name"].as_str(),
+        Some("deckbuilder_mulligan_sideboard")
+    );
+    assert_eq!(ci["checks"][20]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][21]["name"].as_str(),
+        Some("arena_table_ux_3d_swarm_clarity")
+    );
+    assert_eq!(ci["checks"][21]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][22]["name"].as_str(),
+        Some("interactive_match_replay_parity")
+    );
+    assert_eq!(ci["checks"][22]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -1147,7 +1166,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(33));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(37));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1163,8 +1182,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(33));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(33));
+    assert_eq!(list_json["count"].as_u64(), Some(37));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(37));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1178,7 +1197,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(20));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(23));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -1841,4 +1860,114 @@ fn ef_cli_tournament_subcommands_end_to_end() {
     assert_eq!(swiss_json["passed"].as_bool(), Some(true));
     assert_eq!(swiss_json["rounds_completed"].as_u64(), Some(3));
     assert_eq!(swiss_json["total_matches"].as_u64(), Some(6));
+}
+
+#[test]
+fn ef_cli_deck_arena_match_and_parity_subcommands_end_to_end() {
+    let deck_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "deck",
+            "parse-mulligan",
+            "--format",
+            "commander",
+            "--free-first",
+            "--mulligans",
+            "1",
+            "--seed",
+            "1337",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli deck parse-mulligan");
+    assert!(
+        deck_out.status.success(),
+        "deck parse-mulligan failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&deck_out.stdout),
+        String::from_utf8_lossy(&deck_out.stderr)
+    );
+    let deck_json: Value = serde_json::from_slice(&deck_out.stdout).expect("valid deck JSON");
+    assert_eq!(deck_json["passed"].as_bool(), Some(true));
+    assert_eq!(deck_json["round_trip_lossless"].as_bool(), Some(true));
+    assert_eq!(
+        deck_json["mulligan"]["required_bottom_count"].as_u64(),
+        Some(0)
+    );
+
+    let layout_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "arena",
+            "layout",
+            "--mode",
+            "4p-commander",
+            "--clarity",
+            "tactical_flat_overlay",
+            "--stress",
+            "--tokens",
+            "1024",
+            "--triggers",
+            "40",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli arena layout");
+    assert!(
+        layout_out.status.success(),
+        "arena layout failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&layout_out.stdout),
+        String::from_utf8_lossy(&layout_out.stderr)
+    );
+    let layout_json: Value = serde_json::from_slice(&layout_out.stdout).expect("valid layout JSON");
+    assert_eq!(layout_json["passed"].as_bool(), Some(true));
+    assert_eq!(layout_json["budget_respected"].as_bool(), Some(true));
+    assert_eq!(layout_json["total_permanent_count"].as_u64(), Some(1028));
+    assert_eq!(layout_json["stack_raw_entries"].as_u64(), Some(40));
+    assert_eq!(layout_json["stack_cluster_count"].as_u64(), Some(1));
+    assert!(layout_json["loop_banner_count"].as_u64().unwrap_or(0) >= 1);
+    assert_eq!(layout_json["arrow_auto_filtered"].as_bool(), Some(true));
+    assert_eq!(layout_json["ghost_all_flat_ok"].as_bool(), Some(true));
+
+    let match_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args([
+            "match",
+            "step",
+            "--format",
+            "bo3-1v1",
+            "--seed",
+            "42",
+            "--clarity",
+            "tactical_flat_overlay",
+            "--split",
+            "3",
+            "--json",
+        ])
+        .output()
+        .expect("spawn ef-cli match step");
+    assert!(
+        match_out.status.success(),
+        "match step failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&match_out.stdout),
+        String::from_utf8_lossy(&match_out.stderr)
+    );
+    let match_json: Value = serde_json::from_slice(&match_out.stdout).expect("valid match JSON");
+    assert_eq!(match_json["passed"].as_bool(), Some(true));
+    assert_eq!(match_json["replay_digest_match"].as_bool(), Some(true));
+    assert_eq!(match_json["clarity_whoosh_emitted"].as_bool(), Some(true));
+    assert_eq!(match_json["token_split_conserved"].as_bool(), Some(true));
+    assert_eq!(match_json["sideboard_swapped"].as_bool(), Some(true));
+    assert_eq!(match_json["concede_cleanup_verified"].as_bool(), Some(true));
+
+    let parity_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["arena", "parity", "--json"])
+        .output()
+        .expect("spawn ef-cli arena parity");
+    assert!(
+        parity_out.status.success(),
+        "arena parity failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&parity_out.stdout),
+        String::from_utf8_lossy(&parity_out.stderr)
+    );
+    let parity_json: Value = serde_json::from_slice(&parity_out.stdout).expect("valid parity JSON");
+    assert_eq!(parity_json["passed"].as_bool(), Some(true));
+    assert_eq!(parity_json["axes_count"].as_u64(), Some(6));
+    assert_eq!(parity_json["axes_passed"].as_u64(), Some(6));
 }

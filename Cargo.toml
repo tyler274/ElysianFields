@@ -71,6 +71,9 @@ members = [
     "crates/ef-mtg-scenario-dsl",
     "crates/ef-mtg-bot-ai",
     "crates/ef-mtg-tournament",
+    "crates/ef-mtg-deckbuilder",
+    "crates/ef-arena-table-ux",
+    "crates/ef-match-controller",
 ]
 
 [workspace.package]
@@ -141,6 +144,9 @@ ef-gpu-golden = { path = "crates/ef-gpu-golden" }
 ef-mtg-scenario-dsl = { path = "crates/ef-mtg-scenario-dsl" }
 ef-mtg-bot-ai = { path = "crates/ef-mtg-bot-ai" }
 ef-mtg-tournament = { path = "crates/ef-mtg-tournament" }
+ef-mtg-deckbuilder = { path = "crates/ef-mtg-deckbuilder" }
+ef-arena-table-ux = { path = "crates/ef-arena-table-ux" }
+ef-match-controller = { path = "crates/ef-match-controller" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

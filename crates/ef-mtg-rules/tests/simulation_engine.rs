@@ -1101,3 +1101,339 @@ fn cr_704_5h_deathtouch_blocker_destroys_attacker_in_engine() {
         z.kind() == ZoneKind::Graveyard && z.owner() == Some(p2) && z.contains(ObjectId(20))
     }));
 }
+
+#[test]
+fn cr_704_5f_non_creature_survives_engine_run_sba_with_replacements() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2]).expect("init");
+
+    engine.register_card_in_zone(
+        make_land(1, p1, "Plains", Color::White),
+        ZoneKind::Battlefield,
+        None,
+    );
+    assert!(!engine.state.game.permanents[&ObjectId(1)].is_creature);
+
+    // Even with 0/0 stats and marked damage, non-creature survives both checks.
+    if let Some(perm) = engine.state.game.permanents.get_mut(&ObjectId(1)) {
+        perm.marked_damage = 3;
+    }
+    assert!(engine.state.game.check_state_based_actions().is_empty());
+    let (sbas, outcomes) = engine.run_sba_with_replacements();
+    assert!(sbas.is_empty());
+    assert!(outcomes.is_empty());
+    assert!(engine.state.game.permanents.contains_key(&ObjectId(1)));
+    assert!(
+        engine
+            .state
+            .game
+            .zones
+            .values()
+            .any(|z| { z.kind() == ZoneKind::Battlefield && z.contains(ObjectId(1)) })
+    );
+}
+
+#[test]
+fn cr_800_4a_concede_cleans_permanents_control_stack_triggers_combat_and_priority() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2, p3]).expect("init");
+    advance_to_phase(&mut engine, Phase::PrecombatMain);
+
+    // P2 owns a land (20) and a creature (21) on the battlefield.
+    engine.register_card_in_zone(
+        make_land(20, p2, "Swamp", Color::Black),
+        ZoneKind::Battlefield,
+        None,
+    );
+    let mut p2_creature = make_creature(
+        21,
+        p2,
+        "Dread Stalker",
+        ManaCost::new(vec![ManaSymbol::Generic(2)]),
+        2,
+        2,
+        [],
+        CommanderStatus::Standard,
+    );
+    p2_creature.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(p2_creature, ZoneKind::Battlefield, None);
+
+    // P1 owns creature (10) which P2 currently controls via a ChangeController effect.
+    let mut stolen = make_creature(
+        10,
+        p1,
+        "Borrowed Guard",
+        ManaCost::new(vec![ManaSymbol::Generic(2)]),
+        2,
+        3,
+        [],
+        CommanderStatus::Standard,
+    );
+    stolen.controller = p2;
+    stolen.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(stolen, ZoneKind::Battlefield, None);
+    engine.add_continuous_effect(ContinuousEffect {
+        id: 1,
+        source: ObjectId(20),
+        timestamp: 0,
+        layer: Layer::Control,
+        target: ObjectId(10),
+        effect: EffectModification::ChangeController(p2),
+    });
+
+    // P1 owns creature (11) attacking P3; P2 owns attacker (21) attacking P1; P1 attacks P2 with (12).
+    let mut p1_attacker = make_creature(
+        11,
+        p1,
+        "Sky Scout",
+        ManaCost::new(vec![ManaSymbol::Generic(1)]),
+        1,
+        1,
+        [],
+        CommanderStatus::Standard,
+    );
+    p1_attacker.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(p1_attacker, ZoneKind::Battlefield, None);
+    let mut p1_to_p2 = make_creature(
+        12,
+        p1,
+        "Vanguard",
+        ManaCost::new(vec![ManaSymbol::Generic(1)]),
+        1,
+        1,
+        [],
+        CommanderStatus::Standard,
+    );
+    p1_to_p2.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(p1_to_p2, ZoneKind::Battlefield, None);
+
+    engine.state.current_attackers = vec![
+        AttackerDeclaration {
+            attacker: ObjectId(11),
+            defender: p3,
+        },
+        AttackerDeclaration {
+            attacker: ObjectId(21),
+            defender: p1,
+        },
+        AttackerDeclaration {
+            attacker: ObjectId(12),
+            defender: p2,
+        },
+    ];
+    engine.state.current_blockers = vec![
+        BlockerDeclaration {
+            blocker: ObjectId(10),
+            attacker: ObjectId(11),
+        },
+        BlockerDeclaration {
+            blocker: ObjectId(12),
+            attacker: ObjectId(21),
+        },
+    ];
+
+    // Put spells on the stack: P1's spell (31), P2's spell (32), and a spell owned by P2
+    // but controlled by P3 (33).
+    let p1_spell = make_spell(
+        31,
+        p1,
+        "P1 Bolt",
+        CardKind::Instant,
+        SpellTiming::Instant,
+        ManaCost::default(),
+        TargetRequirement::None,
+        AbilityEffectKind::GainLife(1),
+    );
+    let p2_spell = make_spell(
+        32,
+        p2,
+        "P2 Curse",
+        CardKind::Instant,
+        SpellTiming::Instant,
+        ManaCost::default(),
+        TargetRequirement::None,
+        AbilityEffectKind::GainLife(1),
+    );
+    let mut p2_owned_p3_ctrl = make_spell(
+        33,
+        p2,
+        "P2 Stolen Spell",
+        CardKind::Instant,
+        SpellTiming::Instant,
+        ManaCost::default(),
+        TargetRequirement::None,
+        AbilityEffectKind::GainLife(1),
+    );
+    p2_owned_p3_ctrl.controller = p3;
+    engine.register_card_in_zone(p1_spell, ZoneKind::Hand, Some(p1));
+    engine.register_card_in_zone(p2_spell, ZoneKind::Hand, Some(p2));
+    engine.register_card_in_zone(p2_owned_p3_ctrl, ZoneKind::Stack, None);
+
+    // P1 casts spell 31, passes priority to P2.
+    let _ = engine
+        .apply_action(
+            p1,
+            GameAction::CastSpell {
+                object_id: ObjectId(31),
+                targets: Vec::new(),
+                from_command_zone: false,
+            },
+        )
+        .expect("p1 cast");
+    let _ = engine
+        .apply_action(p1, GameAction::PassPriority)
+        .expect("p1 pass");
+    assert_eq!(engine.state.game.priority.holder(), Some(p2));
+
+    // P2 casts spell 32.
+    let _ = engine
+        .apply_action(
+            p2,
+            GameAction::CastSpell {
+                object_id: ObjectId(32),
+                targets: Vec::new(),
+                from_command_zone: false,
+            },
+        )
+        .expect("p2 cast");
+
+    // Push stack entry for P2-owned, P3-controlled spell 33.
+    engine.state.game.stack.push(ef_mtg_rules::StackItem {
+        id: ObjectId(999_001),
+        kind: ef_mtg_rules::StackItemKind::Spell {
+            object_id: ObjectId(33),
+            controller: p3,
+            card_def_id: CardDefId::new("spell-33"),
+        },
+    });
+    let _ = engine.state.stack_payloads.insert(
+        ObjectId(999_001),
+        ef_mtg_rules::SpellStackPayload {
+            source: ObjectId(33),
+            controller: p3,
+            owner: p2,
+            name: "P2 Stolen Spell".to_owned(),
+            targets: Vec::new(),
+            effect: Some(AbilityEffectKind::GainLife(1)),
+            enters_as_permanent: None,
+        },
+    );
+
+    // Queue pending triggers for both P2 (must be purged) and P1 (must survive).
+    engine.state.pending_triggers = vec![
+        PendingTrigger {
+            source: ObjectId(21),
+            controller: p2,
+            ability_id: AbilityId(2),
+            timing: TriggerTiming::EntersBattlefield,
+            order_hint: 0,
+        },
+        PendingTrigger {
+            source: ObjectId(11),
+            controller: p1,
+            ability_id: AbilityId(1),
+            timing: TriggerTiming::EntersBattlefield,
+            order_hint: 0,
+        },
+    ];
+
+    // P2 concedes while holding priority.
+    let res = engine
+        .apply_action(p2, GameAction::Concede)
+        .expect("p2 concedes");
+    assert_eq!(res.game_over_winner, None);
+    assert_eq!(
+        engine.state.game.players[&p2].status,
+        PlayerStatus::Lost(LossReason::Conceded)
+    );
+    assert!(engine.state.game.turn_order.is_eliminated(p2));
+
+    // P2's owned permanents are gone from battlefield; P1's stolen permanent returns to P1.
+    assert!(!engine.state.game.permanents.contains_key(&ObjectId(20)));
+    assert!(!engine.state.game.permanents.contains_key(&ObjectId(21)));
+    assert!(engine.state.game.zones.values().any(|z| {
+        z.kind() == ZoneKind::Battlefield
+            && !z.contains(ObjectId(20))
+            && !z.contains(ObjectId(21))
+            && z.contains(ObjectId(10))
+    }));
+    assert_eq!(engine.state.game.permanents[&ObjectId(10)].controller, p1);
+    assert_eq!(engine.state.objects[&ObjectId(10)].controller, p1);
+    assert_eq!(
+        engine
+            .effective_characteristics(ObjectId(10))
+            .expect("eff")
+            .controller,
+        p1
+    );
+    assert!(engine.state.continuous_effects.is_empty());
+
+    // P2's spell (32) and P2-owned spell (33) are gone from stack, payloads, and stack zone;
+    // P1's spell (31) remains intact alongside P1's spawned trigger.
+    let remaining_spells: Vec<ObjectId> = engine
+        .state
+        .game
+        .stack
+        .iter_top_down()
+        .filter_map(|item| match item.kind {
+            ef_mtg_rules::StackItemKind::Spell { object_id, .. } => Some(object_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(remaining_spells, vec![ObjectId(31)]);
+    assert!(!engine.state.stack_payloads.contains_key(&ObjectId(999_001)));
+    assert!(engine.state.game.zones.values().any(|z| {
+        z.kind() == ZoneKind::Stack
+            && z.contains(ObjectId(31))
+            && !z.contains(ObjectId(32))
+            && !z.contains(ObjectId(33))
+    }));
+
+    // Only P1's pending trigger survived and was queued.
+    assert_eq!(res.spawned_triggers.len(), 1);
+    assert_eq!(res.spawned_triggers[0].stack_item.controller(), p1);
+    assert!(engine.state.pending_triggers.is_empty());
+
+    // Combat cleaned up: only P1 -> P3 attack remains; blockers tied to P2/returned control cleared.
+    assert_eq!(
+        engine.state.current_attackers,
+        vec![AttackerDeclaration {
+            attacker: ObjectId(11),
+            defender: p3,
+        }]
+    );
+    assert!(engine.state.current_blockers.is_empty());
+
+    // Priority moved cleanly from P2 to P3 (next active seat), and P3 can pass without deadlock.
+    assert_eq!(engine.state.game.priority.holder(), Some(p3));
+    assert!(engine.apply_action(p3, GameAction::PassPriority).is_ok());
+}
+
+#[test]
+fn cr_800_4a_active_player_concede_advances_turn_and_priority() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2, p3]).expect("init");
+    advance_to_phase(&mut engine, Phase::PrecombatMain);
+    assert_eq!(engine.state.game.turn_order.active_player(), p1);
+    assert_eq!(engine.state.game.priority.holder(), Some(p1));
+    let turn_before = engine.state.game.turn_order.turn_number();
+
+    let res = engine
+        .apply_action(p1, GameAction::Concede)
+        .expect("p1 concedes");
+    assert_eq!(res.game_over_winner, None);
+    assert_eq!(engine.state.game.turn_order.active_player(), p2);
+    assert_eq!(engine.state.game.turn_order.turn_number(), turn_before + 1);
+    assert_eq!(engine.state.game.priority.holder(), Some(p2));
+
+    // Remaining players can continue passing priority cleanly.
+    let _ = engine
+        .apply_action(p2, GameAction::PassPriority)
+        .expect("p2 passes");
+    assert_eq!(engine.state.game.priority.holder(), Some(p3));
+}

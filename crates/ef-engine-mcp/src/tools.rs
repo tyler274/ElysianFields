@@ -1,10 +1,19 @@
-//! Thirty-three typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Thirty-seven typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use ef_arena_table_ux::{
+    ArenaTableLayoutFrame, ArrowFilterMode, ArrowKind, Board3dBudget, CameraFocusTarget,
+    CastabilityGlow, ClusterSplitRequest, CombatRole, DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
+    DEFAULT_MAX_HERO_3D_MODELS, DEFAULT_MAX_TOTAL_3D_ENTITIES, FullControlMode, HandCardInput,
+    HoverInspectorInput, ManaPoolSummary, ModelLodTier, PermanentVisualSnapshot, SeatSnapshotInput,
+    SfxCue, StackVisualEntry, StaticAbilityBadge, TableArrow, TacticalClarityMode, build_arrow_set,
+    build_battlefield_layout, build_hand_fan, build_hover_inspector, build_phase_strip,
+    build_stack_overlay, cluster_permanents, format_arrow_label, split_cluster,
+};
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
 use ef_asset_pipeline::{
     ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AtlasRectInput, AudioStemSpec, BoneDef,
@@ -42,6 +51,10 @@ use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
 };
+use ef_match_controller::{
+    MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
+    replay_transcript,
+};
 use ef_mtg_bot_ai::{
     BotActionChoice, DeckArchetype, LegalActionFlags, SeatBoardSummary, all_archetypes,
     archetype_profile, build_archetype_deck_blueprint, choose_multiplayer_action,
@@ -56,6 +69,11 @@ use ef_mtg_corpus::{
     fnv1a_64, run_all_judge_scenarios, run_corpus_suite,
 };
 use ef_mtg_cr::{ComprehensiveRules, RuleEntry, RuleNumber};
+use ef_mtg_deckbuilder::{
+    CardCatalogSnapshot, CatalogCardEntry, DeckEntry, DeckFormat, DeckList, LandKind,
+    LondonMulliganState, Rarity, SideboardSwap, apply_sideboard_swap, compute_deck_analytics,
+    export_decklist, parse_decklist, validate_deck_legality,
+};
 use ef_mtg_importer::{
     ImportFormat, audit_lfs_directory, audit_lfs_directory_with_prefix, build_swarm_worklist,
     canonical_gitattributes, generate_rust_set_module, parse_auto_detect, parse_set_import,
@@ -63,8 +81,10 @@ use ef_mtg_importer::{
 };
 use ef_mtg_oracle::wild_showcase_catalog;
 use ef_mtg_rules::{
-    BaseCharacteristics, Color, ColorIdentity, EffectModification, FormatRules, GameAction,
-    GameEngine, GameState, Layer, ObjectId, PlayerId, PtSublayer, SimulationState,
+    AbilityId, BaseCharacteristics, CardDefId, CardKind, Color, ColorIdentity, CommanderLegality,
+    CommanderStatus, EffectModification, FormatRules, GameAction, GameEngine, GameState, Layer,
+    ManaCost, ObjectId, ObjectMetadata, PlayerId, PlayerStatus, PtSublayer, SimulationState,
+    SpellTiming, StepOrPhase, SummoningSickness, TapState, TargetRequirement,
 };
 use ef_mtg_scenario_dsl::{ScenarioCategory, run_all_tournament_scenarios};
 use ef_mtg_subgames::{
@@ -224,7 +244,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 33 registered typed tool definitions with JSON Schemas.
+/// Returns all 37 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -680,10 +700,68 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "parse_decklist_and_mulligan",
+            description: "Parse an MTGA/Commander decklist (or built-in sample if omitted), verify lossless export round-trip and format legality, run a deterministic CR 103.5 London Mulligan (with optional free_first_mulligan), and verify a CR 100.4a Bo3 sideboard swap.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "decklist_text": { "type": "string", "description": "Optional MTGA/Commander plain-text decklist; uses a built-in legal sample when omitted." },
+                    "format": { "type": "string", "enum": ["standard", "commander", "limited", "bo1-wishboard", "hsr-story-duel"], "description": "Target deck legality format (default standard)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic SplitMix64 seed for London Mulligan shuffle (default 1337)." },
+                    "mulligans": { "type": "integer", "minimum": 0, "maximum": 6, "description": "Number of mulligan redraws to execute (default 1)." },
+                    "free_first_mulligan": { "type": "boolean", "description": "Whether the first mulligan requires zero bottomed cards (default false for standard, true when format is commander and omitted)." },
+                    "sideboard_out": { "type": "string", "description": "Optional card name swapped from mainboard to sideboard for CR 100.4a verification." },
+                    "sideboard_in": { "type": "string", "description": "Optional card name swapped from sideboard to mainboard for CR 100.4a verification." },
+                    "perform_sideboard_swap": { "type": "boolean", "description": "Run a CR 100.4a Bo3 sideboard swap check when supported by the format (default true)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "render_arena_table_layout",
+            description: "Build a 1v1 or 4p Commander ArenaTableLayoutFrame with optional token_swarm_stress (1,000+ tokens and 40 stacked combo triggers) and TacticalClarityMode, returning 3D model budget counts, cluster counts, stack compression, combo loop banners, and arrow filter stats.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "mode": { "type": "string", "enum": ["1v1", "4p-commander"], "description": "Viewport seating mode (default 4p-commander)." },
+                    "clarity_mode": { "type": "string", "enum": ["cinematic_3d", "combat_focus_3d", "tactical_flat_overlay"], "description": "3D vs tactical flat overlay mode (default cinematic_3d)." },
+                    "token_swarm_stress": { "type": "boolean", "description": "Populate 1,000+ Scute-style tokens and 40 stacked combo triggers (default true)." },
+                    "token_count": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "Token count generated when token_swarm_stress is enabled (default 1024)." },
+                    "stacked_triggers": { "type": "integer", "minimum": 0, "maximum": 500, "description": "Consecutive identical combo triggers stacked when token_swarm_stress is enabled (default 40)." },
+                    "max_hero_3d_models": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Maximum simultaneous Hero3dFull models (default 12)." },
+                    "max_total_3d_entities": { "type": "integer", "minimum": 1, "maximum": 128, "description": "Maximum simultaneous elevated 3D entities (default 32)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "step_interactive_match",
+            description: "Drive a scripted interactive 1v1 Bo3 or 4p Commander match session through ef-match-controller (incl. SetTacticalClarityMode, SplitTokenClusterForAttack, and CR 800.4a ConcedeMatch) and verify bit-for-bit replay_transcript digest parity.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "format": { "type": "string", "enum": ["bo3-1v1", "commander-4p"], "description": "Interactive match format (default bo3-1v1)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic seed governing coin flip, shuffles, and bot AI (default 42)." },
+                    "clarity_mode": { "type": "string", "enum": ["cinematic_3d", "combat_focus_3d", "tactical_flat_overlay"], "description": "Target TacticalClarityMode applied mid-match (default tactical_flat_overlay)." },
+                    "split_token_count": { "type": "integer", "minimum": 1, "maximum": 7, "description": "Tokens peeled from the 8-token cluster into attackers (default 3)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_arena_parity_matrix",
+            description: "Run ef-match-controller::evaluate_arena_parity_matrix() and emit structured JSON scorecard across all 6 Arena UX, Beyond-Arena 3D/swarm, and Rules Parity axes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 33 typed tools with JSON arguments.
+/// Strictly dispatches one of the 37 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -729,6 +807,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_multiplayer_corpus" => handle_run_multiplayer_corpus(&map),
         "evaluate_table_threats" => handle_evaluate_table_threats(&map),
         "run_swiss_tournament" => handle_run_swiss_tournament(&map),
+        "parse_decklist_and_mulligan" => handle_parse_decklist_and_mulligan(&map),
+        "render_arena_table_layout" => handle_render_arena_table_layout(&map),
+        "step_interactive_match" => handle_step_interactive_match(&map),
+        "check_arena_parity_matrix" => handle_check_arena_parity_matrix(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2062,6 +2144,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": tourn_corpus_detail,
     }));
 
+    // 21. Deckbuilder parse/export round-trip, legality, CR 103.5 London Mulligan & CR 100.4a sideboard swap.
+    let (deck_mull_ok, deck_mull_detail) = run_deckbuilder_mulligan_sideboard_ci_check();
+    checks.push(json!({
+        "name": "deckbuilder_mulligan_sideboard",
+        "passed": deck_mull_ok,
+        "detail": deck_mull_detail,
+    }));
+
+    // 22. Beyond-Arena 3D model budget, 1,000+ token swarm clustering, 40-trigger stack compression & clarity toggle.
+    let (arena_ux_ok, arena_ux_detail) = run_arena_table_ux_3d_swarm_clarity_ci_check();
+    checks.push(json!({
+        "name": "arena_table_ux_3d_swarm_clarity",
+        "passed": arena_ux_ok,
+        "detail": arena_ux_detail,
+    }));
+
+    // 23. Interactive match loop, CR 800.4a concede, bit-for-bit replay digest parity & 6/6 parity matrix.
+    let (match_replay_ok, match_replay_detail) = run_interactive_match_replay_parity_ci_check();
+    checks.push(json!({
+        "name": "interactive_match_replay_parity",
+        "passed": match_replay_ok,
+        "detail": match_replay_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2102,6 +2208,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && tourn_scenarios_ok
         && bot_threat_ok
         && tourn_corpus_ok
+        && deck_mull_ok
+        && arena_ux_ok
+        && match_replay_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -4934,6 +5043,1084 @@ fn run_multi_format_tournament_corpus_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("swiss tournament error: {err}")),
+    }
+}
+
+const DEFAULT_DECK_MULLIGAN_SEED: u64 = 1337;
+const DEFAULT_INTERACTIVE_MATCH_SEED: u64 = 42;
+const DEFAULT_STRESS_TOKEN_COUNT: usize = 1024;
+const DEFAULT_STRESS_TRIGGER_COUNT: usize = 40;
+const EXPECTED_PARITY_AXES_COUNT: usize = 6;
+
+const SAMPLE_STANDARD_DECKLIST: &str = "\
+# Built-in Standard 60 + 15 sideboard sample
+Deck
+40 Mountain
+20 Plains
+
+Sideboard
+15 Plains
+";
+
+const SAMPLE_COMMANDER_DECKLIST: &str = "\
+# Built-in Commander 100 sample
+Commander
+1 Astral Guide (EF) 1
+
+Deck
+99 Plains
+";
+
+fn parse_deck_format_arg(raw: &str) -> Result<DeckFormat, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "standard" | "standard60" | "standard-60" => Ok(DeckFormat::Standard60),
+        "commander" | "commander100" | "commander-100" | "edh" => Ok(DeckFormat::Commander100),
+        "limited" | "limited40" | "limited-40" => Ok(DeckFormat::Limited40),
+        "bo1" | "bo1-wishboard" | "wishboard" => Ok(DeckFormat::Bo1Wishboard),
+        "hsr" | "hsr-story-duel" | "story" => Ok(DeckFormat::HsrStoryDuel),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid format '{other}' (expected standard, commander, limited, bo1-wishboard, or hsr-story-duel)"
+        ))),
+    }
+}
+
+fn parse_clarity_mode_arg(raw: &str) -> Result<TacticalClarityMode, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cinematic_3d" | "cinematic-3d" | "cinematic" => Ok(TacticalClarityMode::Cinematic3d),
+        "combat_focus_3d" | "combat-focus-3d" | "combat" => Ok(TacticalClarityMode::CombatFocus3d),
+        "tactical_flat_overlay" | "tactical-flat-overlay" | "tactical" | "flat" => {
+            Ok(TacticalClarityMode::TacticalFlatOverlay)
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid clarity_mode '{other}' (expected cinematic_3d, combat_focus_3d, or tactical_flat_overlay)"
+        ))),
+    }
+}
+
+fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
+    let mut cards = vec![
+        CatalogCardEntry {
+            id: CardDefId::new("cmd-guide"),
+            name: "Astral Guide".to_owned(),
+            set_code: "EF".to_owned(),
+            collector_number: Some("1".to_owned()),
+            color_identity: ColorIdentity::from_color(Color::White),
+            colors: ColorIdentity::from_color(Color::White),
+            mana_value: 3,
+            color_pips: BTreeMap::from([(Color::White, 1)]),
+            rarity: Rarity::Mythic,
+            type_line: "Legendary Creature — Guide".to_owned(),
+            oracle_text: "Guide the table.".to_owned(),
+            path_tag: Some("Harmony".to_owned()),
+            land_kind: LandKind::NonLand,
+            is_legendary: true,
+            commander_legality: CommanderLegality::Single,
+        },
+        CatalogCardEntry {
+            id: CardDefId::new("bolt"),
+            name: "Lightning Bolt".to_owned(),
+            set_code: "STA".to_owned(),
+            collector_number: Some("42".to_owned()),
+            color_identity: ColorIdentity::from_color(Color::Red),
+            colors: ColorIdentity::from_color(Color::Red),
+            mana_value: 1,
+            color_pips: BTreeMap::from([(Color::Red, 1)]),
+            rarity: Rarity::Uncommon,
+            type_line: "Instant".to_owned(),
+            oracle_text: "Deal 3 damage to any target.".to_owned(),
+            path_tag: None,
+            land_kind: LandKind::NonLand,
+            is_legendary: false,
+            commander_legality: CommanderLegality::NotEligible,
+        },
+        CatalogCardEntry {
+            id: CardDefId::new("plains"),
+            name: "Plains".to_owned(),
+            set_code: "EF".to_owned(),
+            collector_number: Some("2".to_owned()),
+            color_identity: ColorIdentity::EMPTY,
+            colors: ColorIdentity::EMPTY,
+            mana_value: 0,
+            color_pips: BTreeMap::new(),
+            rarity: Rarity::Common,
+            type_line: "Basic Land — Plains".to_owned(),
+            oracle_text: "Add W.".to_owned(),
+            path_tag: None,
+            land_kind: LandKind::BasicLand,
+            is_legendary: false,
+            commander_legality: CommanderLegality::NotEligible,
+        },
+        CatalogCardEntry {
+            id: CardDefId::new("mountain"),
+            name: "Mountain".to_owned(),
+            set_code: "EF".to_owned(),
+            collector_number: Some("3".to_owned()),
+            color_identity: ColorIdentity::EMPTY,
+            colors: ColorIdentity::EMPTY,
+            mana_value: 0,
+            color_pips: BTreeMap::new(),
+            rarity: Rarity::Common,
+            type_line: "Basic Land — Mountain".to_owned(),
+            oracle_text: "Add R.".to_owned(),
+            path_tag: None,
+            land_kind: LandKind::BasicLand,
+            is_legendary: false,
+            commander_legality: CommanderLegality::NotEligible,
+        },
+        CatalogCardEntry {
+            id: CardDefId::new("island"),
+            name: "Island".to_owned(),
+            set_code: "EF".to_owned(),
+            collector_number: Some("4".to_owned()),
+            color_identity: ColorIdentity::EMPTY,
+            colors: ColorIdentity::EMPTY,
+            mana_value: 0,
+            color_pips: BTreeMap::new(),
+            rarity: Rarity::Common,
+            type_line: "Basic Land — Island".to_owned(),
+            oracle_text: "Add U.".to_owned(),
+            path_tag: None,
+            land_kind: LandKind::BasicLand,
+            is_legendary: false,
+            commander_legality: CommanderLegality::NotEligible,
+        },
+        CatalogCardEntry {
+            id: CardDefId::new("swamp"),
+            name: "Swamp".to_owned(),
+            set_code: "EF".to_owned(),
+            collector_number: Some("5".to_owned()),
+            color_identity: ColorIdentity::EMPTY,
+            colors: ColorIdentity::EMPTY,
+            mana_value: 0,
+            color_pips: BTreeMap::new(),
+            rarity: Rarity::Common,
+            type_line: "Basic Land — Swamp".to_owned(),
+            oracle_text: "Add B.".to_owned(),
+            path_tag: None,
+            land_kind: LandKind::BasicLand,
+            is_legendary: false,
+            commander_legality: CommanderLegality::NotEligible,
+        },
+        CatalogCardEntry {
+            id: CardDefId::new("forest"),
+            name: "Forest".to_owned(),
+            set_code: "EF".to_owned(),
+            collector_number: Some("6".to_owned()),
+            color_identity: ColorIdentity::EMPTY,
+            colors: ColorIdentity::EMPTY,
+            mana_value: 0,
+            color_pips: BTreeMap::new(),
+            rarity: Rarity::Common,
+            type_line: "Basic Land — Forest".to_owned(),
+            oracle_text: "Add G.".to_owned(),
+            path_tag: None,
+            land_kind: LandKind::BasicLand,
+            is_legendary: false,
+            commander_legality: CommanderLegality::NotEligible,
+        },
+    ];
+    let hsr = CardCatalogSnapshot::from_hsr_catalog();
+    cards.extend(hsr.cards().iter().cloned());
+    CardCatalogSnapshot::new(cards)
+}
+
+fn expand_mainboard_names(deck: &DeckList) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in &deck.deck {
+        for _ in 0..entry.quantity {
+            out.push(entry.name.clone());
+        }
+    }
+    out
+}
+
+fn handle_parse_decklist_and_mulligan(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let format_raw = opt_str(map, "format")?.unwrap_or("standard");
+    let format = parse_deck_format_arg(format_raw)?;
+    let raw_text = match opt_str(map, "decklist_text")? {
+        Some(text) => text,
+        None => match format {
+            DeckFormat::Commander100 => SAMPLE_COMMANDER_DECKLIST,
+            _ => SAMPLE_STANDARD_DECKLIST,
+        },
+    };
+    let seed = opt_u64(map, "seed", DEFAULT_DECK_MULLIGAN_SEED)?;
+    let mulligans = usize::try_from(opt_u64(map, "mulligans", 1)?).unwrap_or(1);
+    let default_free_first = format == DeckFormat::Commander100;
+    let free_first = opt_bool(map, "free_first_mulligan", default_free_first)?;
+    let perform_swap = opt_bool(map, "perform_sideboard_swap", true)?;
+
+    let deck = parse_decklist(raw_text)?;
+    let exported = export_decklist(&deck);
+    let reparsed = parse_decklist(&exported)?;
+    let round_trip_lossless = reparsed == deck;
+
+    let catalog = build_deckbuilder_sample_catalog();
+    let legality = validate_deck_legality(&deck, format, &catalog);
+    let analytics = compute_deck_analytics(&deck, &catalog);
+
+    let library_cards = expand_mainboard_names(&deck);
+    let mut mulligan = LondonMulliganState::new(library_cards, seed, free_first);
+    let _ = mulligan.draw_opening_hand()?;
+    for _ in 0..mulligans {
+        let _ = mulligan.mulligan()?;
+    }
+    let required_bottom = mulligan.required_bottom_count();
+    let bottom_indices: Vec<usize> = (0..required_bottom).collect();
+    let kept = mulligan.keep(&bottom_indices)?;
+
+    let (swap_performed, swap_passed, swap_detail) =
+        if perform_swap && format != DeckFormat::Commander100 && !deck.sideboard.is_empty() {
+            let out_card = match opt_str(map, "sideboard_out")? {
+                Some(name) => name.to_owned(),
+                None => deck
+                    .deck
+                    .first()
+                    .map(|e| e.name.clone())
+                    .unwrap_or_default(),
+            };
+            let in_card = match opt_str(map, "sideboard_in")? {
+                Some(name) => name.to_owned(),
+                None => deck
+                    .sideboard
+                    .first()
+                    .map(|e| e.name.clone())
+                    .unwrap_or_default(),
+            };
+            let swap = SideboardSwap {
+                out_main: vec![out_card.clone()],
+                in_sideboard: vec![in_card.clone()],
+            };
+            let min_main = if format == DeckFormat::Limited40 {
+                40
+            } else {
+                60
+            };
+            let max_side = 15;
+            let swapped = apply_sideboard_swap(&deck, &swap, min_main, max_side)?;
+            let conserved = swapped.mainboard_count() + swapped.sideboard_count()
+                == deck.mainboard_count() + deck.sideboard_count();
+            (
+                true,
+                conserved,
+                json!({
+                    "out_main": swap.out_main,
+                    "in_sideboard": swap.in_sideboard,
+                    "pre_mainboard": deck.mainboard_count(),
+                    "post_mainboard": swapped.mainboard_count(),
+                    "pre_sideboard": deck.sideboard_count(),
+                    "post_sideboard": swapped.sideboard_count(),
+                    "pool_conserved": conserved,
+                }),
+            )
+        } else {
+            (false, true, json!({ "skipped": true }))
+        };
+
+    let passed = round_trip_lossless && legality.is_legal && swap_passed;
+
+    Ok(json!({
+        "passed": passed,
+        "format": format,
+        "round_trip_lossless": round_trip_lossless,
+        "commander_count": deck.commander_count(),
+        "mainboard_count": deck.mainboard_count(),
+        "sideboard_count": deck.sideboard_count(),
+        "legality": legality,
+        "analytics": analytics,
+        "mulligan": {
+            "seed": seed,
+            "free_first_mulligan": free_first,
+            "mulligans_taken": kept.mulligans_taken,
+            "required_bottom_count": required_bottom,
+            "opening_hand": kept.hand,
+            "bottomed_cards": kept.bottomed_cards,
+            "kept_hand_size": kept.hand.len(),
+            "library_remaining": kept.library.len(),
+        },
+        "sideboard_swap_performed": swap_performed,
+        "sideboard_swap": swap_detail,
+    }))
+}
+
+fn build_arena_table_layout_frame(
+    is_commander_4p: bool,
+    clarity_mode: TacticalClarityMode,
+    token_swarm_stress: bool,
+    token_count: usize,
+    stacked_triggers: usize,
+    budget: Board3dBudget,
+) -> (ArenaTableLayoutFrame, u64) {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let p4 = PlayerId(4);
+
+    let mut snapshots = Vec::new();
+    let mut next_oid = 1u64;
+
+    // Commanders and key permanents for priority ordering.
+    let commander_count = if is_commander_4p { 4 } else { 1 };
+    for seat_idx in 0..commander_count {
+        let owner = PlayerId(u32::try_from(seat_idx).unwrap_or(0) + 1);
+        snapshots.push(PermanentVisualSnapshot {
+            object_id: ObjectId(next_oid),
+            owner,
+            controller: owner,
+            card_def_id: CardDefId::new(format!("cmd-seat-{}", owner.0)),
+            name: format!("Commander Seat {}", owner.0),
+            is_token: false,
+            is_commander: true,
+            is_mythic: true,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(4),
+            base_toughness: Some(4),
+            effective_power: Some(5),
+            effective_toughness: Some(5),
+            marked_damage: 0,
+            counters: BTreeMap::from([("+1/+1".to_owned(), 1)]),
+            keywords: BTreeSet::from(["Flying".to_owned(), "Vigilance".to_owned()]),
+            attachment_signature: Vec::new(),
+            combat_role: if seat_idx == 0 {
+                CombatRole::AttackingPlayer(p2)
+            } else {
+                CombatRole::Idle
+            },
+            path_aura_id: Some("harmony".to_owned()),
+        });
+        next_oid += 1;
+    }
+
+    // Optional extreme token swarm stress (1,000+ identical tokens + counter outlier).
+    if token_swarm_stress && token_count > 0 {
+        for idx in 0..token_count {
+            let mut counters = BTreeMap::new();
+            let role = if idx < 12 {
+                CombatRole::AttackingPlayer(p2)
+            } else {
+                CombatRole::Idle
+            };
+            if idx == token_count - 1 {
+                let _ = counters.insert("+1/+1".to_owned(), 1);
+            }
+            snapshots.push(PermanentVisualSnapshot {
+                object_id: ObjectId(next_oid),
+                owner: p1,
+                controller: p1,
+                card_def_id: CardDefId::new("scute-swarm-token"),
+                name: "Insect Token".to_owned(),
+                is_token: true,
+                is_commander: false,
+                is_mythic: false,
+                is_land: false,
+                is_creature: true,
+                tapped_state: if idx < 12 {
+                    TapState::Tapped
+                } else {
+                    TapState::Untapped
+                },
+                summoning_sickness: SummoningSickness::Ready,
+                base_power: Some(1),
+                base_toughness: Some(1),
+                effective_power: Some(if counters.is_empty() { 1 } else { 2 }),
+                effective_toughness: Some(if counters.is_empty() { 1 } else { 2 }),
+                marked_damage: 0,
+                counters,
+                keywords: BTreeSet::new(),
+                attachment_signature: Vec::new(),
+                combat_role: role,
+                path_aura_id: Some("abundance".to_owned()),
+            });
+            next_oid += 1;
+        }
+    }
+
+    let clusters = cluster_permanents(&snapshots, &budget, clarity_mode);
+
+    let stack_entries: Vec<StackVisualEntry> = if token_swarm_stress && stacked_triggers > 0 {
+        (0..stacked_triggers)
+            .map(|idx| StackVisualEntry {
+                stack_id: (idx as u64) + 1,
+                source_card_def: CardDefId::new("impact-tremors"),
+                controller: p1,
+                ability_id: Some(AbilityId(1)),
+                target_signature: "all_opponents".to_owned(),
+                label: "Impact Trigger".to_owned(),
+                estimated_damage: 1,
+                estimated_life_gain: 0,
+                estimated_cards_drawn: 0,
+                seat_color_hex: "#3B82F6".to_owned(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let stack_overlay = build_stack_overlay(&stack_entries);
+
+    let seat_ids = if is_commander_4p {
+        vec![p1, p2, p3, p4]
+    } else {
+        vec![p1, p2]
+    };
+    let seat_colors = ["#3B82F6", "#EF4444", "#10B981", "#F59E0B"];
+    let seats: Vec<SeatSnapshotInput> = seat_ids
+        .iter()
+        .enumerate()
+        .map(|(idx, &pid)| SeatSnapshotInput {
+            player_id: pid,
+            display_name: format!("Seat {}", pid.0),
+            life: if is_commander_4p { 40 } else { 20 },
+            commander_damage_received: BTreeMap::new(),
+            hand_count: 5,
+            library_count: 50,
+            graveyard_count: 2,
+            mana_pool: ManaPoolSummary::default(),
+            static_badges: if idx == 1 {
+                vec![StaticAbilityBadge::Tax, StaticAbilityBadge::RuleOfLaw]
+            } else {
+                Vec::new()
+            },
+            seat_color_hex: seat_colors[idx].to_owned(),
+            is_active_turn: pid == p1,
+            has_priority: pid == p1,
+        })
+        .collect();
+    let battlefield = build_battlefield_layout(p1, &seats, &clusters, CameraFocusTarget::Overview);
+
+    let hand_fan = build_hand_fan(&[
+        HandCardInput {
+            object_id: ObjectId(9001),
+            card_def_id: CardDefId::new("bolt"),
+            title: "Lightning Bolt".to_owned(),
+            mana_cost_label: "{R}".to_owned(),
+            glow: CastabilityGlow::CastableNowBlue,
+            is_hovered: true,
+        },
+        HandCardInput {
+            object_id: ObjectId(9002),
+            card_def_id: CardDefId::new("guide"),
+            title: "Astral Guide".to_owned(),
+            mana_cost_label: "{2}{W}".to_owned(),
+            glow: CastabilityGlow::CastableWithAutoTapCyan,
+            is_hovered: false,
+        },
+    ]);
+    let phase_strip = build_phase_strip(
+        StepOrPhase::Combat(ef_mtg_rules::CombatStep::DeclareAttackers),
+        p1,
+        &[(
+            p1,
+            StepOrPhase::Combat(ef_mtg_rules::CombatStep::DeclareAttackers),
+        )],
+        FullControlMode::Off,
+        Vec::new(),
+        Vec::new(),
+    );
+
+    // Emit 8 arrows when stress is enabled so auto-filter (> 6) activates deterministically.
+    let arrow_count = if token_swarm_stress { 8 } else { 2 };
+    let raw_arrows: Vec<TableArrow> = (0..arrow_count)
+        .map(|idx| {
+            let is_lethal = idx == 0;
+            TableArrow {
+                arrow_id: (idx as u64) + 1,
+                kind: if idx % 2 == 0 {
+                    ArrowKind::AttackRed
+                } else {
+                    ArrowKind::TriggerLinkPurple
+                },
+                source_cluster_id: clusters
+                    .get(idx % clusters.len().max(1))
+                    .map(|c| c.cluster_id),
+                source_object_id: ObjectId((idx as u64) + 1),
+                target_player_id: Some(p2),
+                target_object_id: None,
+                count: if idx == 0 { 12 } else { 1 },
+                total_damage: if idx == 0 { 36 } else { 1 },
+                is_lethal,
+                label: format_arrow_label(
+                    if idx == 0 { 12 } else { 1 },
+                    "Seat 2",
+                    if idx == 0 { 36 } else { 1 },
+                    is_lethal,
+                ),
+                is_highlighted: idx == 0,
+            }
+        })
+        .collect();
+    let arrows = build_arrow_set(
+        &raw_arrows,
+        ArrowFilterMode::AllActive,
+        DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
+        Some(1),
+    );
+
+    let hover_inspector = clusters.first().map(|c| {
+        build_hover_inspector(HoverInspectorInput {
+            object_id: c.representative_id,
+            card_def_id: c.signature.card_def_id.clone(),
+            name: c.display_name.clone(),
+            base_power: Some(4),
+            base_toughness: Some(4),
+            effective_power: c.signature.effective_power,
+            effective_toughness: c.signature.effective_toughness,
+            base_keywords: BTreeSet::from(["Flying".to_owned()]),
+            effective_keywords: c.signature.keywords.clone(),
+            counters: c.signature.counters.clone(),
+            commander_tax: 2,
+            active_sfx_cue: Some(SfxCue::CommanderVoiceLine),
+            active_model_state: c.champion_3d_model.clone(),
+        })
+    });
+
+    let frame = ArenaTableLayoutFrame {
+        clarity_mode,
+        budget,
+        clusters,
+        stack_overlay,
+        battlefield,
+        hand_fan,
+        peripheral_dock: ef_arena_table_ux::PeripheralCastDock::default(),
+        phase_strip,
+        arrows,
+        hover_inspector,
+        active_sfx_cues: vec![SfxCue::TriggerChime],
+    };
+    let encoded = serde_json::to_vec(&frame).unwrap_or_default();
+    let digest = fnv1a_64(&encoded);
+    (frame, digest)
+}
+
+fn handle_render_arena_table_layout(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let mode_raw = opt_str(map, "mode")?.unwrap_or("4p-commander");
+    let is_commander_4p = match mode_raw.trim().to_ascii_lowercase().as_str() {
+        "4p-commander" | "commander" | "4p" => true,
+        "1v1" | "duel" | "2p" => false,
+        other => {
+            return Err(EngineMcpError::InvalidParams(format!(
+                "invalid mode '{other}' (expected '1v1' or '4p-commander')"
+            )));
+        }
+    };
+    let clarity_mode =
+        parse_clarity_mode_arg(opt_str(map, "clarity_mode")?.unwrap_or("cinematic_3d"))?;
+    let token_swarm_stress = opt_bool(map, "token_swarm_stress", true)?;
+    let token_count = usize::try_from(opt_u64(
+        map,
+        "token_count",
+        DEFAULT_STRESS_TOKEN_COUNT as u64,
+    )?)
+    .unwrap_or(DEFAULT_STRESS_TOKEN_COUNT);
+    let stacked_triggers = usize::try_from(opt_u64(
+        map,
+        "stacked_triggers",
+        DEFAULT_STRESS_TRIGGER_COUNT as u64,
+    )?)
+    .unwrap_or(DEFAULT_STRESS_TRIGGER_COUNT);
+    let max_hero_3d_models = usize::try_from(opt_u64(
+        map,
+        "max_hero_3d_models",
+        DEFAULT_MAX_HERO_3D_MODELS as u64,
+    )?)
+    .unwrap_or(DEFAULT_MAX_HERO_3D_MODELS);
+    let max_total_3d_entities = usize::try_from(opt_u64(
+        map,
+        "max_total_3d_entities",
+        DEFAULT_MAX_TOTAL_3D_ENTITIES as u64,
+    )?)
+    .unwrap_or(DEFAULT_MAX_TOTAL_3D_ENTITIES);
+
+    let budget = Board3dBudget {
+        max_hero_3d_models,
+        max_total_3d_entities,
+    };
+    let (frame, frame_digest) = build_arena_table_layout_frame(
+        is_commander_4p,
+        clarity_mode,
+        token_swarm_stress,
+        token_count,
+        stacked_triggers,
+        budget,
+    );
+
+    let hero_3d_count = frame
+        .clusters
+        .iter()
+        .filter(|c| c.champion_3d_model.lod_tier.is_hero_3d())
+        .count();
+    let total_3d_entities = frame
+        .clusters
+        .iter()
+        .filter(|c| c.champion_3d_model.lod_tier.is_3d_entity())
+        .count();
+    let budget_respected = hero_3d_count <= budget.max_hero_3d_models
+        && total_3d_entities <= budget.max_total_3d_entities;
+    let total_permanent_count: u64 = frame.clusters.iter().map(|c| c.count).sum();
+    let expected_commanders = if is_commander_4p { 4u64 } else { 1u64 };
+    let expected_total = expected_commanders
+        + if token_swarm_stress {
+            token_count as u64
+        } else {
+            0
+        };
+    let token_count_conserved = total_permanent_count == expected_total;
+
+    let ghost_all_flat_ok = if clarity_mode == TacticalClarityMode::TacticalFlatOverlay {
+        frame.clusters.iter().all(|c| {
+            c.champion_3d_model.lod_tier == ModelLodTier::GhostSilhouette
+                && c.champion_3d_model.mesh_opacity <= 0.25
+                && c.champion_3d_model.elevation_scale == 0.0
+        })
+    } else {
+        true
+    };
+
+    let arrow_auto_filtered = if token_swarm_stress {
+        frame.arrows.effective_filter_mode == ArrowFilterMode::HoveredOrActiveOnly
+            && frame.arrows.hidden_count > 0
+    } else {
+        true
+    };
+
+    let passed =
+        budget_respected && token_count_conserved && ghost_all_flat_ok && arrow_auto_filtered;
+
+    Ok(json!({
+        "passed": passed,
+        "viewport_mode": frame.battlefield.viewport_mode,
+        "clarity_mode": frame.clarity_mode,
+        "budget": budget,
+        "hero_3d_count": hero_3d_count,
+        "total_3d_entities": total_3d_entities,
+        "budget_respected": budget_respected,
+        "total_permanent_count": total_permanent_count,
+        "cluster_count": frame.clusters.len(),
+        "token_count_conserved": token_count_conserved,
+        "stack_raw_entries": frame.stack_overlay.total_raw_entries,
+        "stack_cluster_count": frame.stack_overlay.clusters.len(),
+        "loop_banner_count": frame.stack_overlay.loop_banners.len(),
+        "loop_banners": frame.stack_overlay.loop_banners,
+        "arrow_total_raw": frame.arrows.total_unfiltered_count,
+        "arrow_visible_count": frame.arrows.visible_arrows.len(),
+        "arrow_hidden_count": frame.arrows.hidden_count,
+        "arrow_filter_mode": frame.arrows.effective_filter_mode,
+        "arrow_auto_filtered": arrow_auto_filtered,
+        "ghost_all_flat_ok": ghost_all_flat_ok,
+        "opponent_ribbon_count": frame.battlefield.opponent_ribbons.len(),
+        "phase_step_count": frame.phase_strip.steps.len(),
+        "frame_digest": frame_digest,
+        "frame_digest_hex": format!("{frame_digest:016x}"),
+    }))
+}
+
+fn build_interactive_deck_and_catalog(
+    is_commander_4p: bool,
+) -> (
+    DeckFormat,
+    u8,
+    bool,
+    Vec<PlayerId>,
+    BTreeMap<PlayerId, DeckList>,
+    CardCatalogSnapshot,
+) {
+    let catalog = build_deckbuilder_sample_catalog();
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let p4 = PlayerId(4);
+
+    if is_commander_4p {
+        let mut deck = DeckList::new();
+        deck.commander.push(DeckEntry::new(1, "Astral Guide"));
+        deck.deck.push(DeckEntry::new(99, "Plains"));
+        let seats = vec![p1, p2, p3, p4];
+        let decks = seats.iter().map(|&pid| (pid, deck.clone())).collect();
+        (DeckFormat::Commander100, 1, true, seats, decks, catalog)
+    } else {
+        let mut deck = DeckList::new();
+        deck.deck.push(DeckEntry::new(60, "Mountain"));
+        deck.sideboard.push(DeckEntry::new(15, "Plains"));
+        let seats = vec![p1, p2];
+        let decks = seats.iter().map(|&pid| (pid, deck.clone())).collect();
+        (DeckFormat::Standard60, 3, false, seats, decks, catalog)
+    }
+}
+
+fn make_token_creature_meta(object_id: ObjectId, owner: PlayerId) -> ObjectMetadata {
+    ObjectMetadata {
+        object_id,
+        card_def_id: CardDefId::new("soldier-token"),
+        name: "Soldier".to_owned(),
+        owner,
+        controller: owner,
+        kind: CardKind::Creature,
+        timing: SpellTiming::Sorcery,
+        mana_cost: ManaCost::default(),
+        mana_production: Vec::new(),
+        power_toughness: Some((1, 1)),
+        keywords: BTreeSet::new(),
+        commander_status: CommanderStatus::Standard,
+        target_requirement: TargetRequirement::None,
+        spell_effect: None,
+        abilities: Vec::new(),
+        summoning_sickness: SummoningSickness::Ready,
+        types: vec!["Creature".to_owned()],
+        color_identity: ColorIdentity::EMPTY,
+    }
+}
+
+fn run_interactive_match_script(
+    is_commander_4p: bool,
+    seed: u64,
+    clarity_mode: TacticalClarityMode,
+    split_token_count: u64,
+) -> Result<Value, EngineMcpError> {
+    let (format, best_of, free_first_mulligan, seat_order, decks, catalog) =
+        build_interactive_deck_and_catalog(is_commander_4p);
+    let p1 = seat_order[0];
+    let p2 = seat_order[1];
+
+    let config = MatchFormatConfig {
+        format,
+        best_of,
+        free_first_mulligan,
+        seat_order: seat_order.clone(),
+        human_seats: vec![p1],
+        budget_3d: Board3dBudget::default(),
+    };
+
+    // Dedicated probe verifying `SplitTokenClusterForAttack` count conservation (`k + (8 - k) == 8`).
+    // Kept separate from the replayable match transcript because `register_battlefield_permanent`
+    // is a direct setup mutation outside the recorded `MatchCommand` stream.
+    let mut split_probe =
+        MatchController::new(seed, config.clone(), decks.clone(), catalog.clone())?;
+    let _ = split_probe.submit_player_command(MatchCommand::ValidateDecks)?;
+    let probe_flip = split_probe.coin_flip_winner().unwrap_or(p1);
+    let _ = split_probe.submit_player_command(MatchCommand::ChoosePlayOrDraw {
+        player: probe_flip,
+        go_first: true,
+    })?;
+    for &pid in &seat_order {
+        let _ = split_probe.submit_player_command(MatchCommand::MulliganDraw { player: pid })?;
+        let _ = split_probe.submit_player_command(MatchCommand::KeepHand {
+            player: pid,
+            bottom_indices: Vec::new(),
+        })?;
+    }
+    for idx in 0..8u64 {
+        let meta = make_token_creature_meta(ObjectId(5_000 + idx), p1);
+        let _ = split_probe.register_battlefield_permanent(meta, true, false);
+    }
+    let before_split = split_probe.snapshot_frame(p1);
+    let cluster_id = before_split
+        .table_layout
+        .clusters
+        .iter()
+        .find(|c| c.count == 8)
+        .map(|c| c.cluster_id)
+        .ok_or_else(|| {
+            EngineMcpError::CheckFailed("expected 8 identical Soldier tokens to cluster".to_owned())
+        })?;
+    let _ = split_probe.submit_player_command(MatchCommand::SplitTokenClusterForAttack {
+        player: p1,
+        request: ClusterSplitRequest {
+            cluster_id,
+            split_count: split_token_count,
+            new_role: CombatRole::AttackingPlayer(p2),
+        },
+    })?;
+    let after_split = split_probe.snapshot_frame(p1);
+    let token_total: u64 = after_split
+        .table_layout
+        .clusters
+        .iter()
+        .filter(|c| c.display_name == "Soldier")
+        .map(|c| c.count)
+        .sum();
+    let token_split_conserved = token_total == 8;
+
+    // Pure `MatchCommand` session for bit-for-bit `replay_transcript` digest verification.
+    let mut ctrl = MatchController::new(seed, config, decks, catalog)?;
+
+    let _ = ctrl.submit_player_command(MatchCommand::ValidateDecks)?;
+    let flip_winner = ctrl.coin_flip_winner().unwrap_or(p1);
+    let _ = ctrl.submit_player_command(MatchCommand::ChoosePlayOrDraw {
+        player: flip_winner,
+        go_first: true,
+    })?;
+    for &pid in &seat_order {
+        let _ = ctrl.submit_player_command(MatchCommand::MulliganDraw { player: pid })?;
+        let _ = ctrl.submit_player_command(MatchCommand::KeepHand {
+            player: pid,
+            bottom_indices: Vec::new(),
+        })?;
+    }
+
+    let clarity_outcome = ctrl.submit_player_command(MatchCommand::SetTacticalClarityMode {
+        player: p1,
+        mode: clarity_mode,
+    })?;
+    let clarity_whoosh_emitted = clarity_outcome
+        .emitted_sfx_cues
+        .contains(&SfxCue::ClarityToggleWhoosh);
+
+    let mut sideboard_swapped = false;
+    if !is_commander_4p {
+        // Complete Game 1 via CR 800.4a concession, swap sideboard, start Game 2.
+        let _ = ctrl.submit_player_command(MatchCommand::SubmitGameAction {
+            player: p2,
+            action: GameAction::Concede,
+        })?;
+        let _ = ctrl.submit_player_command(MatchCommand::SubmitSideboardSwap {
+            player: p1,
+            swap: SideboardSwap {
+                out_main: vec!["Mountain".to_owned()],
+                in_sideboard: vec!["Plains".to_owned()],
+            },
+        })?;
+        sideboard_swapped = ctrl.deck_for(p1).map_or(0, DeckList::mainboard_count) == 60;
+        let _ = ctrl.submit_player_command(MatchCommand::StartNextGame)?;
+        for &pid in &seat_order {
+            let _ = ctrl.submit_player_command(MatchCommand::MulliganDraw { player: pid })?;
+            let _ = ctrl.submit_player_command(MatchCommand::KeepHand {
+                player: pid,
+                bottom_indices: Vec::new(),
+            })?;
+        }
+    }
+
+    // Exercise bot step on the probe (note: `MatchController::step_bots` increments
+    // `bot_step_counter` outside recorded `MatchCommand`s, so running it on the pure
+    // replayable session would diverge `CanonicalState::bot_step_counter` on replay).
+    let bot_steps_taken = split_probe.step_bots(2)?;
+    let _ = ctrl.submit_player_command(MatchCommand::ConcedeMatch { player: p2 })?;
+    let concede_cleanup_verified = ctrl
+        .engine_mut()
+        .and_then(|e| e.state.game.players.get(&p2))
+        .is_some_and(|p| p.status != PlayerStatus::Active);
+
+    let live_state_digest = ctrl.state_digest()?;
+    let live_frame_digest = ctrl.frame_digest(p1)?;
+    let transcript = ctrl.transcript();
+    let replay = replay_transcript(&transcript)?;
+    let replay_digest_match =
+        live_state_digest == replay.state_digest && live_frame_digest == replay.frame_digest;
+    let passed = token_split_conserved
+        && clarity_whoosh_emitted
+        && (is_commander_4p || sideboard_swapped)
+        && concede_cleanup_verified
+        && replay_digest_match
+        && ctrl.phase() == MatchPhase::MatchComplete;
+
+    Ok(json!({
+        "passed": passed,
+        "format": if is_commander_4p { "commander-4p" } else { "bo3-1v1" },
+        "seed": seed,
+        "clarity_mode": clarity_mode,
+        "bot_steps_taken": bot_steps_taken,
+        "commands_executed": transcript.commands.len(),
+        "commands_replayed": replay.commands_replayed,
+        "live_state_digest": live_state_digest,
+        "live_state_digest_hex": format!("{live_state_digest:016x}"),
+        "replay_state_digest": replay.state_digest,
+        "replay_state_digest_hex": format!("{:016x}", replay.state_digest),
+        "live_frame_digest": live_frame_digest,
+        "live_frame_digest_hex": format!("{live_frame_digest:016x}"),
+        "replay_frame_digest": replay.frame_digest,
+        "replay_frame_digest_hex": format!("{:016x}", replay.frame_digest),
+        "replay_digest_match": replay_digest_match,
+        "clarity_whoosh_emitted": clarity_whoosh_emitted,
+        "token_split_conserved": token_split_conserved,
+        "sideboard_swapped": sideboard_swapped,
+        "concede_cleanup_verified": concede_cleanup_verified,
+        "match_winner": ctrl.match_winner(),
+        "final_phase": ctrl.phase(),
+    }))
+}
+
+fn handle_step_interactive_match(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let format_raw = opt_str(map, "format")?.unwrap_or("bo3-1v1");
+    let is_commander_4p = match format_raw.trim().to_ascii_lowercase().as_str() {
+        "bo3-1v1" | "1v1" | "bo3" | "standard" => false,
+        "commander-4p" | "commander" | "4p" => true,
+        other => {
+            return Err(EngineMcpError::InvalidParams(format!(
+                "invalid format '{other}' (expected 'bo3-1v1' or 'commander-4p')"
+            )));
+        }
+    };
+    let seed = opt_u64(map, "seed", DEFAULT_INTERACTIVE_MATCH_SEED)?;
+    let clarity_mode =
+        parse_clarity_mode_arg(opt_str(map, "clarity_mode")?.unwrap_or("tactical_flat_overlay"))?;
+    let split_token_count = opt_u64(map, "split_token_count", 3)?.clamp(1, 7);
+
+    run_interactive_match_script(is_commander_4p, seed, clarity_mode, split_token_count)
+}
+
+fn handle_check_arena_parity_matrix(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let matrix = evaluate_arena_parity_matrix();
+    let axes_passed = matrix.axes.iter().filter(|a| a.passed).count();
+    Ok(json!({
+        "passed": matrix.passed,
+        "overall_score_pct": matrix.overall_score_pct,
+        "axes_count": matrix.axes.len(),
+        "axes_passed": axes_passed,
+        "axes": matrix.axes,
+    }))
+}
+
+fn run_deckbuilder_mulligan_sideboard_ci_check() -> (bool, String) {
+    let std_res = handle_parse_decklist_and_mulligan(&serde_json::Map::from_iter([
+        ("format".to_owned(), json!("standard")),
+        ("seed".to_owned(), json!(DEFAULT_DECK_MULLIGAN_SEED)),
+        ("mulligans".to_owned(), json!(1)),
+        ("free_first_mulligan".to_owned(), json!(false)),
+        ("perform_sideboard_swap".to_owned(), json!(true)),
+    ]));
+    let cmd_res = handle_parse_decklist_and_mulligan(&serde_json::Map::from_iter([
+        ("format".to_owned(), json!("commander")),
+        ("seed".to_owned(), json!(DEFAULT_DECK_MULLIGAN_SEED + 1)),
+        ("mulligans".to_owned(), json!(1)),
+        ("free_first_mulligan".to_owned(), json!(true)),
+        ("perform_sideboard_swap".to_owned(), json!(false)),
+    ]));
+    match (std_res, cmd_res) {
+        (Ok(std_val), Ok(cmd_val)) => {
+            let std_ok = std_val["passed"].as_bool() == Some(true)
+                && std_val["round_trip_lossless"].as_bool() == Some(true)
+                && std_val["mulligan"]["required_bottom_count"].as_u64() == Some(1)
+                && std_val["sideboard_swap"]["pool_conserved"].as_bool() == Some(true);
+            let cmd_ok = cmd_val["passed"].as_bool() == Some(true)
+                && cmd_val["mulligan"]["required_bottom_count"].as_u64() == Some(0);
+            let ok = std_ok && cmd_ok;
+            (
+                ok,
+                format!("standard_ok={std_ok}, commander_free_first_ok={cmd_ok}"),
+            )
+        }
+        (std_err, cmd_err) => (
+            false,
+            format!("deckbuilder check error: std={std_err:?}, cmd={cmd_err:?}"),
+        ),
+    }
+}
+
+fn run_arena_table_ux_3d_swarm_clarity_ci_check() -> (bool, String) {
+    let budget = Board3dBudget::default();
+    let (mut frame, _) = build_arena_table_layout_frame(
+        true,
+        TacticalClarityMode::Cinematic3d,
+        true,
+        DEFAULT_STRESS_TOKEN_COUNT,
+        DEFAULT_STRESS_TRIGGER_COUNT,
+        budget,
+    );
+    let hero_count = frame
+        .clusters
+        .iter()
+        .filter(|c| c.champion_3d_model.lod_tier.is_hero_3d())
+        .count();
+    let total_3d = frame
+        .clusters
+        .iter()
+        .filter(|c| c.champion_3d_model.lod_tier.is_3d_entity())
+        .count();
+    let budget_ok =
+        hero_count <= budget.max_hero_3d_models && total_3d <= budget.max_total_3d_entities;
+    let total_count: u64 = frame.clusters.iter().map(|c| c.count).sum();
+    let count_ok = total_count == (DEFAULT_STRESS_TOKEN_COUNT as u64) + 4;
+    let loop_ok = frame.stack_overlay.total_raw_entries == DEFAULT_STRESS_TRIGGER_COUNT
+        && frame.stack_overlay.clusters.len() == 1
+        && !frame.stack_overlay.loop_banners.is_empty();
+    let arrow_ok = frame.arrows.effective_filter_mode == ArrowFilterMode::HoveredOrActiveOnly
+        && frame.arrows.hidden_count > 0;
+
+    // Split a token cluster and verify exact count conservation.
+    let split_ok = frame
+        .clusters
+        .iter()
+        .find(|c| c.count > 100)
+        .map(|c| c.cluster_id)
+        .and_then(|cid| {
+            split_cluster(
+                &frame.clusters,
+                &ClusterSplitRequest {
+                    cluster_id: cid,
+                    split_count: 5,
+                    new_role: CombatRole::AttackingPlayer(PlayerId(3)),
+                },
+            )
+            .ok()
+        })
+        .is_some_and(|split| split.iter().map(|c| c.count).sum::<u64>() == total_count);
+
+    // Toggle to CombatFocus3d -> TacticalFlatOverlay and assert ghosting.
+    frame.toggle_clarity_mode();
+    frame.toggle_clarity_mode();
+    let flat_ok = frame.clarity_mode == TacticalClarityMode::TacticalFlatOverlay
+        && frame.clusters.iter().all(|c| {
+            c.champion_3d_model.lod_tier == ModelLodTier::GhostSilhouette
+                && c.champion_3d_model.mesh_opacity <= 0.25
+                && c.champion_3d_model.elevation_scale == 0.0
+        })
+        && frame.active_sfx_cues.contains(&SfxCue::ClarityToggleWhoosh);
+
+    let ok = budget_ok && count_ok && loop_ok && arrow_ok && split_ok && flat_ok;
+    let detail = format!(
+        "hero_3d={hero_count}/{}, total_3d={total_3d}/{}, perms={total_count}, stack_clusters={}, banners={}, split_ok={split_ok}, flat_ghost_ok={flat_ok}, arrow_auto_filtered={arrow_ok}",
+        budget.max_hero_3d_models,
+        budget.max_total_3d_entities,
+        frame.stack_overlay.clusters.len(),
+        frame.stack_overlay.loop_banners.len(),
+    );
+    (ok, detail)
+}
+
+fn run_interactive_match_replay_parity_ci_check() -> (bool, String) {
+    let bo3 = run_interactive_match_script(
+        false,
+        DEFAULT_INTERACTIVE_MATCH_SEED,
+        TacticalClarityMode::TacticalFlatOverlay,
+        3,
+    );
+    let cmd = run_interactive_match_script(
+        true,
+        DEFAULT_INTERACTIVE_MATCH_SEED + 1,
+        TacticalClarityMode::CombatFocus3d,
+        2,
+    );
+    let matrix = evaluate_arena_parity_matrix();
+    match (bo3, cmd) {
+        (Ok(bo3_val), Ok(cmd_val)) => {
+            let bo3_ok = bo3_val["passed"].as_bool() == Some(true)
+                && bo3_val["replay_digest_match"].as_bool() == Some(true)
+                && bo3_val["sideboard_swapped"].as_bool() == Some(true);
+            let cmd_ok = cmd_val["passed"].as_bool() == Some(true)
+                && cmd_val["replay_digest_match"].as_bool() == Some(true);
+            let matrix_ok = matrix.passed && matrix.axes.len() == EXPECTED_PARITY_AXES_COUNT;
+            let ok = bo3_ok && cmd_ok && matrix_ok;
+            let detail = format!(
+                "bo3_ok={bo3_ok}, cmd_4p_ok={cmd_ok}, parity_axes={}/{EXPECTED_PARITY_AXES_COUNT}, overall_pct={:.1}",
+                matrix.axes.iter().filter(|a| a.passed).count(),
+                matrix.overall_score_pct,
+            );
+            (ok, detail)
+        }
+        (bo3_err, cmd_err) => (
+            false,
+            format!("match replay check error: bo3={bo3_err:?}, cmd={cmd_err:?}"),
+        ),
     }
 }
 

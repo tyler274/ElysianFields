@@ -2249,6 +2249,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "ef-arena-table-ux"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-ux",
+ "ef-mtg-rules",
+ "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-ux"
 version = "0.1.0"
 dependencies = [
@@ -2514,6 +2526,7 @@ dependencies = [
 name = "ef-engine-mcp"
 version = "0.1.0"
 dependencies = [
+ "ef-arena-table-ux",
  "ef-asset-baker",
  "ef-asset-pipeline",
  "ef-campaign-meta",
@@ -2525,10 +2538,12 @@ dependencies = [
  "ef-gpu-golden",
  "ef-hsr-sets",
  "ef-lfs-publisher",
+ "ef-match-controller",
  "ef-mtg-bot-ai",
  "ef-mtg-bulk",
  "ef-mtg-corpus",
  "ef-mtg-cr",
+ "ef-mtg-deckbuilder",
  "ef-mtg-importer",
  "ef-mtg-oracle",
  "ef-mtg-politics",
@@ -2564,6 +2579,7 @@ dependencies = [
  "avian3d",
  "bevy",
  "bevy_replicon",
+ "ef-arena-table-ux",
  "ef-arena-ux",
  "ef-asset-baker",
  "ef-campaign-meta",
@@ -2574,8 +2590,10 @@ dependencies = [
  "ef-gpu-golden",
  "ef-hsr-sets",
  "ef-lfs-publisher",
+ "ef-match-controller",
  "ef-mtg-bulk",
  "ef-mtg-corpus",
+ "ef-mtg-deckbuilder",
  "ef-mtg-oracle",
  "ef-mtg-politics",
  "ef-mtg-rules",
@@ -2653,6 +2671,22 @@ version = "0.1.0"
 dependencies = [
  "ef-card-assets",
  "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-match-controller"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-arena-ux",
+ "ef-mtg-bot-ai",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-vfx-summon",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2793,6 +2827,17 @@ dependencies = [
 name = "ef-mtg-cr"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-deckbuilder"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-sets",
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

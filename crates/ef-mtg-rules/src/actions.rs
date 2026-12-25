@@ -15,7 +15,8 @@ use crate::combat::{
 };
 use crate::ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 use crate::layers::{
-    BaseCharacteristics, ContinuousEffect, EffectiveCharacteristics, evaluate_layers,
+    BaseCharacteristics, ContinuousEffect, EffectModification, EffectiveCharacteristics,
+    evaluate_layers,
 };
 use crate::mana::{Color, ColorIdentity, ManaCost, ManaError, ManaPool, ManaSymbol, ManaUnit};
 use crate::stack::{StackItem, StackItemKind};
@@ -27,7 +28,7 @@ use crate::triggers::{
     PendingTrigger, ReplacementEffect, ReplacementEvent, ReplacementKind, ReplacementOutcome,
     ReplacementState, TriggeredEntry, apply_replacement, push_triggers_apnap,
 };
-use crate::turn::{BeginningStep, CombatStep, Phase, PriorityOutcome, TurnOrderError};
+use crate::turn::{BeginningStep, CombatStep, Phase, PriorityOutcome, TurnOrder, TurnOrderError};
 use crate::zones::{ZoneContents, ZoneKind};
 
 /// Target selected for a spell or activated ability.
@@ -639,6 +640,7 @@ impl GameEngine {
                     power,
                     toughness,
                     marked_damage: 0,
+                    is_creature: meta.kind == CardKind::Creature,
                 },
             );
         }
@@ -1008,6 +1010,7 @@ impl GameEngine {
                             power: 0,
                             toughness: 0,
                             marked_damage: 0,
+                            is_creature: false,
                         },
                     );
                 }
@@ -1212,10 +1215,7 @@ impl GameEngine {
                 resolved_msg
             }
             GameAction::Concede => {
-                if let Some(pstate) = self.state.game.players.get_mut(&player) {
-                    pstate.status = PlayerStatus::Lost(LossReason::Conceded);
-                }
-                self.state.game.turn_order.mark_eliminated(player);
+                self.execute_concede(player);
                 format!("{player} conceded")
             }
         };
@@ -1436,6 +1436,7 @@ impl GameEngine {
                     power,
                     toughness,
                     marked_damage: 0,
+                    is_creature: perm_meta.kind == CardKind::Creature,
                 },
             );
             let _ = self.state.objects.insert(object_id, perm_meta);
@@ -1995,6 +1996,118 @@ impl GameEngine {
             .map_or_else(|| object_id.to_string(), |m| m.name.clone())
     }
 
+    fn execute_concede(&mut self, player: PlayerId) {
+        if let Some(pstate) = self.state.game.players.get_mut(&player) {
+            pstate.status = PlayerStatus::Lost(LossReason::Conceded);
+        }
+        self.state.game.turn_order.mark_eliminated(player);
+
+        // CR 800.4a: All objects owned by the departing player leave the game, and
+        // control-changing effects giving that player control of other objects end.
+        let mut owned_permanents = Vec::new();
+        let mut returned_permanents = Vec::new();
+        for (&obj_id, perm) in &self.state.game.permanents {
+            if perm.owner == player {
+                owned_permanents.push(obj_id);
+            } else if perm.controller == player {
+                returned_permanents.push((obj_id, perm.owner));
+            }
+        }
+        for obj_id in &owned_permanents {
+            let _ = self.state.game.permanents.remove(obj_id);
+        }
+        for zone in self.state.game.zones.values_mut() {
+            if zone.kind() == ZoneKind::Battlefield {
+                for &obj_id in &owned_permanents {
+                    let _ = zone.remove(obj_id);
+                }
+            }
+        }
+        let mut returned_set = BTreeSet::new();
+        for (obj_id, owner) in returned_permanents {
+            let _ = returned_set.insert(obj_id);
+            if let Some(perm) = self.state.game.permanents.get_mut(&obj_id) {
+                perm.controller = owner;
+            }
+            if let Some(meta) = self.state.objects.get_mut(&obj_id) {
+                meta.controller = owner;
+            }
+        }
+        self.state.continuous_effects.retain(|eff| {
+            !matches!(eff.effect, EffectModification::ChangeController(ctrl) if ctrl == player)
+        });
+
+        // Remove all stack items controlled by `player` or backed by a spell owned by `player`.
+        let objects = &self.state.objects;
+        let stack_payloads = &self.state.stack_payloads;
+        let removed_stack_items = self.state.game.stack.remove_where(|item| {
+            if item.controller() == player {
+                return true;
+            }
+            if let StackItemKind::Spell { object_id, .. } = item.kind {
+                let owned_by_meta = objects
+                    .get(&object_id)
+                    .is_some_and(|meta| meta.owner == player);
+                let owned_by_payload = stack_payloads
+                    .get(&item.id)
+                    .is_some_and(|payload| payload.owner == player);
+                if owned_by_meta || owned_by_payload {
+                    return true;
+                }
+            }
+            false
+        });
+        for item in &removed_stack_items {
+            let _ = self.state.stack_payloads.remove(&item.id);
+            if let StackItemKind::Spell { object_id, .. } = item.kind {
+                for zone in self.state.game.zones.values_mut() {
+                    if zone.kind() == ZoneKind::Stack {
+                        let _ = zone.remove(object_id);
+                    }
+                }
+            }
+        }
+
+        // Purge pending triggers controlled by `player` and clean up active combat.
+        self.state
+            .pending_triggers
+            .retain(|trig| trig.controller != player);
+
+        let owned_set: BTreeSet<ObjectId> = owned_permanents.iter().copied().collect();
+        let mut removed_attackers = BTreeSet::new();
+        self.state.current_attackers.retain(|decl| {
+            let keep = decl.defender != player
+                && !owned_set.contains(&decl.attacker)
+                && !returned_set.contains(&decl.attacker);
+            if !keep {
+                let _ = removed_attackers.insert(decl.attacker);
+            }
+            keep
+        });
+        self.state.current_blockers.retain(|decl| {
+            !removed_attackers.contains(&decl.attacker)
+                && !owned_set.contains(&decl.blocker)
+                && !returned_set.contains(&decl.blocker)
+        });
+
+        // Hand priority/turn cleanly to the next active seat so the game never deadlocks.
+        if self.winner().is_none() {
+            let was_active = self.state.game.turn_order.active_player() == player;
+            let held_priority = self.state.game.priority.holder() == Some(player);
+            if was_active {
+                if let Some(next_active) = self.state.game.turn_order.advance_turn() {
+                    let _ = self.state.land_drops_used.insert(next_active, 0);
+                    self.state.game.priority.grant_to_active(next_active);
+                }
+            } else if held_priority
+                && let Some(next_player) =
+                    next_active_seat_after(&self.state.game.turn_order, player)
+            {
+                self.state.game.priority.grant_to_active(next_player);
+            }
+        }
+    }
+
     fn alloc_stack_item_id(&mut self) -> ObjectId {
         let id = ObjectId(self.state.next_stack_item_id);
         self.state.next_stack_item_id = self.state.next_stack_item_id.saturating_add(1);
@@ -2071,6 +2184,18 @@ fn compute_missing_mana(pool: &ManaPool, cost: &ManaCost) -> (u32, BTreeMap<Colo
     let generic_and_colorless = required_generic.saturating_add(required_colorless);
     let missing_generic = generic_and_colorless.saturating_sub(remaining_after_colored);
     (missing_generic, missing_colored)
+}
+
+fn next_active_seat_after(turn_order: &TurnOrder, player: PlayerId) -> Option<PlayerId> {
+    let seats = turn_order.seat_order();
+    let start = seats.iter().position(|&p| p == player)?;
+    for offset in 1..=seats.len() {
+        let candidate = seats[(start + offset) % seats.len()];
+        if !turn_order.is_eliminated(candidate) {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 fn target_label(target: ActionTarget) -> String {

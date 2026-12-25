@@ -453,6 +453,7 @@ fn deterministic_snapshot_round_trip_preserves_state_and_sba() {
             power: 2,
             toughness: 2,
             marked_damage: 0,
+            is_creature: true,
         },
     );
     let _ = state.permanents.insert(
@@ -467,6 +468,7 @@ fn deterministic_snapshot_round_trip_preserves_state_and_sba() {
             power: 3,
             toughness: 3,
             marked_damage: 3,
+            is_creature: true,
         },
     );
 
@@ -514,4 +516,143 @@ fn deterministic_snapshot_round_trip_preserves_state_and_sba() {
     assert!(applied.zones[&ZoneId(1)].is_empty());
     assert!(applied.turn_order.is_eliminated(PlayerId(3)));
     assert!(applied.turn_order.is_eliminated(PlayerId(4)));
+}
+
+#[test]
+fn cr_704_5f_5g_non_creature_sba_guard_and_graveyard_routing() {
+    let players = vec![PlayerId(1), PlayerId(2)];
+    let mut state = GameState::new_game(FormatRules::Commander, players).expect("valid game");
+
+    let mut battlefield = ZoneContents::new(ZoneId(1), ZoneKind::Battlefield, None);
+    let p1_gy = ZoneContents::new(ZoneId(2), ZoneKind::Graveyard, Some(PlayerId(1)));
+    let p2_gy = ZoneContents::new(ZoneId(3), ZoneKind::Graveyard, Some(PlayerId(2)));
+    battlefield.push_top(ObjectId(10));
+    battlefield.push_top(ObjectId(20));
+    battlefield.push_top(ObjectId(30));
+    let _ = state.zones.insert(ZoneId(1), battlefield);
+    let _ = state.zones.insert(ZoneId(2), p1_gy);
+    let _ = state.zones.insert(ZoneId(3), p2_gy);
+
+    // Non-creature permanent (e.g. land) with 0/0 stats and marked damage survives SBAs.
+    let _ = state.permanents.insert(
+        ObjectId(10),
+        PermanentState {
+            object_id: ObjectId(10),
+            card_def_id: CardDefId::new("plains"),
+            controller: PlayerId(1),
+            owner: PlayerId(1),
+            tapped_state: TapState::Untapped,
+            counters: BTreeMap::new(),
+            power: 0,
+            toughness: 0,
+            marked_damage: 5,
+            is_creature: false,
+        },
+    );
+    // Creature owned by P1 (controlled by P2) with 0 toughness -> routed to P1's graveyard.
+    let _ = state.permanents.insert(
+        ObjectId(20),
+        PermanentState {
+            object_id: ObjectId(20),
+            card_def_id: CardDefId::new("shrunk-bear"),
+            controller: PlayerId(2),
+            owner: PlayerId(1),
+            tapped_state: TapState::Untapped,
+            counters: BTreeMap::from([(CounterKind::MinusOneMinusOne, 2)]),
+            power: 2,
+            toughness: 2,
+            marked_damage: 0,
+            is_creature: true,
+        },
+    );
+    // Creature owned by P2 with lethal damage -> routed to P2's graveyard.
+    let _ = state.permanents.insert(
+        ObjectId(30),
+        PermanentState {
+            object_id: ObjectId(30),
+            card_def_id: CardDefId::new("damaged-knight"),
+            controller: PlayerId(2),
+            owner: PlayerId(2),
+            tapped_state: TapState::Untapped,
+            counters: BTreeMap::new(),
+            power: 3,
+            toughness: 3,
+            marked_damage: 3,
+            is_creature: true,
+        },
+    );
+
+    let sbas = state.check_state_based_actions();
+    assert_eq!(
+        sbas,
+        vec![
+            SbaAction::DestroyPermanent {
+                object_id: ObjectId(20),
+                reason: DestroyReason::ZeroOrLessToughness,
+            },
+            SbaAction::DestroyPermanent {
+                object_id: ObjectId(30),
+                reason: DestroyReason::LethalDamage,
+            },
+        ]
+    );
+
+    state.apply_sba(&sbas);
+    assert!(state.permanents.contains_key(&ObjectId(10)));
+    assert!(state.zones[&ZoneId(1)].contains(ObjectId(10)));
+    assert!(!state.permanents.contains_key(&ObjectId(20)));
+    assert!(!state.permanents.contains_key(&ObjectId(30)));
+    assert!(!state.zones[&ZoneId(1)].contains(ObjectId(20)));
+    assert!(!state.zones[&ZoneId(1)].contains(ObjectId(30)));
+    assert!(state.zones[&ZoneId(2)].contains(ObjectId(20)));
+    assert!(state.zones[&ZoneId(3)].contains(ObjectId(30)));
+
+    // Legacy snapshot JSON without `is_creature` defaults to `true`.
+    let legacy_json = serde_json::json!({
+        "object_id": 99,
+        "card_def_id": "legacy-creature",
+        "controller": 1,
+        "owner": 1,
+        "tapped_state": "untapped",
+        "counters": {},
+        "power": 2,
+        "toughness": 2,
+        "marked_damage": 0
+    });
+    let legacy: PermanentState =
+        serde_json::from_value(legacy_json).expect("legacy permanent deserializes");
+    assert!(legacy.is_creature);
+}
+
+#[test]
+fn stack_remove_where_and_remove_by_player_preserve_lifo_order() {
+    let mut stack = Stack::new();
+    for (id, ctrl) in [(1, 1), (2, 2), (3, 3), (4, 2), (5, 1)] {
+        stack.push(StackItem {
+            id: ObjectId(id),
+            kind: StackItemKind::ActivatedAbility {
+                source: ObjectId(100 + id),
+                controller: PlayerId(ctrl),
+                ability_id: AbilityId(id),
+            },
+        });
+    }
+
+    let removed_p2 = stack.remove_by_player(PlayerId(2));
+    assert_eq!(
+        removed_p2.iter().map(|i| i.id).collect::<Vec<_>>(),
+        vec![ObjectId(2), ObjectId(4)]
+    );
+    assert_eq!(
+        stack.iter_top_down().map(|i| i.id).collect::<Vec<_>>(),
+        vec![ObjectId(5), ObjectId(3), ObjectId(1)]
+    );
+
+    let removed_odd = stack.remove_where(|item| item.id == ObjectId(3));
+    assert_eq!(removed_odd.len(), 1);
+    assert_eq!(removed_odd[0].id, ObjectId(3));
+    assert_eq!(
+        stack.iter_top_down().map(|i| i.id).collect::<Vec<_>>(),
+        vec![ObjectId(5), ObjectId(1)]
+    );
 }
