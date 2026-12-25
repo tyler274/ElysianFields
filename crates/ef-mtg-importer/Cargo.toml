@@ -1,0 +1,21 @@
+[package]
+name = "ef-mtg-importer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Offline multi-format MTG set importer, automated Oracle-to-EffectNode rule synthesizer, CR-cited swarm worklist planner, Rust module codegen, and Git-LFS asset auditor."
+
+[dependencies]
+ef-hsr-sets = { workspace = true }
+ef-mtg-cards = { workspace = true }
+ef-mtg-cr = { workspace = true }
+ef-mtg-oracle = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-mtg-subgames = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

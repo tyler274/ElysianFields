@@ -1,0 +1,63 @@
+# Elysian Fields Git-LFS & Text-Diff Policy
+#
+# Why structured text stays in standard Git:
+#   JSON, YAML, TOML, SVG, Markdown, WGSL shaders, Rust sources, and plain text
+#   are line-diffable, compress tightly inside Git packfiles, and remain directly
+#   auditable offline without LFS hydration.
+#
+# Why card/game binaries route to Git-LFS:
+#   Textures, packed atlases, 3D meshes/rigs, audio stems, and opaque binary
+#   blobs do not delta-compress well and would permanently bloat repository
+#   history. Routing them through Git-LFS stores compact SHA-256 pointers in Git
+#   and supports offline verification via `ef-cli assets audit-lfs` (zero runtime
+#   network access; fail-closed 100 KiB guard on untracked non-LFS binaries).
+#
+# Note: Build-time outputs under `dist/` stay gitignored. Promote reviewed
+# artifacts from `dist/card_assets/<set>/` into `assets/generated_cards/<set>/`
+# before committing or pushing LFS objects.
+
+# ---------------------------------------------------------------------------
+# Generated card & game binary assets (promoted from dist/card_assets/<set>/)
+# ---------------------------------------------------------------------------
+assets/generated_cards/**/*.png filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.ktx2 filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.dds filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.webp filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.glb filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.gltf filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.vrm filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.wav filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.ogg filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.flac filter=lfs diff=lfs merge=lfs -text
+assets/generated_cards/**/*.bin filter=lfs diff=lfs merge=lfs -text
+
+# ---------------------------------------------------------------------------
+# Curated / source card binary assets
+# ---------------------------------------------------------------------------
+assets/cards/**/*.png filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.jpeg filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.webp filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.ktx2 filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.dds filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.glb filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.gltf filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.vrm filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.wav filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.ogg filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.flac filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
+assets/cards/**/*.bin filter=lfs diff=lfs merge=lfs -text
+
+# ---------------------------------------------------------------------------
+# Structured text, manifests, vector cards, shaders, and source files
+# Always stored directly in Git for clean diffs, blame, and offline CI review.
+# ---------------------------------------------------------------------------
+*.json -filter diff !merge text
+*.yaml -filter diff !merge text
+*.toml -filter diff !merge text
+*.svg -filter diff !merge text
+*.md -filter diff !merge text
+*.wgsl -filter diff !merge text
+*.rs -filter diff !merge text
+*.txt -filter diff !merge text

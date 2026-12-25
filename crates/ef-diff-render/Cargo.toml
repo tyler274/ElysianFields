@@ -1,0 +1,18 @@
+[package]
+name = "ef-diff-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust rendering differential testing crate: sRGB/linear/OKLab metrics (PSNR, SSIM, spatial-edge delta), cross-tier and hosiery/fishnet moire checks, and diff-heatmap PNG emission."
+
+[dependencies]
+ef-card-assets = { workspace = true }
+ef-cloth-hair-sim = { workspace = true }
+ef-render-pathtrace = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

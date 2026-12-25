@@ -1,0 +1,406 @@
+# Elysian Fields Game Architecture
+
+Authoritative architecture specification for the **Elysian Fields** clean-room collectible card game, 3D duel arena, animated stage-play theater, and meta-campaign hub inside the Elysian Realm Rust workspace.
+
+---
+
+## 1. Architectural Principles
+
+1. **Core P0 product pillar.** Full MTG + Commander rules simulation, enjoyable single-player story encounters, multiplayer 4-player Commander pods, and gentle, live-switchable new-player tutorialization form one unified P0 pillar (see [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)). Onboarding executes directly on the real rules engine rather than a simplified substitute.
+2. **Single authoritative domain state.** Rules evaluation, adaptive tutorial guidance, multiplayer politics and hidden-information redaction, typed card blueprints, HSR planar mechanics (including the 316-card full-descriptor catalog: `PEN` 246 + `PE2` 30 + `XLU` 20 + `AMP` 20), story/pod orchestration, endgame roguelike, economy & PvPvE betrayal progression, headless UX planning, deterministic soak verification, 120 Hz hair/cloth/hosiery physics math, headless path-tracing & hosiery ray-bounce contracts, 19-bone humanoid rig FK/retargeting/blend-tree animation, recursive subgames/dependencies, universal Oracle IR compilation, extended multiplayer corpus verification, declarative tournament/judge scenario DSL & CR 104.4b loop guard, multiplayer threat-assessment bot AI & 10 archetypes, 14-format tournament corpus & Swiss OMW% pairing engine, offline MTG/HSR set importing & Git-LFS asset auditing, chunked bulk MTGJSON campaigns & coverage ratchets, Git-LFS staging promotion & argv-only upload planning, multi-backend GPU golden ratchets, asset validation/atlas/audio tooling, headless 2D/3D/audio card asset generation, production layered key-art/19-bone VRM/Voicebox baking, declarative Scene Studio authoring, three-domain differential testing (`ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`), unified CLI/MCP tooling, cross-genre meta-campaign progression (`ef-campaign-meta`), and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-render-pathtrace`, `ef-rig-anim`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-mtg-scenario-dsl`, `ef-mtg-bot-ai`, `ef-mtg-tournament`, `ef-mtg-importer`, `ef-mtg-bulk`, `ef-lfs-publisher`, `ef-asset-pipeline`, `ef-card-assets`, `ef-asset-baker`, `ef-scene-studio`, `ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`, `ef-gpu-golden`, `ef-campaign-meta`, `ef-engine-mcp`). ECS presentation and app crates (`ef-game-shell`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-roguelike-ui`, `ef-game-app`) complete the **42-crate game subsystem** (**35 headless pure-Rust** + **7 ECS presentation/app**). Clients render projections and submit typed commands; clients never hold a second authoritative game store. See [`UNIVERSAL_MTG_ENGINE_AND_MCP.md`](./UNIVERSAL_MTG_ENGINE_AND_MCP.md), [`TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md`](./TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md), [`ASSET_TOOLING_AND_BEVY_STUDIO.md`](./ASSET_TOOLING_AND_BEVY_STUDIO.md), [`CARD_ASSET_PRODUCTION.md`](./CARD_ASSET_PRODUCTION.md), [`MTG_IMPORTER_AND_LFS_ASSETS.md`](./MTG_IMPORTER_AND_LFS_ASSETS.md), [`DIFFERENTIAL_TESTING_FRAMEWORK.md`](./DIFFERENTIAL_TESTING_FRAMEWORK.md), and [`CAMPAIGN_AND_PRODUCTION_OPS.md`](./CAMPAIGN_AND_PRODUCTION_OPS.md) for the universal engine, tournament corpus & scenario DSL, developer CLI/MCP, asset pipeline, card asset production, Scene Studio, offline importer, Git-LFS, three-domain differential testing, meta-campaign hub, and production operations specifications.
+3. **Headless core purity.** Domain and server crates never depend on `bevy_render`, `wgpu`, windowing, audio backends, or browser APIs. Workspace architecture tests in `ef-boundaries` enforce this boundary continuously.
+4. **Compile-time invariants.** Card zones, phases, steps, colors, mana costs, loss conditions, guidance tiers, distribution profiles, and stage zones are modeled as exhaustive Rust enums and newtypes with `#[lints] workspace = true` (`edition = "2024"`, Rust toolchain pinned by `rust-toolchain.toml`). Boolean flag soup, raw stringly-typed IDs, and wildcard fallback arms are prohibited.
+5. **Dual-target delivery.** The client targets native desktop (Linux, macOS, Windows) and WebAssembly (`wasm32-unknown-unknown`) mounted under the `/elysianfields` subpath. Release builds use symbol stripping and ThinLTO to stay within CI size and latency budgets.
+6. **Clean-room rules authority.** Every Magic: The Gathering rules invariant derives exclusively from the checked-in official **Comprehensive Rules** (`assets/rules/MagicCompRules-20261106.txt`, effective November 6, 2026), parsed by `ef-mtg-cr`.
+
+---
+
+## 2. Layered Workspace & ECS Architecture
+
+```mermaid
+flowchart TB
+    subgraph Headless["Headless Authoritative Domain Layer (zero bevy_render / wgpu)"]
+        CR["ef-mtg-cr\nOfficial CR parser & query index\n(MagicCompRules-20261106.txt)"]
+        RULES["ef-mtg-rules\nDeterministic MTG + Commander kernel\n& typed Effect AST"]
+        TUTOR["ef-mtg-tutorial\n4-tier GuidanceLevel, 5-lesson\ncurriculum & hesitation director"]
+        STORY["ef-story-duel\nStory encounters, 4-player Commander\npod orchestrator & deterministic bot AI"]
+        STAGE["ef-stage3d-core\nStage3dAct v1.0 schema, validator,\nSpoiler Firewall & ARKit-to-VRM mapper"]
+        ROGUELIKE["ef-roguelike-core\n3-plane Divergent & Simulated\nUniverse DAG, Equations & Co-Op"]
+        CURRENCY["ef-currency-wars\nGold economy, shop, Star-Merge,\nBonds, synthesis & raid ledger"]
+        PVPVE["ef-roguelike-pvpve\nCo-op defection, Trashy Raccoon,\nsuspicion redaction & heist wins"]
+        POLITICS["ef-mtg-politics\nGoad, Monarch, Initiative, Voting,\nDeals & Fog-of-War redaction"]
+        CARDS["ef-mtg-cards\nTyped CardBlueprint AST, offline\nMTGJSON importer & staples"]
+        HSRSETS["ef-hsr-sets\nPaths, Weakness Break, Ultimates,\nBoss Sagas & planetary sets"]
+        ARENAUX["ef-arena-ux\nAuto-tapper, priority stops,\ncombat/stack previews & tooltips"]
+        QASOAK["ef-qa-soak\n1,000-game deterministic soak\n& hidden-info invariant harness"]
+        CLOTHHAIR["ef-cloth-hair-sim\n120 Hz XPBD Cosserat hair,\npanel cloth & hosiery optics"]
+        PATHTRACE["ef-render-pathtrace\nTier selection, BVH ray query,\nhosiery bounce, ReSTIR/NRC & budgets"]
+        RIGANIM["ef-rig-anim\n19-bone VRM FK, retargeter,\nblend tree & 8 collider capsules"]
+        SUBGAMES["ef-mtg-subgames\nCR 727 subgames, CR 613.8 deps,\nCR 614/616 DAG & CR 601.2f"]
+        ORACLE["ef-mtg-oracle\n23 layouts, Oracle-to-IR\n& 26 wild showcase cards"]
+        CORPUS["ef-mtg-corpus\n6 multiplayer formats, 20 Judge\nScenarios & 120-game corpus"]
+        SCENDSL["ef-mtg-scenario-dsl\nScenarioBuilder, CR 104.4b loop\nguard & 40 scenarios (TS-01..40)"]
+        BOTAI["ef-mtg-bot-ai\nThreat scorer, 10 archetypes\n& Goad-compliant policy"]
+        TOURN["ef-mtg-tournament\n14 formats (2p-6p), Swiss\nOMW% & 280-game corpus"]
+        IMPORTER["ef-mtg-importer\n4-format offline importer, 3-tier\nsynth, Swarm worklist & LFS audit"]
+        ASSETS["ef-asset-pipeline\nMesh/rig, PoT atlas, PBR/hosiery\nsidecars, audio & Craft plans"]
+        CARDASSETS["ef-card-assets\nHeadless 2D SVG/PNG, 3D GLB\n& PCM WAV card generator (PEN 246)"]
+        STUDIO["ef-scene-studio\nEfSceneDoc, Undo/Redo, gizmos,\nhierarchy inspector & ScriptGraph"]
+        DIFFRENDER["ef-diff-render\n4 optical diff scenes, PSNR/SSIM/\nOKLab+Sobel & heatmap PNGs"]
+        DIFFGAME["ef-diff-gameplay\n5 rules/net oracles, RFC 6901\nJSON diff & SplitMix64 fuzzing"]
+        DIFFGUI["ef-diff-gui\n4 headless Bevy+AccessKit\nscenarios & a11y/isolation audit"]
+        CAMPMETA["ef-campaign-meta\n6-world/23-vol/51-act DAG,\nParlor Car & save checksum"]
+        BAKER["ef-asset-baker\nLayered key-art, 19-bone VRM\n& Voicebox packs (316 cards)"]
+        MTGBULK["ef-mtg-bulk\nChunked AtomicCards campaigns,\n100-card bench & ratchet"]
+        LFSPUB["ef-lfs-publisher\nLFS promoter, pack_index,\ndelta diff & argv upload plan"]
+        GPUGOLD["ef-gpu-golden\nMulti-backend golden PNGs,\nmonotonic ratchet & heatmaps"]
+        MCP["ef-engine-mcp\nef-cli & stdio JSON-RPC 2.0\nMCP server (33 typed tools)"]
+    end
+
+    subgraph Presentation["Bevy 0.20.1 ECS Presentation, Physics, Replication & App Layer (7 Crates)"]
+        SHELL["ef-game-shell\nMode FSM, AccessKit bridge,\nheadless ECS shell"]
+        TABLETOP["ef-tabletop-3d\navian3d 0.8.0 card slabs,\nhand fan, arcs & pulses"]
+        NETCMD["ef-net-commander\nbevy_replicon 0.45.11 server,\n4p hidden-info & PvPvE sync"]
+        VFX["ef-vfx-summon\nWGSL summon shaders, palettes\n& boss-phase audio crossfade"]
+        VRMSTAGE["ef-vrm-stage\nVRM expression rig driver\n& loopback Voicebox bridge"]
+        ROGUEUI["ef-roguelike-ui\nDU, Currency Wars & PvPvE\nUI presenter + AccessKit"]
+        APP["ef-game-app\n8-pillar vertical-slice app\n(native-window gates GPU)"]
+    end
+
+    subgraph Dormant["Dormant Cartridge Boundary (feature/route-gated)"]
+        CLINIC["ef-clinic-* / ef-mobile-*\n(decoupled product crates,\nzero dependency from game crates)"]
+    end
+
+    CR --> RULES
+    CR --> TUTOR
+    CR --> CARDS
+    RULES --> TUTOR
+    RULES --> STORY
+    RULES --> ROGUELIKE
+    RULES --> CURRENCY
+    RULES --> POLITICS
+    RULES --> CARDS
+    RULES --> HSRSETS
+    RULES --> ARENAUX
+    CARDS --> ARENAUX
+    TUTOR --> ARENAUX
+    ROGUELIKE --> PVPVE
+    CURRENCY --> PVPVE
+    POLITICS --> PVPVE
+    RULES --> PVPVE
+    STAGE --> STORY
+    ROGUELIKE --> QASOAK
+    CURRENCY --> QASOAK
+    STORY --> QASOAK
+    POLITICS --> QASOAK
+    HSRSETS --> QASOAK
+    CARDS --> QASOAK
+    RULES --> SHELL
+    TUTOR --> SHELL
+    STORY --> SHELL
+    STAGE --> SHELL
+    ROGUELIKE --> SHELL
+    CURRENCY --> SHELL
+    HSRSETS --> SHELL
+    ARENAUX --> TABLETOP
+    RULES --> TABLETOP
+    TUTOR --> TABLETOP
+    POLITICS --> NETCMD
+    RULES --> NETCMD
+    PVPVE --> NETCMD
+    HSRSETS --> VFX
+    STAGE --> VFX
+    STAGE --> VRMSTAGE
+    ROGUELIKE --> ROGUEUI
+    CURRENCY --> ROGUEUI
+    PVPVE --> ROGUEUI
+    TUTOR --> ROGUEUI
+    VFX --> ROGUEUI
+    SHELL --> APP
+    TABLETOP --> APP
+    NETCMD --> APP
+    VFX --> APP
+    VRMSTAGE --> APP
+    ROGUEUI -. "UI module link" .- APP
+    CLOTHHAIR -. "120 Hz buffers\n(Tier 1–4 render)" .-> APP
+    RULES --> SUBGAMES
+    RULES --> ORACLE
+    CARDS --> ORACLE
+    SUBGAMES --> CORPUS
+    ORACLE --> CORPUS
+    POLITICS --> CORPUS
+    CR --> CORPUS
+    RULES --> SCENDSL
+    SUBGAMES --> SCENDSL
+    POLITICS --> SCENDSL
+    RULES --> BOTAI
+    POLITICS --> BOTAI
+    CARDS --> BOTAI
+    HSRSETS --> BOTAI
+    RULES --> TOURN
+    CORPUS --> TOURN
+    POLITICS --> TOURN
+    SCENDSL --> MCP
+    BOTAI --> MCP
+    TOURN --> MCP
+    CR --> IMPORTER
+    ORACLE --> IMPORTER
+    CARDS --> IMPORTER
+    HSRSETS --> IMPORTER
+    CLOTHHAIR --> ASSETS
+    STAGE --> ASSETS
+    HSRSETS --> CARDASSETS
+    ASSETS --> CARDASSETS
+    CLOTHHAIR --> CARDASSETS
+    VFX --> CARDASSETS
+    CLOTHHAIR --> PATHTRACE
+    CLOTHHAIR --> RIGANIM
+    ASSETS --> RIGANIM
+    STAGE --> RIGANIM
+    PATHTRACE --> APP
+    RIGANIM --> APP
+    PATHTRACE --> DIFFRENDER
+    CLOTHHAIR --> DIFFRENDER
+    CARDASSETS --> DIFFRENDER
+    RULES --> DIFFGAME
+    SUBGAMES --> DIFFGAME
+    POLITICS --> DIFFGAME
+    ARENAUX --> DIFFGAME
+    ROGUELIKE --> DIFFGAME
+    CURRENCY --> DIFFGAME
+    PVPVE --> DIFFGAME
+    HSRSETS --> DIFFGAME
+    SHELL --> DIFFGUI
+    ARENAUX --> DIFFGUI
+    TUTOR --> DIFFGUI
+    STUDIO --> DIFFGUI
+    DIFFRENDER --> MCP
+    DIFFGAME --> MCP
+    DIFFGUI --> MCP
+    PATHTRACE --> MCP
+    RIGANIM --> MCP
+    CR --> MCP
+    RULES --> MCP
+    SUBGAMES --> MCP
+    ORACLE --> MCP
+    CORPUS --> MCP
+    IMPORTER --> MCP
+    ASSETS --> MCP
+    CARDASSETS --> MCP
+    HSRSETS --> MCP
+    STUDIO --> MCP
+    HSRSETS --> CAMPMETA
+    STORY --> CAMPMETA
+    STAGE --> CAMPMETA
+    ROGUELIKE --> CAMPMETA
+    PVPVE --> CAMPMETA
+    HSRSETS --> BAKER
+    CARDASSETS --> BAKER
+    RIGANIM --> BAKER
+    ASSETS --> BAKER
+    CLOTHHAIR --> BAKER
+    IMPORTER --> MTGBULK
+    ORACLE --> MTGBULK
+    IMPORTER --> LFSPUB
+    DIFFRENDER --> GPUGOLD
+    PATHTRACE --> GPUGOLD
+    IMPORTER --> GPUGOLD
+    CAMPMETA --> MCP
+    BAKER --> MCP
+    MTGBULK --> MCP
+    LFSPUB --> MCP
+    GPUGOLD --> MCP
+    CAMPMETA --> APP
+    BAKER --> APP
+    MTGBULK --> APP
+    LFSPUB --> APP
+    GPUGOLD --> APP
+    Dormant -. "inactive feature gate only" .- Presentation
+```
+
+### 2.1 Technology Stack (Client Runtime)
+
+| Layer | Crate / Technology | Role | Target Notes |
+| --- | --- | --- | --- |
+| Engine & ECS | `Bevy 0.20.1` (`default-features = false`, explicit feature sets) | Entity Component System, scheduling, PBR/path-traced rendering (`bevy_solari 0.20.1` Tier 1+), asset pipeline, scene graph | Native (`vulkan`/`metal`/`dx12`) + `wasm32` (`webgpu`/`webgl2`); see [`PATH_TRACING_NEURAL_RENDERING.md`](./PATH_TRACING_NEURAL_RENDERING.md) |
+| Physics & Secondary Motion | `avian3d 0.8.0` + `ef-cloth-hair-sim` | Card deal/hover/slam springs, grave/exile stacks, tabletop dice/tokens, plus `120 Hz` XPBD Cosserat hair, garment cloth & hosiery simulation | Deterministic fixed timestep decoupled from render FPS; see [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md) |
+| Multiplayer Replication | `bevy_replicon 0.45.11` | Server-authoritative entity/state replication, per-client visibility filtering, typed client commands | Native UDP/WebTransport + `wasm32` WebSocket/WebTransport transport |
+| Accessibility | `AccessKit 0.24.1` | Semantic UI tree for hand, battlefield, stack rail, priority controls, roguelike/Currency Wars panels, card oracle text, and stage subtitles | Full keyboard & screen-reader parity alongside 3D mouse/touch gestures |
+| Rules, Domain & Tooling (35 Pure-Rust Crates) | `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-render-pathtrace`, `ef-rig-anim`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-mtg-scenario-dsl`, `ef-mtg-bot-ai`, `ef-mtg-tournament`, `ef-mtg-importer`, `ef-mtg-bulk`, `ef-lfs-publisher`, `ef-asset-pipeline`, `ef-card-assets`, `ef-asset-baker`, `ef-scene-studio`, `ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`, `ef-gpu-golden`, `ef-campaign-meta`, `ef-engine-mcp` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero GPU/OS dependencies (`ef-diff-gui` runs headless Bevy `0.20.1` + `AccessKit`) | Compiles identically on host, server, and `wasm32` (CLI/MCP binaries target host) |
+| ECS Presentation & App (7 Crates) | `ef-game-shell`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-roguelike-ui`, `ef-game-app` | Bevy `0.20.1` shell, tabletop physics, hidden-info multiplayer, WGSL summon VFX, VRM stage theater, roguelike UI presenter, and **8-pillar** runnable vertical-slice binary | Default features remain headless; `ef-game-app/native-window` gates native GPU/window backends |
+
+### 2.2 Complete 42-Crate Game Inventory
+
+| # | Crate | Layer | Key Dependencies / Scope |
+| --- | --- | --- | --- |
+| 1 | `ef-mtg-cr` | Headless Domain | Official `MagicCompRules-20261106.txt` parser & query index |
+| 2 | `ef-mtg-rules` | Headless Domain | Deterministic MTG + Commander kernel, CR 500–514/603/613/704.5/903 |
+| 3 | `ef-mtg-tutorial` | Headless Domain | 4-tier `GuidanceLevel`, 5-lesson curriculum, hesitation director |
+| 4 | `ef-story-duel` | Headless Domain | Story encounters, 4-player Commander pod orchestrator, bot AI |
+| 5 | `ef-stage3d-core` | Headless Domain | `Stage3dAct` v1.0 schema, Spoiler Firewall, ARKit-to-VRM mapper |
+| 6 | `ef-roguelike-core` | Headless Domain | 3-plane Divergent & Simulated Universe DAG, Equations, Boons |
+| 7 | `ef-currency-wars` | Headless Domain | Gold economy, lockable shop, `1★–3★` Star-Merge, Bonds, synthesis |
+| 8 | `ef-roguelike-pvpve` | Headless Domain | Co-op defection, Trashy Raccoon rummaging, suspicion redaction, heist wins |
+| 9 | `ef-mtg-politics` | Headless Domain | `Goad`, `Monarch`, `Initiative`, `Voting`, `Deals`, Fog-of-War redaction |
+| 10 | `ef-mtg-cards` | Headless Domain | Typed `CardBlueprint` AST, offline MTGJSON importer, evergreen staples |
+| 11 | `ef-hsr-sets` | Headless Domain | HSR Paths, Weakness Break, Ultimates, Boss Sagas, **316 full-descriptor cards** (`PEN` 246 + `PE2` 30 + `XLU` 20 + `AMP` 20) + 37 core catalog specs |
+| 12 | `ef-arena-ux` | Headless UX | Auto-tapper preview, priority stops, stack/combat previews, tooltips |
+| 13 | `ef-qa-soak` | Headless QA | 1,000-game deterministic soak harness (`< 2 s` Tier 0 CI gate) |
+| 14 | `ef-cloth-hair-sim` | Headless Physics/Optics | `120 Hz` XPBD Cosserat hair, panel garment cloth, strain-coupled hosiery optics |
+| 15 | `ef-game-shell` | ECS Presentation | Headless `Bevy 0.20.1` mode FSM, command/snapshot boundary, `AccessKit 0.24.1` |
+| 16 | `ef-tabletop-3d` | ECS Presentation | `avian3d 0.8.0` card slabs, symmetric hand fan, Bezier arcs, highlight pulses |
+| 17 | `ef-net-commander` | ECS Networking | `bevy_replicon 0.45.11` authoritative server, 4p hidden-info & PvPvE sync |
+| 18 | `ef-vfx-summon` | ECS VFX / Audio | WGSL summon shaders, 10 Path/7 Element palettes, boss-phase crossfade director |
+| 19 | `ef-vrm-stage` | ECS Stage / Audio | VRM expression rig driver, camera shots, loopback-guarded Voicebox bridge |
+| 20 | `ef-roguelike-ui` | ECS UI Presenter | Divergent Universe, Currency Wars & PvPvE view-models + `AccessKit 0.24.1` |
+| 21 | `ef-game-app` | Application Binary | **8-pillar** runnable vertical-slice app; `native-window` feature gates GPU/window backends |
+| 22 | `ef-mtg-subgames` | Headless Domain | CR 727 recursive subgames, CR 613.8 dependency solver, CR 614/616 DAG, CR 601.2f/605 casting |
+| 23 | `ef-mtg-oracle` | Headless Domain | 23 official card layouts, deterministic Oracle-to-IR compiler, 26 wild showcase cards |
+| 24 | `ef-mtg-corpus` | Headless QA | 6 multiplayer format harnesses, 20 Judge Scenarios, deterministic 120-game corpus & FNV-1a hash |
+| 25 | `ef-asset-pipeline` | Headless Tooling | glTF/VRM skinning validation, PoT atlas packing, PBR/hosiery sidecars, audio gate & Craft plans |
+| 26 | `ef-scene-studio` | Headless Studio | `EfSceneDoc` validator/digest, bounded Undo/Redo stack, transform gizmos (`translate`/`rotate`/`scale` + grid snap), hierarchy inspector & `SceneScriptGraph` DAG |
+| 27 | `ef-engine-mcp` | Headless CLI / MCP | Unified `ef-cli` developer CLI and stdio JSON-RPC 2.0 `ef-engine-mcp` server (**33 typed tools**, **20/20 CI verify gates**) |
+| 28 | `ef-card-assets` | Headless Tooling | Pure-Rust 2D (`SVG`/`PNG`/PoT atlas), 3D (glTF 2.0 `.glb` slabs & 5-bone summon rigs + hosiery sidecars), Audio (PCM `.wav`) & `PEN` 246-card bridge |
+| 29 | `ef-mtg-importer` | Headless Tooling | 4-format offline MTG/HSR set importer, 3-tier rule synthesizer, sharded `SwarmWorklist` planner, Rust codegen & Git-LFS auditor |
+| 30 | `ef-render-pathtrace` | Headless Rendering | Hardware tier selection (`Tier0`–`Tier4`), pluggable upscalers/SVGF, ReSTIR DI/GI/PT + NRC sim, BVH ray query, energy-conserving hosiery bounce & frame/VRAM budget audits |
+| 31 | `ef-rig-anim` | Headless Animation | 19-bone humanoid VRM/glTF skeleton FK solver, proportion-scaled motion retargeter, root-motion extractor, quaternion blend tree, 8 cloth-collider capsules & Stage3D beat clip builder |
+| 32 | `ef-diff-render` | Headless QA / Rendering | Cross-tier differential rendering suite (4 canonical optical scenes), sRGB/linear/OKLab color math, PSNR/SSIM/Sobel-OKLab metrics, HDR NaN/Inf check & diff-heatmap PNG emission |
+| 33 | `ef-diff-gameplay` | Headless QA / Rules | 5 independent differential gameplay/rules/net oracles, RFC 6901 JSON-pointer divergence tracer & deterministic SplitMix64 differential fuzzer |
+| 34 | `ef-diff-gui` | Headless QA / GUI | 4 canonical headless Bevy `0.20.1` + `AccessKit 0.24.1` interaction replay scenarios, guidance-tier matrix check, `a11y_audit` & clinic-isolation verification |
+| 35 | `ef-campaign-meta` | Headless Campaign | Astral Express Parlor Car hub (6 stations, clinic `DormantDecoupled`), 6-world / 23-volume / 51-act progression DAG, 5 Trailblazer aspects, Spoiler Firewall & FNV-1a checksummed save persistence |
+| 36 | `ef-asset-baker` | Headless Production Ops | Layered key-art PNGs + PBR foil maps, validated 19-bone VRM glTF 2.0 `.glb` rigs (8 collider capsules + hosiery sidecars), and offline 24 kHz Voicebox `.wav` line packs across all **316 expanded HSR cards** |
+| 37 | `ef-mtg-bulk` | Headless Production Ops | Chunked bulk MTGJSON `AtomicCards` campaign runner, 100-card archetype benchmark corpus, synthetic scale generator, monotonic coverage ratchet & disjoint swarm lane sharding |
+| 38 | `ef-lfs-publisher` | Headless Production Ops | Fail-closed Git-LFS staging promoter, content-addressed `CdnPackIndex`, zero-duplicate `LfsDeltaPlan` & injection-proof argv-only `git lfs` `LfsUploadPlan` (zero shell exec, zero auto-push) |
+| 39 | `ef-gpu-golden` | Headless QA / Rendering | Multi-backend GPU golden capture specs (`VulkanRayQuery`, `Dx12Dxr12`, `Metal34Rt`, `WebGpuCompute`, `SoftwareReference`), monotonic PSNR/SSIM/OKLab-Edge ratchet, NaN/Inf guard, heatmap PNGs & LFS audit |
+| 40 | `ef-mtg-scenario-dsl` | Headless QA / Rules | Declarative `ScenarioBuilder` DSL, CR 104.4b mandatory loop guard, single-zone `ObjectId` conservation verifier, CR 800.4a cleanup & **40 executable tournament/judge scenarios (`TS-01`–`TS-40`)** |
+| 41 | `ef-mtg-bot-ai` | Headless AI | Deterministic multiplayer threat assessment, **10 Commander/cEDH/HSR `DeckArchetype` profiles & blueprints**, CR 701.15 Goad compliance & instant-speed combo `HoldInteraction` policy |
+| 42 | `ef-mtg-tournament` | Headless QA / Tournament | **14 tournament & multiplayer formats (`2p`–`6p`)**, deterministic Bo3 & 4p-pod Swiss pairing with `OMW%` (`0.33` floor) tiebreakers & **280-game validation corpus** |
+
+---
+
+## 3. Strict Headless vs. Client Separation
+
+### 3.1 Headless Crates
+
+- **`ef-mtg-cr`**: Parses `assets/rules/MagicCompRules-20261106.txt` (BOM- and CRLF-tolerant) into strongly typed `RuleNumber`, `RuleSection` (`100`–`900`), `RuleEntry` (with attached `Example:` blocks), glossary entries, and keyword ability/action indexes (`701`/`702`).
+- **`ef-mtg-rules`**: Implements the deterministic state machine backed by CR citations:
+  - Typed identifiers (`PlayerId`, `ObjectId`, `CardDefId`, `ZoneId`, `AbilityId`).
+  - Bitmask `ColorIdentity`, exact `ManaSymbol` / `ManaCost` / `ManaPool` spending, and typed `ManaError`.
+  - Ordered `ZoneKind` containers (`Library`, `Hand`, `Battlefield`, `Graveyard`, `Stack`, `Exile`, `Command`; ante intentionally omitted).
+  - Exact CR 500–514 turn structure (`Phase` and `Step` enums across 12 distinct segments), `TurnOrder`, and APNAP `PriorityState`.
+  - LIFO `Stack` for spells, activated abilities, and triggered abilities.
+  - CR 903 Commander support: deck validation (1–2 eligible commanders, 100 cards, singleton with basic-land exception, color identity subset), escalating commander tax (`2 * casts`), and per-commander combat damage tracking (`>= 21` lethal threshold).
+  - `GameState` with deterministic JSON snapshot/restore (`to_snapshot_json` / `from_snapshot_json`), pure `check_state_based_actions()` evaluation (CR 704.5), and `apply_sba()` execution.
+- **`ef-mtg-tutorial`**: Headless progressive onboarding and adaptive coaching director (zero `bevy_render`/`wgpu` dependencies). Owns the live-switchable 4-tier `GuidanceLevel` policy, 5-lesson Herta Space Station curriculum, explainable CR-cited rejection cards, hesitation detection with typed `voice_cue_id` nudges, and `CheckpointStack` safe-rewind policy (detailed in [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)).
+- **`ef-story-duel`**: Headless single-player story encounter catalog, 4-player Commander pod orchestrator, and deterministic bot AI (zero `bevy_render`/`wgpu` dependencies). Bridges authoritative `ef-mtg-rules` encounters with `ef-stage3d-core` narrative cues.
+- **`ef-stage3d-core`**: Consumes `Stage3dAct` v1.0 manifests (`*.stage3d.json`), enforces foreign-key/range/path-traversal/licensing/spoiler-firewall invariants, and deterministically maps beat moods, intensities, non-verbal tags, and ARKit blendshape hints to `VrmExpressionPose`.
+- **`ef-roguelike-core`**: Headless 3-plane Divergent & Simulated Universe roguelike engine (zero `bevy_render`/`wgpu` dependencies). Owns deterministic `RunRng`, the branching `DomainKind` DAG, 10 HSR Paths, Blessings, Dual-Path Equations (`Dormant` → `Active` → `Expanded`), Weighted/Negative Curios, `Day`/`Night` Golden Blood's Boons, `ThresholdProtocol` (`0..=8`), co-op map voting with pooled Equation counting, and `RunSaveFile` extraction (detailed in [`ENDGAME_ROGUELIKE.md`](./ENDGAME_ROGUELIKE.md)).
+- **`ef-currency-wars`**: Headless Currency Wars economy and co-op raid ledger engine (zero `bevy_render`/`wgpu` dependencies). Owns base/interest/streak income, `ShopLockState`, XP leveling (`3..=10`), `1★ → 2★ → 3★` Star-Merge preserving gear, `2 / 4 / 6` Bonds (unique deployed units across `OnField` + `OffField`), symmetric 2-component equipment synthesis, `InvestmentStrategy` perks, bounded cross-seat transfers/gifting, and Archenemy boss scaling (detailed in [`ENDGAME_ROGUELIKE.md`](./ENDGAME_ROGUELIKE.md)).
+- **`ef-mtg-politics`**: Headless multiplayer Commander politics and visibility projection engine (zero `bevy_render`/`wgpu` dependencies). Owns `Goad`, `Monarch`, `Initiative`, `Voting`, `Deals`, and Fog-of-War redaction across player and spectator views.
+- **`ef-mtg-cards`**: Headless typed `CardBlueprint` / Effect AST, offline MTGJSON v5 subset importer, and evergreen Commander staple registry (zero `bevy_render`/`wgpu` dependencies).
+- **`ef-hsr-sets`**: Headless HSR extended MTG mechanics (Paths, Weakness Break, Ultimate Energy, Boss Phase Sagas) and playable planetary card pools covering **316 full-descriptor cards (`PEN` 246 + `PE2` 30 + `XLU` 20 + `AMP` 20; 317 printed faces)** alongside the 37-card core catalog (zero GPU/window dependencies; detailed in [`HSR_PLANAR_SETS.md`](./HSR_PLANAR_SETS.md)).
+- **`ef-roguelike-pvpve`**: Headless experimental PvPvE roguelike betrayal layer enabling dynamic co-op defection, Trashy Raccoon rummaging, suspicion redaction, and heist win conditions (zero `bevy_render`/`wgpu` dependencies).
+- **`ef-arena-ux`**: Headless Arena-grade UX planner computing auto-tapper previews, CR 500–514 priority stops, stack/combat preview projections, Bezier targeting arc descriptors, and adaptive onboarding tooltips (zero `bevy_render`/`wgpu` dependencies).
+- **`ef-qa-soak`**: Deterministic multi-game Commander, tutorial, constructed, and roguelike soak harness verifying invariants across 1,000+ offline simulations in `< 2 s` (zero `bevy_render`/`wgpu` dependencies).
+- **`ef-cloth-hair-sim`**: Pure-Rust deterministic `120 Hz` XPBD Cosserat hair guide-strand solver, panel garment cloth solver, and strain-coupled stockings/fishnets Beer–Lambert optical model (zero Bevy/`bevy_render`/`wgpu` dependencies; detailed in [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md)).
+- **`ef-card-assets`**: Pure-Rust headless 2D (`SVG`/`PNG`/PoT atlas), 3D (glTF 2.0 `.glb` slabs & 5-bone skinned humanoid summon rigs + hosiery sidecars), and Audio (16-bit PCM `.wav` cues) card asset generator bridging the 246-card (247-face) Penacony set (`ef-hsr-sets::penacony_full`) through `ef-asset-pipeline` validators (zero GPU/window dependencies; detailed in [`CARD_ASSET_PRODUCTION.md`](./CARD_ASSET_PRODUCTION.md)).
+- **`ef-mtg-importer`**: Pure-Rust offline 4-format set importer (`MTGJSON` set, `MTGJSON AtomicCards`, `Scryfall` list, custom HSR sets), 3-tier rule synthesizer (`AutoComplete` / `PartialAssist` / `ManualSwarmRequired`), deterministic sharded `SwarmWorklist` planner, Rust module/test codegen, and FIPS 180-4 SHA-256 Git-LFS directory auditor with a fail-closed `100 KiB` binary guard (zero network, GPU, or window dependencies; detailed in [`MTG_IMPORTER_AND_LFS_ASSETS.md`](./MTG_IMPORTER_AND_LFS_ASSETS.md)).
+- **`ef-render-pathtrace`**: Pure-Rust headless path-tracing contracts, deterministic hardware tier selection (`Tier0Headless` through `Tier4MobileWebGpu`), pluggable upscaler/SVGF backend descriptors, ReSTIR DI/GI/PT + NRC simulation, binary BVH ray query, energy-conserving hosiery ray bounce (`energy_sum <= 1.0 + 1e-5`), and frame-time/VRAM arena budget audits (zero GPU/window dependencies; detailed in [`PATH_TRACING_NEURAL_RENDERING.md`](./PATH_TRACING_NEURAL_RENDERING.md)).
+- **`ef-rig-anim`**: Pure-Rust 19-bone humanoid VRM/glTF skeleton hierarchy and FK solver, proportion-scaled motion retargeter with root-motion extraction, quaternion blend trees, 8 bone-bound cloth-collider capsules exported for `ef-cloth-hair-sim`, and Stage3D beat gesture clip builder (zero GPU/window dependencies; detailed in [`STAGE3D_VTUBER_BRIDGE.md`](./STAGE3D_VTUBER_BRIDGE.md)).
+- **`ef-diff-render`**, **`ef-diff-gameplay`**, **`ef-diff-gui`**: Headless three-domain differential testing crates covering cross-tier rendering parity & diff-heatmap PNG emission, 5 independent rules/network/preview/replay oracles + SplitMix64 differential fuzzing, and 4 Bevy `0.20.1` + `AccessKit 0.24.1` GUI interaction replay & isolation scenarios (detailed in [`DIFFERENTIAL_TESTING_FRAMEWORK.md`](./DIFFERENTIAL_TESTING_FRAMEWORK.md)).
+- **`ef-campaign-meta`**, **`ef-asset-baker`**, **`ef-mtg-bulk`**, **`ef-lfs-publisher`**, **`ef-gpu-golden`**: Pure-Rust cross-genre meta-campaign hub (6 worlds / 23 volumes / 51 Stage3D act slots, Parlor Car stations with permanent `DormantDecoupled` clinic isolation, Spoiler Firewall delegation, FNV-1a checksummed saves) and four Production-Ops crates covering 316-card layered key-art/19-bone VRM/Voicebox baking, chunked bulk MTGJSON `AtomicCards` campaigns with coverage ratchets, fail-closed Git-LFS staging promotion & argv-only upload planning, and multi-backend GPU golden regression ratchets (detailed in [`CAMPAIGN_AND_PRODUCTION_OPS.md`](./CAMPAIGN_AND_PRODUCTION_OPS.md)).
+- **`ef-mtg-scenario-dsl`**, **`ef-mtg-bot-ai`**, **`ef-mtg-tournament`**: Pure-Rust declarative scenario DSL with CR 104.4b loop guard and **40 executable scenarios (`TS-01`–`TS-40`)**, multiplayer threat-assessment bot AI with **10 archetypes** and Goad/combo-hold policies, and **14-format multiplayer tournament corpus (`280` games) + deterministic Swiss `OMW%` engine** (detailed in [`TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md`](./TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md)).
+
+### 3.2 ECS Presentation, Networking & Client UX Crates
+
+Seven Bevy `0.20.1` crates translate player intent into typed `GameCommand` messages validated by the authoritative server and render redacted views across headless CI and hardware-accelerated tiers:
+
+- **`ef-game-shell`**: Headless Bevy `0.20.1` ECS shell hosting the `ShellMode` state machine (`ParlorCarHub`, `DuelArena`, `StageTheater`, `RoguelikeMap`, `CurrencyWarsShop`), command/snapshot boundary, and `AccessKit 0.24.1` semantic tree adapter.
+- **`ef-tabletop-3d`**: Bevy `0.20.1` + `avian3d 0.8.0` 3D tabletop physics plugin owning kinematic card slabs (`0.63 × 0.01 × 0.88`), symmetric non-overlapping hand-fan layout, `0°`/`-90°` tap rotation, quadratic Bezier targeting arcs, and bounded tutorial highlight pulses.
+- **`ef-net-commander`**: Authoritative hidden-information multiplayer Commander and PvPvE raid server built on Bevy `0.20.1` + `bevy_replicon 0.45.11`, enforcing transport-to-seat authentication and per-seat redaction through `ef-mtg-politics` and `ef-roguelike-pvpve`.
+- **`ef-vfx-summon`**: Holographic 3D summon sequence controller embedding validated WGSL shaders (`summon_circle`, `hologram_avatar`, `weakness_break_flash`), HDR-safe 10 Path / 7 Element palettes, monotonic camera rails, and boss-phase audio crossfade commands.
+- **`ef-vrm-stage`**: Headless Bevy `0.20.1` 3D stage-play theater driving VRM expression pose rigs, camera shots, commercial fail-closed voice checks, early-volume Spoiler Firewall gates, and strict loopback-guarded Voicebox cue integration.
+- **`ef-roguelike-ui`**: Headless Bevy `0.20.1` UI view-model presenter and `AccessKit 0.24.1` bridge for Divergent Universe maps, Currency Wars shop/Star-Merge/Bond controls, and PvPvE Trashy Raccoon raid status.
+- **`ef-game-app`**: Runnable **8-pillar** Elysian Fields vertical-slice application uniting Story/Tutorial, 4-player Commander, Roguelike/Currency Wars/PvPvE, Stage3D VTuber Theater, Dormant Cartridge Isolation, Path-Tracing/Hosiery/Rig-Anim headless contracts, Planar Expansion/Scene Gizmo/Universal Engine verification, and Meta-Campaign Hub & Production Ops (`campaign_meta_and_production_ops`). Default features stay headless; enabling `native-window` gates native GPU/window backends for Tier 1–4 rendering (see [`PATH_TRACING_NEURAL_RENDERING.md`](./PATH_TRACING_NEURAL_RENDERING.md) and [`CAMPAIGN_AND_PRODUCTION_OPS.md`](./CAMPAIGN_AND_PRODUCTION_OPS.md)).
+
+### 3.3 MTG Arena-Grade 3D Client Ergonomics
+
+All presentation ergonomics live solely in the client crate and translate player intent into typed `GameCommand` messages validated by the authoritative server:
+
+- **Auto-Tapper Solver (Preview + Override)**: Computes a candidate land/mana-source tap plan for a hovered spell or ability using a pure read-only copy of the player's visible `ManaPool` and untapped mana sources. Highlights the proposed lands in amber-gold on hover; players can always manually tap individual sources before committing.
+- **Configurable Priority Stops**: Visual phase/step rail mirroring CR 500–514 (`Untap` through `Cleanup`). Players pin per-step stops (e.g., opponent's `Upkeep`, `End of Combat`, own `End`) and toggle **Full Control** to hold priority across every APNAP window.
+- **Animated Stack Rail**: Right-hand LIFO vertical stack column anchored to the 3D arena camera. Each pushed spell or ability expands with a glowing target tether to its chosen target(s), controller portrait, and live response timer.
+- **Bezier Targeting Arcs**: Declaring attackers, blockers, or spell targets projects volumetric Bezier arcs anchored from the source permanent's 3D transform to the target's bounding anchor (or player avatar). Multi-block assignments render numbered damage-order ribbons.
+- **Physics-Driven Card Gestures**: `avian3d 0.8` drives kinematic/spring targets for fanning cards in hand, peeking zoomed inspect cards, smooth Bezier draw flights, slight board tilt/recoil on heavy combat slams, and haptic-style camera micro-shake on Weakness Break or lethal hits.
+- **Accessible Dual Control**: Every drag, arc, and hover action has an equivalent keyboard focus path and `AccessKit 0.24.1` node action so players using keyboards or screen readers have identical competitive speed and clarity.
+
+---
+
+## 4. Authoritative Rules Server & Hidden-Information Multiplayer
+
+### 4.1 Deterministic State & Command Pipeline
+
+```mermaid
+sequenceDiagram
+    participant C as Client (Bevy + bevy_replicon)
+    participant S as Authoritative Server (ef-mtg-rules)
+    participant P as Visibility Projector
+
+    C->>S: GameCommand { seq, player_id, action, targets }
+    S->>S: Validate priority holder, legality, mana payment (CR 601/602/605)
+    S->>S: Mutate authoritative GameState & record deterministic event log
+    S->>S: Loop CR 704.5 SBA checks + CR 603 trigger queue until quiescent
+    S->>P: Project per-viewer RedactedGameView (per PlayerId + Spectator)
+    P-->>C: Replicated delta + opaque CardBack slots for hidden zones
+    Note over C: Reconciles local visual state;\nnever mutates rules truth locally
+```
+
+### 4.2 Hidden-Information Commander Replication Model
+
+Traditional desktop card-engine clients often leak full board internals or block UI responsiveness behind synchronous modal dialogs. Elysian Fields enforces strict server-side information hiding and non-blocking event-driven UX:
+
+| Zone / Fact | Owner | Opponents | Spectators (Default) |
+| --- | --- | --- | --- |
+| `Library` order & contents | Hidden (count + known scry/top-reveal subset) | Hidden (count only) | Hidden (count only) |
+| `Hand` | Full card defs + playability hints | Opaque `CardBack(ObjectId)` count/order slots | Hidden unless broadcast delay/reveal mode |
+| `Battlefield` (face-up) | Full permanent state, counters, damage | Full permanent state, counters, damage | Full permanent state |
+| `Battlefield` (face-down) | True card def + face-down characteristics | Face-down proxy metadata only | Face-down proxy metadata only |
+| `Graveyard` / `Exile` (public) | Full card defs | Full card defs | Full card defs |
+| `Exile` (face-down) | Revealed only if viewer has permission | Opaque slot | Opaque slot |
+| `Command` | Full commander def + tax + combat damage | Full commander def + tax + combat damage | Full commander def + tax + combat damage |
+| `Stack` | Full item, chosen modes, targets | Full item, chosen modes, targets | Full item, chosen modes, targets |
+
+- **Rollback-safe replays & reconnects**: Because `GameState` snapshots serialize deterministically via `serde` and every command is appended to a monotonic sequence log, disconnecting players can rejoin a 4-player Commander pod cleanly by restoring the latest redacted snapshot plus event tail.
+- **Anti-cheat by construction**: Hidden card definitions never leave the server process unless the receiving `PlayerId` has an explicit CR reveal permission.
+
+---
+
+## 5. Dormant Healthcare / Clinic Crate Boundary
+
+Elysian Fields shares a repository with the dormant clinical product suite (`ef-clinic-*`, `ef-mobile-*`, `ef-connected-care`, `ef-clinical-lib`, `ef-patient-bank`, `ef-extension`, `ef-public-site`). Strict product isolation rules keep these boundaries permanent:
+
+1. **Zero game-to-clinic imports.** No crate under the 42-crate game subsystem (`ef-mtg-*`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-*`, `ef-currency-wars`, `ef-hsr-sets`, `ef-arena-ux`, `ef-qa-soak`, `ef-cloth-hair-sim`, `ef-render-pathtrace`, `ef-rig-anim`, `ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`, `ef-gpu-golden`, `ef-campaign-meta`, `ef-asset-pipeline`, `ef-card-assets`, `ef-asset-baker`, `ef-lfs-publisher`, `ef-scene-studio`, `ef-engine-mcp`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
+2. **Zero clinic-to-game imports.** Clinical crates never import Bevy game assets, card engines, or stage-play manifests.
+3. **Feature & route gate only.** The game launcher exposes the clinic suite conceptually as an inactive, unmounted cartridge slot (see `INSCRYPTION_META_DESIGN.md`). Enabling any bridge requires an explicit workspace feature flag and separate authenticated process boundary so zero protected health data, clinical accounts, or clinical persistence ever enter a game bundle.
+4. **Automated enforcement.** `ef-boundaries` validates dependency graphs and forbids cross-product leakage during workspace checks.
+
+---
+
+## 6. Workspace Crate Roadmap (`G0`–`G11`)
+
+For the Wave `P1`–`P3` pre-production execution plan and vertical-slice exit criteria, see [`PREPRODUCTION_ROADMAP.md`](./PREPRODUCTION_ROADMAP.md). For 3D card/rig/shader/audio contracts and `/elysianfields` `wasm32` streaming budgets, see [`ASSET_AND_AUDIO_PIPELINE.md`](./ASSET_AND_AUDIO_PIPELINE.md). For headless 2D/3D/audio card asset production across the 246-card `PEN` set, see [`CARD_ASSET_PRODUCTION.md`](./CARD_ASSET_PRODUCTION.md). For offline 4-format MTG/HSR set importing, 3-tier synthesis, swarm worklists, and Git-LFS asset auditing, see [`MTG_IMPORTER_AND_LFS_ASSETS.md`](./MTG_IMPORTER_AND_LFS_ASSETS.md). For `120 Hz` hair, garment cloth, and physically-accurate stockings/fishnets simulation and shading, see [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md). For tiered hardware path tracing (`bevy_solari 0.20.1`), pluggable upscalers, neural rendering, demodulation guide buffers, and VRAM/frame-time budgets, see [`PATH_TRACING_NEURAL_RENDERING.md`](./PATH_TRACING_NEURAL_RENDERING.md). For three-domain differential testing (`ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`), see [`DIFFERENTIAL_TESTING_FRAMEWORK.md`](./DIFFERENTIAL_TESTING_FRAMEWORK.md). For the cross-genre meta-campaign hub, production baking, bulk MTGJSON campaigns, Git-LFS staging promotion, multi-backend GPU golden ratchets, and **8-pillar `ef-game-app`**, see [`CAMPAIGN_AND_PRODUCTION_OPS.md`](./CAMPAIGN_AND_PRODUCTION_OPS.md). For the declarative scenario DSL (**40 scenarios**), multiplayer threat-assessment bot AI (**10 archetypes**), **14-format tournament corpus (`280` games)**, Swiss `OMW%` pairing, **33-tool CLI/MCP contract**, and **20/20 CI verify gate matrix**, see [`TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md`](./TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md).
+
+| Phase | Scope | Primary Crates / Artifacts | Exit Gate |
+| --- | --- | --- | --- |
+| **G0** | Foundation, clean-room specs, CR parser, headless MTG + Commander kernel, Stage3D v1.0 schema | `docs/game/*`, `ef-mtg-cr`, `ef-mtg-rules`, `ef-stage3d-core` | Offline `fmt`, `clippy -D warnings`, unit & CR integration tests green |
+| **G1** | P0 core rules simulation, continuous effects / stack / trigger pipeline, single-player story encounters, 4-player Commander pod orchestrator, deterministic bot AI, and guided new-player tutorialization | `ef-mtg-rules` (expanded), `ef-mtg-tutorial`, `ef-story-duel`, `docs/game/TUTORIAL_AND_ONBOARDING.md` | Deterministic scenario suite covering layers 1–7, Weakness Break, Ultimate Energy, 5-lesson curriculum, story duels, and 4-seat Commander bot pods |
+| **G2** | Headless game client harness & minimal playable 3D Duel Arena (`Bevy 0.20.1` + `avian3d 0.8` + `AccessKit 0.24.1`) | `ef-game-client` | Playable local duel (goldfish + AI sparring), auto-tapper preview, stack rail, targeting arcs |
+| **G3** | Authoritative multiplayer server & 4-player Commander pod replication (`bevy_replicon 0.45`) with hidden-information projector | `ef-game-server`, `ef-game-net` | 4-client integration test proving zero hidden-info leaks, reconnect snapshot restore |
+| **G4** | Parlor Car diegetic 3D hub, cross-genre campaign state, deck-modification anomalies, Spoiler Firewall progression | `ef-campaign-core`, Parlor Car scene module | End-to-end hub transition: Parlor Car → Duel Arena → Stage Play Theater → return |
+| **G5** | Stage3D VTuber theater runtime, VRM/glTF avatars, spring-bone physics, ARKit-to-VRM lip-sync, dual-engine audio cues | `ef-stage3d-runtime`, `ef-audio-bridge` | 1:1 `audio_cue_id` playback sync, commercial fail-closed voice gate verified |
+| **G6** | Planetary Set Packs 1–3 (`Herta Space Station`, `Jarilo-VI`, `Xianzhou Luofu`) + boss phase transforms & holographic summons | `assets/sets/*`, `ef-mtg-sets` | Playable prologue + first two arc campaigns, draft/deck validation green |
+| **G7** | `Penacony` 250-card Commander draft set, allied-pair designated commanders, dynamic HOYO-MiX boss-phase audio transitions | `assets/sets/penacony/*`, draft engine | Full 4-player pod draft + sealed deck verification |
+| **G8** | `Amphoreus` & `Planarcadia` sets, Elation meta-rule twists, full Books 1–4B Spoiler Firewall audit | `assets/sets/amphoreus/*`, `assets/sets/planarcadia/*` | Complete campaign arc progression + firewall lint pass |
+| **G9** | `wasm32` web delivery optimization under `/elysianfields`, cross-platform packaging, AccessKit screen-reader certification, CI budget lock | `web/`, CI pipelines | Native + `wasm32` release parity within defined CI budgets |
+| **G10** | Endgame roguelike loop: 3-plane Divergent & Simulated Universe DAG, Currency Wars economy/shop/Star-Merge/Bonds/synthesis, PvPvE betrayal layer, Threshold Protocol `0..=8`, 2–4p Co-Op Archenemy raids, and `GuidanceLevel` tooltips | `ef-roguelike-core`, `ef-currency-wars`, `ef-roguelike-pvpve`, `ef-roguelike-ui`, `docs/game/ENDGAME_ROGUELIKE.md` | Pure-Rust headless unit & integration suites green (`fmt`, `clippy -D warnings`, `test --offline`), zero `bevy_render`/`wgpu` deps |
+| **G11** | `120 Hz` XPBD Cosserat hair, panel cloth & physically-accurate stockings/fishnets optics + tiered hardware path-tracing (`ef-render-pathtrace`), 19-bone humanoid FK/retargeting (`ef-rig-anim`), pluggable `UpscalerBackend`, NRC/NTC neural rendering & demodulation contracts, three-domain differential testing (`ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`), cross-genre meta-campaign hub (`ef-campaign-meta`), production asset baking (`ef-asset-baker`), chunked bulk MTGJSON campaigns (`ef-mtg-bulk`), Git-LFS promotion/upload planning (`ef-lfs-publisher`), multi-backend GPU golden ratchets (`ef-gpu-golden`), declarative scenario DSL & 40 scenarios (`ef-mtg-scenario-dsl`), multiplayer threat-assessment bot AI (`ef-mtg-bot-ai`), 14-format tournament corpus & Swiss engine (`ef-mtg-tournament`), universal MTG engine/CLI/MCP (**33 tools**), offline 4-format set importer & Git-LFS auditor, asset pipeline, headless card asset generation (`PEN` 246-card set + 70-card planar expansion = **316 full-descriptor cards**), Scene Studio gizmos/inspector & **8-pillar `ef-game-app`** | `ef-cloth-hair-sim`, `ef-render-pathtrace`, `ef-rig-anim`, `ef-diff-render`, `ef-diff-gameplay`, `ef-diff-gui`, `ef-campaign-meta`, `ef-asset-baker`, `ef-mtg-bulk`, `ef-lfs-publisher`, `ef-gpu-golden`, `ef-mtg-scenario-dsl`, `ef-mtg-bot-ai`, `ef-mtg-tournament`, `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-game-app`, `ef-mtg-subgames`, `ef-mtg-oracle`, `ef-mtg-corpus`, `ef-mtg-importer`, `ef-asset-pipeline`, `ef-card-assets`, `ef-scene-studio`, `ef-engine-mcp`, `docs/game/HAIR_CLOTH_HOSIERY_SPEC.md`, `docs/game/PATH_TRACING_NEURAL_RENDERING.md`, `docs/game/DIFFERENTIAL_TESTING_FRAMEWORK.md`, `docs/game/CAMPAIGN_AND_PRODUCTION_OPS.md`, `docs/game/TOURNAMENT_CORPUS_AND_SCENARIO_DSL.md`, `docs/game/UNIVERSAL_MTG_ENGINE_AND_MCP.md`, `docs/game/ASSET_TOOLING_AND_BEVY_STUDIO.md`, `docs/game/CARD_ASSET_PRODUCTION.md`, `docs/game/MTG_IMPORTER_AND_LFS_ASSETS.md` | All **42 game crates** green offline (`fmt`, `clippy -D warnings`, `test --offline`), **20/20 CI verify gates**, 8-pillar vertical slice & clean-room doc/link verification passing, formal verification touchpoints mapped |

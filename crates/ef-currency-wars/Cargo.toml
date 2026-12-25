@@ -1,0 +1,16 @@
+[package]
+name = "ef-currency-wars"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust Currency Wars economy, shop, star-merge, bond, equipment synthesis, and co-op raid ledger engine."
+
+[dependencies]
+ef-mtg-rules = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

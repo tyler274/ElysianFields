@@ -1,0 +1,18 @@
+[package]
+name = "ef-rig-anim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust 19-bone humanoid VRM/glTF skeleton FK solver, proportion-scaled motion retargeter, root-motion extractor, quaternion blend tree, cloth-collider capsule exporter, and Stage3D beat clip builder."
+
+[dependencies]
+ef-asset-pipeline = { workspace = true }
+ef-cloth-hair-sim = { workspace = true }
+ef-stage3d-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

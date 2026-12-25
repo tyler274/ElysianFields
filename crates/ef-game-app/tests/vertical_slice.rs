@@ -1,0 +1,244 @@
+//! Integration tests verifying the library and CLI vertical-slice contract.
+
+use std::process::Command;
+
+use ef_game_app::{PillarStatus, VerticalSliceReport, run_headless_vertical_slice};
+use ef_game_shell::GameModeState;
+use ef_mtg_tutorial::GuidanceLevel;
+use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
+
+#[test]
+fn library_vertical_slice_passes_all_eight_pillars() {
+    let report = run_headless_vertical_slice().expect("vertical slice should succeed");
+    assert!(report.all_pillars_passed);
+    assert_eq!(report.catalog_card_count, 37);
+
+    // Pillar 1: Act 0 guided tutorial
+    assert_eq!(report.act0_tutorial.status, PillarStatus::Passed);
+    assert_eq!(report.act0_tutorial.mode, GameModeState::GuidedTutorial);
+    assert_eq!(report.act0_tutorial.guidance_level, GuidanceLevel::HandHeld);
+    assert!(report.act0_tutorial.locked_source_preserved);
+    assert!(report.act0_tutorial.card_slab_entity_spawned);
+    assert!(report.act0_tutorial.phase2_stinger_cue_id.is_some());
+
+    // Pillar 2: 4-player Commander skirmish & fog-of-war redaction
+    assert_eq!(report.commander_skirmish.status, PillarStatus::Passed);
+    assert_eq!(report.commander_skirmish.seat_count, 4);
+    assert_ne!(
+        report.commander_skirmish.initial_priority_seat,
+        report.commander_skirmish.updated_priority_seat
+    );
+    assert!(report.commander_skirmish.unauthorized_cross_seat_rejected);
+    assert_eq!(
+        report
+            .commander_skirmish
+            .fog_of_war_redaction
+            .leaked_opponent_hand_ids,
+        0
+    );
+    assert_eq!(
+        report
+            .commander_skirmish
+            .fog_of_war_redaction
+            .leaked_library_ids,
+        0
+    );
+
+    // Pillar 3: Divergent Universe + Currency Wars + Trashy Raccoon PvPvE
+    assert_eq!(report.roguelike_pvpve.status, PillarStatus::Passed);
+    assert_eq!(report.roguelike_pvpve.plane_count, 3);
+    assert!(
+        report
+            .roguelike_pvpve
+            .covert_allegiance_redacted_before_betrayal
+    );
+    assert!(report.roguelike_pvpve.betrayal_stinger_fired);
+    assert_eq!(
+        report.roguelike_pvpve.betrayal_stinger_cue_id,
+        BETRAYAL_STINGER_CUE
+    );
+    assert!(report.roguelike_pvpve.overt_betrayal_public_after_reveal);
+
+    // Pillar 4: Stage3D theater
+    assert_eq!(report.stage3d_theater.status, PillarStatus::Passed);
+    assert_eq!(report.stage3d_theater.beats_played, 2);
+    assert!(report.stage3d_theater.playback_completed);
+    assert_eq!(report.stage3d_theater.voicebox_endpoint_host, "127.0.0.1");
+
+    // Pillar 5: Dormant clinic cartridge
+    assert_eq!(report.dormant_clinic.status, PillarStatus::Passed);
+    assert_eq!(
+        report.dormant_clinic.mode,
+        GameModeState::DormantClinicCartridge
+    );
+    assert_eq!(report.dormant_clinic.cartridge_state, "inactive_decoupled");
+    assert_eq!(report.dormant_clinic.shell_error_count, 0);
+
+    // Pillar 6: Universal MTG subgames/layers, Oracle showcase, Judge Scenarios, Penacony/Planar catalogs
+    let p6 = &report.universal_mtg_and_penacony;
+    assert_eq!(p6.status, PillarStatus::Passed);
+    assert!(p6.passed);
+    assert_eq!(p6.subgame_max_depth_reached, 2);
+    assert!(p6.subgame_max_depth_guard_rejected);
+    assert_eq!(p6.subgame_returned_library_cards, 4);
+    assert!(p6.layer_dependency_order_verified);
+    assert_eq!(p6.layer_dependency_trace_len, 2);
+    assert_eq!(p6.showcase_card_count, 26);
+    assert!(p6.showcase_avg_coverage_pct >= 80.0);
+    assert_eq!(p6.judge_scenarios_total, 20);
+    assert_eq!(p6.judge_scenarios_passed, 20);
+    assert_eq!(p6.total_hsr_card_records, 316);
+    assert_eq!(p6.penacony_set1_count, 246);
+    assert_eq!(p6.penacony_set2_count, 30);
+    assert_eq!(p6.xianzhou_luofu_count, 20);
+    assert_eq!(p6.amphoreus_count, 20);
+    assert_eq!(p6.draft_total_drafted_cards, 240);
+    assert_eq!(p6.draft_seat_count, 4);
+    assert_eq!(p6.draft_legal_decks_count, 4);
+
+    // Pillar 7: Path-tracing, 19-bone rig retargeting + cloth capsules, Scene Studio
+    let p7 = &report.pathtrace_rig_and_studio;
+    assert_eq!(p7.status, PillarStatus::Passed);
+    assert!(p7.passed);
+    assert!(p7.pathtrace.bvh_ray_hit);
+    assert!(p7.pathtrace.hosiery_energy_conserved);
+    assert!(p7.pathtrace.hosiery_energy_sum <= 1.0 + 1e-5);
+    assert!(p7.pathtrace.desktop_120hz_budget_passed);
+    assert_eq!(p7.rig_retarget.bone_count, 19);
+    assert!(p7.rig_retarget.max_quat_norm_err < 1e-4);
+    assert_eq!(p7.rig_retarget.exported_cloth_capsule_count, 8);
+    assert!(p7.scene_studio.undo_restored_digest);
+    assert_eq!(
+        p7.scene_studio.scene_digest_before_edit,
+        p7.scene_studio.scene_digest_after_undo
+    );
+    assert_ne!(
+        p7.scene_studio.scene_digest_before_edit,
+        p7.scene_studio.scene_digest_after_edit
+    );
+    assert!(p7.scene_studio.inspector_valid);
+    assert_eq!(p7.scene_studio.hot_reload_added_events, 1);
+    assert_eq!(p7.scene_studio.hot_reload_modified_events, 1);
+
+    // Pillar 8: Campaign meta, asset baker, bulk MTG ratchet, LFS publisher, GPU golden
+    let p8 = &report.campaign_meta_and_production_ops;
+    assert_eq!(p8.status, PillarStatus::Passed);
+    assert!(p8.passed);
+    assert!(p8.temp_dirs_cleaned);
+    assert_eq!(p8.campaign_meta.world_count, 6);
+    assert_eq!(p8.campaign_meta.volume_count, 23);
+    assert_eq!(p8.campaign_meta.stage3d_act_slot_count, 51);
+    assert!(p8.campaign_meta.spoiler_firewall_passed);
+    assert_eq!(
+        p8.campaign_meta.dormant_clinic_slot_access,
+        "dormant_decoupled"
+    );
+    assert!(p8.campaign_meta.destruction_aspect_unlocked);
+    assert!(p8.campaign_meta.save_round_trip_verified);
+    assert_eq!(p8.campaign_meta.advanced_current_world, "Jarilo-VI");
+    assert_eq!(p8.campaign_meta.unlocked_stage3d_acts, 2);
+    assert!(p8.asset_bake.passed);
+    assert!(p8.asset_bake.vrm_glbs_validated >= 1);
+    assert!(p8.asset_bake.key_art_pngs >= 1);
+    assert!(p8.asset_bake.total_bytes > 0);
+    assert_eq!(p8.mtg_bulk.archetype_cards_parsed, 100);
+    assert_eq!(p8.mtg_bulk.total_cards, 100);
+    assert!(p8.mtg_bulk.ratchet_passed);
+    assert!(p8.lfs_publish.files_copied > 0);
+    assert!(p8.lfs_publish.lfs_tracked_files > 0);
+    assert!(p8.lfs_publish.noop_dry_run_only);
+    assert!(p8.lfs_publish.argv_only_git_verified);
+    assert!(p8.gpu_golden.passed);
+    assert!(p8.gpu_golden.lfs_audit_passed);
+    assert_eq!(p8.gpu_golden.resolution, 16);
+    assert_eq!(p8.gpu_golden.captured_count, 4);
+
+    // Full serde_json round-trip
+    let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
+    let decoded: VerticalSliceReport =
+        serde_json::from_str(&encoded).expect("report should deserialize back from JSON");
+    assert_eq!(decoded, report);
+}
+
+#[test]
+fn cli_headless_vertical_slice_emits_valid_json_report() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ef-game-app"))
+        .arg("--headless-vertical-slice")
+        .output()
+        .expect("ef-game-app binary should execute");
+
+    assert!(
+        output.status.success(),
+        "expected exit 0, got {:?}; stderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8(output.stdout).expect("stdout must be UTF-8");
+    let report: VerticalSliceReport =
+        serde_json::from_str(&stdout).expect("stdout must deserialize into VerticalSliceReport");
+    assert!(report.all_pillars_passed);
+    assert_eq!(report.catalog_card_count, 37);
+    assert!(report.roguelike_pvpve.betrayal_stinger_fired);
+    assert_eq!(
+        report
+            .commander_skirmish
+            .fog_of_war_redaction
+            .leaked_opponent_hand_ids,
+        0
+    );
+    assert_eq!(
+        report
+            .commander_skirmish
+            .fog_of_war_redaction
+            .leaked_library_ids,
+        0
+    );
+    assert_eq!(report.dormant_clinic.cartridge_state, "inactive_decoupled");
+    assert!(report.universal_mtg_and_penacony.passed);
+    assert_eq!(
+        report.universal_mtg_and_penacony.total_hsr_card_records,
+        316
+    );
+    assert_eq!(report.universal_mtg_and_penacony.judge_scenarios_passed, 20);
+    assert!(report.pathtrace_rig_and_studio.passed);
+    assert_eq!(report.pathtrace_rig_and_studio.rig_retarget.bone_count, 19);
+    assert_eq!(
+        report
+            .pathtrace_rig_and_studio
+            .rig_retarget
+            .exported_cloth_capsule_count,
+        8
+    );
+    assert!(
+        report
+            .pathtrace_rig_and_studio
+            .scene_studio
+            .undo_restored_digest
+    );
+    let p8 = &report.campaign_meta_and_production_ops;
+    assert_eq!(p8.status, PillarStatus::Passed);
+    assert!(p8.passed);
+    assert!(p8.temp_dirs_cleaned);
+    assert_eq!(p8.campaign_meta.world_count, 6);
+    assert_eq!(p8.campaign_meta.volume_count, 23);
+    assert_eq!(p8.campaign_meta.stage3d_act_slot_count, 51);
+    assert!(p8.asset_bake.passed);
+    assert!(p8.mtg_bulk.ratchet_passed);
+    assert_eq!(p8.mtg_bulk.total_cards, 100);
+    assert!(p8.lfs_publish.argv_only_git_verified);
+    assert!(p8.gpu_golden.passed);
+    assert!(p8.gpu_golden.lfs_audit_passed);
+}
+
+#[test]
+fn cli_rejects_unknown_flag() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ef-game-app"))
+        .arg("--unknown-flag")
+        .output()
+        .expect("ef-game-app binary should execute");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unrecognized arguments"));
+}

@@ -1,0 +1,36 @@
+//! Pure-Rust headless 2D (`SVG`/`PNG`/PoT atlas), 3D (glTF 2.0 `.glb` card slabs and
+//! 5-bone humanoid summon proxies + hosiery sidecars), and Audio (16-bit PCM `.wav`
+//! SFX/stingers + validated stem graph) card asset generator for Elysian Fields.
+
+pub mod error;
+pub mod gen_2d;
+pub mod gen_3d;
+pub mod gen_audio;
+pub mod penacony_bridge;
+pub mod pipeline;
+pub mod types;
+
+pub use error::CardAssetError;
+pub use gen_2d::{
+    SVG_HEIGHT, SVG_WIDTH, adler32, build_card_craft_plans, crc32_ieee, encode_rgba_png,
+    pack_card_atlas, render_card_svg, render_card_thumbnail_png, render_foil_mask_png,
+};
+pub use gen_3d::{
+    GLB_CHUNK_BIN, GLB_CHUNK_JSON, GLB_MAGIC, GLB_VERSION, VfxBindingMeta, build_hosiery_sidecar,
+    build_material_manifest, build_vfx_binding, generate_card_slab_glb, generate_summon_rig_glb,
+};
+pub use gen_audio::{
+    MAX_SAFE_PEAK_LINEAR, build_audio_graph, cues_for_card, generate_card_sfx_wav,
+    measure_wav_peak_dbtp,
+};
+pub use penacony_bridge::{
+    DEFAULT_FALLBACK_VOICE_ID, map_summon_archetype, penacony_asset_inputs,
+    penacony_mythic_asset_inputs, penacony_record_to_asset_input,
+};
+pub use pipeline::{
+    CardSidecarDocument, GeneratedCardBundle, SetAssetBuildReport, generate_card_assets_for_inputs,
+};
+pub use types::{
+    CardAssetBuildConfig, CardAssetInput, CardAudioCueKind, SummonProxyKind, fnv1a_64,
+    resolve_hosiery_preset, sanitize_card_id,
+};

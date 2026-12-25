@@ -1,0 +1,15 @@
+[package]
+name = "ef-cloth-hair-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless deterministic 120 Hz XPBD Cosserat hair, panel garment cloth, and strain-coupled stockings/fishnets optical simulation crate."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

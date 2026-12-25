@@ -1,0 +1,24 @@
+[package]
+name = "ef-net-commander"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Authoritative hidden-information multiplayer Commander and PvPvE raid server built on Bevy 0.20.1 and bevy_replicon 0.45.11."
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-roguelike-pvpve = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

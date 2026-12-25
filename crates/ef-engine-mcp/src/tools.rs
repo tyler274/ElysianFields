@@ -1,0 +1,5083 @@
+//! Thirty-three typed headless MCP and CLI tool handlers for Elysian Fields.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
+use ef_asset_pipeline::{
+    ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AtlasRectInput, AudioStemSpec, BoneDef,
+    BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
+    HosierySidecarSpec, HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec,
+    StemKind, VertexSkinSample, validate_asset_manifest,
+};
+use ef_campaign_meta::{
+    CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
+    StationAccess, WorldArc, build_parlor_car_hub, canonical_campaign_chapters, find_station,
+    fnv1a_state_checksum, load_and_verify_campaign_json, save_campaign_json,
+    verify_campaign_spoiler_firewall,
+};
+use ef_card_assets::{
+    CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
+    penacony_mythic_asset_inputs,
+};
+use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
+use ef_diff_gui::run_gui_diff_suite;
+use ef_diff_render::{
+    CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
+    render_canonical_scene, run_render_diff_suite,
+};
+use ef_gpu_golden::{
+    GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
+};
+use ef_hsr_sets::{
+    ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardRarity, DraftPodReport, HsrCardSpec,
+    PENACONY_FACE_COUNT, PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PenaconyCardRecord, PlanarSetId,
+    XIANZHOU_LUOFU_SET_SIZE, all_hsr_card_records, amphoreus_set, full_catalog, hss_set,
+    jarilo_set, penacony_full_set, penacony_set_stats, penacony_set2, planar_expansion_stats,
+    simulate_penacony_draft, xianzhou_luofu_set,
+};
+use ef_lfs_publisher::{
+    CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
+    build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
+};
+use ef_mtg_bot_ai::{
+    BotActionChoice, DeckArchetype, LegalActionFlags, SeatBoardSummary, all_archetypes,
+    archetype_profile, build_archetype_deck_blueprint, choose_multiplayer_action,
+    evaluate_multiplayer_threats,
+};
+use ef_mtg_bulk::{
+    BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json,
+    generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
+};
+use ef_mtg_corpus::{
+    CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
+    fnv1a_64, run_all_judge_scenarios, run_corpus_suite,
+};
+use ef_mtg_cr::{ComprehensiveRules, RuleEntry, RuleNumber};
+use ef_mtg_importer::{
+    ImportFormat, audit_lfs_directory, audit_lfs_directory_with_prefix, build_swarm_worklist,
+    canonical_gitattributes, generate_rust_set_module, parse_auto_detect, parse_set_import,
+    synthesize_set_rules,
+};
+use ef_mtg_oracle::wild_showcase_catalog;
+use ef_mtg_rules::{
+    BaseCharacteristics, Color, ColorIdentity, EffectModification, FormatRules, GameAction,
+    GameEngine, GameState, Layer, ObjectId, PlayerId, PtSublayer, SimulationState,
+};
+use ef_mtg_scenario_dsl::{ScenarioCategory, run_all_tournament_scenarios};
+use ef_mtg_subgames::{
+    DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
+    evaluate_with_dependencies,
+};
+use ef_mtg_tournament::{
+    DEFAULT_BASE_SEED as DEFAULT_TOURNAMENT_SEED,
+    DEFAULT_GAMES_PER_FORMAT as DEFAULT_TOURNAMENT_GAMES_PER_FORMAT,
+    DEFAULT_MAX_TURNS_PER_GAME as DEFAULT_TOURNAMENT_MAX_TURNS, SwissTournamentConfig,
+    TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
+};
+use ef_render_pathtrace::{
+    BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, Ray,
+    RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3, VramArenaUsage,
+    audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier as pathtrace_select_tier,
+};
+use ef_rig_anim::{
+    HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
+    retarget_clip, sample_clip,
+};
+use ef_scene_studio::{
+    DEFAULT_MAX_HISTORY_DEPTH, EfSceneDoc, GizmoAxis, GizmoDragInput, GizmoMode, NodeKind,
+    SceneEditCommand, SceneHistoryStack, SceneNode, SceneScriptGraph, ScriptEdge, ScriptNode,
+    ScriptNodeKind, SnapMode, SnapSettings, apply_edit, compute_gizmo_edit, compute_scene_digest,
+    inspect_scene_hierarchy, undo, validate_scene_doc, validate_script_graph,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::EngineMcpError;
+
+/// Relative path from the workspace root to the official checked-in Comprehensive Rules.
+pub const DEFAULT_CR_RELATIVE_PATH: &str = "assets/rules/MagicCompRules-20261106.txt";
+
+/// Pinned SHA-256 hex digest of `assets/rules/MagicCompRules-20261106.txt`.
+pub const EXPECTED_CR_SHA256: &str =
+    "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829";
+
+/// Minimum required average clause compilation coverage across the 26 wild showcase cards.
+pub const MIN_SHOWCASE_COVERAGE_PCT: f32 = 80.0;
+
+/// Expected number of wild showcase cards in `ef-mtg-oracle`.
+pub const EXPECTED_SHOWCASE_CARD_COUNT: usize = 26;
+
+/// Expected number of Judge Scenarios in `ef-mtg-corpus`.
+pub const EXPECTED_JUDGE_SCENARIO_COUNT: usize = 20;
+
+/// Expected number of Penacony (`PEN`) unique cards.
+pub const EXPECTED_PENACONY_CARD_COUNT: usize = PENACONY_SET_SIZE;
+
+/// Expected number of Penacony (`PEN`) total faces including DFC back faces.
+pub const EXPECTED_PENACONY_FACE_COUNT: usize = PENACONY_FACE_COUNT;
+
+/// Expected number of Penacony (`PEN`) designated commanders.
+pub const EXPECTED_PENACONY_COMMANDER_COUNT: usize = 5;
+
+/// Expected number of Penacony (`PEN`) drafted cards across 4 seats.
+pub const EXPECTED_PENACONY_DRAFTED_COUNT: usize = 240;
+
+/// Expected number of Penacony (`PEN`) Mythic cards.
+pub const EXPECTED_PENACONY_MYTHIC_COUNT: usize = 16;
+
+/// Default regression threshold percentage for `perf-baseline.json` comparisons.
+const DEFAULT_MAX_REGRESSION_PCT: f64 = 10.0;
+
+/// Relative path from the workspace root to the checked-in `.gitattributes` policy.
+pub const DEFAULT_GITATTRIBUTES_RELATIVE_PATH: &str = ".gitattributes";
+
+/// Default fail-closed byte threshold for untracked non-LFS binary files (`100 KiB`).
+pub const DEFAULT_MAX_NON_LFS_BYTES: u64 = 102_400;
+
+/// Default base seed for differential gameplay fuzzing.
+const DEFAULT_GAMEPLAY_DIFF_BASE_SEED: u64 = 0xD1FF_F022;
+
+/// Expected number of independent oracles in `ef-diff-gameplay`.
+const EXPECTED_GAMEPLAY_ORACLE_COUNT: usize = 5;
+
+/// Default parallel lane count for swarm rule worklist sharding.
+const DEFAULT_SWARM_LANE_COUNT: usize = 4;
+
+/// Default batch size for chunked bulk MTGJSON campaigns.
+const DEFAULT_BULK_BATCH_SIZE: usize = 25;
+
+/// Default square resolution for GPU golden baseline ratchet verification.
+const DEFAULT_GPU_GOLDEN_RESOLUTION: u32 = 16;
+
+/// Expected number of executable tournament & judge scenarios in `ef-mtg-scenario-dsl`.
+const EXPECTED_TOURNAMENT_SCENARIO_COUNT: usize = 40;
+
+/// Expected number of bot AI deck archetypes in `ef-mtg-bot-ai`.
+const EXPECTED_ARCHETYPE_COUNT: usize = 10;
+
+/// Expected number of tournament formats in `ef-mtg-tournament`.
+const EXPECTED_TOURNAMENT_FORMAT_COUNT: usize = 14;
+
+/// Default games per format for the fast `run_multiplayer_corpus` MCP call and CI gate #20.
+const CI_TOURNAMENT_GAMES_PER_FORMAT: usize = 5;
+
+/// Default representative pod seat count for `evaluate_table_threats`.
+const DEFAULT_THREAT_POD_SEATS: usize = 4;
+
+/// Default player count for `run_swiss_tournament`.
+const DEFAULT_SWISS_PLAYERS: usize = 8;
+
+/// Default round count for `run_swiss_tournament`.
+const DEFAULT_SWISS_ROUNDS: usize = 3;
+
+/// Honest baseline ratchet for the built-in 100-card MTG archetype benchmark corpus.
+const ARCHETYPE_100_BASELINE: CoverageRatchetBaseline = CoverageRatchetBaseline {
+    min_avg_ir_coverage_pct: 47.0,
+    min_auto_synthesis_pct: 40.0,
+    max_manual_swarm_pct: 50.0,
+};
+
+/// Honest baseline ratchet for synthetic scale benchmark corpora (`count >= 10`).
+const SYNTHETIC_SCALE_BASELINE: CoverageRatchetBaseline = CoverageRatchetBaseline {
+    min_avg_ir_coverage_pct: 50.0,
+    min_auto_synthesis_pct: 50.0,
+    max_manual_swarm_pct: 35.0,
+};
+
+/// MCP tool descriptor emitted by `tools/list` and `ef-cli mcp list-tools`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolDefinition {
+    /// Stable tool identifier.
+    pub name: &'static str,
+    /// Human-readable description of the tool.
+    pub description: &'static str,
+    /// JSON Schema describing accepted `arguments`.
+    #[serde(rename = "inputSchema")]
+    pub input_schema: Value,
+}
+
+/// Resolves the local Comprehensive Rules path without touching the network.
+#[must_use]
+pub fn resolve_default_cr_path() -> PathBuf {
+    let cwd_candidate = PathBuf::from(DEFAULT_CR_RELATIVE_PATH);
+    if cwd_candidate.is_file() {
+        return cwd_candidate;
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DEFAULT_CR_RELATIVE_PATH)
+}
+
+/// Resolves the local `.gitattributes` path if present on disk.
+#[must_use]
+pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
+    let cwd_candidate = PathBuf::from(DEFAULT_GITATTRIBUTES_RELATIVE_PATH);
+    if cwd_candidate.is_file() {
+        return Some(cwd_candidate);
+    }
+    let root_candidate = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DEFAULT_GITATTRIBUTES_RELATIVE_PATH);
+    root_candidate.is_file().then_some(root_candidate)
+}
+
+/// Returns all 33 registered typed tool definitions with JSON Schemas.
+#[must_use]
+pub fn list_tool_definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition {
+            name: "lookup_cr_rule",
+            description: "Query local MagicCompRules-20261106.txt for an exact rule, major section, extended subrule, glossary term, or keyword.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Rule number (e.g. 613.8b), major section (e.g. 613), glossary term, or keyword." },
+                    "rule_id": { "type": "string", "description": "Alias for query." },
+                    "rules_path": { "type": "string", "description": "Optional override path to local CR text file." },
+                    "include_examples": { "type": "boolean", "description": "Include Example blocks in matches (default true)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches returned (default 20)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_game_state",
+            description: "Inspect a GameState or SimulationState JSON snapshot (or default starter fixture), reporting players, zones, stack, priority, legal actions, and hash.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "snapshot_json": { "type": "string", "description": "Optional serialized SimulationState or GameState JSON." },
+                    "game_state": { "type": "object", "description": "Optional inline GameState or SimulationState JSON object." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "step_simulation",
+            description: "Apply a deterministic action sequence or advance turn phases on ef-mtg-rules, returning before/after snapshots and FNV-1a state hashes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "snapshot_json": { "type": "string", "description": "Optional serialized SimulationState JSON." },
+                    "steps": { "type": "integer", "minimum": 0, "maximum": 200, "description": "Number of deterministic phase steps to advance when actions is omitted (default 1)." },
+                    "actions": { "type": "array", "description": "Optional typed GameAction list executed in sequence." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "explain_layers",
+            description: "Run ef-mtg-subgames CR 613.8 dependency solver on a showcase preset (blood-moon, humility) or supplied base/effects.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string", "enum": ["blood-moon", "blood_moon", "humility", "humility_opalescence"], "description": "Showcase interaction preset (default blood-moon)." },
+                    "base": { "type": "object", "description": "Optional BaseCharacteristics JSON." },
+                    "effects": { "type": "array", "description": "Optional DependentEffect JSON array." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_subgame_test",
+            description: "Run nested Shahrazad CR 727/730 subgame scenario with configurable depth and max_depth guard.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "depth": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Requested nesting depth (default 2)." },
+                    "max_depth": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Configured fail-closed max_depth limit (default 3)." },
+                    "starting_life": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Subgame starting life total (default 20)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_corpus_suite",
+            description: "Execute ef-mtg-corpus 20 Judge Scenarios and/or simulated games across all 6 multiplayer formats, emitting deterministic corpus_hash.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "games_per_format": { "type": "integer", "minimum": 0, "maximum": 500, "description": "Games per multiplayer format (default 20; 0 skips simulated corpus)." },
+                    "seed": { "type": "integer", "description": "Deterministic root PRNG seed." },
+                    "max_turns_per_game": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum turns per simulated game (default 24)." },
+                    "include_judge_scenarios": { "type": "boolean", "description": "Run all 20 Judge Scenarios (default true)." },
+                    "expected_hash": { "type": "string", "description": "Optional expected 16-char hex FNV-1a corpus_hash." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "profile_engine_perf",
+            description: "Time deterministic CR parse/lookup, layer dependency resolution, Oracle showcase compile, Judge Scenarios, and corpus mini-run with optional baseline ratchet.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "baseline_path": { "type": "string", "description": "Optional path to perf-baseline.json for regression ratchet checks." },
+                    "games_per_format": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Games per format for the timed corpus run (default 5)." },
+                    "seed": { "type": "integer", "description": "Deterministic PRNG seed." },
+                    "max_regression_pct": { "type": "number", "minimum": 0.0, "description": "Allowed percentage regression above baseline (default 10.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "verify_ci_gate",
+            description: "Run full 20-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, and 14-format tournament corpus + Swiss gate.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "rules_path": { "type": "string", "description": "Optional override path to local CR text file." },
+                    "baseline_path": { "type": "string", "description": "Optional path to perf-baseline.json." },
+                    "games_per_format": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Games per multiplayer format (default 20)." },
+                    "seed": { "type": "integer", "description": "Deterministic root PRNG seed." },
+                    "expected_corpus_hash": { "type": "string", "description": "Optional expected 16-char hex FNV-1a corpus_hash." },
+                    "min_showcase_coverage_pct": { "type": "number", "minimum": 0.0, "maximum": 100.0, "description": "Minimum average clause coverage across the 26 showcase cards (default 80.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "validate_asset_manifest",
+            description: "Parse an AssetPipelineManifest JSON and DistributionProfile, run ef_asset_pipeline::validate_asset_manifest, and return a structured report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "manifest_json": { "type": "string", "description": "Serialized AssetPipelineManifest JSON." },
+                    "manifest": { "type": "object", "description": "Inline AssetPipelineManifest JSON object." },
+                    "distribution_profile": { "type": "string", "enum": ["commercial", "non_commercial", "non-commercial"], "description": "Distribution profile for audio licensing (default commercial)." },
+                    "profile": { "type": "string", "enum": ["commercial", "non_commercial", "non-commercial"], "description": "Alias for distribution_profile." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_scene",
+            description: "Parse an EfSceneDoc JSON, run validate_scene_doc and compute_scene_digest, and return node counts, digest, and diagnostics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene_json": { "type": "string", "description": "Serialized EfSceneDoc JSON." },
+                    "scene": { "type": "object", "description": "Inline EfSceneDoc JSON object." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "apply_scene_edit",
+            description: "Parse EfSceneDoc and SceneEditCommand JSON, apply via ef_scene_studio::apply_edit, and return updated doc, digests before/after, and edit outcome.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene_json": { "type": "string", "description": "Serialized EfSceneDoc JSON." },
+                    "scene": { "type": "object", "description": "Inline EfSceneDoc JSON object." },
+                    "command_json": { "type": "string", "description": "Serialized SceneEditCommand JSON." },
+                    "command": { "type": "object", "description": "Inline SceneEditCommand JSON object." },
+                    "dry_run": { "type": "boolean", "description": "Validate and compute resulting digest without committing the edit flag (default false)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "validate_script_graph",
+            description: "Parse a SceneScriptGraph JSON (or EfSceneDoc containing script_graph), run validate_script_graph, and return topological order, cycle nodes, and diagnostics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "script_graph_json": { "type": "string", "description": "Serialized SceneScriptGraph JSON (or EfSceneDoc with script_graph)." },
+                    "script_graph": { "type": "object", "description": "Inline SceneScriptGraph JSON object." },
+                    "graph": { "type": "object", "description": "Alias for script_graph." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_hsr_set",
+            description: "Inspect HSR card set counts (penacony, penacony-set2, xianzhou, amphoreus, hss, jarilo-vi, or all — 316 full-descriptor records + 37 core catalog stats), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "set": { "type": "string", "enum": ["penacony", "penacony-set2", "xianzhou", "amphoreus", "hss", "jarilo-vi", "all"], "description": "Target HSR set identifier (default penacony)." },
+                    "draft_sim": { "type": "boolean", "description": "Run deterministic 4-player Penacony Commander Draft simulation (default false)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Deterministic SplitMix64 seed for draft simulation." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "generate_card_assets",
+            description: "Generate deterministic 2D (SVG/PNG/PoT atlas), 3D (GLB slabs + 5-bone summon rigs + hosiery sidecars), and Audio (PCM WAV cues) card assets for an HSR set into out_dir and return the build report summary.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "set": { "type": "string", "enum": ["penacony", "hss", "jarilo-vi"], "description": "Target HSR set identifier (default penacony)." },
+                    "out_dir": { "type": "string", "description": "Output directory path (non-empty, rejects '..' traversal)." },
+                    "scope": { "type": "string", "enum": ["mythics", "full"], "description": "Generation scope: mythics only or full set (default mythics)." },
+                    "profile": { "type": "string", "enum": ["non-commercial", "non_commercial", "commercial"], "description": "Distribution licensing profile for audio gating (default non-commercial)." }
+                },
+                "required": ["out_dir"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "import_mtg_set",
+            description: "Parse an offline MTG/HSR set JSON payload (MTGJSON set, MTGJSON AtomicCards, Scryfall list, or custom HSR set), run 3-tier rule synthesis with CR citations, and optionally emit a sharded SwarmWorklist JSON and/or Rust module file.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "input_path": { "type": "string", "description": "Path to local JSON set export (rejects '..' traversal). Mutually exclusive with 'json'." },
+                    "json": { "type": "string", "description": "Inline JSON set export string. Mutually exclusive with 'input_path'." },
+                    "format": { "type": "string", "enum": ["auto", "mtgjson-set", "mtgjson-atomic", "scryfall", "hsr-custom"], "description": "Input format override (default auto)." },
+                    "out_worklist": { "type": "string", "description": "Optional output path for deterministic SwarmWorklist JSON (rejects '..' traversal)." },
+                    "out_rust": { "type": "string", "description": "Optional output path for generated Rust set module .rs file (rejects '..' traversal)." },
+                    "lane_count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Parallel worker lanes when writing out_worklist (default 4)." },
+                    "cr_rules_path": { "type": "string", "description": "Optional local MagicCompRules text file override for live CR excerpts." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_swarm_rule_worklist",
+            description: "Build a deterministic, priority-sorted, round-robin sharded SwarmWorklist for all PartialAssist and ManualSwarmRequired cards in an offline set import.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "input_path": { "type": "string", "description": "Path to local JSON set export (rejects '..' traversal). Mutually exclusive with 'json'." },
+                    "json": { "type": "string", "description": "Inline JSON set export string. Mutually exclusive with 'input_path'." },
+                    "format": { "type": "string", "enum": ["auto", "mtgjson-set", "mtgjson-atomic", "scryfall", "hsr-custom"], "description": "Input format override (default auto)." },
+                    "lanes": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Number of disjoint parallel worker lanes (default 4)." },
+                    "cr_rules_path": { "type": "string", "description": "Optional local MagicCompRules text file override for live CR excerpts." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_lfs_assets",
+            description: "Audit a local asset directory against .gitattributes Git-LFS rules and the fail-closed non-LFS binary size guard, returning summary stats (entries omitted by default unless include_entries=true).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "dir": { "type": "string", "description": "Target directory to audit (non-empty, rejects '..' traversal)." },
+                    "gitattributes_path": { "type": "string", "description": "Optional .gitattributes file override (defaults to workspace root .gitattributes or canonical policy)." },
+                    "virtual_prefix": { "type": "string", "description": "Optional repo-relative prefix prepended before rule matching (e.g. 'assets/generated_cards/penacony')." },
+                    "max_non_lfs_bytes": { "type": "integer", "minimum": 0, "description": "Maximum allowed byte size for untracked non-LFS binary files (default 102400)." },
+                    "include_entries": { "type": "boolean", "description": "Include per-file audit entries array in response (default false)." }
+                },
+                "required": ["dir"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "select_render_tier",
+            description: "Run deterministic path-tracing tier selection for a target hardware profile, execute a smoke BVH ray query, evaluate an energy-conserving hosiery ray bounce (energy_sum <= 1.0 + 1e-5), and audit frame/VRAM budgets.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string", "enum": ["desktop-120", "desktop-60", "handheld", "mobile"], "description": "Target hardware/performance profile (default desktop-120)." },
+                    "vram_mb": { "type": "integer", "minimum": 0, "description": "Optional VRAM capacity override in MiB." },
+                    "hosiery_denier": { "type": "number", "exclusiveMinimum": 0.0, "description": "Optional hosiery denier value for optical ray-bounce verification (default 15.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "retarget_humanoid_clip",
+            description: "Build source and target 19-bone VRM humanoid skeletons, synthesize a Stage3D beat gesture clip, retarget across proportions, solve FK world poses, and export 8 cloth-collider capsules.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source_scale": { "type": "number", "exclusiveMinimum": 0.0, "description": "Source skeleton height scale in meters (default 1.80)." },
+                    "target_scale": { "type": "number", "exclusiveMinimum": 0.0, "description": "Target skeleton height scale in meters (default 1.52)." },
+                    "gesture": { "type": "string", "description": "Optional Stage3D beat gesture identifier (default speak_calm)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "apply_gizmo_edit",
+            description: "Apply a snapped, validated transform gizmo edit to a node in an EfSceneDoc (supplied via scene_path or scene_json), returning before/after digests, transforms, hierarchy inspector snapshot, and updated_scene.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene_path": { "type": "string", "description": "Path to EfSceneDoc JSON file (rejects '..' traversal). Mutually exclusive with 'scene_json'." },
+                    "scene_json": { "type": "string", "description": "Inline serialized EfSceneDoc JSON string. Mutually exclusive with 'scene_path'." },
+                    "node_id": { "type": "string", "description": "Target node identifier inside the scene document." },
+                    "mode": { "type": "string", "enum": ["translate", "rotate", "scale"], "description": "Gizmo transform manipulation mode." },
+                    "axis": { "type": "string", "enum": ["x", "y", "z", "xy", "xz", "yz", "uniform"], "description": "Gizmo axis or plane constraint." },
+                    "delta": { "type": "number", "description": "Signed drag delta (units for translate/scale, degrees for rotate)." },
+                    "snap_step": { "type": "number", "minimum": 0.0, "description": "Optional grid snapping step size for the active mode." }
+                },
+                "required": ["node_id", "mode", "axis", "delta"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_render_diff_suite",
+            description: "Execute all four canonical differential rendering scenes comparing SupersampledReference against Tier1PathTrace, Tier3NeuralAssisted, and Tier4MobileWebGpu, optionally emitting diff-heatmap PNG files.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "resolution": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "Square render resolution for canonical scenes (default 32)." },
+                    "heatmap_out_dir": { "type": "string", "description": "Optional output directory for <scene>.heatmap.png files (rejects '..' traversal)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_gameplay_diff_suite",
+            description: "Execute all 5 independent gameplay/rules differential oracles plus the deterministic SplitMix64 differential fuzzer and return GameplayDiffSuiteReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seed_count": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Number of deterministic fuzz seeds (default 10)." },
+                    "steps_per_seed": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Differential fuzz steps per seed (default 15)." },
+                    "base_seed": { "type": "integer", "minimum": 0, "description": "Base SplitMix64 seed (default 3523211298 / 0xD1FFF022)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_gui_diff_suite",
+            description: "Boot headless Bevy 0.20.1 + AccessKit 0.24.1 shell across all 4 canonical GUI differential scenarios, verifying guidance-matrix distinction and zero a11y/isolation violations.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "compare_render_frames",
+            description: "Render SupersampledReference vs the selected tier (tier1, tier3, or tier4) with optional perturbation amplitude and return perceptual/HDR RenderDiffReport metrics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "scene": { "type": "string", "enum": ["card", "hosiery", "fishnet", "boss"], "description": "Canonical scene selector (default hosiery)." },
+                    "mode": { "type": "string", "enum": ["tier1", "tier3", "tier4"], "description": "Candidate render tier (default tier3)." },
+                    "resolution": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "Square render resolution (default 32)." },
+                    "perturbation": { "type": "number", "minimum": 0.0, "description": "Deterministic artifact perturbation amplitude for negative testing (default 0.0)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_campaign_state",
+            description: "Inspect the 6-world / 23-volume / 51-act Astral Express meta-campaign DAG, Parlor Car hub stations (verifying DormantClinicCartridgeSlot is DormantDecoupled), Spoiler Firewall status, and checksummed save round-trip digest.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "world": { "type": "string", "enum": ["herta-space-station", "jarilo-vi", "xianzhou-luofu", "penacony", "amphoreus", "planarcadia", "all"], "description": "Optional world filter (default all)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "bake_production_assets",
+            description: "Run ef-asset-baker to produce layered key-art PNGs + PBR foil maps, validated 19-bone VRM glTF 2.0 summon rigs with 8 capsules and hosiery sidecars, and offline Voicebox PCM WAV line packs, returning AssetBakeReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "set": { "type": "string", "enum": ["penacony", "penacony-set2", "xianzhou", "amphoreus"], "description": "Target expanded HSR planar set (default penacony-set2)." },
+                    "out_dir": { "type": "string", "description": "Output directory path (non-empty, rejects '..' traversal)." },
+                    "scope": { "type": "string", "enum": ["sample", "mythics", "full"], "description": "Baking scope (default sample)." },
+                    "profile": { "type": "string", "enum": ["non-commercial", "non_commercial", "commercial"], "description": "Distribution licensing profile for audio gating (default non-commercial)." }
+                },
+                "required": ["out_dir"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_bulk_mtg_campaign",
+            description: "Execute a chunked bulk MTGJSON AtomicCards synthesis campaign with honest coverage ratchet enforcement and disjoint lane sharding over the built-in 100-card archetype corpus or a deterministic synthetic scale corpus.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "lanes": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Balanced disjoint worker lane count (default 4)." },
+                    "batch_size": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Cards synthesized per bounded chunk (default 25)." },
+                    "scale": { "type": "integer", "minimum": 0, "maximum": 50000, "description": "Optional synthetic scale corpus size; when omitted uses the built-in 100-card archetype corpus." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_lfs_publish",
+            description: "Audit source_dir against root .gitattributes (optionally promoting to stage_dir via promote_dist_to_lfs_stage), emit a content-addressed CdnPackIndex summary, zero-duplicate LfsDeltaPlan, and injection-proof argv-only git lfs LfsUploadPlan (zero shell execution, zero auto-push).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source_dir": { "type": "string", "description": "Source asset directory to audit or promote (rejects '..' traversal)." },
+                    "set_slug": { "type": "string", "description": "Strictly validated lowercase set slug matching [a-z0-9_-]." },
+                    "stage_dir": { "type": "string", "description": "Optional destination stage root directory for audited promotion (rejects '..' traversal)." }
+                },
+                "required": ["source_dir", "set_slug"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "ratchet_gpu_goldens",
+            description: "Capture a multi-backend GPU golden PNG baseline if missing under out_dir and verify fresh canonical renders against monotonic PSNR/SSIM/OKLab-Edge floors, HDR finiteness, and root .gitattributes LFS policy.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "out_dir": { "type": "string", "description": "Golden baseline directory path (non-empty, rejects '..' traversal)." },
+                    "resolution": { "type": "integer", "minimum": 1, "maximum": 1024, "description": "Square capture resolution (default 16)." },
+                    "perturbation": { "type": "number", "minimum": 0.0, "description": "Deterministic artifact perturbation amplitude for negative regression testing (default 0.0)." },
+                    "backends": { "type": "array", "items": { "type": "string" }, "description": "Optional backend targets (default all 5 backends)." }
+                },
+                "required": ["out_dir"],
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_tournament_scenarios",
+            description: "Execute ef-mtg-scenario-dsl 40 tournament & judge scenarios (TS-01..TS-40) with CR 104.4b loop guard and zone conservation checks, returning structured TournamentScenarioSuiteReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "category": { "type": "string", "enum": ["all", "stack", "layers", "replacement", "loops", "commander", "multiplayer"], "description": "Scenario category filter (default all)." },
+                    "include_outcomes": { "type": "boolean", "description": "Include full per-scenario ScenarioOutcome array instead of compact summaries (default false)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_multiplayer_corpus",
+            description: "Execute ef-mtg-tournament deterministic multiplayer corpus across all 14 formats (2p-6p), returning TournamentCorpusReport JSON with elimination, commander kill, loop draw, and violation stats.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "games_per_format": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Games per format across all 14 formats (default 5)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Optional deterministic root PRNG seed." },
+                    "max_turns_per_game": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Optional maximum turns per simulated game." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "evaluate_table_threats",
+            description: "Validate all 10 ef-mtg-bot-ai DeckArchetype blueprints and run multiplayer threat assessment and action policy on a representative 2..=6 player Commander/cEDH pod (Voltron near-21 commander damage, combo threat, Goad obligation, Monarch/Initiative).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "seats": { "type": "integer", "minimum": 2, "maximum": 6, "description": "Representative pod seat count (default 4)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Optional deterministic seed for blueprint generation and policy evaluation." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_swiss_tournament",
+            description: "Run a deterministic ef-mtg-tournament Swiss bracket (2p Bo3 or 4p pod) with rematch avoidance and OMW% tiebreakers, returning SwissTournamentReport JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "players": { "type": "integer", "minimum": 2, "maximum": 128, "description": "Registered player count, must be a multiple of the format table size (default 8)." },
+                    "rounds": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Number of Swiss rounds (default 3)." },
+                    "format": { "type": "string", "enum": ["cedh", "commander", "duel", "bo3"], "description": "Swiss tournament format (default cedh)." },
+                    "seed": { "type": "integer", "minimum": 0, "description": "Optional deterministic seed for seating and match simulation." }
+                },
+                "additionalProperties": false
+            }),
+        },
+    ]
+}
+
+/// Strictly dispatches one of the 33 typed tools with JSON arguments.
+pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
+    let map = match args {
+        Value::Null => serde_json::Map::new(),
+        Value::Object(m) => m,
+        _ => {
+            return Err(EngineMcpError::InvalidParams(
+                "tool arguments must be a JSON object".to_owned(),
+            ));
+        }
+    };
+
+    match name {
+        "lookup_cr_rule" => handle_lookup_cr_rule(&map),
+        "inspect_game_state" => handle_inspect_game_state(&map),
+        "step_simulation" => handle_step_simulation(&map),
+        "explain_layers" => handle_explain_layers(&map),
+        "run_subgame_test" => handle_run_subgame_test(&map),
+        "run_corpus_suite" => handle_run_corpus_suite(&map),
+        "profile_engine_perf" => handle_profile_engine_perf(&map),
+        "verify_ci_gate" => handle_verify_ci_gate(&map),
+        "validate_asset_manifest" => handle_validate_asset_manifest(&map),
+        "inspect_scene" => handle_inspect_scene(&map),
+        "apply_scene_edit" => handle_apply_scene_edit(&map),
+        "validate_script_graph" => handle_validate_script_graph(&map),
+        "inspect_hsr_set" => handle_inspect_hsr_set(&map),
+        "generate_card_assets" => handle_generate_card_assets(&map),
+        "import_mtg_set" => handle_import_mtg_set(&map),
+        "plan_swarm_rule_worklist" => handle_plan_swarm_rule_worklist(&map),
+        "audit_lfs_assets" => handle_audit_lfs_assets(&map),
+        "select_render_tier" => handle_select_render_tier(&map),
+        "retarget_humanoid_clip" => handle_retarget_humanoid_clip(&map),
+        "apply_gizmo_edit" => handle_apply_gizmo_edit(&map),
+        "run_render_diff_suite" => handle_run_render_diff_suite(&map),
+        "run_gameplay_diff_suite" => handle_run_gameplay_diff_suite(&map),
+        "run_gui_diff_suite" => handle_run_gui_diff_suite(&map),
+        "compare_render_frames" => handle_compare_render_frames(&map),
+        "inspect_campaign_state" => handle_inspect_campaign_state(&map),
+        "bake_production_assets" => handle_bake_production_assets(&map),
+        "run_bulk_mtg_campaign" => handle_run_bulk_mtg_campaign(&map),
+        "plan_lfs_publish" => handle_plan_lfs_publish(&map),
+        "ratchet_gpu_goldens" => handle_ratchet_gpu_goldens(&map),
+        "run_tournament_scenarios" => handle_run_tournament_scenarios(&map),
+        "run_multiplayer_corpus" => handle_run_multiplayer_corpus(&map),
+        "evaluate_table_threats" => handle_evaluate_table_threats(&map),
+        "run_swiss_tournament" => handle_run_swiss_tournament(&map),
+        other => Err(EngineMcpError::UnknownTool(other.to_owned())),
+    }
+}
+
+fn opt_str<'a>(
+    map: &'a serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<&'a str>, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a string"
+        ))),
+    }
+}
+
+fn opt_bool(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    default: bool,
+) -> Result<bool, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a boolean"
+        ))),
+    }
+}
+
+fn opt_u64(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    default: u64,
+) -> Result<u64, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Number(n)) => n.as_u64().ok_or_else(|| {
+            EngineMcpError::InvalidParams(format!(
+                "parameter '{key}' must be a non-negative integer"
+            ))
+        }),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a non-negative integer"
+        ))),
+    }
+}
+
+fn opt_f64(
+    map: &serde_json::Map<String, Value>,
+    key: &str,
+    default: f64,
+) -> Result<f64, EngineMcpError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Number(n)) => n.as_f64().ok_or_else(|| {
+            EngineMcpError::InvalidParams(format!("parameter '{key}' must be a finite number"))
+        }),
+        Some(_) => Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{key}' must be a finite number"
+        ))),
+    }
+}
+
+fn parse_typed_arg<T: for<'de> Deserialize<'de>>(
+    map: &serde_json::Map<String, Value>,
+    str_key: &str,
+    obj_keys: &[&str],
+    label: &str,
+) -> Result<T, EngineMcpError> {
+    if let Some(raw) = opt_str(map, str_key)? {
+        return serde_json::from_str(raw).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid {label} JSON in '{str_key}': {err}"))
+        });
+    }
+    for key in obj_keys {
+        if let Some(value) = map.get(*key)
+            && !value.is_null()
+        {
+            return serde_json::from_value(value.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid {label} object in '{key}': {err}"))
+            });
+        }
+    }
+    Err(EngineMcpError::InvalidParams(format!(
+        "missing required {label} parameter ('{str_key}')"
+    )))
+}
+
+fn format_rule_match(entry: &RuleEntry, include_examples: bool) -> Value {
+    let examples = if include_examples {
+        entry.examples.clone()
+    } else {
+        Vec::new()
+    };
+    json!({
+        "number": entry.number.to_string(),
+        "text": entry.text,
+        "examples": examples,
+    })
+}
+
+fn handle_lookup_cr_rule(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let query = opt_str(map, "query")?
+        .or(opt_str(map, "rule_id")?)
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .ok_or_else(|| {
+            EngineMcpError::InvalidParams("missing non-empty 'query' (or 'rule_id')".to_owned())
+        })?;
+    let include_examples = opt_bool(map, "include_examples", true)?;
+    let limit = usize::try_from(opt_u64(map, "limit", 20)?)
+        .unwrap_or(20)
+        .clamp(1, 200);
+    let path = match opt_str(map, "rules_path")? {
+        Some(p) => PathBuf::from(p),
+        None => resolve_default_cr_path(),
+    };
+
+    let raw = fs::read_to_string(&path)?;
+    let cr = ComprehensiveRules::parse(&raw)?;
+
+    let mut matches = Vec::new();
+    let mut match_kind = "none";
+    let mut total_matches = 0usize;
+
+    if let Ok(rule_num) = query.parse::<RuleNumber>() {
+        if rule_num.sub.is_none() {
+            let entries: Vec<&RuleEntry> = cr.rules_under(rule_num.major).collect();
+            total_matches = entries.len();
+            if total_matches > 0 {
+                match_kind = "major_section";
+                matches = entries
+                    .into_iter()
+                    .take(limit)
+                    .map(|e| format_rule_match(e, include_examples))
+                    .collect();
+            }
+        } else if let Some(entry) = cr.get_rule(rule_num) {
+            match_kind = "exact_rule";
+            total_matches = 1;
+            matches.push(format_rule_match(entry, include_examples));
+        }
+    } else if let Some(ext) = cr.get_extended_rule(query) {
+        match_kind = "extended_rule";
+        total_matches = 1;
+        let examples = if include_examples {
+            ext.examples.clone()
+        } else {
+            Vec::new()
+        };
+        matches.push(json!({
+            "number": ext.code,
+            "text": ext.text,
+            "examples": examples,
+        }));
+    } else if let Some(def) = cr.glossary_lookup(query) {
+        match_kind = "glossary";
+        total_matches = 1;
+        matches.push(json!({
+            "number": format!("glossary:{query}"),
+            "text": def,
+            "examples": [],
+        }));
+    } else {
+        let needle = query.to_ascii_lowercase();
+        let keyword_hits: Vec<(&RuleNumber, &String)> = cr
+            .rules
+            .iter()
+            .filter(|(num, entry)| {
+                (num.major == 701 || num.major == 702)
+                    && num.letter.is_none()
+                    && entry.text.to_ascii_lowercase().contains(&needle)
+            })
+            .map(|(n, e)| (n, &e.text))
+            .collect();
+        if !keyword_hits.is_empty() {
+            match_kind = "keyword";
+            total_matches = keyword_hits.len();
+            matches = keyword_hits
+                .into_iter()
+                .take(limit)
+                .map(|(n, text)| {
+                    json!({
+                        "number": n.to_string(),
+                        "text": text,
+                        "examples": [],
+                    })
+                })
+                .collect();
+        } else {
+            let text_hits: Vec<&RuleEntry> = cr
+                .rules
+                .values()
+                .filter(|entry| entry.text.to_ascii_lowercase().contains(&needle))
+                .collect();
+            total_matches = text_hits.len();
+            if total_matches > 0 {
+                match_kind = "text_search";
+                matches = text_hits
+                    .into_iter()
+                    .take(limit)
+                    .map(|e| format_rule_match(e, include_examples))
+                    .collect();
+            }
+        }
+    }
+
+    Ok(json!({
+        "effective_date": cr.effective_date,
+        "query": query,
+        "rules_path": path.display().to_string(),
+        "match_kind": match_kind,
+        "total_matches": total_matches,
+        "matches": matches,
+    }))
+}
+
+fn starter_engine() -> Result<GameEngine, EngineMcpError> {
+    let engine = GameEngine::new(
+        FormatRules::Commander,
+        vec![PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)],
+    )?;
+    Ok(engine)
+}
+
+fn summarize_game_state(state: &GameState, engine: Option<&GameEngine>) -> Value {
+    let players: Vec<Value> = state
+        .players
+        .iter()
+        .map(|(id, ps)| {
+            json!({
+                "id": id.0,
+                "life": ps.life,
+                "poison_counters": ps.poison_counters,
+                "status": ps.status,
+            })
+        })
+        .collect();
+    let zones: Vec<Value> = state
+        .zones
+        .iter()
+        .map(|(zid, z)| {
+            json!({
+                "zone_id": zid.0,
+                "kind": z.kind().to_string(),
+                "owner": z.owner().map(|p| p.0),
+                "count": z.len(),
+            })
+        })
+        .collect();
+    let stack_items: Vec<Value> = state
+        .stack
+        .iter_top_down()
+        .map(|item| serde_json::to_value(item).unwrap_or(Value::Null))
+        .collect();
+    let sbas = state.check_state_based_actions();
+    let legal_actions: Vec<Value> = match (engine, state.priority.holder()) {
+        (Some(eng), Some(holder)) => eng
+            .legal_actions(holder)
+            .into_iter()
+            .map(|opt| {
+                json!({
+                    "label": opt.label,
+                    "cr_rule_ref": opt.cr_rule_ref,
+                    "action": opt.action,
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let canonical = state.to_snapshot_json().unwrap_or_default();
+    let state_hash = fnv1a_64(canonical.as_bytes());
+
+    json!({
+        "format": state.format,
+        "turn": state.turn_order.turn_number(),
+        "active_player": state.turn_order.active_player().0,
+        "phase": state.phase,
+        "priority_holder": state.priority.holder().map(|p| p.0),
+        "players": players,
+        "zones": zones,
+        "permanent_count": state.permanents.len(),
+        "stack_depth": state.stack.len(),
+        "stack": stack_items,
+        "pending_sba_count": sbas.len(),
+        "legal_actions": legal_actions,
+        "state_hash": state_hash,
+        "state_hash_hex": format!("{state_hash:016x}"),
+    })
+}
+
+fn handle_inspect_game_state(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let raw_value: Option<Value> = if let Some(s) = opt_str(map, "snapshot_json")? {
+        Some(serde_json::from_str(s).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid snapshot_json: {err}"))
+        })?)
+    } else {
+        map.get("game_state").filter(|v| !v.is_null()).cloned()
+    };
+
+    match raw_value {
+        None => {
+            let engine = starter_engine()?;
+            let mut summary = summarize_game_state(&engine.state.game, Some(&engine));
+            if let Some(obj) = summary.as_object_mut() {
+                let _ = obj.insert("source".to_owned(), json!("starter_commander_fixture"));
+            }
+            Ok(summary)
+        }
+        Some(val) => {
+            if let Ok(sim) = serde_json::from_value::<SimulationState>(val.clone()) {
+                let engine = GameEngine {
+                    state: sim,
+                    checkpoints: ef_mtg_rules::CheckpointStack::new(),
+                };
+                let mut summary = summarize_game_state(&engine.state.game, Some(&engine));
+                if let Some(obj) = summary.as_object_mut() {
+                    let _ = obj.insert("source".to_owned(), json!("simulation_state"));
+                }
+                Ok(summary)
+            } else {
+                let gs: GameState = serde_json::from_value(val).map_err(|err| {
+                    EngineMcpError::InvalidParams(format!(
+                        "payload is neither valid SimulationState nor GameState JSON: {err}"
+                    ))
+                })?;
+                let mut summary = summarize_game_state(&gs, None);
+                if let Some(obj) = summary.as_object_mut() {
+                    let _ = obj.insert("source".to_owned(), json!("game_state"));
+                }
+                Ok(summary)
+            }
+        }
+    }
+}
+
+fn handle_step_simulation(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let mut engine = if let Some(raw) = opt_str(map, "snapshot_json")? {
+        let sim: SimulationState = serde_json::from_str(raw).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid SimulationState snapshot_json: {err}"))
+        })?;
+        GameEngine {
+            state: sim,
+            checkpoints: ef_mtg_rules::CheckpointStack::new(),
+        }
+    } else {
+        starter_engine()?
+    };
+
+    let before = summarize_game_state(&engine.state.game, Some(&engine));
+    let before_hash = before
+        .get("state_hash_hex")
+        .cloned()
+        .unwrap_or_else(|| json!(""));
+    let mut events = Vec::new();
+    let steps_executed: usize;
+
+    if let Some(actions_val) = map.get("actions").filter(|v| !v.is_null()) {
+        let actions: Vec<GameAction> =
+            serde_json::from_value(actions_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'actions' array: {err}"))
+            })?;
+        for action in actions {
+            let actor = engine
+                .state
+                .game
+                .priority
+                .holder()
+                .unwrap_or_else(|| engine.state.game.turn_order.active_player());
+            match engine.apply_action(actor, action) {
+                Ok(res) => {
+                    events.push(json!({
+                        "outcome": "applied",
+                        "player": actor.0,
+                        "summary": res.record.summary,
+                        "sba_count": res.sba_actions.len(),
+                    }));
+                }
+                Err(reason) => {
+                    events.push(json!({
+                        "outcome": "rejected",
+                        "player": actor.0,
+                        "reason": reason,
+                        "hint": reason.plain_language_hint(),
+                    }));
+                }
+            }
+        }
+        steps_executed = events.len();
+    } else {
+        let steps = usize::try_from(opt_u64(map, "steps", 1)?)
+            .unwrap_or(1)
+            .min(200);
+        for step_idx in 0..steps {
+            let combat_summary = engine.advance_phase();
+            events.push(json!({
+                "outcome": "phase_advanced",
+                "step": step_idx + 1,
+                "turn": engine.state.game.turn_order.turn_number(),
+                "phase": engine.state.game.phase,
+                "combat_occurred": combat_summary.is_some(),
+            }));
+        }
+        steps_executed = steps;
+    }
+
+    let after = summarize_game_state(&engine.state.game, Some(&engine));
+    let after_hash = after
+        .get("state_hash_hex")
+        .cloned()
+        .unwrap_or_else(|| json!(""));
+    let snapshot_json = serde_json::to_string(&engine.state)?;
+
+    Ok(json!({
+        "steps_executed": steps_executed,
+        "state_hash_before": before_hash,
+        "state_hash_after": after_hash,
+        "before": before,
+        "after": after,
+        "events": events,
+        "snapshot_json": snapshot_json,
+    }))
+}
+
+fn preset_blood_moon_urborg() -> (BaseCharacteristics, Vec<DependentEffect>) {
+    let target = ObjectId(10);
+    let base = BaseCharacteristics {
+        object_id: target,
+        name: "Urborg, Tomb of Yawgmoth".to_owned(),
+        controller: PlayerId(1),
+        types: vec!["Legendary".to_owned(), "Land".to_owned()],
+        colors: ColorIdentity::EMPTY,
+        keywords: BTreeSet::new(),
+        power: 0,
+        toughness: 0,
+        counters: BTreeMap::new(),
+        text_tags: Vec::new(),
+    };
+    let effects = vec![
+        DependentEffect {
+            id: 1,
+            label: "Blood Moon".to_owned(),
+            layer: Layer::Type,
+            timestamp: 100,
+            target,
+            depends_on: Vec::new(),
+            modification: EffectModification::SetTypes(vec![
+                "Land".to_owned(),
+                "Mountain".to_owned(),
+            ]),
+        },
+        DependentEffect {
+            id: 2,
+            label: "Urborg (dependent on Blood Moon)".to_owned(),
+            layer: Layer::Type,
+            timestamp: 50,
+            target,
+            depends_on: vec![1],
+            modification: EffectModification::RemoveType("Swamp".to_owned()),
+        },
+    ];
+    (base, effects)
+}
+
+fn preset_humility_opalescence() -> (BaseCharacteristics, Vec<DependentEffect>) {
+    let target = ObjectId(20);
+    let base = BaseCharacteristics {
+        object_id: target,
+        name: "Opalescence Target Enchantment".to_owned(),
+        controller: PlayerId(1),
+        types: vec!["Enchantment".to_owned(), "Creature".to_owned()],
+        colors: ColorIdentity::from_color(Color::White),
+        keywords: BTreeSet::new(),
+        power: 0,
+        toughness: 0,
+        counters: BTreeMap::new(),
+        text_tags: Vec::new(),
+    };
+    let effects = vec![
+        DependentEffect {
+            id: 10,
+            label: "Humility".to_owned(),
+            layer: Layer::PowerToughness(PtSublayer::SetBasePt),
+            timestamp: 1,
+            target,
+            depends_on: vec![20],
+            modification: EffectModification::SetBasePt {
+                power: 1,
+                toughness: 1,
+            },
+        },
+        DependentEffect {
+            id: 20,
+            label: "Opalescence".to_owned(),
+            layer: Layer::PowerToughness(PtSublayer::SetBasePt),
+            timestamp: 2,
+            target,
+            depends_on: vec![10],
+            modification: EffectModification::SetBasePt {
+                power: 4,
+                toughness: 4,
+            },
+        },
+    ];
+    (base, effects)
+}
+
+fn handle_explain_layers(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let (preset_label, base, effects) = if let (Some(base_val), Some(eff_val)) = (
+        map.get("base").filter(|v| !v.is_null()),
+        map.get("effects").filter(|v| !v.is_null()),
+    ) {
+        let base: BaseCharacteristics =
+            serde_json::from_value(base_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'base' BaseCharacteristics: {err}"))
+            })?;
+        let effects: Vec<DependentEffect> =
+            serde_json::from_value(eff_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'effects' array: {err}"))
+            })?;
+        ("custom", base, effects)
+    } else {
+        let preset = opt_str(map, "preset")?.unwrap_or("blood-moon");
+        match preset {
+            "blood-moon" | "blood_moon" => {
+                let (b, e) = preset_blood_moon_urborg();
+                ("blood-moon", b, e)
+            }
+            "humility" | "humility_opalescence" => {
+                let (b, e) = preset_humility_opalescence();
+                ("humility", b, e)
+            }
+            other => {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "unknown layers preset '{other}' (expected 'blood-moon' or 'humility')"
+                )));
+            }
+        }
+    };
+
+    let report = evaluate_with_dependencies(base, &effects);
+    let topo_order: Vec<u64> = report.trace.iter().map(|entry| entry.effect_id).collect();
+    let cycle_detected = !report.detected_cycles.is_empty();
+    let used_timestamp_fallback = report
+        .trace
+        .iter()
+        .any(|entry| entry.order_reason == OrderReason::TimestampFallbackCycle);
+
+    Ok(json!({
+        "preset": preset_label,
+        "cycle_detected": cycle_detected,
+        "used_timestamp_fallback": used_timestamp_fallback,
+        "detected_cycles": report.detected_cycles,
+        "topological_order": topo_order,
+        "trace": report.trace,
+        "final_characteristics": report.characteristics,
+    }))
+}
+
+fn handle_run_subgame_test(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let depth = usize::try_from(opt_u64(map, "depth", 2)?).unwrap_or(2);
+    let max_depth = usize::try_from(opt_u64(map, "max_depth", 3)?).unwrap_or(3);
+    let starting_life_raw = opt_u64(map, "starting_life", 20)?;
+    let starting_life = i32::try_from(starting_life_raw).unwrap_or(20).max(1);
+
+    if depth == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'depth' must be >= 1".to_owned(),
+        ));
+    }
+
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let mut main_state = GameState::new_game(FormatRules::Commander, vec![p1, p2])?;
+    if let Some(ps) = main_state.players.get_mut(&p1) {
+        ps.life = 39;
+    }
+    if let Some(ps) = main_state.players.get_mut(&p2) {
+        ps.life = 25;
+    }
+    let life_before = json!({
+        "p1": main_state.players[&p1].life,
+        "p2": main_state.players[&p2].life,
+    });
+
+    let cfg = SubgameConfig {
+        max_depth,
+        starting_life,
+        penalty: SubgameLossPenalty::HalveLifeRoundedUp,
+        source_spell_name: "Shahrazad".to_owned(),
+    };
+    let mut session = SubgameSession::new();
+    let mut guard_error: Option<String> = None;
+
+    for level in 0..depth {
+        let mut libs = BTreeMap::new();
+        if level == 0 {
+            let _ = libs.insert(p1, vec![ObjectId(101), ObjectId(102)]);
+            let _ = libs.insert(p2, vec![ObjectId(201)]);
+        } else {
+            let _ = libs.insert(p1, vec![ObjectId(300 + level as u64)]);
+        }
+        let parent_ref = session
+            .active_state()
+            .cloned()
+            .unwrap_or_else(|| main_state.clone());
+        if let Err(err) = session.enter_subgame(cfg.clone(), &parent_ref, libs) {
+            if matches!(err, SubgameError::MaxDepthExceeded { .. }) {
+                guard_error = Some(err.to_string());
+                break;
+            }
+            return Err(err.into());
+        }
+    }
+
+    let max_depth_reached = session.current_depth();
+    let mut total_returned_cards = 0usize;
+    let mut last_life_deltas = BTreeMap::new();
+    let mut current_state = main_state;
+
+    while session.current_depth() > 0 {
+        let losers = if session.current_depth() == 1 {
+            vec![p1, p2]
+        } else {
+            vec![p1]
+        };
+        let (restored, report) = session.resolve_current_subgame(&losers)?;
+        total_returned_cards += report.returned_library_cards;
+        last_life_deltas = report.life_deltas;
+        current_state = restored;
+    }
+
+    let rollback_ok = session.current_depth() == 0;
+    let life_after = json!({
+        "p1": current_state.players[&p1].life,
+        "p2": current_state.players[&p2].life,
+    });
+    let passed = guard_error.is_none() && rollback_ok && max_depth_reached == depth;
+
+    Ok(json!({
+        "passed": passed,
+        "guard_triggered": guard_error.is_some(),
+        "error": guard_error,
+        "depth_requested": depth,
+        "max_depth": max_depth,
+        "max_depth_reached": max_depth_reached,
+        "rollback_ok": rollback_ok,
+        "life_before": life_before,
+        "life_after": life_after,
+        "outer_life_deltas": last_life_deltas,
+        "returned_library_cards": total_returned_cards,
+    }))
+}
+
+fn handle_run_corpus_suite(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let games_per_format = usize::try_from(opt_u64(
+        map,
+        "games_per_format",
+        DEFAULT_GAMES_PER_FORMAT as u64,
+    )?)
+    .unwrap_or(DEFAULT_GAMES_PER_FORMAT);
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+    let max_turns = u32::try_from(opt_u64(
+        map,
+        "max_turns_per_game",
+        u64::from(DEFAULT_MAX_TURNS_PER_GAME),
+    )?)
+    .unwrap_or(DEFAULT_MAX_TURNS_PER_GAME)
+    .max(1);
+    let include_judge = opt_bool(map, "include_judge_scenarios", true)?;
+    let expected_hash = opt_str(map, "expected_hash")?;
+
+    let mut violations = Vec::new();
+    let mut judge_passed = 0usize;
+    let mut judge_total = 0usize;
+    let mut judge_hash_hex = String::new();
+    let mut judge_ok = true;
+
+    if include_judge {
+        let judge_report = run_all_judge_scenarios();
+        judge_total = judge_report.scenario_results.len();
+        judge_passed = judge_report
+            .scenario_results
+            .iter()
+            .filter(|r| r.passed)
+            .count();
+        judge_hash_hex = format!("{:016x}", judge_report.corpus_hash);
+        judge_ok = judge_report.all_passed;
+        violations.extend(judge_report.invariant_violations);
+    }
+
+    let mut corpus_hash = 0u64;
+    let mut corpus_hash_hex = String::new();
+    let mut games_played = 0usize;
+    let mut format_counts = BTreeMap::new();
+    let mut corpus_ok = true;
+    let mut duration_ms = 0u64;
+
+    if games_per_format > 0 {
+        let cfg = CorpusRunConfig {
+            seed,
+            games_per_format,
+            max_turns_per_game: max_turns,
+            ..CorpusRunConfig::default()
+        };
+        let report = run_corpus_suite(&cfg);
+        corpus_hash = report.corpus_hash;
+        corpus_hash_hex = format!("{corpus_hash:016x}");
+        games_played = report.games_played;
+        format_counts = report.format_counts;
+        corpus_ok = report.all_passed;
+        duration_ms = report.duration_ms;
+        violations.extend(report.invariant_violations);
+    }
+
+    let expected_hash_match =
+        expected_hash.map(|expected| corpus_hash_hex.eq_ignore_ascii_case(expected.trim()));
+    let hash_ok = expected_hash_match.unwrap_or(true);
+    let all_passed = judge_ok && corpus_ok && hash_ok && violations.is_empty();
+
+    Ok(json!({
+        "all_passed": all_passed,
+        "games_played": games_played,
+        "seed": seed,
+        "corpus_hash": corpus_hash,
+        "corpus_hash_hex": corpus_hash_hex,
+        "expected_hash_match": expected_hash_match,
+        "judge_scenarios_passed": judge_passed,
+        "judge_scenarios_total": judge_total,
+        "judge_corpus_hash_hex": judge_hash_hex,
+        "format_counts": format_counts,
+        "violations": violations,
+        "duration_ms": duration_ms,
+    }))
+}
+
+fn elapsed_ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.0
+}
+
+fn check_perf_baseline(
+    baseline_path: &Path,
+    metrics: &BTreeMap<String, f64>,
+    default_max_regression_pct: f64,
+) -> Result<(bool, Vec<Value>), EngineMcpError> {
+    let raw = fs::read_to_string(baseline_path)?;
+    let doc: Value = serde_json::from_str(&raw)
+        .map_err(|err| EngineMcpError::InvalidParams(format!("invalid baseline JSON: {err}")))?;
+    let max_reg = doc
+        .get("max_regression_pct")
+        .and_then(Value::as_f64)
+        .unwrap_or(default_max_regression_pct);
+    let mut regressions = Vec::new();
+
+    if let Some(table) = doc
+        .get("engine_metrics")
+        .and_then(Value::as_object)
+        .or_else(|| doc.as_object())
+    {
+        for (metric, measured) in metrics {
+            let Some(entry) = table.get(metric) else {
+                continue;
+            };
+            let (baseline, max_allowed) = if let Some(obj) = entry.as_object() {
+                let b = obj.get("baseline").and_then(Value::as_f64);
+                let m = obj.get("max_allowed").and_then(Value::as_f64);
+                (b, m)
+            } else {
+                (entry.as_f64(), None)
+            };
+
+            if let Some(cap) = max_allowed
+                && *measured > cap
+            {
+                regressions.push(json!({
+                    "metric": metric,
+                    "measured": measured,
+                    "max_allowed": cap,
+                    "reason": "exceeded_max_allowed",
+                }));
+                continue;
+            }
+            if let Some(base) = baseline
+                && base > 0.0
+            {
+                let pct_delta = ((*measured - base) / base) * 100.0;
+                if max_allowed.is_none() && pct_delta > max_reg {
+                    regressions.push(json!({
+                        "metric": metric,
+                        "measured": measured,
+                        "baseline": base,
+                        "delta_pct": pct_delta,
+                        "max_regression_pct": max_reg,
+                        "reason": "exceeded_regression_pct",
+                    }));
+                }
+            }
+        }
+    }
+
+    Ok((regressions.is_empty(), regressions))
+}
+
+fn handle_profile_engine_perf(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let games_per_format = usize::try_from(opt_u64(map, "games_per_format", 5)?).unwrap_or(5);
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+    let max_reg_pct = opt_f64(map, "max_regression_pct", DEFAULT_MAX_REGRESSION_PCT)?;
+    let baseline_path = opt_str(map, "baseline_path")?.map(PathBuf::from);
+
+    let cr_path = resolve_default_cr_path();
+    let t0 = Instant::now();
+    let cr_raw = fs::read_to_string(&cr_path)?;
+    let cr = ComprehensiveRules::parse(&cr_raw)?;
+    let rule_613_8b: RuleNumber = "613.8b"
+        .parse()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("rule parse failed: {err}")))?;
+    let found_rule = cr.get_rule(rule_613_8b).is_some();
+    let cr_parse_lookup_ms = elapsed_ms(t0);
+
+    let (bm_base, bm_effects) = preset_blood_moon_urborg();
+    let (hm_base, hm_effects) = preset_humility_opalescence();
+    let t1 = Instant::now();
+    for _ in 0..100 {
+        let _ = evaluate_with_dependencies(bm_base.clone(), &bm_effects);
+        let _ = evaluate_with_dependencies(hm_base.clone(), &hm_effects);
+    }
+    let layer_eval_us = (t1.elapsed().as_secs_f64() * 1_000_000.0) / 200.0;
+
+    let t2 = Instant::now();
+    let catalog = wild_showcase_catalog();
+    let showcase_26_cards_ms = elapsed_ms(t2);
+
+    let t3 = Instant::now();
+    let judge_report = run_all_judge_scenarios();
+    let judge_20_scenarios_ms = elapsed_ms(t3);
+
+    let t4 = Instant::now();
+    let corpus_report = run_corpus_suite(&CorpusRunConfig {
+        seed,
+        games_per_format,
+        max_turns_per_game: DEFAULT_MAX_TURNS_PER_GAME,
+        ..CorpusRunConfig::default()
+    });
+    let corpus_ms = elapsed_ms(t4);
+
+    let mut metrics = BTreeMap::new();
+    let _ = metrics.insert("cr_parse_lookup_ms".to_owned(), cr_parse_lookup_ms);
+    let _ = metrics.insert("layer_eval_p95_us".to_owned(), layer_eval_us);
+    let _ = metrics.insert("showcase_26_cards_ms".to_owned(), showcase_26_cards_ms);
+    let _ = metrics.insert("judge_20_scenarios_ms".to_owned(), judge_20_scenarios_ms);
+    let _ = metrics.insert("corpus_ms".to_owned(), corpus_ms);
+
+    let (within_budget, regressions) = match baseline_path.as_deref() {
+        Some(path) => check_perf_baseline(path, &metrics, max_reg_pct)?,
+        None => (true, Vec::new()),
+    };
+
+    Ok(json!({
+        "within_budget": within_budget,
+        "cr_rule_613_8b_found": found_rule,
+        "showcase_card_count": catalog.len(),
+        "judge_all_passed": judge_report.all_passed,
+        "corpus_games_played": corpus_report.games_played,
+        "corpus_hash_hex": format!("{:016x}", corpus_report.corpus_hash),
+        "metrics": metrics,
+        "baseline_checked": baseline_path.is_some(),
+        "regressions": regressions,
+    }))
+}
+
+fn sample_valid_asset_manifest() -> AssetPipelineManifest {
+    let identity = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let bones = vec![
+        BoneDef {
+            name: "hips".to_owned(),
+            parent_index: None,
+            humanoid_slot: Some(HumanoidSlot::Hips),
+        },
+        BoneDef {
+            name: "spine".to_owned(),
+            parent_index: Some(0),
+            humanoid_slot: Some(HumanoidSlot::Spine),
+        },
+        BoneDef {
+            name: "head".to_owned(),
+            parent_index: Some(1),
+            humanoid_slot: Some(HumanoidSlot::Head),
+        },
+        BoneDef {
+            name: "left_upper_leg".to_owned(),
+            parent_index: Some(0),
+            humanoid_slot: Some(HumanoidSlot::LeftUpperLeg),
+        },
+        BoneDef {
+            name: "right_upper_leg".to_owned(),
+            parent_index: Some(0),
+            humanoid_slot: Some(HumanoidSlot::RightUpperLeg),
+        },
+    ];
+    let inverse_bind_matrices = vec![identity; bones.len()];
+    AssetPipelineManifest {
+        schema_version: ASSET_PIPELINE_SCHEMA_VERSION.to_owned(),
+        bundle_id: "ci_gate_sample_bundle".to_owned(),
+        lod_budget: LodBudget::default(),
+        meshes: vec![GltfVrmAssetSpec {
+            asset_id: "sample_hero_rig".to_owned(),
+            meshes: Vec::new(),
+            vertex_count: 120,
+            triangle_count: 80,
+            bones,
+            skin_samples: vec![VertexSkinSample {
+                joints: [0, 1, 0, 0],
+                weights: [0.6, 0.4, 0.0, 0.0],
+            }],
+            inverse_bind_matrices,
+            material_refs: vec!["hero_mat".to_owned()],
+            morph_targets: Vec::new(),
+        }],
+        atlas_inputs: vec![
+            AtlasRectInput {
+                id: "card_frame".to_owned(),
+                width: 64,
+                height: 64,
+                padding: 2,
+            },
+            AtlasRectInput {
+                id: "icon_path".to_owned(),
+                width: 32,
+                height: 32,
+                padding: 2,
+            },
+        ],
+        atlas_max_dim: 256,
+        atlas_compression: CompressionFormat::Ktx2Uastc,
+        materials: vec![MaterialManifest {
+            material_id: "hero_mat".to_owned(),
+            pbr_channels: vec![PbrChannelSpec {
+                channel: PbrChannelKind::BaseColor,
+                asset_key: "textures/hero_albedo.ktx2".to_owned(),
+                compression: CompressionFormat::Ktx2Uastc,
+                srgb: true,
+                min_dim: 64,
+                max_dim: 2048,
+            }],
+            hosiery: None,
+            compression_profile: CompressionFormat::Ktx2Uastc,
+        }],
+        audio_stems: vec![
+            AudioStemSpec {
+                id: "boss_phase_1".to_owned(),
+                kind: StemKind::MusicLoop,
+                sample_rate_hz: 48_000,
+                channels: 2,
+                frame_count: 48_000 * 4,
+                loop_start_frame: Some(0),
+                loop_end_frame: Some(48_000 * 4),
+                target_lufs: -16.0,
+                peak_dbtp: -1.5,
+                cloned_voice: false,
+                fallback_voice_id: None,
+                license_tag: "commercial-cleared".to_owned(),
+            },
+            AudioStemSpec {
+                id: "boss_phase_2".to_owned(),
+                kind: StemKind::MusicLoop,
+                sample_rate_hz: 48_000,
+                channels: 2,
+                frame_count: 48_000 * 4,
+                loop_start_frame: Some(0),
+                loop_end_frame: Some(48_000 * 4),
+                target_lufs: -14.0,
+                peak_dbtp: -1.2,
+                cloned_voice: false,
+                fallback_voice_id: None,
+                license_tag: "commercial-cleared".to_owned(),
+            },
+        ],
+        boss_phase_edges: vec![BossPhaseTransitionEdge {
+            from_stem_id: "boss_phase_1".to_owned(),
+            to_stem_id: "boss_phase_2".to_owned(),
+            phase_index: 2,
+            crossfade_ms: 800,
+            stinger_stem_id: None,
+        }],
+        craft_requests: Vec::new(),
+    }
+}
+
+fn sample_valid_scene_doc() -> EfSceneDoc {
+    let mut doc = EfSceneDoc::new("ci_gate_parlor_car", "Parlor Car CI Sample");
+    doc.nodes.push(SceneNode::new(
+        "stage_root",
+        "Stage Root",
+        NodeKind::StageRoot,
+    ));
+    let mut cam = SceneNode::new("cam_main", "Main Camera", NodeKind::CameraRig);
+    cam.parent_id = Some("stage_root".to_owned());
+    doc.nodes.push(cam);
+
+    let mut graph = SceneScriptGraph::new("ci_gate_script");
+    graph.nodes.push(ScriptNode::with_default_ports(
+        "enter",
+        "On Scene Enter",
+        ScriptNodeKind::OnSceneEnter,
+    ));
+    graph.nodes.push(ScriptNode::with_default_ports(
+        "cue",
+        "Play Opening Cue",
+        ScriptNodeKind::PlayAudioCue {
+            cue_id: "boss_phase_1".to_owned(),
+        },
+    ));
+    graph
+        .edges
+        .push(ScriptEdge::new("enter", "exec", "cue", "exec"));
+    doc.script_graph = Some(graph);
+    doc
+}
+
+fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let rules_path = match opt_str(map, "rules_path")? {
+        Some(p) => PathBuf::from(p),
+        None => resolve_default_cr_path(),
+    };
+    let games_per_format = usize::try_from(opt_u64(
+        map,
+        "games_per_format",
+        DEFAULT_GAMES_PER_FORMAT as u64,
+    )?)
+    .unwrap_or(DEFAULT_GAMES_PER_FORMAT);
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+    let expected_hash = opt_str(map, "expected_corpus_hash")?;
+    let min_coverage = opt_f64(
+        map,
+        "min_showcase_coverage_pct",
+        f64::from(MIN_SHOWCASE_COVERAGE_PCT),
+    )? as f32;
+    let baseline_path = opt_str(map, "baseline_path")?.map(PathBuf::from);
+
+    let mut checks = Vec::new();
+    let mut violations = Vec::new();
+
+    // 1. CR mirror integrity & SHA-256 check.
+    let (cr_ok, cr_sha256, cr_detail) = match fs::read(&rules_path) {
+        Ok(bytes) => {
+            let digest = sha256_hex(&bytes);
+            let sha_ok = digest == EXPECTED_CR_SHA256;
+            let text_res = std::str::from_utf8(&bytes)
+                .map_err(|err| format!("utf-8 error: {err}"))
+                .and_then(|s| ComprehensiveRules::parse(s).map_err(|err| err.to_string()));
+            match text_res {
+                Ok(cr) => {
+                    let has_613_8b = "613.8b"
+                        .parse::<RuleNumber>()
+                        .ok()
+                        .and_then(|n| cr.get_rule(n))
+                        .is_some();
+                    let has_727_4 = "727.4"
+                        .parse::<RuleNumber>()
+                        .ok()
+                        .and_then(|n| cr.get_rule(n))
+                        .is_some();
+                    let ok = sha_ok && has_613_8b && has_727_4;
+                    let detail = format!(
+                        "sha256_match={sha_ok}, rule_613_8b={has_613_8b}, rule_727_4={has_727_4}, rules={}",
+                        cr.rules.len()
+                    );
+                    (ok, digest, detail)
+                }
+                Err(err) => (false, digest, format!("parse failed: {err}")),
+            }
+        }
+        Err(err) => (false, String::new(), format!("read failed: {err}")),
+    };
+    checks.push(json!({
+        "name": "cr_mirror_integrity",
+        "passed": cr_ok,
+        "detail": cr_detail,
+    }));
+
+    // 2. 26 wild showcase Oracle card coverage >= threshold.
+    let catalog = wild_showcase_catalog();
+    let showcase_count = catalog.len();
+    let avg_coverage = if catalog.is_empty() {
+        0.0_f32
+    } else {
+        catalog.iter().map(|c| c.metrics.coverage_pct).sum::<f32>() / catalog.len() as f32
+    };
+    let oracle_ok = showcase_count == EXPECTED_SHOWCASE_CARD_COUNT && avg_coverage >= min_coverage;
+    checks.push(json!({
+        "name": "oracle_showcase_coverage",
+        "passed": oracle_ok,
+        "detail": format!("cards={showcase_count}/{EXPECTED_SHOWCASE_CARD_COUNT}, avg_coverage_pct={avg_coverage:.2}, min={min_coverage:.2}"),
+    }));
+
+    // 3. 20/20 Judge Scenarios.
+    let judge_report = run_all_judge_scenarios();
+    let judge_passed = judge_report
+        .scenario_results
+        .iter()
+        .filter(|s| s.passed)
+        .count();
+    let judge_total = judge_report.scenario_results.len();
+    let judge_ok = judge_report.all_passed && judge_passed == EXPECTED_JUDGE_SCENARIO_COUNT;
+    violations.extend(judge_report.invariant_violations);
+    checks.push(json!({
+        "name": "judge_scenarios",
+        "passed": judge_ok,
+        "detail": format!("passed={judge_passed}/{judge_total}, hash={:016x}", judge_report.corpus_hash),
+    }));
+
+    // 4. Deterministic corpus with 0 violations.
+    let corpus_report = run_corpus_suite(&CorpusRunConfig {
+        seed,
+        games_per_format,
+        max_turns_per_game: DEFAULT_MAX_TURNS_PER_GAME,
+        ..CorpusRunConfig::default()
+    });
+    let corpus_hash_hex = format!("{:016x}", corpus_report.corpus_hash);
+    let hash_match = expected_hash
+        .map(|exp| corpus_hash_hex.eq_ignore_ascii_case(exp.trim()))
+        .unwrap_or(true);
+    let corpus_ok = corpus_report.all_passed && hash_match;
+    violations.extend(corpus_report.invariant_violations);
+    checks.push(json!({
+        "name": "deterministic_corpus",
+        "passed": corpus_ok,
+        "detail": format!(
+            "games_played={}, violations={}, hash={corpus_hash_hex}, hash_match={hash_match}",
+            corpus_report.games_played,
+            violations.len()
+        ),
+    }));
+
+    // 5. Sample ef-asset-pipeline manifest validation.
+    let asset_summary = validate_asset_manifest(
+        &sample_valid_asset_manifest(),
+        DistributionProfile::Commercial,
+    );
+    checks.push(json!({
+        "name": "asset_pipeline_manifest",
+        "passed": asset_summary.passed,
+        "detail": format!("bundle={}, total_issues={}", asset_summary.bundle_id, asset_summary.total_issues),
+    }));
+
+    // 6. Sample ef-scene-studio doc/script validation.
+    let sample_scene = sample_valid_scene_doc();
+    let scene_report = validate_scene_doc(&sample_scene);
+    let scene_digest = compute_scene_digest(&sample_scene);
+    checks.push(json!({
+        "name": "scene_studio_validation",
+        "passed": scene_report.valid,
+        "detail": format!("scene_id={}, issues={}, digest={scene_digest:016x}", sample_scene.scene_id, scene_report.issues.len()),
+    }));
+
+    // 7. Penacony 246-card set integrity, deterministic 4p draft, and Mythic asset smoke pass.
+    let pen_stats = penacony_set_stats();
+    let pen_counts_ok = pen_stats.total_cards == EXPECTED_PENACONY_CARD_COUNT
+        && pen_stats.total_faces == EXPECTED_PENACONY_FACE_COUNT
+        && pen_stats.designated_commanders == EXPECTED_PENACONY_COMMANDER_COUNT;
+    let (pen_draft_ok, pen_draft_detail) = match simulate_penacony_draft(seed) {
+        Ok(report) => {
+            let all_decks_legal = report.seats.iter().all(|s| s.is_legal_commander_deck);
+            let ok =
+                report.total_drafted_cards == EXPECTED_PENACONY_DRAFTED_COUNT && all_decks_legal;
+            (
+                ok,
+                format!(
+                    "drafted={}/{EXPECTED_PENACONY_DRAFTED_COUNT}, all_decks_legal={all_decks_legal}, draft_hash={:016x}",
+                    report.total_drafted_cards, report.draft_hash
+                ),
+            )
+        }
+        Err(err) => (false, format!("draft_error={err}")),
+    };
+    let mythic_inputs = penacony_mythic_asset_inputs();
+    let smoke_dir = unique_smoke_temp_dir("pen_mythic_ci");
+    let smoke_cfg = CardAssetBuildConfig {
+        distribution_profile: DistributionProfile::NonCommercial,
+        ..CardAssetBuildConfig::default()
+    };
+    let (pen_assets_ok, pen_assets_detail) = match generate_card_assets_for_inputs(
+        "pen",
+        &mythic_inputs,
+        &smoke_dir,
+        &smoke_cfg,
+    ) {
+        Ok(asset_report) => {
+            let ok = asset_report.total_cards == EXPECTED_PENACONY_MYTHIC_COUNT
+                && asset_report.mesh_validation_passed
+                && asset_report.material_validation_passed
+                && asset_report.audio_validation_passed;
+            (
+                ok,
+                format!(
+                    "mythics={}/{EXPECTED_PENACONY_MYTHIC_COUNT}, atlas={}x{}, bundle_hash={:016x}",
+                    asset_report.total_cards,
+                    asset_report.atlas_width,
+                    asset_report.atlas_height,
+                    asset_report.bundle_hash
+                ),
+            )
+        }
+        Err(err) => (false, format!("asset_error={err}")),
+    };
+    let _ = fs::remove_dir_all(&smoke_dir);
+    let pen_ok = pen_counts_ok && pen_draft_ok && pen_assets_ok;
+    checks.push(json!({
+        "name": "penacony_set_and_assets",
+        "passed": pen_ok,
+        "detail": format!(
+            "cards={}/{EXPECTED_PENACONY_CARD_COUNT}, faces={}/{EXPECTED_PENACONY_FACE_COUNT}, commanders={}/{EXPECTED_PENACONY_COMMANDER_COUNT}, {pen_draft_detail}, {pen_assets_detail}",
+            pen_stats.total_cards,
+            pen_stats.total_faces,
+            pen_stats.designated_commanders
+        ),
+    }));
+
+    // 8. Offline multi-format importer, deterministic worklist/codegen, and Git-LFS binary guard.
+    let (importer_lfs_ok, importer_lfs_detail) = run_importer_and_lfs_ci_check();
+    checks.push(json!({
+        "name": "importer_and_lfs_gate",
+        "passed": importer_lfs_ok,
+        "detail": importer_lfs_detail,
+    }));
+
+    // 9. Path-tracing tier selection, BVH smoke ray hit, hosiery energy conservation, and Desktop120Hz budget.
+    let (pathtrace_ok, pathtrace_detail) = run_pathtrace_and_hosiery_ci_check();
+    checks.push(json!({
+        "name": "pathtrace_and_hosiery_ray_gate",
+        "passed": pathtrace_ok,
+        "detail": pathtrace_detail,
+    }));
+
+    // 10. 19-bone humanoid retargeting (1.80 -> 1.52) and snapped gizmo edit + undo digest round-trip.
+    let (rig_gizmo_ok, rig_gizmo_detail) = run_rig_retarget_and_gizmo_ci_check();
+    checks.push(json!({
+        "name": "rig_retarget_and_gizmo_gate",
+        "passed": rig_gizmo_ok,
+        "detail": rig_gizmo_detail,
+    }));
+
+    // 11. Cross-tier differential rendering suite at resolution 32 with zero HDR NaN/Inf.
+    let (render_diff_ok, render_diff_detail) = run_render_diff_ci_check();
+    checks.push(json!({
+        "name": "render_diff_gate",
+        "passed": render_diff_ok,
+        "detail": render_diff_detail,
+    }));
+
+    // 12. Five-oracle gameplay differential suite + compact deterministic fuzz campaign.
+    let (gameplay_diff_ok, gameplay_diff_detail) = run_gameplay_diff_ci_check();
+    checks.push(json!({
+        "name": "gameplay_diff_gate",
+        "passed": gameplay_diff_ok,
+        "detail": gameplay_diff_detail,
+    }));
+
+    // 13. Four-scenario headless GUI + AccessKit differential suite.
+    let (gui_diff_ok, gui_diff_detail) = run_gui_diff_ci_check();
+    checks.push(json!({
+        "name": "gui_interaction_diff_gate",
+        "passed": gui_diff_ok,
+        "detail": gui_diff_detail,
+    }));
+
+    // 14. Cross-genre meta-campaign DAG, Spoiler Firewall, DormantDecoupled slot & save round-trip.
+    let (campaign_meta_ok, campaign_meta_detail) = run_campaign_meta_ci_check();
+    checks.push(json!({
+        "name": "campaign_meta_gate",
+        "passed": campaign_meta_ok,
+        "detail": campaign_meta_detail,
+    }));
+
+    // 15. Production baker PE2 sample (19-bone VRM rigs, key-art PNGs, Voicebox cues, hosiery sidecars).
+    let (baker_ok, baker_detail) = run_production_baker_ci_check();
+    checks.push(json!({
+        "name": "production_baker_gate",
+        "passed": baker_ok,
+        "detail": baker_detail,
+    }));
+
+    // 16. Bulk MTGJSON 100-card archetype campaign with honest coverage ratchet.
+    let (bulk_ok, bulk_detail) = run_bulk_mtg_ratchet_ci_check();
+    checks.push(json!({
+        "name": "bulk_mtg_ratchet_gate",
+        "passed": bulk_ok,
+        "detail": bulk_detail,
+    }));
+
+    // 17. Git-LFS pack index / delta / argv-only upload plan + 16x16 SoftwareReference GPU golden gate.
+    let (lfs_golden_ok, lfs_golden_detail) = run_lfs_and_gpu_golden_ci_check();
+    checks.push(json!({
+        "name": "lfs_and_gpu_golden_gate",
+        "passed": lfs_golden_ok,
+        "detail": lfs_golden_detail,
+    }));
+
+    // 18. 40/40 executable tournament & judge scenarios (TS-01..TS-40).
+    let (tourn_scenarios_ok, tourn_scenarios_detail) = run_tournament_scenarios_ci_check();
+    checks.push(json!({
+        "name": "tournament_scenarios_40_gate",
+        "passed": tourn_scenarios_ok,
+        "detail": tourn_scenarios_detail,
+    }));
+
+    // 19. 10 DeckArchetypes valid + 4p/6p threat ranking + Goad compliance + lethal combo HoldInteraction.
+    let (bot_threat_ok, bot_threat_detail) = run_multiplayer_bot_threat_ci_check();
+    checks.push(json!({
+        "name": "multiplayer_bot_threat_gate",
+        "passed": bot_threat_ok,
+        "detail": bot_threat_detail,
+    }));
+
+    // 20. 14-format tournament corpus (5 games/format = 70 games, 0 violations) + 8p/3r cEDH Swiss.
+    let (tourn_corpus_ok, tourn_corpus_detail) = run_multi_format_tournament_corpus_ci_check();
+    checks.push(json!({
+        "name": "multi_format_tournament_corpus_gate",
+        "passed": tourn_corpus_ok,
+        "detail": tourn_corpus_detail,
+    }));
+
+    let mut perf_ok = true;
+    if let Some(bp) = baseline_path.as_deref() {
+        let mut metrics = BTreeMap::new();
+        let _ = metrics.insert(
+            "judge_20_scenarios_ms".to_owned(),
+            judge_report.duration_ms as f64,
+        );
+        let _ = metrics.insert(
+            "corpus_120_games_ms".to_owned(),
+            corpus_report.duration_ms as f64,
+        );
+        let (ok, regs) = check_perf_baseline(bp, &metrics, DEFAULT_MAX_REGRESSION_PCT)?;
+        perf_ok = ok;
+        checks.push(json!({
+            "name": "perf_baseline_ratchet",
+            "passed": ok,
+            "detail": format!("regressions={}", regs.len()),
+        }));
+    }
+
+    let passed = cr_ok
+        && oracle_ok
+        && judge_ok
+        && corpus_ok
+        && asset_summary.passed
+        && scene_report.valid
+        && pen_ok
+        && importer_lfs_ok
+        && pathtrace_ok
+        && rig_gizmo_ok
+        && render_diff_ok
+        && gameplay_diff_ok
+        && gui_diff_ok
+        && campaign_meta_ok
+        && baker_ok
+        && bulk_ok
+        && lfs_golden_ok
+        && tourn_scenarios_ok
+        && bot_threat_ok
+        && tourn_corpus_ok
+        && perf_ok;
+    let exit_code = if passed {
+        0
+    } else if !hash_match {
+        2
+    } else if !perf_ok {
+        3
+    } else {
+        1
+    };
+
+    Ok(json!({
+        "passed": passed,
+        "status": if passed { "pass" } else { "fail" },
+        "exit_code": exit_code,
+        "checks": checks,
+        "cr_sha256": cr_sha256,
+        "showcase_cards": showcase_count,
+        "showcase_coverage_pct": avg_coverage,
+        "judge_passed": judge_passed,
+        "judge_total": judge_total,
+        "games_played": corpus_report.games_played,
+        "corpus_hash": corpus_report.corpus_hash,
+        "corpus_hash_hex": corpus_hash_hex,
+        "violations": violations,
+    }))
+}
+
+fn parse_distribution_profile(raw: &str) -> Result<DistributionProfile, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "commercial" => Ok(DistributionProfile::Commercial),
+        "non_commercial" | "non-commercial" | "noncommercial" => {
+            Ok(DistributionProfile::NonCommercial)
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid distribution_profile '{other}' (expected 'commercial' or 'non-commercial')"
+        ))),
+    }
+}
+
+fn handle_validate_asset_manifest(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let manifest: AssetPipelineManifest =
+        parse_typed_arg(map, "manifest_json", &["manifest"], "AssetPipelineManifest")?;
+    let profile_raw = opt_str(map, "distribution_profile")?
+        .or(opt_str(map, "profile")?)
+        .unwrap_or("commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    let summary = validate_asset_manifest(&manifest, profile);
+    let mesh_ok = summary.mesh_reports.iter().all(|r| r.issues.is_empty());
+    let atlas_ok = summary.atlas_error.is_none();
+    let materials_ok = summary.material_reports.iter().all(|r| r.issues.is_empty());
+    let audio_ok = summary.audio_report.passed;
+    let plans_ok = summary.craft_errors.is_empty();
+
+    Ok(json!({
+        "passed": summary.passed,
+        "valid": summary.passed,
+        "mesh_ok": mesh_ok,
+        "atlas_ok": atlas_ok,
+        "materials_ok": materials_ok,
+        "audio_ok": audio_ok,
+        "plans_ok": plans_ok,
+        "total_issues": summary.total_issues,
+        "summary": summary,
+    }))
+}
+
+fn handle_inspect_scene(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let doc: EfSceneDoc = parse_typed_arg(map, "scene_json", &["scene"], "EfSceneDoc")?;
+    let report = validate_scene_doc(&doc);
+    let digest = compute_scene_digest(&doc);
+
+    Ok(json!({
+        "valid": report.valid,
+        "schema_version": doc.schema_version,
+        "scene_id": doc.scene_id,
+        "title": doc.title,
+        "node_count": doc.nodes.len(),
+        "has_script_graph": doc.script_graph.is_some(),
+        "scene_digest": digest,
+        "scene_digest_hex": format!("{digest:016x}"),
+        "diagnostics": report,
+    }))
+}
+
+fn handle_apply_scene_edit(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let original: EfSceneDoc = parse_typed_arg(map, "scene_json", &["scene"], "EfSceneDoc")?;
+    let cmd: SceneEditCommand =
+        parse_typed_arg(map, "command_json", &["command"], "SceneEditCommand")?;
+    let dry_run = opt_bool(map, "dry_run", false)?;
+
+    let mut working = original.clone();
+    let mut history = SceneHistoryStack::new(DEFAULT_MAX_HISTORY_DEPTH);
+    let outcome = apply_edit(&mut working, &mut history, cmd)?;
+    let returned_scene = if dry_run { original } else { working };
+
+    Ok(json!({
+        "applied": !dry_run,
+        "dry_run": dry_run,
+        "scene_digest_before": outcome.digest_before,
+        "scene_digest_before_hex": format!("{:016x}", outcome.digest_before),
+        "scene_digest_after": outcome.digest_after,
+        "scene_digest_after_hex": format!("{:016x}", outcome.digest_after),
+        "outcome": outcome,
+        "scene": returned_scene,
+    }))
+}
+
+fn handle_validate_script_graph(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let raw_val: Value = if let Some(s) = opt_str(map, "script_graph_json")? {
+        serde_json::from_str(s).map_err(|err| {
+            EngineMcpError::InvalidParams(format!("invalid script_graph_json: {err}"))
+        })?
+    } else if let Some(v) = map.get("script_graph").filter(|v| !v.is_null()) {
+        v.clone()
+    } else if let Some(v) = map.get("graph").filter(|v| !v.is_null()) {
+        v.clone()
+    } else {
+        return Err(EngineMcpError::InvalidParams(
+            "missing required SceneScriptGraph parameter ('script_graph_json' or 'graph')"
+                .to_owned(),
+        ));
+    };
+
+    let graph: SceneScriptGraph =
+        if let Ok(g) = serde_json::from_value::<SceneScriptGraph>(raw_val.clone()) {
+            g
+        } else {
+            let doc: EfSceneDoc = serde_json::from_value(raw_val).map_err(|err| {
+                EngineMcpError::InvalidParams(format!(
+                    "payload is neither valid SceneScriptGraph nor EfSceneDoc JSON: {err}"
+                ))
+            })?;
+            doc.script_graph.ok_or_else(|| {
+                EngineMcpError::InvalidParams(
+                    "supplied EfSceneDoc contains no embedded script_graph".to_owned(),
+                )
+            })?
+        };
+
+    let report = validate_script_graph(&graph);
+    Ok(json!({
+        "valid": report.valid,
+        "graph_id": graph.graph_id,
+        "node_count": graph.nodes.len(),
+        "edge_count": graph.edges.len(),
+        "topological_order": report.topo_order,
+        "cycle_nodes": report.cycle_nodes,
+        "issues": report.issues,
+    }))
+}
+
+fn unique_smoke_temp_dir(label: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    std::env::temp_dir().join(format!(
+        "ef_engine_mcp_{label}_{}_{nanos}",
+        std::process::id()
+    ))
+}
+
+fn validate_safe_path(raw: &str, param_name: &str) -> Result<PathBuf, EngineMcpError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{param_name}' must be non-empty"
+        )));
+    }
+    if trimmed.contains('\0') {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{param_name}' must not contain null bytes"
+        )));
+    }
+    let path = Path::new(trimmed);
+    for component in path.components() {
+        if matches!(component, Component::ParentDir) {
+            return Err(EngineMcpError::InvalidParams(format!(
+                "parameter '{param_name}' must not contain '..' path traversal: '{trimmed}'"
+            )));
+        }
+    }
+    Ok(path.to_path_buf())
+}
+
+fn validate_safe_out_dir(raw: &str) -> Result<PathBuf, EngineMcpError> {
+    validate_safe_path(raw, "out_dir")
+}
+
+fn draft_report_to_json(report: &DraftPodReport) -> Value {
+    let all_decks_legal = report.seats.iter().all(|s| s.is_legal_commander_deck);
+    let seat_summaries: Vec<Value> = report
+        .seats
+        .iter()
+        .map(|s| {
+            json!({
+                "seat_index": s.seat_index,
+                "commander_id": s.commander_id.as_str(),
+                "commander_name": s.commander_name,
+                "commander_color_identity": s.commander_color_identity.to_string(),
+                "drafted_pool_size": s.drafted_pool_size,
+                "on_color_drafted_count": s.on_color_drafted_count,
+                "off_color_drafted_count": s.off_color_drafted_count,
+                "basic_filler_count": s.basic_filler_count,
+                "deck_total_size": s.deck_total_size,
+                "is_legal_commander_deck": s.is_legal_commander_deck,
+            })
+        })
+        .collect();
+
+    json!({
+        "seed": report.seed,
+        "draft_hash": report.draft_hash,
+        "draft_hash_hex": format!("{:016x}", report.draft_hash),
+        "total_pool_size": report.total_pool_size,
+        "drafted_count": report.total_drafted_cards,
+        "leftover_count": report.leftover_card_ids.len(),
+        "all_decks_legal": all_decks_legal,
+        "seat_summaries": seat_summaries,
+    })
+}
+
+fn count_by_rarity(cards: &[HsrCardSpec]) -> (usize, usize, usize, usize) {
+    let mut commons = 0usize;
+    let mut uncommons = 0usize;
+    let mut rares = 0usize;
+    let mut mythics = 0usize;
+    for card in cards {
+        match card.rarity {
+            CardRarity::Common => commons += 1,
+            CardRarity::Uncommon => uncommons += 1,
+            CardRarity::Rare => rares += 1,
+            CardRarity::Mythic => mythics += 1,
+        }
+    }
+    (commons, uncommons, rares, mythics)
+}
+
+fn summarize_planar_records(
+    set_key: &str,
+    set_code: &str,
+    records: &[PenaconyCardRecord],
+) -> Value {
+    let specs: Vec<HsrCardSpec> = records.iter().map(|r| r.spec.clone()).collect();
+    let (commons, uncommons, rares, mythics) = count_by_rarity(&specs);
+    let total_faces: usize = records.iter().map(PenaconyCardRecord::face_count).sum();
+    let designated_commanders = records
+        .iter()
+        .filter(|r| r.assets.is_designated_commander)
+        .count();
+    let hosiery_tagged_count = records
+        .iter()
+        .filter(|r| r.assets.hosiery_preset_key.is_some())
+        .count();
+    let boss_saga_cards = records
+        .iter()
+        .filter(|r| r.spec.boss_saga.is_some())
+        .count();
+    let sample_commanders: Vec<Value> = records
+        .iter()
+        .filter(|r| r.assets.is_designated_commander || r.spec.can_be_commander)
+        .take(10)
+        .map(|r| {
+            json!({
+                "id": r.spec.id.as_str(),
+                "collector_number": r.assets.collector_number,
+                "name": r.spec.name,
+                "back_face_name": r.assets.back_face_name,
+                "color_identity": r.spec.color_identity.to_string(),
+                "is_designated_commander": r.assets.is_designated_commander,
+                "summon_3d_archetype": r.assets.summon_3d_archetype,
+                "hosiery_preset_key": r.assets.hosiery_preset_key,
+            })
+        })
+        .collect();
+
+    json!({
+        "set": set_key,
+        "set_code": set_code,
+        "unique_cards": records.len(),
+        "total_faces": total_faces,
+        "commons": commons,
+        "uncommons": uncommons,
+        "rares": rares,
+        "mythics": mythics,
+        "designated_commanders": designated_commanders,
+        "double_faced_cards": total_faces.saturating_sub(records.len()),
+        "boss_saga_cards": boss_saga_cards,
+        "hosiery_tagged_count": hosiery_tagged_count,
+        "sample_commanders": sample_commanders,
+        "draft_sim": Value::Null,
+    })
+}
+
+fn handle_inspect_hsr_set(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let set_raw = opt_str(map, "set")?.unwrap_or("penacony");
+    let set_norm = set_raw.trim().to_ascii_lowercase();
+    let draft_sim = opt_bool(map, "draft_sim", false)?;
+    let seed = opt_u64(map, "seed", DEFAULT_CORPUS_SEED)?;
+
+    match set_norm.as_str() {
+        "penacony" => {
+            let stats = penacony_set_stats();
+            let records = penacony_full_set();
+            let hosiery_tagged_count = records
+                .iter()
+                .filter(|r| r.assets.hosiery_preset_key.is_some())
+                .count();
+            let sample_commanders: Vec<Value> = records
+                .iter()
+                .filter(|r| r.assets.is_designated_commander)
+                .map(|r| {
+                    json!({
+                        "id": r.spec.id.as_str(),
+                        "collector_number": r.assets.collector_number,
+                        "name": r.spec.name,
+                        "back_face_name": r.assets.back_face_name,
+                        "color_identity": r.spec.color_identity.to_string(),
+                        "summon_3d_archetype": r.assets.summon_3d_archetype,
+                        "hosiery_preset_key": r.assets.hosiery_preset_key,
+                    })
+                })
+                .collect();
+            let draft_payload = if draft_sim {
+                Some(draft_report_to_json(&simulate_penacony_draft(seed)?))
+            } else {
+                None
+            };
+
+            Ok(json!({
+                "set": "penacony",
+                "unique_cards": stats.total_cards,
+                "total_faces": stats.total_faces,
+                "commons": stats.common.total(),
+                "uncommons": stats.uncommon.total(),
+                "rares": stats.rare.total(),
+                "mythics": stats.mythic.total(),
+                "designated_commanders": stats.designated_commanders,
+                "double_faced_cards": stats.double_faced_cards,
+                "hosiery_tagged_count": hosiery_tagged_count,
+                "sample_commanders": sample_commanders,
+                "rarity_breakdown": {
+                    "common": stats.common,
+                    "uncommon": stats.uncommon,
+                    "rare": stats.rare,
+                    "mythic": stats.mythic,
+                },
+                "draft_sim": draft_payload,
+            }))
+        }
+        "penacony-set2" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(
+                    "draft_sim is only supported for set 'penacony' or 'all', got 'penacony-set2'"
+                        .to_owned(),
+                ));
+            }
+            let records = penacony_set2();
+            debug_assert_eq!(records.len(), PENACONY_SET2_SIZE);
+            Ok(summarize_planar_records("penacony-set2", "PE2", &records))
+        }
+        "xianzhou" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(
+                    "draft_sim is only supported for set 'penacony' or 'all', got 'xianzhou'"
+                        .to_owned(),
+                ));
+            }
+            let records = xianzhou_luofu_set();
+            debug_assert_eq!(records.len(), XIANZHOU_LUOFU_SET_SIZE);
+            Ok(summarize_planar_records("xianzhou", "XLU", &records))
+        }
+        "amphoreus" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(
+                    "draft_sim is only supported for set 'penacony' or 'all', got 'amphoreus'"
+                        .to_owned(),
+                ));
+            }
+            let records = amphoreus_set();
+            debug_assert_eq!(records.len(), AMPHOREUS_SET_SIZE);
+            Ok(summarize_planar_records("amphoreus", "AMP", &records))
+        }
+        "hss" | "jarilo-vi" => {
+            if draft_sim {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "draft_sim is only supported for set 'penacony' or 'all', got '{set_norm}'"
+                )));
+            }
+            let cards = if set_norm == "hss" {
+                hss_set()
+            } else {
+                jarilo_set()
+            };
+            let (commons, uncommons, rares, mythics) = count_by_rarity(&cards);
+            let inputs: Vec<CardAssetInput> = cards
+                .iter()
+                .enumerate()
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect();
+            let hosiery_tagged_count = inputs
+                .iter()
+                .filter(|inp| inp.hosiery_preset_key.is_some())
+                .count();
+            let sample_commanders: Vec<Value> = cards
+                .iter()
+                .filter(|c| c.can_be_commander)
+                .take(5)
+                .map(|c| {
+                    json!({
+                        "id": c.id.as_str(),
+                        "name": c.name,
+                        "color_identity": c.color_identity.to_string(),
+                        "set": c.set.as_code(),
+                    })
+                })
+                .collect();
+
+            Ok(json!({
+                "set": set_norm,
+                "unique_cards": cards.len(),
+                "total_faces": cards.len(),
+                "commons": commons,
+                "uncommons": uncommons,
+                "rares": rares,
+                "mythics": mythics,
+                "designated_commanders": 0,
+                "double_faced_cards": 0,
+                "hosiery_tagged_count": hosiery_tagged_count,
+                "sample_commanders": sample_commanders,
+                "draft_sim": Value::Null,
+            }))
+        }
+        "all" => {
+            let records = all_hsr_card_records();
+            debug_assert_eq!(records.len(), ALL_HSR_RECORDS_SIZE);
+            let exp_stats = planar_expansion_stats();
+            let core_cards = full_catalog();
+            let (core_commons, core_uncommons, core_rares, core_mythics) =
+                count_by_rarity(&core_cards);
+            let specs: Vec<HsrCardSpec> = records.iter().map(|r| r.spec.clone()).collect();
+            let (commons, uncommons, rares, mythics) = count_by_rarity(&specs);
+            let hosiery_tagged_count = records
+                .iter()
+                .filter(|r| r.assets.hosiery_preset_key.is_some())
+                .count();
+            let designated_commanders = records
+                .iter()
+                .filter(|r| r.assets.is_designated_commander)
+                .count();
+            let sample_commanders: Vec<Value> = records
+                .iter()
+                .filter(|r| r.assets.is_designated_commander)
+                .map(|r| {
+                    json!({
+                        "id": r.spec.id.as_str(),
+                        "collector_number": r.assets.collector_number,
+                        "name": r.spec.name,
+                        "back_face_name": r.assets.back_face_name,
+                        "color_identity": r.spec.color_identity.to_string(),
+                        "summon_3d_archetype": r.assets.summon_3d_archetype,
+                        "hosiery_preset_key": r.assets.hosiery_preset_key,
+                    })
+                })
+                .collect();
+            let draft_payload = if draft_sim {
+                Some(draft_report_to_json(&simulate_penacony_draft(seed)?))
+            } else {
+                None
+            };
+
+            Ok(json!({
+                "set": "all",
+                "unique_cards": exp_stats.total_cards,
+                "full_descriptor_cards": exp_stats.total_cards,
+                "total_faces": exp_stats.total_faces,
+                "expansion_cards": exp_stats.expansion_cards,
+                "commons": commons,
+                "uncommons": uncommons,
+                "rares": rares,
+                "mythics": mythics,
+                "designated_commanders": designated_commanders,
+                "double_faced_cards": exp_stats.total_faces.saturating_sub(exp_stats.total_cards),
+                "boss_saga_cards": exp_stats.boss_saga_cards,
+                "hosiery_tagged_count": hosiery_tagged_count,
+                "core_catalog_cards": core_cards.len(),
+                "core_catalog": {
+                    "unique_cards": core_cards.len(),
+                    "commons": core_commons,
+                    "uncommons": core_uncommons,
+                    "rares": core_rares,
+                    "mythics": core_mythics,
+                },
+                "planar_expansion": exp_stats,
+                "sample_commanders": sample_commanders,
+                "draft_sim": draft_payload,
+            }))
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', 'amphoreus', 'hss', 'jarilo-vi', or 'all')"
+        ))),
+    }
+}
+
+fn handle_generate_card_assets(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let set_norm = opt_str(map, "set")?
+        .unwrap_or("penacony")
+        .trim()
+        .to_ascii_lowercase();
+    let out_dir_raw = opt_str(map, "out_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'out_dir'".to_owned())
+    })?;
+    let out_dir = validate_safe_out_dir(out_dir_raw)?;
+    let scope = opt_str(map, "scope")?
+        .unwrap_or("mythics")
+        .trim()
+        .to_ascii_lowercase();
+    let profile_raw = opt_str(map, "profile")?.unwrap_or("non-commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    let (set_code, inputs): (&str, Vec<CardAssetInput>) = match (set_norm.as_str(), scope.as_str())
+    {
+        ("penacony", "mythics") => ("pen", penacony_mythic_asset_inputs()),
+        ("penacony", "full") => ("pen", penacony_asset_inputs()),
+        ("hss", "mythics") => (
+            "hss",
+            hss_set()
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.rarity == CardRarity::Mythic)
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        ("hss", "full") => (
+            "hss",
+            hss_set()
+                .iter()
+                .enumerate()
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        ("jarilo-vi", "mythics") => (
+            "jrl",
+            jarilo_set()
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.rarity == CardRarity::Mythic)
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        ("jarilo-vi", "full") => (
+            "jrl",
+            jarilo_set()
+                .iter()
+                .enumerate()
+                .map(|(i, s)| CardAssetInput::from_hsr_spec(s, i))
+                .collect(),
+        ),
+        (set_other, scope_other) => {
+            if !matches!(set_other, "penacony" | "hss" | "jarilo-vi") {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "invalid set '{set_other}' (expected 'penacony', 'hss', or 'jarilo-vi')"
+                )));
+            }
+            return Err(EngineMcpError::InvalidParams(format!(
+                "invalid scope '{scope_other}' (expected 'mythics' or 'full')"
+            )));
+        }
+    };
+
+    let config = CardAssetBuildConfig {
+        distribution_profile: profile,
+        ..CardAssetBuildConfig::default()
+    };
+    let start = Instant::now();
+    let report = generate_card_assets_for_inputs(set_code, &inputs, &out_dir, &config)?;
+    let elapsed_ms_val = elapsed_ms(start);
+    let total_bytes = report.total_svg_bytes
+        + report.total_png_bytes
+        + report.total_glb_bytes
+        + report.total_wav_bytes
+        + report.total_sidecar_bytes;
+    let passed = report.mesh_validation_passed
+        && report.material_validation_passed
+        && report.audio_validation_passed;
+
+    Ok(json!({
+        "passed": passed,
+        "set": set_norm,
+        "set_code": report.set_code,
+        "scope": scope,
+        "profile": match profile {
+            DistributionProfile::Commercial => "commercial",
+            DistributionProfile::NonCommercial => "non-commercial",
+        },
+        "out_dir": out_dir.display().to_string(),
+        "manifest_path": out_dir.join("set_asset_manifest.json").display().to_string(),
+        "total_cards": report.total_cards,
+        "total_svg_bytes": report.total_svg_bytes,
+        "total_png_bytes": report.total_png_bytes,
+        "total_glb_bytes": report.total_glb_bytes,
+        "total_wav_bytes": report.total_wav_bytes,
+        "total_sidecar_bytes": report.total_sidecar_bytes,
+        "total_bytes": total_bytes,
+        "atlas_width": report.atlas_width,
+        "atlas_height": report.atlas_height,
+        "atlas_utilization": report.atlas_utilization,
+        "mesh_validation_passed": report.mesh_validation_passed,
+        "material_validation_passed": report.material_validation_passed,
+        "audio_validation_passed": report.audio_validation_passed,
+        "craft_plan_count": report.craft_plan_count,
+        "bundle_hash": report.bundle_hash,
+        "bundle_hash_hex": format!("{:016x}", report.bundle_hash),
+        "elapsed_ms": elapsed_ms_val,
+    }))
+}
+
+fn parse_import_format(raw: &str) -> Result<Option<ImportFormat>, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Ok(None),
+        "mtgjson-set" | "mtgjson_set" | "mtg_json_set" => Ok(Some(ImportFormat::MtgJsonSet)),
+        "mtgjson-atomic" | "mtgjson_atomic" | "mtg_json_atomic" => {
+            Ok(Some(ImportFormat::MtgJsonAtomic))
+        }
+        "scryfall" | "scryfall-list" | "scryfall_list" => Ok(Some(ImportFormat::ScryfallList)),
+        "hsr-custom" | "custom-hsr" | "custom_hsr_set" => Ok(Some(ImportFormat::CustomHsrSet)),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid format '{other}' (expected 'auto', 'mtgjson-set', 'mtgjson-atomic', 'scryfall', or 'hsr-custom')"
+        ))),
+    }
+}
+
+fn read_gitattributes_policy(
+    explicit_path: Option<&str>,
+) -> Result<(String, String), EngineMcpError> {
+    if let Some(raw) = explicit_path {
+        let path = validate_safe_path(raw, "gitattributes_path")?;
+        let text = fs::read_to_string(&path)?;
+        return Ok((path.display().to_string(), text));
+    }
+    if let Some(default_path) = resolve_default_gitattributes_path() {
+        let text = fs::read_to_string(&default_path)?;
+        return Ok((default_path.display().to_string(), text));
+    }
+    Ok((
+        "canonical_default".to_owned(),
+        canonical_gitattributes().to_owned(),
+    ))
+}
+
+fn load_and_synthesize_import(
+    map: &serde_json::Map<String, Value>,
+) -> Result<ef_mtg_importer::SetImportReport, EngineMcpError> {
+    let input_path_opt = opt_str(map, "input_path")?;
+    let inline_json_opt = opt_str(map, "json")?;
+
+    let raw_json = match (input_path_opt, inline_json_opt) {
+        (Some(_), Some(_)) => {
+            return Err(EngineMcpError::InvalidParams(
+                "provide either 'input_path' or 'json', not both".to_owned(),
+            ));
+        }
+        (Some(raw_path), None) => {
+            let safe_path = validate_safe_path(raw_path, "input_path")?;
+            fs::read_to_string(&safe_path)?
+        }
+        (None, Some(raw)) => raw.to_owned(),
+        (None, None) => {
+            return Err(EngineMcpError::InvalidParams(
+                "missing required parameter: provide 'input_path' or 'json'".to_owned(),
+            ));
+        }
+    };
+
+    let format_raw = opt_str(map, "format")?.unwrap_or("auto");
+    let format_override = parse_import_format(format_raw)?;
+    let normalized = match format_override {
+        Some(fmt) => parse_set_import(fmt, &raw_json)?,
+        None => parse_auto_detect(&raw_json)?,
+    };
+
+    let cr_text = match opt_str(map, "cr_rules_path")? {
+        Some(raw_cr) => {
+            let safe_cr = validate_safe_path(raw_cr, "cr_rules_path")?;
+            Some(fs::read_to_string(&safe_cr)?)
+        }
+        None => {
+            let default_cr = resolve_default_cr_path();
+            default_cr
+                .is_file()
+                .then(|| fs::read_to_string(&default_cr).ok())
+                .flatten()
+        }
+    };
+
+    Ok(synthesize_set_rules(&normalized, cr_text.as_deref()))
+}
+
+fn ensure_parent_dir(path: &Path) -> Result<(), EngineMcpError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(())
+}
+
+fn handle_import_mtg_set(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let report = load_and_synthesize_import(map)?;
+    let lane_count_raw = opt_u64(map, "lane_count", DEFAULT_SWARM_LANE_COUNT as u64)?;
+    if lane_count_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'lane_count' must be >= 1".to_owned(),
+        ));
+    }
+    let lane_count = usize::try_from(lane_count_raw)
+        .unwrap_or(DEFAULT_SWARM_LANE_COUNT)
+        .min(64);
+
+    let mut worklist_hash: Option<u64> = None;
+    let mut worklist_hash_hex: Option<String> = None;
+    let mut written_worklist: Option<String> = None;
+    if let Some(raw_out) = opt_str(map, "out_worklist")? {
+        let out_path = validate_safe_path(raw_out, "out_worklist")?;
+        let worklist = build_swarm_worklist(&report, lane_count);
+        ensure_parent_dir(&out_path)?;
+        let serialized = serde_json::to_string_pretty(&worklist)?;
+        fs::write(&out_path, serialized)?;
+        worklist_hash = Some(worklist.worklist_hash);
+        worklist_hash_hex = Some(format!("{:016x}", worklist.worklist_hash));
+        written_worklist = Some(out_path.display().to_string());
+    }
+
+    let mut code_hash: Option<u64> = None;
+    let mut code_hash_hex: Option<String> = None;
+    let mut written_rust: Option<String> = None;
+    if let Some(raw_rust) = opt_str(map, "out_rust")? {
+        let out_path = validate_safe_path(raw_rust, "out_rust")?;
+        let bundle = generate_rust_set_module(&report);
+        ensure_parent_dir(&out_path)?;
+        fs::write(&out_path, &bundle.module_code)?;
+        code_hash = Some(bundle.code_hash);
+        code_hash_hex = Some(format!("{:016x}", bundle.code_hash));
+        written_rust = Some(out_path.display().to_string());
+    }
+
+    Ok(json!({
+        "set_code": report.set_code,
+        "set_name": report.set_name,
+        "source_format": report.source_format.as_str(),
+        "total_cards": report.total_cards,
+        "auto_complete_count": report.auto_complete_count,
+        "partial_assist_count": report.partial_assist_count,
+        "manual_swarm_count": report.manual_swarm_count,
+        "auto_synthesis_pct": report.auto_synthesis_pct,
+        "import_hash": report.import_hash,
+        "import_hash_hex": format!("{:016x}", report.import_hash),
+        "cards": report.cards,
+        "code_hash": code_hash,
+        "code_hash_hex": code_hash_hex,
+        "worklist_hash": worklist_hash,
+        "worklist_hash_hex": worklist_hash_hex,
+        "out_worklist": written_worklist,
+        "out_rust": written_rust,
+    }))
+}
+
+fn handle_plan_swarm_rule_worklist(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let lanes_raw = opt_u64(map, "lanes", DEFAULT_SWARM_LANE_COUNT as u64)?;
+    if lanes_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'lanes' must be >= 1".to_owned(),
+        ));
+    }
+    let lanes = usize::try_from(lanes_raw)
+        .unwrap_or(DEFAULT_SWARM_LANE_COUNT)
+        .min(64);
+    let report = load_and_synthesize_import(map)?;
+    let worklist = build_swarm_worklist(&report, lanes);
+
+    Ok(json!({
+        "set_code": worklist.set_code,
+        "total_tasks": worklist.total_tasks,
+        "lane_count": worklist.lane_count,
+        "worklist_hash": worklist.worklist_hash,
+        "worklist_hash_hex": format!("{:016x}", worklist.worklist_hash),
+        "lanes": worklist.lanes,
+    }))
+}
+
+fn handle_audit_lfs_assets(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let dir_raw = opt_str(map, "dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'dir'".to_owned())
+    })?;
+    let dir = validate_safe_path(dir_raw, "dir")?;
+    let (gitattributes_source, gitattributes) =
+        read_gitattributes_policy(opt_str(map, "gitattributes_path")?)?;
+    let max_non_lfs_bytes = opt_u64(map, "max_non_lfs_bytes", DEFAULT_MAX_NON_LFS_BYTES)?;
+    let include_entries = opt_bool(map, "include_entries", false)?;
+
+    let virtual_prefix = match opt_str(map, "virtual_prefix")? {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.contains('\0') {
+                return Err(EngineMcpError::InvalidParams(
+                    "parameter 'virtual_prefix' must not contain null bytes".to_owned(),
+                ));
+            }
+            if Path::new(trimmed)
+                .components()
+                .any(|c| matches!(c, Component::ParentDir))
+            {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "parameter 'virtual_prefix' must not contain '..' path traversal: '{trimmed}'"
+                )));
+            }
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        None => None,
+    };
+
+    let report = match virtual_prefix.as_deref() {
+        Some(prefix) => {
+            audit_lfs_directory_with_prefix(&dir, prefix, &gitattributes, max_non_lfs_bytes)?
+        }
+        None => audit_lfs_directory(&dir, &gitattributes, max_non_lfs_bytes)?,
+    };
+
+    let mut payload = json!({
+        "root_dir": report.root_dir,
+        "passed": report.passed,
+        "total_files": report.total_files,
+        "lfs_tracked_files": report.lfs_tracked_files,
+        "plain_text_files": report.plain_text_files,
+        "untracked_large_binaries": report.untracked_large_binaries,
+        "total_lfs_bytes": report.total_lfs_bytes,
+        "max_non_lfs_bytes": max_non_lfs_bytes,
+        "manifest_hash": report.manifest_hash,
+        "manifest_hash_hex": format!("{:016x}", report.manifest_hash),
+        "virtual_prefix": virtual_prefix,
+        "gitattributes_source": gitattributes_source,
+        "entry_count": report.entries.len(),
+    });
+    if include_entries && let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert("entries".to_owned(), serde_json::to_value(&report.entries)?);
+    }
+    Ok(payload)
+}
+
+fn run_importer_and_lfs_ci_check() -> (bool, String) {
+    let fixture = r#"[
+  {
+    "name": "Lightning Bolt",
+    "set": "efx",
+    "set_name": "Elysian CI Fixture",
+    "collector_number": "001",
+    "mana_cost": "{R}",
+    "type_line": "Instant",
+    "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+    "color_identity": ["R"]
+  },
+  {
+    "name": "Shahrazad",
+    "set": "efx",
+    "collector_number": "002",
+    "mana_cost": "{W}{W}",
+    "type_line": "Sorcery",
+    "oracle_text": "Players play a Magic subgame, using their libraries as their decks. Each player who doesn't win the subgame loses half their life, rounded up.",
+    "color_identity": ["W"]
+  },
+  {
+    "name": "Astral Express Ticket",
+    "set": "efx",
+    "collector_number": "003",
+    "mana_cost": "{2}",
+    "type_line": "Artifact",
+    "oracle_text": "Draw two cards.",
+    "color_identity": []
+  }
+]"#;
+
+    let parsed = match parse_auto_detect(fixture) {
+        Ok(p) => p,
+        Err(err) => return (false, format!("fixture parse failed: {err}")),
+    };
+    let hsr_sample_ok = hss_set()
+        .into_iter()
+        .take(1)
+        .collect::<Vec<_>>()
+        .first()
+        .is_some_and(|card| {
+            serde_json::to_string(&json!({
+                "set_code": "HSS",
+                "set_name": "Herta Space Station",
+                "cards": [card],
+            }))
+            .ok()
+            .and_then(|raw| parse_auto_detect(&raw).ok())
+            .is_some_and(|imp| {
+                imp.source_format == ImportFormat::CustomHsrSet && imp.cards.len() == 1
+            })
+        });
+
+    let report = synthesize_set_rules(&parsed, None);
+    let tiers_ok = report.total_cards == 3
+        && report.auto_complete_count >= 1
+        && report.manual_swarm_count >= 1;
+
+    let wl_a = build_swarm_worklist(&report, 2);
+    let wl_b = build_swarm_worklist(&report, 2);
+    let worklist_ok =
+        wl_a.lane_count == 2 && wl_a.total_tasks >= 1 && wl_a.worklist_hash == wl_b.worklist_hash;
+
+    let code_a = generate_rust_set_module(&report);
+    let code_b = generate_rust_set_module(&report);
+    let codegen_ok = !code_a.module_code.is_empty() && code_a.code_hash == code_b.code_hash;
+
+    let (_, gitattrs) = match read_gitattributes_policy(None) {
+        Ok(pair) => pair,
+        Err(err) => return (false, format!("gitattributes read failed: {err}")),
+    };
+
+    let tmp_root = unique_smoke_temp_dir("importer_lfs_ci");
+    let clean_dir = tmp_root.join("clean");
+    let bad_dir = tmp_root.join("bad");
+    let write_res = (|| -> Result<(), std::io::Error> {
+        fs::create_dir_all(&clean_dir)?;
+        fs::create_dir_all(&bad_dir)?;
+        fs::write(clean_dir.join("card.png"), [0x89, b'P', b'N', b'G', 0, 1])?;
+        fs::write(clean_dir.join("slab.glb"), [b'g', b'l', b'T', b'F', 2, 0])?;
+        fs::write(clean_dir.join("cue.wav"), [b'R', b'I', b'F', b'F', 0, 0])?;
+        fs::write(clean_dir.join("card.svg"), b"<svg></svg>")?;
+        fs::write(clean_dir.join("manifest.json"), b"{}")?;
+        fs::write(bad_dir.join("untracked_blob.bin"), vec![0u8; 110_000])?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_dir_all(&tmp_root);
+        return (false, format!("temp fixture write failed: {err}"));
+    }
+
+    let clean_audit = audit_lfs_directory_with_prefix(
+        &clean_dir,
+        "assets/generated_cards/ci_smoke",
+        &gitattrs,
+        DEFAULT_MAX_NON_LFS_BYTES,
+    );
+    let bad_audit = audit_lfs_directory(&bad_dir, &gitattrs, DEFAULT_MAX_NON_LFS_BYTES);
+    let _ = fs::remove_dir_all(&tmp_root);
+
+    let (clean_ok, clean_tracked) = match clean_audit {
+        Ok(rep) => (
+            rep.passed && rep.lfs_tracked_files == 3,
+            rep.lfs_tracked_files,
+        ),
+        Err(err) => return (false, format!("clean LFS audit failed: {err}")),
+    };
+    let bad_blocked = match bad_audit {
+        Ok(rep) => !rep.passed && !rep.untracked_large_binaries.is_empty(),
+        Err(err) => return (false, format!("bad LFS audit failed: {err}")),
+    };
+
+    let ok = hsr_sample_ok && tiers_ok && worklist_ok && codegen_ok && clean_ok && bad_blocked;
+    let detail = format!(
+        "auto={}, partial={}, manual={}, hsr_sample={hsr_sample_ok}, worklist_hash={:016x}, code_hash={:016x}, clean_lfs_tracked={clean_tracked}, bad_bin_blocked={bad_blocked}",
+        report.auto_complete_count,
+        report.partial_assist_count,
+        report.manual_swarm_count,
+        wl_a.worklist_hash,
+        code_a.code_hash,
+    );
+    (ok, detail)
+}
+
+fn build_hosiery_sidecar_for_denier(denier: f32) -> Result<HosierySidecarSpec, EngineMcpError> {
+    if !denier.is_finite() || denier <= 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'hosiery_denier' must be finite and strictly positive".to_owned(),
+        ));
+    }
+    let extinction_sigma = (denier / 15.0) * 16.0;
+    let rest_thickness = (0.02 + denier * 0.0012).clamp(0.02, 0.14);
+    let payload = json!({
+        "preset": null,
+        "optical_params": {
+            "denier": denier,
+            "extinction_sigma": extinction_sigma,
+            "rest_thickness": rest_thickness,
+            "sheen_strength": 0.42,
+            "anisotropy": 0.78,
+            "pattern": "SolidWeave",
+            "lattice_pitch_mm": 0.30,
+            "cord_radius_mm": 0.03,
+            "knot_bulge_strength": 0.0
+        },
+        "min_transmittance": 0.0,
+        "max_transmittance": 1.0,
+        "max_absorption_sigma": 200.0,
+        "guide_buffer_checksum": 1,
+        "guide_buffer_len": 1
+    });
+    serde_json::from_value(payload).map_err(|err| {
+        EngineMcpError::CheckFailed(format!("failed to construct hosiery optical params: {err}"))
+    })
+}
+
+fn render_profile_fixture(
+    profile: &str,
+    vram_override: Option<u32>,
+) -> Result<
+    (
+        HardwareCapabilities,
+        TargetProfile,
+        FrameTimingSample,
+        VramArenaUsage,
+    ),
+    EngineMcpError,
+> {
+    match profile {
+        "desktop-120" => {
+            let vram_mb = vram_override.unwrap_or(16_384);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::VulkanRayQuery,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::Full,
+                tensor_ml_tier: CapabilityLevel::Full,
+                omm_ser_support: CapabilityLevel::Full,
+                max_ray_depth: 4,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::HardwareAssisted,
+                features: RtFeatureFlags::RAY_QUERY
+                    .union(RtFeatureFlags::RT_PIPELINE)
+                    .union(RtFeatureFlags::OPACITY_MICROMAPS)
+                    .union(RtFeatureFlags::SHADER_EXECUTION_REORDERING)
+                    .union(RtFeatureFlags::COOPERATIVE_MATRIX)
+                    .union(RtFeatureFlags::FRAME_GEN),
+            };
+            let timing = FrameTimingSample {
+                total_ms: 7.2,
+                bvh_build_ms: 0.6,
+                pathtrace_ms: 4.1,
+                upscale_ms: 1.5,
+                ui_ms: 0.8,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 128,
+                radiance_cache_mb: 32,
+                upscaler_mb: 96,
+                textures_mb: 256,
+            };
+            Ok((caps, TargetProfile::Desktop120Hz, timing, vram))
+        }
+        "desktop-60" => {
+            let vram_mb = vram_override.unwrap_or(8_192);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::VulkanRayQuery,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::Full,
+                tensor_ml_tier: CapabilityLevel::Basic,
+                omm_ser_support: CapabilityLevel::Basic,
+                max_ray_depth: 3,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::OpticalFlow,
+                features: RtFeatureFlags::RAY_QUERY.union(RtFeatureFlags::RT_PIPELINE),
+            };
+            let timing = FrameTimingSample {
+                total_ms: 12.8,
+                bvh_build_ms: 0.9,
+                pathtrace_ms: 7.2,
+                upscale_ms: 2.8,
+                ui_ms: 1.2,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 128,
+                radiance_cache_mb: 0,
+                upscaler_mb: 96,
+                textures_mb: 256,
+            };
+            Ok((caps, TargetProfile::Desktop60Hz, timing, vram))
+        }
+        "handheld" => {
+            let vram_mb = vram_override.unwrap_or(4_096);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::VulkanRayQuery,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::Basic,
+                tensor_ml_tier: CapabilityLevel::None,
+                omm_ser_support: CapabilityLevel::None,
+                max_ray_depth: 2,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::OpticalFlow,
+                features: RtFeatureFlags::RAY_QUERY,
+            };
+            let timing = FrameTimingSample {
+                total_ms: 14.2,
+                bvh_build_ms: 1.2,
+                pathtrace_ms: 6.5,
+                upscale_ms: 4.0,
+                ui_ms: 1.5,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 48,
+                radiance_cache_mb: 0,
+                upscaler_mb: 36,
+                textures_mb: 128,
+            };
+            Ok((caps, TargetProfile::Handheld60Hz, timing, vram))
+        }
+        "mobile" => {
+            let vram_mb = vram_override.unwrap_or(2_048);
+            let caps = HardwareCapabilities {
+                api: GraphicsApiKind::WebGpuCompute,
+                vram_mb,
+                rt_cores_tier: CapabilityLevel::None,
+                tensor_ml_tier: CapabilityLevel::None,
+                omm_ser_support: CapabilityLevel::None,
+                max_ray_depth: 1,
+                supports_frame_gen: ef_render_pathtrace::FrameGenSupport::Unavailable,
+                features: RtFeatureFlags::NONE,
+            };
+            let timing = FrameTimingSample {
+                total_ms: 24.5,
+                bvh_build_ms: 2.1,
+                pathtrace_ms: 12.4,
+                upscale_ms: 6.0,
+                ui_ms: 2.5,
+            };
+            let vram = VramArenaUsage {
+                geometry_mb: 24,
+                radiance_cache_mb: 0,
+                upscaler_mb: 24,
+                textures_mb: 48,
+            };
+            Ok((caps, TargetProfile::MobileWebGpu30Hz, timing, vram))
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid profile '{other}' (expected 'desktop-120', 'desktop-60', 'handheld', or 'mobile')"
+        ))),
+    }
+}
+
+fn build_smoke_bvh() -> BvhTree {
+    let tris = vec![
+        Triangle::new(
+            PtVec3::new(-1.0, -1.0, 2.0),
+            PtVec3::new(1.0, -1.0, 2.0),
+            PtVec3::new(1.0, 1.0, 2.0),
+            7,
+        ),
+        Triangle::new(
+            PtVec3::new(-1.0, -1.0, 2.0),
+            PtVec3::new(1.0, 1.0, 2.0),
+            PtVec3::new(-1.0, 1.0, 2.0),
+            7,
+        ),
+    ];
+    BvhTree::build(tris)
+}
+
+fn handle_select_render_tier(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let profile_raw = opt_str(map, "profile")?
+        .unwrap_or("desktop-120")
+        .trim()
+        .to_ascii_lowercase();
+    let vram_override = match map.get("vram_mb") {
+        None | Some(Value::Null) => None,
+        Some(_) => {
+            let val = opt_u64(map, "vram_mb", 0)?;
+            let parsed = u32::try_from(val).map_err(|_err| {
+                EngineMcpError::InvalidParams("parameter 'vram_mb' exceeds u32::MAX".to_owned())
+            })?;
+            Some(parsed)
+        }
+    };
+    let denier = opt_f64(map, "hosiery_denier", 15.0)? as f32;
+
+    let (caps, target_profile, timing, vram) = render_profile_fixture(&profile_raw, vram_override)?;
+    let tier_plan = pathtrace_select_tier(&caps);
+
+    let bvh = build_smoke_bvh();
+    let ray = Ray::new(
+        PtVec3::new(0.0, 0.0, 0.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.001,
+        100.0,
+    );
+    let ray_hit = bvh.intersect_ray(&ray);
+
+    let sidecar = build_hosiery_sidecar_for_denier(denier)?;
+    let bounce =
+        evaluate_hosiery_ray_bounce(&sidecar.optical_params, 1.15, 1.05, 0.85, [0.25, 0.5])?;
+    let energy_conserved = bounce.energy_sum.is_finite() && bounce.energy_sum <= 1.0 + 1e-5;
+
+    let frame_budget = audit_frame_budget(target_profile, &timing, &vram);
+    let passed = ray_hit.is_some() && energy_conserved && frame_budget.passed;
+
+    Ok(json!({
+        "profile": profile_raw,
+        "passed": passed,
+        "tier_plan": tier_plan,
+        "bvh_smoke": {
+            "triangle_count": bvh.triangle_count(),
+            "node_count": bvh.node_count(),
+            "hit": ray_hit.is_some(),
+            "hit_t": ray_hit.map(|h| h.t),
+            "material_id": ray_hit.map(|h| h.material_id),
+        },
+        "hosiery_bounce": {
+            "denier": denier,
+            "transmittance": bounce.transmittance,
+            "reflectance": bounce.reflectance,
+            "absorbed": bounce.absorbed,
+            "fishnet_coverage": bounce.fishnet_coverage,
+            "energy_sum": bounce.energy_sum,
+            "energy_conserved": energy_conserved,
+        },
+        "frame_budget": frame_budget,
+    }))
+}
+
+fn handle_retarget_humanoid_clip(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let source_scale = opt_f64(map, "source_scale", 1.80)? as f32;
+    let target_scale = opt_f64(map, "target_scale", 1.52)? as f32;
+    if !source_scale.is_finite() || source_scale <= 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'source_scale' must be finite and strictly positive".to_owned(),
+        ));
+    }
+    if !target_scale.is_finite() || target_scale <= 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'target_scale' must be finite and strictly positive".to_owned(),
+        ));
+    }
+    let gesture = opt_str(map, "gesture")?
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .unwrap_or("speak_calm");
+
+    let source = HumanoidSkeleton::standard_vrm_skeleton(source_scale);
+    let target = HumanoidSkeleton::standard_vrm_skeleton(target_scale);
+    let clip = build_stage3d_beat_clip(gesture);
+    let retargeted = retarget_clip(
+        &source,
+        &target,
+        &clip,
+        &RetargetConfig {
+            extract_root_motion: true,
+            clamp_floor_y: true,
+        },
+    )?;
+    let mid_frame = sample_clip(&retargeted.clip, retargeted.clip.duration_secs * 0.5);
+    let world_poses = target.compute_world_poses(&mid_frame.poses)?;
+    let capsules = extract_cloth_collider_capsules(&target, &world_poses);
+    let bone_count = target.bones.len();
+    let capsule_count = capsules.len();
+    let passed = bone_count == 19 && capsule_count == 8 && retargeted.max_quat_norm_err < 1e-4;
+
+    Ok(json!({
+        "passed": passed,
+        "source_scale": source_scale,
+        "target_scale": target_scale,
+        "gesture": gesture,
+        "clip_name": retargeted.clip.name,
+        "duration_secs": retargeted.clip.duration_secs,
+        "hip_scale_ratio": retargeted.hip_scale_ratio,
+        "max_quat_norm_err": retargeted.max_quat_norm_err,
+        "bone_count": bone_count,
+        "capsule_count": capsule_count,
+        "root_motion": retargeted.root_motion,
+        "capsules": capsules,
+    }))
+}
+
+fn parse_gizmo_mode(raw: &str) -> Result<GizmoMode, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "translate" => Ok(GizmoMode::Translate),
+        "rotate" => Ok(GizmoMode::Rotate),
+        "scale" => Ok(GizmoMode::Scale),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid gizmo mode '{other}' (expected 'translate', 'rotate', or 'scale')"
+        ))),
+    }
+}
+
+fn parse_gizmo_axis(raw: &str) -> Result<GizmoAxis, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "x" => Ok(GizmoAxis::X),
+        "y" => Ok(GizmoAxis::Y),
+        "z" => Ok(GizmoAxis::Z),
+        "xy" => Ok(GizmoAxis::XY),
+        "xz" => Ok(GizmoAxis::XZ),
+        "yz" => Ok(GizmoAxis::YZ),
+        "uniform" => Ok(GizmoAxis::Uniform),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid gizmo axis '{other}' (expected 'x', 'y', 'z', 'xy', 'xz', 'yz', or 'uniform')"
+        ))),
+    }
+}
+
+fn handle_apply_gizmo_edit(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let scene_path_opt = opt_str(map, "scene_path")?;
+    let scene_json_opt = opt_str(map, "scene_json")?;
+    let raw_scene = match (scene_path_opt, scene_json_opt) {
+        (Some(_), Some(_)) => {
+            return Err(EngineMcpError::InvalidParams(
+                "provide either 'scene_path' or 'scene_json', not both".to_owned(),
+            ));
+        }
+        (Some(raw_path), None) => {
+            let safe_path = validate_safe_path(raw_path, "scene_path")?;
+            fs::read_to_string(&safe_path)?
+        }
+        (None, Some(raw)) => raw.to_owned(),
+        (None, None) => {
+            return Err(EngineMcpError::InvalidParams(
+                "missing required parameter: provide 'scene_path' or 'scene_json'".to_owned(),
+            ));
+        }
+    };
+    let doc: EfSceneDoc = serde_json::from_str(&raw_scene)
+        .map_err(|err| EngineMcpError::InvalidParams(format!("invalid EfSceneDoc JSON: {err}")))?;
+
+    let node_id = opt_str(map, "node_id")?
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| {
+            EngineMcpError::InvalidParams("missing non-empty parameter 'node_id'".to_owned())
+        })?
+        .to_owned();
+    let mode_raw = opt_str(map, "mode")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'mode'".to_owned())
+    })?;
+    let axis_raw = opt_str(map, "axis")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'axis'".to_owned())
+    })?;
+    let delta_val = map.get("delta").and_then(Value::as_f64).ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required finite number parameter 'delta'".to_owned())
+    })?;
+    let delta = delta_val as f32;
+    if !delta.is_finite() {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'delta' must be finite".to_owned(),
+        ));
+    }
+
+    let mode = parse_gizmo_mode(mode_raw)?;
+    let axis = parse_gizmo_axis(axis_raw)?;
+    let snap_step = match map.get("snap_step") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let step = v.as_f64().ok_or_else(|| {
+                EngineMcpError::InvalidParams(
+                    "parameter 'snap_step' must be a finite number".to_owned(),
+                )
+            })? as f32;
+            if !step.is_finite() || step < 0.0 {
+                return Err(EngineMcpError::InvalidParams(
+                    "parameter 'snap_step' must be finite and non-negative".to_owned(),
+                ));
+            }
+            Some(step)
+        }
+    };
+
+    let mut snap = SnapSettings::default();
+    if let Some(step) = snap_step {
+        snap.mode = SnapMode::Grid;
+        match mode {
+            GizmoMode::Translate => snap.translate_step = step,
+            GizmoMode::Rotate => snap.rotate_step_deg = step,
+            GizmoMode::Scale => snap.scale_step = step,
+        }
+    }
+
+    let input = GizmoDragInput {
+        node_id: node_id.clone(),
+        mode,
+        axis,
+        delta,
+        snap,
+    };
+    let gizmo_res = compute_gizmo_edit(&doc, &input)?;
+    let mut updated = doc;
+    let mut history = SceneHistoryStack::new(DEFAULT_MAX_HISTORY_DEPTH);
+    let outcome = apply_edit(&mut updated, &mut history, gizmo_res.command)?;
+    let inspector = inspect_scene_hierarchy(&updated, Some(&node_id));
+
+    Ok(json!({
+        "node_id": node_id,
+        "mode": mode_raw.trim().to_ascii_lowercase(),
+        "axis": axis_raw.trim().to_ascii_lowercase(),
+        "delta": delta,
+        "snap_step": snap_step,
+        "digest_before": outcome.digest_before,
+        "digest_before_hex": format!("{:016x}", outcome.digest_before),
+        "digest_after": outcome.digest_after,
+        "digest_after_hex": format!("{:016x}", outcome.digest_after),
+        "before_transform": gizmo_res.before,
+        "after_transform": gizmo_res.after,
+        "inspector": inspector,
+        "updated_scene": updated,
+    }))
+}
+
+fn run_pathtrace_and_hosiery_ci_check() -> (bool, String) {
+    let (desktop_caps, desktop_profile, desktop_timing, desktop_vram) =
+        match render_profile_fixture("desktop-120", None) {
+            Ok(data) => data,
+            Err(err) => return (false, format!("desktop fixture failed: {err}")),
+        };
+    let (mobile_caps, _, _, _) = match render_profile_fixture("mobile", None) {
+        Ok(data) => data,
+        Err(err) => return (false, format!("mobile fixture failed: {err}")),
+    };
+    let desktop_plan = pathtrace_select_tier(&desktop_caps);
+    let mobile_plan = pathtrace_select_tier(&mobile_caps);
+    let desktop_ok =
+        desktop_plan.tier == RenderTier::Tier3NeuralAssisted && desktop_plan.enable_nrc;
+    let mobile_ok = mobile_plan.tier == RenderTier::Tier4MobileWebGpu
+        && !mobile_plan.enable_nrc
+        && mobile_plan.max_bounces <= 1;
+
+    let bvh = build_smoke_bvh();
+    let ray = Ray::new(
+        PtVec3::new(0.0, 0.0, 0.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.001,
+        100.0,
+    );
+    let bvh_hit = bvh.intersect_ray(&ray);
+    let bvh_ok = bvh_hit.is_some();
+
+    let sidecar = match build_hosiery_sidecar_for_denier(15.0) {
+        Ok(s) => s,
+        Err(err) => return (false, format!("hosiery sidecar failed: {err}")),
+    };
+    let bounce =
+        match evaluate_hosiery_ray_bounce(&sidecar.optical_params, 1.15, 1.05, 0.85, [0.25, 0.5]) {
+            Ok(b) => b,
+            Err(err) => return (false, format!("hosiery ray bounce failed: {err}")),
+        };
+    let energy_ok = bounce.energy_sum.is_finite() && bounce.energy_sum <= 1.0 + 1e-5;
+
+    let budget = audit_frame_budget(desktop_profile, &desktop_timing, &desktop_vram);
+    let budget_ok = budget.passed;
+
+    let ok = desktop_ok && mobile_ok && bvh_ok && energy_ok && budget_ok;
+    let detail = format!(
+        "desktop_tier={:?}, mobile_tier={:?}, bvh_hit={bvh_ok}, hosiery_energy_sum={:.6}, desktop_120hz_budget={budget_ok}",
+        desktop_plan.tier, mobile_plan.tier, bounce.energy_sum,
+    );
+    (ok, detail)
+}
+
+fn run_rig_retarget_and_gizmo_ci_check() -> (bool, String) {
+    let source = HumanoidSkeleton::standard_vrm_skeleton(1.80);
+    let target = HumanoidSkeleton::standard_vrm_skeleton(1.52);
+    let clip = build_stage3d_beat_clip("speak_calm");
+    let retargeted = match retarget_clip(
+        &source,
+        &target,
+        &clip,
+        &RetargetConfig {
+            extract_root_motion: true,
+            clamp_floor_y: true,
+        },
+    ) {
+        Ok(r) => r,
+        Err(err) => return (false, format!("retarget failed: {err}")),
+    };
+    let mid_frame = sample_clip(&retargeted.clip, retargeted.clip.duration_secs * 0.5);
+    let world_poses = match target.compute_world_poses(&mid_frame.poses) {
+        Ok(w) => w,
+        Err(err) => return (false, format!("FK solve failed: {err}")),
+    };
+    let capsules = extract_cloth_collider_capsules(&target, &world_poses);
+    let rig_ok =
+        target.bones.len() == 19 && capsules.len() == 8 && retargeted.max_quat_norm_err < 1e-4;
+
+    let mut scene = sample_valid_scene_doc();
+    let digest_before = compute_scene_digest(&scene);
+    let mut history = SceneHistoryStack::new(DEFAULT_MAX_HISTORY_DEPTH);
+    let drag = GizmoDragInput {
+        node_id: "cam_main".to_owned(),
+        mode: GizmoMode::Translate,
+        axis: GizmoAxis::X,
+        delta: 1.13,
+        snap: SnapSettings {
+            translate_step: 0.25,
+            rotate_step_deg: 15.0,
+            scale_step: 0.1,
+            mode: SnapMode::Grid,
+        },
+    };
+    let gizmo_res = match compute_gizmo_edit(&scene, &drag) {
+        Ok(r) => r,
+        Err(err) => return (false, format!("gizmo compute failed: {err}")),
+    };
+    let snapped_ok = (gizmo_res.after.translation[0] - 1.25).abs() < 1e-5;
+    let edit_outcome = match apply_edit(&mut scene, &mut history, gizmo_res.command) {
+        Ok(o) => o,
+        Err(err) => return (false, format!("gizmo apply failed: {err}")),
+    };
+    let inspector = inspect_scene_hierarchy(&scene, Some("cam_main"));
+    let inspector_ok = inspector.validation.valid && inspector.selected.is_some();
+    let undo_outcome = match undo(&mut scene, &mut history) {
+        Ok(o) => o,
+        Err(err) => return (false, format!("gizmo undo failed: {err}")),
+    };
+    let undo_ok = edit_outcome.digest_after != digest_before
+        && undo_outcome.digest_after == digest_before
+        && compute_scene_digest(&scene) == digest_before;
+
+    let ok = rig_ok && snapped_ok && inspector_ok && undo_ok;
+    let detail = format!(
+        "bones={}, capsules={}, max_quat_err={:.2e}, snapped_ok={snapped_ok}, undo_restored={undo_ok}, inspector_valid={inspector_ok}",
+        target.bones.len(),
+        capsules.len(),
+        retargeted.max_quat_norm_err,
+    );
+    (ok, detail)
+}
+
+fn parse_diff_scene(raw: &str) -> Result<CanonicalDiffScene, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "card" => Ok(CanonicalDiffScene::CardFoilTabletop),
+        "hosiery" => Ok(CanonicalDiffScene::HosierySheerGradient),
+        "fishnet" => Ok(CanonicalDiffScene::FishnetMoireStress),
+        "boss" => Ok(CanonicalDiffScene::BossSummonVfxBloom),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid scene '{other}' (expected 'card', 'hosiery', 'fishnet', or 'boss')"
+        ))),
+    }
+}
+
+fn parse_diff_mode(raw: &str) -> Result<RenderMode, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "tier1" => Ok(RenderMode::Tier1PathTrace),
+        "tier3" => Ok(RenderMode::Tier3NeuralAssisted),
+        "tier4" => Ok(RenderMode::Tier4MobileWebGpu),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid mode '{other}' (expected 'tier1', 'tier3', or 'tier4')"
+        ))),
+    }
+}
+
+fn parse_render_resolution(map: &serde_json::Map<String, Value>) -> Result<u32, EngineMcpError> {
+    let raw = opt_u64(map, "resolution", 32)?;
+    let res = u32::try_from(raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'resolution' exceeds u32::MAX".to_owned())
+    })?;
+    if res == 0 || res > 1024 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'resolution' must be within 1..=1024 (got {res})"
+        )));
+    }
+    Ok(res)
+}
+
+fn handle_run_render_diff_suite(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let resolution = parse_render_resolution(map)?;
+    let heatmap_out_dir = match opt_str(map, "heatmap_out_dir")? {
+        Some(raw) => Some(validate_safe_path(raw, "heatmap_out_dir")?),
+        None => None,
+    };
+    let cfg = RenderDiffSuiteConfig {
+        resolution,
+        heatmap_out_dir,
+    };
+    let report = run_render_diff_suite(&cfg)?;
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn handle_run_gameplay_diff_suite(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seed_count_raw = opt_u64(map, "seed_count", 10)?;
+    let seed_count = u32::try_from(seed_count_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'seed_count' exceeds u32::MAX".to_owned())
+    })?;
+    if seed_count == 0 || seed_count > 1000 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'seed_count' must be within 1..=1000 (got {seed_count})"
+        )));
+    }
+    let steps_raw = opt_u64(map, "steps_per_seed", 15)?;
+    let steps_per_seed = u32::try_from(steps_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'steps_per_seed' exceeds u32::MAX".to_owned())
+    })?;
+    if steps_per_seed == 0 || steps_per_seed > 500 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'steps_per_seed' must be within 1..=500 (got {steps_per_seed})"
+        )));
+    }
+    let base_seed = opt_u64(map, "base_seed", DEFAULT_GAMEPLAY_DIFF_BASE_SEED)?;
+    let cfg = DiffFuzzConfig {
+        seed_count,
+        steps_per_seed,
+        base_seed,
+    };
+    let report = run_gameplay_diff_suite(&cfg);
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn handle_run_gui_diff_suite(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_gui_diff_suite()?;
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn handle_compare_render_frames(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let scene_raw = opt_str(map, "scene")?.unwrap_or("hosiery");
+    let mode_raw = opt_str(map, "mode")?.unwrap_or("tier3");
+    let scene = parse_diff_scene(scene_raw)?;
+    let mode = parse_diff_mode(mode_raw)?;
+    let resolution = parse_render_resolution(map)?;
+    let perturbation = opt_f64(map, "perturbation", 0.0)? as f32;
+    if !perturbation.is_finite() || perturbation < 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'perturbation' must be finite and non-negative".to_owned(),
+        ));
+    }
+
+    let (ref_srgb, _ref_hdr) =
+        render_canonical_scene(scene, RenderMode::SupersampledReference, resolution, 0.0)?;
+    let (cand_srgb, cand_hdr) = render_canonical_scene(scene, mode, resolution, perturbation)?;
+    let threshold = match scene {
+        CanonicalDiffScene::HosierySheerGradient | CanonicalDiffScene::FishnetMoireStress => {
+            RenderDiffThreshold::hosiery_moire_guard()
+        }
+        CanonicalDiffScene::CardFoilTabletop | CanonicalDiffScene::BossSummonVfxBloom => {
+            RenderDiffThreshold::strict_cross_tier()
+        }
+    };
+    let name = format!("{}__{}", scene.display_name(), mode.label());
+    let report = compare_frames(&name, &ref_srgb, &cand_srgb, Some(&cand_hdr), &threshold)?;
+    Ok(serde_json::to_value(&report)?)
+}
+
+fn run_render_diff_ci_check() -> (bool, String) {
+    let cfg = RenderDiffSuiteConfig {
+        resolution: 32,
+        heatmap_out_dir: None,
+    };
+    match run_render_diff_suite(&cfg) {
+        Ok(report) => {
+            let nan_inf_total: usize = report
+                .scene_reports
+                .iter()
+                .map(|r| r.metrics.nan_or_inf_count)
+                .sum();
+            let ok = report.passed && nan_inf_total == 0;
+            let detail = format!(
+                "resolution={}, comparisons={}, nan_or_inf={nan_inf_total}, suite_hash={:016x}",
+                report.resolution,
+                report.scene_reports.len(),
+                report.suite_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("render diff suite error: {err}")),
+    }
+}
+
+fn run_gameplay_diff_ci_check() -> (bool, String) {
+    let cfg = DiffFuzzConfig {
+        seed_count: 6,
+        steps_per_seed: 12,
+        base_seed: DEFAULT_GAMEPLAY_DIFF_BASE_SEED,
+    };
+    let report = run_gameplay_diff_suite(&cfg);
+    let oracles_passed = report.oracles.iter().filter(|o| o.passed).count();
+    let oracles_total = report.oracles.len();
+    let ok = report.passed
+        && oracles_total == EXPECTED_GAMEPLAY_ORACLE_COUNT
+        && oracles_passed == EXPECTED_GAMEPLAY_ORACLE_COUNT
+        && report.total_divergences == 0;
+    let detail = format!(
+        "oracles={oracles_passed}/{oracles_total}, fuzz_seeds={}, fuzz_steps={}, divergences={}, suite_hash={:016x}",
+        report.fuzz.seeds_run, report.fuzz.total_steps, report.total_divergences, report.suite_hash,
+    );
+    (ok, detail)
+}
+
+fn run_gui_diff_ci_check() -> (bool, String) {
+    match run_gui_diff_suite() {
+        Ok(report) => {
+            let passed_scenarios = report.scenarios.iter().filter(|s| s.passed).count();
+            let total_scenarios = report.scenarios.len();
+            let ok = report.passed
+                && report.guidance_matrix_distinct
+                && report.total_a11y_violations == 0;
+            let detail = format!(
+                "scenarios={passed_scenarios}/{total_scenarios}, guidance_matrix_distinct={}, a11y_violations={}, suite_hash={:016x}",
+                report.guidance_matrix_distinct, report.total_a11y_violations, report.suite_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gui diff suite error: {err}")),
+    }
+}
+
+fn parse_world_filter(raw: &str) -> Result<Option<WorldArc>, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" => Ok(None),
+        "herta-space-station" | "herta_space_station" | "hss" => {
+            Ok(Some(WorldArc::HertaSpaceStation))
+        }
+        "jarilo-vi" | "jarilo_vi" | "jrl" => Ok(Some(WorldArc::JariloVI)),
+        "xianzhou-luofu" | "xianzhou_luofu" | "xianzhou" | "xlu" => {
+            Ok(Some(WorldArc::XianzhouLuofu))
+        }
+        "penacony" | "pen" | "pnc" => Ok(Some(WorldArc::Penacony)),
+        "amphoreus" | "amp" => Ok(Some(WorldArc::Amphoreus)),
+        "planarcadia" | "pln" => Ok(Some(WorldArc::Planarcadia)),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid world '{other}' (expected 'herta-space-station', 'jarilo-vi', 'xianzhou-luofu', 'penacony', 'amphoreus', 'planarcadia', or 'all')"
+        ))),
+    }
+}
+
+fn parse_planar_set(raw: &str) -> Result<PlanarSetId, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "penacony" | "pen" => Ok(PlanarSetId::PenaconySet1),
+        "penacony-set2" | "penacony_set2" | "pe2" => Ok(PlanarSetId::PenaconySet2),
+        "xianzhou" | "xianzhou-luofu" | "xianzhou_luofu" | "xlu" => Ok(PlanarSetId::XianzhouLuofu),
+        "amphoreus" | "amp" => Ok(PlanarSetId::Amphoreus),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', or 'amphoreus')"
+        ))),
+    }
+}
+
+fn parse_bake_scope(raw: &str) -> Result<BakeScope, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "sample" => Ok(BakeScope::Sample),
+        "mythics" => Ok(BakeScope::Mythics),
+        "full" => Ok(BakeScope::Full),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid scope '{other}' (expected 'sample', 'mythics', or 'full')"
+        ))),
+    }
+}
+
+fn parse_gpu_backend_target(raw: &str) -> Result<GpuBackendTarget, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "vulkan_ray_query" | "vulkan-ray-query" | "vulkan" => Ok(GpuBackendTarget::VulkanRayQuery),
+        "dx12_dxr12" | "dx12-dxr12" | "dx12" => Ok(GpuBackendTarget::Dx12Dxr12),
+        "metal34_rt" | "metal34-rt" | "metal" => Ok(GpuBackendTarget::Metal34Rt),
+        "webgpu_compute" | "web_gpu_compute" | "webgpu-compute" | "webgpu" => {
+            Ok(GpuBackendTarget::WebGpuCompute)
+        }
+        "software_reference" | "software-reference" | "software" => {
+            Ok(GpuBackendTarget::SoftwareReference)
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid backend '{other}' (expected 'vulkan_ray_query', 'dx12_dxr12', 'metal34_rt', 'webgpu_compute', or 'software_reference')"
+        ))),
+    }
+}
+
+fn parse_gpu_backends_arg(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Vec<GpuBackendTarget>, EngineMcpError> {
+    match map.get("backends") {
+        None | Some(Value::Null) => Ok(GpuBackendTarget::ALL.to_vec()),
+        Some(Value::Array(items)) => {
+            if items.is_empty() {
+                return Err(EngineMcpError::InvalidParams(
+                    "parameter 'backends' must not be empty".to_owned(),
+                ));
+            }
+            let mut parsed = Vec::with_capacity(items.len());
+            for item in items {
+                let raw = item.as_str().ok_or_else(|| {
+                    EngineMcpError::InvalidParams(
+                        "every entry in 'backends' must be a string".to_owned(),
+                    )
+                })?;
+                parsed.push(parse_gpu_backend_target(raw)?);
+            }
+            Ok(parsed)
+        }
+        Some(_) => Err(EngineMcpError::InvalidParams(
+            "parameter 'backends' must be an array of strings".to_owned(),
+        )),
+    }
+}
+
+fn handle_inspect_campaign_state(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let world_raw = opt_str(map, "world")?.unwrap_or("all");
+    let world_filter = parse_world_filter(world_raw)?;
+
+    let chapters = canonical_campaign_chapters();
+    let world_count = WorldArc::ALL.len();
+    let volume_count = chapters.len();
+    let stage3d_act_slot_count: usize = chapters
+        .iter()
+        .map(|chapter| chapter.stage3d_act_slot_ids.len())
+        .sum();
+    let firewall_res = verify_campaign_spoiler_firewall(&chapters);
+    let spoiler_firewall_passed = firewall_res.is_ok();
+    let spoiler_firewall_error = firewall_res.err().map(|err| err.to_string());
+
+    let state = CampaignState::default();
+    let hub = build_parlor_car_hub(&state);
+    let clinic_is_dormant_decoupled =
+        find_station(&hub, ParlorCarStation::DormantClinicCartridgeSlot)
+            .is_some_and(|station| station.access == StationAccess::DormantDecoupled);
+
+    let saved_json = save_campaign_json(&state)?;
+    let reloaded = load_and_verify_campaign_json(&saved_json)?;
+    let save_checksum_fnv1a = fnv1a_state_checksum(&reloaded);
+    let save_roundtrip_ok = reloaded == state;
+
+    let filtered_chapters: Vec<Value> = chapters
+        .iter()
+        .filter(|chapter| world_filter.is_none_or(|w| chapter.world == w))
+        .map(|chapter| {
+            json!({
+                "chapter_id": chapter.chapter_id,
+                "world": chapter.world,
+                "volume_number": chapter.volume_number,
+                "book_number": chapter.book_number,
+                "title": chapter.title,
+                "genre_beat": chapter.genre_beat,
+                "stage3d_act_count": chapter.stage3d_act_slot_ids.len(),
+                "unlocks_aspect": chapter.unlocks_aspect,
+            })
+        })
+        .collect();
+
+    let passed = world_count == 6
+        && volume_count == CANONICAL_VOLUME_COUNT
+        && stage3d_act_slot_count == CANONICAL_ACT_SLOT_COUNT
+        && spoiler_firewall_passed
+        && clinic_is_dormant_decoupled
+        && save_roundtrip_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "world_filter": world_raw.trim().to_ascii_lowercase(),
+        "world_count": world_count,
+        "volume_count": volume_count,
+        "stage3d_act_slot_count": stage3d_act_slot_count,
+        "unlocked_aspects": state.unlocked_aspects,
+        "completed_worlds": state.completed_worlds,
+        "clinic_station_access": if clinic_is_dormant_decoupled { "dormant_decoupled" } else { "unexpected" },
+        "clinic_is_dormant_decoupled": clinic_is_dormant_decoupled,
+        "spoiler_firewall_passed": spoiler_firewall_passed,
+        "spoiler_firewall_error": spoiler_firewall_error,
+        "save_roundtrip_ok": save_roundtrip_ok,
+        "save_checksum_fnv1a": save_checksum_fnv1a,
+        "save_checksum_hex": format!("{save_checksum_fnv1a:016x}"),
+        "hub_stations": hub.stations,
+        "chapters_count": filtered_chapters.len(),
+        "chapters": filtered_chapters,
+    }))
+}
+
+fn handle_bake_production_assets(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let set_raw = opt_str(map, "set")?.unwrap_or("penacony-set2");
+    let set_id = parse_planar_set(set_raw)?;
+    let out_dir_raw = opt_str(map, "out_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'out_dir'".to_owned())
+    })?;
+    let out_dir = validate_safe_out_dir(out_dir_raw)?;
+    let scope_raw = opt_str(map, "scope")?.unwrap_or("sample");
+    let scope = parse_bake_scope(scope_raw)?;
+    let profile_raw = opt_str(map, "profile")?.unwrap_or("non-commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    let cfg = AssetBakeConfig {
+        scope,
+        profile,
+        ..AssetBakeConfig::default()
+    };
+    let report = bake_set_production_assets(set_id, &out_dir, &cfg)?;
+    let mut payload = serde_json::to_value(&report)?;
+    if let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert(
+            "bake_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.bake_hash)),
+        );
+        let _ = obj.insert("out_dir".to_owned(), json!(out_dir.display().to_string()));
+        let _ = obj.insert("scope".to_owned(), json!(scope));
+        let _ = obj.insert("profile".to_owned(), json!(profile));
+    }
+    Ok(payload)
+}
+
+fn handle_run_bulk_mtg_campaign(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let lanes_raw = opt_u64(map, "lanes", DEFAULT_SWARM_LANE_COUNT as u64)?;
+    if lanes_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'lanes' must be >= 1".to_owned(),
+        ));
+    }
+    let lane_count = usize::try_from(lanes_raw)
+        .unwrap_or(DEFAULT_SWARM_LANE_COUNT)
+        .min(64);
+
+    let batch_size_raw = opt_u64(map, "batch_size", DEFAULT_BULK_BATCH_SIZE as u64)?;
+    if batch_size_raw == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'batch_size' must be >= 1".to_owned(),
+        ));
+    }
+    let batch_size = usize::try_from(batch_size_raw)
+        .unwrap_or(DEFAULT_BULK_BATCH_SIZE)
+        .min(10_000);
+
+    let scale_opt = match map.get("scale") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let n = v.as_u64().ok_or_else(|| {
+                EngineMcpError::InvalidParams(
+                    "parameter 'scale' must be a non-negative integer".to_owned(),
+                )
+            })?;
+            if n > 50_000 {
+                return Err(EngineMcpError::InvalidParams(format!(
+                    "parameter 'scale' exceeds maximum 50000 (got {n})"
+                )));
+            }
+            Some(usize::try_from(n).unwrap_or(0))
+        }
+    };
+
+    let (corpus_mode, import, baseline) = match scale_opt {
+        Some(n) => {
+            let baseline = if n >= 10 {
+                SYNTHETIC_SCALE_BASELINE
+            } else {
+                CoverageRatchetBaseline::default()
+            };
+            (
+                "synthetic_scale",
+                generate_synthetic_scale_corpus(n),
+                baseline,
+            )
+        }
+        None => {
+            let raw = archetype_100_atomic_json();
+            let parsed = parse_set_import(ImportFormat::MtgJsonAtomic, &raw)?;
+            ("archetype_100", parsed, ARCHETYPE_100_BASELINE)
+        }
+    };
+
+    let cfg = BulkImportConfig {
+        batch_size,
+        lane_count,
+        cr_rules_enabled: false,
+    };
+    let report = run_bulk_atomic_campaign(&import, &cfg, &baseline, None);
+
+    Ok(json!({
+        "passed": report.ratchet_passed,
+        "corpus_mode": corpus_mode,
+        "set_code": report.set_code,
+        "total_cards": report.total_cards,
+        "batches_processed": report.batches_processed,
+        "batch_size": batch_size,
+        "lane_count": report.worklist.lane_count,
+        "auto_complete_count": report.auto_complete_count,
+        "partial_assist_count": report.partial_assist_count,
+        "manual_swarm_count": report.manual_swarm_count,
+        "avg_ir_coverage_pct": report.avg_ir_coverage_pct,
+        "auto_synthesis_pct": report.auto_synthesis_pct,
+        "manual_swarm_pct": manual_swarm_pct(&report),
+        "ratchet_passed": report.ratchet_passed,
+        "ratchet_violations": report.ratchet_violations,
+        "total_tasks": report.worklist.total_tasks,
+        "worklist_hash": report.worklist.worklist_hash,
+        "worklist_hash_hex": format!("{:016x}", report.worklist.worklist_hash),
+        "campaign_hash": report.campaign_hash,
+        "campaign_hash_hex": format!("{:016x}", report.campaign_hash),
+        "elapsed_ms": report.elapsed_ms,
+        "batches": report.batches,
+    }))
+}
+
+fn handle_plan_lfs_publish(map: &serde_json::Map<String, Value>) -> Result<Value, EngineMcpError> {
+    let source_raw = opt_str(map, "source_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'source_dir'".to_owned())
+    })?;
+    let source_dir = validate_safe_path(source_raw, "source_dir")?;
+
+    let set_slug = opt_str(map, "set_slug")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'set_slug'".to_owned())
+    })?;
+    validate_set_slug(set_slug)?;
+
+    let stage_dir_opt = match opt_str(map, "stage_dir")? {
+        Some(raw) => Some(validate_safe_out_dir(raw)?),
+        None => None,
+    };
+
+    let (gitattributes_source, gitattributes) = read_gitattributes_policy(None)?;
+    let virtual_prefix = format!("assets/generated_cards/{set_slug}");
+
+    let (mode, staged_dir, files_copied, audit_report) = match stage_dir_opt {
+        Some(stage_root) => {
+            let cfg = PromoteConfig {
+                source_dir: source_dir.clone(),
+                stage_root,
+                set_slug: set_slug.to_owned(),
+                virtual_prefix,
+                max_non_lfs_bytes: DEFAULT_MAX_NON_LFS_BYTES,
+            };
+            let promotion = promote_dist_to_lfs_stage(&cfg, &gitattributes)?;
+            (
+                "promote",
+                Some(promotion.staged_dir.display().to_string()),
+                promotion.files_copied,
+                promotion.audit_report,
+            )
+        }
+        None => {
+            let report = audit_lfs_directory_with_prefix(
+                &source_dir,
+                &virtual_prefix,
+                &gitattributes,
+                DEFAULT_MAX_NON_LFS_BYTES,
+            )?;
+            ("audit_in_place", None, 0usize, report)
+        }
+    };
+
+    let pack_index = build_cdn_pack_index(&audit_report, set_slug);
+    let empty_prev = CdnPackIndex {
+        schema_version: CDN_PACK_SCHEMA_VERSION,
+        set_slug: set_slug.to_owned(),
+        entries: Vec::new(),
+        total_bytes: 0,
+        total_lfs_bytes: 0,
+        index_hash: 0,
+    };
+    let delta = diff_pack_indices(&empty_prev, &pack_index);
+    let upload_plan = build_lfs_upload_plan(&delta, set_slug, "origin", "main")?;
+
+    Ok(json!({
+        "passed": audit_report.passed,
+        "mode": mode,
+        "set_slug": set_slug,
+        "source_dir": source_dir.display().to_string(),
+        "staged_dir": staged_dir,
+        "files_copied": files_copied,
+        "gitattributes_source": gitattributes_source,
+        "total_files": audit_report.total_files,
+        "lfs_tracked_files": audit_report.lfs_tracked_files,
+        "plain_text_files": audit_report.plain_text_files,
+        "untracked_large_binaries": audit_report.untracked_large_binaries,
+        "total_lfs_bytes": audit_report.total_lfs_bytes,
+        "pack_index": {
+            "schema_version": pack_index.schema_version,
+            "set_slug": pack_index.set_slug,
+            "entry_count": pack_index.entries.len(),
+            "total_bytes": pack_index.total_bytes,
+            "total_lfs_bytes": pack_index.total_lfs_bytes,
+            "index_hash": pack_index.index_hash,
+            "index_hash_hex": format!("{:016x}", pack_index.index_hash),
+        },
+        "delta": {
+            "added_oid_count": delta.added_oids.len(),
+            "changed_oid_count": delta.changed_oids.len(),
+            "unchanged_oid_count": delta.unchanged_oids.len(),
+            "removed_path_count": delta.removed_paths.len(),
+            "bytes_to_upload": delta.bytes_to_upload,
+        },
+        "upload_plan": {
+            "set_slug": upload_plan.set_slug,
+            "remote_name": upload_plan.remote_name,
+            "branch_name": upload_plan.branch_name,
+            "dry_run_only": upload_plan.dry_run_only,
+            "auto_push": false,
+            "step_count": upload_plan.steps.len(),
+            "bytes_to_upload": upload_plan.bytes_to_upload,
+            "steps": upload_plan.steps,
+        },
+    }))
+}
+
+fn handle_ratchet_gpu_goldens(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let out_dir_raw = opt_str(map, "out_dir")?.ok_or_else(|| {
+        EngineMcpError::InvalidParams("missing required parameter 'out_dir'".to_owned())
+    })?;
+    let out_dir = validate_safe_out_dir(out_dir_raw)?;
+    let resolution_raw = opt_u64(map, "resolution", u64::from(DEFAULT_GPU_GOLDEN_RESOLUTION))?;
+    let resolution = u32::try_from(resolution_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'resolution' exceeds u32::MAX".to_owned())
+    })?;
+    if resolution == 0 || resolution > 1024 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'resolution' must be within 1..=1024 (got {resolution})"
+        )));
+    }
+    let perturbation = opt_f64(map, "perturbation", 0.0)? as f32;
+    if !perturbation.is_finite() || perturbation < 0.0 {
+        return Err(EngineMcpError::InvalidParams(
+            "parameter 'perturbation' must be finite and non-negative".to_owned(),
+        ));
+    }
+    let backends = parse_gpu_backends_arg(map)?;
+
+    let (_gitattrs_source, gitattributes) = read_gitattributes_policy(None)?;
+    let manifest_path = out_dir.join(GOLDEN_MANIFEST_FILENAME);
+    let captured_fresh = !manifest_path.is_file();
+    if captured_fresh {
+        let _ = capture_golden_baseline(&out_dir, resolution, &backends)?;
+    }
+    let report = verify_against_goldens(&out_dir, resolution, perturbation, &gitattributes)?;
+    let nan_or_inf_total: usize = report.outcomes.iter().map(|o| o.nan_or_inf_count).sum();
+    let heatmap_paths: Vec<String> = report
+        .outcomes
+        .iter()
+        .filter_map(|o| o.heatmap_path.clone())
+        .collect();
+
+    let mut payload = serde_json::to_value(&report)?;
+    if let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert("out_dir".to_owned(), json!(out_dir.display().to_string()));
+        let _ = obj.insert("captured_fresh".to_owned(), json!(captured_fresh));
+        let _ = obj.insert("nan_or_inf_total".to_owned(), json!(nan_or_inf_total));
+        let _ = obj.insert("heatmap_paths".to_owned(), json!(heatmap_paths));
+        let _ = obj.insert(
+            "manifest_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.manifest.manifest_hash)),
+        );
+        let _ = obj.insert(
+            "report_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.report_hash)),
+        );
+    }
+    Ok(payload)
+}
+
+fn run_campaign_meta_ci_check() -> (bool, String) {
+    let chapters = canonical_campaign_chapters();
+    let worlds = WorldArc::ALL.len();
+    let volumes = chapters.len();
+    let acts: usize = chapters.iter().map(|c| c.stage3d_act_slot_ids.len()).sum();
+    let firewall_ok = verify_campaign_spoiler_firewall(&chapters).is_ok();
+
+    let state = CampaignState::default();
+    let hub = build_parlor_car_hub(&state);
+    let clinic_dormant = find_station(&hub, ParlorCarStation::DormantClinicCartridgeSlot)
+        .is_some_and(|s| s.access == StationAccess::DormantDecoupled);
+
+    let (save_ok, tamper_rejected, checksum_hex) = match save_campaign_json(&state) {
+        Ok(saved) => {
+            let roundtrip = load_and_verify_campaign_json(&saved);
+            let rt_ok = roundtrip.as_ref().is_ok_and(|loaded| loaded == &state);
+            let csum = roundtrip.as_ref().map_or(0u64, fnv1a_state_checksum);
+            let mut tampered = saved;
+            if let Some(pos) = tampered.find("\"total_stage3d_acts_unlocked\": 0") {
+                tampered.replace_range(
+                    pos..pos + "\"total_stage3d_acts_unlocked\": 0".len(),
+                    "\"total_stage3d_acts_unlocked\": 1",
+                );
+            }
+            let rej = load_and_verify_campaign_json(&tampered).is_err();
+            (rt_ok, rej, format!("{csum:016x}"))
+        }
+        Err(_) => (false, false, String::new()),
+    };
+
+    let ok = worlds == 6
+        && volumes == CANONICAL_VOLUME_COUNT
+        && acts == CANONICAL_ACT_SLOT_COUNT
+        && firewall_ok
+        && clinic_dormant
+        && save_ok
+        && tamper_rejected;
+    let detail = format!(
+        "worlds={worlds}/6, volumes={volumes}/{CANONICAL_VOLUME_COUNT}, acts={acts}/{CANONICAL_ACT_SLOT_COUNT}, firewall={firewall_ok}, clinic_dormant={clinic_dormant}, save_roundtrip={save_ok}, tamper_rejected={tamper_rejected}, checksum={checksum_hex}"
+    );
+    (ok, detail)
+}
+
+fn run_production_baker_ci_check() -> (bool, String) {
+    let tmp_dir = unique_smoke_temp_dir("baker_pe2_ci");
+    let cfg = AssetBakeConfig {
+        scope: BakeScope::Sample,
+        profile: DistributionProfile::NonCommercial,
+        ..AssetBakeConfig::default()
+    };
+    let result = bake_set_production_assets(PlanarSetId::PenaconySet2, &tmp_dir, &cfg);
+    let _ = fs::remove_dir_all(&tmp_dir);
+    match result {
+        Ok(report) => {
+            let ok = report.passed
+                && report.set_code == "PE2"
+                && report.cards_baked > 0
+                && report.vrm_glbs_validated > 0
+                && report.key_art_pngs == report.cards_baked * 3
+                && report.voicebox_cues > 0;
+            let detail = format!(
+                "set={}, cards={}, key_art_pngs={}, vrm_19bone_validated={}, voicebox_cues={}, hosiery_sidecars={}, bake_hash={:016x}",
+                report.set_code,
+                report.cards_baked,
+                report.key_art_pngs,
+                report.vrm_glbs_validated,
+                report.voicebox_cues,
+                report.hosiery_sidecars,
+                report.bake_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("production baker error: {err}")),
+    }
+}
+
+fn run_bulk_mtg_ratchet_ci_check() -> (bool, String) {
+    let raw = archetype_100_atomic_json();
+    let parsed = match parse_set_import(ImportFormat::MtgJsonAtomic, &raw) {
+        Ok(p) => p,
+        Err(err) => return (false, format!("archetype_100 parse error: {err}")),
+    };
+    let cfg = BulkImportConfig {
+        batch_size: DEFAULT_BULK_BATCH_SIZE,
+        lane_count: DEFAULT_SWARM_LANE_COUNT,
+        cr_rules_enabled: false,
+    };
+    let report = run_bulk_atomic_campaign(&parsed, &cfg, &ARCHETYPE_100_BASELINE, None);
+    let ok = report.total_cards == 100
+        && report.ratchet_passed
+        && report.worklist.lane_count == DEFAULT_SWARM_LANE_COUNT;
+    let detail = format!(
+        "cards={}, batches={}, auto={}, partial={}, manual={}, avg_ir_pct={:.2}, ratchet_passed={}, campaign_hash={:016x}",
+        report.total_cards,
+        report.batches_processed,
+        report.auto_complete_count,
+        report.partial_assist_count,
+        report.manual_swarm_count,
+        report.avg_ir_coverage_pct,
+        report.ratchet_passed,
+        report.campaign_hash,
+    );
+    (ok, detail)
+}
+
+fn run_lfs_and_gpu_golden_ci_check() -> (bool, String) {
+    let (_, gitattrs) = match read_gitattributes_policy(None) {
+        Ok(pair) => pair,
+        Err(err) => return (false, format!("gitattributes read error: {err}")),
+    };
+    let tmp_root = unique_smoke_temp_dir("lfs_gpu_golden_ci");
+    let lfs_src = tmp_root.join("lfs_src");
+    let lfs_stage = tmp_root.join("lfs_stage");
+    let golden_dir = tmp_root.join("gpu_goldens");
+
+    let write_res = (|| -> Result<(), std::io::Error> {
+        fs::create_dir_all(&lfs_src)?;
+        fs::write(lfs_src.join("plate.png"), [0x89, b'P', b'N', b'G', 1, 2])?;
+        fs::write(lfs_src.join("meta.json"), b"{}")?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_dir_all(&tmp_root);
+        return (false, format!("temp fixture write error: {err}"));
+    }
+
+    let outcome = (|| -> Result<(bool, String), EngineMcpError> {
+        let promo = promote_dist_to_lfs_stage(
+            &PromoteConfig {
+                source_dir: lfs_src.clone(),
+                stage_root: lfs_stage.clone(),
+                set_slug: "ci_smoke".to_owned(),
+                virtual_prefix: "assets/generated_cards/ci_smoke".to_owned(),
+                max_non_lfs_bytes: DEFAULT_MAX_NON_LFS_BYTES,
+            },
+            &gitattrs,
+        )?;
+        let idx = build_cdn_pack_index(&promo.audit_report, "ci_smoke");
+        let empty = CdnPackIndex {
+            schema_version: CDN_PACK_SCHEMA_VERSION,
+            set_slug: "ci_smoke".to_owned(),
+            entries: Vec::new(),
+            total_bytes: 0,
+            total_lfs_bytes: 0,
+            index_hash: 0,
+        };
+        let delta_first = diff_pack_indices(&empty, &idx);
+        let delta_repeat = diff_pack_indices(&idx, &idx);
+        let plan = build_lfs_upload_plan(&delta_first, "ci_smoke", "origin", "main")?;
+        let plan_ok = !plan.steps.is_empty()
+            && plan.steps.iter().all(|s| s.program == "git")
+            && delta_repeat.bytes_to_upload == 0;
+
+        let _manifest = capture_golden_baseline(
+            &golden_dir,
+            DEFAULT_GPU_GOLDEN_RESOLUTION,
+            &[GpuBackendTarget::SoftwareReference],
+        )?;
+        let golden =
+            verify_against_goldens(&golden_dir, DEFAULT_GPU_GOLDEN_RESOLUTION, 0.0, &gitattrs)?;
+
+        let ok = promo.passed && plan_ok && golden.passed && golden.lfs_audit_passed;
+        let detail = format!(
+            "lfs_files_copied={}, dedup_repeat_bytes={}, upload_steps={}, golden_count={}, lfs_audit={}, report_hash={:016x}",
+            promo.files_copied,
+            delta_repeat.bytes_to_upload,
+            plan.steps.len(),
+            golden.captured_count,
+            golden.lfs_audit_passed,
+            golden.report_hash,
+        );
+        Ok((ok, detail))
+    })();
+
+    let _ = fs::remove_dir_all(&tmp_root);
+    match outcome {
+        Ok(pair) => pair,
+        Err(err) => (false, format!("lfs/gpu-golden gate error: {err}")),
+    }
+}
+
+fn parse_scenario_category_filter(raw: &str) -> Result<Option<ScenarioCategory>, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" => Ok(None),
+        "stack" | "stack_priority" => Ok(Some(ScenarioCategory::StackPriority)),
+        "layers" | "layers_and_deps" => Ok(Some(ScenarioCategory::LayersAndDeps)),
+        "replacement" | "replacement_chains" => Ok(Some(ScenarioCategory::ReplacementChains)),
+        "loops" | "loops_and_draws" => Ok(Some(ScenarioCategory::LoopsAndDraws)),
+        "commander" | "commander_rules" => Ok(Some(ScenarioCategory::CommanderRules)),
+        "multiplayer" | "multiplayer_elimination" => {
+            Ok(Some(ScenarioCategory::MultiplayerElimination))
+        }
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid category '{other}' (expected 'all', 'stack', 'layers', 'replacement', 'loops', 'commander', or 'multiplayer')"
+        ))),
+    }
+}
+
+fn parse_swiss_format(raw: &str) -> Result<TournamentFormat, EngineMcpError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cedh" | "competitive_edh_4p" => Ok(TournamentFormat::CompetitiveEdh4p),
+        "commander" | "commander_4p" => Ok(TournamentFormat::Commander4p),
+        "duel" | "duel_commander_1v1" => Ok(TournamentFormat::DuelCommander1v1),
+        "bo3" | "constructed_bo3" => Ok(TournamentFormat::ConstructedBo3),
+        other => Err(EngineMcpError::InvalidParams(format!(
+            "invalid swiss format '{other}' (expected 'cedh', 'commander', 'duel', or 'bo3')"
+        ))),
+    }
+}
+
+fn handle_run_tournament_scenarios(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let category_raw = opt_str(map, "category")?.unwrap_or("all");
+    let filter = parse_scenario_category_filter(category_raw)?;
+    let include_outcomes = opt_bool(map, "include_outcomes", false)?;
+
+    let report = run_all_tournament_scenarios(filter);
+    let mut payload = json!({
+        "category_filter": category_raw.trim().to_ascii_lowercase(),
+        "total": report.total,
+        "passed_count": report.passed_count,
+        "failed_count": report.failed_count,
+        "by_category": report.by_category,
+        "passed": report.passed,
+        "suite_hash": report.suite_hash,
+        "suite_hash_hex": format!("{:016x}", report.suite_hash),
+    });
+
+    if let Some(obj) = payload.as_object_mut() {
+        if include_outcomes {
+            let _ = obj.insert(
+                "outcomes".to_owned(),
+                serde_json::to_value(&report.outcomes)?,
+            );
+        } else {
+            let summaries: Vec<Value> = report
+                .outcomes
+                .iter()
+                .map(|o| {
+                    json!({
+                        "id": o.id,
+                        "name": o.name,
+                        "category": o.category,
+                        "passed": o.passed,
+                        "assertions_checked": o.assertions_checked,
+                        "failure_count": o.failures.len(),
+                        "cr_refs": o.cr_refs,
+                        "digest_hex": format!("{:016x}", o.digest),
+                    })
+                })
+                .collect();
+            let _ = obj.insert("outcome_summaries".to_owned(), Value::Array(summaries));
+        }
+    }
+    Ok(payload)
+}
+
+fn handle_run_multiplayer_corpus(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let games_raw = opt_u64(
+        map,
+        "games_per_format",
+        CI_TOURNAMENT_GAMES_PER_FORMAT as u64,
+    )?;
+    let games_per_format = usize::try_from(games_raw)
+        .unwrap_or(DEFAULT_TOURNAMENT_GAMES_PER_FORMAT)
+        .max(1);
+    if games_per_format > 200 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'games_per_format' must be within 1..=200 (got {games_per_format})"
+        )));
+    }
+    let base_seed = opt_u64(map, "seed", DEFAULT_TOURNAMENT_SEED)?;
+    let max_turns_raw = opt_u64(
+        map,
+        "max_turns_per_game",
+        u64::from(DEFAULT_TOURNAMENT_MAX_TURNS),
+    )?;
+    let max_turns_per_game = u32::try_from(max_turns_raw).map_err(|_err| {
+        EngineMcpError::InvalidParams("parameter 'max_turns_per_game' exceeds u32::MAX".to_owned())
+    })?;
+    if max_turns_per_game == 0 || max_turns_per_game > 200 {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'max_turns_per_game' must be within 1..=200 (got {max_turns_per_game})"
+        )));
+    }
+
+    let cfg = TournamentCorpusConfig {
+        games_per_format,
+        base_seed,
+        max_turns_per_game,
+    };
+    let report = run_tournament_corpus(&cfg);
+    let mut payload = serde_json::to_value(&report)?;
+    if let Some(obj) = payload.as_object_mut() {
+        let _ = obj.insert(
+            "corpus_hash_hex".to_owned(),
+            json!(format!("{:016x}", report.corpus_hash)),
+        );
+        let _ = obj.insert("base_seed".to_owned(), json!(base_seed));
+        let _ = obj.insert("games_per_format".to_owned(), json!(games_per_format));
+        let _ = obj.insert("max_turns_per_game".to_owned(), json!(max_turns_per_game));
+    }
+    Ok(payload)
+}
+
+fn build_representative_pod(seat_count: usize) -> Vec<SeatBoardSummary> {
+    let mut seats = Vec::with_capacity(seat_count);
+    // Seat 1: evaluator, goaded by Seat 2 (CR 701.15).
+    seats.push(SeatBoardSummary {
+        player: PlayerId(1),
+        life: 38,
+        commander_damage_dealt_max: 6,
+        total_power: 8,
+        creature_count: 3,
+        cards_in_hand: 5,
+        open_mana: 3,
+        combo_pieces_in_play: 0,
+        is_monarch: false,
+        has_initiative: false,
+        is_goaded_by: Some(PlayerId(2)),
+    });
+    // Seat 2: Voltron commander threat near lethal 21 commander damage + Monarch + goader.
+    if seat_count >= 2 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(2),
+            life: 36,
+            commander_damage_dealt_max: 19,
+            total_power: 14,
+            creature_count: 3,
+            cards_in_hand: 4,
+            open_mana: 2,
+            combo_pieces_in_play: 0,
+            is_monarch: true,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 3: Lethal combo assembly with open interaction mana + Initiative.
+    if seat_count >= 3 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(3),
+            life: 33,
+            commander_damage_dealt_max: 4,
+            total_power: 2,
+            creature_count: 2,
+            cards_in_hand: 6,
+            open_mana: 4,
+            combo_pieces_in_play: 2,
+            is_monarch: false,
+            has_initiative: true,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 4: Midrange value engine.
+    if seat_count >= 4 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(4),
+            life: 40,
+            commander_damage_dealt_max: 7,
+            total_power: 7,
+            creature_count: 3,
+            cards_in_hand: 5,
+            open_mana: 3,
+            combo_pieces_in_play: 1,
+            is_monarch: false,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 5: Board-presence stax threat.
+    if seat_count >= 5 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(5),
+            life: 35,
+            commander_damage_dealt_max: 3,
+            total_power: 9,
+            creature_count: 4,
+            cards_in_hand: 3,
+            open_mana: 2,
+            combo_pieces_in_play: 0,
+            is_monarch: false,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    // Seat 6: Political ramp seat.
+    if seat_count >= 6 {
+        seats.push(SeatBoardSummary {
+            player: PlayerId(6),
+            life: 39,
+            commander_damage_dealt_max: 0,
+            total_power: 5,
+            creature_count: 2,
+            cards_in_hand: 4,
+            open_mana: 5,
+            combo_pieces_in_play: 0,
+            is_monarch: false,
+            has_initiative: false,
+            is_goaded_by: None,
+        });
+    }
+    seats
+}
+
+fn validate_all_archetypes(seed: u64) -> (bool, Vec<Value>) {
+    let mut all_valid = true;
+    let mut summaries = Vec::with_capacity(EXPECTED_ARCHETYPE_COUNT);
+    for (idx, arch) in all_archetypes().into_iter().enumerate() {
+        let profile = archetype_profile(arch);
+        let seat = PlayerId(u32::try_from(idx).unwrap_or(0).saturating_add(1));
+        let bp = build_archetype_deck_blueprint(arch, seat, seed);
+        let weights_ok = [
+            profile.aggression,
+            profile.interaction_hold,
+            profile.combo_focus,
+            profile.political_bias,
+        ]
+        .into_iter()
+        .all(|w| w.is_finite() && (0.0..=1.0).contains(&w));
+        let valid = weights_ok
+            && bp.card_names.len() == bp.target_deck_size
+            && bp.card_names.first().map(String::as_str) == Some(bp.commander_name.as_str())
+            && bp.blueprint_hash != 0;
+        if !valid {
+            all_valid = false;
+        }
+        summaries.push(json!({
+            "archetype": arch,
+            "display_name": profile.display_name,
+            "commander_name": bp.commander_name,
+            "deck_size": bp.card_names.len(),
+            "target_deck_size": bp.target_deck_size,
+            "valid": valid,
+            "blueprint_hash_hex": format!("{:016x}", bp.blueprint_hash),
+        }));
+    }
+    (
+        all_valid && summaries.len() == EXPECTED_ARCHETYPE_COUNT,
+        summaries,
+    )
+}
+
+fn handle_evaluate_table_threats(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let seats_raw = opt_u64(map, "seats", DEFAULT_THREAT_POD_SEATS as u64)?;
+    let seats = usize::try_from(seats_raw).unwrap_or(DEFAULT_THREAT_POD_SEATS);
+    if !(2..=6).contains(&seats) {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter 'seats' must be within 2..=6 (got {seats})"
+        )));
+    }
+    let seed = opt_u64(map, "seed", DEFAULT_TOURNAMENT_SEED)?;
+
+    let (all_archetypes_valid, archetype_summaries) = validate_all_archetypes(seed);
+    let pod = build_representative_pod(seats);
+    let evaluator = PlayerId(1);
+    let threat_report =
+        evaluate_multiplayer_threats(evaluator, DeckArchetype::CedhMidrangeValue, &pod);
+
+    let goad_decision = choose_multiplayer_action(
+        evaluator,
+        DeckArchetype::VoltronCommanderDamage,
+        &pod,
+        LegalActionFlags::ATTACK | LegalActionFlags::PASS_PRIORITY,
+        seed,
+    );
+    let interaction_decision = choose_multiplayer_action(
+        evaluator,
+        DeckArchetype::CedhMidrangeValue,
+        &pod,
+        LegalActionFlags::ATTACK
+            | LegalActionFlags::HOLD_INTERACTION
+            | LegalActionFlags::PASS_PRIORITY,
+        seed,
+    );
+
+    let goad_respected = if seats >= 3 {
+        !threat_report.goad_forced_non_source_targets.is_empty()
+            && !threat_report
+                .goad_forced_non_source_targets
+                .contains(&PlayerId(2))
+            && goad_decision.choice == BotActionChoice::AttackTarget
+            && goad_decision.target_player != Some(PlayerId(2))
+    } else {
+        true
+    };
+    let combo_hold_verified = if seats >= 3 {
+        interaction_decision.choice == BotActionChoice::HoldInteraction
+            && interaction_decision.target_player == Some(PlayerId(3))
+    } else {
+        true
+    };
+    let ranked_sorted = threat_report
+        .ranked_targets
+        .windows(2)
+        .all(|w| w[0].score >= w[1].score);
+    let evaluator_excluded = threat_report
+        .ranked_targets
+        .iter()
+        .all(|t| t.target != evaluator);
+    let passed = all_archetypes_valid
+        && goad_respected
+        && combo_hold_verified
+        && ranked_sorted
+        && evaluator_excluded
+        && threat_report.ranked_targets.len() == seats - 1;
+
+    Ok(json!({
+        "passed": passed,
+        "seats": seats,
+        "seed": seed,
+        "archetype_count": archetype_summaries.len(),
+        "all_archetypes_valid": all_archetypes_valid,
+        "archetypes": archetype_summaries,
+        "threat_report": threat_report,
+        "goad_decision": goad_decision,
+        "interaction_decision": interaction_decision,
+        "goad_respected": goad_respected,
+        "combo_hold_verified": combo_hold_verified,
+    }))
+}
+
+fn handle_run_swiss_tournament(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let players_raw = opt_u64(map, "players", DEFAULT_SWISS_PLAYERS as u64)?;
+    let player_count = usize::try_from(players_raw).unwrap_or(DEFAULT_SWISS_PLAYERS);
+    let rounds_raw = opt_u64(map, "rounds", DEFAULT_SWISS_ROUNDS as u64)?;
+    let rounds = usize::try_from(rounds_raw).unwrap_or(DEFAULT_SWISS_ROUNDS);
+    let format_raw = opt_str(map, "format")?.unwrap_or("cedh");
+    let format = parse_swiss_format(format_raw)?;
+    let seed = opt_u64(map, "seed", DEFAULT_TOURNAMENT_SEED)?;
+
+    let cfg = SwissTournamentConfig {
+        player_count,
+        rounds,
+        format,
+        seed,
+    };
+    let report = run_swiss_tournament(&cfg)?;
+
+    Ok(json!({
+        "format": report.format,
+        "rounds_completed": report.rounds_completed,
+        "total_matches": report.total_matches,
+        "standings": report.standings,
+        "champion_id": report.champion_id,
+        "invariant_violations": report.invariant_violations,
+        "passed": report.passed,
+        "tournament_hash": report.tournament_hash,
+        "tournament_hash_hex": format!("{:016x}", report.tournament_hash),
+    }))
+}
+
+fn run_tournament_scenarios_ci_check() -> (bool, String) {
+    let report = run_all_tournament_scenarios(None);
+    let ok = report.passed
+        && report.total == EXPECTED_TOURNAMENT_SCENARIO_COUNT
+        && report.passed_count == EXPECTED_TOURNAMENT_SCENARIO_COUNT
+        && report.failed_count == 0
+        && report.by_category.len() == ScenarioCategory::ALL.len();
+    let detail = format!(
+        "passed={}/{}, failed={}, categories={}, suite_hash={:016x}",
+        report.passed_count,
+        report.total,
+        report.failed_count,
+        report.by_category.len(),
+        report.suite_hash,
+    );
+    (ok, detail)
+}
+
+fn run_multiplayer_bot_threat_ci_check() -> (bool, String) {
+    let (archetypes_ok, summaries) = validate_all_archetypes(DEFAULT_TOURNAMENT_SEED);
+    let mut goad_ok = true;
+    let mut combo_hold_ok = true;
+    let mut ranking_ok = true;
+
+    for seats in [4usize, 6usize] {
+        let pod = build_representative_pod(seats);
+        let evaluator = PlayerId(1);
+        let report =
+            evaluate_multiplayer_threats(evaluator, DeckArchetype::CedhMidrangeValue, &pod);
+        let sorted = report
+            .ranked_targets
+            .windows(2)
+            .all(|w| w[0].score >= w[1].score);
+        let excluded = report.ranked_targets.iter().all(|t| t.target != evaluator);
+        if !sorted || !excluded || report.ranked_targets.len() != seats - 1 {
+            ranking_ok = false;
+        }
+
+        let goad_decision = choose_multiplayer_action(
+            evaluator,
+            DeckArchetype::VoltronCommanderDamage,
+            &pod,
+            LegalActionFlags::ATTACK | LegalActionFlags::PASS_PRIORITY,
+            DEFAULT_TOURNAMENT_SEED,
+        );
+        if report.goad_forced_non_source_targets.is_empty()
+            || report.goad_forced_non_source_targets.contains(&PlayerId(2))
+            || goad_decision.choice != BotActionChoice::AttackTarget
+            || goad_decision.target_player == Some(PlayerId(2))
+        {
+            goad_ok = false;
+        }
+
+        let hold_decision = choose_multiplayer_action(
+            evaluator,
+            DeckArchetype::CedhMidrangeValue,
+            &pod,
+            LegalActionFlags::ATTACK
+                | LegalActionFlags::HOLD_INTERACTION
+                | LegalActionFlags::PASS_PRIORITY,
+            DEFAULT_TOURNAMENT_SEED,
+        );
+        if hold_decision.choice != BotActionChoice::HoldInteraction
+            || hold_decision.target_player != Some(PlayerId(3))
+        {
+            combo_hold_ok = false;
+        }
+    }
+
+    let ok = archetypes_ok && ranking_ok && goad_ok && combo_hold_ok;
+    let detail = format!(
+        "archetypes={}/{EXPECTED_ARCHETYPE_COUNT}, archetypes_valid={archetypes_ok}, ranking_4p_6p={ranking_ok}, goad_compliant={goad_ok}, combo_hold={combo_hold_ok}",
+        summaries.len(),
+    );
+    (ok, detail)
+}
+
+fn run_multi_format_tournament_corpus_ci_check() -> (bool, String) {
+    let corpus = run_tournament_corpus(&TournamentCorpusConfig {
+        games_per_format: CI_TOURNAMENT_GAMES_PER_FORMAT,
+        base_seed: DEFAULT_TOURNAMENT_SEED,
+        max_turns_per_game: DEFAULT_TOURNAMENT_MAX_TURNS,
+    });
+    let expected_games = EXPECTED_TOURNAMENT_FORMAT_COUNT * CI_TOURNAMENT_GAMES_PER_FORMAT;
+    let corpus_ok = corpus.passed
+        && corpus.formats_tested == EXPECTED_TOURNAMENT_FORMAT_COUNT
+        && corpus.total_games == expected_games
+        && corpus.total_violations == 0;
+
+    let swiss_res = run_swiss_tournament(&SwissTournamentConfig {
+        player_count: DEFAULT_SWISS_PLAYERS,
+        rounds: DEFAULT_SWISS_ROUNDS,
+        format: TournamentFormat::CompetitiveEdh4p,
+        seed: DEFAULT_TOURNAMENT_SEED,
+    });
+    match swiss_res {
+        Ok(swiss) => {
+            let swiss_ok = swiss.passed
+                && swiss.rounds_completed == DEFAULT_SWISS_ROUNDS
+                && swiss.invariant_violations.is_empty()
+                && swiss.champion_id.is_some();
+            let ok = corpus_ok && swiss_ok;
+            let detail = format!(
+                "games={}/{expected_games}, formats={}, violations={}, corpus_hash={:016x}, swiss_passed={swiss_ok}, swiss_matches={}, swiss_hash={:016x}",
+                corpus.total_games,
+                corpus.formats_tested,
+                corpus.total_violations,
+                corpus.corpus_hash,
+                swiss.total_matches,
+                swiss.tournament_hash,
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("swiss tournament error: {err}")),
+    }
+}
+
+/// Computes a lowercase hexadecimal FIPS 180-4 SHA-256 digest with zero external dependencies.
+#[must_use]
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
+        0xc671_78f2,
+    ];
+
+    let mut h: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut padded = Vec::with_capacity(data.len() + 72);
+    padded.extend_from_slice(data);
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in padded.as_chunks::<64>().0 {
+        let mut w = [0u32; 64];
+        for (idx, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[idx] = u32::from_be_bytes(*word);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+
+    let mut out = String::with_capacity(64);
+    for word in h {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{word:08x}");
+    }
+    out
+}

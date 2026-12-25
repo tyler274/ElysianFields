@@ -1,0 +1,21 @@
+[package]
+name = "ef-mtg-tournament"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "14-format multiplayer Commander and constructed tournament corpus runner (2p-6p, 280+ games) plus Best-of-3 Swiss tournament pairing and OMW% standings engine."
+
+[dependencies]
+ef-hsr-sets = { workspace = true }
+ef-mtg-cards = { workspace = true }
+ef-mtg-corpus = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-mtg-subgames = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

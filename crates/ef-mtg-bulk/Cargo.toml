@@ -1,0 +1,20 @@
+[package]
+name = "ef-mtg-bulk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Chunked offline bulk MTGJSON AtomicCards campaign engine, 100-card archetype benchmark corpus, coverage ratchet verifier, and disjoint swarm worklist merger."
+
+[dependencies]
+ef-mtg-cards = { workspace = true }
+ef-mtg-cr = { workspace = true }
+ef-mtg-importer = { workspace = true }
+ef-mtg-oracle = { workspace = true }
+ef-mtg-rules = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

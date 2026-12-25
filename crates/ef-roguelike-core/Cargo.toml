@@ -1,0 +1,16 @@
+[package]
+name = "ef-roguelike-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust 3-plane Divergent and Simulated Universe roguelike engine supporting solo and 2-4p co-op runs."
+
+[dependencies]
+ef-mtg-rules = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

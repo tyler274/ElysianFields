@@ -1,0 +1,15 @@
+[package]
+name = "ef-mtg-cr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust parser and query index for the official Magic: The Gathering Comprehensive Rules."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

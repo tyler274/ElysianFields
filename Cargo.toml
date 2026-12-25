@@ -29,6 +29,48 @@ members = [
     "crates/ef-public-site",
     "crates/ef-migration-rehearsal",
     "crates/ef-pgwire",
+    "crates/ef-mtg-cr",
+    "crates/ef-mtg-rules",
+    "crates/ef-stage3d-core",
+    "crates/ef-mtg-tutorial",
+    "crates/ef-story-duel",
+    "crates/ef-roguelike-core",
+    "crates/ef-currency-wars",
+    "crates/ef-mtg-politics",
+    "crates/ef-mtg-cards",
+    "crates/ef-hsr-sets",
+    "crates/ef-roguelike-pvpve",
+    "crates/ef-arena-ux",
+    "crates/ef-game-shell",
+    "crates/ef-qa-soak",
+    "crates/ef-tabletop-3d",
+    "crates/ef-net-commander",
+    "crates/ef-vfx-summon",
+    "crates/ef-vrm-stage",
+    "crates/ef-roguelike-ui",
+    "crates/ef-game-app",
+    "crates/ef-cloth-hair-sim",
+    "crates/ef-mtg-subgames",
+    "crates/ef-mtg-oracle",
+    "crates/ef-mtg-corpus",
+    "crates/ef-asset-pipeline",
+    "crates/ef-scene-studio",
+    "crates/ef-engine-mcp",
+    "crates/ef-card-assets",
+    "crates/ef-mtg-importer",
+    "crates/ef-render-pathtrace",
+    "crates/ef-rig-anim",
+    "crates/ef-diff-render",
+    "crates/ef-diff-gameplay",
+    "crates/ef-diff-gui",
+    "crates/ef-campaign-meta",
+    "crates/ef-asset-baker",
+    "crates/ef-mtg-bulk",
+    "crates/ef-lfs-publisher",
+    "crates/ef-gpu-golden",
+    "crates/ef-mtg-scenario-dsl",
+    "crates/ef-mtg-bot-ai",
+    "crates/ef-mtg-tournament",
 ]
 
 [workspace.package]
@@ -38,9 +80,11 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-# Pinned Bevy + AccessKit versions for M1 feasibility and clean-room UI foundation.
+# Pinned Bevy + AccessKit + physics + replication versions for clean-room game foundation.
 accesskit = "0.24.1"
+avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32"] }
 bevy = { version = "0.20.1", default-features = false }
+bevy_replicon = "0.45.11"
 elysian-smoke = { path = "crates/elysian-smoke" }
 # Shared serialization and typed-error crates for M2/M3 headless services and clients.
 ef-core = { path = "crates/ef-core" }
@@ -55,6 +99,48 @@ ef-patient-bank = { path = "crates/ef-patient-bank" }
 ef-mobile-domain = { path = "crates/ef-mobile-domain" }
 ef-migration-rehearsal = { path = "crates/ef-migration-rehearsal" }
 ef-pgwire = { path = "crates/ef-pgwire" }
+ef-mtg-cr = { path = "crates/ef-mtg-cr" }
+ef-mtg-rules = { path = "crates/ef-mtg-rules" }
+ef-stage3d-core = { path = "crates/ef-stage3d-core" }
+ef-mtg-tutorial = { path = "crates/ef-mtg-tutorial" }
+ef-story-duel = { path = "crates/ef-story-duel" }
+ef-roguelike-core = { path = "crates/ef-roguelike-core" }
+ef-currency-wars = { path = "crates/ef-currency-wars" }
+ef-mtg-politics = { path = "crates/ef-mtg-politics" }
+ef-mtg-cards = { path = "crates/ef-mtg-cards" }
+ef-hsr-sets = { path = "crates/ef-hsr-sets" }
+ef-roguelike-pvpve = { path = "crates/ef-roguelike-pvpve" }
+ef-arena-ux = { path = "crates/ef-arena-ux" }
+ef-game-shell = { path = "crates/ef-game-shell" }
+ef-qa-soak = { path = "crates/ef-qa-soak" }
+ef-tabletop-3d = { path = "crates/ef-tabletop-3d" }
+ef-net-commander = { path = "crates/ef-net-commander" }
+ef-vfx-summon = { path = "crates/ef-vfx-summon" }
+ef-vrm-stage = { path = "crates/ef-vrm-stage" }
+ef-roguelike-ui = { path = "crates/ef-roguelike-ui" }
+ef-game-app = { path = "crates/ef-game-app" }
+ef-cloth-hair-sim = { path = "crates/ef-cloth-hair-sim" }
+ef-mtg-subgames = { path = "crates/ef-mtg-subgames" }
+ef-mtg-oracle = { path = "crates/ef-mtg-oracle" }
+ef-mtg-corpus = { path = "crates/ef-mtg-corpus" }
+ef-asset-pipeline = { path = "crates/ef-asset-pipeline" }
+ef-scene-studio = { path = "crates/ef-scene-studio" }
+ef-engine-mcp = { path = "crates/ef-engine-mcp" }
+ef-card-assets = { path = "crates/ef-card-assets" }
+ef-mtg-importer = { path = "crates/ef-mtg-importer" }
+ef-render-pathtrace = { path = "crates/ef-render-pathtrace" }
+ef-rig-anim = { path = "crates/ef-rig-anim" }
+ef-diff-render = { path = "crates/ef-diff-render" }
+ef-diff-gameplay = { path = "crates/ef-diff-gameplay" }
+ef-diff-gui = { path = "crates/ef-diff-gui" }
+ef-campaign-meta = { path = "crates/ef-campaign-meta" }
+ef-asset-baker = { path = "crates/ef-asset-baker" }
+ef-mtg-bulk = { path = "crates/ef-mtg-bulk" }
+ef-lfs-publisher = { path = "crates/ef-lfs-publisher" }
+ef-gpu-golden = { path = "crates/ef-gpu-golden" }
+ef-mtg-scenario-dsl = { path = "crates/ef-mtg-scenario-dsl" }
+ef-mtg-bot-ai = { path = "crates/ef-mtg-bot-ai" }
+ef-mtg-tournament = { path = "crates/ef-mtg-tournament" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
