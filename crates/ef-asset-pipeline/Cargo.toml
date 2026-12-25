@@ -1,0 +1,18 @@
+[package]
+name = "ef-asset-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust asset validation, glTF/VRM 4-bone skinning checks, PoT atlas packing, PBR/hosiery sidecars, audio loop/stem graphs, and typed Craft-suite CLI/MCP plans."
+
+[dependencies]
+ef-cloth-hair-sim = { workspace = true }
+ef-stage3d-core = { workspace = true }
+ef-vfx-summon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

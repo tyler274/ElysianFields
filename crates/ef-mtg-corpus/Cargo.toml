@@ -1,0 +1,22 @@
+[package]
+name = "ef-mtg-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless extended multiplayer format harnesses (CR 800-810, Oathbreaker), 20 Judge Scenarios, and deterministic 120-game simulated MTG corpus with FNV-1a corpus hashing."
+
+[dependencies]
+ef-mtg-cards = { workspace = true }
+ef-mtg-cr = { workspace = true }
+ef-mtg-oracle = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-mtg-subgames = { workspace = true }
+ef-story-duel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

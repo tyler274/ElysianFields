@@ -2261,6 +2261,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-asset-pipeline"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "ef-stage3d-core",
+ "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-boundaries"
 version = "0.1.0"
 dependencies = [
@@ -2568,6 +2580,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-corpus"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cards",
+ "ef-mtg-cr",
+ "ef-mtg-oracle",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
+ "ef-story-duel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-cr"
 version = "0.1.0"
 dependencies = [
@@ -2729,6 +2757,19 @@ dependencies = [
  "ef-mtg-tutorial",
  "ef-roguelike-core",
  "ef-roguelike-pvpve",
+ "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-scene-studio"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-cloth-hair-sim",
+ "ef-stage3d-core",
  "ef-vfx-summon",
  "serde",
  "serde_json",
