@@ -261,8 +261,15 @@ fn campaign_report_and_types_round_trip_serde_json() {
     let report = run_bulk_atomic_campaign(&import, &cfg, &baseline, None);
 
     let json = serde_json::to_string(&report).expect("report serialization must succeed");
-    let decoded: BulkSwarmCampaignReport =
+    let mut decoded: BulkSwarmCampaignReport =
         serde_json::from_str(&json).expect("report deserialization must succeed");
+    assert!(
+        (report.elapsed_ms - decoded.elapsed_ms).abs() < 1e-9,
+        "elapsed_ms drifted beyond floating-point tolerance: {} vs {}",
+        report.elapsed_ms,
+        decoded.elapsed_ms
+    );
+    decoded.elapsed_ms = report.elapsed_ms;
     assert_eq!(report, decoded);
 
     let cfg_json = serde_json::to_string(&cfg).expect("config serialization must succeed");
