@@ -7,7 +7,7 @@ Authoritative architecture specification for the **Elysian Fields** clean-room c
 ## 1. Architectural Principles
 
 1. **Core P0 product pillar.** Full MTG + Commander rules simulation, enjoyable single-player story encounters, multiplayer 4-player Commander pods, and gentle, live-switchable new-player tutorialization form one unified P0 pillar (see [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)). Onboarding executes directly on the real rules engine rather than a simplified substitute.
-2. **Single authoritative domain state.** Rules evaluation, adaptive tutorial guidance, story/pod orchestration, hidden-information projection, campaign progression, and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`). Clients render projections and submit typed commands; clients never hold a second authoritative game store.
+2. **Single authoritative domain state.** Rules evaluation, adaptive tutorial guidance, story/pod orchestration, endgame roguelike & economy progression, hidden-information projection, campaign progression, and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`). Clients render projections and submit typed commands; clients never hold a second authoritative game store.
 3. **Headless core purity.** Domain and server crates never depend on `bevy_render`, `wgpu`, windowing, audio backends, or browser APIs. Workspace architecture tests in `ef-boundaries` enforce this boundary continuously.
 4. **Compile-time invariants.** Card zones, phases, steps, colors, mana costs, loss conditions, guidance tiers, distribution profiles, and stage zones are modeled as exhaustive Rust enums and newtypes with `#[lints] workspace = true` (`edition = "2024"`, Rust toolchain pinned by `rust-toolchain.toml`). Boolean flag soup, raw stringly-typed IDs, and wildcard fallback arms are prohibited.
 5. **Dual-target delivery.** The client targets native desktop (Linux, macOS, Windows) and WebAssembly (`wasm32-unknown-unknown`) mounted under the `/elysianfields` subpath. Release builds use symbol stripping and ThinLTO to stay within CI size and latency budgets.
@@ -25,6 +25,8 @@ flowchart TB
         TUTOR["ef-mtg-tutorial\n4-tier GuidanceLevel, 5-lesson\ncurriculum & hesitation director"]
         STORY["ef-story-duel\nStory encounters, 4-player Commander\npod orchestrator & deterministic bot AI"]
         STAGE["ef-stage3d-core\nStage3dAct v1.0 schema, validator,\nSpoiler Firewall & ARKit-to-VRM mapper"]
+        ROGUELIKE["ef-roguelike-core\n3-plane Divergent & Simulated\nUniverse DAG, Equations & Co-Op"]
+        CURRENCY["ef-currency-wars\nGold economy, shop, Star-Merge,\nBonds, synthesis & raid ledger"]
         CAMPAIGN["ef-campaign-core (G4+)\nParlor Car state, deck anomalies,\nplanar arc unlocks"]
         SERVER["ef-game-server (G3+)\nAuthoritative match host,\nhidden-info view projector,\nbevy_replicon 0.45 transport"]
     end
@@ -45,11 +47,15 @@ flowchart TB
     CR --> TUTOR
     RULES --> TUTOR
     RULES --> STORY
+    RULES --> ROGUELIKE
+    RULES --> CURRENCY
     STAGE --> STORY
     RULES --> SERVER
     TUTOR --> SERVER
     STORY --> SERVER
     STAGE --> SERVER
+    ROGUELIKE --> SERVER
+    CURRENCY --> SERVER
     CAMPAIGN --> SERVER
     SERVER <-->|"Typed commands &\nredacted snapshots"| NET
     NET --> RENDER
@@ -69,7 +75,7 @@ flowchart TB
 | Physics & Secondary Motion | `avian3d 0.8` | Card deal/hover/slam springs, grave/exile stacks, tabletop dice/tokens, avatar hair/cloth secondary motion | Deterministic fixed timestep (`FixedUpdate`) decoupled from render FPS |
 | Multiplayer Replication | `bevy_replicon 0.45` | Server-authoritative entity/state replication, per-client visibility filtering, typed client commands | Native UDP/WebTransport + `wasm32` WebSocket/WebTransport transport |
 | Accessibility | `AccessKit 0.24.1` | Semantic UI tree for hand, battlefield, stack rail, priority controls, card oracle text, and stage subtitles | Full keyboard & screen-reader parity alongside 3D mouse/touch gestures |
-| Rules & Domain | `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero `bevy_render`/`wgpu`/OS dependencies | Compiles identically on host, server, and `wasm32` |
+| Rules & Domain | `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero `bevy_render`/`wgpu`/OS dependencies | Compiles identically on host, server, and `wasm32` |
 
 ---
 
@@ -89,6 +95,8 @@ flowchart TB
 - **`ef-mtg-tutorial`**: Headless progressive onboarding and adaptive coaching director (zero `bevy_render`/`wgpu` dependencies). Owns the live-switchable 4-tier `GuidanceLevel` policy, 5-lesson Herta Space Station curriculum, explainable CR-cited rejection cards, hesitation detection with typed `voice_cue_id` nudges, and `CheckpointStack` safe-rewind policy (detailed in [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)).
 - **`ef-story-duel`**: Headless single-player story encounter catalog, 4-player Commander pod orchestrator, and deterministic bot AI (zero `bevy_render`/`wgpu` dependencies). Bridges authoritative `ef-mtg-rules` encounters with `ef-stage3d-core` narrative cues.
 - **`ef-stage3d-core`**: Consumes `Stage3dAct` v1.0 manifests (`*.stage3d.json`), enforces foreign-key/range/path-traversal/licensing/spoiler-firewall invariants, and deterministically maps beat moods, intensities, non-verbal tags, and ARKit blendshape hints to `VrmExpressionPose`.
+- **`ef-roguelike-core`**: Headless 3-plane Divergent & Simulated Universe roguelike engine (zero `bevy_render`/`wgpu` dependencies). Owns deterministic `RunRng`, the branching `DomainKind` DAG, 10 HSR Paths, Blessings, Dual-Path Equations (`Dormant` → `Active` → `Expanded`), Weighted/Negative Curios, `Day`/`Night` Golden Blood's Boons, `ThresholdProtocol` (`0..=8`), co-op map voting with pooled Equation counting, and `RunSaveFile` extraction (detailed in [`ENDGAME_ROGUELIKE.md`](./ENDGAME_ROGUELIKE.md)).
+- **`ef-currency-wars`**: Headless Currency Wars economy and co-op raid ledger engine (zero `bevy_render`/`wgpu` dependencies). Owns base/interest/streak income, `ShopLockState`, XP leveling (`3..=10`), `1★ → 2★ → 3★` Star-Merge preserving gear, `2 / 4 / 6` Bonds (unique deployed units across `OnField` + `OffField`), symmetric 2-component equipment synthesis, `InvestmentStrategy` perks, bounded cross-seat transfers/gifting, and Archenemy boss scaling (detailed in [`ENDGAME_ROGUELIKE.md`](./ENDGAME_ROGUELIKE.md)).
 
 ### 3.2 MTG Arena-Grade 3D Client UX
 
@@ -146,14 +154,14 @@ Traditional desktop card-engine clients often leak full board internals or block
 
 Elysian Fields shares a repository with the dormant clinical product suite (`ef-clinic-*`, `ef-mobile-*`, `ef-connected-care`, `ef-clinical-lib`, `ef-patient-bank`, `ef-extension`, `ef-public-site`). Strict product isolation rules keep these boundaries permanent:
 
-1. **Zero game-to-clinic imports.** No crate under the game subsystem (`ef-mtg-*`, `ef-story-duel`, `ef-stage3d-core`, future `ef-campaign-core`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
+1. **Zero game-to-clinic imports.** No crate under the game subsystem (`ef-mtg-*`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, future `ef-campaign-core`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
 2. **Zero clinic-to-game imports.** Clinical crates never import Bevy game assets, card engines, or stage-play manifests.
 3. **Feature & route gate only.** The game launcher exposes the clinic suite conceptually as an inactive, unmounted cartridge slot (see `INSCRYPTION_META_DESIGN.md`). Enabling any bridge requires an explicit workspace feature flag and separate authenticated process boundary so zero protected health data, clinical accounts, or clinical persistence ever enter a game bundle.
 4. **Automated enforcement.** `ef-boundaries` validates dependency graphs and forbids cross-product leakage during workspace checks.
 
 ---
 
-## 6. Workspace Crate Roadmap (`G0`–`G9`)
+## 6. Workspace Crate Roadmap (`G0`–`G10`)
 
 | Phase | Scope | Primary Crates / Artifacts | Exit Gate |
 | --- | --- | --- | --- |
@@ -167,3 +175,4 @@ Elysian Fields shares a repository with the dormant clinical product suite (`ef-
 | **G7** | `Penacony` 250-card Commander draft set, allied-pair designated commanders, dynamic HOYO-MiX boss-phase audio transitions | `assets/sets/penacony/*`, draft engine | Full 4-player pod draft + sealed deck verification |
 | **G8** | `Amphoreus` & `Planarcadia` sets, Elation meta-rule twists, full Books 1–4B Spoiler Firewall audit | `assets/sets/amphoreus/*`, `assets/sets/planarcadia/*` | Complete campaign arc progression + firewall lint pass |
 | **G9** | `wasm32` web delivery optimization under `/elysianfields`, cross-platform packaging, AccessKit screen-reader certification, CI budget lock | `web/`, CI pipelines | Native + `wasm32` release parity within defined CI budgets |
+| **G10** | Endgame roguelike loop: 3-plane Divergent & Simulated Universe DAG, Currency Wars economy/shop/Star-Merge/Bonds/synthesis, Threshold Protocol `0..=8`, 2–4p Co-Op Archenemy raids, and `GuidanceLevel` tooltips | `ef-roguelike-core`, `ef-currency-wars`, `docs/game/ENDGAME_ROGUELIKE.md` | Pure-Rust headless unit & integration suites green (`fmt`, `clippy -D warnings`, `test --offline`), zero `bevy_render`/`wgpu` deps |

@@ -34,6 +34,8 @@ members = [
     "crates/ef-stage3d-core",
     "crates/ef-mtg-tutorial",
     "crates/ef-story-duel",
+    "crates/ef-roguelike-core",
+    "crates/ef-currency-wars",
 ]
 
 [workspace.package]
@@ -65,6 +67,8 @@ ef-mtg-rules = { path = "crates/ef-mtg-rules" }
 ef-stage3d-core = { path = "crates/ef-stage3d-core" }
 ef-mtg-tutorial = { path = "crates/ef-mtg-tutorial" }
 ef-story-duel = { path = "crates/ef-story-duel" }
+ef-roguelike-core = { path = "crates/ef-roguelike-core" }
+ef-currency-wars = { path = "crates/ef-currency-wars" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
