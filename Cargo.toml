@@ -47,6 +47,9 @@ members = [
     "crates/ef-net-commander",
     "crates/ef-vfx-summon",
     "crates/ef-vrm-stage",
+    "crates/ef-roguelike-ui",
+    "crates/ef-game-app",
+    "crates/ef-cloth-hair-sim",
 ]
 
 [workspace.package]
@@ -93,6 +96,9 @@ ef-tabletop-3d = { path = "crates/ef-tabletop-3d" }
 ef-net-commander = { path = "crates/ef-net-commander" }
 ef-vfx-summon = { path = "crates/ef-vfx-summon" }
 ef-vrm-stage = { path = "crates/ef-vrm-stage" }
+ef-roguelike-ui = { path = "crates/ef-roguelike-ui" }
+ef-game-app = { path = "crates/ef-game-app" }
+ef-cloth-hair-sim = { path = "crates/ef-cloth-hair-sim" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

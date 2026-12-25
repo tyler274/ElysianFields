@@ -2356,6 +2356,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-cloth-hair-sim"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-connected-care"
 version = "0.1.0"
 dependencies = [
@@ -2399,6 +2408,34 @@ name = "ef-extension"
 version = "0.1.0"
 dependencies = [
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-game-app"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "avian3d",
+ "bevy",
+ "bevy_replicon",
+ "ef-arena-ux",
+ "ef-currency-wars",
+ "ef-game-shell",
+ "ef-hsr-sets",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-mtg-tutorial",
+ "ef-net-commander",
+ "ef-roguelike-core",
+ "ef-roguelike-pvpve",
+ "ef-stage3d-core",
+ "ef-story-duel",
+ "ef-tabletop-3d",
+ "ef-vfx-summon",
+ "ef-vrm-stage",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2653,6 +2690,22 @@ dependencies = [
  "ef-mtg-politics",
  "ef-mtg-rules",
  "ef-roguelike-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-roguelike-ui"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "bevy",
+ "ef-currency-wars",
+ "ef-mtg-tutorial",
+ "ef-roguelike-core",
+ "ef-roguelike-pvpve",
+ "ef-vfx-summon",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

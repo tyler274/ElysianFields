@@ -11,14 +11,16 @@ Companion specs: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`ASSET_AND_AUDIO_PIP
 | Wave | Name | Goal | Primary Deliverables | Gate Type |
 | --- | --- | --- | --- | --- |
 | **`P1`** | **Headless Foundation** *(complete)* | Prove full MTG + Commander, onboarding, politics, card AST, HSR mechanics, Stage3D, and endgame roguelike invariants with zero GPU or OS coupling | 10 pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`, `ef-roguelike-core`, `ef-currency-wars`, `ef-mtg-politics`, `ef-mtg-cards`, `ef-hsr-sets`) | Offline `fmt`, `clippy -D warnings`, unit/integration tests, zero `bevy_render`/`wgpu` deps |
-| **`P2`** | **UX Planners, Shell & Soak** | Validate client ergonomics, ECS plugin wiring, accessibility parity, and long-run rules stability before full 3D rendering investment | `ef-arena-ux`, `ef-game-shell` (`Bevy 0.20.1` headless ECS shell), `ef-qa-soak` (1,000-game deterministic soak harness) | Zero-panic soak pass, snapshot determinism, headless ECS schedule & `AccessKit` smoke |
-| **`P3`** | **3D Vertical Slice** | Ship a cohesive native + `wasm32` (`/elysianfields`) playable slice covering onboarding, 4-player Commander, and endgame roguelike loop | `avian3d 0.8` + `bevy_replicon 0.45` vertical slice: Act 0 Guided Tutorial, 4p Commander Skirmish, Plane 1 Divergent Universe + Currency Wars Run | CI budgets, visual regression goldens, soak invariants, usability & commercial license checks |
+| **`P2`** | **UX Planners, Shell & Soak** *(complete)* | Validate client ergonomics, ECS plugin wiring, accessibility parity, and long-run rules stability before full 3D rendering investment | `ef-arena-ux`, `ef-game-shell` (`Bevy 0.20.1` headless ECS shell), `ef-qa-soak` (1,000-game deterministic soak harness) | Zero-panic soak pass, snapshot determinism, headless ECS schedule & `AccessKit` smoke |
+| **`P3`** | **3D Vertical Slice** *(headless vertical slice complete)* | Ship a cohesive native + `wasm32` (`/elysianfields`) playable slice covering onboarding, 4-player Commander, endgame roguelike loop, Stage3D, and dormant clinic isolation | `ef-tabletop-3d`, `ef-net-commander`, `ef-vfx-summon`, `ef-vrm-stage`, `ef-roguelike-ui`, `ef-game-app` (`--headless-vertical-slice` CLI) | Offline `fmt`, `clippy -D warnings`, 5-pillar vertical-slice report, fog-of-war & license checks |
+| **`G11`** | **Path Tracing, Hair/Cloth/Hosiery & Formal Verification** *(in progress)* | Add physically-based rendering specs, deterministic 120 Hz secondary motion, hosiery/fishnet optics, and formal-verification workflows | `ef-cloth-hair-sim` (XPBD Cosserat hair, panel garment cloth, anisotropic hosiery WGSL), rendering & simulation specs, targeted verification workflows | Zero-NaN 120 Hz stability, monotonic Beer–Lambert optical laws, fail-closed arena budgets |
 
 ### Alignment with Workspace Phases (`G0`–`G10`)
 
 - **Wave `P1`** completes the headless domain foundations mapped across `G0`, `G1`, `G6` core mechanics, and `G10` inside [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 - **Wave `P2`** establishes the deterministic UX solver, `Bevy 0.20.1` headless shell, and soak verification harness preceding `G2` and `G3`.
-- **Wave `P3`** delivers an integrated playable slice combining focused portions of `G2` (3D Duel Arena), `G3` (4-client replication), `G5` (Act 0 Stage3D runtime), and `G10` (Plane 1 endgame loop) ahead of full multi-planet content scale-out (`G4`, `G6`–`G9`).
+- **Wave `P3`** delivers the completed headless 5-pillar vertical slice inside `ef-game-app` uniting focused portions of `G2` (3D Duel Arena), `G3` (4-client replication), `G5` (Act 0 Stage3D runtime), and `G10` (Plane 1 endgame loop) ahead of full multi-planet content scale-out (`G4`, `G6`–`G9`).
+- **Phase `G11`** layers real-time path tracing / neural rendering architecture specs, deterministic 120 Hz XPBD hair/cloth/hosiery simulation (`ef-cloth-hair-sim`), performance/memory profiling discipline, and formal-verification workflows on top of the verified `P1`–`P3` foundation.
 
 ---
 
@@ -247,3 +249,14 @@ To keep the vertical slice sharp and shippable, the following remain explicitly 
 - Full 5-Act Stage3D cycles for Books 2–5B and Parlor Car deck-modification anomalies beyond the hub shell preview.
 - Optional live webcam/OSC VTuber pose streaming (the `VrmExpressionPose` input seam is fixed in `P3`; live transport plugs in later).
 - Production matchmaking, ranked queues, and cross-platform store packaging.
+
+---
+
+## 8. Phase `G11`: Path Tracing, Hair/Cloth/Hosiery & Formal Verification
+
+Following completion of the `P1`–`P3` headless vertical slice in `ef-game-app`, Phase `G11` targets next-generation fidelity, deterministic secondary motion, and rigorous correctness verification:
+
+1. **Path Tracing & Neural Rendering** — Hybrid raster/path-traced lighting budgets, denoising/upscaling seams, and asset authoring guardrails documented separately from the headless simulation crates so native GPU upgrades never contaminate `wasm32` or rules builds.
+2. **120 Hz Hair, Cloth & Hosiery Simulation (`ef-cloth-hair-sim`)** — Pure-Rust deterministic XPBD Cosserat hair strands, pinned panel garment cloth with capsule SDF non-penetration, strain-coupled Beer–Lambert sheer/opaque hosiery optics, band-limited analytical diamond/hex fishnet coverage, and fail-closed `SimulationArenaBudget` caps paired with a standalone WGSL shader.
+3. **Performance & Memory Profiling** — Frame-time budgets, zero-allocation hot simulation ticks, and explicit arena caps verified on native and headless runners.
+4. **Formal Verification & Safety Proofs** — Targeted bounded model checking, property testing, and UB/aliasing verification for core MTG invariants, fog-of-war redaction, currency conservation, and fixed-timestep physics stability.

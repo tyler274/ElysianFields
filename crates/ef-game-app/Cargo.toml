@@ -1,0 +1,56 @@
+[package]
+name = "ef-game-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Runnable Elysian Fields vertical-slice application uniting Story, Commander, Roguelike/PvPvE, Tabletop 3D, VFX, and Stage3D."
+
+[features]
+default = []
+native-window = [
+    "bevy/multi_threaded",
+    "bevy/bevy_winit",
+    "bevy/bevy_render",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_ui_render",
+    "bevy/default_font",
+    "bevy/png",
+]
+
+[dependencies]
+accesskit = { workspace = true }
+avian3d = { workspace = true }
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_input_focus",
+    "bevy_state",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_window",
+] }
+bevy_replicon = { workspace = true }
+ef-arena-ux = { workspace = true }
+ef-currency-wars = { workspace = true }
+ef-game-shell = { workspace = true }
+ef-hsr-sets = { workspace = true }
+ef-mtg-politics = { workspace = true }
+ef-mtg-rules = { workspace = true }
+ef-mtg-tutorial = { workspace = true }
+ef-net-commander = { workspace = true }
+ef-roguelike-core = { workspace = true }
+ef-roguelike-pvpve = { workspace = true }
+ef-stage3d-core = { workspace = true }
+ef-story-duel = { workspace = true }
+ef-tabletop-3d = { workspace = true }
+ef-vfx-summon = { workspace = true }
+ef-vrm-stage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
