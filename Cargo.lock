@@ -2301,6 +2301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-audio-director"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-baker",
+ "ef-asset-pipeline",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-bevy-table-3d"
 version = "0.1.0"
 dependencies = [
@@ -2558,6 +2569,7 @@ dependencies = [
  "ef-arena-table-ux",
  "ef-asset-baker",
  "ef-asset-pipeline",
+ "ef-audio-director",
  "ef-bevy-table-3d",
  "ef-campaign-meta",
  "ef-card-assets",
@@ -2589,6 +2601,8 @@ dependencies = [
  "ef-roguelike-pvpve",
  "ef-scene-studio",
  "ef-story-campaign-ux",
+ "ef-vfx-timeline",
+ "ef-voice-cast-bridge",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2615,6 +2629,7 @@ dependencies = [
  "ef-arena-table-ux",
  "ef-arena-ux",
  "ef-asset-baker",
+ "ef-audio-director",
  "ef-bevy-table-3d",
  "ef-campaign-meta",
  "ef-card-assets",
@@ -2646,6 +2661,8 @@ dependencies = [
  "ef-story-duel",
  "ef-tabletop-3d",
  "ef-vfx-summon",
+ "ef-vfx-timeline",
+ "ef-voice-cast-bridge",
  "ef-vrm-stage",
  "serde",
  "serde_json",
@@ -3195,6 +3212,30 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "ef-hsr-sets",
+ "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-vfx-timeline"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-bevy-table-3d",
+ "ef-mtg-rules",
+ "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-voice-cast-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-baker",
  "ef-stage3d-core",
  "serde",
  "serde_json",

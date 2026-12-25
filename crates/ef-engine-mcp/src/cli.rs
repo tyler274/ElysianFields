@@ -291,6 +291,17 @@ pub enum CliCommand {
     LobbySimulate { mode: CliOutputMode },
     /// `story run [--json]`
     StoryRun { mode: CliOutputMode },
+    /// `audio step [--json]`
+    AudioStep { mode: CliOutputMode },
+    /// `audio license-audit [--profile commercial|non-commercial] [--json]`
+    AudioLicenseAudit {
+        profile: Option<String>,
+        mode: CliOutputMode,
+    },
+    /// `voice resolve [--json]`
+    VoiceResolve { mode: CliOutputMode },
+    /// `vfx compile [--json]`
+    VfxCompile { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -305,7 +316,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (41 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (45 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -349,6 +360,10 @@ USAGE:
   ef-cli mechanics verify [--json]
   ef-cli lobby simulate [--json]
   ef-cli story run [--json]
+  ef-cli audio step [--json]
+  ef-cli audio license-audit [--profile commercial|non-commercial] [--json]
+  ef-cli voice resolve [--json]
+  ef-cli vfx compile [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -441,6 +456,16 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("story", Some("run")) => Ok(CliCommand::StoryRun {
             mode: parse_mode_only(&args[2..])?,
         }),
+        ("audio", Some("step")) => Ok(CliCommand::AudioStep {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("audio", Some("license-audit")) => parse_audio_license_audit(&args[2..]),
+        ("voice", Some("resolve")) => Ok(CliCommand::VoiceResolve {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("vfx", Some("compile")) => Ok(CliCommand::VfxCompile {
+            mode: parse_mode_only(&args[2..])?,
+        }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -460,6 +485,31 @@ fn parse_mode_only(args: &[String]) -> Result<CliOutputMode, String> {
         }
     }
     Ok(mode)
+}
+
+fn parse_audio_license_audit(args: &[String]) -> Result<CliCommand, String> {
+    let mut profile: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--profile" => {
+                let raw = take_value(args, &mut i, "--profile")?;
+                match raw.as_str() {
+                    "commercial" | "non-commercial" | "non_commercial" => profile = Some(raw),
+                    other => {
+                        return Err(format!(
+                            "invalid profile '{other}' (expected 'commercial' or 'non-commercial')"
+                        ));
+                    }
+                }
+            }
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'audio license-audit'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::AudioLicenseAudit { profile, mode })
 }
 
 fn parse_cr_lookup(args: &[String]) -> Result<CliCommand, String> {
@@ -2353,6 +2403,27 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         ),
         CliCommand::StoryRun { mode } => {
             exec_tool("run_story_tutorial_encounter", json!({}), mode, &["passed"])
+        }
+        CliCommand::AudioStep { mode } => {
+            exec_tool("step_audio_director", json!({}), mode, &["passed"])
+        }
+        CliCommand::AudioLicenseAudit { profile, mode } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(p) = profile {
+                let _ = payload.insert("distribution_profile".to_owned(), json!(p));
+            }
+            exec_tool(
+                "audit_commercial_audio_gate",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::VoiceResolve { mode } => {
+            exec_tool("resolve_voice_cast_cue", json!({}), mode, &["passed"])
+        }
+        CliCommand::VfxCompile { mode } => {
+            exec_tool("compile_vfx_choreography", json!({}), mode, &["passed"])
         }
     }
 }

@@ -1,4 +1,4 @@
-//! Forty-one typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Forty-five typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -21,6 +21,10 @@ use ef_asset_pipeline::{
     BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
     HosierySidecarSpec, HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec,
     StemKind, VertexSkinSample, validate_asset_manifest,
+};
+use ef_audio_director::{
+    AudioAssetLicense, CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, MusicCueEvent,
+    VoiceSourceKind, audit_commercial_audio_gate, step_audio_director_showcase,
 };
 use ef_bevy_table_3d::{
     BudgetTelemetryResource, ClarityTransitionState, CommanderCameraRig,
@@ -121,6 +125,11 @@ use ef_scene_studio::{
     inspect_scene_hierarchy, undo, validate_scene_doc, validate_script_graph,
 };
 use ef_story_campaign_ux::run_story_campaign_showcase;
+use ef_vfx_timeline::{
+    AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
+    validate_choreography,
+};
+use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -253,7 +262,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 41 registered typed tool definitions with JSON Schemas.
+/// Returns all 45 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -354,7 +363,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 27-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, and 5-world / 356-card story campaign gate.",
+            description: "Run full 30-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, and VFX choreography turbo/skip modes gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -807,10 +816,50 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "step_audio_director",
+            description: "Run ef_audio_director::step_audio_director_showcase() exercising adaptive HOYO-MiX combat states, -6.0 dB ducking envelope with recovery, mandatory Boss Phase 2 stinger, and licensing audit snapshots.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "resolve_voice_cast_cue",
+            description: "Run ef_voice_cast_bridge::resolve_voice_cast_cue_showcase() across the 9 canonical offline speakers, OmniVoice non-verbal tags, pronunciation lexicon overrides, commercial fallback routing, and monotonic subtitle timeline.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "compile_vfx_choreography",
+            description: "Run ef_vfx_timeline::compile_vfx_choreography_showcase() compiling all 5 choreography kinds across Cinematic, FastTurbo (0.35x), and InstantTacticalSkip (0ms blocking) pace modes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_commercial_audio_gate",
+            description: "Audit DistributionProfile::Commercial (fail-closed + OmniVoice/narrator fallback resolution) vs NonCommercial licensing gate via ef_audio_director::audit_commercial_audio_gate.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "distribution_profile": { "type": "string", "enum": ["commercial", "non_commercial", "non-commercial"], "description": "Distribution profile for audio licensing (default commercial)." },
+                    "profile": { "type": "string", "enum": ["commercial", "non_commercial", "non-commercial"], "description": "Alias for distribution_profile." },
+                    "assets": { "type": "array", "description": "Optional AudioAssetLicense array to audit instead of the canonical showcase fixture." }
+                },
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 41 typed tools with JSON arguments.
+/// Strictly dispatches one of the 45 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -864,6 +913,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "verify_rules_mechanics_suite" => handle_verify_rules_mechanics_suite(&map),
         "simulate_commander_lobby_session" => handle_simulate_commander_lobby_session(&map),
         "run_story_tutorial_encounter" => handle_run_story_tutorial_encounter(&map),
+        "step_audio_director" => handle_step_audio_director(&map),
+        "resolve_voice_cast_cue" => handle_resolve_voice_cast_cue(&map),
+        "compile_vfx_choreography" => handle_compile_vfx_choreography(&map),
+        "audit_commercial_audio_gate" => handle_audit_commercial_audio_gate(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2253,6 +2306,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": story_detail,
     }));
 
+    // 28. Adaptive audio director (-6.0 dB ducking, Boss Phase 2 stinger, fail-closed commercial gate).
+    let (audio_dir_ok, audio_dir_detail) = run_audio_director_ci_check();
+    checks.push(json!({
+        "name": "audio_director_ducking_and_commercial_gate",
+        "passed": audio_dir_ok,
+        "detail": audio_dir_detail,
+    }));
+
+    // 29. Offline voice cast bridge (9 speakers, non-verbal tags, lexicon overrides, monotonic subtitles).
+    let (voice_bridge_ok, voice_bridge_detail) = run_voice_cast_bridge_ci_check();
+    checks.push(json!({
+        "name": "voice_cast_bridge_tags_and_subtitles",
+        "passed": voice_bridge_ok,
+        "detail": voice_bridge_detail,
+    }));
+
+    // 30. Synchronized VFX choreography (5 kinds x 3 pace modes, 0ms blocking skip).
+    let (vfx_choreo_ok, vfx_choreo_detail) = run_vfx_choreography_ci_check();
+    checks.push(json!({
+        "name": "vfx_choreography_turbo_and_skip_modes",
+        "passed": vfx_choreo_ok,
+        "detail": vfx_choreo_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2300,6 +2377,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && mechanics_ok
         && lobby_ok
         && story_ok
+        && audio_dir_ok
+        && voice_bridge_ok
+        && vfx_choreo_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -6461,6 +6541,274 @@ fn run_story_campaign_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("story campaign error: {err}")),
+    }
+}
+
+fn handle_step_audio_director(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = step_audio_director_showcase();
+    let stinger_emitted = report
+        .emitted_cue_events
+        .iter()
+        .any(|ev| matches!(ev, MusicCueEvent::FireStinger { .. }));
+    let duck_ok = (report.ducked_music_gain_db - DEFAULT_DUCK_ATTENUATION_DB).abs() < 1e-4;
+    let recovered_ok = report.recovered_music_gain_db.abs() < 1e-4;
+    let commercial_blocked_ok = !report.commercial_blocked_report.passed
+        && report.commercial_blocked_report.blocked_assets.len() == 1;
+    let commercial_resolved_ok = report.commercial_resolved_report.passed
+        && report.commercial_resolved_report.substituted_count == 1;
+    let non_commercial_ok = report.non_commercial_report.passed
+        && report.non_commercial_report.attribution_required_count >= 1;
+    let passed = stinger_emitted
+        && duck_ok
+        && recovered_ok
+        && commercial_blocked_ok
+        && commercial_resolved_ok
+        && non_commercial_ok;
+    Ok(json!({
+        "passed": passed,
+        "world_key": report.world_key,
+        "final_music_state": report.final_music_state,
+        "emitted_cue_count": report.emitted_cue_events.len(),
+        "boss_phase_stinger_emitted": stinger_emitted,
+        "ducked_music_gain_db": report.ducked_music_gain_db,
+        "recovered_music_gain_db": report.recovered_music_gain_db,
+        "commercial_blocked_fail_closed": commercial_blocked_ok,
+        "commercial_resolved_passed": commercial_resolved_ok,
+        "non_commercial_attribution_ok": non_commercial_ok,
+        "report": report,
+    }))
+}
+
+fn handle_resolve_voice_cast_cue(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = resolve_voice_cast_cue_showcase();
+    let all_tagged_have_lexicon = report
+        .tagged_lines
+        .iter()
+        .all(|line| !line.lexicon_substitutions.is_empty());
+    let has_non_verbal_tags = report.tagged_lines.iter().any(|line| !line.tags.is_empty());
+    let passed = report.canonical_profile_count == 9
+        && !report.non_commercial_resolutions.is_empty()
+        && !report.commercial_resolutions.is_empty()
+        && report.commercial_fallback_count >= 1
+        && report.lexicon_term_count >= 7
+        && all_tagged_have_lexicon
+        && has_non_verbal_tags
+        && report.timeline_monotonic
+        && report.timeline_end_ms > 0
+        && DEFAULT_FALLBACK_NARRATOR_ID == CANONICAL_NARRATOR_FALLBACK_ID;
+    Ok(json!({
+        "passed": passed,
+        "canonical_profile_count": report.canonical_profile_count,
+        "non_commercial_count": report.non_commercial_resolutions.len(),
+        "commercial_count": report.commercial_resolutions.len(),
+        "commercial_fallback_count": report.commercial_fallback_count,
+        "lexicon_term_count": report.lexicon_term_count,
+        "tagged_line_count": report.tagged_lines.len(),
+        "subtitle_span_count": report.subtitle_timeline.len(),
+        "timeline_end_ms": report.timeline_end_ms,
+        "timeline_monotonic": report.timeline_monotonic,
+        "report": report,
+    }))
+}
+
+fn handle_compile_vfx_choreography(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = compile_vfx_choreography_showcase();
+    let mut turbo_faster_all = true;
+    let mut skip_zero_all = true;
+    for &kind in &ChoreographyKind::ALL {
+        let cin = compile_choreography(kind, 1_001, AnimationPaceMode::Cinematic);
+        let turbo = compile_choreography(kind, 1_001, AnimationPaceMode::FastTurbo);
+        let skip = compile_choreography(kind, 1_001, AnimationPaceMode::InstantTacticalSkip);
+        if validate_choreography(&cin).is_err()
+            || validate_choreography(&turbo).is_err()
+            || validate_choreography(&skip).is_err()
+        {
+            turbo_faster_all = false;
+        }
+        if turbo.total_duration_ms >= cin.total_duration_ms {
+            turbo_faster_all = false;
+        }
+        if skip.blocking_duration_ms != 0 || skip.total_duration_ms != 0 {
+            skip_zero_all = false;
+        }
+    }
+    let passed = report.total_entries == 15
+        && report.all_sorted_chronologically
+        && report.all_skip_modes_non_blocking
+        && report.total_keyframes >= 60
+        && turbo_faster_all
+        && skip_zero_all;
+    Ok(json!({
+        "passed": passed,
+        "total_entries": report.total_entries,
+        "total_keyframes": report.total_keyframes,
+        "all_sorted_chronologically": report.all_sorted_chronologically,
+        "all_skip_modes_non_blocking": report.all_skip_modes_non_blocking,
+        "turbo_faster_than_cinematic": turbo_faster_all,
+        "skip_zero_blocking_ms": skip_zero_all,
+        "suite_digest": report.suite_digest,
+        "report": report,
+    }))
+}
+
+fn handle_audit_commercial_audio_gate(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let profile_raw = opt_str(map, "distribution_profile")?
+        .or(opt_str(map, "profile")?)
+        .unwrap_or("commercial");
+    let profile = parse_distribution_profile(profile_raw)?;
+
+    if let Some(assets_val) = map.get("assets") {
+        let assets: Vec<AudioAssetLicense> =
+            serde_json::from_value(assets_val.clone()).map_err(|err| {
+                EngineMcpError::InvalidParams(format!("invalid 'assets' array: {err}"))
+            })?;
+        let report = audit_commercial_audio_gate(&assets, profile);
+        return Ok(json!({
+            "passed": report.passed,
+            "mode": "custom",
+            "profile": report.profile,
+            "total_assets": report.total_assets,
+            "allowed_count": report.allowed_count,
+            "substituted_count": report.substituted_count,
+            "attribution_required_count": report.attribution_required_count,
+            "blocked_assets": report.blocked_assets,
+            "report": report,
+        }));
+    }
+
+    let blocked_fixture = vec![AudioAssetLicense {
+        asset_id: "vo.wiki.unbacked_clone".to_owned(),
+        source_kind: VoiceSourceKind::WikiClonedVoice,
+        non_commercial_only: true,
+        fallback_design_prompt: None,
+        narrator_fallback_id: None,
+    }];
+    let backed_fixture = vec![
+        AudioAssetLicense {
+            asset_id: "vo.wiki.backed_clone".to_owned(),
+            source_kind: VoiceSourceKind::WikiClonedVoice,
+            non_commercial_only: true,
+            fallback_design_prompt: Some(
+                "calm poised alto storyteller, measured cadence".to_owned(),
+            ),
+            narrator_fallback_id: Some(CANONICAL_NARRATOR_FALLBACK_ID.to_owned()),
+        },
+        AudioAssetLicense {
+            asset_id: "vo.design.commander".to_owned(),
+            source_kind: VoiceSourceKind::OmniVoiceDesignPrompt,
+            non_commercial_only: false,
+            fallback_design_prompt: Some("warm resonant baritone strategist".to_owned()),
+            narrator_fallback_id: None,
+        },
+    ];
+    let commercial_blocked_report =
+        audit_commercial_audio_gate(&blocked_fixture, DistributionProfile::Commercial);
+    let commercial_resolved_report =
+        audit_commercial_audio_gate(&backed_fixture, DistributionProfile::Commercial);
+    let non_commercial_report =
+        audit_commercial_audio_gate(&backed_fixture, DistributionProfile::NonCommercial);
+
+    let active_report = match profile {
+        DistributionProfile::Commercial => &commercial_resolved_report,
+        DistributionProfile::NonCommercial => &non_commercial_report,
+    };
+    let commercial_blocked_fail_closed =
+        !commercial_blocked_report.passed && commercial_blocked_report.blocked_assets.len() == 1;
+    let commercial_resolved_passed =
+        commercial_resolved_report.passed && commercial_resolved_report.substituted_count == 1;
+    let non_commercial_attribution_ok =
+        non_commercial_report.passed && non_commercial_report.attribution_required_count >= 1;
+    let passed = active_report.passed
+        && commercial_blocked_fail_closed
+        && commercial_resolved_passed
+        && non_commercial_attribution_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "mode": "showcase",
+        "profile": active_report.profile,
+        "total_assets": active_report.total_assets,
+        "allowed_count": active_report.allowed_count,
+        "substituted_count": active_report.substituted_count,
+        "attribution_required_count": active_report.attribution_required_count,
+        "blocked_assets": active_report.blocked_assets,
+        "commercial_blocked_fail_closed": commercial_blocked_fail_closed,
+        "commercial_resolved_passed": commercial_resolved_passed,
+        "non_commercial_attribution_ok": non_commercial_attribution_ok,
+        "commercial_blocked_report": commercial_blocked_report,
+        "commercial_resolved_report": commercial_resolved_report,
+        "non_commercial_report": non_commercial_report,
+    }))
+}
+
+fn run_audio_director_ci_check() -> (bool, String) {
+    let val = handle_step_audio_director(&serde_json::Map::new());
+    match val {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "world={}, duck_db={}, recovered_db={}, stinger={}, commercial_blocked={}, commercial_resolved={}, non_commercial={}",
+                v["world_key"].as_str().unwrap_or(""),
+                v["ducked_music_gain_db"].as_f64().unwrap_or(0.0),
+                v["recovered_music_gain_db"].as_f64().unwrap_or(0.0),
+                v["boss_phase_stinger_emitted"].as_bool().unwrap_or(false),
+                v["commercial_blocked_fail_closed"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["commercial_resolved_passed"].as_bool().unwrap_or(false),
+                v["non_commercial_attribution_ok"]
+                    .as_bool()
+                    .unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("audio director error: {err}")),
+    }
+}
+
+fn run_voice_cast_bridge_ci_check() -> (bool, String) {
+    let val = handle_resolve_voice_cast_cue(&serde_json::Map::new());
+    match val {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "speakers={}, commercial_fallbacks={}, lexicon_terms={}, spans={}, monotonic={}",
+                v["canonical_profile_count"].as_u64().unwrap_or(0),
+                v["commercial_fallback_count"].as_u64().unwrap_or(0),
+                v["lexicon_term_count"].as_u64().unwrap_or(0),
+                v["subtitle_span_count"].as_u64().unwrap_or(0),
+                v["timeline_monotonic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("voice cast bridge error: {err}")),
+    }
+}
+
+fn run_vfx_choreography_ci_check() -> (bool, String) {
+    let val = handle_compile_vfx_choreography(&serde_json::Map::new());
+    match val {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "entries={}, keyframes={}, sorted={}, skip_0ms={}, turbo_faster={}",
+                v["total_entries"].as_u64().unwrap_or(0),
+                v["total_keyframes"].as_u64().unwrap_or(0),
+                v["all_sorted_chronologically"].as_bool().unwrap_or(false),
+                v["all_skip_modes_non_blocking"].as_bool().unwrap_or(false),
+                v["turbo_faster_than_cinematic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("vfx choreography error: {err}")),
     }
 }
 

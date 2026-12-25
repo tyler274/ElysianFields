@@ -36,6 +36,7 @@ bevy_replicon = { workspace = true }
 ef-arena-table-ux = { workspace = true }
 ef-arena-ux = { workspace = true }
 ef-asset-baker = { workspace = true }
+ef-audio-director = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
@@ -67,6 +68,8 @@ ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-tabletop-3d = { workspace = true }
 ef-vfx-summon = { workspace = true }
+ef-vfx-timeline = { workspace = true }
+ef-voice-cast-bridge = { workspace = true }
 ef-vrm-stage = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

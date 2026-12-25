@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_ten_pillars() {
+fn library_vertical_slice_passes_all_eleven_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -198,6 +198,28 @@ fn library_vertical_slice_passes_all_ten_pillars() {
     assert!(p10.story_total_xp_awarded > 0);
     assert!(p10.story_total_cards_unlocked > 0);
 
+    // Pillar 11: Audio director, offline voice cast bridge & synchronized VFX choreography
+    let p11 = &report.audio_voice_vfx_choreography;
+    assert_eq!(p11.status, PillarStatus::Passed);
+    assert!(p11.passed);
+    assert!(p11.boss_phase_stinger_emitted);
+    assert!((p11.ducked_music_gain_db - (-6.0)).abs() < 1e-4);
+    assert!(p11.recovered_music_gain_db.abs() < 1e-4);
+    assert!(p11.commercial_blocked_fail_closed);
+    assert!(p11.commercial_resolved_passed);
+    assert!(p11.non_commercial_attribution_ok);
+    assert_eq!(p11.voice_canonical_profile_count, 9);
+    assert!(p11.voice_commercial_fallback_count >= 1);
+    assert!(p11.voice_lexicon_term_count >= 7);
+    assert!(p11.voice_timeline_monotonic);
+    assert!(p11.voice_timeline_end_ms > 0);
+    assert_eq!(p11.vfx_total_entries, 15);
+    assert!(p11.vfx_total_keyframes >= 60);
+    assert!(p11.vfx_all_sorted_chronologically);
+    assert!(p11.vfx_all_skip_modes_non_blocking);
+    assert!(p11.vfx_turbo_faster_than_cinematic);
+    assert!(p11.vfx_skip_zero_blocking_ms);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -289,6 +311,15 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p10.lobby_redaction_verified);
     assert_eq!(p10.story_encounters_completed, 5);
     assert_eq!(p10.story_hsr_catalog_cards, 356);
+    let p11 = &report.audio_voice_vfx_choreography;
+    assert_eq!(p11.status, PillarStatus::Passed);
+    assert!(p11.passed);
+    assert!(p11.boss_phase_stinger_emitted);
+    assert!(p11.commercial_blocked_fail_closed);
+    assert_eq!(p11.voice_canonical_profile_count, 9);
+    assert!(p11.voice_timeline_monotonic);
+    assert_eq!(p11.vfx_total_entries, 15);
+    assert!(p11.vfx_all_skip_modes_non_blocking);
 }
 
 #[test]
