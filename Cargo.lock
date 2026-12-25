@@ -2777,6 +2777,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-render-pathtrace"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-rig-anim"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-pipeline",
+ "ef-cloth-hair-sim",
+ "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-roguelike-core"
 version = "0.1.0"
 dependencies = [

@@ -58,6 +58,8 @@ members = [
     "crates/ef-engine-mcp",
     "crates/ef-card-assets",
     "crates/ef-mtg-importer",
+    "crates/ef-render-pathtrace",
+    "crates/ef-rig-anim",
 ]
 
 [workspace.package]
@@ -115,6 +117,8 @@ ef-scene-studio = { path = "crates/ef-scene-studio" }
 ef-engine-mcp = { path = "crates/ef-engine-mcp" }
 ef-card-assets = { path = "crates/ef-card-assets" }
 ef-mtg-importer = { path = "crates/ef-mtg-importer" }
+ef-render-pathtrace = { path = "crates/ef-render-pathtrace" }
+ef-rig-anim = { path = "crates/ef-rig-anim" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

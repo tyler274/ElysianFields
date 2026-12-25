@@ -1,7 +1,10 @@
 //! Headless Bevy `0.20.1` declarative Scene Studio document model, bounded Undo/Redo
 //! command stack, typed `SceneScriptGraph` DAG validator/evaluator, and [`SceneStudioPlugin`].
 
+pub mod gizmo;
 pub mod history;
+pub mod hot_reload;
+pub mod inspector;
 pub mod plugin;
 pub mod scene_doc;
 pub mod scripting;
@@ -69,9 +72,21 @@ pub enum SceneStudioError {
     },
 }
 
+pub use gizmo::{
+    GizmoAxis, GizmoDragInput, GizmoDragResult, GizmoMode, MIN_GIZMO_SCALE, SnapMode, SnapSettings,
+    compute_gizmo_edit,
+};
 pub use history::{
     DEFAULT_MAX_HISTORY_DEPTH, EditOutcome, HistoryEntry, SceneEditCommand, SceneHistoryStack,
     apply_edit, redo, undo,
+};
+pub use hot_reload::{
+    AssetFileSnapshot, HotReloadEvent, HotReloadEventKind, HotReloadTracker,
+    reconcile_asset_snapshots,
+};
+pub use inspector::{
+    EntityInspectorSnapshot, HierarchyRow, PropertySummary, SelectedNodeDetail,
+    inspect_scene_hierarchy,
 };
 pub use plugin::{
     ActiveSceneDoc, ActiveSceneHistory, PendingScriptEvent, SceneScriptRuntime, SceneStudioPlugin,

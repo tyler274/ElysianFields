@@ -1,0 +1,16 @@
+[package]
+name = "ef-render-pathtrace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Headless pure-Rust path-tracing core contracts: hardware tier selection, pluggable UpscalerBackend/SVGF, ReSTIR DI/GI/PT + NRC simulation, BVH ray query + hosiery energy conservation, and frame/VRAM budgets (desktop opt-in bridge contract for bevy_solari 0.20.1)."
+
+[dependencies]
+ef-cloth-hair-sim = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

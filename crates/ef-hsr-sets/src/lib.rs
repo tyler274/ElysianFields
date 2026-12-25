@@ -5,6 +5,8 @@
 pub mod mechanics;
 pub mod penacony_draft;
 pub mod penacony_full;
+pub mod penacony_set2;
+pub mod planar_catalogs;
 pub mod sets;
 
 pub use mechanics::{
@@ -22,5 +24,13 @@ pub use penacony_full::{
     CardAssetDescriptor, CardFrameTheme, PENACONY_FACE_COUNT, PENACONY_SET_SIZE,
     PenaconyCardRecord, PenaconySetStats, RarityColorBreakdown, Summon3dArchetype,
     penacony_full_set, penacony_set_stats,
+};
+pub use penacony_set2::{
+    PENACONY_SET2_SIZE, PlanarSetId, penacony_set2, penacony_set2_designated_commanders,
+};
+pub use planar_catalogs::{
+    ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, PLANAR_EXPANSION_SIZE, PlanarExpansionStats,
+    XIANZHOU_LUOFU_SET_SIZE, all_hsr_card_records, all_planar_expansion_records, amphoreus_set,
+    planar_expansion_stats, records_for_planar_set, xianzhou_luofu_set,
 };
 pub use sets::{HsrCardSpec, full_catalog, hss_set, jarilo_set, penacony_designated_commanders};
