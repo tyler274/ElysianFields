@@ -2204,6 +2204,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-cr"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-rules"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cr",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-patient-bank"
 version = "0.1.0"
 dependencies = [
@@ -2233,6 +2252,15 @@ name = "ef-public-site"
 version = "0.1.0"
 dependencies = [
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-stage3d-core"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
