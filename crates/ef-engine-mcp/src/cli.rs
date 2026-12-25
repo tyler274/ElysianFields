@@ -278,6 +278,19 @@ pub enum CliCommand {
     },
     /// `arena parity [--json]`
     ArenaParity { mode: CliOutputMode },
+    /// `bevy-3d step [--tokens <n>] [--max-hero <n>] [--max-total <n>] [--json]`
+    Bevy3dStep {
+        tokens: Option<u64>,
+        max_hero: Option<u64>,
+        max_total: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `mechanics verify [--json]`
+    MechanicsVerify { mode: CliOutputMode },
+    /// `lobby simulate [--json]`
+    LobbySimulate { mode: CliOutputMode },
+    /// `story run [--json]`
+    StoryRun { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -292,7 +305,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (37 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (41 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -332,6 +345,10 @@ USAGE:
   ef-cli arena layout [--mode 1v1|4p-commander] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--stress] [--tokens <n>] [--triggers <n>] [--json]
   ef-cli arena parity [--json]
   ef-cli match step [--format bo3-1v1|commander-4p] [--seed <n>] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--split <n>] [--json]
+  ef-cli bevy-3d step [--tokens <n>] [--max-hero <n>] [--max-total <n>] [--json]
+  ef-cli mechanics verify [--json]
+  ef-cli lobby simulate [--json]
+  ef-cli story run [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -414,6 +431,16 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("match", Some("step")) => parse_match_step(&args[2..]),
+        ("bevy-3d", Some("step")) => parse_bevy_3d_step(&args[2..]),
+        ("mechanics", Some("verify")) => Ok(CliCommand::MechanicsVerify {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("lobby", Some("simulate")) => Ok(CliCommand::LobbySimulate {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("story", Some("run")) => Ok(CliCommand::StoryRun {
+            mode: parse_mode_only(&args[2..])?,
+        }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -1518,6 +1545,30 @@ fn parse_match_step(args: &[String]) -> Result<CliCommand, String> {
     })
 }
 
+fn parse_bevy_3d_step(args: &[String]) -> Result<CliCommand, String> {
+    let mut tokens: Option<u64> = None;
+    let mut max_hero: Option<u64> = None;
+    let mut max_total: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--tokens" => tokens = Some(parse_u64_flag(args, &mut i, "--tokens")?),
+            "--max-hero" => max_hero = Some(parse_u64_flag(args, &mut i, "--max-hero")?),
+            "--max-total" => max_total = Some(parse_u64_flag(args, &mut i, "--max-total")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'bevy-3d step'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::Bevy3dStep {
+        tokens,
+        max_hero,
+        max_total,
+        mode,
+    })
+}
+
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
     match mode {
         CliOutputMode::Json => {
@@ -2267,6 +2318,41 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::ArenaParity { mode } => {
             exec_tool("check_arena_parity_matrix", json!({}), mode, &["passed"])
+        }
+        CliCommand::Bevy3dStep {
+            tokens,
+            max_hero,
+            max_total,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(t) = tokens {
+                let _ = payload.insert("token_count".to_owned(), json!(t));
+            }
+            if let Some(h) = max_hero {
+                let _ = payload.insert("max_hero_3d_models".to_owned(), json!(h));
+            }
+            if let Some(tot) = max_total {
+                let _ = payload.insert("max_total_3d_entities".to_owned(), json!(tot));
+            }
+            exec_tool(
+                "step_bevy_table_3d_scene",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::MechanicsVerify { mode } => {
+            exec_tool("verify_rules_mechanics_suite", json!({}), mode, &["passed"])
+        }
+        CliCommand::LobbySimulate { mode } => exec_tool(
+            "simulate_commander_lobby_session",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::StoryRun { mode } => {
+            exec_tool("run_story_tutorial_encounter", json!({}), mode, &["passed"])
         }
     }
 }

@@ -1,13 +1,15 @@
-//! Integration tests for the 70-card Planar Expansion (`PE2`, `XLU`, `AMP`)
-//! and unified 316-card full-descriptor HSR catalog.
+//! Integration tests for the 70-card Planar Expansion (`PE2`, `XLU`, `AMP`),
+//! Herta Space Station (`HSS`), Jarilo-VI (`JVI`), and unified 356-card
+//! full-descriptor HSR catalog.
 
 use std::collections::BTreeSet;
 
 use ef_hsr_sets::{
-    ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardFrameTheme, CardRarity, HsrSetCode,
-    PENACONY_SET2_SIZE, PLANAR_EXPANSION_SIZE, PenaconyCardRecord, PlanarExpansionStats,
-    PlanarSetId, Summon3dArchetype, XIANZHOU_LUOFU_SET_SIZE, all_hsr_card_records,
-    all_planar_expansion_records, amphoreus_set, penacony_set2,
+    ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardFrameTheme, CardRarity,
+    HERTA_SPACE_STATION_SET_SIZE, HsrSetCode, JARILO_VI_SET_SIZE, PENACONY_SET2_SIZE,
+    PLANAR_EXPANSION_SIZE, PenaconyCardRecord, PlanarExpansionStats, PlanarSetId,
+    Summon3dArchetype, XIANZHOU_LUOFU_SET_SIZE, all_hsr_card_records, all_planar_expansion_records,
+    amphoreus_set, herta_space_station_set, jarilo_vi_set, penacony_set2,
     penacony_set2_designated_commanders, planar_expansion_stats, records_for_planar_set,
     xianzhou_luofu_set,
 };
@@ -22,6 +24,8 @@ fn planar_expansion_has_exact_counts_and_enemy_pair_commanders() {
     let pe2 = penacony_set2();
     let xlu = xianzhou_luofu_set();
     let amp = amphoreus_set();
+    let hss = herta_space_station_set();
+    let jvi = jarilo_vi_set();
     let expansion = all_planar_expansion_records();
     let all = all_hsr_card_records();
     let stats = planar_expansion_stats();
@@ -32,24 +36,32 @@ fn planar_expansion_has_exact_counts_and_enemy_pair_commanders() {
     assert_eq!(xlu.len(), 20);
     assert_eq!(amp.len(), AMPHOREUS_SET_SIZE);
     assert_eq!(amp.len(), 20);
+    assert_eq!(hss.len(), HERTA_SPACE_STATION_SET_SIZE);
+    assert_eq!(hss.len(), 20);
+    assert_eq!(jvi.len(), JARILO_VI_SET_SIZE);
+    assert_eq!(jvi.len(), 20);
     assert_eq!(expansion.len(), PLANAR_EXPANSION_SIZE);
     assert_eq!(expansion.len(), 70);
     assert_eq!(all.len(), ALL_HSR_RECORDS_SIZE);
-    assert_eq!(all.len(), 316);
+    assert_eq!(all.len(), 356);
 
     assert_eq!(stats.penacony_set1_cards, 246);
     assert_eq!(stats.penacony_set2_cards, 30);
     assert_eq!(stats.penacony_set2_commanders, 5);
     assert_eq!(stats.xianzhou_luofu_cards, 20);
     assert_eq!(stats.amphoreus_cards, 20);
+    assert_eq!(stats.herta_space_station_cards, 20);
+    assert_eq!(stats.jarilo_vi_cards, 20);
     assert_eq!(stats.expansion_cards, 70);
-    assert_eq!(stats.total_cards, 316);
-    assert_eq!(stats.total_faces, 317);
+    assert_eq!(stats.total_cards, 356);
+    assert_eq!(stats.total_faces, 357);
 
     assert_eq!(records_for_planar_set(PlanarSetId::PenaconySet1).len(), 246);
     assert_eq!(records_for_planar_set(PlanarSetId::PenaconySet2), pe2);
     assert_eq!(records_for_planar_set(PlanarSetId::XianzhouLuofu), xlu);
     assert_eq!(records_for_planar_set(PlanarSetId::Amphoreus), amp);
+    assert_eq!(records_for_planar_set(PlanarSetId::HertaSpaceStation), hss);
+    assert_eq!(records_for_planar_set(PlanarSetId::JariloVi), jvi);
 
     let commanders = penacony_set2_designated_commanders();
     assert_eq!(commanders.len(), 5);
@@ -95,9 +107,9 @@ fn planar_expansion_has_exact_counts_and_enemy_pair_commanders() {
 }
 
 #[test]
-fn all_316_records_have_unique_ids_collectors_faces_and_valid_card_defs() {
+fn all_356_records_have_unique_ids_collectors_faces_and_valid_card_defs() {
     let all = all_hsr_card_records();
-    assert_eq!(all.len(), 316);
+    assert_eq!(all.len(), 356);
 
     let mut seen_ids = BTreeSet::new();
     let mut seen_collectors = BTreeSet::new();
@@ -141,9 +153,9 @@ fn all_316_records_have_unique_ids_collectors_faces_and_valid_card_defs() {
         }
     }
 
-    assert_eq!(seen_ids.len(), 316);
-    assert_eq!(seen_collectors.len(), 316);
-    assert_eq!(seen_faces.len(), 317);
+    assert_eq!(seen_ids.len(), 356);
+    assert_eq!(seen_collectors.len(), 356);
+    assert_eq!(seen_faces.len(), 357);
 
     for (idx, card) in penacony_set2().iter().enumerate() {
         let n = idx + 1;
@@ -162,6 +174,69 @@ fn all_316_records_have_unique_ids_collectors_faces_and_valid_card_defs() {
         assert_eq!(card.spec.id.as_str(), format!("amp-{n:03}"));
         assert_eq!(card.assets.collector_number, format!("AMP-{n:03}"));
         assert_eq!(card.spec.set, HsrSetCode::Amp);
+    }
+    for (idx, card) in herta_space_station_set().iter().enumerate() {
+        let n = idx + 1;
+        assert_eq!(card.spec.id.as_str(), format!("hss-{n:03}"));
+        assert_eq!(card.assets.collector_number, format!("HSS-{n:03}"));
+        assert_eq!(card.spec.set, HsrSetCode::Hss);
+    }
+    for (idx, card) in jarilo_vi_set().iter().enumerate() {
+        let n = idx + 1;
+        assert_eq!(card.spec.id.as_str(), format!("jvi-{n:03}"));
+        assert_eq!(card.assets.collector_number, format!("JVI-{n:03}"));
+        assert_eq!(card.spec.set, HsrSetCode::Jrl);
+    }
+}
+
+#[test]
+fn hss_and_jvi_boss_sagas_and_rarity_balance_are_valid() {
+    let hss = herta_space_station_set();
+    let jvi = jarilo_vi_set();
+
+    let doomsday = hss
+        .iter()
+        .find(|rec| rec.spec.name == "Doomsday Beast, Star-Eater")
+        .expect("missing Doomsday Beast boss card");
+    let doomsday_saga = doomsday
+        .spec
+        .boss_saga
+        .as_ref()
+        .expect("Doomsday Beast must have BossPhaseSaga");
+    assert_eq!(doomsday_saga.phases.len(), 2);
+    assert_eq!(doomsday.assets.frame_theme, CardFrameTheme::BossSagaFrame);
+    assert_eq!(
+        doomsday.assets.summon_3d_archetype,
+        Summon3dArchetype::BossAvatar
+    );
+
+    let cocolia = jvi
+        .iter()
+        .find(|rec| rec.spec.name == "Cocolia, Supreme Guardian")
+        .expect("missing Cocolia boss card");
+    let cocolia_saga = cocolia
+        .spec
+        .boss_saga
+        .as_ref()
+        .expect("Cocolia must have BossPhaseSaga");
+    assert_eq!(cocolia_saga.phases.len(), 2);
+    assert_eq!(cocolia.assets.frame_theme, CardFrameTheme::BossSagaFrame);
+    assert_eq!(
+        cocolia.assets.summon_3d_archetype,
+        Summon3dArchetype::BossAvatar
+    );
+
+    for (label, set) in [("HSS", &hss), ("JVI", &jvi)] {
+        assert_eq!(set.len(), 20, "{label} must have 20 cards");
+        for rarity in [
+            CardRarity::Common,
+            CardRarity::Uncommon,
+            CardRarity::Rare,
+            CardRarity::Mythic,
+        ] {
+            let count = set.iter().filter(|card| card.spec.rarity == rarity).count();
+            assert!(count >= 3, "{label} should have balanced {rarity:?} count");
+        }
     }
 }
 
@@ -222,9 +297,9 @@ fn boss_sagas_and_hosiery_presets_are_properly_configured() {
 #[test]
 fn expansion_round_trips_serde_and_passes_spoiler_firewall() {
     let all = all_hsr_card_records();
-    let all_json = serde_json::to_string(&all).expect("serialize all 316 records");
+    let all_json = serde_json::to_string(&all).expect("serialize all 356 records");
     let decoded_all: Vec<PenaconyCardRecord> =
-        serde_json::from_str(&all_json).expect("deserialize all 316 records");
+        serde_json::from_str(&all_json).expect("deserialize all 356 records");
     assert_eq!(decoded_all, all);
 
     let stats = planar_expansion_stats();

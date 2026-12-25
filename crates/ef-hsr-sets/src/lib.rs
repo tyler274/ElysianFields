@@ -2,6 +2,8 @@
 //!
 //! Couples strictly to `ef-mtg-rules` with zero rendering or windowing dependencies.
 
+pub mod hss;
+pub mod jvi;
 pub mod mechanics;
 pub mod penacony_draft;
 pub mod penacony_full;
@@ -9,6 +11,8 @@ pub mod penacony_set2;
 pub mod planar_catalogs;
 pub mod sets;
 
+pub use hss::{HERTA_SPACE_STATION_SET_SIZE, herta_space_station_set};
+pub use jvi::{JARILO_VI_SET_SIZE, jarilo_vi_set};
 pub use mechanics::{
     BossPhaseSaga, BossPhaseSpec, BreakOutcome, BreakState, CardRarity, CardRole,
     DEFAULT_BREAK_STUN_TURNS, ElementalType, HsrMechanicError, HsrSetCode, PathIdentity,

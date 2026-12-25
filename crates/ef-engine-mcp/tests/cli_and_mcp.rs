@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (37 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (41 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 37, "expected exactly 37 MCP tools");
+    assert_eq!(tools.len(), 41, "expected exactly 41 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -283,7 +283,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(23));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(27));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -366,6 +366,26 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
         Some("interactive_match_replay_parity")
     );
     assert_eq!(ci["checks"][22]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][23]["name"].as_str(),
+        Some("bevy_3d_tabletop_runtime")
+    );
+    assert_eq!(ci["checks"][23]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][24]["name"].as_str(),
+        Some("extended_mtg_mechanics_suite")
+    );
+    assert_eq!(ci["checks"][24]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][25]["name"].as_str(),
+        Some("commander_lobby_redaction_reconnect")
+    );
+    assert_eq!(ci["checks"][25]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        ci["checks"][26]["name"].as_str(),
+        Some("story_campaign_5_worlds_356_cards")
+    );
+    assert_eq!(ci["checks"][26]["passed"].as_bool(), Some(true));
 
     // 9. validate_asset_manifest (commercial ok vs cloned blocked)
     let ok_manifest = serde_json::to_string(&sample_manifest(false)).unwrap();
@@ -496,11 +516,11 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(amp["unique_cards"].as_u64(), Some(20));
 
     let all_sets = call_tool_rpc(129, "inspect_hsr_set", json!({ "set": "all" }));
-    assert_eq!(all_sets["unique_cards"].as_u64(), Some(316));
-    assert_eq!(all_sets["full_descriptor_cards"].as_u64(), Some(316));
+    assert_eq!(all_sets["unique_cards"].as_u64(), Some(356));
+    assert_eq!(all_sets["full_descriptor_cards"].as_u64(), Some(356));
     assert_eq!(all_sets["expansion_cards"].as_u64(), Some(70));
-    assert_eq!(all_sets["total_faces"].as_u64(), Some(317));
-    assert_eq!(all_sets["designated_commanders"].as_u64(), Some(10));
+    assert_eq!(all_sets["total_faces"].as_u64(), Some(357));
+    assert_eq!(all_sets["designated_commanders"].as_u64(), Some(12));
     assert_eq!(all_sets["core_catalog_cards"].as_u64(), Some(37));
     assert_eq!(all_sets["core_catalog"]["unique_cards"].as_u64(), Some(37));
     assert_eq!(
@@ -517,6 +537,14 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     );
     assert_eq!(
         all_sets["planar_expansion"]["amphoreus_cards"].as_u64(),
+        Some(20)
+    );
+    assert_eq!(
+        all_sets["planar_expansion"]["herta_space_station_cards"].as_u64(),
+        Some(20)
+    );
+    assert_eq!(
+        all_sets["planar_expansion"]["jarilo_vi_cards"].as_u64(),
         Some(20)
     );
 
@@ -1166,7 +1194,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(37));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(41));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1182,8 +1210,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(37));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(37));
+    assert_eq!(list_json["count"].as_u64(), Some(41));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(41));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1197,7 +1225,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(23));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(27));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -1970,4 +1998,74 @@ fn ef_cli_deck_arena_match_and_parity_subcommands_end_to_end() {
     assert_eq!(parity_json["passed"].as_bool(), Some(true));
     assert_eq!(parity_json["axes_count"].as_u64(), Some(6));
     assert_eq!(parity_json["axes_passed"].as_u64(), Some(6));
+}
+
+#[test]
+fn ef_cli_g21_tools_pass_end_to_end() {
+    let bevy_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["bevy-3d", "step", "--json"])
+        .output()
+        .expect("spawn ef-cli bevy-3d step");
+    assert!(
+        bevy_out.status.success(),
+        "bevy-3d step failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&bevy_out.stdout),
+        String::from_utf8_lossy(&bevy_out.stderr)
+    );
+    let bevy_json: Value = serde_json::from_slice(&bevy_out.stdout).expect("valid bevy JSON");
+    assert_eq!(bevy_json["passed"].as_bool(), Some(true));
+    assert_eq!(bevy_json["clarity_converged_150ms"].as_bool(), Some(true));
+    assert_eq!(bevy_json["camera_pan_ok"].as_bool(), Some(true));
+    assert!(
+        bevy_json["telemetry"]["total_tokens_represented"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1024
+    );
+
+    let mech_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["mechanics", "verify", "--json"])
+        .output()
+        .expect("spawn ef-cli mechanics verify");
+    assert!(
+        mech_out.status.success(),
+        "mechanics verify failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&mech_out.stdout),
+        String::from_utf8_lossy(&mech_out.stderr)
+    );
+    let mech_json: Value = serde_json::from_slice(&mech_out.stdout).expect("valid mechanics JSON");
+    assert_eq!(mech_json["passed"].as_bool(), Some(true));
+    assert_eq!(mech_json["total"].as_u64(), Some(7));
+    assert_eq!(mech_json["passed_count"].as_u64(), Some(7));
+
+    let lobby_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["lobby", "simulate", "--json"])
+        .output()
+        .expect("spawn ef-cli lobby simulate");
+    assert!(
+        lobby_out.status.success(),
+        "lobby simulate failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&lobby_out.stdout),
+        String::from_utf8_lossy(&lobby_out.stderr)
+    );
+    let lobby_json: Value = serde_json::from_slice(&lobby_out.stdout).expect("valid lobby JSON");
+    assert_eq!(lobby_json["passed"].as_bool(), Some(true));
+    assert_eq!(lobby_json["player_count"].as_u64(), Some(4));
+    assert_eq!(lobby_json["redaction_verified"].as_bool(), Some(true));
+
+    let story_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+        .args(["story", "run", "--json"])
+        .output()
+        .expect("spawn ef-cli story run");
+    assert!(
+        story_out.status.success(),
+        "story run failed: stdout={}, stderr={}",
+        String::from_utf8_lossy(&story_out.stdout),
+        String::from_utf8_lossy(&story_out.stderr)
+    );
+    let story_json: Value = serde_json::from_slice(&story_out.stdout).expect("valid story JSON");
+    assert_eq!(story_json["passed"].as_bool(), Some(true));
+    assert_eq!(story_json["hsr_catalog_cards"].as_u64(), Some(356));
+    assert_eq!(story_json["encounters_completed"].as_u64(), Some(5));
+    assert_eq!(story_json["boss_phase2_triggers"].as_u64(), Some(5));
 }

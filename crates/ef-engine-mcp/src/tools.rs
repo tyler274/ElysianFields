@@ -1,4 +1,4 @@
-//! Thirty-seven typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Forty-one typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -10,9 +10,10 @@ use ef_arena_table_ux::{
     CastabilityGlow, ClusterSplitRequest, CombatRole, DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
     DEFAULT_MAX_HERO_3D_MODELS, DEFAULT_MAX_TOTAL_3D_ENTITIES, FullControlMode, HandCardInput,
     HoverInspectorInput, ManaPoolSummary, ModelLodTier, PermanentVisualSnapshot, SeatSnapshotInput,
-    SfxCue, StackVisualEntry, StaticAbilityBadge, TableArrow, TacticalClarityMode, build_arrow_set,
-    build_battlefield_layout, build_hand_fan, build_hover_inspector, build_phase_strip,
-    build_stack_overlay, cluster_permanents, format_arrow_label, split_cluster,
+    SfxCue, StackVisualEntry, StaticAbilityBadge, TACTICAL_GHOST_MAX_OPACITY, TableArrow,
+    TacticalClarityMode, build_arrow_set, build_battlefield_layout, build_hand_fan,
+    build_hover_inspector, build_phase_strip, build_stack_overlay, cluster_permanents,
+    format_arrow_label, split_cluster,
 };
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
 use ef_asset_pipeline::{
@@ -20,6 +21,11 @@ use ef_asset_pipeline::{
     BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
     HosierySidecarSpec, HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec,
     StemKind, VertexSkinSample, validate_asset_manifest,
+};
+use ef_bevy_table_3d::{
+    BudgetTelemetryResource, ClarityTransitionState, CommanderCameraRig,
+    DEFAULT_CLARITY_TRANSITION_SECS, PendingTableFrame, RuntimeTimeStep, SwarmClusterTransform,
+    TabletopSyncEvent, VfxTriggerQueue, build_headless_tabletop_3d_app,
 };
 use ef_campaign_meta::{
     CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
@@ -31,6 +37,7 @@ use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
     penacony_mythic_asset_inputs,
 };
+use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
 use ef_diff_gui::run_gui_diff_suite;
 use ef_diff_render::{
@@ -79,6 +86,7 @@ use ef_mtg_importer::{
     canonical_gitattributes, generate_rust_set_module, parse_auto_detect, parse_set_import,
     synthesize_set_rules,
 };
+use ef_mtg_mechanics::run_mechanics_parity_suite;
 use ef_mtg_oracle::wild_showcase_catalog;
 use ef_mtg_rules::{
     AbilityId, BaseCharacteristics, CardDefId, CardKind, Color, ColorIdentity, CommanderLegality,
@@ -112,6 +120,7 @@ use ef_scene_studio::{
     ScriptNodeKind, SnapMode, SnapSettings, apply_edit, compute_gizmo_edit, compute_scene_digest,
     inspect_scene_hierarchy, undo, validate_scene_doc, validate_script_graph,
 };
+use ef_story_campaign_ux::run_story_campaign_showcase;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -244,7 +253,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 37 registered typed tool definitions with JSON Schemas.
+/// Returns all 41 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -345,7 +354,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 20-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, and 14-format tournament corpus + Swiss gate.",
+            description: "Run full 27-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, and 5-world / 356-card story campaign gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -415,7 +424,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "inspect_hsr_set",
-            description: "Inspect HSR card set counts (penacony, penacony-set2, xianzhou, amphoreus, hss, jarilo-vi, or all — 316 full-descriptor records + 37 core catalog stats), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
+            description: "Inspect HSR card set counts (penacony, penacony-set2, xianzhou, amphoreus, hss, jarilo-vi, or all — 356 full-descriptor records + 37 core catalog stats), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -758,10 +767,50 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "step_bevy_table_3d_scene",
+            description: "Drive headless Bevy 0.20.1 Tabletop3dRuntimePlugin across a 1,000+ token swarm, TacticalFlatOverlay 150ms convergence, and 4-player Commander camera pan, reporting BudgetTelemetryResource and sync events.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "token_count": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "Token count spawned alongside 24 distinct permanents (default 1024)." },
+                    "max_hero_3d_models": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Maximum simultaneous Hero3dFull models (default 8)." },
+                    "max_total_3d_entities": { "type": "integer", "minimum": 1, "maximum": 128, "description": "Maximum simultaneous elevated 3D entities (default 20)." }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "verify_rules_mechanics_suite",
+            description: "Run ef_mtg_mechanics::run_mechanics_parity_suite() across all 7 extended MTG CR modules (planeswalkers, sagas, battles, dfcs, attachments, legend_rule, alt_costs).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "simulate_commander_lobby_session",
+            description: "Run ef_commander_lobby::simulate_commander_lobby_session() verifying 4p Rule 0 consensus, hidden-zone redaction, turn rope/extension timers, emote muting, token-verified reconnect catch-up, and delayed spectator gating.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_story_tutorial_encounter",
+            description: "Run ef_story_campaign_ux::run_story_campaign_showcase() across all 5 HSR worlds (356 full-descriptor cards) verifying adaptive GuidanceLevel tips, safe undos, and single-fire Boss Phase 2 triggers.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 37 typed tools with JSON arguments.
+/// Strictly dispatches one of the 41 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -811,6 +860,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "render_arena_table_layout" => handle_render_arena_table_layout(&map),
         "step_interactive_match" => handle_step_interactive_match(&map),
         "check_arena_parity_matrix" => handle_check_arena_parity_matrix(&map),
+        "step_bevy_table_3d_scene" => handle_step_bevy_table_3d_scene(&map),
+        "verify_rules_mechanics_suite" => handle_verify_rules_mechanics_suite(&map),
+        "simulate_commander_lobby_session" => handle_simulate_commander_lobby_session(&map),
+        "run_story_tutorial_encounter" => handle_run_story_tutorial_encounter(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2168,6 +2221,38 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": match_replay_detail,
     }));
 
+    // 24. Headless Bevy 0.20.1 3D tabletop runtime (1,000+ token swarm, 150ms TacticalFlatOverlay, 4p camera pan).
+    let (bevy_3d_ok, bevy_3d_detail) = run_bevy_3d_tabletop_runtime_ci_check();
+    checks.push(json!({
+        "name": "bevy_3d_tabletop_runtime",
+        "passed": bevy_3d_ok,
+        "detail": bevy_3d_detail,
+    }));
+
+    // 25. Extended MTG CR mechanics parity suite (all 7 modules).
+    let (mechanics_ok, mechanics_detail) = run_extended_mtg_mechanics_ci_check();
+    checks.push(json!({
+        "name": "extended_mtg_mechanics_suite",
+        "passed": mechanics_ok,
+        "detail": mechanics_detail,
+    }));
+
+    // 26. 4-player Commander lobby Rule 0 consensus, redaction, timers, emotes, reconnect & spectator delay.
+    let (lobby_ok, lobby_detail) = run_commander_lobby_ci_check();
+    checks.push(json!({
+        "name": "commander_lobby_redaction_reconnect",
+        "passed": lobby_ok,
+        "detail": lobby_detail,
+    }));
+
+    // 27. 5-world HSR story campaign showcase across all 356 full-descriptor cards.
+    let (story_ok, story_detail) = run_story_campaign_ci_check();
+    checks.push(json!({
+        "name": "story_campaign_5_worlds_356_cards",
+        "passed": story_ok,
+        "detail": story_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2211,6 +2296,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && deck_mull_ok
         && arena_ux_ok
         && match_replay_ok
+        && bevy_3d_ok
+        && mechanics_ok
+        && lobby_ok
+        && story_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -5896,9 +5985,8 @@ fn run_interactive_match_script(
         }
     }
 
-    // Exercise bot step on the probe (note: `MatchController::step_bots` increments
-    // `bot_step_counter` outside recorded `MatchCommand`s, so running it on the pure
-    // replayable session would diverge `CanonicalState::bot_step_counter` on replay).
+    // Exercise bot step on the probe session (note: `state_digest()` also excludes internal
+    // `bot_step_counter` so bot-stepped transcripts stay replay-aligned).
     let bot_steps_taken = split_probe.step_bots(2)?;
     let _ = ctrl.submit_player_command(MatchCommand::ConcedeMatch { player: p2 })?;
     let concede_cleanup_verified = ctrl
@@ -5978,6 +6066,402 @@ fn handle_check_arena_parity_matrix(
         "axes_passed": axes_passed,
         "axes": matrix.axes,
     }))
+}
+
+fn build_bevy_3d_frame(
+    seats: &[SeatSnapshotInput],
+    snaps: &[PermanentVisualSnapshot],
+    budget: Board3dBudget,
+    clarity_mode: TacticalClarityMode,
+    camera_focus: CameraFocusTarget,
+) -> ArenaTableLayoutFrame {
+    let clusters = cluster_permanents(snaps, &budget, clarity_mode);
+    let battlefield = build_battlefield_layout(PlayerId(0), seats, &clusters, camera_focus);
+    let phase_strip = build_phase_strip(
+        StepOrPhase::PrecombatMain,
+        PlayerId(0),
+        &[],
+        FullControlMode::Off,
+        Vec::new(),
+        Vec::new(),
+    );
+    let arrows = build_arrow_set(
+        &[],
+        ArrowFilterMode::AllActive,
+        DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
+        None,
+    );
+    ArenaTableLayoutFrame {
+        clarity_mode,
+        budget,
+        clusters,
+        stack_overlay: ef_arena_table_ux::StackOverlayLayout::default(),
+        battlefield,
+        hand_fan: ef_arena_table_ux::HandFanLayout::default(),
+        peripheral_dock: ef_arena_table_ux::PeripheralCastDock::default(),
+        phase_strip,
+        arrows,
+        hover_inspector: None,
+        active_sfx_cues: Vec::new(),
+    }
+}
+
+fn run_bevy_3d_tabletop_runtime_step(
+    token_count: usize,
+    max_hero_3d_models: usize,
+    max_total_3d_entities: usize,
+) -> Value {
+    let mut app = build_headless_tabletop_3d_app();
+    let budget = Board3dBudget {
+        max_hero_3d_models,
+        max_total_3d_entities,
+    };
+    let seats: Vec<SeatSnapshotInput> = (0..4_u32)
+        .map(|seat_id| SeatSnapshotInput {
+            player_id: PlayerId(seat_id),
+            display_name: format!("Seat {seat_id}"),
+            life: 40,
+            commander_damage_received: BTreeMap::new(),
+            hand_count: 7,
+            library_count: 92,
+            graveyard_count: 0,
+            mana_pool: ManaPoolSummary::default(),
+            static_badges: Vec::new(),
+            seat_color_hex: "#4488ff".to_owned(),
+            is_active_turn: seat_id == 0,
+            has_priority: seat_id == 0,
+        })
+        .collect();
+
+    let distinct_creatures = 20_usize;
+    let commander_count = 4_usize;
+    let expected_total_tokens = (token_count + commander_count + distinct_creatures) as u64;
+    let mut snaps = Vec::with_capacity(token_count + commander_count + distinct_creatures);
+    for idx in 0..commander_count {
+        snaps.push(PermanentVisualSnapshot {
+            object_id: ObjectId(1 + idx as u64),
+            owner: PlayerId(idx as u32),
+            controller: PlayerId(idx as u32),
+            card_def_id: CardDefId::new(format!("cmd_{idx}")),
+            name: format!("Commander {idx}"),
+            is_token: false,
+            is_commander: true,
+            is_mythic: true,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(4),
+            base_toughness: Some(4),
+            effective_power: Some(4),
+            effective_toughness: Some(4),
+            marked_damage: 0,
+            counters: BTreeMap::new(),
+            keywords: BTreeSet::new(),
+            attachment_signature: Vec::new(),
+            combat_role: CombatRole::Idle,
+            path_aura_id: Some("harmony".to_owned()),
+        });
+    }
+    for idx in 0..distinct_creatures {
+        snaps.push(PermanentVisualSnapshot {
+            object_id: ObjectId(100 + idx as u64),
+            owner: PlayerId((idx % 4) as u32),
+            controller: PlayerId((idx % 4) as u32),
+            card_def_id: CardDefId::new(format!("hero_{idx}")),
+            name: format!("Hero {idx}"),
+            is_token: false,
+            is_commander: false,
+            is_mythic: false,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(2),
+            base_toughness: Some(2),
+            effective_power: Some(2),
+            effective_toughness: Some(2),
+            marked_damage: 0,
+            counters: BTreeMap::new(),
+            keywords: BTreeSet::new(),
+            attachment_signature: Vec::new(),
+            combat_role: CombatRole::Idle,
+            path_aura_id: Some("hunt".to_owned()),
+        });
+    }
+    for idx in 0..token_count {
+        snaps.push(PermanentVisualSnapshot {
+            object_id: ObjectId(1_000 + idx as u64),
+            owner: PlayerId(0),
+            controller: PlayerId(0),
+            card_def_id: CardDefId::new("tok_goblin"),
+            name: "Goblin".to_owned(),
+            is_token: true,
+            is_commander: false,
+            is_mythic: false,
+            is_land: false,
+            is_creature: true,
+            tapped_state: TapState::Untapped,
+            summoning_sickness: SummoningSickness::Ready,
+            base_power: Some(1),
+            base_toughness: Some(1),
+            effective_power: Some(1),
+            effective_toughness: Some(1),
+            marked_damage: 0,
+            counters: BTreeMap::new(),
+            keywords: BTreeSet::new(),
+            attachment_signature: Vec::new(),
+            combat_role: CombatRole::Idle,
+            path_aura_id: Some("destruction".to_owned()),
+        });
+    }
+
+    let mut frame = build_bevy_3d_frame(
+        &seats,
+        &snaps,
+        budget,
+        TacticalClarityMode::Cinematic3d,
+        CameraFocusTarget::Overview,
+    );
+    app.world_mut()
+        .resource_mut::<PendingTableFrame>()
+        .set(frame.clone());
+    app.update();
+
+    let telemetry = app.world().resource::<BudgetTelemetryResource>().clone();
+    let swarm_budget_ok = telemetry.budget_ok
+        && telemetry.hero_3d_count <= budget.max_hero_3d_models
+        && telemetry.total_3d_count <= budget.max_total_3d_entities
+        && telemetry.total_tokens_represented == expected_total_tokens;
+
+    // 150 ms TacticalFlatOverlay convergence (3 × 50 ms ticks).
+    frame.toggle_clarity_mode();
+    frame.toggle_clarity_mode();
+    app.world_mut().resource_mut::<RuntimeTimeStep>().dt_secs = 0.05;
+    app.world_mut()
+        .resource_mut::<PendingTableFrame>()
+        .set(frame.clone());
+    app.update(); // 50 ms
+    let mid_progress = app.world().resource::<ClarityTransitionState>().progress;
+    app.update(); // 100 ms
+    app.update(); // 150 ms
+    let clarity_done = app.world().resource::<ClarityTransitionState>().clone();
+    let mut tf_query = app.world_mut().query::<&SwarmClusterTransform>();
+    let all_flat_tactical = tf_query
+        .iter(app.world())
+        .all(|tf| tf.current_elevation == 0.0 && tf.is_flat_tactical(TACTICAL_GHOST_MAX_OPACITY));
+    let clarity_converged_150ms = clarity_done.active_mode
+        == TacticalClarityMode::TacticalFlatOverlay
+        && (clarity_done.transition_duration_secs - DEFAULT_CLARITY_TRANSITION_SECS).abs()
+            <= 1.0e-6
+        && mid_progress < 1.0
+        && (clarity_done.progress - 1.0).abs() <= 1.0e-6
+        && all_flat_tactical;
+
+    // 4-player Commander camera pan across primary focus targets.
+    let targets = [
+        CameraFocusTarget::Overview,
+        CameraFocusTarget::ActiveSeat(PlayerId(2)),
+        CameraFocusTarget::CombatLane,
+        CameraFocusTarget::StackCenter,
+    ];
+    let mut camera_targets_settled = 0_usize;
+    for target in targets {
+        let cam_frame = build_bevy_3d_frame(
+            &seats,
+            &snaps,
+            budget,
+            TacticalClarityMode::TacticalFlatOverlay,
+            target,
+        );
+        app.world_mut()
+            .resource_mut::<PendingTableFrame>()
+            .set(cam_frame);
+        for _ in 0..30 {
+            app.update();
+        }
+        let rig = app.world().resource::<CommanderCameraRig>();
+        if rig.focus_target == target
+            && rig.eye_distance_to_target() < 0.01
+            && rig.look_at_distance_to_target() < 0.01
+        {
+            camera_targets_settled += 1;
+        }
+    }
+    let camera_pan_ok = camera_targets_settled == targets.len();
+    let vfx_events = &app.world().resource::<VfxTriggerQueue>().events;
+    let clarity_event_emitted = vfx_events.iter().any(|ev| {
+        matches!(
+            ev,
+            TabletopSyncEvent::ClarityModeChanged {
+                previous: TacticalClarityMode::Cinematic3d,
+                next: TacticalClarityMode::TacticalFlatOverlay,
+                ..
+            }
+        )
+    });
+    let passed =
+        swarm_budget_ok && clarity_converged_150ms && camera_pan_ok && clarity_event_emitted;
+
+    json!({
+        "passed": passed,
+        "swarm_budget_ok": swarm_budget_ok,
+        "expected_total_tokens": expected_total_tokens,
+        "clarity_converged_150ms": clarity_converged_150ms,
+        "clarity_mid_progress": mid_progress,
+        "clarity_final_progress": clarity_done.progress,
+        "clarity_event_emitted": clarity_event_emitted,
+        "camera_pan_ok": camera_pan_ok,
+        "camera_targets_settled": camera_targets_settled,
+        "camera_targets_total": targets.len(),
+        "vfx_event_count": vfx_events.len(),
+        "telemetry": telemetry,
+    })
+}
+
+fn handle_step_bevy_table_3d_scene(
+    map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let token_count = opt_u64(map, "token_count", DEFAULT_STRESS_TOKEN_COUNT as u64)? as usize;
+    let max_hero_3d_models = opt_u64(map, "max_hero_3d_models", 8)? as usize;
+    let max_total_3d_entities = opt_u64(map, "max_total_3d_entities", 20)? as usize;
+    if max_hero_3d_models == 0 || max_total_3d_entities == 0 {
+        return Err(EngineMcpError::InvalidParams(
+            "3D budget limits must be >= 1".to_owned(),
+        ));
+    }
+    Ok(run_bevy_3d_tabletop_runtime_step(
+        token_count,
+        max_hero_3d_models,
+        max_total_3d_entities,
+    ))
+}
+
+fn handle_verify_rules_mechanics_suite(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_mechanics_parity_suite();
+    Ok(json!({
+        "passed": report.all_passed,
+        "total": report.total,
+        "passed_count": report.passed,
+        "all_passed": report.all_passed,
+        "checks": report.checks,
+    }))
+}
+
+fn handle_simulate_commander_lobby_session(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let summary = simulate_commander_lobby_session();
+    let passed = summary.player_count == 4
+        && summary.final_phase == RoomPhase::InMatch
+        && summary.rule0_consensus
+        && summary.redaction_verified
+        && summary.timer_events.len() == 2
+        && summary.emote_deliveries == 2
+        && summary.reconnect_missed_events >= 1
+        && summary.spectator_delay.hidden_before_delay
+        && summary.spectator_delay.visible_at_delay;
+    Ok(json!({
+        "passed": passed,
+        "room_id": summary.room_id,
+        "player_count": summary.player_count,
+        "final_phase": summary.final_phase,
+        "rule0_consensus": summary.rule0_consensus,
+        "redaction_verified": summary.redaction_verified,
+        "timer_events": summary.timer_events,
+        "emote_deliveries": summary.emote_deliveries,
+        "reconnect_missed_events": summary.reconnect_missed_events,
+        "spectator_delay": summary.spectator_delay,
+    }))
+}
+
+fn handle_run_story_tutorial_encounter(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let exp_stats = planar_expansion_stats();
+    let report = run_story_campaign_showcase();
+    let passed = report.encounters_completed == 5
+        && report.worlds_covered.len() == 5
+        && report.boss_phase2_triggers == 5
+        && report.total_xp_awarded > 0
+        && report.total_cards_unlocked > 0
+        && exp_stats.total_cards == ALL_HSR_RECORDS_SIZE
+        && exp_stats.total_cards == 356;
+    Ok(json!({
+        "passed": passed,
+        "hsr_catalog_cards": exp_stats.total_cards,
+        "hsr_total_faces": exp_stats.total_faces,
+        "encounters_completed": report.encounters_completed,
+        "worlds_covered": report.worlds_covered,
+        "total_xp_awarded": report.total_xp_awarded,
+        "total_cards_unlocked": report.total_cards_unlocked,
+        "total_tips_shown": report.total_tips_shown,
+        "total_undo_offers_made": report.total_undo_offers_made,
+        "boss_phase2_triggers": report.boss_phase2_triggers,
+        "outcomes": report.outcomes,
+    }))
+}
+
+fn run_bevy_3d_tabletop_runtime_ci_check() -> (bool, String) {
+    let val = run_bevy_3d_tabletop_runtime_step(DEFAULT_STRESS_TOKEN_COUNT, 8, 20);
+    let ok = val["passed"].as_bool() == Some(true);
+    let hero = val["telemetry"]["hero_3d_count"].as_u64().unwrap_or(0);
+    let total_3d = val["telemetry"]["total_3d_count"].as_u64().unwrap_or(0);
+    let tokens = val["telemetry"]["total_tokens_represented"]
+        .as_u64()
+        .unwrap_or(0);
+    let clarity_ok = val["clarity_converged_150ms"].as_bool() == Some(true);
+    let cam_ok = val["camera_pan_ok"].as_bool() == Some(true);
+    let detail = format!(
+        "hero_3d={hero}/8, total_3d={total_3d}/20, tokens={tokens}, clarity_150ms={clarity_ok}, cam_pan={cam_ok}"
+    );
+    (ok, detail)
+}
+
+fn run_extended_mtg_mechanics_ci_check() -> (bool, String) {
+    let report = run_mechanics_parity_suite();
+    let ok = report.all_passed && report.total == 7;
+    let detail = format!("passed={}/{}", report.passed, report.total);
+    (ok, detail)
+}
+
+fn run_commander_lobby_ci_check() -> (bool, String) {
+    let val = handle_simulate_commander_lobby_session(&serde_json::Map::new());
+    match val {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "players={}, rule0={}, redacted={}, emotes={}, reconnect_events={}",
+                v["player_count"].as_u64().unwrap_or(0),
+                v["rule0_consensus"].as_bool().unwrap_or(false),
+                v["redaction_verified"].as_bool().unwrap_or(false),
+                v["emote_deliveries"].as_u64().unwrap_or(0),
+                v["reconnect_missed_events"].as_u64().unwrap_or(0),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("lobby simulation error: {err}")),
+    }
+}
+
+fn run_story_campaign_ci_check() -> (bool, String) {
+    let val = handle_run_story_tutorial_encounter(&serde_json::Map::new());
+    match val {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "worlds={}/5, phase2={}/5, cards={}, xp={}",
+                v["encounters_completed"].as_u64().unwrap_or(0),
+                v["boss_phase2_triggers"].as_u64().unwrap_or(0),
+                v["hsr_catalog_cards"].as_u64().unwrap_or(0),
+                v["total_xp_awarded"].as_u64().unwrap_or(0),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("story campaign error: {err}")),
+    }
 }
 
 fn run_deckbuilder_mulligan_sideboard_ci_check() -> (bool, String) {

@@ -33,15 +33,21 @@ pub enum PlanarSetId {
     XianzhouLuofu,
     /// Amphoreus (`AMP`, 20 cards).
     Amphoreus,
+    /// Herta Space Station (`HSS`, 20 cards).
+    HertaSpaceStation,
+    /// Jarilo-VI (`JVI`, 20 cards).
+    JariloVi,
 }
 
 impl PlanarSetId {
-    /// All four planar catalog identifiers in release order.
-    pub const ALL: [Self; 4] = [
+    /// All six planar catalog identifiers in release order.
+    pub const ALL: [Self; 6] = [
         Self::PenaconySet1,
         Self::PenaconySet2,
         Self::XianzhouLuofu,
         Self::Amphoreus,
+        Self::HertaSpaceStation,
+        Self::JariloVi,
     ];
 
     /// Printed uppercase collector prefix for this planar catalog.
@@ -52,6 +58,8 @@ impl PlanarSetId {
             Self::PenaconySet2 => "PE2",
             Self::XianzhouLuofu => "XLU",
             Self::Amphoreus => "AMP",
+            Self::HertaSpaceStation => "HSS",
+            Self::JariloVi => "JVI",
         }
     }
 
@@ -63,6 +71,8 @@ impl PlanarSetId {
             Self::PenaconySet2 => "Penacony Set 2",
             Self::XianzhouLuofu => "Xianzhou Luofu",
             Self::Amphoreus => "Amphoreus",
+            Self::HertaSpaceStation => "Herta Space Station",
+            Self::JariloVi => "Jarilo-VI",
         }
     }
 
@@ -73,6 +83,8 @@ impl PlanarSetId {
             Self::PenaconySet1 | Self::PenaconySet2 => HsrSetCode::Pnc,
             Self::XianzhouLuofu => HsrSetCode::Xlu,
             Self::Amphoreus => HsrSetCode::Amp,
+            Self::HertaSpaceStation => HsrSetCode::Hss,
+            Self::JariloVi => HsrSetCode::Jrl,
         }
     }
 }

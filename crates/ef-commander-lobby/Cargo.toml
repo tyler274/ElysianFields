@@ -1,0 +1,20 @@
+[package]
+name = "ef-commander-lobby"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ef-arena-table-ux.workspace = true
+ef-match-controller.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-politics.workspace = true
+ef-mtg-rules.workspace = true
+ef-net-commander.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

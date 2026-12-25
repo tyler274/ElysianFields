@@ -78,7 +78,7 @@ fn assert_valid_pcm16_wav(bytes: &[u8], expected_sr: u32, expected_frames: u64) 
 }
 
 #[test]
-fn records_bridge_covers_all_four_hsr_sets_316_cards() {
+fn records_bridge_covers_all_six_hsr_sets_356_cards() {
     let pen = records_to_asset_inputs(&penacony_full_set());
     let pe2 = records_to_asset_inputs(&penacony_set2());
     let xlu = records_to_asset_inputs(&xianzhou_luofu_set());
@@ -90,7 +90,7 @@ fn records_bridge_covers_all_four_hsr_sets_316_cards() {
     assert_eq!(xlu.len(), XIANZHOU_LUOFU_SET_SIZE);
     assert_eq!(amp.len(), AMPHOREUS_SET_SIZE);
     assert_eq!(all.len(), ALL_HSR_RECORDS_SIZE);
-    assert_eq!(all.len(), 316);
+    assert_eq!(all.len(), 356);
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn batch_pipeline_bakes_pe2_xlu_amp_deterministically_with_serde_roundtrip() {
 }
 
 #[test]
-fn all_316_hsr_humanoid_cards_bake_valid_19bone_vrm_and_hosiery_sidecars() {
+fn all_356_hsr_humanoid_cards_bake_valid_19bone_vrm_and_hosiery_sidecars() {
     let all = records_to_asset_inputs(&all_hsr_card_records());
     assert_eq!(all.len(), ALL_HSR_RECORDS_SIZE);
 
@@ -392,5 +392,5 @@ fn all_316_hsr_humanoid_cards_bake_valid_19bone_vrm_and_hosiery_sidecars() {
     }
     assert!(rigs > 0);
     assert!(hosiery > 0);
-    println!("ALL_316 rigs_validated={rigs} hosiery_sidecars={hosiery}");
+    println!("ALL_356 rigs_validated={rigs} hosiery_sidecars={hosiery}");
 }

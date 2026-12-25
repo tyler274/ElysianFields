@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_nine_pillars() {
+fn library_vertical_slice_passes_all_ten_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -87,7 +87,7 @@ fn library_vertical_slice_passes_all_nine_pillars() {
     assert!(p6.showcase_avg_coverage_pct >= 80.0);
     assert_eq!(p6.judge_scenarios_total, 20);
     assert_eq!(p6.judge_scenarios_passed, 20);
-    assert_eq!(p6.total_hsr_card_records, 316);
+    assert_eq!(p6.total_hsr_card_records, 356);
     assert_eq!(p6.penacony_set1_count, 246);
     assert_eq!(p6.penacony_set2_count, 30);
     assert_eq!(p6.xianzhou_luofu_count, 20);
@@ -175,6 +175,29 @@ fn library_vertical_slice_passes_all_nine_pillars() {
     assert_eq!(p9.parity_axes_total, 6);
     assert_eq!(p9.parity_axes_passed, 6);
 
+    // Pillar 10: Bevy 3D tabletop runtime, extended MTG mechanics, Commander lobby & 5-world story campaign
+    let p10 = &report.bevy_3d_mechanics_lobby_story;
+    assert_eq!(p10.status, PillarStatus::Passed);
+    assert!(p10.passed);
+    assert!(p10.bevy_3d_budget_ok);
+    assert_eq!(p10.bevy_3d_total_tokens_represented, 1_048);
+    assert!(p10.bevy_3d_clarity_converged_150ms);
+    assert!(p10.bevy_3d_camera_pan_ok);
+    assert_eq!(p10.mechanics_checks_total, 7);
+    assert_eq!(p10.mechanics_checks_passed, 7);
+    assert_eq!(p10.lobby_player_count, 4);
+    assert!(p10.lobby_rule0_consensus);
+    assert!(p10.lobby_redaction_verified);
+    assert_eq!(p10.lobby_emote_deliveries, 2);
+    assert!(p10.lobby_reconnect_missed_events >= 1);
+    assert!(p10.lobby_spectator_delay_ok);
+    assert_eq!(p10.story_encounters_completed, 5);
+    assert_eq!(p10.story_worlds_covered, 5);
+    assert_eq!(p10.story_boss_phase2_triggers, 5);
+    assert_eq!(p10.story_hsr_catalog_cards, 356);
+    assert!(p10.story_total_xp_awarded > 0);
+    assert!(p10.story_total_cards_unlocked > 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -220,7 +243,7 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(report.universal_mtg_and_penacony.passed);
     assert_eq!(
         report.universal_mtg_and_penacony.total_hsr_card_records,
-        316
+        356
     );
     assert_eq!(report.universal_mtg_and_penacony.judge_scenarios_passed, 20);
     assert!(report.pathtrace_rig_and_studio.passed);
@@ -257,6 +280,15 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p9.replay_digest_match);
     assert_eq!(p9.parity_axes_total, 6);
     assert_eq!(p9.parity_axes_passed, 6);
+    let p10 = &report.bevy_3d_mechanics_lobby_story;
+    assert_eq!(p10.status, PillarStatus::Passed);
+    assert!(p10.passed);
+    assert!(p10.bevy_3d_clarity_converged_150ms);
+    assert!(p10.bevy_3d_camera_pan_ok);
+    assert_eq!(p10.mechanics_checks_passed, 7);
+    assert!(p10.lobby_redaction_verified);
+    assert_eq!(p10.story_encounters_completed, 5);
+    assert_eq!(p10.story_hsr_catalog_cards, 356);
 }
 
 #[test]

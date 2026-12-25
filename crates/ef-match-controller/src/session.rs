@@ -2599,7 +2599,8 @@ impl MatchController {
     }
 
     /// Computes a deterministic 64-bit FNV-1a digest over the authoritative controller state
-    /// (excluding internal transcript-recording flags/buffer so live and replayed states match).
+    /// (excluding internal transcript-recording flags/buffer and bot-RNG step counter so live
+    /// and replayed states match even after `step_bots()`).
     pub fn state_digest(&self) -> Result<u64, MatchError> {
         #[derive(Serialize)]
         struct CanonicalState<'a> {
@@ -2621,7 +2622,6 @@ impl MatchController {
             split_cluster_overrides: &'a Option<Vec<PermanentCluster>>,
             pending_sfx: &'a [SfxCue],
             next_object_id: u64,
-            bot_step_counter: u64,
             initial_decks: &'a BTreeMap<PlayerId, DeckList>,
         }
         let view = CanonicalState {
@@ -2643,7 +2643,6 @@ impl MatchController {
             split_cluster_overrides: &self.split_cluster_overrides,
             pending_sfx: &self.pending_sfx,
             next_object_id: self.next_object_id,
-            bot_step_counter: self.bot_step_counter,
             initial_decks: &self.initial_decks,
         };
         let bytes =

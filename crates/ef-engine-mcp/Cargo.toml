@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 37 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, and interactive match tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 41 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, and story campaign tools."
 
 [[bin]]
 name = "ef-cli"
@@ -18,8 +18,10 @@ path = "src/bin/ef-engine-mcp.rs"
 ef-arena-table-ux = { workspace = true }
 ef-asset-pipeline = { workspace = true }
 ef-asset-baker = { workspace = true }
+ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
+ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-diff-gameplay = { workspace = true }
 ef-diff-gui = { workspace = true }
@@ -34,6 +36,7 @@ ef-mtg-corpus = { workspace = true }
 ef-mtg-cr = { workspace = true }
 ef-mtg-deckbuilder = { workspace = true }
 ef-mtg-importer = { workspace = true }
+ef-mtg-mechanics = { workspace = true }
 ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }
@@ -45,6 +48,7 @@ ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
 ef-scene-studio = { workspace = true }
+ef-story-campaign-ux = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

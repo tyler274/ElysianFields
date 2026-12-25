@@ -1,9 +1,12 @@
 //! Planar Expansion catalogs for the Xianzhou Luofu (`XLU`, 20 cards) and
-//! Amphoreus (`AMP`, 20 cards), plus unified 316-card HSR full-descriptor aggregators.
+//! Amphoreus (`AMP`, 20 cards), plus unified 356-card HSR full-descriptor aggregators
+//! (including Herta Space Station `HSS` and Jarilo-VI `JVI`).
 
 use ef_mtg_rules::{Color, ColorIdentity};
 use serde::{Deserialize, Serialize};
 
+use crate::hss::herta_space_station_set;
+use crate::jvi::jarilo_vi_set;
 use crate::mechanics::{CardRarity, CardRole, ElementalType, PathIdentity};
 use crate::penacony_full::{PenaconyCardRecord, penacony_full_set};
 use crate::penacony_set2::{
@@ -19,8 +22,8 @@ pub const AMPHOREUS_SET_SIZE: usize = 20;
 /// Total unique card definitions in the 70-card Planar Expansion (`PE2` + `XLU` + `AMP`).
 pub const PLANAR_EXPANSION_SIZE: usize = 70;
 
-/// Total unique full-descriptor cards across all four planar catalogs (`PEN` + `PE2` + `XLU` + `AMP`).
-pub const ALL_HSR_RECORDS_SIZE: usize = 316;
+/// Total unique full-descriptor cards across all six planar catalogs (`PEN` + `PE2` + `XLU` + `AMP` + `HSS` + `JVI`).
+pub const ALL_HSR_RECORDS_SIZE: usize = 356;
 
 const PHANTYLIA_PHASES: &[(u8, &str, i32, &str, &str)] = &[
     (
@@ -756,7 +759,7 @@ const AMP_SEEDS: &[PlanarSeed] = &[
     },
 ];
 
-/// Summary counts for the 70-card Planar Expansion and combined 316-card full-descriptor catalog.
+/// Summary counts for the 70-card Planar Expansion and combined 356-card full-descriptor catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanarExpansionStats {
     /// Cards in Penacony Set 1 (`PEN`, `246`).
@@ -769,13 +772,17 @@ pub struct PlanarExpansionStats {
     pub xianzhou_luofu_cards: usize,
     /// Cards in Amphoreus (`AMP`, `20`).
     pub amphoreus_cards: usize,
+    /// Cards in Herta Space Station (`HSS`, `20`).
+    pub herta_space_station_cards: usize,
+    /// Cards in Jarilo-VI (`JVI`, `20`).
+    pub jarilo_vi_cards: usize,
     /// Total cards across the expansion catalogs (`PE2` + `XLU` + `AMP` = `70`).
     pub expansion_cards: usize,
-    /// Total unique full-descriptor cards (`PEN` + `PE2` + `XLU` + `AMP` = `316`).
+    /// Total unique full-descriptor cards (`PEN` + `PE2` + `XLU` + `AMP` + `HSS` + `JVI` = `356`).
     pub total_cards: usize,
-    /// Total printed card faces across all four catalogs (`317`, including Firefly/SAM DFC).
+    /// Total printed card faces across all six catalogs (`357`, including Firefly/SAM DFC).
     pub total_faces: usize,
-    /// Number of multi-phase Boss Saga cards across all four catalogs.
+    /// Number of multi-phase Boss Saga cards across all six catalogs.
     pub boss_saga_cards: usize,
     /// Number of expansion cards tagged with cloth/hosiery simulation presets.
     pub hosiery_tagged_expansion_cards: usize,
@@ -811,6 +818,8 @@ pub fn records_for_planar_set(id: PlanarSetId) -> Vec<PenaconyCardRecord> {
         PlanarSetId::PenaconySet2 => penacony_set2(),
         PlanarSetId::XianzhouLuofu => xianzhou_luofu_set(),
         PlanarSetId::Amphoreus => amphoreus_set(),
+        PlanarSetId::HertaSpaceStation => herta_space_station_set(),
+        PlanarSetId::JariloVi => jarilo_vi_set(),
     }
 }
 
@@ -824,35 +833,41 @@ pub fn all_planar_expansion_records() -> Vec<PenaconyCardRecord> {
     records
 }
 
-/// Returns all 316 full-descriptor HSR card records (`PEN` + `PE2` + `XLU` + `AMP`).
+/// Returns all 356 full-descriptor HSR card records (`PEN` + `PE2` + `XLU` + `AMP` + `HSS` + `JVI`).
 #[must_use]
 pub fn all_hsr_card_records() -> Vec<PenaconyCardRecord> {
     let mut records = Vec::with_capacity(ALL_HSR_RECORDS_SIZE);
     records.extend(penacony_full_set());
     records.extend(all_planar_expansion_records());
+    records.extend(herta_space_station_set());
+    records.extend(jarilo_vi_set());
     records
 }
 
-/// Computes summary statistics across the 70-card Planar Expansion and 316-card combined catalog.
+/// Computes summary statistics across the 70-card Planar Expansion and 356-card combined catalog.
 #[must_use]
 pub fn planar_expansion_stats() -> PlanarExpansionStats {
     let pen = penacony_full_set();
     let pe2 = penacony_set2();
     let xlu = xianzhou_luofu_set();
     let amp = amphoreus_set();
+    let hss = herta_space_station_set();
+    let jvi = jarilo_vi_set();
 
     let penacony_set2_commanders = pe2
         .iter()
         .filter(|card| card.assets.is_designated_commander)
         .count();
     let expansion_cards = pe2.len() + xlu.len() + amp.len();
-    let total_cards = pen.len() + expansion_cards;
+    let total_cards = pen.len() + expansion_cards + hss.len() + jvi.len();
 
     let total_faces: usize = pen
         .iter()
         .chain(pe2.iter())
         .chain(xlu.iter())
         .chain(amp.iter())
+        .chain(hss.iter())
+        .chain(jvi.iter())
         .map(PenaconyCardRecord::face_count)
         .sum();
     let boss_saga_cards = pen
@@ -860,6 +875,8 @@ pub fn planar_expansion_stats() -> PlanarExpansionStats {
         .chain(pe2.iter())
         .chain(xlu.iter())
         .chain(amp.iter())
+        .chain(hss.iter())
+        .chain(jvi.iter())
         .filter(|card| card.spec.boss_saga.is_some())
         .count();
     let hosiery_tagged_expansion_cards = pe2
@@ -875,6 +892,8 @@ pub fn planar_expansion_stats() -> PlanarExpansionStats {
         penacony_set2_commanders,
         xianzhou_luofu_cards: xlu.len(),
         amphoreus_cards: amp.len(),
+        herta_space_station_cards: hss.len(),
+        jarilo_vi_cards: jvi.len(),
         expansion_cards,
         total_cards,
         total_faces,

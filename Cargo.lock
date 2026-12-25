@@ -2301,6 +2301,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-bevy-table-3d"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-arena-table-ux",
+ "ef-mtg-rules",
+ "ef-rig-anim",
+ "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-boundaries"
 version = "0.1.0"
 dependencies = [
@@ -2433,6 +2447,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-lobby"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-match-controller",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-net-commander",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-connected-care"
 version = "0.1.0"
 dependencies = [
@@ -2529,8 +2558,10 @@ dependencies = [
  "ef-arena-table-ux",
  "ef-asset-baker",
  "ef-asset-pipeline",
+ "ef-bevy-table-3d",
  "ef-campaign-meta",
  "ef-card-assets",
+ "ef-commander-lobby",
  "ef-currency-wars",
  "ef-diff-gameplay",
  "ef-diff-gui",
@@ -2545,6 +2576,7 @@ dependencies = [
  "ef-mtg-cr",
  "ef-mtg-deckbuilder",
  "ef-mtg-importer",
+ "ef-mtg-mechanics",
  "ef-mtg-oracle",
  "ef-mtg-politics",
  "ef-mtg-rules",
@@ -2556,6 +2588,7 @@ dependencies = [
  "ef-roguelike-core",
  "ef-roguelike-pvpve",
  "ef-scene-studio",
+ "ef-story-campaign-ux",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2582,9 +2615,11 @@ dependencies = [
  "ef-arena-table-ux",
  "ef-arena-ux",
  "ef-asset-baker",
+ "ef-bevy-table-3d",
  "ef-campaign-meta",
  "ef-card-assets",
  "ef-cloth-hair-sim",
+ "ef-commander-lobby",
  "ef-currency-wars",
  "ef-game-shell",
  "ef-gpu-golden",
@@ -2594,6 +2629,7 @@ dependencies = [
  "ef-mtg-bulk",
  "ef-mtg-corpus",
  "ef-mtg-deckbuilder",
+ "ef-mtg-mechanics",
  "ef-mtg-oracle",
  "ef-mtg-politics",
  "ef-mtg-rules",
@@ -2606,6 +2642,7 @@ dependencies = [
  "ef-roguelike-pvpve",
  "ef-scene-studio",
  "ef-stage3d-core",
+ "ef-story-campaign-ux",
  "ef-story-duel",
  "ef-tabletop-3d",
  "ef-vfx-summon",
@@ -2859,6 +2896,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mtg-mechanics"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-oracle"
 version = "0.1.0"
 dependencies = [
@@ -3086,6 +3133,22 @@ dependencies = [
 name = "ef-stage3d-core"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-story-campaign-ux"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-campaign-meta",
+ "ef-hsr-sets",
+ "ef-match-controller",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "ef-mtg-tutorial",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
