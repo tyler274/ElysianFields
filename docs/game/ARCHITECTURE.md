@@ -6,11 +6,12 @@ Authoritative architecture specification for the **Elysian Fields** clean-room c
 
 ## 1. Architectural Principles
 
-1. **Single authoritative domain state.** Rules evaluation, hidden-information projection, campaign progression, and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-stage3d-core`). Clients render projections and submit typed commands; clients never hold a second authoritative game store.
-2. **Headless core purity.** Domain and server crates never depend on `bevy_render`, `wgpu`, windowing, audio backends, or browser APIs. Workspace architecture tests in `ef-boundaries` enforce this boundary continuously.
-3. **Compile-time invariants.** Card zones, phases, steps, colors, mana costs, loss conditions, distribution profiles, and stage zones are modeled as exhaustive Rust enums and newtypes with `#[lints] workspace = true` (`edition = "2024"`, Rust toolchain pinned by `rust-toolchain.toml`). Boolean flag soup, raw stringly-typed IDs, and wildcard fallback arms are prohibited.
-4. **Dual-target delivery.** The client targets native desktop (Linux, macOS, Windows) and WebAssembly (`wasm32-unknown-unknown`) mounted under the `/elysianfields` subpath. Release builds use symbol stripping and ThinLTO to stay within CI size and latency budgets.
-5. **Clean-room rules authority.** Every Magic: The Gathering rules invariant derives exclusively from the checked-in official **Comprehensive Rules** (`assets/rules/MagicCompRules-20261106.txt`, effective November 6, 2026), parsed by `ef-mtg-cr`.
+1. **Core P0 product pillar.** Full MTG + Commander rules simulation, enjoyable single-player story encounters, multiplayer 4-player Commander pods, and gentle, live-switchable new-player tutorialization form one unified P0 pillar (see [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)). Onboarding executes directly on the real rules engine rather than a simplified substitute.
+2. **Single authoritative domain state.** Rules evaluation, adaptive tutorial guidance, story/pod orchestration, hidden-information projection, campaign progression, and stage-play interchange schemas live in pure-Rust headless crates (`ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core`). Clients render projections and submit typed commands; clients never hold a second authoritative game store.
+3. **Headless core purity.** Domain and server crates never depend on `bevy_render`, `wgpu`, windowing, audio backends, or browser APIs. Workspace architecture tests in `ef-boundaries` enforce this boundary continuously.
+4. **Compile-time invariants.** Card zones, phases, steps, colors, mana costs, loss conditions, guidance tiers, distribution profiles, and stage zones are modeled as exhaustive Rust enums and newtypes with `#[lints] workspace = true` (`edition = "2024"`, Rust toolchain pinned by `rust-toolchain.toml`). Boolean flag soup, raw stringly-typed IDs, and wildcard fallback arms are prohibited.
+5. **Dual-target delivery.** The client targets native desktop (Linux, macOS, Windows) and WebAssembly (`wasm32-unknown-unknown`) mounted under the `/elysianfields` subpath. Release builds use symbol stripping and ThinLTO to stay within CI size and latency budgets.
+6. **Clean-room rules authority.** Every Magic: The Gathering rules invariant derives exclusively from the checked-in official **Comprehensive Rules** (`assets/rules/MagicCompRules-20261106.txt`, effective November 6, 2026), parsed by `ef-mtg-cr`.
 
 ---
 
@@ -21,6 +22,8 @@ flowchart TB
     subgraph Headless["Headless Authoritative Domain Layer (zero bevy_render / wgpu)"]
         CR["ef-mtg-cr\nOfficial CR parser & query index\n(MagicCompRules-20261106.txt)"]
         RULES["ef-mtg-rules\nDeterministic MTG + Commander kernel\n& typed Effect AST"]
+        TUTOR["ef-mtg-tutorial\n4-tier GuidanceLevel, 5-lesson\ncurriculum & hesitation director"]
+        STORY["ef-story-duel\nStory encounters, 4-player Commander\npod orchestrator & deterministic bot AI"]
         STAGE["ef-stage3d-core\nStage3dAct v1.0 schema, validator,\nSpoiler Firewall & ARKit-to-VRM mapper"]
         CAMPAIGN["ef-campaign-core (G4+)\nParlor Car state, deck anomalies,\nplanar arc unlocks"]
         SERVER["ef-game-server (G3+)\nAuthoritative match host,\nhidden-info view projector,\nbevy_replicon 0.45 transport"]
@@ -39,7 +42,13 @@ flowchart TB
     end
 
     CR --> RULES
+    CR --> TUTOR
+    RULES --> TUTOR
+    RULES --> STORY
+    STAGE --> STORY
     RULES --> SERVER
+    TUTOR --> SERVER
+    STORY --> SERVER
     STAGE --> SERVER
     CAMPAIGN --> SERVER
     SERVER <-->|"Typed commands &\nredacted snapshots"| NET
@@ -60,7 +69,7 @@ flowchart TB
 | Physics & Secondary Motion | `avian3d 0.8` | Card deal/hover/slam springs, grave/exile stacks, tabletop dice/tokens, avatar hair/cloth secondary motion | Deterministic fixed timestep (`FixedUpdate`) decoupled from render FPS |
 | Multiplayer Replication | `bevy_replicon 0.45` | Server-authoritative entity/state replication, per-client visibility filtering, typed client commands | Native UDP/WebTransport + `wasm32` WebSocket/WebTransport transport |
 | Accessibility | `AccessKit 0.24.1` | Semantic UI tree for hand, battlefield, stack rail, priority controls, card oracle text, and stage subtitles | Full keyboard & screen-reader parity alongside 3D mouse/touch gestures |
-| Rules & Domain | `ef-mtg-cr`, `ef-mtg-rules`, `ef-stage3d-core` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero GPU/OS dependencies | Compiles identically on host, server, and `wasm32` |
+| Rules & Domain | `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-tutorial`, `ef-story-duel`, `ef-stage3d-core` | Pure-Rust, `serde` + `serde_json` + `thiserror`, zero `bevy_render`/`wgpu`/OS dependencies | Compiles identically on host, server, and `wasm32` |
 
 ---
 
@@ -77,6 +86,8 @@ flowchart TB
   - LIFO `Stack` for spells, activated abilities, and triggered abilities.
   - CR 903 Commander support: deck validation (1–2 eligible commanders, 100 cards, singleton with basic-land exception, color identity subset), escalating commander tax (`2 * casts`), and per-commander combat damage tracking (`>= 21` lethal threshold).
   - `GameState` with deterministic JSON snapshot/restore (`to_snapshot_json` / `from_snapshot_json`), pure `check_state_based_actions()` evaluation (CR 704.5), and `apply_sba()` execution.
+- **`ef-mtg-tutorial`**: Headless progressive onboarding and adaptive coaching director (zero `bevy_render`/`wgpu` dependencies). Owns the live-switchable 4-tier `GuidanceLevel` policy, 5-lesson Herta Space Station curriculum, explainable CR-cited rejection cards, hesitation detection with typed `voice_cue_id` nudges, and `CheckpointStack` safe-rewind policy (detailed in [`TUTORIAL_AND_ONBOARDING.md`](./TUTORIAL_AND_ONBOARDING.md)).
+- **`ef-story-duel`**: Headless single-player story encounter catalog, 4-player Commander pod orchestrator, and deterministic bot AI (zero `bevy_render`/`wgpu` dependencies). Bridges authoritative `ef-mtg-rules` encounters with `ef-stage3d-core` narrative cues.
 - **`ef-stage3d-core`**: Consumes `Stage3dAct` v1.0 manifests (`*.stage3d.json`), enforces foreign-key/range/path-traversal/licensing/spoiler-firewall invariants, and deterministically maps beat moods, intensities, non-verbal tags, and ARKit blendshape hints to `VrmExpressionPose`.
 
 ### 3.2 MTG Arena-Grade 3D Client UX
@@ -135,7 +146,7 @@ Traditional desktop card-engine clients often leak full board internals or block
 
 Elysian Fields shares a repository with the dormant clinical product suite (`ef-clinic-*`, `ef-mobile-*`, `ef-connected-care`, `ef-clinical-lib`, `ef-patient-bank`, `ef-extension`, `ef-public-site`). Strict product isolation rules keep these boundaries permanent:
 
-1. **Zero game-to-clinic imports.** No crate under the game subsystem (`ef-mtg-*`, `ef-stage3d-core`, future `ef-campaign-core`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
+1. **Zero game-to-clinic imports.** No crate under the game subsystem (`ef-mtg-*`, `ef-story-duel`, `ef-stage3d-core`, future `ef-campaign-core`, `ef-game-*`) may depend on any `ef-clinic-*`, `ef-mobile-*`, or clinical domain crate.
 2. **Zero clinic-to-game imports.** Clinical crates never import Bevy game assets, card engines, or stage-play manifests.
 3. **Feature & route gate only.** The game launcher exposes the clinic suite conceptually as an inactive, unmounted cartridge slot (see `INSCRYPTION_META_DESIGN.md`). Enabling any bridge requires an explicit workspace feature flag and separate authenticated process boundary so zero protected health data, clinical accounts, or clinical persistence ever enter a game bundle.
 4. **Automated enforcement.** `ef-boundaries` validates dependency graphs and forbids cross-product leakage during workspace checks.
@@ -147,7 +158,7 @@ Elysian Fields shares a repository with the dormant clinical product suite (`ef-
 | Phase | Scope | Primary Crates / Artifacts | Exit Gate |
 | --- | --- | --- | --- |
 | **G0** | Foundation, clean-room specs, CR parser, headless MTG + Commander kernel, Stage3D v1.0 schema | `docs/game/*`, `ef-mtg-cr`, `ef-mtg-rules`, `ef-stage3d-core` | Offline `fmt`, `clippy -D warnings`, unit & CR integration tests green |
-| **G1** | Typed Effect AST, continuous effects layer system (CR 613), stack resolution engine, trigger/replacement queue, HSR mechanic primitives | `ef-mtg-rules` (expanded), `ef-mtg-effects` | Deterministic scenario suite covering layers 1–7, Weakness Break, Ultimate Energy |
+| **G1** | P0 core rules simulation, continuous effects / stack / trigger pipeline, single-player story encounters, 4-player Commander pod orchestrator, deterministic bot AI, and guided new-player tutorialization | `ef-mtg-rules` (expanded), `ef-mtg-tutorial`, `ef-story-duel`, `docs/game/TUTORIAL_AND_ONBOARDING.md` | Deterministic scenario suite covering layers 1–7, Weakness Break, Ultimate Energy, 5-lesson curriculum, story duels, and 4-seat Commander bot pods |
 | **G2** | Headless game client harness & minimal playable 3D Duel Arena (`Bevy 0.20.1` + `avian3d 0.8` + `AccessKit 0.24.1`) | `ef-game-client` | Playable local duel (goldfish + AI sparring), auto-tapper preview, stack rail, targeting arcs |
 | **G3** | Authoritative multiplayer server & 4-player Commander pod replication (`bevy_replicon 0.45`) with hidden-information projector | `ef-game-server`, `ef-game-net` | 4-client integration test proving zero hidden-info leaks, reconnect snapshot restore |
 | **G4** | Parlor Car diegetic 3D hub, cross-genre campaign state, deck-modification anomalies, Spoiler Firewall progression | `ef-campaign-core`, Parlor Car scene module | End-to-end hub transition: Parlor Car → Duel Arena → Stage Play Theater → return |
