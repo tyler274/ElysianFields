@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use ef_commander_live_session::{CommanderLiveSession, OPENING_HAND_SIZE, fnv1a_64};
+use ef_decklist_import::{DecklistFormat, ImportedDecklist, import_decklist};
 use ef_format_ruleset_engine::{
     CardIssue, DeckIssue, DetailedLegalityReport, EffectiveRuleset, FormatId, LobbyRulesetOverride,
     apply_ruleset_override, builtin_ruleset, normalize_card_name, validate_deck_against_ruleset,
@@ -19,6 +20,93 @@ use crate::types::{
     DeckCompilerShowcase, DiagnosticSeverity, PartnerCompatibility, PartnerKind, ResolutionTier,
     parse_basic_lines,
 };
+
+/// Default title applied when an imported decklist does not carry an explicit deck name.
+const DEFAULT_IMPORTED_DECK_NAME: &str = "Imported Commander Deck";
+
+/// Converts a canonical [`ImportedDecklist`] from `ef-decklist-import` into a [`CompilerDeckInput`],
+/// preserving set code and collector number provenance across every playable section.
+///
+/// Entries in `maybeboard` are intentionally excluded from compilation.
+#[must_use]
+pub fn imported_to_compiler_input(imported: &ImportedDecklist) -> CompilerDeckInput {
+    let map_entries = |entries: &[ef_decklist_import::DeckEntry]| -> Vec<DeckCardInput> {
+        entries
+            .iter()
+            .map(|entry| {
+                let name = if entry.normalized_name.is_empty() {
+                    entry.raw_name.clone()
+                } else {
+                    entry.normalized_name.clone()
+                };
+                DeckCardInput::new(entry.quantity, name)
+                    .with_printing(entry.set_code.clone(), entry.collector_number.clone())
+            })
+            .collect()
+    };
+
+    let deck_name = imported
+        .deck_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_IMPORTED_DECK_NAME);
+
+    CompilerDeckInput {
+        deck_name: deck_name.to_owned(),
+        commanders: map_entries(&imported.commanders),
+        companions: map_entries(&imported.companions),
+        mainboard: map_entries(&imported.mainboard),
+        sideboard: map_entries(&imported.sideboard),
+        format: None,
+        ruleset_override: None,
+    }
+}
+
+/// Compiles a pre-parsed [`ImportedDecklist`] using the default offline card catalog resolver.
+///
+/// # Errors
+///
+/// Returns [`CompilerError`] when unknown cards fail strict resolution or legality checks fail.
+pub fn compile_from_imported_decklist(
+    imported: &ImportedDecklist,
+    options: &CompilerOptions,
+) -> Result<CompiledPlayableDeck, CompilerError> {
+    let resolver = CardCatalogResolver::default_offline();
+    compile_from_imported_decklist_with_resolver(imported, &resolver, options)
+}
+
+/// Compiles a pre-parsed [`ImportedDecklist`] using a caller-supplied [`CardCatalogResolver`].
+///
+/// # Errors
+///
+/// Returns [`CompilerError`] when unknown cards fail strict resolution or legality checks fail.
+pub fn compile_from_imported_decklist_with_resolver(
+    imported: &ImportedDecklist,
+    resolver: &CardCatalogResolver,
+    options: &CompilerOptions,
+) -> Result<CompiledPlayableDeck, CompilerError> {
+    let input = imported_to_compiler_input(imported);
+    compile_commander_deck(&input, resolver, options)
+}
+
+/// Parses a raw decklist string via `ef-decklist-import` and compiles it directly into a
+/// playable [`CompiledPlayableDeck`] using the default offline catalog resolver.
+///
+/// When `hint` is `None`, the input format is auto-detected.
+///
+/// # Errors
+///
+/// Returns [`CompilerError::Import`] if parsing fails, or resolution/legality errors from
+/// [`compile_commander_deck`].
+pub fn import_and_compile_decklist(
+    raw: &str,
+    hint: Option<DecklistFormat>,
+    options: &CompilerOptions,
+) -> Result<CompiledPlayableDeck, CompilerError> {
+    let imported = import_decklist(raw, hint)?;
+    compile_from_imported_decklist(&imported, options)
+}
 
 /// Compiles a [`CompilerDeckInput`] into a playable [`CompiledPlayableDeck`].
 ///

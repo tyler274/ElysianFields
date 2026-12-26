@@ -319,6 +319,14 @@ fn export_mtgo_dek(deck: &ImportedDecklist) -> String {
             escape_xml(entry.export_name())
         );
     }
+    for entry in &deck.companions {
+        let _ = writeln!(
+            out,
+            "  <Cards CatID=\"0\" Quantity=\"{}\" Sideboard=\"true\" Companion=\"true\" Name=\"{}\"/>",
+            entry.quantity,
+            escape_xml(entry.export_name())
+        );
+    }
     for entry in &deck.mainboard {
         let _ = writeln!(
             out,
@@ -358,6 +366,14 @@ fn export_edhrec_text(deck: &ImportedDecklist) -> String {
     if !deck.commanders.is_empty() {
         out.push_str("Commander\n");
         for entry in &deck.commanders {
+            let _ = writeln!(out, "{}x {}", entry.quantity, entry.export_name());
+        }
+        out.push('\n');
+    }
+
+    if !deck.companions.is_empty() {
+        out.push_str("Companion\n");
+        for entry in &deck.companions {
             let _ = writeln!(out, "{}x {}", entry.quantity, entry.export_name());
         }
         out.push('\n');

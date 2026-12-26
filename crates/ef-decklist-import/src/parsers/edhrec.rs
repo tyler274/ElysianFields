@@ -55,8 +55,18 @@ pub fn parse_edhrec_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             {
                 current_section = DeckSection::Commander;
                 current_category = None;
+            } else if cat_title.eq_ignore_ascii_case("companion")
+                || cat_title.eq_ignore_ascii_case("companions")
+            {
+                current_section = DeckSection::Companion;
+                current_category = None;
             } else if cat_title.eq_ignore_ascii_case("sideboard") {
                 current_section = DeckSection::Sideboard;
+                current_category = None;
+            } else if cat_title.eq_ignore_ascii_case("maybeboard")
+                || cat_title.eq_ignore_ascii_case("considering")
+            {
+                current_section = DeckSection::Maybeboard;
                 current_category = None;
             } else {
                 current_section = DeckSection::Mainboard;

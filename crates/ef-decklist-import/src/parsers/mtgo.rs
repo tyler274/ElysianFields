@@ -53,6 +53,12 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
             }
         };
 
+        let is_companion = card_tag
+            .attr("Companion")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1")
+            || card_tag
+                .attr("Annotation")
+                .is_some_and(|v| v.to_ascii_lowercase().contains("companion"));
         let is_sideboard = card_tag
             .attr("Sideboard")
             .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
@@ -65,6 +71,8 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
 
         let section = if is_commander {
             DeckSection::Commander
+        } else if is_companion {
+            DeckSection::Companion
         } else if is_sideboard {
             DeckSection::Sideboard
         } else {

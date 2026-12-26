@@ -2705,6 +2705,7 @@ name = "ef-commander-deck-compiler"
 version = "0.1.0"
 dependencies = [
  "ef-commander-live-session",
+ "ef-decklist-import",
  "ef-format-ruleset-engine",
  "ef-mtg-bot-ai",
  "ef-mtg-deckbuilder",

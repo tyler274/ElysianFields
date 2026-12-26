@@ -535,6 +535,9 @@ pub struct CompilerDiagnostic {
 /// Errors returned when [`crate::compile_commander_deck`] fails.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CompilerError {
+    /// Raw decklist import failed before compilation could begin.
+    #[error("decklist import failed: {0}")]
+    Import(#[from] ef_decklist_import::ImportError),
     /// Lobby Admin Rule-0 override failed authorization or parameter validation.
     #[error("ruleset override rejected: {0}")]
     Ruleset(#[from] ef_format_ruleset_engine::RulesetError),
