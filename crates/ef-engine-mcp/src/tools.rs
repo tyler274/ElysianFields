@@ -1,10 +1,13 @@
-//! Ninety typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Ninety-four typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use ef_arena_playable_slice::{
+    DEFAULT_PLAYER_NAME, DEFAULT_SLICE_SEED, run_playable_arena_slice_showcase,
+};
 use ef_arena_table_ux::{
     ArenaTableLayoutFrame, ArrowFilterMode, ArrowKind, Board3dBudget, CameraFocusTarget,
     CastabilityGlow, ClusterSplitRequest, CombatRole, DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
@@ -98,6 +101,10 @@ use ef_hsr_sets::{
     jarilo_set, penacony_full_set, penacony_set_stats, penacony_set2, planar_expansion_stats,
     simulate_penacony_draft, xianzhou_luofu_set,
 };
+use ef_hsr_story_campaign_complete::{
+    MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
+    run_story_campaign_complete_showcase,
+};
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
@@ -136,6 +143,7 @@ use ef_mtg_deckbuilder::{
     LondonMulliganState, Rarity, SideboardSwap, apply_sideboard_swap, compute_deck_analytics,
     export_decklist, parse_decklist, validate_deck_legality,
 };
+use ef_mtg_full_rules_audit::{MIN_REQUIRED_FIXTURES, run_full_rules_audit_showcase};
 use ef_mtg_importer::{
     ImportFormat, audit_lfs_directory, audit_lfs_directory_with_prefix, build_swarm_worklist,
     canonical_gitattributes, generate_rust_set_module, parse_auto_detect, parse_set_import,
@@ -374,7 +382,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 90 registered typed tool definitions with JSON Schemas.
+/// Returns all 94 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -475,7 +483,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 69-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, and G33 formal ECS/swarms readiness gate.",
+            description: "Run full 73-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, and G34 full-rules/playable/campaign readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1397,10 +1405,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "audit_mtg_full_rules_parity",
+            description: "Drive ef-mtg-full-rules-audit across CR 613 layers 1-7d, CR 614-616 replacement/prevention ordering, CR 727 recursive subgames, CR 104.4b loop guard, and 112 deterministic tournament and 4-6 player Commander fixtures.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_playable_arena_vertical_slice",
+            description: "Drive ef-arena-playable-slice covering onboarding, tutorial hand-holding, live match table, victory/rematch loop, 1,000-token GPU swarm clarity across 5 WCAG profiles, and static/runtime Bevy ECS schedule soundness verification.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_hsr_story_campaign_complete",
+            description: "Drive ef-hsr-story-campaign-complete verifying all 7 Main Books and 16 Novellas (51 stage-play acts), 416 unique planar cards, strict early-volume Spoiler Firewall, replayability, 0 ms skip latency, and fail-closed Commercial voice licensing.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g34_full_rules_and_campaign_readiness",
+            description: "Run all three G34 showcase audits (full MTG rules parity, playable arena vertical slice, and complete HSR story campaign) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 90 typed tools with JSON arguments.
+/// Strictly dispatches one of the 94 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1510,6 +1554,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "audit_gpu_ecs_framestat_ring" => handle_audit_gpu_ecs_framestat_ring(&map),
         "check_g33_formal_ecs_swarms_readiness" => {
             handle_check_g33_formal_ecs_swarms_readiness(&map)
+        }
+        "audit_mtg_full_rules_parity" => handle_audit_mtg_full_rules_parity(&map),
+        "run_playable_arena_vertical_slice" => handle_run_playable_arena_vertical_slice(&map),
+        "audit_hsr_story_campaign_complete" => handle_audit_hsr_story_campaign_complete(&map),
+        "check_g34_full_rules_and_campaign_readiness" => {
+            handle_check_g34_full_rules_and_campaign_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -3388,6 +3438,69 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g33_readiness_detail,
     }));
 
+    // 70. Full CR 613 / 614-616 / 727 rules parity audit across 112 fixtures.
+    let full_rules_val = handle_audit_mtg_full_rules_parity(&serde_json::Map::new());
+    let (full_rules_ok, full_rules_detail) = format_mtg_full_rules_ci_result(&full_rules_val);
+    checks.push(json!({
+        "name": "mtg_full_rules_112_fixtures",
+        "passed": full_rules_ok,
+        "detail": full_rules_detail,
+    }));
+
+    // 71. Playable Bevy arena vertical slice, 1,000-token swarm clarity & ECS audit.
+    let playable_slice_val = handle_run_playable_arena_vertical_slice(&serde_json::Map::new());
+    let (playable_slice_ok, playable_slice_detail) =
+        format_playable_arena_slice_ci_result(&playable_slice_val);
+    checks.push(json!({
+        "name": "playable_arena_slice_and_swarms",
+        "passed": playable_slice_ok,
+        "detail": playable_slice_detail,
+    }));
+
+    // 72. Complete Book 1-5B HSR story campaign (51 acts, 416 cards, Spoiler Firewall & voice gate).
+    let story_campaign_val = handle_audit_hsr_story_campaign_complete(&serde_json::Map::new());
+    let (story_campaign_ok, story_campaign_detail) =
+        format_hsr_story_campaign_ci_result(&story_campaign_val);
+    checks.push(json!({
+        "name": "hsr_story_51_acts_spoiler_and_voice",
+        "passed": story_campaign_ok,
+        "detail": story_campaign_detail,
+    }));
+
+    // 73. Aggregated G34 full rules, playable arena slice & complete campaign readiness.
+    let (g34_readiness_ok, g34_readiness_detail) = match (
+        &full_rules_val,
+        &playable_slice_val,
+        &story_campaign_val,
+    ) {
+        (Ok(rules), Ok(slice), Ok(campaign)) => {
+            let readiness = aggregate_g34_readiness(rules, slice, campaign);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "rules={}, slice={}, campaign={}, det={}, blocking={}",
+                readiness["rules_parity_ready"].as_bool().unwrap_or(false),
+                readiness["playable_slice_ready"].as_bool().unwrap_or(false),
+                readiness["story_campaign_ready"].as_bool().unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g34 prerequisite failed: rules_ok={full_rules_ok}, slice_ok={playable_slice_ok}, campaign_ok={story_campaign_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g34_full_rules_and_campaign_readiness",
+        "passed": g34_readiness_ok,
+        "detail": g34_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -3465,6 +3578,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && gpu_swarm_soak_ok
         && framestat_audit_ok
         && g33_readiness_ok
+        && full_rules_ok
+        && playable_slice_ok
+        && story_campaign_ok
+        && g34_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -11528,6 +11645,254 @@ fn format_gpu_ecs_framestat_ci_result(res: &Result<Value, EngineMcpError>) -> (b
             (ok, detail)
         }
         Err(err) => (false, format!("gpu ecs framestat error: {err}")),
+    }
+}
+
+fn handle_audit_mtg_full_rules_parity(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_full_rules_audit_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let report_b = run_full_rules_audit_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let deterministic = report_a == report_b && report_a.audit_checksum == report_b.audit_checksum;
+    let passed = report_a.all_passed
+        && report_a.layers_and_replacements.all_passed
+        && report_a.subgames.all_passed
+        && report_a.fixtures.all_passed
+        && report_a.total_fixtures >= MIN_REQUIRED_FIXTURES
+        && report_a.passed_fixtures == report_a.total_fixtures
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "layers_and_replacements_passed": report_a.layers_and_replacements.all_passed,
+        "layer_cases_passed": report_a.layers_and_replacements.layer_cases.len(),
+        "replacement_cases_passed": report_a.layers_and_replacements.replacement_cases.len(),
+        "subgames_passed": report_a.subgames.all_passed,
+        "subgame_cases_total": report_a.subgames.total_count,
+        "fixtures_total": report_a.total_fixtures,
+        "fixtures_passed": report_a.passed_fixtures,
+        "fixtures_min_required": MIN_REQUIRED_FIXTURES,
+        "deterministic": deterministic,
+        "audit_checksum": report_a.audit_checksum,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_playable_arena_vertical_slice(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_playable_arena_slice_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let report_b = run_playable_arena_slice_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_checks_passed
+        && report_a.session.tutorial.lesson_complete
+        && report_a.swarm_clarity.all_wcag_profiles_passed
+        && report_a.swarm_clarity.cpu_overhead_under_5pct
+        && report_a.swarm_clarity.arena_audit.conservation_verified
+        && report_a.swarm_clarity.arena_audit.leaked_bytes == 0
+        && report_a.schedule_audit.all_schedules_conflict_free
+        && report_a.schedule_audit.hazard_detector_verified
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "default_seed": DEFAULT_SLICE_SEED,
+        "default_player": DEFAULT_PLAYER_NAME,
+        "tutorial_complete": report_a.session.tutorial.lesson_complete,
+        "all_client_modes_verified": report_a.session.all_client_modes_verified,
+        "rematch_reset_distinct": report_a.session.rematch_reset_distinct,
+        "seeded_tokens": report_a.swarm_clarity.seeded_tokens,
+        "wcag_profiles_passed": report_a.swarm_clarity.all_wcag_profiles_passed,
+        "cpu_overhead_under_5pct": report_a.swarm_clarity.cpu_overhead_under_5pct,
+        "frame_stat_record_bytes": report_a.swarm_clarity.frame_stat_record_bytes,
+        "arena_leaked_bytes": report_a.swarm_clarity.arena_audit.leaked_bytes,
+        "schedules_conflict_free": report_a.schedule_audit.all_schedules_conflict_free,
+        "hazard_detector_verified": report_a.schedule_audit.hazard_detector_verified,
+        "deterministic": deterministic,
+        "report_digest": report_a.report_digest,
+        "report": report_a,
+    }))
+}
+
+fn handle_audit_hsr_story_campaign_complete(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_story_campaign_complete_showcase();
+    let report_b = run_story_campaign_complete_showcase();
+    let deterministic =
+        report_a == report_b && report_a.campaign_digest == report_b.campaign_digest;
+    let passed = report_a.main_book_count == MAIN_BOOK_COUNT
+        && report_a.novella_count == NOVELLA_COUNT
+        && report_a.total_act_count == TOTAL_STAGE_PLAY_ACTS
+        && report_a.total_card_count == TOTAL_PLANAR_CARDS
+        && report_a.acts_completed == TOTAL_STAGE_PLAY_ACTS
+        && report_a.spoiler_firewall_audit.passed
+        && report_a.spoiler_firewall_audit.violations == 0
+        && report_a.commercial_gate_passed
+        && report_a.unbacked_clone_blocked_fail_closed
+        && report_a.all_boss_skip_modes_zero_ms
+        && report_a.theater_player_baseline_ok
+        && report_a.all_boss_phase_two_music_wired
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "main_book_count": report_a.main_book_count,
+        "novella_count": report_a.novella_count,
+        "main_act_count": report_a.main_act_count,
+        "novella_act_count": report_a.novella_act_count,
+        "total_act_count": report_a.total_act_count,
+        "base_card_count": report_a.base_card_count,
+        "expansion_card_count": report_a.expansion_card_count,
+        "total_card_count": report_a.total_card_count,
+        "acts_completed": report_a.acts_completed,
+        "volumes_completed": report_a.volumes_completed,
+        "bosses_defeated": report_a.bosses_defeated,
+        "spoiler_firewall_clean": report_a.spoiler_firewall_audit.passed
+            && report_a.spoiler_firewall_audit.violations == 0,
+        "spoiler_firewall_violations": report_a.spoiler_firewall_audit.violations,
+        "commercial_gate_passed": report_a.commercial_gate_passed,
+        "commercial_fallback_substitutions": report_a.commercial_fallback_substitutions,
+        "unbacked_clone_blocked_fail_closed": report_a.unbacked_clone_blocked_fail_closed,
+        "all_boss_skip_modes_zero_ms": report_a.all_boss_skip_modes_zero_ms,
+        "theater_player_baseline_ok": report_a.theater_player_baseline_ok,
+        "all_boss_phase_two_music_wired": report_a.all_boss_phase_two_music_wired,
+        "deterministic": deterministic,
+        "campaign_digest": report_a.campaign_digest,
+        "report": report_a,
+    }))
+}
+
+fn aggregate_g34_readiness(rules: &Value, slice: &Value, campaign: &Value) -> Value {
+    let rules_parity_ready =
+        rules["passed"].as_bool() == Some(true) && rules["deterministic"].as_bool() == Some(true);
+    let playable_slice_ready =
+        slice["passed"].as_bool() == Some(true) && slice["deterministic"].as_bool() == Some(true);
+    let story_campaign_ready = campaign["passed"].as_bool() == Some(true)
+        && campaign["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = rules["deterministic"].as_bool() == Some(true)
+        && slice["deterministic"].as_bool() == Some(true)
+        && campaign["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g34_showcase_nondeterministic".to_owned());
+    }
+    if !rules_parity_ready {
+        blocking_issues.push("mtg_full_rules_parity_failed".to_owned());
+    }
+    if !playable_slice_ready {
+        blocking_issues.push("playable_arena_slice_failed".to_owned());
+    }
+    if !story_campaign_ready {
+        blocking_issues.push("hsr_story_campaign_complete_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && rules_parity_ready
+        && playable_slice_ready
+        && story_campaign_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            rules["audit_checksum"].as_u64().unwrap_or(0),
+            slice["report_digest"].as_u64().unwrap_or(0),
+            campaign["campaign_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "rules_parity_ready": rules_parity_ready,
+        "playable_slice_ready": playable_slice_ready,
+        "story_campaign_ready": story_campaign_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "rules_audit": rules["report"].clone(),
+        "playable_slice": slice["report"].clone(),
+        "story_campaign": campaign["report"].clone(),
+    })
+}
+
+fn handle_check_g34_full_rules_and_campaign_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let rules = handle_audit_mtg_full_rules_parity(&empty)?;
+    let slice = handle_run_playable_arena_vertical_slice(&empty)?;
+    let campaign = handle_audit_hsr_story_campaign_complete(&empty)?;
+    Ok(aggregate_g34_readiness(&rules, &slice, &campaign))
+}
+
+fn format_mtg_full_rules_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "layers_ok={}, subgames_ok={}, fixtures={}/{}, det={}",
+                v["layers_and_replacements_passed"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["subgames_passed"].as_bool().unwrap_or(false),
+                v["fixtures_passed"].as_u64().unwrap_or(0),
+                v["fixtures_total"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("mtg full rules audit error: {err}")),
+    }
+}
+
+fn format_playable_arena_slice_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "tutorial={}, tokens={}, wcag={}, cpu_ok={}, leaked={}, sched_ok={}, det={}",
+                v["tutorial_complete"].as_bool().unwrap_or(false),
+                v["seeded_tokens"].as_u64().unwrap_or(0),
+                v["wcag_profiles_passed"].as_bool().unwrap_or(false),
+                v["cpu_overhead_under_5pct"].as_bool().unwrap_or(false),
+                v["arena_leaked_bytes"].as_u64().unwrap_or(u64::MAX),
+                v["schedules_conflict_free"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("playable arena slice error: {err}")),
+    }
+}
+
+fn format_hsr_story_campaign_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "books={}, novellas={}, acts={}/{}, cards={}, spoiler_clean={}, comm_ok={}, unbacked_blocked={}, skip_0ms={}, det={}",
+                v["main_book_count"].as_u64().unwrap_or(0),
+                v["novella_count"].as_u64().unwrap_or(0),
+                v["acts_completed"].as_u64().unwrap_or(0),
+                v["total_act_count"].as_u64().unwrap_or(0),
+                v["total_card_count"].as_u64().unwrap_or(0),
+                v["spoiler_firewall_clean"].as_bool().unwrap_or(false),
+                v["commercial_gate_passed"].as_bool().unwrap_or(false),
+                v["unbacked_clone_blocked_fail_closed"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["all_boss_skip_modes_zero_ms"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("hsr story campaign audit error: {err}")),
     }
 }
 

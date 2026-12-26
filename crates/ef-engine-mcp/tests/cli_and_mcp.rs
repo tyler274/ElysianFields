@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (90 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (94 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 90, "expected exactly 90 MCP tools");
+    assert_eq!(tools.len(), 94, "expected exactly 94 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -201,6 +201,14 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "audit_solari_dual_tlas_and_psr",
         "plan_envmap_cdf_and_vrpt_clusters",
         "check_g32_solari_lighting_readiness",
+        "verify_ecs_schedule_soundness",
+        "simulate_gpu_ecs_swarm_soak",
+        "audit_gpu_ecs_framestat_ring",
+        "check_g33_formal_ecs_swarms_readiness",
+        "audit_mtg_full_rules_parity",
+        "run_playable_arena_vertical_slice",
+        "audit_hsr_story_campaign_complete",
+        "check_g34_full_rules_and_campaign_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -332,7 +340,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(69));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(73));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1243,7 +1251,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(90));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(94));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1259,8 +1267,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(90));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(90));
+    assert_eq!(list_json["count"].as_u64(), Some(94));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(94));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1274,7 +1282,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(69));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(73));
     assert_eq!(
         verify_json["checks"][61]["name"].as_str(),
         Some("solari_dlss_rr_policy_and_specular_boost")
@@ -3362,6 +3370,97 @@ fn g33_formal_ecs_swarms_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g33 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g34_full_rules_playable_and_campaign_tools_and_cli_work_end_to_end() {
+    let rules = call_tool_rpc(340, "audit_mtg_full_rules_parity", json!({}));
+    assert_eq!(rules["passed"].as_bool(), Some(true));
+    assert_eq!(
+        rules["layers_and_replacements_passed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(rules["subgames_passed"].as_bool(), Some(true));
+    assert_eq!(rules["fixtures_total"].as_u64(), Some(112));
+    assert_eq!(rules["fixtures_passed"].as_u64(), Some(112));
+    assert_eq!(rules["deterministic"].as_bool(), Some(true));
+
+    let slice = call_tool_rpc(341, "run_playable_arena_vertical_slice", json!({}));
+    assert_eq!(slice["passed"].as_bool(), Some(true));
+    assert_eq!(slice["tutorial_complete"].as_bool(), Some(true));
+    assert_eq!(slice["all_client_modes_verified"].as_bool(), Some(true));
+    assert_eq!(slice["rematch_reset_distinct"].as_bool(), Some(true));
+    assert_eq!(slice["seeded_tokens"].as_u64(), Some(1_000));
+    assert_eq!(slice["wcag_profiles_passed"].as_bool(), Some(true));
+    assert_eq!(slice["cpu_overhead_under_5pct"].as_bool(), Some(true));
+    assert_eq!(slice["frame_stat_record_bytes"].as_u64(), Some(48));
+    assert_eq!(slice["arena_leaked_bytes"].as_u64(), Some(0));
+    assert_eq!(slice["schedules_conflict_free"].as_bool(), Some(true));
+    assert_eq!(slice["hazard_detector_verified"].as_bool(), Some(true));
+    assert_eq!(slice["deterministic"].as_bool(), Some(true));
+
+    let campaign = call_tool_rpc(342, "audit_hsr_story_campaign_complete", json!({}));
+    assert_eq!(campaign["passed"].as_bool(), Some(true));
+    assert_eq!(campaign["main_book_count"].as_u64(), Some(7));
+    assert_eq!(campaign["novella_count"].as_u64(), Some(16));
+    assert_eq!(campaign["main_act_count"].as_u64(), Some(35));
+    assert_eq!(campaign["novella_act_count"].as_u64(), Some(16));
+    assert_eq!(campaign["total_act_count"].as_u64(), Some(51));
+    assert_eq!(campaign["base_card_count"].as_u64(), Some(356));
+    assert_eq!(campaign["expansion_card_count"].as_u64(), Some(60));
+    assert_eq!(campaign["total_card_count"].as_u64(), Some(416));
+    assert_eq!(campaign["acts_completed"].as_u64(), Some(51));
+    assert_eq!(campaign["spoiler_firewall_clean"].as_bool(), Some(true));
+    assert_eq!(campaign["commercial_gate_passed"].as_bool(), Some(true));
+    assert_eq!(
+        campaign["unbacked_clone_blocked_fail_closed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        campaign["all_boss_skip_modes_zero_ms"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(campaign["theater_player_baseline_ok"].as_bool(), Some(true));
+    assert_eq!(
+        campaign["all_boss_phase_two_music_wired"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(campaign["deterministic"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(
+        343,
+        "check_g34_full_rules_and_campaign_readiness",
+        json!({}),
+    );
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["rules_parity_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["playable_slice_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["story_campaign_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["rules", "full-audit", "--json"].as_slice(),
+        ["arena", "playable-slice", "--json"].as_slice(),
+        ["story", "campaign-audit", "--json"].as_slice(),
+        ["qa", "g34-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g34 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g34 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

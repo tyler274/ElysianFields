@@ -418,6 +418,14 @@ pub enum CliCommand {
     SwarmsFramestatAudit { mode: CliOutputMode },
     /// `qa g33-readiness [--json]`
     QaG33Readiness { mode: CliOutputMode },
+    /// `rules full-audit [--json]`
+    RulesFullAudit { mode: CliOutputMode },
+    /// `arena playable-slice [--json]`
+    ArenaPlayableSlice { mode: CliOutputMode },
+    /// `story campaign-audit [--json]`
+    StoryCampaignAudit { mode: CliOutputMode },
+    /// `qa g34-readiness [--json]`
+    QaG34Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -432,7 +440,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (90 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (94 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -525,6 +533,10 @@ USAGE:
   ef-cli swarms soak [--json]
   ef-cli swarms framestat-audit [--json]
   ef-cli qa g33-readiness [--json]
+  ef-cli rules full-audit [--json]
+  ef-cli arena playable-slice [--json]
+  ef-cli story campaign-audit [--json]
+  ef-cli qa g34-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -746,6 +758,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g33-readiness")) => Ok(CliCommand::QaG33Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("rules", Some("full-audit")) => Ok(CliCommand::RulesFullAudit {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("arena", Some("playable-slice")) => Ok(CliCommand::ArenaPlayableSlice {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("story", Some("campaign-audit")) => Ok(CliCommand::StoryCampaignAudit {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g34-readiness")) => Ok(CliCommand::QaG34Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -3131,6 +3155,27 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::QaG33Readiness { mode } => exec_tool(
             "check_g33_formal_ecs_swarms_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::RulesFullAudit { mode } => {
+            exec_tool("audit_mtg_full_rules_parity", json!({}), mode, &["passed"])
+        }
+        CliCommand::ArenaPlayableSlice { mode } => exec_tool(
+            "run_playable_arena_vertical_slice",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::StoryCampaignAudit { mode } => exec_tool(
+            "audit_hsr_story_campaign_complete",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::QaG34Readiness { mode } => exec_tool(
+            "check_g34_full_rules_and_campaign_readiness",
             json!({}),
             mode,
             &["passed"],

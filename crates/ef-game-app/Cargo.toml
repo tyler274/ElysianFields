@@ -33,6 +33,7 @@ bevy = { workspace = true, features = [
     "bevy_window",
 ] }
 bevy_replicon = { workspace = true }
+ef-arena-playable-slice = { workspace = true }
 ef-arena-table-ux = { workspace = true }
 ef-arena-telemetry-hud = { workspace = true }
 ef-arena-ux = { workspace = true }
@@ -56,6 +57,7 @@ ef-gpu-golden = { workspace = true }
 ef-gpu-offscreen = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
+ef-hsr-story-campaign-complete = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-client-loop = { workspace = true }
 ef-loom-concurrency = { workspace = true }
@@ -65,6 +67,7 @@ ef-mtg-bulk = { workspace = true }
 ef-mtg-card-factory = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-deckbuilder = { workspace = true }
+ef-mtg-full-rules-audit = { workspace = true }
 ef-mtg-mechanics = { workspace = true }
 ef-mtg-oracle = { workspace = true }
 ef-mtg-politics = { workspace = true }
