@@ -1,0 +1,18 @@
+[package]
+name = "ef-set-ingest-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ef-lfs-publisher.workspace = true
+ef-mtg-bulk.workspace = true
+ef-mtg-card-factory.workspace = true
+ef-mtg-importer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

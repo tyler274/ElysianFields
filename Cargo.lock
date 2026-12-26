@@ -2606,8 +2606,11 @@ dependencies = [
  "ef-roguelike-pvpve",
  "ef-roguelike-run-engine",
  "ef-scene-studio",
+ "ef-set-ingest-cli",
+ "ef-spectator-broadcast-ui",
  "ef-story-campaign-ux",
  "ef-vfx-timeline",
+ "ef-viewport-wgpu-bridge",
  "ef-voice-cast-bridge",
  "serde",
  "serde_json",
@@ -2668,12 +2671,15 @@ dependencies = [
  "ef-roguelike-pvpve",
  "ef-roguelike-run-engine",
  "ef-scene-studio",
+ "ef-set-ingest-cli",
+ "ef-spectator-broadcast-ui",
  "ef-stage3d-core",
  "ef-story-campaign-ux",
  "ef-story-duel",
  "ef-tabletop-3d",
  "ef-vfx-summon",
  "ef-vfx-timeline",
+ "ef-viewport-wgpu-bridge",
  "ef-voice-cast-bridge",
  "ef-vrm-stage",
  "serde",
@@ -3248,6 +3254,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-set-ingest-cli"
+version = "0.1.0"
+dependencies = [
+ "ef-lfs-publisher",
+ "ef-mtg-bulk",
+ "ef-mtg-card-factory",
+ "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-spectator-broadcast-ui"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-commander-lobby",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-stage3d-core"
 version = "0.1.0"
 dependencies = [
@@ -3327,6 +3358,16 @@ dependencies = [
  "ef-bevy-table-3d",
  "ef-mtg-rules",
  "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-viewport-wgpu-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-render-viewport-plan",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

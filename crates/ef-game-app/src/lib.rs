@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twelve vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all fourteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -42,6 +42,15 @@
 //!     cosmetic unlock / tamper-evident v2 save round-trip
 //!     (`ef-roguelike-run-engine`, `ef-pvpve-betrayal-engine`,
 //!     `ef-meta-progression`)
+//! 13. Universal 12-family card factory, multi-platform render viewport plan
+//!     with anisotropic hosiery passes, and 11-axis extended QA soak + release
+//!     readiness scorecard (`ef-mtg-card-factory`, `ef-render-viewport-plan`,
+//!     `ef-qa-corpus-extended`)
+//! 14. Compiled cross-platform pass-descriptor bridge with 48 B 16-byte-aligned
+//!     hosiery uniforms, resumable multi-set offline ingest with LFS OID dedup,
+//!     and delay-gated spectator broadcast HUD with exact integer win-prob
+//!     trendlines and clip bookmark reels (`ef-viewport-wgpu-bridge`,
+//!     `ef-set-ingest-cli`, `ef-spectator-broadcast-ui`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -165,6 +174,8 @@ use ef_scene_studio::{
     compute_gizmo_edit, compute_scene_digest, inspect_scene_hierarchy, reconcile_asset_snapshots,
     undo,
 };
+use ef_set_ingest_cli::run_multi_set_ingest_showcase;
+use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_tabletop_3d::{
@@ -178,6 +189,10 @@ use ef_vfx_summon::{
 use ef_vfx_timeline::{
     AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
     validate_choreography,
+};
+use ef_viewport_wgpu_bridge::{
+    BindResourceKind, HOSIERY_UNIFORM_BLOCK_SIZE, HosieryUniformBlock,
+    build_wgpu_pass_descriptors_showcase,
 };
 use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
 use ef_vrm_stage::{
@@ -344,6 +359,9 @@ pub enum VerticalSliceError {
     /// Pillar 13 (Universal Card Factory, Multi-Platform Render Plan & Extended QA Soak) invariant failed.
     #[error("pillar 13 (card factory, render viewport plan & extended qa soak) failed: {0}")]
     CardFactoryRenderAndExtendedQa(String),
+    /// Pillar 14 (Pass-Descriptor Bridge, Multi-Set Ingest & Spectator Broadcast) invariant failed.
+    #[error("pillar 14 (pass descriptors, multi-set ingest & spectator broadcast) failed: {0}")]
+    WgpuBridgeIngestAndBroadcast(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -714,7 +732,49 @@ pub struct VerticalSliceReport {
     pub audio_voice_vfx_choreography: AudioVoiceVfxChoreographyReport,
     pub roguelike_pvpve_and_meta_progression: RoguelikePvpveAndMetaReport,
     pub card_factory_render_and_extended_qa: CardFactoryRenderAndExtendedQaReport,
+    pub wgpu_bridge_ingest_and_broadcast: WgpuBridgeIngestAndBroadcastReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 14: Pass-Descriptor Bridge, Resumable Multi-Set Ingest & Spectator Broadcast.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 14 JSON telemetry report."
+)]
+pub struct WgpuBridgeIngestAndBroadcastReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub bridge_desktop_passes: usize,
+    pub bridge_mobile_passes: usize,
+    pub bridge_webgpu_passes: usize,
+    pub bridge_all_webgpu_checks_passed: bool,
+    pub bridge_webgpu_zero_accel_structs: bool,
+    pub bridge_hosiery_uniform_bytes: usize,
+    pub bridge_hosiery_uniform_aligned_16b: bool,
+    pub bridge_hosiery_uniform_count: usize,
+    pub bridge_deterministic: bool,
+    pub bridge_report_digest: u64,
+    pub ingest_completed_sets: usize,
+    pub ingest_total_sets: usize,
+    pub ingest_total_cards_processed: usize,
+    pub ingest_aggregate_coverage_pct: f64,
+    pub ingest_lfs_delta_verified: bool,
+    pub ingest_lfs_unchanged_oids: usize,
+    pub ingest_deterministic: bool,
+    pub ingest_report_hash: u64,
+    pub broadcast_delay_ticks: u32,
+    pub broadcast_frames_rendered: usize,
+    pub broadcast_redaction_gate_verified: bool,
+    pub broadcast_caster_reveal_verified: bool,
+    pub broadcast_zero_live_leak_verified: bool,
+    pub broadcast_win_prob_sample_count: usize,
+    pub broadcast_win_prob_total_bps: u16,
+    pub broadcast_win_prob_balanced: bool,
+    pub broadcast_clip_bookmark_count: usize,
+    pub broadcast_deterministic: bool,
+    pub broadcast_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 13: Universal Card Factory, Multi-Platform Render Viewport Plan & Extended QA Soak.
@@ -788,7 +848,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all thirteen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all fourteen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -812,6 +872,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let roguelike_pvpve_and_meta_progression =
         run_pillar_12_roguelike_pvpve_and_meta_progression()?;
     let card_factory_render_and_extended_qa = run_pillar_13_card_factory_render_and_extended_qa()?;
+    let wgpu_bridge_ingest_and_broadcast = run_pillar_14_wgpu_bridge_ingest_and_broadcast()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -833,7 +894,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && roguelike_pvpve_and_meta_progression.status == PillarStatus::Passed
         && roguelike_pvpve_and_meta_progression.passed
         && card_factory_render_and_extended_qa.status == PillarStatus::Passed
-        && card_factory_render_and_extended_qa.passed;
+        && card_factory_render_and_extended_qa.passed
+        && wgpu_bridge_ingest_and_broadcast.status == PillarStatus::Passed
+        && wgpu_bridge_ingest_and_broadcast.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -851,6 +914,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         audio_voice_vfx_choreography,
         roguelike_pvpve_and_meta_progression,
         card_factory_render_and_extended_qa,
+        wgpu_bridge_ingest_and_broadcast,
         all_pillars_passed,
     })
 }
@@ -3650,6 +3714,166 @@ fn run_pillar_13_card_factory_render_and_extended_qa()
         scorecard_overall_score_pct: scorecard.overall_score_pct,
         scorecard_ready_for_playtest: scorecard.ready_for_playtest,
         scorecard_blocking_issues_count: scorecard.blocking_issues.len(),
+        pillar_digest,
+    })
+}
+
+fn run_pillar_14_wgpu_bridge_ingest_and_broadcast()
+-> Result<WgpuBridgeIngestAndBroadcastReport, VerticalSliceError> {
+    // 1. Cross-platform pass-descriptor bridge & 48 B 16-byte-aligned hosiery uniforms.
+    let bridge_a = build_wgpu_pass_descriptors_showcase();
+    let bridge_b = build_wgpu_pass_descriptors_showcase();
+    let bridge_deterministic =
+        bridge_a == bridge_b && bridge_a.report_digest == bridge_b.report_digest;
+    let bridge_webgpu_zero_accel_structs = bridge_a.webgpu.passes.iter().all(|pass| {
+        pass.bind_group_layouts.iter().all(|layout| {
+            layout
+                .entries
+                .iter()
+                .all(|entry| entry.resource_kind != BindResourceKind::AccelerationStructure)
+        })
+    });
+    let uniform_size = std::mem::size_of::<HosieryUniformBlock>();
+    let bridge_hosiery_uniform_aligned_16b = uniform_size == HOSIERY_UNIFORM_BLOCK_SIZE
+        && uniform_size == 48
+        && uniform_size.is_multiple_of(16)
+        && bridge_a.hosiery_uniform_bytes == HOSIERY_UNIFORM_BLOCK_SIZE
+        && bridge_a.hosiery_uniforms.len() == HosieryWeaveKind::ALL.len()
+        && bridge_a.hosiery_uniforms.iter().all(|block| {
+            block.as_bytes().len() == HOSIERY_UNIFORM_BLOCK_SIZE
+                && block.pad == 0
+                && block.pad_align == [0, 0]
+        });
+    if !bridge_deterministic
+        || !bridge_a.all_webgpu_checks_passed
+        || !bridge_a.webgpu.webgpu_compatible
+        || !bridge_webgpu_zero_accel_structs
+        || !bridge_hosiery_uniform_aligned_16b
+        || bridge_a.desktop.passes.len() != 10
+        || bridge_a.mobile.passes.len() != 8
+        || bridge_a.webgpu.passes.len() != 7
+    {
+        return Err(VerticalSliceError::WgpuBridgeIngestAndBroadcast(format!(
+            "pass descriptor bridge failed: det={bridge_deterministic}, webgpu_ok={}, zero_rt={bridge_webgpu_zero_accel_structs}, aligned_16b={bridge_hosiery_uniform_aligned_16b}",
+            bridge_a.all_webgpu_checks_passed
+        )));
+    }
+
+    // 2. Resumable multi-set offline ingest with coverage ratchet & LFS OID dedup.
+    let ingest_a = run_multi_set_ingest_showcase();
+    let ingest_b = run_multi_set_ingest_showcase();
+    let ingest_deterministic = ingest_a == ingest_b && ingest_a.report_hash == ingest_b.report_hash;
+    if !ingest_deterministic
+        || ingest_a.completed_total != ingest_a.total_sets
+        || ingest_a.total_sets != 3
+        || ingest_a.resume_from_index != ingest_a.total_sets
+        || ingest_a.total_cards_processed != 38
+        || ingest_a.aggregate_coverage_pct < ingest_a.effective_ratchet_min_coverage_pct
+        || !ingest_a.lfs_delta_verified
+        || ingest_a.lfs_total_bytes_to_upload == 0
+        || ingest_a.lfs_total_unchanged_oids != 2
+    {
+        return Err(VerticalSliceError::WgpuBridgeIngestAndBroadcast(format!(
+            "multi-set ingest failed: det={ingest_deterministic}, sets={}/{}, cards={}, lfs_verified={}, dedup={}",
+            ingest_a.completed_total,
+            ingest_a.total_sets,
+            ingest_a.total_cards_processed,
+            ingest_a.lfs_delta_verified,
+            ingest_a.lfs_total_unchanged_oids
+        )));
+    }
+
+    // 3. Delay-gated spectator broadcast HUD, 10_000 bps win-prob curves & clip bookmark reel.
+    let broadcast_a = simulate_spectator_broadcast_showcase();
+    let broadcast_b = simulate_spectator_broadcast_showcase();
+    let broadcast_deterministic = broadcast_a == broadcast_b;
+    let broadcast_win_prob_balanced = broadcast_a.win_prob_history.is_balanced()
+        && !broadcast_a.win_prob_history.is_empty()
+        && broadcast_a
+            .win_prob_history
+            .samples()
+            .iter()
+            .all(|sample| sample.total_bps() == u32::from(TOTAL_WIN_PROB_BPS));
+    if !broadcast_deterministic
+        || !broadcast_a.redaction_gate_verified
+        || !broadcast_a.caster_reveal_verified
+        || !broadcast_a.zero_live_leak_verified
+        || broadcast_a.frames_rendered == 0
+        || !broadcast_win_prob_balanced
+        || broadcast_a.largest_swing.is_none()
+        || broadcast_a.clip_reel.is_empty()
+        || broadcast_a.exported_reel_json.trim().is_empty()
+    {
+        return Err(VerticalSliceError::WgpuBridgeIngestAndBroadcast(format!(
+            "spectator broadcast failed: det={broadcast_deterministic}, redacted={}, reveal={}, zero_leak={}, balanced={broadcast_win_prob_balanced}, clips={}",
+            broadcast_a.redaction_gate_verified,
+            broadcast_a.caster_reveal_verified,
+            broadcast_a.zero_live_leak_verified,
+            broadcast_a.clip_reel.len()
+        )));
+    }
+
+    let broadcast_digest = fnv1a_64(broadcast_a.exported_reel_json.as_bytes());
+    let passed = bridge_deterministic
+        && bridge_a.all_webgpu_checks_passed
+        && bridge_webgpu_zero_accel_structs
+        && bridge_hosiery_uniform_aligned_16b
+        && ingest_deterministic
+        && ingest_a.lfs_delta_verified
+        && broadcast_deterministic
+        && broadcast_a.redaction_gate_verified
+        && broadcast_a.caster_reveal_verified
+        && broadcast_a.zero_live_leak_verified
+        && broadcast_win_prob_balanced;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{}|{}",
+            bridge_a.report_digest,
+            ingest_a.report_hash,
+            broadcast_digest,
+            ingest_a.lfs_total_unchanged_oids,
+            broadcast_a.clip_reel.len()
+        )
+        .as_bytes(),
+    );
+
+    Ok(WgpuBridgeIngestAndBroadcastReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        bridge_desktop_passes: bridge_a.desktop.passes.len(),
+        bridge_mobile_passes: bridge_a.mobile.passes.len(),
+        bridge_webgpu_passes: bridge_a.webgpu.passes.len(),
+        bridge_all_webgpu_checks_passed: bridge_a.all_webgpu_checks_passed,
+        bridge_webgpu_zero_accel_structs,
+        bridge_hosiery_uniform_bytes: bridge_a.hosiery_uniform_bytes,
+        bridge_hosiery_uniform_aligned_16b,
+        bridge_hosiery_uniform_count: bridge_a.hosiery_uniforms.len(),
+        bridge_deterministic,
+        bridge_report_digest: bridge_a.report_digest,
+        ingest_completed_sets: ingest_a.completed_total,
+        ingest_total_sets: ingest_a.total_sets,
+        ingest_total_cards_processed: ingest_a.total_cards_processed,
+        ingest_aggregate_coverage_pct: ingest_a.aggregate_coverage_pct,
+        ingest_lfs_delta_verified: ingest_a.lfs_delta_verified,
+        ingest_lfs_unchanged_oids: ingest_a.lfs_total_unchanged_oids,
+        ingest_deterministic,
+        ingest_report_hash: ingest_a.report_hash,
+        broadcast_delay_ticks: broadcast_a.delay_ticks,
+        broadcast_frames_rendered: broadcast_a.frames_rendered,
+        broadcast_redaction_gate_verified: broadcast_a.redaction_gate_verified,
+        broadcast_caster_reveal_verified: broadcast_a.caster_reveal_verified,
+        broadcast_zero_live_leak_verified: broadcast_a.zero_live_leak_verified,
+        broadcast_win_prob_sample_count: broadcast_a.win_prob_history.len(),
+        broadcast_win_prob_total_bps: TOTAL_WIN_PROB_BPS,
+        broadcast_win_prob_balanced,
+        broadcast_clip_bookmark_count: broadcast_a.clip_reel.len(),
+        broadcast_deterministic,
+        broadcast_digest,
         pillar_digest,
     })
 }

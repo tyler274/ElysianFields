@@ -344,6 +344,14 @@ pub enum CliCommand {
         seed: Option<u64>,
         mode: CliOutputMode,
     },
+    /// `render wgpu-descriptors [--json]`
+    RenderWgpuDescriptors { mode: CliOutputMode },
+    /// `import multi-set-plan [--json]`
+    ImportMultiSetPlan { mode: CliOutputMode },
+    /// `spectator broadcast [--json]`
+    SpectatorBroadcast { mode: CliOutputMode },
+    /// `qa g25-readiness [--json]`
+    QaG25Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -358,7 +366,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (53 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (57 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -414,6 +422,10 @@ USAGE:
   ef-cli render viewport-plan [--target all|desktop|mobile|webgpu] [--width <n>] [--height <n>] [--heroes <n>] [--json]
   ef-cli qa extended-soak [--seed <n>] [--json]
   ef-cli qa readiness [--seed <n>] [--json]
+  ef-cli render wgpu-descriptors [--json]
+  ef-cli import multi-set-plan [--json]
+  ef-cli spectator broadcast [--json]
+  ef-cli qa g25-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -470,6 +482,9 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("scene", Some("gizmo")) => parse_scene_gizmo(&args[2..]),
         ("render", Some("check")) => parse_render_check(&args[2..]),
         ("render", Some("viewport-plan")) => parse_render_viewport_plan(&args[2..]),
+        ("render", Some("wgpu-descriptors")) => Ok(CliCommand::RenderWgpuDescriptors {
+            mode: parse_mode_only(&args[2..])?,
+        }),
         ("rig", Some("retarget")) => parse_rig_retarget(&args[2..]),
         ("cards", Some("inspect")) => parse_cards_inspect(&args[2..]),
         ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
@@ -477,6 +492,12 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("import", Some("set")) => parse_import_set(&args[2..]),
         ("import", Some("worklist")) => parse_import_worklist(&args[2..]),
         ("import", Some("bulk-benchmark")) => parse_import_bulk_benchmark(&args[2..]),
+        ("import", Some("multi-set-plan")) => Ok(CliCommand::ImportMultiSetPlan {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("spectator", Some("broadcast")) => Ok(CliCommand::SpectatorBroadcast {
+            mode: parse_mode_only(&args[2..])?,
+        }),
         ("campaign", Some("inspect")) => parse_campaign_inspect(&args[2..]),
         ("assets", Some("audit-lfs")) => parse_assets_audit_lfs(&args[2..]),
         ("assets", Some("bake")) => parse_assets_bake(&args[2..]),
@@ -526,6 +547,9 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         }),
         ("qa", Some("extended-soak")) => parse_qa_extended_soak(&args[2..]),
         ("qa", Some("readiness")) => parse_qa_readiness(&args[2..]),
+        ("qa", Some("g25-readiness")) => Ok(CliCommand::QaG25Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -2759,6 +2783,18 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
                 mode,
                 &["passed"],
             )
+        }
+        CliCommand::RenderWgpuDescriptors { mode } => {
+            exec_tool("build_wgpu_pass_descriptors", json!({}), mode, &["passed"])
+        }
+        CliCommand::ImportMultiSetPlan { mode } => {
+            exec_tool("run_multi_set_ingest_plan", json!({}), mode, &["passed"])
+        }
+        CliCommand::SpectatorBroadcast { mode } => {
+            exec_tool("simulate_spectator_broadcast", json!({}), mode, &["passed"])
+        }
+        CliCommand::QaG25Readiness { mode } => {
+            exec_tool("check_g25_platform_readiness", json!({}), mode, &["passed"])
         }
     }
 }

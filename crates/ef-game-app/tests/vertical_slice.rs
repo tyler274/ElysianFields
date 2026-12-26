@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_thirteen_pillars() {
+fn library_vertical_slice_passes_all_fourteen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -266,6 +266,32 @@ fn library_vertical_slice_passes_all_thirteen_pillars() {
     assert!(p13.scorecard_ready_for_playtest);
     assert_eq!(p13.scorecard_blocking_issues_count, 0);
 
+    // Pillar 14: Pass-descriptor bridge, resumable multi-set ingest & delayed spectator broadcast
+    let p14 = &report.wgpu_bridge_ingest_and_broadcast;
+    assert_eq!(p14.status, PillarStatus::Passed);
+    assert!(p14.passed);
+    assert_eq!(p14.bridge_desktop_passes, 10);
+    assert_eq!(p14.bridge_mobile_passes, 8);
+    assert_eq!(p14.bridge_webgpu_passes, 7);
+    assert!(p14.bridge_all_webgpu_checks_passed);
+    assert!(p14.bridge_webgpu_zero_accel_structs);
+    assert_eq!(p14.bridge_hosiery_uniform_bytes, 48);
+    assert!(p14.bridge_hosiery_uniform_aligned_16b);
+    assert!(p14.bridge_deterministic);
+    assert_eq!(p14.ingest_completed_sets, 3);
+    assert_eq!(p14.ingest_total_sets, 3);
+    assert_eq!(p14.ingest_total_cards_processed, 38);
+    assert!(p14.ingest_lfs_delta_verified);
+    assert_eq!(p14.ingest_lfs_unchanged_oids, 2);
+    assert!(p14.ingest_deterministic);
+    assert!(p14.broadcast_redaction_gate_verified);
+    assert!(p14.broadcast_caster_reveal_verified);
+    assert!(p14.broadcast_zero_live_leak_verified);
+    assert_eq!(p14.broadcast_win_prob_total_bps, 10_000);
+    assert!(p14.broadcast_win_prob_balanced);
+    assert!(p14.broadcast_clip_bookmark_count >= 1);
+    assert!(p14.broadcast_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -383,6 +409,15 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p13.soak_passed_axes, 11);
     assert_eq!(p13.soak_total_axes, 11);
     assert!(p13.scorecard_ready_for_playtest);
+    let p14 = &report.wgpu_bridge_ingest_and_broadcast;
+    assert_eq!(p14.status, PillarStatus::Passed);
+    assert!(p14.passed);
+    assert_eq!(p14.bridge_hosiery_uniform_bytes, 48);
+    assert!(p14.bridge_hosiery_uniform_aligned_16b);
+    assert_eq!(p14.ingest_completed_sets, 3);
+    assert_eq!(p14.ingest_lfs_unchanged_oids, 2);
+    assert!(p14.broadcast_redaction_gate_verified);
+    assert!(p14.broadcast_win_prob_balanced);
 }
 
 #[test]
