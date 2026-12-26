@@ -93,6 +93,9 @@ members = [
     "crates/ef-live-client-loop",
     "crates/ef-stage3d-theater-player",
     "crates/ef-commander-ai-playtest",
+    "crates/ef-hsr-planar-expansion",
+    "crates/ef-net-session-sync",
+    "crates/ef-arena-telemetry-hud",
 ]
 
 [workspace.package]
@@ -185,6 +188,9 @@ ef-spectator-broadcast-ui = { path = "crates/ef-spectator-broadcast-ui" }
 ef-live-client-loop = { path = "crates/ef-live-client-loop" }
 ef-stage3d-theater-player = { path = "crates/ef-stage3d-theater-player" }
 ef-commander-ai-playtest = { path = "crates/ef-commander-ai-playtest" }
+ef-hsr-planar-expansion = { path = "crates/ef-hsr-planar-expansion" }
+ef-net-session-sync = { path = "crates/ef-net-session-sync" }
+ef-arena-telemetry-hud = { path = "crates/ef-arena-telemetry-hud" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

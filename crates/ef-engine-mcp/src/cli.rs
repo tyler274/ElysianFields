@@ -360,6 +360,14 @@ pub enum CliCommand {
     PlaytestCommanderAi { mode: CliOutputMode },
     /// `qa g26-readiness [--json]`
     QaG26Readiness { mode: CliOutputMode },
+    /// `cards expansion-audit [--json]`
+    CardsExpansionAudit { mode: CliOutputMode },
+    /// `net session-sync [--json]`
+    NetSessionSync { mode: CliOutputMode },
+    /// `arena telemetry-hud [--json]`
+    ArenaTelemetryHud { mode: CliOutputMode },
+    /// `qa g27-readiness [--json]`
+    QaG27Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -374,7 +382,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (61 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (65 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -438,6 +446,10 @@ USAGE:
   ef-cli theater play [--json]
   ef-cli playtest commander-ai [--json]
   ef-cli qa g26-readiness [--json]
+  ef-cli cards expansion-audit [--json]
+  ef-cli net session-sync [--json]
+  ef-cli arena telemetry-hud [--json]
+  ef-cli qa g27-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -572,6 +584,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g26-readiness")) => Ok(CliCommand::QaG26Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("cards", Some("expansion-audit")) => Ok(CliCommand::CardsExpansionAudit {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("net", Some("session-sync")) => Ok(CliCommand::NetSessionSync {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("arena", Some("telemetry-hud")) => Ok(CliCommand::ArenaTelemetryHud {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g27-readiness")) => Ok(CliCommand::QaG27Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -2831,6 +2855,21 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::QaG26Readiness { mode } => exec_tool(
             "check_g26_playable_vertical_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::CardsExpansionAudit { mode } => {
+            exec_tool("audit_hsr_planar_expansion", json!({}), mode, &["passed"])
+        }
+        CliCommand::NetSessionSync { mode } => {
+            exec_tool("run_net_session_sync", json!({}), mode, &["passed"])
+        }
+        CliCommand::ArenaTelemetryHud { mode } => {
+            exec_tool("run_arena_telemetry_hud", json!({}), mode, &["passed"])
+        }
+        CliCommand::QaG27Readiness { mode } => exec_tool(
+            "check_g27_expansion_sync_hud_readiness",
             json!({}),
             mode,
             &["passed"],

@@ -1,4 +1,4 @@
-//! Sixty-one typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Sixty-five typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -14,6 +14,10 @@ use ef_arena_table_ux::{
     TacticalClarityMode, build_arrow_set, build_battlefield_layout, build_hand_fan,
     build_hover_inspector, build_phase_strip, build_stack_overlay, cluster_permanents,
     format_arrow_label, split_cluster,
+};
+use ef_arena_telemetry_hud::{
+    ColorVisionProfile, WCAG_AA_MIN_CONTRAST_X100, WCAG_AAA_MIN_CONTRAST_X100,
+    all_shape_glyphs_unique, build_accessible_mana_palette, run_arena_telemetry_hud_showcase,
 };
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
 use ef_asset_pipeline::{
@@ -53,6 +57,10 @@ use ef_diff_render::{
 };
 use ef_gpu_golden::{
     GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
+};
+use ef_hsr_planar_expansion::{
+    CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
+    run_hsr_planar_expansion_showcase,
 };
 use ef_hsr_sets::{
     ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, CardRarity, DraftPodReport, HsrCardSpec,
@@ -120,6 +128,7 @@ use ef_mtg_tournament::{
     DEFAULT_MAX_TURNS_PER_GAME as DEFAULT_TOURNAMENT_MAX_TURNS, SwissTournamentConfig,
     TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
 };
+use ef_net_session_sync::run_net_session_sync_showcase;
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
@@ -305,7 +314,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 61 registered typed tool definitions with JSON Schemas.
+/// Returns all 65 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -406,7 +415,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 42-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, and 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate.",
+            description: "Run full 45-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, and Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1067,10 +1076,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "audit_hsr_planar_expansion",
+            description: "Drive ef-hsr-planar-expansion::run_hsr_planar_expansion_showcase() and verify +60 cards across BLB/XZA/AMC/AEC, 416 combined unique IDs, Spoiler Firewall cleanliness, zero stub outliers, and factory health.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_net_session_sync",
+            description: "Drive ef-net-session-sync::run_net_session_sync_showcase() and verify monotonic sequence numbers, per-seat hidden-zone redaction, reconnect catch-up, desync auto-recovery, and delayed spectator gating.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_arena_telemetry_hud",
+            description: "Drive ef-arena-telemetry-hud::run_arena_telemetry_hud_showcase() and verify 5 color-vision profiles, WCAG contrast >= 450 (AAA >= 700 for HighContrast), unique shape glyphs, 1,000-token LOD draw-call budget, and hesitation hints.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g27_expansion_sync_hud_readiness",
+            description: "Aggregate G27 HSR planar expansion, authoritative net session sync, and Arena telemetry HUD invariants into one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 61 typed tools with JSON arguments.
+/// Strictly dispatches one of the 65 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1145,6 +1190,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_commander_ai_playtest" => handle_run_commander_ai_playtest(&map),
         "check_g26_playable_vertical_readiness" => {
             handle_check_g26_playable_vertical_readiness(&map)
+        }
+        "audit_hsr_planar_expansion" => handle_audit_hsr_planar_expansion(&map),
+        "run_net_session_sync" => handle_run_net_session_sync(&map),
+        "run_arena_telemetry_hud" => handle_run_arena_telemetry_hud(&map),
+        "check_g27_expansion_sync_hud_readiness" => {
+            handle_check_g27_expansion_sync_hud_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -2656,6 +2707,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": commander_ai_playtest_detail,
     }));
 
+    // 43. HSR +60 planar expansion (BLB/XZA/AMC/AEC), 416 unique IDs & Spoiler Firewall.
+    let (hsr_expansion_ok, hsr_expansion_detail) = run_hsr_planar_expansion_ci_check();
+    checks.push(json!({
+        "name": "hsr_planar_expansion_60_cards_and_firewall",
+        "passed": hsr_expansion_ok,
+        "detail": hsr_expansion_detail,
+    }));
+
+    // 44. Authoritative multiplayer net session sync, redaction, reconnect & recovery.
+    let (net_session_sync_ok, net_session_sync_detail) = run_net_session_sync_ci_check();
+    checks.push(json!({
+        "name": "net_session_sync_redaction_and_recovery",
+        "passed": net_session_sync_ok,
+        "detail": net_session_sync_detail,
+    }));
+
+    // 45. Arena telemetry HUD 5-profile WCAG a11y, unique shape glyphs & 1,000-token LOD.
+    let (arena_telemetry_hud_ok, arena_telemetry_hud_detail) = run_arena_telemetry_hud_ci_check();
+    checks.push(json!({
+        "name": "arena_telemetry_hud_a11y_and_lod",
+        "passed": arena_telemetry_hud_ok,
+        "detail": arena_telemetry_hud_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2718,6 +2793,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && live_client_loop_ok
         && stage3d_theater_ok
         && commander_ai_playtest_ok
+        && hsr_expansion_ok
+        && net_session_sync_ok
+        && arena_telemetry_hud_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -8221,6 +8299,305 @@ fn run_commander_ai_playtest_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("commander AI playtest error: {err}")),
+    }
+}
+
+fn handle_audit_hsr_planar_expansion(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_hsr_planar_expansion_showcase();
+    let check_report = run_hsr_planar_expansion_showcase();
+    let deterministic = report == check_report && report.catalog_hash == check_report.catalog_hash;
+    let all_sets_exact = ExpansionSetCode::ALL.iter().all(|set_code| {
+        report.set_counts.get(set_code.as_code()).copied() == Some(CARDS_PER_EXPANSION_SET)
+    });
+    let factory_health_ok =
+        report.engine_health.mechanics_all_passed && report.engine_health.subgame_bridge_ready;
+    let passed = deterministic
+        && report.expansion_card_count == TOTAL_EXPANSION_CARDS
+        && report.base_catalog_card_count == 356
+        && report.combined_unique_card_count == 416
+        && report.duplicate_id_count == 0
+        && all_sets_exact
+        && report.spoiler_firewall_clean
+        && report.all_oracle_compiled_ok
+        && report.factory_batch_report.total_cards == TOTAL_EXPANSION_CARDS
+        && report.factory_batch_report.outlier_count == 0
+        && factory_health_ok
+        && report.catalog_hash != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "expansion_card_count": report.expansion_card_count,
+        "base_catalog_card_count": report.base_catalog_card_count,
+        "combined_unique_card_count": report.combined_unique_card_count,
+        "duplicate_id_count": report.duplicate_id_count,
+        "set_counts": report.set_counts,
+        "all_sets_exact": all_sets_exact,
+        "spoiler_firewall_clean": report.spoiler_firewall_clean,
+        "all_oracle_compiled_ok": report.all_oracle_compiled_ok,
+        "factory_outlier_count": report.factory_batch_report.outlier_count,
+        "factory_health_ok": factory_health_ok,
+        "catalog_hash": report.catalog_hash,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_run_net_session_sync(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_net_session_sync_showcase();
+    let check_report = run_net_session_sync_showcase();
+    let deterministic =
+        report == check_report && report.report_digest == check_report.report_digest;
+    let passed = deterministic
+        && report.player_count == 4
+        && report.spectator_count >= 1
+        && report.final_seq > 0
+        && report.checkpoints_taken >= 1
+        && report.envelopes_emitted >= 5
+        && report.redaction.per_seat_redacted
+        && report.redaction.zero_opponent_leaks
+        && report.redaction.spectator_delay_gated
+        && report.recovery.monotonic_seq
+        && report.recovery.reconnect_converged
+        && report.recovery.desync_recovered
+        && report.authoritative_checksum != 0
+        && report.report_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "room_id": report.room_id,
+        "player_count": report.player_count,
+        "spectator_count": report.spectator_count,
+        "final_seq": report.final_seq,
+        "final_tick": report.final_tick,
+        "checkpoints_taken": report.checkpoints_taken,
+        "envelopes_emitted": report.envelopes_emitted,
+        "desyncs_detected": report.desyncs_detected,
+        "redaction_leaks_blocked": report.redaction_leaks_blocked,
+        "per_seat_redacted": report.redaction.per_seat_redacted,
+        "zero_opponent_leaks": report.redaction.zero_opponent_leaks,
+        "spectator_delay_gated": report.redaction.spectator_delay_gated,
+        "monotonic_seq": report.recovery.monotonic_seq,
+        "reconnect_converged": report.recovery.reconnect_converged,
+        "desync_recovered": report.recovery.desync_recovered,
+        "authoritative_checksum": report.authoritative_checksum,
+        "report_digest": report.report_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_run_arena_telemetry_hud(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_arena_telemetry_hud_showcase();
+    let check_report = run_arena_telemetry_hud_showcase();
+    let deterministic = report == check_report && report.digest == check_report.digest;
+
+    let mut all_profiles_wcag_ok = true;
+    let mut all_profiles_glyphs_unique = true;
+    let mut global_min_contrast_x100 = u32::MAX;
+    for profile in ColorVisionProfile::ALL {
+        let palette = build_accessible_mana_palette(profile)
+            .map_err(|err| EngineMcpError::CheckFailed(format!("a11y palette error: {err}")))?;
+        let min_required = if profile == ColorVisionProfile::HighContrast {
+            WCAG_AAA_MIN_CONTRAST_X100
+        } else {
+            WCAG_AA_MIN_CONTRAST_X100
+        };
+        let profile_min = palette
+            .iter()
+            .map(|token| token.contrast_ratio_x100)
+            .min()
+            .unwrap_or(0);
+        if profile_min < global_min_contrast_x100 {
+            global_min_contrast_x100 = profile_min;
+        }
+        if profile_min < min_required {
+            all_profiles_wcag_ok = false;
+        }
+        if !all_shape_glyphs_unique(&palette) {
+            all_profiles_glyphs_unique = false;
+        }
+    }
+    if global_min_contrast_x100 == u32::MAX {
+        global_min_contrast_x100 = 0;
+    }
+
+    let lod = &report.hud_lod_telemetry;
+    let hesitation_hints_count = lod.hint_priority_queue.len();
+    let passed = deterministic
+        && ColorVisionProfile::ALL.len() == 5
+        && all_profiles_wcag_ok
+        && all_profiles_glyphs_unique
+        && report.min_contrast_ratio_x100 >= WCAG_AA_MIN_CONTRAST_X100
+        && report.all_shape_glyphs_unique
+        && lod.token_count == 1_000
+        && lod.budget_ok
+        && lod.estimated_draw_calls <= lod.draw_call_budget
+        && report.ecs_budget_telemetry.budget_ok
+        && hesitation_hints_count > 0
+        && !report.narration_events.is_empty()
+        && report.digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "profiles_checked": ColorVisionProfile::ALL.len(),
+        "all_profiles_wcag_ok": all_profiles_wcag_ok,
+        "all_profiles_glyphs_unique": all_profiles_glyphs_unique,
+        "global_min_contrast_x100": global_min_contrast_x100,
+        "wcag_aa_floor_x100": WCAG_AA_MIN_CONTRAST_X100,
+        "showcase_min_contrast_x100": report.min_contrast_ratio_x100,
+        "showcase_glyphs_unique": report.all_shape_glyphs_unique,
+        "token_count": lod.token_count,
+        "cluster_count": lod.cluster_count,
+        "estimated_draw_calls": lod.estimated_draw_calls,
+        "draw_call_budget": lod.draw_call_budget,
+        "lod_budget_ok": lod.budget_ok,
+        "ecs_budget_ok": report.ecs_budget_telemetry.budget_ok,
+        "hesitation_hints_count": hesitation_hints_count,
+        "narration_event_count": report.narration_events.len(),
+        "digest": report.digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_check_g27_expansion_sync_hud_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let expansion = handle_audit_hsr_planar_expansion(&empty)?;
+    let net_sync = handle_run_net_session_sync(&empty)?;
+    let telemetry_hud = handle_run_arena_telemetry_hud(&empty)?;
+
+    let hsr_expansion_ready = expansion["passed"].as_bool() == Some(true);
+    let net_session_sync_ready = net_sync["passed"].as_bool() == Some(true);
+    let arena_telemetry_hud_ready = telemetry_hud["passed"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !hsr_expansion_ready {
+        blocking_issues.push("hsr_planar_expansion_failed".to_owned());
+    }
+    if !net_session_sync_ready {
+        blocking_issues.push("net_session_sync_failed".to_owned());
+    }
+    if !arena_telemetry_hud_ready {
+        blocking_issues.push("arena_telemetry_hud_failed".to_owned());
+    }
+
+    let passed = hsr_expansion_ready
+        && net_session_sync_ready
+        && arena_telemetry_hud_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            expansion["catalog_hash"].as_u64().unwrap_or(0),
+            net_sync["report_digest"].as_u64().unwrap_or(0),
+            telemetry_hud["digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    Ok(json!({
+        "passed": passed,
+        "hsr_expansion_ready": hsr_expansion_ready,
+        "net_session_sync_ready": net_session_sync_ready,
+        "arena_telemetry_hud_ready": arena_telemetry_hud_ready,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "hsr_planar_expansion": {
+            "expansion_card_count": expansion["expansion_card_count"],
+            "combined_unique_card_count": expansion["combined_unique_card_count"],
+            "spoiler_firewall_clean": expansion["spoiler_firewall_clean"],
+            "factory_outlier_count": expansion["factory_outlier_count"],
+            "catalog_hash": expansion["catalog_hash"],
+        },
+        "net_session_sync": {
+            "player_count": net_sync["player_count"],
+            "final_seq": net_sync["final_seq"],
+            "zero_opponent_leaks": net_sync["zero_opponent_leaks"],
+            "reconnect_converged": net_sync["reconnect_converged"],
+            "desync_recovered": net_sync["desync_recovered"],
+            "spectator_delay_gated": net_sync["spectator_delay_gated"],
+            "report_digest": net_sync["report_digest"],
+        },
+        "arena_telemetry_hud": {
+            "profiles_checked": telemetry_hud["profiles_checked"],
+            "global_min_contrast_x100": telemetry_hud["global_min_contrast_x100"],
+            "all_profiles_glyphs_unique": telemetry_hud["all_profiles_glyphs_unique"],
+            "token_count": telemetry_hud["token_count"],
+            "estimated_draw_calls": telemetry_hud["estimated_draw_calls"],
+            "hesitation_hints_count": telemetry_hud["hesitation_hints_count"],
+            "digest": telemetry_hud["digest"],
+        },
+    }))
+}
+
+fn run_hsr_planar_expansion_ci_check() -> (bool, String) {
+    match handle_audit_hsr_planar_expansion(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "expansion={}, combined={}, dup_ids={}, firewall_clean={}, outliers={}, health_ok={}, det={}",
+                v["expansion_card_count"].as_u64().unwrap_or(0),
+                v["combined_unique_card_count"].as_u64().unwrap_or(0),
+                v["duplicate_id_count"].as_u64().unwrap_or(u64::MAX),
+                v["spoiler_firewall_clean"].as_bool().unwrap_or(false),
+                v["factory_outlier_count"].as_u64().unwrap_or(u64::MAX),
+                v["factory_health_ok"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("hsr planar expansion error: {err}")),
+    }
+}
+
+fn run_net_session_sync_ci_check() -> (bool, String) {
+    match handle_run_net_session_sync(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "players={}, seq={}, redacted={}, zero_leaks={}, monotonic={}, reconnect={}, desync_recovered={}, spec_delay={}, det={}",
+                v["player_count"].as_u64().unwrap_or(0),
+                v["final_seq"].as_u64().unwrap_or(0),
+                v["per_seat_redacted"].as_bool().unwrap_or(false),
+                v["zero_opponent_leaks"].as_bool().unwrap_or(false),
+                v["monotonic_seq"].as_bool().unwrap_or(false),
+                v["reconnect_converged"].as_bool().unwrap_or(false),
+                v["desync_recovered"].as_bool().unwrap_or(false),
+                v["spectator_delay_gated"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("net session sync error: {err}")),
+    }
+}
+
+fn run_arena_telemetry_hud_ci_check() -> (bool, String) {
+    match handle_run_arena_telemetry_hud(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "profiles={}, min_contrast={}, glyphs_unique={}, tokens={}, draw_calls={}/{}, hints={}, det={}",
+                v["profiles_checked"].as_u64().unwrap_or(0),
+                v["global_min_contrast_x100"].as_u64().unwrap_or(0),
+                v["all_profiles_glyphs_unique"].as_bool().unwrap_or(false),
+                v["token_count"].as_u64().unwrap_or(0),
+                v["estimated_draw_calls"].as_u64().unwrap_or(u64::MAX),
+                v["draw_call_budget"].as_u64().unwrap_or(0),
+                v["hesitation_hints_count"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("arena telemetry HUD error: {err}")),
     }
 }
 

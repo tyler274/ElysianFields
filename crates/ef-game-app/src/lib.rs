@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all fifteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all sixteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -56,6 +56,13 @@
 //!     Commercial audio gate & 0 ms skip, and 24-pod seeded 4p Commander AI
 //!     playtest fairness & replay parity (`ef-live-client-loop`,
 //!     `ef-stage3d-theater-player`, `ef-commander-ai-playtest`)
+//! 16. HSR +60 planar card expansion (`BLB`, `XZA`, `AMC`, `AEC`; 416 combined
+//!     unique IDs) with Spoiler Firewall, authoritative multiplayer Commander
+//!     delta-snapshot sync with per-seat redaction, reconnect catch-up & desync
+//!     recovery, and accessible Arena telemetry HUD across 5 color-vision
+//!     profiles with 1,000-token LOD budget & hesitation hints
+//!     (`ef-hsr-planar-expansion`, `ef-net-session-sync`,
+//!     `ef-arena-telemetry-hud`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -73,6 +80,10 @@ use ef_arena_table_ux::{
     SeatSnapshotInput, SfxCue, StackVisualEntry, StaticAbilityBadge, TACTICAL_GHOST_MAX_OPACITY,
     TableArrow, TacticalClarityMode, build_arrow_set, build_battlefield_layout, build_hand_fan,
     build_phase_strip, build_stack_overlay, cluster_permanents, format_arrow_label, split_cluster,
+};
+use ef_arena_telemetry_hud::{
+    ColorVisionProfile, WCAG_AA_MIN_CONTRAST_X100, WCAG_AAA_MIN_CONTRAST_X100,
+    all_shape_glyphs_unique, build_accessible_mana_palette, run_arena_telemetry_hud_showcase,
 };
 use ef_arena_ux::{ManaSourceSpec, SourcePriority, auto_tap_for_cost};
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
@@ -106,6 +117,10 @@ use ef_game_shell::{
     build_headless_shell_app,
 };
 use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
+use ef_hsr_planar_expansion::{
+    CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
+    run_hsr_planar_expansion_showcase,
+};
 use ef_hsr_sets::{
     ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, BossPhaseSaga, BossPhaseSpec, ElementalType,
     PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PathIdentity, PlanarSetId, XIANZHOU_LUOFU_SET_SIZE,
@@ -152,6 +167,7 @@ use ef_net_commander::{
     AuthoritativeServerState, CommanderNetCommand, NetCommandError, PublicTableEntity,
     PublicTableState, SeatPrivateSnapshot, build_headless_net_app,
 };
+use ef_net_session_sync::run_net_session_sync_showcase;
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
@@ -375,6 +391,9 @@ pub enum VerticalSliceError {
     /// Pillar 15 (Live Client Loop, Stage3D Theater Player & 4p Commander AI Playtest) invariant failed.
     #[error("pillar 15 (live client loop, stage3d theater & commander ai playtest) failed: {0}")]
     ClientLoopTheaterAndPlaytest(String),
+    /// Pillar 16 (HSR Planar Expansion, Net Session Sync & Arena Telemetry HUD) invariant failed.
+    #[error("pillar 16 (hsr planar expansion, net session sync & arena telemetry hud) failed: {0}")]
+    HsrExpansionSyncAndHud(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -747,7 +766,55 @@ pub struct VerticalSliceReport {
     pub card_factory_render_and_extended_qa: CardFactoryRenderAndExtendedQaReport,
     pub wgpu_bridge_ingest_and_broadcast: WgpuBridgeIngestAndBroadcastReport,
     pub playable_client_theater_and_playtest: PlayableClientTheaterAndPlaytestReport,
+    pub hsr_expansion_sync_and_hud: HsrExpansionSyncAndHudReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 16: HSR Planar Expansion, Net Session Sync & Arena Telemetry HUD.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 16 JSON telemetry report."
+)]
+pub struct HsrExpansionSyncAndHudReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub expansion_card_count: usize,
+    pub expansion_base_catalog_count: usize,
+    pub expansion_combined_unique_count: usize,
+    pub expansion_duplicate_id_count: usize,
+    pub expansion_all_sets_exact: bool,
+    pub expansion_spoiler_firewall_clean: bool,
+    pub expansion_all_oracle_compiled_ok: bool,
+    pub expansion_factory_outlier_count: usize,
+    pub expansion_factory_health_ok: bool,
+    pub expansion_deterministic: bool,
+    pub expansion_catalog_hash: u64,
+    pub sync_player_count: usize,
+    pub sync_spectator_count: usize,
+    pub sync_final_seq: u64,
+    pub sync_per_seat_redacted: bool,
+    pub sync_zero_opponent_leaks: bool,
+    pub sync_spectator_delay_gated: bool,
+    pub sync_monotonic_seq: bool,
+    pub sync_reconnect_converged: bool,
+    pub sync_desync_recovered: bool,
+    pub sync_deterministic: bool,
+    pub sync_report_digest: u64,
+    pub hud_profiles_checked: usize,
+    pub hud_all_profiles_wcag_ok: bool,
+    pub hud_all_profiles_glyphs_unique: bool,
+    pub hud_global_min_contrast_x100: u32,
+    pub hud_token_count: u32,
+    pub hud_estimated_draw_calls: u32,
+    pub hud_draw_call_budget: u32,
+    pub hud_lod_budget_ok: bool,
+    pub hud_ecs_budget_ok: bool,
+    pub hud_hesitation_hints_count: usize,
+    pub hud_narration_event_count: usize,
+    pub hud_deterministic: bool,
+    pub hud_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 15: Live Client Loop, Stage3D Theater Player & 4p Commander AI Playtest.
@@ -902,7 +969,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all fifteen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all sixteen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -929,6 +996,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let wgpu_bridge_ingest_and_broadcast = run_pillar_14_wgpu_bridge_ingest_and_broadcast()?;
     let playable_client_theater_and_playtest =
         run_pillar_15_playable_client_theater_and_playtest()?;
+    let hsr_expansion_sync_and_hud = run_pillar_16_hsr_expansion_sync_and_hud()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -954,7 +1022,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && wgpu_bridge_ingest_and_broadcast.status == PillarStatus::Passed
         && wgpu_bridge_ingest_and_broadcast.passed
         && playable_client_theater_and_playtest.status == PillarStatus::Passed
-        && playable_client_theater_and_playtest.passed;
+        && playable_client_theater_and_playtest.passed
+        && hsr_expansion_sync_and_hud.status == PillarStatus::Passed
+        && hsr_expansion_sync_and_hud.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -974,6 +1044,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         card_factory_render_and_extended_qa,
         wgpu_bridge_ingest_and_broadcast,
         playable_client_theater_and_playtest,
+        hsr_expansion_sync_and_hud,
         all_pillars_passed,
     })
 }
@@ -4087,6 +4158,192 @@ fn run_pillar_15_playable_client_theater_and_playtest()
         playtest_replay_determinism_ok: playtest_a.replay_determinism_ok,
         playtest_deterministic,
         playtest_report_digest: playtest_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_16_hsr_expansion_sync_and_hud()
+-> Result<HsrExpansionSyncAndHudReport, VerticalSliceError> {
+    // 1. HSR +60 planar card expansion (BLB/XZA/AMC/AEC; 416 unique IDs) & Spoiler Firewall.
+    let exp_a = run_hsr_planar_expansion_showcase();
+    let exp_b = run_hsr_planar_expansion_showcase();
+    let expansion_deterministic = exp_a == exp_b && exp_a.catalog_hash == exp_b.catalog_hash;
+    let expansion_all_sets_exact = ExpansionSetCode::ALL.iter().all(|set_code| {
+        exp_a.set_counts.get(set_code.as_code()).copied() == Some(CARDS_PER_EXPANSION_SET)
+    });
+    let expansion_factory_health_ok =
+        exp_a.engine_health.mechanics_all_passed && exp_a.engine_health.subgame_bridge_ready;
+    if !expansion_deterministic
+        || exp_a.expansion_card_count != TOTAL_EXPANSION_CARDS
+        || exp_a.base_catalog_card_count != 356
+        || exp_a.combined_unique_card_count != 416
+        || exp_a.duplicate_id_count != 0
+        || !expansion_all_sets_exact
+        || !exp_a.spoiler_firewall_clean
+        || !exp_a.all_oracle_compiled_ok
+        || exp_a.factory_batch_report.outlier_count != 0
+        || !expansion_factory_health_ok
+        || exp_a.catalog_hash == 0
+    {
+        return Err(VerticalSliceError::HsrExpansionSyncAndHud(format!(
+            "hsr planar expansion failed: det={expansion_deterministic}, exp={}, combined={}, dup={}, firewall={}, outliers={}, health={expansion_factory_health_ok}",
+            exp_a.expansion_card_count,
+            exp_a.combined_unique_card_count,
+            exp_a.duplicate_id_count,
+            exp_a.spoiler_firewall_clean,
+            exp_a.factory_batch_report.outlier_count,
+        )));
+    }
+
+    // 2. Authoritative multiplayer Commander delta-snapshot sync, redaction, reconnect & recovery.
+    let sync_a = run_net_session_sync_showcase();
+    let sync_b = run_net_session_sync_showcase();
+    let sync_deterministic = sync_a == sync_b && sync_a.report_digest == sync_b.report_digest;
+    if !sync_deterministic
+        || sync_a.player_count != 4
+        || sync_a.spectator_count < 1
+        || sync_a.final_seq == 0
+        || !sync_a.redaction.per_seat_redacted
+        || !sync_a.redaction.zero_opponent_leaks
+        || !sync_a.redaction.spectator_delay_gated
+        || !sync_a.recovery.monotonic_seq
+        || !sync_a.recovery.reconnect_converged
+        || !sync_a.recovery.desync_recovered
+        || sync_a.report_digest == 0
+    {
+        return Err(VerticalSliceError::HsrExpansionSyncAndHud(format!(
+            "net session sync failed: det={sync_deterministic}, players={}, leaks_zero={}, reconnect={}, desync={}, spec_delay={}",
+            sync_a.player_count,
+            sync_a.redaction.zero_opponent_leaks,
+            sync_a.recovery.reconnect_converged,
+            sync_a.recovery.desync_recovered,
+            sync_a.redaction.spectator_delay_gated,
+        )));
+    }
+
+    // 3. Accessible Arena telemetry HUD across all 5 color-vision profiles & 1,000-token LOD budget.
+    let hud_a = run_arena_telemetry_hud_showcase();
+    let hud_b = run_arena_telemetry_hud_showcase();
+    let hud_deterministic = hud_a == hud_b && hud_a.digest == hud_b.digest;
+
+    let mut hud_all_profiles_wcag_ok = true;
+    let mut hud_all_profiles_glyphs_unique = true;
+    let mut hud_global_min_contrast_x100 = u32::MAX;
+    for profile in ColorVisionProfile::ALL {
+        let palette = build_accessible_mana_palette(profile)
+            .map_err(|err| VerticalSliceError::HsrExpansionSyncAndHud(err.to_string()))?;
+        let min_required = if profile == ColorVisionProfile::HighContrast {
+            WCAG_AAA_MIN_CONTRAST_X100
+        } else {
+            WCAG_AA_MIN_CONTRAST_X100
+        };
+        let profile_min = palette
+            .iter()
+            .map(|token| token.contrast_ratio_x100)
+            .min()
+            .unwrap_or(0);
+        if profile_min < hud_global_min_contrast_x100 {
+            hud_global_min_contrast_x100 = profile_min;
+        }
+        if profile_min < min_required {
+            hud_all_profiles_wcag_ok = false;
+        }
+        if !all_shape_glyphs_unique(&palette) {
+            hud_all_profiles_glyphs_unique = false;
+        }
+    }
+    if hud_global_min_contrast_x100 == u32::MAX {
+        hud_global_min_contrast_x100 = 0;
+    }
+
+    let lod = &hud_a.hud_lod_telemetry;
+    let hud_hesitation_hints_count = lod.hint_priority_queue.len();
+    let hud_narration_event_count = hud_a.narration_events.len();
+    if !hud_deterministic
+        || ColorVisionProfile::ALL.len() != 5
+        || !hud_all_profiles_wcag_ok
+        || !hud_all_profiles_glyphs_unique
+        || lod.token_count != 1_000
+        || !lod.budget_ok
+        || lod.estimated_draw_calls > lod.draw_call_budget
+        || !hud_a.ecs_budget_telemetry.budget_ok
+        || hud_hesitation_hints_count == 0
+        || hud_narration_event_count == 0
+        || hud_a.digest == 0
+    {
+        return Err(VerticalSliceError::HsrExpansionSyncAndHud(format!(
+            "arena telemetry hud failed: det={hud_deterministic}, wcag={hud_all_profiles_wcag_ok}, glyphs={hud_all_profiles_glyphs_unique}, min_contrast={hud_global_min_contrast_x100}, tokens={}, draw_calls={}/{}, hints={hud_hesitation_hints_count}",
+            lod.token_count, lod.estimated_draw_calls, lod.draw_call_budget,
+        )));
+    }
+
+    let passed = expansion_deterministic
+        && expansion_all_sets_exact
+        && exp_a.spoiler_firewall_clean
+        && expansion_factory_health_ok
+        && sync_deterministic
+        && sync_a.redaction.per_seat_redacted
+        && sync_a.redaction.zero_opponent_leaks
+        && sync_a.redaction.spectator_delay_gated
+        && sync_a.recovery.monotonic_seq
+        && sync_a.recovery.reconnect_converged
+        && sync_a.recovery.desync_recovered
+        && hud_deterministic
+        && hud_all_profiles_wcag_ok
+        && hud_all_profiles_glyphs_unique
+        && lod.budget_ok
+        && hud_a.ecs_budget_telemetry.budget_ok;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            exp_a.catalog_hash, sync_a.report_digest, hud_a.digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(HsrExpansionSyncAndHudReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        expansion_card_count: exp_a.expansion_card_count,
+        expansion_base_catalog_count: exp_a.base_catalog_card_count,
+        expansion_combined_unique_count: exp_a.combined_unique_card_count,
+        expansion_duplicate_id_count: exp_a.duplicate_id_count,
+        expansion_all_sets_exact,
+        expansion_spoiler_firewall_clean: exp_a.spoiler_firewall_clean,
+        expansion_all_oracle_compiled_ok: exp_a.all_oracle_compiled_ok,
+        expansion_factory_outlier_count: exp_a.factory_batch_report.outlier_count,
+        expansion_factory_health_ok,
+        expansion_deterministic,
+        expansion_catalog_hash: exp_a.catalog_hash,
+        sync_player_count: sync_a.player_count,
+        sync_spectator_count: sync_a.spectator_count,
+        sync_final_seq: sync_a.final_seq,
+        sync_per_seat_redacted: sync_a.redaction.per_seat_redacted,
+        sync_zero_opponent_leaks: sync_a.redaction.zero_opponent_leaks,
+        sync_spectator_delay_gated: sync_a.redaction.spectator_delay_gated,
+        sync_monotonic_seq: sync_a.recovery.monotonic_seq,
+        sync_reconnect_converged: sync_a.recovery.reconnect_converged,
+        sync_desync_recovered: sync_a.recovery.desync_recovered,
+        sync_deterministic,
+        sync_report_digest: sync_a.report_digest,
+        hud_profiles_checked: ColorVisionProfile::ALL.len(),
+        hud_all_profiles_wcag_ok,
+        hud_all_profiles_glyphs_unique,
+        hud_global_min_contrast_x100,
+        hud_token_count: lod.token_count,
+        hud_estimated_draw_calls: lod.estimated_draw_calls,
+        hud_draw_call_budget: lod.draw_call_budget,
+        hud_lod_budget_ok: lod.budget_ok,
+        hud_ecs_budget_ok: hud_a.ecs_budget_telemetry.budget_ok,
+        hud_hesitation_hints_count,
+        hud_narration_event_count,
+        hud_deterministic,
+        hud_digest: hud_a.digest,
         pillar_digest,
     })
 }
