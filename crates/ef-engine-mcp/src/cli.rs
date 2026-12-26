@@ -368,6 +368,16 @@ pub enum CliCommand {
     ArenaTelemetryHud { mode: CliOutputMode },
     /// `qa g27-readiness [--json]`
     QaG27Readiness { mode: CliOutputMode },
+    /// `gpu arena-verify [--json]`
+    GpuArenaVerify { mode: CliOutputMode },
+    /// `formal invariants [--json]`
+    FormalInvariants { mode: CliOutputMode },
+    /// `loom audit [--json]`
+    LoomAudit { mode: CliOutputMode },
+    /// `formal proof-ratchet [--json]`
+    FormalProofRatchet { mode: CliOutputMode },
+    /// `qa g28-readiness [--json]`
+    QaG28Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -382,7 +392,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (65 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (70 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -450,6 +460,11 @@ USAGE:
   ef-cli net session-sync [--json]
   ef-cli arena telemetry-hud [--json]
   ef-cli qa g27-readiness [--json]
+  ef-cli gpu arena-verify [--json]
+  ef-cli formal invariants [--json]
+  ef-cli loom audit [--json]
+  ef-cli formal proof-ratchet [--json]
+  ef-cli qa g28-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -596,6 +611,21 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g27-readiness")) => Ok(CliCommand::QaG27Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("gpu", Some("arena-verify")) => Ok(CliCommand::GpuArenaVerify {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("formal", Some("invariants")) => Ok(CliCommand::FormalInvariants {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("loom", Some("audit")) => Ok(CliCommand::LoomAudit {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("formal", Some("proof-ratchet")) => Ok(CliCommand::FormalProofRatchet {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g28-readiness")) => Ok(CliCommand::QaG28Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -2870,6 +2900,24 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::QaG27Readiness { mode } => exec_tool(
             "check_g27_expansion_sync_hud_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::GpuArenaVerify { mode } => {
+            exec_tool("verify_gpu_arena_lifecycle", json!({}), mode, &["passed"])
+        }
+        CliCommand::FormalInvariants { mode } => {
+            exec_tool("run_formal_invariant_suite", json!({}), mode, &["passed"])
+        }
+        CliCommand::LoomAudit { mode } => {
+            exec_tool("run_loom_concurrency_audit", json!({}), mode, &["passed"])
+        }
+        CliCommand::FormalProofRatchet { mode } => {
+            exec_tool("check_proof_ratchet_summary", json!({}), mode, &["passed"])
+        }
+        CliCommand::QaG28Readiness { mode } => exec_tool(
+            "check_g28_formal_verification_readiness",
             json!({}),
             mode,
             &["passed"],

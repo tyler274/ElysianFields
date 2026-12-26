@@ -96,6 +96,9 @@ members = [
     "crates/ef-hsr-planar-expansion",
     "crates/ef-net-session-sync",
     "crates/ef-arena-telemetry-hud",
+    "crates/ef-gpu-arena-verifier",
+    "crates/ef-formal-proofs",
+    "crates/ef-loom-concurrency",
 ]
 
 [workspace.package]
@@ -191,9 +194,16 @@ ef-commander-ai-playtest = { path = "crates/ef-commander-ai-playtest" }
 ef-hsr-planar-expansion = { path = "crates/ef-hsr-planar-expansion" }
 ef-net-session-sync = { path = "crates/ef-net-session-sync" }
 ef-arena-telemetry-hud = { path = "crates/ef-arena-telemetry-hud" }
+ef-gpu-arena-verifier = { path = "crates/ef-gpu-arena-verifier" }
+ef-formal-proofs = { path = "crates/ef-formal-proofs" }
+ef-loom-concurrency = { path = "crates/ef-loom-concurrency" }
+loom = { version = "0.7", features = ["futures"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }
 
 [workspace.lints.clippy]
 disallowed_methods = "warn"

@@ -45,12 +45,15 @@ ef-cloth-hair-sim = { workspace = true }
 ef-commander-ai-playtest = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
+ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
+ef-gpu-arena-verifier = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-client-loop = { workspace = true }
+ef-loom-concurrency = { workspace = true }
 ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
