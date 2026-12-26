@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (150 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (154 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -338,7 +338,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G48).
+    /// Extended QA soak and milestone readiness gates (G25-G49).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -508,7 +508,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (129 checks).
+    /// Run the full CI verification gate (133 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -948,6 +948,12 @@ enum RoguelikeCmd {
         #[arg(long)]
         actions: Option<String>,
     },
+    /// Run the Divergent Universe 12-Path equation engine showcase (G49).
+    #[command(name = "divergent-equations-showcase")]
+    DivergentEquationsShowcase,
+    /// Run the Currency Wars conserved integer market and blind auction showcase (G49).
+    #[command(name = "currency-wars-market-showcase")]
+    CurrencyWarsMarketShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum PvpveCmd {
@@ -956,6 +962,9 @@ enum PvpveCmd {
         #[arg(long)]
         seed: Option<u64>,
     },
+    /// Run the Trashy Raccoon 1v3 betrayal director and 200-raid fairness soak showcase (G49).
+    #[command(name = "raccoon-betrayal-showcase")]
+    RaccoonBetrayalShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum QaCmd {
@@ -1048,6 +1057,9 @@ enum QaCmd {
     /// Check G48 recursive subgames, CR 613 layer dependency solver, and permutation matrix readiness.
     #[command(name = "g48-readiness")]
     G48Readiness,
+    /// Check G49 Divergent Universe equations, Currency Wars market, and Trashy Raccoon 1v3 director readiness.
+    #[command(name = "g49-readiness")]
+    G49Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1710,6 +1722,18 @@ pub enum CliCommand {
     QaG48Readiness {
         mode: CliOutputMode,
     },
+    RoguelikeDivergentEquationsShowcase {
+        mode: CliOutputMode,
+    },
+    RoguelikeCurrencyWarsMarketShowcase {
+        mode: CliOutputMode,
+    },
+    PvpveRaccoonBetrayalShowcase {
+        mode: CliOutputMode,
+    },
+    QaG49Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2087,7 +2111,16 @@ impl GroupCmd {
                     mode,
                 }
             }
+            Self::Roguelike(RoguelikeCmd::DivergentEquationsShowcase) => {
+                CliCommand::RoguelikeDivergentEquationsShowcase { mode }
+            }
+            Self::Roguelike(RoguelikeCmd::CurrencyWarsMarketShowcase) => {
+                CliCommand::RoguelikeCurrencyWarsMarketShowcase { mode }
+            }
             Self::Pvpve(PvpveCmd::Simulate { seed }) => CliCommand::PvpveSimulate { seed, mode },
+            Self::Pvpve(PvpveCmd::RaccoonBetrayalShowcase) => {
+                CliCommand::PvpveRaccoonBetrayalShowcase { mode }
+            }
             Self::Meta(MetaCmd::Evaluate) => CliCommand::MetaEvaluate { mode },
             Self::Qa(QaCmd::ExtendedSoak { seed }) => CliCommand::QaExtendedSoak { seed, mode },
             Self::Qa(QaCmd::Readiness { seed }) => CliCommand::QaReadiness { seed, mode },
@@ -2178,6 +2211,7 @@ impl GroupCmd {
             Self::Ui(UiCmd::BoardClarityShowcase) => CliCommand::UiBoardClarityShowcase { mode },
             Self::Qa(QaCmd::G47Readiness) => CliCommand::QaG47Readiness { mode },
             Self::Qa(QaCmd::G48Readiness) => CliCommand::QaG48Readiness { mode },
+            Self::Qa(QaCmd::G49Readiness) => CliCommand::QaG49Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -3167,6 +3201,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG48Readiness { mode } => {
             exec_unit("check_g48_recursive_layers_permutations_readiness", mode)
+        }
+        CliCommand::RoguelikeDivergentEquationsShowcase { mode } => {
+            exec_unit("run_divergent_universe_equations_showcase", mode)
+        }
+        CliCommand::RoguelikeCurrencyWarsMarketShowcase { mode } => {
+            exec_unit("run_currency_wars_market_showcase", mode)
+        }
+        CliCommand::PvpveRaccoonBetrayalShowcase { mode } => {
+            exec_unit("run_raccoon_betrayal_director_showcase", mode)
+        }
+        CliCommand::QaG49Readiness { mode } => {
+            exec_unit("check_g49_divergent_currency_raccoon_readiness", mode)
         }
     }
 }

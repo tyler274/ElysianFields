@@ -1,0 +1,16 @@
+[package]
+name = "ef-divergent-universe-equations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Slay-the-Spire x HSR Divergent Universe run-deck, 12-Path Equation synergy engine, Curios, Occurrences, and Ascension A0-A20."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-roguelike-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

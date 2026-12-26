@@ -59,7 +59,9 @@ ef-commander-lobby = { workspace = true }
 ef-commander-permutation-matrix = { workspace = true }
 ef-corpus-ingestor-bridge = { workspace = true }
 ef-currency-wars = { workspace = true }
+ef-currency-wars-market = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
+ef-divergent-universe-equations = { workspace = true }
 ef-draft-sealed-engine = { workspace = true }
 ef-ecs-verifier = { workspace = true }
 ef-formal-proofs = { workspace = true }
@@ -107,6 +109,7 @@ ef-oracle-rule-compiler = { workspace = true }
 ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
+ef-raccoon-betrayal-director = { workspace = true }
 ef-ranked-season-ops = { workspace = true }
 ef-recursive-subgame-engine = { workspace = true }
 ef-release-packager = { workspace = true }

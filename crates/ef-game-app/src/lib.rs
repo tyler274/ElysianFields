@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty-seven vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty-eight vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -174,6 +174,10 @@
 //! 37. Deep nested CR 727 recursive subgame engine, full CR 613.1-613.11 / CR 613.8 layer
 //!     dependency solver & wild-card Commander permutation matrix (`ef-recursive-subgame-engine`,
 //!     `ef-layer-dependency-solver`, `ef-commander-permutation-matrix`)
+//! 38. Divergent Universe 12-Path equation engine, Currency Wars conserved integer market &
+//!     blind auction, and Trashy Raccoon 1v3 betrayal director with 200-raid fairness soak
+//!     (`ef-divergent-universe-equations`, `ef-currency-wars-market`,
+//!     `ef-raccoon-betrayal-director`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -244,7 +248,9 @@ use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
 };
+use ef_currency_wars_market::run_currency_wars_market_showcase;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
+use ef_divergent_universe_equations::run_divergent_universe_showcase;
 use ef_draft_sealed_engine::{
     DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
     SEALED_PACK_COUNT, SEALED_POOL_SIZE, run_draft_sealed_showcase,
@@ -366,6 +372,7 @@ use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
+use ef_raccoon_betrayal_director::run_raccoon_betrayal_director_showcase;
 use ef_ranked_season_ops::run_ranked_season_ops_showcase;
 use ef_recursive_subgame_engine::run_recursive_subgame_showcase;
 use ef_release_packager::{
@@ -690,6 +697,11 @@ pub enum VerticalSliceError {
         "pillar 37 (recursive subgames, layer dependency solver and commander permutation matrix) failed: {0}"
     )]
     RecursiveSubgamesLayersAndPermutations(String),
+    /// Pillar 38 (Divergent Universe Equations, Currency Wars Market & Trashy Raccoon 1v3 Director) invariant failed.
+    #[error(
+        "pillar 38 (divergent universe equations, currency wars market and raccoon betrayal director) failed: {0}"
+    )]
+    DivergentCurrencyAndRaccoonBetrayal(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1084,7 +1096,53 @@ pub struct VerticalSliceReport {
     pub hsrmd_stage3d_audiobook_and_genre_bridge: HsrmdStage3dAudiobookAndGenreBridgeReport,
     pub holo_summon_scene11_and_board_clarity: HoloSummonScene11AndBoardClarityReport,
     pub recursive_subgames_layers_and_permutations: RecursiveSubgamesLayersAndPermutationsReport,
+    pub divergent_currency_and_raccoon_betrayal: DivergentCurrencyAndRaccoonBetrayalReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 38: Divergent Universe 12-Path Equation Engine,
+/// Currency Wars Conserved Integer Market & Blind Auction, and Trashy Raccoon 1v3
+/// Betrayal Director with 200-Raid Fairness Soak
+/// (`ef-divergent-universe-equations`, `ef-currency-wars-market`,
+/// `ef-raccoon-betrayal-director`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DivergentCurrencyAndRaccoonBetrayalReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub divergent_path_count: usize,
+    pub divergent_equation_catalog_count: usize,
+    pub divergent_peak_active_equations: usize,
+    pub divergent_peak_expanded_equations: usize,
+    pub divergent_replay_parity_verified: bool,
+    pub divergent_primary_digest_hex: String,
+    pub divergent_deterministic: bool,
+    pub market_seat_count: usize,
+    pub market_rounds_simulated: u32,
+    pub market_transactions_recorded: usize,
+    pub market_interest_tiers_verified: usize,
+    pub market_shop_levels_verified: usize,
+    pub market_cascade_merge_verified: bool,
+    pub market_cascade_merge_events: usize,
+    pub market_all_bonds_verified: bool,
+    pub market_auction_lots_settled: usize,
+    pub market_auction_tie_break_verified: bool,
+    pub market_ledger_conserved_every_tx: bool,
+    pub market_zero_floats_guaranteed: bool,
+    pub market_report_digest: u64,
+    pub market_deterministic: bool,
+    pub raccoon_music_cue_count: usize,
+    pub raccoon_sample_conservation_verified: bool,
+    pub raccoon_sample_redaction_violations: usize,
+    pub raccoon_soak_raid_count: usize,
+    pub raccoon_soak_coop_wins: usize,
+    pub raccoon_soak_traitor_heist_wins: usize,
+    pub raccoon_soak_double_losses: usize,
+    pub raccoon_soak_conservation_violations: usize,
+    pub raccoon_soak_redaction_violations: usize,
+    pub raccoon_fnv1a_digest: u64,
+    pub raccoon_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 37: Deep Nested CR 727 Recursive Subgame Engine,
@@ -2168,7 +2226,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all thirty-seven headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all thirty-eight headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -2226,6 +2284,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_36_holo_summon_scene11_and_board_clarity()?;
     let recursive_subgames_layers_and_permutations =
         run_pillar_37_recursive_subgames_layers_and_permutations()?;
+    let divergent_currency_and_raccoon_betrayal =
+        run_pillar_38_divergent_currency_and_raccoon_betrayal()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2295,7 +2355,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && holo_summon_scene11_and_board_clarity.status == PillarStatus::Passed
         && holo_summon_scene11_and_board_clarity.passed
         && recursive_subgames_layers_and_permutations.status == PillarStatus::Passed
-        && recursive_subgames_layers_and_permutations.passed;
+        && recursive_subgames_layers_and_permutations.passed
+        && divergent_currency_and_raccoon_betrayal.status == PillarStatus::Passed
+        && divergent_currency_and_raccoon_betrayal.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2337,6 +2399,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         hsrmd_stage3d_audiobook_and_genre_bridge,
         holo_summon_scene11_and_board_clarity,
         recursive_subgames_layers_and_permutations,
+        divergent_currency_and_raccoon_betrayal,
         all_pillars_passed,
     })
 }
@@ -8326,6 +8389,144 @@ fn run_pillar_37_recursive_subgames_layers_and_permutations()
         perm_ratchet_passed: perm_a.ratchet_result.passed,
         perm_report_digest_hex: perm_a.report_digest_hex,
         perm_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_38_divergent_currency_and_raccoon_betrayal()
+-> Result<DivergentCurrencyAndRaccoonBetrayalReport, VerticalSliceError> {
+    let div_a = run_divergent_universe_showcase();
+    let div_b = run_divergent_universe_showcase();
+    let divergent_deterministic =
+        div_a == div_b && div_a.primary_digest_hex == div_b.primary_digest_hex;
+    let divergent_ok = div_a.path_count == 12
+        && div_a.early_book_path_labels.len() == 12
+        && div_a.equation_catalog_count > 0
+        && div_a.peak_active_equations > 0
+        && div_a.replay_parity_verified
+        && div_a.primary_digest_hex == div_a.replay_digest_hex
+        && !div_a.primary_digest_hex.is_empty()
+        && div_a.primary_digest_hex != "0000000000000000"
+        && div_a.ascension_comparison.a0 != div_a.ascension_comparison.a20
+        && divergent_deterministic;
+
+    let mkt_a = run_currency_wars_market_showcase().map_err(|err| {
+        VerticalSliceError::DivergentCurrencyAndRaccoonBetrayal(format!(
+            "currency wars market showcase failed: {err}"
+        ))
+    })?;
+    let mkt_b = run_currency_wars_market_showcase().map_err(|err| {
+        VerticalSliceError::DivergentCurrencyAndRaccoonBetrayal(format!(
+            "currency wars market showcase failed: {err}"
+        ))
+    })?;
+    let market_deterministic = mkt_a == mkt_b && mkt_a.report_digest == mkt_b.report_digest;
+    let market_all_bonds_verified =
+        mkt_a.bronze_bond_verified && mkt_a.silver_bond_verified && mkt_a.gold_bond_verified;
+    let market_ok = mkt_a.all_checks_passed
+        && mkt_a.seat_count == 4
+        && mkt_a.rounds_simulated == 4
+        && mkt_a.transactions_recorded > 0
+        && mkt_a.interest_tiers_verified == 6
+        && mkt_a.shop_levels_verified == 8
+        && mkt_a.cascade_merge_verified
+        && mkt_a.cascade_merge_events == 4
+        && market_all_bonds_verified
+        && mkt_a.auction_lots_settled == 2
+        && mkt_a.auction_tie_break_verified
+        && mkt_a.auction_escrow_refunded > 0
+        && mkt_a.auction_burned > 0
+        && mkt_a.insufficient_funds_rejected
+        && mkt_a.ledger_conserved_every_tx
+        && mkt_a.zero_floats_guaranteed
+        && mkt_a.final_ledger.conserved
+        && mkt_a.report_digest != 0
+        && market_deterministic;
+
+    let rac_a = run_raccoon_betrayal_director_showcase();
+    let rac_b = run_raccoon_betrayal_director_showcase();
+    let raccoon_deterministic = rac_a == rac_b && rac_a.fnv1a_digest == rac_b.fnv1a_digest;
+    let soak = &rac_a.soak_summary;
+    let soak_outcomes_sum_ok =
+        soak.coop_wins + soak.traitor_heist_wins + soak.double_losses == soak.raid_count;
+    let raccoon_ok = rac_a.schema_version == 1
+        && rac_a.all_invariants_passed
+        && rac_a.music_progression.len() == 3
+        && rac_a.sample_conservation_verified
+        && rac_a.sample_redaction_violations == 0
+        && soak.raid_count == 200
+        && soak_outcomes_sum_ok
+        && soak.conservation_violations == 0
+        && soak.redaction_violations == 0
+        && rac_a.fnv1a_digest != 0
+        && raccoon_deterministic;
+
+    let passed = divergent_ok && market_ok && raccoon_ok;
+    if !passed {
+        return Err(VerticalSliceError::DivergentCurrencyAndRaccoonBetrayal(
+            format!(
+                "divergent_ok={divergent_ok} (paths={}, eq={}, active={}, replay={}), \
+                 market_ok={market_ok} (seats={}, rounds={}, merges={}, conserved={}), \
+                 raccoon_ok={raccoon_ok} (cues={}, raids={}, cons_v={}, red_v={})",
+                div_a.path_count,
+                div_a.equation_catalog_count,
+                div_a.peak_active_equations,
+                div_a.replay_parity_verified,
+                mkt_a.seat_count,
+                mkt_a.rounds_simulated,
+                mkt_a.cascade_merge_events,
+                mkt_a.ledger_conserved_every_tx,
+                rac_a.music_progression.len(),
+                soak.raid_count,
+                soak.conservation_violations,
+                soak.redaction_violations,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "divergent={}|market={}|raccoon={}|{passed}",
+            div_a.primary_digest_hex, mkt_a.report_digest, rac_a.fnv1a_digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(DivergentCurrencyAndRaccoonBetrayalReport {
+        status: PillarStatus::Passed,
+        passed,
+        divergent_path_count: div_a.path_count,
+        divergent_equation_catalog_count: div_a.equation_catalog_count,
+        divergent_peak_active_equations: div_a.peak_active_equations,
+        divergent_peak_expanded_equations: div_a.peak_expanded_equations,
+        divergent_replay_parity_verified: div_a.replay_parity_verified,
+        divergent_primary_digest_hex: div_a.primary_digest_hex,
+        divergent_deterministic,
+        market_seat_count: mkt_a.seat_count,
+        market_rounds_simulated: mkt_a.rounds_simulated,
+        market_transactions_recorded: mkt_a.transactions_recorded,
+        market_interest_tiers_verified: mkt_a.interest_tiers_verified,
+        market_shop_levels_verified: mkt_a.shop_levels_verified,
+        market_cascade_merge_verified: mkt_a.cascade_merge_verified,
+        market_cascade_merge_events: mkt_a.cascade_merge_events,
+        market_all_bonds_verified,
+        market_auction_lots_settled: mkt_a.auction_lots_settled,
+        market_auction_tie_break_verified: mkt_a.auction_tie_break_verified,
+        market_ledger_conserved_every_tx: mkt_a.ledger_conserved_every_tx,
+        market_zero_floats_guaranteed: mkt_a.zero_floats_guaranteed,
+        market_report_digest: mkt_a.report_digest,
+        market_deterministic,
+        raccoon_music_cue_count: rac_a.music_progression.len(),
+        raccoon_sample_conservation_verified: rac_a.sample_conservation_verified,
+        raccoon_sample_redaction_violations: rac_a.sample_redaction_violations,
+        raccoon_soak_raid_count: soak.raid_count,
+        raccoon_soak_coop_wins: soak.coop_wins,
+        raccoon_soak_traitor_heist_wins: soak.traitor_heist_wins,
+        raccoon_soak_double_losses: soak.double_losses,
+        raccoon_soak_conservation_violations: soak.conservation_violations,
+        raccoon_soak_redaction_violations: soak.redaction_violations,
+        raccoon_fnv1a_digest: rac_a.fnv1a_digest,
+        raccoon_deterministic,
         pillar_digest,
     })
 }
