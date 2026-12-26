@@ -34,15 +34,15 @@ use ef_commander_deck_compiler::{
 };
 use ef_commander_dedicated_server::{
     AutoYieldMode, CreateRoomRequest, DedicatedCommanderServer, DedicatedServerClient,
-    DedicatedServerConfig, DedicatedServerMsg, RoomStatus, RoomSummary,
-    SpectatorTableSnapshot, verify_efreplay_jsonl,
+    DedicatedServerConfig, DedicatedServerMsg, RoomStatus, RoomSummary, SpectatorTableSnapshot,
+    verify_efreplay_jsonl,
 };
 use ef_commander_live_session::{
     ClientCommand, CommanderLiveSession, DeckId, RedactedTableSnapshot, SeatConfig, SeatRole,
     SessionConfig, SessionPhase,
 };
 use ef_commander_rules_bridge::{
-    AttackerDecl, AttachmentBonus, BlockerOrder, BridgeSbaEvent, CastSpellSpec, CombatKeyword,
+    AttachmentBonus, AttackerDecl, BlockerOrder, BridgeSbaEvent, CastSpellSpec, CombatKeyword,
     CommandZoneDecision, CommanderRulesBridge, CostModifier, ManaCost, PHYREXIAN_LIFE_COST,
     PermanentRecord, QueuedTrigger, StackEffect, StackPopOutcome, TargetRef,
 };
@@ -50,8 +50,8 @@ use ef_decklist_import::{DecklistFormat, ImportedDecklist, import_decklist};
 use ef_format_ruleset_engine::{FormatId, LobbyRulesetOverride};
 use ef_mtg_mechanics::{AttachmentKind, AttachmentState, HostKind};
 use ef_mtg_rules::{
-    AbilityId, CardDefId, Color, EndingStep, LossReason, ManaUnit, Phase, PlayerId,
-    PlayerStatus, TapState, ZoneKind,
+    AbilityId, CardDefId, Color, EndingStep, LossReason, ManaUnit, Phase, PlayerId, PlayerStatus,
+    TapState, ZoneKind,
 };
 use serde_json::Value;
 
@@ -375,7 +375,12 @@ where
     panic!("timed out waiting for expected message; seen: {seen:?}");
 }
 
-type PlayerSnapEnvelope = (u64, RedactedTableSnapshot, Vec<(u8, u64)>, Vec<(u8, AutoYieldMode)>);
+type PlayerSnapEnvelope = (
+    u64,
+    RedactedTableSnapshot,
+    Vec<(u8, u64)>,
+    Vec<(u8, AutoYieldMode)>,
+);
 
 fn drain_latest_player_snap(client: &mut DedicatedServerClient) -> Option<PlayerSnapEnvelope> {
     let mut latest = None;
@@ -509,10 +514,26 @@ fn assert_spectator_strictly_redacted(
 #[test]
 fn qa_four_format_decklist_import_and_compile_to_live_session() {
     let raw_lists = [
-        ("Atraxa Control", MOXFIELD_ATRAXA_100, DecklistFormat::MoxfieldText),
-        ("Ur-Dragon Tribal", ARCHIDEKT_UR_DRAGON_100, DecklistFormat::ArchidektText),
-        ("Kenrith Goodstuff", MTGA_KENRITH_100, DecklistFormat::MtgaText),
-        ("Krenko Goblins", EDHREC_KRENKO_100, DecklistFormat::EdhrecText),
+        (
+            "Atraxa Control",
+            MOXFIELD_ATRAXA_100,
+            DecklistFormat::MoxfieldText,
+        ),
+        (
+            "Ur-Dragon Tribal",
+            ARCHIDEKT_UR_DRAGON_100,
+            DecklistFormat::ArchidektText,
+        ),
+        (
+            "Kenrith Goodstuff",
+            MTGA_KENRITH_100,
+            DecklistFormat::MtgaText,
+        ),
+        (
+            "Krenko Goblins",
+            EDHREC_KRENKO_100,
+            DecklistFormat::EdhrecText,
+        ),
     ];
 
     let resolver = CardCatalogResolver::default_offline();
@@ -523,8 +544,8 @@ fn qa_four_format_decklist_import_and_compile_to_live_session() {
 
     let mut payloads = Vec::new();
     for (label, raw, expected_format) in raw_lists {
-        let imported = import_decklist(raw, None)
-            .unwrap_or_else(|e| panic!("failed to import {label}: {e}"));
+        let imported =
+            import_decklist(raw, None).unwrap_or_else(|e| panic!("failed to import {label}: {e}"));
         assert_eq!(
             imported.source_format, expected_format,
             "auto-detection mismatch for {label}"
@@ -566,8 +587,13 @@ fn qa_four_format_decklist_import_and_compile_to_live_session() {
     let mut session =
         CommanderLiveSession::new(SessionConfig::new(2_026_056, seat_cfgs)).expect("init session");
     for (seat_idx, payload) in payloads.iter().enumerate() {
-        load_payload_into_session(payload, &mut session, PlayerId(seat_idx as u32), 2_026_056 + seat_idx as u64)
-            .unwrap_or_else(|e| panic!("failed loading seat {seat_idx}: {e:?}"));
+        load_payload_into_session(
+            payload,
+            &mut session,
+            PlayerId(seat_idx as u32),
+            2_026_056 + seat_idx as u64,
+        )
+        .unwrap_or_else(|e| panic!("failed loading seat {seat_idx}: {e:?}"));
     }
     for seat_idx in 0u32..4 {
         let snap = session.snapshot_for(PlayerId(seat_idx)).expect("snapshot");
@@ -590,7 +616,11 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     };
     let deck_inputs = [
         ("Atraxa", MOXFIELD_ATRAXA_100, DecklistFormat::MoxfieldText),
-        ("Ur-Dragon", ARCHIDEKT_UR_DRAGON_100, DecklistFormat::ArchidektText),
+        (
+            "Ur-Dragon",
+            ARCHIDEKT_UR_DRAGON_100,
+            DecklistFormat::ArchidektText,
+        ),
         ("Kenrith", MTGA_KENRITH_100, DecklistFormat::MtgaText),
         ("Krenko", EDHREC_KRENKO_100, DecklistFormat::EdhrecText),
     ];
@@ -680,7 +710,11 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     assert!(ux_p1.lobby_browser.password_prompt.is_some());
     ux_p1.apply(ClientUxInput::SetPasswordInput("wrong-pass".to_string()));
     let bad_join = ux_p1.apply(ClientUxInput::SubmitRoomPassword);
-    assert!(bad_join.iter().any(|a| matches!(a, ClientUxAction::JoinRoom { .. })));
+    assert!(
+        bad_join
+            .iter()
+            .any(|a| matches!(a, ClientUxAction::JoinRoom { .. }))
+    );
 
     p1.join_room(
         room_id.clone(),
@@ -715,11 +749,10 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
         ("Dave", DeckId::PenaconyReverie, 3u8),
     ];
     let mut tokens = [String::new(), String::new(), String::new(), String::new()];
-    for (idx, (client, (name, deck, expected_seat))) in
-        [&mut p1, &mut p2, &mut p3]
-            .into_iter()
-            .zip(players_meta)
-            .enumerate()
+    for (idx, (client, (name, deck, expected_seat))) in [&mut p1, &mut p2, &mut p3]
+        .into_iter()
+        .zip(players_meta)
+        .enumerate()
     {
         client
             .join_room(
@@ -908,7 +941,10 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
         PriorityYieldMode::AutoPassStackF2
     )));
     let _ = ux_p0.apply(ClientUxInput::PressCtrlFullControl);
-    assert_eq!(ux_p0.stack_inspector.full_control, FullControlHold::HoldStep);
+    assert_eq!(
+        ux_p0.stack_inspector.full_control,
+        FullControlHold::HoldStep
+    );
     let _ = ux_p0.apply(ClientUxInput::PressCtrlFullControl);
     assert_eq!(ux_p0.stack_inspector.full_control, FullControlHold::Locked);
 
@@ -939,9 +975,11 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
         }
         _ => None,
     });
-    assert!(yields_after
-        .iter()
-        .any(|&(s, mode)| s == 1 && mode == AutoYieldMode::PassUntilStackResolves));
+    assert!(
+        yields_after
+            .iter()
+            .any(|&(s, mode)| s == 1 && mode == AutoYieldMode::PassUntilStackResolves)
+    );
     let holder_clock = clocks_after
         .iter()
         .find(|&&(s, _)| u32::from(s) == active_holder.0)
@@ -965,8 +1003,7 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
 
     let reached_end = wait_for(&mut p0, |m| match m {
         DedicatedServerMsg::PlayerSnapshot { snapshot, .. }
-            if snapshot.phase == Phase::Ending(EndingStep::End)
-                || snapshot.turn_number > 1 =>
+            if snapshot.phase == Phase::Ending(EndingStep::End) || snapshot.turn_number > 1 =>
         {
             Some(snapshot)
         }
@@ -1058,7 +1095,10 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
         } => Some((jsonl, record_count, final_digest)),
         _ => None,
     });
-    assert!(record_count >= 5, "expected >= 5 recorded commands, got {record_count}");
+    assert!(
+        record_count >= 5,
+        "expected >= 5 recorded commands, got {record_count}"
+    );
     assert_eq!(
         re_snap.replay_digest, final_digest,
         "reconnected Seat 2 digest must match authoritative server digest"
@@ -1066,7 +1106,8 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
 
     // Confirm ALL 4 clients (p0, p1, p2_re, p3) + spectator agree on the exact final digest,
     // and that the latest spectator snapshot remains strictly redacted against all 4 hands.
-    let mut final_snaps: [Option<RedactedTableSnapshot>; 4] = [None, None, Some(re_snap.clone()), None];
+    let mut final_snaps: [Option<RedactedTableSnapshot>; 4] =
+        [None, None, Some(re_snap.clone()), None];
     for (idx, client) in [(0usize, &mut p0), (1usize, &mut p1), (3usize, &mut p3)] {
         if let Some((_, snap, _, _)) = drain_latest_player_snap(client) {
             assert_eq!(
@@ -1082,16 +1123,18 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
             latest_spec = snapshot;
         }
     }
-    let all_present_snaps: Vec<&RedactedTableSnapshot> = final_snaps
-        .iter()
-        .filter_map(Option::as_ref)
-        .collect();
+    let all_present_snaps: Vec<&RedactedTableSnapshot> =
+        final_snaps.iter().filter_map(Option::as_ref).collect();
     assert_spectator_strictly_redacted(&latest_spec, &all_present_snaps);
     assert_eq!(latest_spec.replay_digest, final_digest);
 
     // 10. Verify deterministic .efreplay JSONL export & tamper detection.
     let report = verify_efreplay_jsonl(&jsonl).expect("verify efreplay");
-    assert!(report.verified, "replay verification failed: {:?}", report.error);
+    assert!(
+        report.verified,
+        "replay verification failed: {:?}",
+        report.error
+    );
     assert_eq!(report.commands_replayed, record_count);
     assert_eq!(report.actual_final_digest, final_digest);
     assert_eq!(report.effective_ruleset_hash, expected_hash);
@@ -1199,9 +1242,15 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
         legal_targets: vec![TargetAnchor::PlayerSeat { seat: 1 }],
         constraints: TargetingConstraints::single(),
     });
-    ux.apply(ClientUxInput::ClickTarget(TargetAnchor::PlayerSeat { seat: 1 }));
+    ux.apply(ClientUxInput::ClickTarget(TargetAnchor::PlayerSeat {
+        seat: 1,
+    }));
     let target_acts = ux.apply(ClientUxInput::ConfirmTargeting);
-    assert!(target_acts.iter().any(|a| matches!(a, ClientUxAction::ConfirmTargets(_))));
+    assert!(
+        target_acts
+            .iter()
+            .any(|a| matches!(a, ClientUxAction::ConfirmTargets(_)))
+    );
 
     // ZoneDrawerState: opponent library redacted, local tutor search works.
     ux.apply(ClientUxInput::SyncZoneCards {
@@ -1245,10 +1294,11 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     ux.apply(ClientUxInput::SetZoneTypeTab(CardTypeTab::Artifact));
     ux.apply(ClientUxInput::SetZoneSortOrder(ZoneSortOrder::ManaValueAsc));
     let tutor_acts = ux.apply(ClientUxInput::ClickZoneCard { object_id: 42 });
-    assert!(tutor_acts.iter().any(|a| matches!(
-        a,
-        ClientUxAction::PickTutorCard { object_id: 42, .. }
-    )));
+    assert!(
+        tutor_acts
+            .iter()
+            .any(|a| matches!(a, ClientUxAction::PickTutorCard { object_id: 42, .. }))
+    );
 
     // BlockerOrderModal: deathtouch + trample (1 dmg per blocker, rest spills to defender).
     ux.apply(ClientUxInput::OpenBlockerOrderModal {
@@ -1295,18 +1345,24 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     });
     assert!(stop_acts.iter().any(|a| matches!(
         a,
-        ClientUxAction::PhaseStopChanged { owner: TurnOwnership::OpponentTurn, stop: PhaseStop::End, .. }
+        ClientUxAction::PhaseStopChanged {
+            owner: TurnOwnership::OpponentTurn,
+            stop: PhaseStop::End,
+            ..
+        }
     )));
-    ux.apply(ClientUxInput::EnqueueCommandZonePrompt(PendingCommandZonePrompt {
-        prompt_id: 1,
-        commander_id: 800,
-        commander_name: "Atraxa, Praetors' Voice".to_string(),
-        owner_seat: 0,
-        destination: CommandZoneDestination::Exile,
-        current_commander_tax: 0,
-        next_commander_tax: 2,
-        hint_text: "Exile triggers replacement choice.".to_string(),
-    }));
+    ux.apply(ClientUxInput::EnqueueCommandZonePrompt(
+        PendingCommandZonePrompt {
+            prompt_id: 1,
+            commander_id: 800,
+            commander_name: "Atraxa, Praetors' Voice".to_string(),
+            owner_seat: 0,
+            destination: CommandZoneDestination::Exile,
+            current_commander_tax: 0,
+            next_commander_tax: 2,
+            hint_text: "Exile triggers replacement choice.".to_string(),
+        },
+    ));
     let cz_acts = ux.apply(ClientUxInput::ChooseCommandZoneAction {
         decision: UxCzDecision::ReturnToCommandZone,
     });
