@@ -172,6 +172,7 @@ members = [
     "crates/ef-hsr-story-mode-campaign",
     "crates/ef-card-renderer-core",
     "crates/ef-rich-card-text",
+    "crates/ef-mechanic-explainer",
 ]
 
 [workspace.package]
@@ -343,6 +344,7 @@ ef-hsr-set-amphoreus-cosmos = { path = "crates/ef-hsr-set-amphoreus-cosmos" }
 ef-card-summon-3d-fx = { path = "crates/ef-card-summon-3d-fx" }
 ef-card-renderer-core = { path = "crates/ef-card-renderer-core" }
 ef-rich-card-text = { path = "crates/ef-rich-card-text" }
+ef-mechanic-explainer = { path = "crates/ef-mechanic-explainer" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
