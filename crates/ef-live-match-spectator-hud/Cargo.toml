@@ -1,0 +1,15 @@
+[package]
+name = "ef-live-match-spectator-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic broadcast spectator HUD with integer win-probability bar, hypergeometric top-deck odds ticker, redacted caster decklist sidebar, anti-snipe delay ring buffer, and highlight bookmarks."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

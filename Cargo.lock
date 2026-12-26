@@ -2594,6 +2594,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-card-search-filter"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-card-summon-3d-fx"
 version = "0.1.0"
 dependencies = [
@@ -3724,6 +3733,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-live-match-spectator-hud"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-live-release-gate"
 version = "0.1.0"
 dependencies = [
@@ -4300,6 +4318,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-quests-mastery-pass"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-raccoon-betrayal-director"
 version = "0.1.0"
 dependencies = [
@@ -4502,6 +4529,15 @@ dependencies = [
  "ef-vfx-summon",
  "ef-viewport-wgpu-bridge",
  "naga",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-sideboard-bo3-ux"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
