@@ -1,0 +1,22 @@
+[package]
+name = "ef-live-client-loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-lobby.workspace = true
+ef-match-controller.workspace = true
+ef-meta-progression.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-pvpve-betrayal-engine.workspace = true
+ef-roguelike-run-engine.workspace = true
+ef-spectator-broadcast-ui.workspace = true
+ef-story-campaign-ux.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

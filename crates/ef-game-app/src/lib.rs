@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all fourteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all fifteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -51,6 +51,11 @@
 //!     and delay-gated spectator broadcast HUD with exact integer win-prob
 //!     trendlines and clip bookmark reels (`ef-viewport-wgpu-bridge`,
 //!     `ef-set-ingest-cli`, `ef-spectator-broadcast-ui`)
+//! 15. Live 10-screen client loop FSM with pause/resume/reconnect lifecycle,
+//!     synchronized Stage3D theater playback with visemes, Spoiler Firewall,
+//!     Commercial audio gate & 0 ms skip, and 24-pod seeded 4p Commander AI
+//!     playtest fairness & replay parity (`ef-live-client-loop`,
+//!     `ef-stage3d-theater-player`, `ef-commander-ai-playtest`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -87,6 +92,9 @@ use ef_campaign_meta::{
     verify_campaign_spoiler_firewall,
 };
 use ef_cloth_hair_sim::{BodyCapsule, HosieryPreset};
+use ef_commander_ai_playtest::{
+    TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
+};
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
@@ -107,6 +115,7 @@ use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
 };
+use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
 use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
@@ -177,6 +186,7 @@ use ef_scene_studio::{
 use ef_set_ingest_cli::run_multi_set_ingest_showcase;
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
+use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_tabletop_3d::{
     CardPoseState, TabletopCard, TutorialHighlightPulse, build_headless_tabletop_app,
@@ -362,6 +372,9 @@ pub enum VerticalSliceError {
     /// Pillar 14 (Pass-Descriptor Bridge, Multi-Set Ingest & Spectator Broadcast) invariant failed.
     #[error("pillar 14 (pass descriptors, multi-set ingest & spectator broadcast) failed: {0}")]
     WgpuBridgeIngestAndBroadcast(String),
+    /// Pillar 15 (Live Client Loop, Stage3D Theater Player & 4p Commander AI Playtest) invariant failed.
+    #[error("pillar 15 (live client loop, stage3d theater & commander ai playtest) failed: {0}")]
+    ClientLoopTheaterAndPlaytest(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -733,7 +746,48 @@ pub struct VerticalSliceReport {
     pub roguelike_pvpve_and_meta_progression: RoguelikePvpveAndMetaReport,
     pub card_factory_render_and_extended_qa: CardFactoryRenderAndExtendedQaReport,
     pub wgpu_bridge_ingest_and_broadcast: WgpuBridgeIngestAndBroadcastReport,
+    pub playable_client_theater_and_playtest: PlayableClientTheaterAndPlaytestReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 15: Live Client Loop, Stage3D Theater Player & 4p Commander AI Playtest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 15 JSON telemetry report."
+)]
+pub struct PlayableClientTheaterAndPlaytestReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub client_screens_visited: usize,
+    pub client_expected_screens: usize,
+    pub client_total_frames: u64,
+    pub client_pause_resume_verified: bool,
+    pub client_disconnect_reconnect_verified: bool,
+    pub client_all_modes_verified: bool,
+    pub client_smoke_all_verified: bool,
+    pub client_deterministic: bool,
+    pub client_final_digest: u64,
+    pub theater_frame_count: usize,
+    pub theater_camera_shots_count: usize,
+    pub theater_all_frames_spoiler_safe: bool,
+    pub theater_commercial_gate_passed: bool,
+    pub theater_commercial_fallback_count: usize,
+    pub theater_skip_duration_ms: u64,
+    pub theater_skip_blocking_ms: u64,
+    pub theater_boss_phase_music_visited: bool,
+    pub theater_deterministic: bool,
+    pub theater_playback_digest: u64,
+    pub playtest_pods_played: usize,
+    pub playtest_winners_decided: usize,
+    pub playtest_loop_draws: usize,
+    pub playtest_win_rate_bps_sum: u32,
+    pub playtest_bps_conserved: bool,
+    pub playtest_hidden_info_leaks: usize,
+    pub playtest_replay_determinism_ok: bool,
+    pub playtest_deterministic: bool,
+    pub playtest_report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 14: Pass-Descriptor Bridge, Resumable Multi-Set Ingest & Spectator Broadcast.
@@ -848,7 +902,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all fourteen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all fifteen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -873,6 +927,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_12_roguelike_pvpve_and_meta_progression()?;
     let card_factory_render_and_extended_qa = run_pillar_13_card_factory_render_and_extended_qa()?;
     let wgpu_bridge_ingest_and_broadcast = run_pillar_14_wgpu_bridge_ingest_and_broadcast()?;
+    let playable_client_theater_and_playtest =
+        run_pillar_15_playable_client_theater_and_playtest()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -896,7 +952,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && card_factory_render_and_extended_qa.status == PillarStatus::Passed
         && card_factory_render_and_extended_qa.passed
         && wgpu_bridge_ingest_and_broadcast.status == PillarStatus::Passed
-        && wgpu_bridge_ingest_and_broadcast.passed;
+        && wgpu_bridge_ingest_and_broadcast.passed
+        && playable_client_theater_and_playtest.status == PillarStatus::Passed
+        && playable_client_theater_and_playtest.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -915,6 +973,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         roguelike_pvpve_and_meta_progression,
         card_factory_render_and_extended_qa,
         wgpu_bridge_ingest_and_broadcast,
+        playable_client_theater_and_playtest,
         all_pillars_passed,
     })
 }
@@ -3874,6 +3933,160 @@ fn run_pillar_14_wgpu_bridge_ingest_and_broadcast()
         broadcast_clip_bookmark_count: broadcast_a.clip_reel.len(),
         broadcast_deterministic,
         broadcast_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_15_playable_client_theater_and_playtest()
+-> Result<PlayableClientTheaterAndPlaytestReport, VerticalSliceError> {
+    // 1. Live 10-screen client loop FSM, pause/resume/reconnect lifecycle & mode smoke checks.
+    let client_a = run_live_client_loop_showcase();
+    let client_b = run_live_client_loop_showcase();
+    let client_deterministic =
+        client_a == client_b && client_a.final_digest == client_b.final_digest;
+    let client_screens_visited = ClientScreen::ALL
+        .iter()
+        .filter(|screen| client_a.screens_visited.contains(screen))
+        .count();
+    let client_expected_screens = ClientScreen::ALL.len();
+    let client_starts_ends_title = client_a.screens_visited.first().copied()
+        == Some(ClientScreen::Title)
+        && client_a.screens_visited.last().copied() == Some(ClientScreen::Title);
+    let client_smoke_all_verified = client_a.smoke.all_verified();
+    if !client_deterministic
+        || client_screens_visited != client_expected_screens
+        || !client_starts_ends_title
+        || !client_a.lifecycle.pause_resume_verified
+        || !client_a.lifecycle.disconnect_reconnect_verified
+        || !client_a.lifecycle.all_modes_verified
+        || !client_smoke_all_verified
+        || client_a.total_frames < 10
+        || client_a.final_digest == 0
+    {
+        return Err(VerticalSliceError::ClientLoopTheaterAndPlaytest(format!(
+            "live client loop failed: det={client_deterministic}, screens={client_screens_visited}/{client_expected_screens}, pause_resume={}, reconnect={}, modes={}",
+            client_a.lifecycle.pause_resume_verified,
+            client_a.lifecycle.disconnect_reconnect_verified,
+            client_a.lifecycle.all_modes_verified
+        )));
+    }
+
+    // 2. Synchronized Stage3D theater player with visemes, Spoiler Firewall, Commercial gate & 0 ms skip.
+    let theater_a = run_stage3d_theater_showcase();
+    let theater_b = run_stage3d_theater_showcase();
+    let theater_deterministic = theater_a == theater_b
+        && theater_a.playback_digest == theater_b.playback_digest
+        && theater_a.normal_digest == theater_b.normal_digest;
+    let theater_all_shots = CameraShotKind::ALL
+        .iter()
+        .all(|shot| theater_a.camera_shots_used.contains(shot));
+    let theater_boss_phase_music_visited = theater_a
+        .music_states_visited
+        .contains(&MusicState::BossPhaseTwoTransition);
+    if !theater_deterministic
+        || theater_a.frame_count != 5
+        || !theater_all_shots
+        || !theater_boss_phase_music_visited
+        || !theater_a.all_frames_spoiler_safe
+        || !theater_a.commercial_gate_passed
+        || theater_a.commercial_fallback_count != 3
+        || theater_a.vfx_choreography_count < 2
+        || theater_a.turbo_duration_ms == 0
+        || theater_a.normal_duration_ms <= theater_a.turbo_duration_ms
+        || theater_a.skip_duration_ms != 0
+        || theater_a.skip_blocking_ms != 0
+    {
+        return Err(VerticalSliceError::ClientLoopTheaterAndPlaytest(format!(
+            "stage3d theater player failed: det={theater_deterministic}, frames={}, spoiler_safe={}, commercial={}, skip_blocking_ms={}",
+            theater_a.frame_count,
+            theater_a.all_frames_spoiler_safe,
+            theater_a.commercial_gate_passed,
+            theater_a.skip_blocking_ms
+        )));
+    }
+
+    // 3. 24-pod seeded 4-player Commander AI playtest fairness, 10_000 bps conservation & replay parity.
+    let playtest_a = run_commander_ai_playtest_showcase();
+    let playtest_b = run_commander_ai_playtest_showcase();
+    let playtest_deterministic =
+        playtest_a == playtest_b && playtest_a.report_digest == playtest_b.report_digest;
+    let playtest_win_rate_bps_sum: u32 = playtest_a.seat_stats.iter().map(|s| s.win_rate_bps).sum();
+    let playtest_wins_sum: usize = playtest_a.seat_stats.iter().map(|s| s.wins).sum();
+    let playtest_bps_conserved = if playtest_a.winners_decided > 0 {
+        playtest_win_rate_bps_sum == AI_PLAYTEST_TOTAL_BPS
+    } else {
+        playtest_win_rate_bps_sum == 0
+    };
+    if !playtest_deterministic
+        || playtest_a.pods_played != 24
+        || playtest_wins_sum != playtest_a.winners_decided
+        || !playtest_bps_conserved
+        || playtest_a.hidden_info_leaks != 0
+        || !playtest_a.replay_determinism_ok
+        || !playtest_a.all_checks_passed
+        || playtest_a.report_digest == 0
+    {
+        return Err(VerticalSliceError::ClientLoopTheaterAndPlaytest(format!(
+            "commander AI playtest failed: det={playtest_deterministic}, pods={}, bps_sum={playtest_win_rate_bps_sum}, leaks={}, replay_ok={}",
+            playtest_a.pods_played, playtest_a.hidden_info_leaks, playtest_a.replay_determinism_ok
+        )));
+    }
+
+    let passed = client_deterministic
+        && client_screens_visited == client_expected_screens
+        && client_smoke_all_verified
+        && theater_deterministic
+        && theater_a.all_frames_spoiler_safe
+        && theater_a.commercial_gate_passed
+        && theater_a.skip_blocking_ms == 0
+        && playtest_deterministic
+        && playtest_bps_conserved
+        && playtest_a.hidden_info_leaks == 0
+        && playtest_a.replay_determinism_ok;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            client_a.final_digest, theater_a.playback_digest, playtest_a.report_digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(PlayableClientTheaterAndPlaytestReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        client_screens_visited,
+        client_expected_screens,
+        client_total_frames: client_a.total_frames,
+        client_pause_resume_verified: client_a.lifecycle.pause_resume_verified,
+        client_disconnect_reconnect_verified: client_a.lifecycle.disconnect_reconnect_verified,
+        client_all_modes_verified: client_a.lifecycle.all_modes_verified,
+        client_smoke_all_verified,
+        client_deterministic,
+        client_final_digest: client_a.final_digest,
+        theater_frame_count: theater_a.frame_count,
+        theater_camera_shots_count: theater_a.camera_shots_used.len(),
+        theater_all_frames_spoiler_safe: theater_a.all_frames_spoiler_safe,
+        theater_commercial_gate_passed: theater_a.commercial_gate_passed,
+        theater_commercial_fallback_count: theater_a.commercial_fallback_count,
+        theater_skip_duration_ms: theater_a.skip_duration_ms,
+        theater_skip_blocking_ms: theater_a.skip_blocking_ms,
+        theater_boss_phase_music_visited,
+        theater_deterministic,
+        theater_playback_digest: theater_a.playback_digest,
+        playtest_pods_played: playtest_a.pods_played,
+        playtest_winners_decided: playtest_a.winners_decided,
+        playtest_loop_draws: playtest_a.loop_draws,
+        playtest_win_rate_bps_sum,
+        playtest_bps_conserved,
+        playtest_hidden_info_leaks: playtest_a.hidden_info_leaks,
+        playtest_replay_determinism_ok: playtest_a.replay_determinism_ok,
+        playtest_deterministic,
+        playtest_report_digest: playtest_a.report_digest,
         pillar_digest,
     })
 }

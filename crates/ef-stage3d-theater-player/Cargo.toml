@@ -1,0 +1,18 @@
+[package]
+name = "ef-stage3d-theater-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-audio-director.workspace = true
+ef-stage3d-core.workspace = true
+ef-vfx-timeline.workspace = true
+ef-voice-cast-bridge.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

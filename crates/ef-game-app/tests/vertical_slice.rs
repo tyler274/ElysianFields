@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_fourteen_pillars() {
+fn library_vertical_slice_passes_all_fifteen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -292,6 +292,33 @@ fn library_vertical_slice_passes_all_fourteen_pillars() {
     assert!(p14.broadcast_clip_bookmark_count >= 1);
     assert!(p14.broadcast_deterministic);
 
+    // Pillar 15: Live 10-screen client loop, Stage3D theater player & 24-pod Commander AI playtest
+    let p15 = &report.playable_client_theater_and_playtest;
+    assert_eq!(p15.status, PillarStatus::Passed);
+    assert!(p15.passed);
+    assert_eq!(p15.client_screens_visited, 10);
+    assert_eq!(p15.client_expected_screens, 10);
+    assert!(p15.client_total_frames >= 10);
+    assert!(p15.client_pause_resume_verified);
+    assert!(p15.client_disconnect_reconnect_verified);
+    assert!(p15.client_all_modes_verified);
+    assert!(p15.client_smoke_all_verified);
+    assert!(p15.client_deterministic);
+    assert_eq!(p15.theater_frame_count, 5);
+    assert_eq!(p15.theater_camera_shots_count, 5);
+    assert!(p15.theater_all_frames_spoiler_safe);
+    assert!(p15.theater_commercial_gate_passed);
+    assert_eq!(p15.theater_commercial_fallback_count, 3);
+    assert_eq!(p15.theater_skip_duration_ms, 0);
+    assert_eq!(p15.theater_skip_blocking_ms, 0);
+    assert!(p15.theater_boss_phase_music_visited);
+    assert!(p15.theater_deterministic);
+    assert_eq!(p15.playtest_pods_played, 24);
+    assert!(p15.playtest_bps_conserved);
+    assert_eq!(p15.playtest_hidden_info_leaks, 0);
+    assert!(p15.playtest_replay_determinism_ok);
+    assert!(p15.playtest_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -418,6 +445,19 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p14.ingest_lfs_unchanged_oids, 2);
     assert!(p14.broadcast_redaction_gate_verified);
     assert!(p14.broadcast_win_prob_balanced);
+    let p15 = &report.playable_client_theater_and_playtest;
+    assert_eq!(p15.status, PillarStatus::Passed);
+    assert!(p15.passed);
+    assert_eq!(p15.client_screens_visited, 10);
+    assert!(p15.client_pause_resume_verified);
+    assert!(p15.client_disconnect_reconnect_verified);
+    assert!(p15.theater_all_frames_spoiler_safe);
+    assert!(p15.theater_commercial_gate_passed);
+    assert_eq!(p15.theater_skip_blocking_ms, 0);
+    assert_eq!(p15.playtest_pods_played, 24);
+    assert!(p15.playtest_bps_conserved);
+    assert_eq!(p15.playtest_hidden_info_leaks, 0);
+    assert!(p15.playtest_replay_determinism_ok);
 }
 
 #[test]

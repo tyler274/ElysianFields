@@ -41,12 +41,14 @@ ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
+ef-commander-ai-playtest = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-game-shell = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
+ef-live-client-loop = { workspace = true }
 ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
@@ -72,6 +74,7 @@ ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
 ef-stage3d-core = { workspace = true }
+ef-stage3d-theater-player = { workspace = true }
 ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-tabletop-3d = { workspace = true }

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 57 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, extended QA soak/readiness, GPU pass-descriptor bridge, resumable multi-set ingest, delayed spectator broadcast, and G25 platform readiness tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 61 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, extended QA soak/readiness, GPU pass-descriptor bridge, resumable multi-set ingest, delayed spectator broadcast, G25 platform readiness, live client loop, Stage3D theater player, 4p Commander AI playtest, and G26 playable vertical readiness tools."
 
 [[bin]]
 name = "ef-cli"
@@ -22,6 +22,7 @@ ef-audio-director = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
+ef-commander-ai-playtest = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-diff-gameplay = { workspace = true }
@@ -30,6 +31,7 @@ ef-diff-render = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
+ef-live-client-loop = { workspace = true }
 ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
@@ -57,6 +59,7 @@ ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
+ef-stage3d-theater-player = { workspace = true }
 ef-story-campaign-ux = { workspace = true }
 ef-vfx-timeline = { workspace = true }
 ef-viewport-wgpu-bridge = { workspace = true }

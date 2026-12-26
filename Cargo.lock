@@ -2458,6 +2458,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-ai-playtest"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-lobby",
+ "ef-match-controller",
+ "ef-mtg-bot-ai",
+ "ef-mtg-mechanics",
+ "ef-mtg-rules",
+ "ef-mtg-tournament",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-lobby"
 version = "0.1.0"
 dependencies = [
@@ -2573,6 +2588,7 @@ dependencies = [
  "ef-bevy-table-3d",
  "ef-campaign-meta",
  "ef-card-assets",
+ "ef-commander-ai-playtest",
  "ef-commander-lobby",
  "ef-currency-wars",
  "ef-diff-gameplay",
@@ -2581,6 +2597,7 @@ dependencies = [
  "ef-gpu-golden",
  "ef-hsr-sets",
  "ef-lfs-publisher",
+ "ef-live-client-loop",
  "ef-match-controller",
  "ef-meta-progression",
  "ef-mtg-bot-ai",
@@ -2608,6 +2625,7 @@ dependencies = [
  "ef-scene-studio",
  "ef-set-ingest-cli",
  "ef-spectator-broadcast-ui",
+ "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
@@ -2643,12 +2661,14 @@ dependencies = [
  "ef-campaign-meta",
  "ef-card-assets",
  "ef-cloth-hair-sim",
+ "ef-commander-ai-playtest",
  "ef-commander-lobby",
  "ef-currency-wars",
  "ef-game-shell",
  "ef-gpu-golden",
  "ef-hsr-sets",
  "ef-lfs-publisher",
+ "ef-live-client-loop",
  "ef-match-controller",
  "ef-meta-progression",
  "ef-mtg-bulk",
@@ -2674,6 +2694,7 @@ dependencies = [
  "ef-set-ingest-cli",
  "ef-spectator-broadcast-ui",
  "ef-stage3d-core",
+ "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
  "ef-story-duel",
  "ef-tabletop-3d",
@@ -2743,6 +2764,23 @@ version = "0.1.0"
 dependencies = [
  "ef-card-assets",
  "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-live-client-loop"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-lobby",
+ "ef-match-controller",
+ "ef-meta-progression",
+ "ef-mtg-deckbuilder",
+ "ef-pvpve-betrayal-engine",
+ "ef-roguelike-run-engine",
+ "ef-spectator-broadcast-ui",
+ "ef-story-campaign-ux",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3282,6 +3320,19 @@ dependencies = [
 name = "ef-stage3d-core"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-stage3d-theater-player"
+version = "0.1.0"
+dependencies = [
+ "ef-audio-director",
+ "ef-stage3d-core",
+ "ef-vfx-timeline",
+ "ef-voice-cast-bridge",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -352,6 +352,14 @@ pub enum CliCommand {
     SpectatorBroadcast { mode: CliOutputMode },
     /// `qa g25-readiness [--json]`
     QaG25Readiness { mode: CliOutputMode },
+    /// `client loop [--json]`
+    ClientLoop { mode: CliOutputMode },
+    /// `theater play [--json]`
+    TheaterPlay { mode: CliOutputMode },
+    /// `playtest commander-ai [--json]`
+    PlaytestCommanderAi { mode: CliOutputMode },
+    /// `qa g26-readiness [--json]`
+    QaG26Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -366,7 +374,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (57 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (61 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -426,6 +434,10 @@ USAGE:
   ef-cli import multi-set-plan [--json]
   ef-cli spectator broadcast [--json]
   ef-cli qa g25-readiness [--json]
+  ef-cli client loop [--json]
+  ef-cli theater play [--json]
+  ef-cli playtest commander-ai [--json]
+  ef-cli qa g26-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -548,6 +560,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("qa", Some("extended-soak")) => parse_qa_extended_soak(&args[2..]),
         ("qa", Some("readiness")) => parse_qa_readiness(&args[2..]),
         ("qa", Some("g25-readiness")) => Ok(CliCommand::QaG25Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("client", Some("loop")) => Ok(CliCommand::ClientLoop {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("theater", Some("play")) => Ok(CliCommand::TheaterPlay {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("playtest", Some("commander-ai")) => Ok(CliCommand::PlaytestCommanderAi {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g26-readiness")) => Ok(CliCommand::QaG26Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -2796,6 +2820,21 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         CliCommand::QaG25Readiness { mode } => {
             exec_tool("check_g25_platform_readiness", json!({}), mode, &["passed"])
         }
+        CliCommand::ClientLoop { mode } => {
+            exec_tool("run_live_client_loop", json!({}), mode, &["passed"])
+        }
+        CliCommand::TheaterPlay { mode } => {
+            exec_tool("run_stage3d_theater_player", json!({}), mode, &["passed"])
+        }
+        CliCommand::PlaytestCommanderAi { mode } => {
+            exec_tool("run_commander_ai_playtest", json!({}), mode, &["passed"])
+        }
+        CliCommand::QaG26Readiness { mode } => exec_tool(
+            "check_g26_playable_vertical_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
     }
 }
 
