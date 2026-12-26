@@ -119,7 +119,12 @@ fn wait_for_both_apps(
     panic!("timed out waiting for dual-app condition: {label}");
 }
 
-fn make_commander_deck(commander: &str, nonbasics: &[(&str, u32)], plains: u32, islands: u32) -> DeckList {
+fn make_commander_deck(
+    commander: &str,
+    nonbasics: &[(&str, u32)],
+    plains: u32,
+    islands: u32,
+) -> DeckList {
     let mut deck = DeckList::new();
     deck.commander.push(DeckEntry::new(1, commander));
     for &(name, qty) in nonbasics {
@@ -145,7 +150,10 @@ fn make_constructed_deck(main: &[(&str, u32)], sideboard: &[(&str, u32)]) -> Dec
     deck
 }
 
-fn make_illegal_sunday_submission(name: &str, include_extra_sol_ring: bool) -> CustomDeckSubmission {
+fn make_illegal_sunday_submission(
+    name: &str,
+    include_extra_sol_ring: bool,
+) -> CustomDeckSubmission {
     let main_deck = vec![
         CustomDeckCardEntry {
             name: "Mana Crypt".to_owned(),
@@ -217,14 +225,19 @@ fn four_seat_session_config() -> SessionConfig {
 }
 
 #[test]
-fn commander_default_legality_rejects_off_color_banned_dupes_wrong_size_and_jumps_through_filters() {
+fn commander_default_legality_rejects_off_color_banned_dupes_wrong_size_and_jumps_through_filters()
+{
     let catalog = build_deckbuilder_catalog();
     let commander_rules = EffectiveRuleset::from_base(builtin_ruleset(FormatId::Commander));
 
     // Baseline legal 100-card UW Commander deck passes.
     let valid_deck = make_commander_deck(
         "Sunday, Harmonious Choir",
-        &[("Sol Ring", 1), ("Counterspell", 1), ("Swords to Plowshares", 1)],
+        &[
+            ("Sol Ring", 1),
+            ("Counterspell", 1),
+            ("Swords to Plowshares", 1),
+        ],
         48,
         48,
     );
@@ -266,12 +279,13 @@ fn commander_default_legality_rejects_off_color_banned_dupes_wrong_size_and_jump
     );
     let broken_report = validate_deck_against_ruleset(&broken_99, &commander_rules, &catalog);
     assert!(!broken_report.is_legal);
-    assert!(
-        broken_report
-            .deck_issues
-            .iter()
-            .any(|i| matches!(i, DeckIssue::DeckSizeTooSmall { min: 100, actual: 99 }))
-    );
+    assert!(broken_report.deck_issues.iter().any(|i| matches!(
+        i,
+        DeckIssue::DeckSizeTooSmall {
+            min: 100,
+            actual: 99
+        }
+    )));
     assert!(broken_report.card_issues.iter().any(|i| matches!(
         i,
         CardIssue::ColorIdentityViolation { card_name, .. } if card_name == "Lightning Bolt"
@@ -298,19 +312,15 @@ fn commander_default_legality_rejects_off_color_banned_dupes_wrong_size_and_jump
     )));
 
     // 101-card deck rejected as DeckSizeTooLarge.
-    let oversized_101 = make_commander_deck(
-        "Sunday, Harmonious Choir",
-        &[("Sol Ring", 1)],
-        50,
-        49,
-    );
+    let oversized_101 = make_commander_deck("Sunday, Harmonious Choir", &[("Sol Ring", 1)], 50, 49);
     let over_report = validate_deck_against_ruleset(&oversized_101, &commander_rules, &catalog);
-    assert!(
-        over_report
-            .deck_issues
-            .iter()
-            .any(|i| matches!(i, DeckIssue::DeckSizeTooLarge { max: 100, actual: 101 }))
-    );
+    assert!(over_report.deck_issues.iter().any(|i| matches!(
+        i,
+        DeckIssue::DeckSizeTooLarge {
+            max: 100,
+            actual: 101
+        }
+    )));
 
     // Clickable legality diagnostic jump finds offending card EVEN when blocking filters are active.
     let mut db = DeckbuilderState::new(catalog, DbFormatId::Commander, "qa-pod", LobbyRole::Admin);
@@ -323,7 +333,9 @@ fn commander_default_legality_rejects_off_color_banned_dupes_wrong_size_and_jump
         quantity: 1,
     });
     // Turn on restrictive filters that would normally hide Lightning Bolt (Red, MV 1, non-commander).
-    let _ = db.apply(DeckbuilderInput::ToggleColorPip { color: Color::White });
+    let _ = db.apply(DeckbuilderInput::ToggleColorPip {
+        color: Color::White,
+    });
     let _ = db.apply(DeckbuilderInput::SetCommanderOnlyFilter { enabled: true });
     let _ = db.apply(DeckbuilderInput::SetManaValueRange {
         min: Some(4),
@@ -336,7 +348,9 @@ fn commander_default_legality_rejects_off_color_banned_dupes_wrong_size_and_jump
         filter: LegalityFilter::LegalOnly,
     });
     assert!(
-        !db.collection_rows().iter().any(|r| r.name == "Lightning Bolt"),
+        !db.collection_rows()
+            .iter()
+            .any(|r| r.name == "Lightning Bolt"),
         "blocking filters should initially hide Lightning Bolt"
     );
 
@@ -414,10 +428,7 @@ fn colorless_commander_enforces_color_identity_in_deckbuilder() {
         db.legality.badge_for("Lightning Bolt"),
         CardLegalityBadge::ColorIdentityViolation
     );
-    assert_eq!(
-        db.legality.badge_for("Sol Ring"),
-        CardLegalityBadge::Legal
-    );
+    assert_eq!(db.legality.badge_for("Sol Ring"), CardLegalityBadge::Legal);
     let bolt_row = db
         .collection_rows()
         .into_iter()
@@ -441,7 +452,13 @@ fn format_matrix_standard_vintage_pauper_tiny_leaders_and_sandbox() {
         validate_deck_against_ruleset(&std_59, &standard, &catalog)
             .deck_issues
             .iter()
-            .any(|i| matches!(i, DeckIssue::DeckSizeTooSmall { min: 60, actual: 59 }))
+            .any(|i| matches!(
+                i,
+                DeckIssue::DeckSizeTooSmall {
+                    min: 60,
+                    actual: 59
+                }
+            ))
     );
     let std_5of = make_constructed_deck(&[("Lightning Bolt", 5), ("Mountain", 55)], &[]);
     assert!(
@@ -471,7 +488,10 @@ fn format_matrix_standard_vintage_pauper_tiny_leaders_and_sandbox() {
         &[],
     );
     let vin_ok_report = validate_deck_against_ruleset(&vin_ok, &vintage, &catalog);
-    assert!(vin_ok_report.is_legal, "vintage 1-of restricted deck should pass");
+    assert!(
+        vin_ok_report.is_legal,
+        "vintage 1-of restricted deck should pass"
+    );
     assert!(
         vin_ok_report
             .card_statuses
@@ -545,7 +565,11 @@ fn format_matrix_standard_vintage_pauper_tiny_leaders_and_sandbox() {
     let tiny = EffectiveRuleset::from_base(builtin_ruleset(FormatId::TinyLeaders));
     let tl_ok = make_commander_deck(
         "Alesha, Who Smiles at Death",
-        &[("Lightning Bolt", 1), ("Swords to Plowshares", 1), ("Dark Ritual", 1)],
+        &[
+            ("Lightning Bolt", 1),
+            ("Swords to Plowshares", 1),
+            ("Dark Ritual", 1),
+        ],
         16,
         0,
     );
@@ -570,12 +594,13 @@ fn format_matrix_standard_vintage_pauper_tiny_leaders_and_sandbox() {
             .iter()
             .any(|i| matches!(i, DeckIssue::ManaValueCapExceeded { max_mv: 3, card_name, actual_mv: 5 } if card_name == "Serra Angel"))
     );
-    assert!(
-        tl_bad_report
-            .deck_issues
-            .iter()
-            .any(|i| matches!(i, DeckIssue::DeckSizeTooLarge { max: 50, actual: 52 }))
-    );
+    assert!(tl_bad_report.deck_issues.iter().any(|i| matches!(
+        i,
+        DeckIssue::DeckSizeTooLarge {
+            max: 50,
+            actual: 52
+        }
+    )));
     assert!(
         tl_bad_report
             .card_issues
@@ -619,12 +644,7 @@ fn rule0_override_can_clear_base_copy_limit_deck_size_and_mv_caps() {
             .iter()
             .any(|d| d.summary.contains("unlimited"))
     );
-    let big_multi = make_commander_deck(
-        "Sunday, Harmonious Choir",
-        &[("Sol Ring", 5)],
-        50,
-        49,
-    );
+    let big_multi = make_commander_deck("Sunday, Harmonious Choir", &[("Sol Ring", 5)], 50, 49);
     assert!(
         validate_deck_against_ruleset(&big_multi, &effective, &catalog).is_legal,
         "105-card deck with 5x Sol Ring must pass after clearing Commander caps"
@@ -930,11 +950,10 @@ fn live_tcp_rule0_multiplayer_flow_admin_gate_custom_deck_reconnect_and_live_tur
     }
 
     // All 4 seats keep opening hands and play a live turn cleanly over TCP.
-    let keep_json =
-        serde_json::to_string(&ClientCommand::KeepHand {
-            bottom_card_ids: Vec::new(),
-        })
-        .expect("ser keep");
+    let keep_json = serde_json::to_string(&ClientCommand::KeepHand {
+        bottom_card_ids: Vec::new(),
+    })
+    .expect("ser keep");
     for client in [&mut seat0, &mut seat1, &mut seat2_takeover, &mut seat3] {
         client.send_command_json(&keep_json).expect("keep hand");
     }
@@ -1186,17 +1205,27 @@ fn bevy_gui_dual_client_rule0_sync_preserves_lobby_badge_and_recomputes_deckbuil
     });
     guest.update();
     click_button(&mut guest, &ArenaButtonAction::JoinPod);
-    wait_for_both_apps(&mut host, &mut guest, IO_TIMEOUT, "both in lobby", |h, g| {
-        h.gui.lobby.occupied_count() == 2
-            && g.gui.screen == ArenaScreen::MultiplayerLobby
-            && g.gui.lobby.local_seat == 1
-    });
+    wait_for_both_apps(
+        &mut host,
+        &mut guest,
+        IO_TIMEOUT,
+        "both in lobby",
+        |h, g| {
+            h.gui.lobby.occupied_count() == 2
+                && g.gui.screen == ArenaScreen::MultiplayerLobby
+                && g.gui.lobby.local_seat == 1
+        },
+    );
 
     // Guest opens Deckbuilder from Lobby, imports deck with Mana Crypt + Lightning Bolt (ILLEGAL under default Commander),
     // and clicks Back -> returns to MultiplayerLobby.
     click_button(&mut guest, &ArenaButtonAction::OpenDeckbuilder);
     assert_eq!(
-        guest.world().resource::<ArenaGuiSessionResource>().gui.screen,
+        guest
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .screen,
         ArenaScreen::Deckbuilder
     );
     let illegal_mtga = "\
@@ -1225,7 +1254,11 @@ Deck
     );
     click_button(&mut guest, &ArenaButtonAction::CloseDeckbuilder);
     assert_eq!(
-        guest.world().resource::<ArenaGuiSessionResource>().gui.screen,
+        guest
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .screen,
         ArenaScreen::MultiplayerLobby
     );
 

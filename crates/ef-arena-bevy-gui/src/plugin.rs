@@ -1182,28 +1182,27 @@ impl ArenaGuiSessionResource {
         self.deckbuilder
             .rule0_editor
             .overrides
-            .planeswalker_commander_policy = if effective.ruleset.commander.allow_planeswalker_commander
-        {
-            ef_arena_deckbuilder_ui::PlaneswalkerCommanderPolicy::Allowed
-        } else {
-            ef_arena_deckbuilder_ui::PlaneswalkerCommanderPolicy::Restricted
-        };
+            .planeswalker_commander_policy =
+            if effective.ruleset.commander.allow_planeswalker_commander {
+                ef_arena_deckbuilder_ui::PlaneswalkerCommanderPolicy::Allowed
+            } else {
+                ef_arena_deckbuilder_ui::PlaneswalkerCommanderPolicy::Restricted
+            };
         self.deckbuilder
             .rule0_editor
             .overrides
-            .creature_commander_policy = if effective.ruleset.commander.allow_any_creature_commander {
+            .creature_commander_policy = if effective.ruleset.commander.allow_any_creature_commander
+        {
             ef_arena_deckbuilder_ui::CreatureCommanderPolicy::AnyCreature
         } else {
             ef_arena_deckbuilder_ui::CreatureCommanderPolicy::LegendaryOnly
         };
-        self.deckbuilder
-            .rule0_editor
-            .overrides
-            .commander_tax_policy = if effective.ruleset.commander.free_commander_tax {
-            ef_arena_deckbuilder_ui::CommanderTaxPolicy::Free
-        } else {
-            ef_arena_deckbuilder_ui::CommanderTaxPolicy::StandardPlusTwo
-        };
+        self.deckbuilder.rule0_editor.overrides.commander_tax_policy =
+            if effective.ruleset.commander.free_commander_tax {
+                ef_arena_deckbuilder_ui::CommanderTaxPolicy::Free
+            } else {
+                ef_arena_deckbuilder_ui::CommanderTaxPolicy::StandardPlusTwo
+            };
         self.deckbuilder.rule0_editor.overrides.copy_limit = effective.ruleset.deck_size.copy_limit;
         self.deckbuilder.rule0_editor.overrides.min_deck_size =
             effective.ruleset.deck_size.min_deck_size;
