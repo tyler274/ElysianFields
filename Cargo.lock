@@ -2329,6 +2329,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-arena-deckbuilder-ui"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-gui-e2e"
 version = "0.1.0"
 dependencies = [
@@ -3081,6 +3092,18 @@ dependencies = [
  "ef-mtg-rules",
  "ef-net-session-sync",
  "ef-stage3d-theater-player",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-format-ruleset-engine"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-live-session",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
