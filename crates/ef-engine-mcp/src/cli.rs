@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (146 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (150 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -338,7 +338,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G47).
+    /// Extended QA soak and milestone readiness gates (G25-G48).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -494,6 +494,9 @@ enum CorpusCmd {
     /// Run the 5-source offline corpus ingestor bridge showcase (G45).
     #[command(name = "ingestor-showcase")]
     IngestorShowcase,
+    /// Run the cross-card wild-card Commander permutation matrix showcase (G48).
+    #[command(name = "permutation-matrix-showcase")]
+    PermutationMatrixShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum PerfCmd {
@@ -505,7 +508,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (125 checks).
+    /// Run the full CI verification gate (129 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -1042,6 +1045,9 @@ enum QaCmd {
     /// Check G47 holographic summon director, GPU Scene 11, and board clarity governor readiness.
     #[command(name = "g47-readiness")]
     G47Readiness,
+    /// Check G48 recursive subgames, CR 613 layer dependency solver, and permutation matrix readiness.
+    #[command(name = "g48-readiness")]
+    G48Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1077,6 +1083,12 @@ enum RulesCmd {
     /// Verify the exact CR 616 replacement DAG solver.
     #[command(name = "exact-dag")]
     ExactDag,
+    /// Run the deep nested CR 727 recursive subgame engine showcase (G48).
+    #[command(name = "recursive-subgame-showcase")]
+    RecursiveSubgameShowcase,
+    /// Run the full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase (G48).
+    #[command(name = "layer-dependency-showcase")]
+    LayerDependencyShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum FrontierCmd {
@@ -1686,6 +1698,18 @@ pub enum CliCommand {
     QaG47Readiness {
         mode: CliOutputMode,
     },
+    RulesRecursiveSubgameShowcase {
+        mode: CliOutputMode,
+    },
+    RulesLayerDependencyShowcase {
+        mode: CliOutputMode,
+    },
+    CorpusPermutationMatrixShowcase {
+        mode: CliOutputMode,
+    },
+    QaG48Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2145,11 +2169,15 @@ impl GroupCmd {
             Self::Corpus(CorpusCmd::IngestorShowcase) => {
                 CliCommand::CorpusIngestorShowcase { mode }
             }
+            Self::Corpus(CorpusCmd::PermutationMatrixShowcase) => {
+                CliCommand::CorpusPermutationMatrixShowcase { mode }
+            }
             Self::Qa(QaCmd::G45Readiness) => CliCommand::QaG45Readiness { mode },
             Self::Genre(GenreCmd::BridgeShowcase) => CliCommand::GenreBridgeShowcase { mode },
             Self::Qa(QaCmd::G46Readiness) => CliCommand::QaG46Readiness { mode },
             Self::Ui(UiCmd::BoardClarityShowcase) => CliCommand::UiBoardClarityShowcase { mode },
             Self::Qa(QaCmd::G47Readiness) => CliCommand::QaG47Readiness { mode },
+            Self::Qa(QaCmd::G48Readiness) => CliCommand::QaG48Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2181,6 +2209,12 @@ impl GroupCmd {
             Self::Swarms(SwarmsCmd::FramestatAudit) => CliCommand::SwarmsFramestatAudit { mode },
             Self::Rules(RulesCmd::FullAudit) => CliCommand::RulesFullAudit { mode },
             Self::Rules(RulesCmd::ExactDag) => CliCommand::RulesExactDag { mode },
+            Self::Rules(RulesCmd::RecursiveSubgameShowcase) => {
+                CliCommand::RulesRecursiveSubgameShowcase { mode }
+            }
+            Self::Rules(RulesCmd::LayerDependencyShowcase) => {
+                CliCommand::RulesLayerDependencyShowcase { mode }
+            }
             Self::Shell(ShellCmd::Showcase) => CliCommand::ShellShowcase { mode },
             Self::Duel(DuelCmd::Showcase) => CliCommand::DuelShowcase { mode },
             Self::Bridge(BridgeCmd::Showcase) => CliCommand::BridgeShowcase { mode },
@@ -3121,6 +3155,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG47Readiness { mode } => {
             exec_unit("check_g47_holo_summon_clarity_readiness", mode)
+        }
+        CliCommand::RulesRecursiveSubgameShowcase { mode } => {
+            exec_unit("run_recursive_subgame_showcase", mode)
+        }
+        CliCommand::RulesLayerDependencyShowcase { mode } => {
+            exec_unit("run_layer_dependency_solver_showcase", mode)
+        }
+        CliCommand::CorpusPermutationMatrixShowcase { mode } => {
+            exec_unit("run_commander_permutation_matrix_showcase", mode)
+        }
+        CliCommand::QaG48Readiness { mode } => {
+            exec_unit("check_g48_recursive_layers_permutations_readiness", mode)
         }
     }
 }

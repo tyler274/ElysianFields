@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 71,
+  "forbid_unsafe_game_crates": 74,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -15,6 +15,7 @@
     "ef-commander-deck-harvester",
     "ef-commander-full-corpus",
     "ef-commander-lobby",
+    "ef-commander-permutation-matrix",
     "ef-corpus-ingestor-bridge",
     "ef-desktop-wasm-runner",
     "ef-draft-sealed-engine",
@@ -32,6 +33,7 @@
     "ef-hsrmd-stage-compiler",
     "ef-inscryption-genre-bridge",
     "ef-interactive-duel",
+    "ef-layer-dependency-solver",
     "ef-live-ai-director",
     "ef-live-client-loop",
     "ef-live-window-bridge",
@@ -52,6 +54,7 @@
     "ef-pvpve-betrayal-engine",
     "ef-qa-corpus-extended",
     "ef-ranked-season-ops",
+    "ef-recursive-subgame-engine",
     "ef-release-packager",
     "ef-render-viewport-plan",
     "ef-replay-theater-format",

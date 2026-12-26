@@ -56,6 +56,7 @@ ef-commander-chaos-simulator = { workspace = true }
 ef-commander-deck-harvester = { workspace = true }
 ef-commander-full-corpus = { workspace = true }
 ef-commander-lobby = { workspace = true }
+ef-commander-permutation-matrix = { workspace = true }
 ef-corpus-ingestor-bridge = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
@@ -77,6 +78,7 @@ ef-hsr-story-campaign-complete = { workspace = true }
 ef-hsrmd-stage-compiler = { workspace = true }
 ef-inscryption-genre-bridge = { workspace = true }
 ef-interactive-duel = { workspace = true }
+ef-layer-dependency-solver = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-ai-director = { workspace = true }
 ef-live-client-loop = { workspace = true }
@@ -106,6 +108,7 @@ ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
 ef-ranked-season-ops = { workspace = true }
+ef-recursive-subgame-engine = { workspace = true }
 ef-release-packager = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 ef-render-viewport-plan = { workspace = true }

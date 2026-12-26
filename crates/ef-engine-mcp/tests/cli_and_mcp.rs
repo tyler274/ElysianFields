@@ -113,8 +113,8 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         .as_array()
         .expect("tools array in tools/list");
     assert!(
-        tools.len() >= 146,
-        "expected >= 146 MCP tools, got {}",
+        tools.len() >= 150,
+        "expected >= 150 MCP tools, got {}",
         tools.len()
     );
 
@@ -265,6 +265,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_gpu_holo_summon_showcase",
         "run_board_clarity_governor_showcase",
         "check_g47_holo_summon_clarity_readiness",
+        "run_recursive_subgame_showcase",
+        "run_layer_dependency_solver_showcase",
+        "run_commander_permutation_matrix_showcase",
+        "check_g48_recursive_layers_permutations_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -397,8 +401,8 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
     assert!(
-        ci["checks"].as_array().map(Vec::len).unwrap_or(0) >= 125,
-        "expected >= 125 CI checks, got {:?}",
+        ci["checks"].as_array().map(Vec::len).unwrap_or(0) >= 129,
+        "expected >= 129 CI checks, got {:?}",
         ci["checks"].as_array().map(Vec::len)
     );
     assert_eq!(
@@ -1316,8 +1320,8 @@ fn stdio_mcp_server_subprocess_round_trip() {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0)
-            >= 146,
-        "expected >= 146 MCP tools in stdio list"
+            >= 150,
+        "expected >= 150 MCP tools in stdio list"
     );
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
@@ -1334,8 +1338,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert!(list_json["count"].as_u64().unwrap_or(0) >= 146);
-    assert!(list_json["tools"].as_array().map(Vec::len).unwrap_or(0) >= 146);
+    assert!(list_json["count"].as_u64().unwrap_or(0) >= 150);
+    assert!(list_json["tools"].as_array().map(Vec::len).unwrap_or(0) >= 150);
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1349,7 +1353,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert!(verify_json["checks"].as_array().map(Vec::len).unwrap_or(0) >= 125);
+    assert!(verify_json["checks"].as_array().map(Vec::len).unwrap_or(0) >= 129);
+    assert_eq!(
+        verify_json["checks"][125]["name"].as_str(),
+        Some("g48_recursive_subgame_showcase")
+    );
+    assert_eq!(verify_json["checks"][125]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][126]["name"].as_str(),
+        Some("g48_layer_dependency_solver_showcase")
+    );
+    assert_eq!(verify_json["checks"][126]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][127]["name"].as_str(),
+        Some("g48_commander_permutation_matrix_showcase")
+    );
+    assert_eq!(verify_json["checks"][127]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][128]["name"].as_str(),
+        Some("g48_recursive_layers_permutations_readiness")
+    );
+    assert_eq!(verify_json["checks"][128]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][121]["name"].as_str(),
         Some("g47_holo_summon_director_showcase")
@@ -4808,6 +4832,94 @@ fn g47_holo_summon_gpu_and_clarity_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g47 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g48_recursive_layers_and_permutations_tools_and_cli_work_end_to_end() {
+    let subgame = call_tool_rpc(4801, "run_recursive_subgame_showcase", json!({}));
+    assert_eq!(subgame["passed"].as_bool(), Some(true));
+    assert_eq!(subgame["max_depth_cap"].as_u64(), Some(4));
+    assert_eq!(subgame["max_depth_reached"].as_u64(), Some(4));
+    assert_eq!(
+        subgame["depth_5_rejected_fail_closed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(subgame["all_parent_digests_exact"].as_bool(), Some(true));
+    assert_eq!(
+        subgame["all_commander_scopes_isolated"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(subgame["sideboard_boundary_enforced"].as_bool(), Some(true));
+    assert_eq!(subgame["unwound_frame_count"].as_u64(), Some(4));
+    assert_eq!(subgame["deterministic"].as_bool(), Some(true));
+    assert_ne!(subgame["showcase_digest"].as_u64(), Some(0));
+
+    let layer = call_tool_rpc(4802, "run_layer_dependency_solver_showcase", json!({}));
+    assert_eq!(layer["passed"].as_bool(), Some(true));
+    assert_eq!(layer["all_invariants_passed"].as_bool(), Some(true));
+    assert_eq!(layer["fixtures_run"].as_u64(), Some(15));
+    assert!(layer["total_dependency_edges"].as_u64().unwrap_or(0) > 0);
+    assert!(layer["total_cycles_broken"].as_u64().unwrap_or(0) >= 3);
+    assert_eq!(layer["deterministic"].as_bool(), Some(true));
+    assert_ne!(layer["digest_hex"].as_str(), Some("0000000000000000"));
+
+    let perm = call_tool_rpc(4803, "run_commander_permutation_matrix_showcase", json!({}));
+    assert_eq!(perm["passed"].as_bool(), Some(true));
+    assert_eq!(perm["all_passed"].as_bool(), Some(true));
+    assert_eq!(perm["axes_covered"].as_u64(), Some(12));
+    assert_eq!(perm["unordered_t2_pairs_covered"].as_u64(), Some(66));
+    assert_eq!(perm["ordered_t2_pairs_covered"].as_u64(), Some(132));
+    assert_eq!(perm["politics_submodes_covered"].as_u64(), Some(4));
+    assert_eq!(perm["targeted_t3_triples_covered"].as_u64(), Some(24));
+    assert_eq!(perm["oracle_engines_verified"].as_u64(), Some(3));
+    assert_eq!(perm["unverified_mismatches"].as_u64(), Some(0));
+    assert_eq!(perm["corpus_bridge_complete"].as_bool(), Some(true));
+    assert_eq!(perm["xmage_cross_log_parity_passed"].as_bool(), Some(true));
+    assert_eq!(
+        perm["xmage_divergence_detection_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(perm["ratchet_passed"].as_bool(), Some(true));
+    assert_eq!(perm["deterministic"].as_bool(), Some(true));
+    assert_ne!(perm["report_digest_hex"].as_str(), Some("0000000000000000"));
+
+    let readiness = call_tool_rpc(
+        4804,
+        "check_g48_recursive_layers_permutations_readiness",
+        json!({}),
+    );
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["recursive_subgame_ready"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["layer_dependency_solver_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(readiness["permutation_matrix_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["rules", "recursive-subgame-showcase", "--json"].as_slice(),
+        ["rules", "layer-dependency-showcase", "--json"].as_slice(),
+        ["corpus", "permutation-matrix-showcase", "--json"].as_slice(),
+        ["qa", "g48-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g48 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g48 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

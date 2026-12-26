@@ -144,6 +144,9 @@ members = [
     "crates/ef-holo-summon-director",
     "crates/ef-gpu-holo-summon-render",
     "crates/ef-board-clarity-governor",
+    "crates/ef-recursive-subgame-engine",
+    "crates/ef-layer-dependency-solver",
+    "crates/ef-commander-permutation-matrix",
 ]
 
 [workspace.package]
@@ -288,6 +291,9 @@ ef-inscryption-genre-bridge = { path = "crates/ef-inscryption-genre-bridge" }
 ef-holo-summon-director = { path = "crates/ef-holo-summon-director" }
 ef-gpu-holo-summon-render = { path = "crates/ef-gpu-holo-summon-render" }
 ef-board-clarity-governor = { path = "crates/ef-board-clarity-governor" }
+ef-recursive-subgame-engine = { path = "crates/ef-recursive-subgame-engine" }
+ef-layer-dependency-solver = { path = "crates/ef-layer-dependency-solver" }
+ef-commander-permutation-matrix = { path = "crates/ef-commander-permutation-matrix" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

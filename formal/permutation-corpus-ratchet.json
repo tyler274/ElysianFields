@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "axes_covered": 12,
+  "unordered_t2_pairs_covered": 66,
+  "ordered_t2_pairs_covered": 132,
+  "targeted_t3_triples_covered": 24,
+  "politics_submodes_covered": 4,
+  "oracle_engines_verified": 3,
+  "min_t2_coverage_bps": 10000,
+  "min_t3_coverage_bps": 10000,
+  "min_oracle_parity_bps": 10000,
+  "max_unverified_mismatches": 0
+}
