@@ -1,0 +1,15 @@
+[package]
+name = "ef-sideboard-bo3-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic Best-of-3 sideboarding UX controller with atomic swap transactions, undo/reset, Game-1 revert checks, legality and Companion re-validation, 120s timer with auto-submit, loser Play/Draw chooser, and Game 1/2/3 match score tracking (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
