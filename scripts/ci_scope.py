@@ -829,6 +829,8 @@ def compute_touched_crates(
             continue
         if is_docs_only_path(path):
             continue
+        if path.startswith("formal/"):
+            continue
         if path.startswith("scripts/test_") and path.endswith(".py"):
             continue
         if path in ROOT_MANIFEST_PATHS:

@@ -1017,6 +1017,51 @@ class PathLocalManifestTests(unittest.TestCase):
             finally:
                 os.chdir(old_cwd)
 
+    def test_formal_paths_ignored_for_pr_touched_crates_only(self) -> None:
+        base_toml = (
+            '[workspace]\nmembers = ["crates/ef-boundaries", "crates/ef-leaf"]\n\n'
+            '[workspace.dependencies]\nef-leaf = { path = "crates/ef-leaf" }\n'
+        )
+        head_toml = (
+            '[workspace]\nmembers = ["crates/ef-boundaries", "crates/ef-leaf", "crates/ef-new"]\n\n'
+            '[workspace.dependencies]\nef-leaf = { path = "crates/ef-leaf" }\n'
+            'ef-new = { path = "crates/ef-new" }\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(head_toml)
+            for name in ("ef-boundaries", "ef-leaf", "ef-new"):
+                cdir = root / "crates" / name
+                cdir.mkdir(parents=True)
+                (cdir / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n')
+            paths = [
+                "Cargo.toml",
+                "crates/ef-new/src/lib.rs",
+                "docs/game/ARCHITECTURE.md",
+                "formal/tcb-ratchet.json",
+                "formal/proof-ratchet.json",
+            ]
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    paths,
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "-p ef-boundaries -p ef-new",
+            )
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    paths,
+                    event_name="push",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
