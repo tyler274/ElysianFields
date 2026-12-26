@@ -1,0 +1,513 @@
+//! Safe-area inset responsive layout breakpoints for phones, tablets, and foldables.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::MobileShellError;
+use crate::phase_ring::Handedness;
+use crate::trig::BPS_ONE;
+
+/// Responsive device layout breakpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LayoutBreakpoint {
+    /// Narrow portrait handset (e.g. 390x844 dp).
+    PhonePortrait,
+    /// Landscape handset (e.g. 844x390 dp).
+    PhoneLandscape,
+    /// Tablet viewport (shortest logical side >= 600 dp, non-foldable).
+    Tablet,
+    /// Unfolded foldable viewport (hinge present or wide near-square tablet posture).
+    FoldableUnfolded,
+}
+
+impl LayoutBreakpoint {
+    /// Short stable label for telemetry / UI shells.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PhonePortrait => "phone_portrait",
+            Self::PhoneLandscape => "phone_landscape",
+            Self::Tablet => "tablet",
+            Self::FoldableUnfolded => "foldable_unfolded",
+        }
+    }
+}
+
+/// Physical pixel safe-area insets (notch, status bar, rounded corners, home indicator).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SafeAreaInsets {
+    pub top_px: u32,
+    pub right_px: u32,
+    pub bottom_px: u32,
+    pub left_px: u32,
+}
+
+/// Viewport geometry supplied by the host platform shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewportMetrics {
+    pub width_px: u32,
+    pub height_px: u32,
+    /// DPI scale factor in basis points (`10_000` = 1.0x, `20_000` = 2.0x, `30_000` = 3.0x).
+    pub dpi_scale_bps: u32,
+    /// Center vertical hinge / crease width in physical pixels (`0` for flat displays).
+    pub hinge_width_px: u32,
+    pub insets: SafeAreaInsets,
+}
+
+impl ViewportMetrics {
+    /// Creates a standard phone portrait viewport (`1170x2532` @ 3.0x, typical notch + home bar).
+    #[must_use]
+    pub const fn phone_portrait_default() -> Self {
+        Self {
+            width_px: 1_170,
+            height_px: 2_532,
+            dpi_scale_bps: 30_000,
+            hinge_width_px: 0,
+            insets: SafeAreaInsets {
+                top_px: 141,
+                right_px: 0,
+                bottom_px: 102,
+                left_px: 0,
+            },
+        }
+    }
+
+    /// Creates a standard phone landscape viewport (`2532x1170` @ 3.0x, side notch + home bar).
+    #[must_use]
+    pub const fn phone_landscape_default() -> Self {
+        Self {
+            width_px: 2_532,
+            height_px: 1_170,
+            dpi_scale_bps: 30_000,
+            hinge_width_px: 0,
+            insets: SafeAreaInsets {
+                top_px: 0,
+                right_px: 141,
+                bottom_px: 63,
+                left_px: 141,
+            },
+        }
+    }
+
+    /// Creates a standard tablet viewport (`2048x1536` @ 2.0x).
+    #[must_use]
+    pub const fn tablet_default() -> Self {
+        Self {
+            width_px: 2_048,
+            height_px: 1_536,
+            dpi_scale_bps: 20_000,
+            hinge_width_px: 0,
+            insets: SafeAreaInsets {
+                top_px: 48,
+                right_px: 0,
+                bottom_px: 40,
+                left_px: 0,
+            },
+        }
+    }
+
+    /// Creates an unfolded foldable viewport (`2176x1812` @ 2.5x with 40px center hinge).
+    #[must_use]
+    pub const fn foldable_unfolded_default() -> Self {
+        Self {
+            width_px: 2_176,
+            height_px: 1_812,
+            dpi_scale_bps: 25_000,
+            hinge_width_px: 40,
+            insets: SafeAreaInsets {
+                top_px: 60,
+                right_px: 0,
+                bottom_px: 36,
+                left_px: 0,
+            },
+        }
+    }
+
+    /// Validates viewport dimensions and DPI scale.
+    pub fn validate(self) -> Result<Self, MobileShellError> {
+        if self.width_px == 0 || self.height_px == 0 || self.dpi_scale_bps == 0 {
+            return Err(MobileShellError::InvalidViewport {
+                width_px: self.width_px,
+                height_px: self.height_px,
+                dpi_scale_bps: self.dpi_scale_bps,
+            });
+        }
+        Ok(self)
+    }
+
+    /// Converts physical pixels to logical dp using integer division.
+    #[must_use]
+    pub fn px_to_dp(self, px: u32) -> u32 {
+        if self.dpi_scale_bps == 0 {
+            return px;
+        }
+        let scaled = u64::from(px).saturating_mul(BPS_ONE as u64);
+        let dp = scaled / u64::from(self.dpi_scale_bps);
+        u32::try_from(dp).unwrap_or(u32::MAX)
+    }
+
+    /// Converts logical dp to physical pixels using integer division.
+    #[must_use]
+    pub fn dp_to_px(self, dp: u32) -> u32 {
+        if self.dpi_scale_bps == 0 {
+            return dp;
+        }
+        let scaled = u64::from(dp).saturating_mul(u64::from(self.dpi_scale_bps));
+        let px = scaled / (BPS_ONE as u64);
+        u32::try_from(px).unwrap_or(u32::MAX)
+    }
+}
+
+/// Axis-aligned rectangle in physical pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenRect {
+    pub x_px: i32,
+    pub y_px: i32,
+    pub width_px: u32,
+    pub height_px: u32,
+}
+
+impl ScreenRect {
+    /// Returns the exclusive right edge in physical pixels.
+    #[must_use]
+    pub fn right_px(self) -> i32 {
+        self.x_px
+            .saturating_add(i32::try_from(self.width_px).unwrap_or(i32::MAX))
+    }
+
+    /// Returns the exclusive bottom edge in physical pixels.
+    #[must_use]
+    pub fn bottom_px(self) -> i32 {
+        self.y_px
+            .saturating_add(i32::try_from(self.height_px).unwrap_or(i32::MAX))
+    }
+
+    /// Returns `true` when `(px, py)` lies within this rectangle.
+    #[must_use]
+    pub fn contains(self, px: i32, py: i32) -> bool {
+        px >= self.x_px && py >= self.y_px && px < self.right_px() && py < self.bottom_px()
+    }
+
+    /// Returns `true` when this rectangle lies completely inside `container`.
+    #[must_use]
+    pub fn is_within(self, container: Self) -> bool {
+        self.x_px >= container.x_px
+            && self.y_px >= container.y_px
+            && self.right_px() <= container.right_px()
+            && self.bottom_px() <= container.bottom_px()
+    }
+}
+
+/// Complete computed responsive layout for the mobile tabletop shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResponsiveLayout {
+    pub breakpoint: LayoutBreakpoint,
+    pub viewport: ViewportMetrics,
+    pub safe_rect: ScreenRect,
+    pub battlefield_rect: ScreenRect,
+    pub stack_rect: ScreenRect,
+    pub hand_tray_rect: ScreenRect,
+    pub phase_ring_bounds: ScreenRect,
+    pub hinge_keepout_rect: Option<ScreenRect>,
+    pub thumb_zone_side: Handedness,
+    pub max_visible_stack_cards: u8,
+    pub min_touch_target_px: u32,
+    pub card_scale_bps: u32,
+}
+
+/// Classifies a validated viewport into a [`LayoutBreakpoint`].
+#[must_use]
+pub fn classify_breakpoint(viewport: ViewportMetrics) -> LayoutBreakpoint {
+    let w_dp = viewport.px_to_dp(viewport.width_px);
+    let h_dp = viewport.px_to_dp(viewport.height_px);
+    let shortest_dp = w_dp.min(h_dp);
+    let longest_dp = w_dp.max(h_dp);
+
+    // Explicit hinge on a wide display always selects FoldableUnfolded.
+    if viewport.hinge_width_px > 0 && longest_dp >= 600 {
+        return LayoutBreakpoint::FoldableUnfolded;
+    }
+
+    // Near-square wide viewport (aspect ratio in 0.80..=1.35) with >= 600dp width is foldable-like.
+    if shortest_dp >= 600 {
+        let aspect_bps = u64::from(w_dp)
+            .saturating_mul(BPS_ONE as u64)
+            .checked_div(u64::from(h_dp))
+            .unwrap_or(BPS_ONE as u64);
+        if (8_000..=12_500).contains(&aspect_bps) && h_dp >= 650 && w_dp >= 650 {
+            return LayoutBreakpoint::FoldableUnfolded;
+        }
+        return LayoutBreakpoint::Tablet;
+    }
+
+    if viewport.width_px >= viewport.height_px {
+        LayoutBreakpoint::PhoneLandscape
+    } else {
+        LayoutBreakpoint::PhonePortrait
+    }
+}
+
+/// Computes safe-area-respecting zone rectangles for any supported breakpoint.
+pub fn compute_responsive_layout(
+    viewport: ViewportMetrics,
+    handedness: Handedness,
+) -> Result<ResponsiveLayout, MobileShellError> {
+    let viewport = viewport.validate()?;
+    let breakpoint = classify_breakpoint(viewport);
+
+    let safe_left = viewport.insets.left_px.min(viewport.width_px);
+    let safe_top = viewport.insets.top_px.min(viewport.height_px);
+    let safe_w = viewport
+        .width_px
+        .saturating_sub(viewport.insets.left_px)
+        .saturating_sub(viewport.insets.right_px);
+    let safe_h = viewport
+        .height_px
+        .saturating_sub(viewport.insets.top_px)
+        .saturating_sub(viewport.insets.bottom_px);
+
+    let safe_rect = ScreenRect {
+        x_px: i32::try_from(safe_left).unwrap_or(0),
+        y_px: i32::try_from(safe_top).unwrap_or(0),
+        width_px: safe_w,
+        height_px: safe_h,
+    };
+
+    // Enforce at least 44dp physical touch targets (Apple HIG / WCAG floor).
+    let min_touch_target_px = viewport.dp_to_px(44).max(1);
+
+    let (
+        battlefield_rect,
+        stack_rect,
+        hand_tray_rect,
+        phase_ring_bounds,
+        hinge_keepout_rect,
+        max_visible_stack_cards,
+        card_scale_bps,
+    ) = match breakpoint {
+        LayoutBreakpoint::PhonePortrait => {
+            let hand_h = safe_h * 22 / 100;
+            let ring_size = (safe_w * 42 / 100).min(safe_h * 28 / 100);
+            let stack_w = safe_w * 34 / 100;
+            let stack_h = safe_h * 34 / 100;
+            let bf_h = safe_h.saturating_sub(hand_h);
+            let ring_x = match handedness {
+                Handedness::RightHanded => safe_rect.right_px().saturating_sub(ring_size as i32),
+                Handedness::LeftHanded => safe_rect.x_px,
+            };
+            let stack_x = match handedness {
+                Handedness::RightHanded => safe_rect.x_px,
+                Handedness::LeftHanded => safe_rect.right_px().saturating_sub(stack_w as i32),
+            };
+            (
+                ScreenRect {
+                    x_px: safe_rect.x_px,
+                    y_px: safe_rect.y_px,
+                    width_px: safe_w,
+                    height_px: bf_h,
+                },
+                ScreenRect {
+                    x_px: stack_x,
+                    y_px: safe_rect.y_px.saturating_add((safe_h * 14 / 100) as i32),
+                    width_px: stack_w,
+                    height_px: stack_h,
+                },
+                ScreenRect {
+                    x_px: safe_rect.x_px,
+                    y_px: safe_rect.bottom_px().saturating_sub(hand_h as i32),
+                    width_px: safe_w,
+                    height_px: hand_h,
+                },
+                ScreenRect {
+                    x_px: ring_x,
+                    y_px: safe_rect.bottom_px().saturating_sub(ring_size as i32),
+                    width_px: ring_size,
+                    height_px: ring_size,
+                },
+                None,
+                3,
+                7_800,
+            )
+        }
+        LayoutBreakpoint::PhoneLandscape => {
+            let hand_h = safe_h * 26 / 100;
+            let ring_size = (safe_h * 58 / 100).min(safe_w * 28 / 100);
+            let stack_w = safe_w * 22 / 100;
+            let bf_w = safe_w.saturating_sub(stack_w);
+            let bf_h = safe_h.saturating_sub(hand_h);
+            let (bf_x, stack_x, ring_x) = match handedness {
+                Handedness::RightHanded => (
+                    safe_rect.x_px.saturating_add(stack_w as i32),
+                    safe_rect.x_px,
+                    safe_rect.right_px().saturating_sub(ring_size as i32),
+                ),
+                Handedness::LeftHanded => (
+                    safe_rect.x_px,
+                    safe_rect.right_px().saturating_sub(stack_w as i32),
+                    safe_rect.x_px,
+                ),
+            };
+            (
+                ScreenRect {
+                    x_px: bf_x,
+                    y_px: safe_rect.y_px,
+                    width_px: bf_w,
+                    height_px: bf_h,
+                },
+                ScreenRect {
+                    x_px: stack_x,
+                    y_px: safe_rect.y_px,
+                    width_px: stack_w,
+                    height_px: bf_h,
+                },
+                ScreenRect {
+                    x_px: safe_rect.x_px,
+                    y_px: safe_rect.bottom_px().saturating_sub(hand_h as i32),
+                    width_px: safe_w,
+                    height_px: hand_h,
+                },
+                ScreenRect {
+                    x_px: ring_x,
+                    y_px: safe_rect.bottom_px().saturating_sub(ring_size as i32),
+                    width_px: ring_size,
+                    height_px: ring_size,
+                },
+                None,
+                4,
+                8_500,
+            )
+        }
+        LayoutBreakpoint::Tablet => {
+            let hand_h = safe_h * 20 / 100;
+            let stack_w = safe_w * 20 / 100;
+            let ring_size = (safe_h * 34 / 100).min(safe_w * 24 / 100);
+            let bf_w = safe_w.saturating_sub(stack_w);
+            let bf_h = safe_h.saturating_sub(hand_h);
+            let (bf_x, stack_x, ring_x) = match handedness {
+                Handedness::RightHanded => (
+                    safe_rect.x_px.saturating_add(stack_w as i32),
+                    safe_rect.x_px,
+                    safe_rect.right_px().saturating_sub(ring_size as i32),
+                ),
+                Handedness::LeftHanded => (
+                    safe_rect.x_px,
+                    safe_rect.right_px().saturating_sub(stack_w as i32),
+                    safe_rect.x_px,
+                ),
+            };
+            (
+                ScreenRect {
+                    x_px: bf_x,
+                    y_px: safe_rect.y_px,
+                    width_px: bf_w,
+                    height_px: bf_h,
+                },
+                ScreenRect {
+                    x_px: stack_x,
+                    y_px: safe_rect.y_px,
+                    width_px: stack_w,
+                    height_px: bf_h,
+                },
+                ScreenRect {
+                    x_px: safe_rect.x_px,
+                    y_px: safe_rect.bottom_px().saturating_sub(hand_h as i32),
+                    width_px: safe_w,
+                    height_px: hand_h,
+                },
+                ScreenRect {
+                    x_px: ring_x,
+                    y_px: safe_rect.bottom_px().saturating_sub(ring_size as i32),
+                    width_px: ring_size,
+                    height_px: ring_size,
+                },
+                None,
+                6,
+                10_000,
+            )
+        }
+        LayoutBreakpoint::FoldableUnfolded => {
+            let hinge_w = viewport.hinge_width_px.min(safe_w / 4);
+            let center_x = safe_rect.x_px.saturating_add((safe_w / 2) as i32);
+            let hinge_x = center_x.saturating_sub((hinge_w / 2) as i32);
+            let hinge_rect = ScreenRect {
+                x_px: hinge_x,
+                y_px: safe_rect.y_px,
+                width_px: hinge_w,
+                height_px: safe_h,
+            };
+            let left_pane_w = safe_w.saturating_sub(hinge_w) / 2;
+            let right_pane_x = hinge_rect.right_px();
+            let right_pane_w = safe_rect.right_px().saturating_sub(right_pane_x).max(0) as u32;
+            let hand_h = safe_h * 22 / 100;
+            let ring_size = (safe_h * 34 / 100).min(right_pane_w.min(left_pane_w) * 70 / 100);
+            let bf_h = safe_h.saturating_sub(hand_h);
+
+            // Keep battlefield & stack separated across the hinge crease.
+            let (bf_rect, stack_rect, ring_x) = match handedness {
+                Handedness::RightHanded => (
+                    ScreenRect {
+                        x_px: right_pane_x,
+                        y_px: safe_rect.y_px,
+                        width_px: right_pane_w,
+                        height_px: bf_h,
+                    },
+                    ScreenRect {
+                        x_px: safe_rect.x_px,
+                        y_px: safe_rect.y_px,
+                        width_px: left_pane_w,
+                        height_px: bf_h,
+                    },
+                    safe_rect.right_px().saturating_sub(ring_size as i32),
+                ),
+                Handedness::LeftHanded => (
+                    ScreenRect {
+                        x_px: safe_rect.x_px,
+                        y_px: safe_rect.y_px,
+                        width_px: left_pane_w,
+                        height_px: bf_h,
+                    },
+                    ScreenRect {
+                        x_px: right_pane_x,
+                        y_px: safe_rect.y_px,
+                        width_px: right_pane_w,
+                        height_px: bf_h,
+                    },
+                    safe_rect.x_px,
+                ),
+            };
+            (
+                bf_rect,
+                stack_rect,
+                ScreenRect {
+                    x_px: safe_rect.x_px,
+                    y_px: safe_rect.bottom_px().saturating_sub(hand_h as i32),
+                    width_px: safe_w,
+                    height_px: hand_h,
+                },
+                ScreenRect {
+                    x_px: ring_x,
+                    y_px: safe_rect.bottom_px().saturating_sub(ring_size as i32),
+                    width_px: ring_size,
+                    height_px: ring_size,
+                },
+                Some(hinge_rect),
+                6,
+                9_600,
+            )
+        }
+    };
+
+    Ok(ResponsiveLayout {
+        breakpoint,
+        viewport,
+        safe_rect,
+        battlefield_rect,
+        stack_rect,
+        hand_tray_rect,
+        phase_ring_bounds,
+        hinge_keepout_rect,
+        thumb_zone_side: handedness,
+        max_visible_stack_cards,
+        min_touch_target_px,
+        card_scale_bps,
+    })
+}

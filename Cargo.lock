@@ -2329,6 +2329,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-arena-board-presets"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-client-ux"
 version = "0.1.0"
 dependencies = [
@@ -2832,6 +2841,15 @@ dependencies = [
  "ef-mtg-politics",
  "ef-mtg-rules",
  "ef-net-commander",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-commander-matchmaker"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3893,6 +3911,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mobile-touch-shell"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-mtg-bot-ai"
 version = "0.1.0"
 dependencies = [
@@ -4802,6 +4829,16 @@ name = "ef-voice-cast-bridge"
 version = "0.1.0"
 dependencies = [
  "ef-asset-baker",
+ "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-voice-emote-director"
+version = "0.1.0"
+dependencies = [
  "ef-stage3d-core",
  "serde",
  "serde_json",

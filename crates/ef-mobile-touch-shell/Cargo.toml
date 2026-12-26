@@ -1,0 +1,15 @@
+[package]
+name = "ef-mobile-touch-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic pure-integer mobile touch gesture state machine, one-thumb bottom phase ring layout, safe-area responsive breakpoints, and thermal/battery adaptive frame pacer."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
