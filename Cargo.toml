@@ -127,6 +127,9 @@ members = [
     "crates/ef-commander-deck-harvester",
     "crates/ef-xmage-log-oracle",
     "crates/ef-commander-full-corpus",
+    "crates/ef-multiplayer-pod-server",
+    "crates/ef-spatial-audio-director",
+    "crates/ef-replay-theater-format",
 ]
 
 [workspace.package]
@@ -254,6 +257,9 @@ ef-studio-cli-bridge = { path = "crates/ef-studio-cli-bridge" }
 ef-commander-deck-harvester = { path = "crates/ef-commander-deck-harvester" }
 ef-xmage-log-oracle = { path = "crates/ef-xmage-log-oracle" }
 ef-commander-full-corpus = { path = "crates/ef-commander-full-corpus" }
+ef-multiplayer-pod-server = { path = "crates/ef-multiplayer-pod-server" }
+ef-spatial-audio-director = { path = "crates/ef-spatial-audio-director" }
+ef-replay-theater-format = { path = "crates/ef-replay-theater-format" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

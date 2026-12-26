@@ -194,6 +194,7 @@ use ef_mtg_tournament::{
     DEFAULT_MAX_TURNS_PER_GAME as DEFAULT_TOURNAMENT_MAX_TURNS, SwissTournamentConfig,
     TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
 };
+use ef_multiplayer_pod_server::run_multiplayer_pod_server_showcase;
 use ef_net_session_sync::run_net_session_sync_showcase;
 use ef_net_transport::{
     PROTOCOL_VERSION as NET_TRANSPORT_PROTOCOL_VERSION, run_net_transport_showcase,
@@ -225,6 +226,7 @@ use ef_render_viewport_plan::{
     plan_all_platform_viewports_showcase, plan_viewport_render_graph, validate_hosiery_spec,
     validate_pass_dag,
 };
+use ef_replay_theater_format::run_replay_theater_showcase;
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
     retarget_clip, sample_clip,
@@ -255,6 +257,7 @@ use ef_solari_lighting::{
     run_solari_lighting_showcase, score_skinned_cluster_priorities,
     specular_lobe_sampling_probability, validate_guide_buffer, validate_policy,
 };
+use ef_spatial_audio_director::run_spatial_audio_director_showcase;
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
@@ -418,7 +421,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 122 registered typed tool definitions with JSON Schemas.
+/// Returns all 126 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -519,7 +522,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 101-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, and G41 Commander corpus readiness gate.",
+            description: "Run full 105-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, and G42 multiplayer pod/audio/replay readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1729,10 +1732,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_multiplayer_pod_server_showcase",
+            description: "Run ef-multiplayer-pod-server offline across concurrent 4-player and 6-player Commander pods, verifying Fischer clocks, constant-time resume tokens, reconnect catch-up/grace expiry, timeout auto-pass/elimination, politics/duel bridging, and zero hidden-info leaks.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_spatial_audio_director_showcase",
+            description: "Run ef-spatial-audio-director offline under DistributionProfile::Commercial, verifying 3D VBAP 5.1 surround + Woodworth ITD panning, -6.0 dB dialogue ducking, equal-power boss-phase crossfade, 24 kHz stereo WAV export, zero clipped/NaN samples, and Aha narrator fallback.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_replay_theater_showcase",
+            description: "Run ef-replay-theater-format offline over an EFRP ReplayArchiveV1 container, verifying binary round-trip, corruption and schema-version rejection, O(log K) keyframe seek parity across all ticks, view-scoped redaction, commentary markers, and highlight reel export.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g42_pod_audio_replay_readiness",
+            description: "Run all three G42 checks (multiplayer pod server showcase, 3D spatial audio director showcase, and replay theater format showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 122 typed tools with JSON arguments.
+/// Strictly dispatches one of the 126 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1887,6 +1926,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
             handle_run_full_card_commander_corpus_showcase(&map)
         }
         "check_g41_commander_corpus_readiness" => handle_check_g41_commander_corpus_readiness(&map),
+        "run_multiplayer_pod_server_showcase" => handle_run_multiplayer_pod_server_showcase(&map),
+        "run_spatial_audio_director_showcase" => handle_run_spatial_audio_director_showcase(&map),
+        "run_replay_theater_showcase" => handle_run_replay_theater_showcase(&map),
+        "check_g42_pod_audio_replay_readiness" => handle_check_g42_pod_audio_replay_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -4293,6 +4336,67 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g41_readiness_detail,
     }));
 
+    // 102. G42 authoritative 4-6p Commander pod server showcase.
+    let g42_pod_val = handle_run_multiplayer_pod_server_showcase(&serde_json::Map::new());
+    let (g42_pod_ok, g42_pod_detail) = format_g42_pod_ci_result(&g42_pod_val);
+    checks.push(json!({
+        "name": "g42_multiplayer_pod_server",
+        "passed": g42_pod_ok,
+        "detail": g42_pod_detail,
+    }));
+
+    // 103. G42 3D VBAP 5.1 + Woodworth ITD spatial audio director showcase.
+    let g42_audio_val = handle_run_spatial_audio_director_showcase(&serde_json::Map::new());
+    let (g42_audio_ok, g42_audio_detail) = format_g42_audio_ci_result(&g42_audio_val);
+    checks.push(json!({
+        "name": "g42_spatial_audio_director",
+        "passed": g42_audio_ok,
+        "detail": g42_audio_detail,
+    }));
+
+    // 104. G42 versioned replay theater format (EFRP) showcase.
+    let g42_replay_val = handle_run_replay_theater_showcase(&serde_json::Map::new());
+    let (g42_replay_ok, g42_replay_detail) = format_g42_replay_ci_result(&g42_replay_val);
+    checks.push(json!({
+        "name": "g42_replay_theater_format",
+        "passed": g42_replay_ok,
+        "detail": g42_replay_detail,
+    }));
+
+    // 105. Aggregated G42 multiplayer pod server, spatial audio & replay readiness.
+    let (g42_readiness_ok, g42_readiness_detail) = match (
+        &g42_pod_val,
+        &g42_audio_val,
+        &g42_replay_val,
+    ) {
+        (Ok(pod), Ok(audio), Ok(replay)) => {
+            let readiness = aggregate_g42_readiness(pod, audio, replay);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "pod={}, audio={}, replay={}, det={}, blocking={}",
+                readiness["pod_server_ready"].as_bool().unwrap_or(false),
+                readiness["spatial_audio_ready"].as_bool().unwrap_or(false),
+                readiness["replay_theater_ready"].as_bool().unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g42 prerequisite failed: pod_ok={g42_pod_ok}, audio_ok={g42_audio_ok}, replay_ok={g42_replay_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g42_pod_audio_replay_readiness",
+        "passed": g42_readiness_ok,
+        "detail": g42_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -4398,6 +4502,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && g41_oracle_ok
         && g41_corpus_ok
         && g41_readiness_ok
+        && g42_pod_ok
+        && g42_audio_ok
+        && g42_replay_ok
+        && g42_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -14770,6 +14878,290 @@ fn format_g41_corpus_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, St
             (ok, detail)
         }
         Err(err) => (false, format!("full-card commander corpus error: {err}")),
+    }
+}
+
+fn handle_run_multiplayer_pod_server_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_multiplayer_pod_server_showcase();
+    let report_b = run_multiplayer_pod_server_showcase();
+    let deterministic = report_a == report_b;
+    let passed = report_a.pod_count == 2
+        && report_a.pod_4p_final_phase == RoomPhase::InMatch
+        && report_a.pod_6p_final_phase == RoomPhase::InMatch
+        && report_a.pod_4p_framed_packets > 0
+        && report_a.pod_4p_framed_bytes > 0
+        && report_a.reconnect.catchup_verified
+        && report_a.reconnect.grace_expiry_verified
+        && report_a.reconnect.malformed_token_rejected
+        && report_a.timeouts.auto_pass_verified
+        && report_a.timeouts.elimination_verified
+        && report_a.timeouts.pause_verified
+        && report_a.security.zero_hidden_info_leaks
+        && report_a.security.spectator_redaction_verified
+        && report_a.security.politics_and_duel_bridged
+        && report_a.directory_audit_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "host_id": report_a.host_id,
+        "pod_count": report_a.pod_count,
+        "pod_4p_id": report_a.pod_4p_id,
+        "pod_6p_id": report_a.pod_6p_id,
+        "pod_4p_final_phase": report_a.pod_4p_final_phase,
+        "pod_6p_final_phase": report_a.pod_6p_final_phase,
+        "pod_4p_final_seq": report_a.pod_4p_final_seq,
+        "pod_6p_final_seq": report_a.pod_6p_final_seq,
+        "pod_4p_sync_checksum": report_a.pod_4p_sync_checksum,
+        "pod_6p_sync_checksum": report_a.pod_6p_sync_checksum,
+        "pod_4p_framed_packets": report_a.pod_4p_framed_packets,
+        "pod_4p_framed_bytes": report_a.pod_4p_framed_bytes,
+        "reconnect": report_a.reconnect,
+        "timeouts": report_a.timeouts,
+        "security": report_a.security,
+        "directory_audit_digest": report_a.directory_audit_digest,
+    }))
+}
+
+fn handle_run_spatial_audio_director_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_spatial_audio_director_showcase();
+    let report_b = run_spatial_audio_director_showcase();
+    let deterministic = report_a.spatial_digest == report_b.spatial_digest
+        && report_a.stereo_wav_fnv1a_checksum == report_b.stereo_wav_fnv1a_checksum
+        && report_a.surround_fnv1a_checksum == report_b.surround_fnv1a_checksum
+        && report_a == report_b;
+    let passed = report_a.all_invariants_passed
+        && report_a.invariant_checks.len() >= 7
+        && report_a.fallback_count == 3
+        && report_a.stereo_wav_byte_count > 0
+        && report_a.stereo_wav_sample_rate_hz == 24_000
+        && report_a.metrics.stereo_clipped_samples == 0
+        && report_a.metrics.surround_clipped_samples == 0
+        && report_a.metrics.nan_or_inf_samples == 0
+        && report_a.metrics.doppler_max_deviation == 0.0
+        && report_a.spatial_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "bundle_source": report_a.bundle_source,
+        "distribution_profile": report_a.distribution_profile,
+        "world_album": report_a.world_album,
+        "boss_id": report_a.boss_id,
+        "speaker_layout": report_a.speaker_layout,
+        "all_invariants_passed": report_a.all_invariants_passed,
+        "invariant_check_count": report_a.invariant_checks.len(),
+        "fallback_count": report_a.fallback_count,
+        "ducking_db_min": report_a.ducking_db_min,
+        "crossfade_power_min": report_a.crossfade_power_min,
+        "crossfade_power_max": report_a.crossfade_power_max,
+        "stereo_wav_byte_count": report_a.stereo_wav_byte_count,
+        "stereo_wav_sample_rate_hz": report_a.stereo_wav_sample_rate_hz,
+        "stereo_clipped_samples": report_a.metrics.stereo_clipped_samples,
+        "surround_clipped_samples": report_a.metrics.surround_clipped_samples,
+        "nan_or_inf_samples": report_a.metrics.nan_or_inf_samples,
+        "doppler_max_deviation": report_a.metrics.doppler_max_deviation,
+        "stereo_wav_fnv1a_checksum": report_a.stereo_wav_fnv1a_checksum,
+        "surround_fnv1a_checksum": report_a.surround_fnv1a_checksum,
+        "spatial_digest": report_a.spatial_digest,
+    }))
+}
+
+fn handle_run_replay_theater_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_replay_theater_showcase();
+    let report_b = run_replay_theater_showcase();
+    let deterministic =
+        report_a.deterministic_digest == report_b.deterministic_digest && report_a == report_b;
+    let passed = report_a.round_trip_verified
+        && report_a.corruption_rejected
+        && report_a.forward_schema_rejected
+        && report_a.backward_schema_rejected
+        && report_a.seek_parity_verified
+        && report_a.spectator_redaction_verified
+        && report_a.seat_redaction_verified
+        && report_a.judge_audit_verified
+        && report_a.broadcast_frames_bridged == 2
+        && report_a.playback_skip_ms == 0
+        && report_a.playback_turbo_ms < report_a.playback_normal_ms
+        && report_a.encoded_bytes > 0
+        && report_a.keyframe_count > 0
+        && report_a.deterministic_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "archive_id": report_a.archive_id,
+        "schema_version": report_a.schema_version,
+        "seat_count": report_a.seat_count,
+        "frame_count": report_a.frame_count,
+        "keyframe_interval": report_a.keyframe_interval,
+        "keyframe_count": report_a.keyframe_count,
+        "encoded_bytes": report_a.encoded_bytes,
+        "archive_digest": report_a.archive_digest,
+        "round_trip_verified": report_a.round_trip_verified,
+        "corruption_rejected": report_a.corruption_rejected,
+        "forward_schema_rejected": report_a.forward_schema_rejected,
+        "backward_schema_rejected": report_a.backward_schema_rejected,
+        "seek_parity_verified": report_a.seek_parity_verified,
+        "ticks_verified": report_a.ticks_verified,
+        "max_keyframe_probes": report_a.max_keyframe_probes,
+        "avg_deltas_replayed_on_seek": report_a.avg_deltas_replayed_on_seek,
+        "spectator_redaction_verified": report_a.spectator_redaction_verified,
+        "seat_redaction_verified": report_a.seat_redaction_verified,
+        "judge_audit_verified": report_a.judge_audit_verified,
+        "commentary_marker_count": report_a.commentary_marker_count,
+        "highlight_clip_count": report_a.highlight_clip_count,
+        "broadcast_frames_bridged": report_a.broadcast_frames_bridged,
+        "playback_normal_ms": report_a.playback_normal_ms,
+        "playback_turbo_ms": report_a.playback_turbo_ms,
+        "playback_skip_ms": report_a.playback_skip_ms,
+        "deterministic_digest": report_a.deterministic_digest,
+    }))
+}
+
+fn aggregate_g42_readiness(pod: &Value, audio: &Value, replay: &Value) -> Value {
+    let pod_server_ready =
+        pod["passed"].as_bool() == Some(true) && pod["deterministic"].as_bool() == Some(true);
+    let spatial_audio_ready =
+        audio["passed"].as_bool() == Some(true) && audio["deterministic"].as_bool() == Some(true);
+    let replay_theater_ready =
+        replay["passed"].as_bool() == Some(true) && replay["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = pod["deterministic"].as_bool() == Some(true)
+        && audio["deterministic"].as_bool() == Some(true)
+        && replay["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g42_showcase_nondeterministic".to_owned());
+    }
+    if !pod_server_ready {
+        blocking_issues.push("multiplayer_pod_server_showcase_failed".to_owned());
+    }
+    if !spatial_audio_ready {
+        blocking_issues.push("spatial_audio_director_showcase_failed".to_owned());
+    }
+    if !replay_theater_ready {
+        blocking_issues.push("replay_theater_showcase_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && pod_server_ready
+        && spatial_audio_ready
+        && replay_theater_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            pod["directory_audit_digest"].as_u64().unwrap_or(0),
+            audio["spatial_digest"].as_u64().unwrap_or(0),
+            replay["deterministic_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "pod_server_ready": pod_server_ready,
+        "spatial_audio_ready": spatial_audio_ready,
+        "replay_theater_ready": replay_theater_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "multiplayer_pod_server": {
+            "pod_count": pod["pod_count"],
+            "pod_4p_framed_packets": pod["pod_4p_framed_packets"],
+            "pod_4p_framed_bytes": pod["pod_4p_framed_bytes"],
+            "directory_audit_digest": pod["directory_audit_digest"],
+        },
+        "spatial_audio_director": {
+            "boss_id": audio["boss_id"],
+            "fallback_count": audio["fallback_count"],
+            "stereo_wav_byte_count": audio["stereo_wav_byte_count"],
+            "invariant_check_count": audio["invariant_check_count"],
+            "spatial_digest": audio["spatial_digest"],
+        },
+        "replay_theater_format": {
+            "archive_id": replay["archive_id"],
+            "frame_count": replay["frame_count"],
+            "keyframe_count": replay["keyframe_count"],
+            "encoded_bytes": replay["encoded_bytes"],
+            "ticks_verified": replay["ticks_verified"],
+            "deterministic_digest": replay["deterministic_digest"],
+        },
+    })
+}
+
+fn handle_check_g42_pod_audio_replay_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let pod = handle_run_multiplayer_pod_server_showcase(&empty)?;
+    let audio = handle_run_spatial_audio_director_showcase(&empty)?;
+    let replay = handle_run_replay_theater_showcase(&empty)?;
+    Ok(aggregate_g42_readiness(&pod, &audio, &replay))
+}
+
+fn format_g42_pod_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "pods={}, pkts={}, bytes={}, no_leaks={}, det={}",
+                v["pod_count"].as_u64().unwrap_or(0),
+                v["pod_4p_framed_packets"].as_u64().unwrap_or(0),
+                v["pod_4p_framed_bytes"].as_u64().unwrap_or(0),
+                v["security"]["zero_hidden_info_leaks"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("pod server showcase error: {err}")),
+    }
+}
+
+fn format_g42_audio_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "invariants={}, fallbacks={}, wav_bytes={}, hz={}, det={}",
+                v["invariant_check_count"].as_u64().unwrap_or(0),
+                v["fallback_count"].as_u64().unwrap_or(0),
+                v["stereo_wav_byte_count"].as_u64().unwrap_or(0),
+                v["stereo_wav_sample_rate_hz"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("spatial audio showcase error: {err}")),
+    }
+}
+
+fn format_g42_replay_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "frames={}, keyframes={}, bytes={}, ticks={}, seek_ok={}, skip_ms={}, det={}",
+                v["frame_count"].as_u64().unwrap_or(0),
+                v["keyframe_count"].as_u64().unwrap_or(0),
+                v["encoded_bytes"].as_u64().unwrap_or(0),
+                v["ticks_verified"].as_u64().unwrap_or(0),
+                v["seek_parity_verified"].as_bool().unwrap_or(false),
+                v["playback_skip_ms"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("replay theater showcase error: {err}")),
     }
 }
 

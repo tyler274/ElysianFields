@@ -750,6 +750,48 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p30.corpus_ratchet_passed);
     assert!(p30.corpus_deterministic);
 
+    // Pillar 31: Authoritative 4-6p Commander pod server, 3D spatial audio director & replay theater format
+    let p31 = &report.multiplayer_pod_spatial_audio_and_replay;
+    assert_eq!(p31.status, PillarStatus::Passed);
+    assert!(p31.passed);
+    assert_eq!(p31.pod_count, 2);
+    assert!(p31.pod_4p_framed_packets > 0);
+    assert!(p31.pod_4p_framed_bytes > 0);
+    assert!(p31.pod_catchup_verified);
+    assert!(p31.pod_grace_expiry_verified);
+    assert!(p31.pod_malformed_token_rejected);
+    assert!(p31.pod_auto_pass_verified);
+    assert!(p31.pod_elimination_verified);
+    assert!(p31.pod_pause_verified);
+    assert!(p31.pod_zero_hidden_info_leaks);
+    assert!(p31.pod_spectator_redaction_verified);
+    assert!(p31.pod_politics_and_duel_bridged);
+    assert_ne!(p31.pod_directory_audit_digest, 0);
+    assert!(p31.pod_deterministic);
+    assert!(p31.audio_all_invariants_passed);
+    assert!(p31.audio_invariant_check_count >= 7);
+    assert_eq!(p31.audio_fallback_count, 3);
+    assert_eq!(p31.audio_stereo_wav_sample_rate_hz, 24_000);
+    assert!(p31.audio_stereo_wav_byte_count > 0);
+    assert_eq!(p31.audio_stereo_clipped_samples, 0);
+    assert_eq!(p31.audio_surround_clipped_samples, 0);
+    assert_eq!(p31.audio_nan_or_inf_samples, 0);
+    assert_ne!(p31.audio_spatial_digest, 0);
+    assert!(p31.audio_deterministic);
+    assert!(p31.replay_round_trip_verified);
+    assert!(p31.replay_corruption_rejected);
+    assert!(p31.replay_forward_schema_rejected);
+    assert!(p31.replay_backward_schema_rejected);
+    assert!(p31.replay_seek_parity_verified);
+    assert!(p31.replay_spectator_redaction_verified);
+    assert!(p31.replay_seat_redaction_verified);
+    assert!(p31.replay_judge_audit_verified);
+    assert_eq!(p31.replay_broadcast_frames_bridged, 2);
+    assert_eq!(p31.replay_playback_skip_ms, 0);
+    assert!(p31.replay_playback_turbo_ms < p31.replay_playback_normal_ms);
+    assert_ne!(p31.replay_deterministic_digest, 0);
+    assert!(p31.replay_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1125,6 +1167,21 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p30.corpus_pairwise_coverage_bps, 10_000);
     assert!(p30.corpus_ratchet_passed);
     assert!(p30.corpus_deterministic);
+    let p31 = &report.multiplayer_pod_spatial_audio_and_replay;
+    assert_eq!(p31.status, PillarStatus::Passed);
+    assert!(p31.passed);
+    assert_eq!(p31.pod_count, 2);
+    assert!(p31.pod_zero_hidden_info_leaks);
+    assert!(p31.pod_deterministic);
+    assert!(p31.audio_all_invariants_passed);
+    assert_eq!(p31.audio_fallback_count, 3);
+    assert_eq!(p31.audio_stereo_clipped_samples, 0);
+    assert_eq!(p31.audio_nan_or_inf_samples, 0);
+    assert!(p31.audio_deterministic);
+    assert!(p31.replay_seek_parity_verified);
+    assert!(p31.replay_spectator_redaction_verified);
+    assert_eq!(p31.replay_playback_skip_ms, 0);
+    assert!(p31.replay_deterministic);
 }
 
 #[test]

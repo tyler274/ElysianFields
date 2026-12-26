@@ -308,6 +308,7 @@ use ef_mtg_subgames::{
     SubgameLossPenalty, SubgameSession, evaluate_with_dependencies, resolve_replacement_chain,
 };
 use ef_mtg_tutorial::GuidanceLevel;
+use ef_multiplayer_pod_server::run_multiplayer_pod_server_showcase;
 use ef_net_commander::{
     AuthoritativeServerState, CommanderNetCommand, NetCommandError, PublicTableEntity,
     PublicTableState, SeatPrivateSnapshot, build_headless_net_app,
@@ -342,6 +343,7 @@ use ef_render_viewport_plan::{
     HosieryWeaveKind, PlatformRenderTarget, adapt_hosiery_spec_for_target,
     plan_all_platform_viewports_showcase, validate_hosiery_spec, validate_pass_dag,
 };
+use ef_replay_theater_format::run_replay_theater_showcase;
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
     retarget_clip,
@@ -370,6 +372,7 @@ use ef_solari_lighting::{
     SolariRestirPolicy, planetary_lighting_preset, policy_for_platform,
     run_solari_lighting_showcase, specular_lobe_sampling_probability, validate_policy,
 };
+use ef_spatial_audio_director::run_spatial_audio_director_showcase;
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
@@ -612,6 +615,10 @@ pub enum VerticalSliceError {
     /// Pillar 30 (Full-Card Commander Corpus, Deck Harvester & XMage/Log Differential Oracles) invariant failed.
     #[error("pillar 30 (full-card commander corpus and log oracles) failed: {0}")]
     FullCardCommanderCorpusAndOracles(String),
+
+    /// Pillar 31 (Multiplayer Pod Server, 3D Spatial Audio Director & Replay Theater Format) invariant failed.
+    #[error("pillar 31 (multiplayer pod, spatial audio and replay) failed: {0}")]
+    MultiplayerPodSpatialAudioAndReplay(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -999,7 +1006,69 @@ pub struct VerticalSliceReport {
     pub live_ai_draft_and_ranked_ops: LiveAiDraftAndRankedOpsReport,
     pub gpu_cloth_hair_studio_and_fv4: GpuClothHairStudioAndFv4Report,
     pub full_card_commander_corpus_and_oracles: FullCardCommanderCorpusAndOraclesReport,
+    pub multiplayer_pod_spatial_audio_and_replay: MultiplayerPodSpatialAudioAndReplayReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 31: Authoritative 4-6p Commander Pod Server,
+/// 3D VBAP/ITD Spatial Audio Director & Versioned Replay Theater Format
+/// (`ef-multiplayer-pod-server`, `ef-spatial-audio-director`, `ef-replay-theater-format`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 31 JSON telemetry report."
+)]
+pub struct MultiplayerPodSpatialAudioAndReplayReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub pod_count: usize,
+    pub pod_4p_framed_packets: usize,
+    pub pod_4p_framed_bytes: usize,
+    pub pod_catchup_verified: bool,
+    pub pod_grace_expiry_verified: bool,
+    pub pod_malformed_token_rejected: bool,
+    pub pod_auto_pass_verified: bool,
+    pub pod_elimination_verified: bool,
+    pub pod_pause_verified: bool,
+    pub pod_zero_hidden_info_leaks: bool,
+    pub pod_spectator_redaction_verified: bool,
+    pub pod_politics_and_duel_bridged: bool,
+    pub pod_directory_audit_digest: u64,
+    pub pod_deterministic: bool,
+    pub audio_all_invariants_passed: bool,
+    pub audio_invariant_check_count: usize,
+    pub audio_fallback_count: usize,
+    pub audio_ducking_db_min: f32,
+    pub audio_stereo_wav_byte_count: usize,
+    pub audio_stereo_wav_sample_rate_hz: u32,
+    pub audio_stereo_clipped_samples: usize,
+    pub audio_surround_clipped_samples: usize,
+    pub audio_nan_or_inf_samples: usize,
+    pub audio_spatial_digest: u64,
+    pub audio_deterministic: bool,
+    pub replay_archive_id: String,
+    pub replay_schema_version: u16,
+    pub replay_frame_count: usize,
+    pub replay_keyframe_count: usize,
+    pub replay_encoded_bytes: usize,
+    pub replay_round_trip_verified: bool,
+    pub replay_corruption_rejected: bool,
+    pub replay_forward_schema_rejected: bool,
+    pub replay_backward_schema_rejected: bool,
+    pub replay_seek_parity_verified: bool,
+    pub replay_ticks_verified: usize,
+    pub replay_max_keyframe_probes: usize,
+    pub replay_avg_deltas_replayed_on_seek_milli: u64,
+    pub replay_spectator_redaction_verified: bool,
+    pub replay_seat_redaction_verified: bool,
+    pub replay_judge_audit_verified: bool,
+    pub replay_broadcast_frames_bridged: usize,
+    pub replay_playback_normal_ms: u64,
+    pub replay_playback_turbo_ms: u64,
+    pub replay_playback_skip_ms: u64,
+    pub replay_deterministic_digest: u64,
+    pub replay_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 30: Full-Card Commander Corpus, Deck Harvester &
@@ -1793,6 +1862,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let gpu_cloth_hair_studio_and_fv4 = run_pillar_29_gpu_cloth_hair_studio_and_fv4()?;
     let full_card_commander_corpus_and_oracles =
         run_pillar_30_full_card_commander_corpus_and_oracles()?;
+    let multiplayer_pod_spatial_audio_and_replay =
+        run_pillar_31_multiplayer_pod_spatial_audio_and_replay()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1848,7 +1919,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && gpu_cloth_hair_studio_and_fv4.status == PillarStatus::Passed
         && gpu_cloth_hair_studio_and_fv4.passed
         && full_card_commander_corpus_and_oracles.status == PillarStatus::Passed
-        && full_card_commander_corpus_and_oracles.passed;
+        && full_card_commander_corpus_and_oracles.passed
+        && multiplayer_pod_spatial_audio_and_replay.status == PillarStatus::Passed
+        && multiplayer_pod_spatial_audio_and_replay.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1883,6 +1956,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         live_ai_draft_and_ranked_ops,
         gpu_cloth_hair_studio_and_fv4,
         full_card_commander_corpus_and_oracles,
+        multiplayer_pod_spatial_audio_and_replay,
         all_pillars_passed,
     })
 }
@@ -6932,6 +7006,153 @@ fn run_pillar_30_full_card_commander_corpus_and_oracles()
         corpus_ratchet_passed: corpus_a.ratchet_result.passed,
         corpus_report_digest_hex: corpus_a.report_digest_hex,
         corpus_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_31_multiplayer_pod_spatial_audio_and_replay()
+-> Result<MultiplayerPodSpatialAudioAndReplayReport, VerticalSliceError> {
+    let pod_a = run_multiplayer_pod_server_showcase();
+    let pod_b = run_multiplayer_pod_server_showcase();
+    let pod_deterministic = pod_a == pod_b;
+    let pod_ok = pod_a.pod_count == 2
+        && pod_a.pod_4p_final_phase == RoomPhase::InMatch
+        && pod_a.pod_6p_final_phase == RoomPhase::InMatch
+        && pod_a.pod_4p_framed_packets > 0
+        && pod_a.pod_4p_framed_bytes > 0
+        && pod_a.reconnect.catchup_verified
+        && pod_a.reconnect.grace_expiry_verified
+        && pod_a.reconnect.malformed_token_rejected
+        && pod_a.timeouts.auto_pass_verified
+        && pod_a.timeouts.elimination_verified
+        && pod_a.timeouts.pause_verified
+        && pod_a.security.zero_hidden_info_leaks
+        && pod_a.security.spectator_redaction_verified
+        && pod_a.security.politics_and_duel_bridged
+        && pod_a.directory_audit_digest != 0
+        && pod_deterministic;
+
+    let audio_a = run_spatial_audio_director_showcase();
+    let audio_b = run_spatial_audio_director_showcase();
+    let audio_deterministic = audio_a.spatial_digest == audio_b.spatial_digest
+        && audio_a.stereo_wav_fnv1a_checksum == audio_b.stereo_wav_fnv1a_checksum
+        && audio_a.surround_fnv1a_checksum == audio_b.surround_fnv1a_checksum
+        && audio_a == audio_b;
+    let audio_ok = audio_a.all_invariants_passed
+        && audio_a.invariant_checks.len() >= 7
+        && audio_a.fallback_count == 3
+        && audio_a.stereo_wav_byte_count > 0
+        && audio_a.stereo_wav_sample_rate_hz == 24_000
+        && audio_a.metrics.stereo_clipped_samples == 0
+        && audio_a.metrics.surround_clipped_samples == 0
+        && audio_a.metrics.nan_or_inf_samples == 0
+        && audio_a.metrics.doppler_max_deviation == 0.0
+        && audio_a.spatial_digest != 0
+        && audio_deterministic;
+
+    let replay_a = run_replay_theater_showcase();
+    let replay_b = run_replay_theater_showcase();
+    let replay_deterministic =
+        replay_a.deterministic_digest == replay_b.deterministic_digest && replay_a == replay_b;
+    let replay_ok = replay_a.round_trip_verified
+        && replay_a.corruption_rejected
+        && replay_a.forward_schema_rejected
+        && replay_a.backward_schema_rejected
+        && replay_a.seek_parity_verified
+        && replay_a.spectator_redaction_verified
+        && replay_a.seat_redaction_verified
+        && replay_a.judge_audit_verified
+        && replay_a.broadcast_frames_bridged == 2
+        && replay_a.playback_skip_ms == 0
+        && replay_a.playback_turbo_ms < replay_a.playback_normal_ms
+        && replay_a.encoded_bytes > 0
+        && replay_a.keyframe_count > 0
+        && replay_a.deterministic_digest != 0
+        && replay_deterministic;
+
+    let passed = pod_ok && audio_ok && replay_ok;
+    if !passed {
+        return Err(VerticalSliceError::MultiplayerPodSpatialAudioAndReplay(
+            format!(
+                "pillar 31 failed: pod_ok={pod_ok} (pods={}, pkts={}, det={pod_deterministic}), audio_ok={audio_ok} (inv={}, fallbacks={}, wav={}, det={audio_deterministic}), replay_ok={replay_ok} (frames={}, seek={}, skip={}, det={replay_deterministic})",
+                pod_a.pod_count,
+                pod_a.pod_4p_framed_packets,
+                audio_a.invariant_checks.len(),
+                audio_a.fallback_count,
+                audio_a.stereo_wav_byte_count,
+                replay_a.frame_count,
+                replay_a.seek_parity_verified,
+                replay_a.playback_skip_ms,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "pod={}|audio={}|replay={}|{passed}",
+            pod_a.directory_audit_digest, audio_a.spatial_digest, replay_a.deterministic_digest,
+        )
+        .as_bytes(),
+    );
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "avg_deltas_replayed_on_seek is a small non-negative finite average; milli-units round-trip losslessly through serde_json."
+    )]
+    let replay_avg_deltas_replayed_on_seek_milli =
+        (replay_a.avg_deltas_replayed_on_seek.max(0.0) * 1000.0).round() as u64;
+
+    Ok(MultiplayerPodSpatialAudioAndReplayReport {
+        status: PillarStatus::Passed,
+        passed,
+        pod_count: pod_a.pod_count,
+        pod_4p_framed_packets: pod_a.pod_4p_framed_packets,
+        pod_4p_framed_bytes: pod_a.pod_4p_framed_bytes,
+        pod_catchup_verified: pod_a.reconnect.catchup_verified,
+        pod_grace_expiry_verified: pod_a.reconnect.grace_expiry_verified,
+        pod_malformed_token_rejected: pod_a.reconnect.malformed_token_rejected,
+        pod_auto_pass_verified: pod_a.timeouts.auto_pass_verified,
+        pod_elimination_verified: pod_a.timeouts.elimination_verified,
+        pod_pause_verified: pod_a.timeouts.pause_verified,
+        pod_zero_hidden_info_leaks: pod_a.security.zero_hidden_info_leaks,
+        pod_spectator_redaction_verified: pod_a.security.spectator_redaction_verified,
+        pod_politics_and_duel_bridged: pod_a.security.politics_and_duel_bridged,
+        pod_directory_audit_digest: pod_a.directory_audit_digest,
+        pod_deterministic,
+        audio_all_invariants_passed: audio_a.all_invariants_passed,
+        audio_invariant_check_count: audio_a.invariant_checks.len(),
+        audio_fallback_count: audio_a.fallback_count,
+        audio_ducking_db_min: audio_a.ducking_db_min,
+        audio_stereo_wav_byte_count: audio_a.stereo_wav_byte_count,
+        audio_stereo_wav_sample_rate_hz: audio_a.stereo_wav_sample_rate_hz,
+        audio_stereo_clipped_samples: audio_a.metrics.stereo_clipped_samples,
+        audio_surround_clipped_samples: audio_a.metrics.surround_clipped_samples,
+        audio_nan_or_inf_samples: audio_a.metrics.nan_or_inf_samples,
+        audio_spatial_digest: audio_a.spatial_digest,
+        audio_deterministic,
+        replay_archive_id: replay_a.archive_id,
+        replay_schema_version: replay_a.schema_version,
+        replay_frame_count: replay_a.frame_count,
+        replay_keyframe_count: replay_a.keyframe_count,
+        replay_encoded_bytes: replay_a.encoded_bytes,
+        replay_round_trip_verified: replay_a.round_trip_verified,
+        replay_corruption_rejected: replay_a.corruption_rejected,
+        replay_forward_schema_rejected: replay_a.forward_schema_rejected,
+        replay_backward_schema_rejected: replay_a.backward_schema_rejected,
+        replay_seek_parity_verified: replay_a.seek_parity_verified,
+        replay_ticks_verified: replay_a.ticks_verified,
+        replay_max_keyframe_probes: replay_a.max_keyframe_probes,
+        replay_avg_deltas_replayed_on_seek_milli,
+        replay_spectator_redaction_verified: replay_a.spectator_redaction_verified,
+        replay_seat_redaction_verified: replay_a.seat_redaction_verified,
+        replay_judge_audit_verified: replay_a.judge_audit_verified,
+        replay_broadcast_frames_bridged: replay_a.broadcast_frames_bridged,
+        replay_playback_normal_ms: replay_a.playback_normal_ms,
+        replay_playback_turbo_ms: replay_a.playback_turbo_ms,
+        replay_playback_skip_ms: replay_a.playback_skip_ms,
+        replay_deterministic_digest: replay_a.deterministic_digest,
+        replay_deterministic,
         pillar_digest,
     })
 }

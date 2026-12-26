@@ -87,6 +87,7 @@ ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }
 ef-mtg-subgames = { workspace = true }
 ef-mtg-tutorial = { workspace = true }
+ef-multiplayer-pod-server = { workspace = true }
 ef-net-commander = { workspace = true }
 ef-net-session-sync = { workspace = true }
 ef-net-transport = { workspace = true }
@@ -98,6 +99,7 @@ ef-ranked-season-ops = { workspace = true }
 ef-release-packager = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 ef-render-viewport-plan = { workspace = true }
+ef-replay-theater-format = { workspace = true }
 ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
@@ -106,6 +108,7 @@ ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
 ef-shader-lab = { workspace = true }
 ef-solari-lighting = { workspace = true }
+ef-spatial-audio-director = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-stage3d-theater-player = { workspace = true }
