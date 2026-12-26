@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 54,
+  "forbid_unsafe_game_crates": 57,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -34,6 +34,7 @@
     "ef-mtg-deckbuilder",
     "ef-mtg-full-rules-audit",
     "ef-mtg-mechanics",
+    "ef-multiplayer-pod-server",
     "ef-net-session-sync",
     "ef-net-transport",
     "ef-neural-render-frontier",
@@ -43,10 +44,12 @@
     "ef-ranked-season-ops",
     "ef-release-packager",
     "ef-render-viewport-plan",
+    "ef-replay-theater-format",
     "ef-roguelike-run-engine",
     "ef-set-ingest-cli",
     "ef-shader-lab",
     "ef-solari-lighting",
+    "ef-spatial-audio-director",
     "ef-spectator-broadcast-ui",
     "ef-stage3d-theater-player",
     "ef-story-campaign-ux",

@@ -44,7 +44,7 @@ impl From<CliPlayMode> for PlayMode {
     long_about = None
 )]
 struct Cli {
-    /// Run all 30 vertical-slice pillars headlessly and print JSON telemetry (default).
+    /// Run all 31 vertical-slice pillars headlessly and print JSON telemetry (default).
     #[arg(long, conflicts_with_all = ["render_offscreen", "play_mode"])]
     headless_vertical_slice: bool,
 

@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (122 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (126 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -242,6 +242,8 @@ unit_groups! {
     "Run the 8-player Booster Draft, 6-pack Sealed Pool, and HSR Planar Set draft showcase.", DraftCmd, #[command(name = "sealed-showcase")] SealedShowcase;
     "Run the ranked season ops showcase (Glicko-2, 4p zero-sum, rewards, soft reset, matchmaking, telemetry).", RankedCmd, #[command(name = "season-showcase")] SeasonShowcase;
     "Run the declarative Asset Studio CLI bridge workflow showcase across all 7 studio crates.", StudioCmd, #[command(name = "workflow-showcase")] WorkflowShowcase;
+    "Run the authoritative 4-6p Commander pod server showcase (clocks, reconnect, redaction, directory).", MultiplayerCmd, #[command(name = "pod-showcase")] PodShowcase;
+    "Run the versioned replay theater format showcase (EFRP, O(log K) seek parity, redaction, commentary).", ReplayCmd, #[command(name = "theater-showcase")] TheaterShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -331,7 +333,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G41).
+    /// Extended QA soak and milestone readiness gates (G25-G42).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -415,6 +417,12 @@ enum GroupCmd {
     /// Full-card Commander deck harvester, XMage/log oracle, and 28k set-cover corpus (G41).
     #[command(subcommand)]
     Commander(CommanderCmd),
+    /// Authoritative 4-6p Commander pod server showcase (G42).
+    #[command(subcommand)]
+    Multiplayer(MultiplayerCmd),
+    /// Versioned replay theater format showcase (G42).
+    #[command(subcommand)]
+    Replay(ReplayCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -471,7 +479,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (101 checks).
+    /// Run the full CI verification gate (105 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -856,6 +864,9 @@ enum AudioCmd {
     /// Run the offline HOYO-MiX & Voicebox audio playback bridge showcase.
     #[command(name = "playback-showcase")]
     PlaybackShowcase,
+    /// Run the 3D VBAP 5.1 + Woodworth ITD spatial audio director showcase (G42).
+    #[command(name = "spatial-showcase")]
+    SpatialShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum NetCmd {
@@ -959,6 +970,9 @@ enum QaCmd {
     /// Check G41 Commander deck harvester, XMage/log differential oracle, and 28k full-card corpus readiness.
     #[command(name = "g41-readiness")]
     G41Readiness,
+    /// Check G42 multiplayer pod server, 3D spatial audio director, and replay theater format readiness.
+    #[command(name = "g42-readiness")]
+    G42Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1528,6 +1542,18 @@ pub enum CliCommand {
     QaG41Readiness {
         mode: CliOutputMode,
     },
+    MultiplayerPodShowcase {
+        mode: CliOutputMode,
+    },
+    AudioSpatialShowcase {
+        mode: CliOutputMode,
+    },
+    ReplayTheaterShowcase {
+        mode: CliOutputMode,
+    },
+    QaG42Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1885,6 +1911,7 @@ impl GroupCmd {
                 mode,
             },
             Self::Audio(AudioCmd::PlaybackShowcase) => CliCommand::AudioPlaybackShowcase { mode },
+            Self::Audio(AudioCmd::SpatialShowcase) => CliCommand::AudioSpatialShowcase { mode },
             Self::Voice(VoiceCmd::Resolve) => CliCommand::VoiceResolve { mode },
             Self::Vfx(VfxCmd::Compile) => CliCommand::VfxCompile { mode },
             Self::Roguelike(RoguelikeCmd::Simulate { seed, ascension }) => {
@@ -1946,6 +1973,11 @@ impl GroupCmd {
                 CliCommand::CommanderFullCorpusShowcase { mode }
             }
             Self::Qa(QaCmd::G41Readiness) => CliCommand::QaG41Readiness { mode },
+            Self::Multiplayer(MultiplayerCmd::PodShowcase) => {
+                CliCommand::MultiplayerPodShowcase { mode }
+            }
+            Self::Replay(ReplayCmd::TheaterShowcase) => CliCommand::ReplayTheaterShowcase { mode },
+            Self::Qa(QaCmd::G42Readiness) => CliCommand::QaG42Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2845,6 +2877,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG41Readiness { mode } => {
             exec_unit("check_g41_commander_corpus_readiness", mode)
+        }
+        CliCommand::MultiplayerPodShowcase { mode } => {
+            exec_unit("run_multiplayer_pod_server_showcase", mode)
+        }
+        CliCommand::AudioSpatialShowcase { mode } => {
+            exec_unit("run_spatial_audio_director_showcase", mode)
+        }
+        CliCommand::ReplayTheaterShowcase { mode } => {
+            exec_unit("run_replay_theater_showcase", mode)
+        }
+        CliCommand::QaG42Readiness { mode } => {
+            exec_unit("check_g42_pod_audio_replay_readiness", mode)
         }
     }
 }

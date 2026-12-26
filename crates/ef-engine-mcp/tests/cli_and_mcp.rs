@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 122, "expected exactly 122 MCP tools");
+    assert_eq!(tools.len(), 126, "expected exactly 126 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -237,6 +237,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_xmage_log_oracle_showcase",
         "run_full_card_commander_corpus_showcase",
         "check_g41_commander_corpus_readiness",
+        "run_multiplayer_pod_server_showcase",
+        "run_spatial_audio_director_showcase",
+        "run_replay_theater_showcase",
+        "check_g42_pod_audio_replay_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -368,7 +372,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(101));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(105));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1279,7 +1283,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(122));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(126));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1295,8 +1299,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(122));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(122));
+    assert_eq!(list_json["count"].as_u64(), Some(126));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(126));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1310,7 +1314,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(101));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(105));
+    assert_eq!(
+        verify_json["checks"][101]["name"].as_str(),
+        Some("g42_multiplayer_pod_server")
+    );
+    assert_eq!(verify_json["checks"][101]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][102]["name"].as_str(),
+        Some("g42_spatial_audio_director")
+    );
+    assert_eq!(verify_json["checks"][102]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][103]["name"].as_str(),
+        Some("g42_replay_theater_format")
+    );
+    assert_eq!(verify_json["checks"][103]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][104]["name"].as_str(),
+        Some("g42_pod_audio_replay_readiness")
+    );
+    assert_eq!(verify_json["checks"][104]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][97]["name"].as_str(),
         Some("g41_commander_deck_harvester")
@@ -4122,6 +4146,104 @@ fn g41_commander_corpus_and_oracles_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g41 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g42_pod_audio_replay_tools_and_cli_work_end_to_end() {
+    let pod = call_tool_rpc(4201, "run_multiplayer_pod_server_showcase", json!({}));
+    assert_eq!(pod["passed"].as_bool(), Some(true));
+    assert_eq!(pod["deterministic"].as_bool(), Some(true));
+    assert_eq!(pod["pod_count"].as_u64(), Some(2));
+    assert!(pod["pod_4p_framed_packets"].as_u64().unwrap_or(0) > 0);
+    assert!(pod["pod_4p_framed_bytes"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(pod["reconnect"]["catchup_verified"].as_bool(), Some(true));
+    assert_eq!(
+        pod["reconnect"]["grace_expiry_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        pod["reconnect"]["malformed_token_rejected"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(pod["timeouts"]["auto_pass_verified"].as_bool(), Some(true));
+    assert_eq!(
+        pod["timeouts"]["elimination_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(pod["timeouts"]["pause_verified"].as_bool(), Some(true));
+    assert_eq!(
+        pod["security"]["zero_hidden_info_leaks"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        pod["security"]["spectator_redaction_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        pod["security"]["politics_and_duel_bridged"].as_bool(),
+        Some(true)
+    );
+
+    let audio = call_tool_rpc(4202, "run_spatial_audio_director_showcase", json!({}));
+    assert_eq!(audio["passed"].as_bool(), Some(true));
+    assert_eq!(audio["deterministic"].as_bool(), Some(true));
+    assert_eq!(audio["all_invariants_passed"].as_bool(), Some(true));
+    assert!(audio["invariant_check_count"].as_u64().unwrap_or(0) >= 7);
+    assert_eq!(audio["fallback_count"].as_u64(), Some(3));
+    assert_eq!(audio["stereo_wav_sample_rate_hz"].as_u64(), Some(24_000));
+    assert!(audio["stereo_wav_byte_count"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(audio["stereo_clipped_samples"].as_u64(), Some(0));
+    assert_eq!(audio["surround_clipped_samples"].as_u64(), Some(0));
+    assert_eq!(audio["nan_or_inf_samples"].as_u64(), Some(0));
+
+    let replay = call_tool_rpc(4203, "run_replay_theater_showcase", json!({}));
+    assert_eq!(replay["passed"].as_bool(), Some(true));
+    assert_eq!(replay["deterministic"].as_bool(), Some(true));
+    assert_eq!(replay["round_trip_verified"].as_bool(), Some(true));
+    assert_eq!(replay["corruption_rejected"].as_bool(), Some(true));
+    assert_eq!(replay["forward_schema_rejected"].as_bool(), Some(true));
+    assert_eq!(replay["backward_schema_rejected"].as_bool(), Some(true));
+    assert_eq!(replay["seek_parity_verified"].as_bool(), Some(true));
+    assert_eq!(replay["spectator_redaction_verified"].as_bool(), Some(true));
+    assert_eq!(replay["seat_redaction_verified"].as_bool(), Some(true));
+    assert_eq!(replay["judge_audit_verified"].as_bool(), Some(true));
+    assert_eq!(replay["broadcast_frames_bridged"].as_u64(), Some(2));
+    assert_eq!(replay["playback_skip_ms"].as_u64(), Some(0));
+    assert!(
+        replay["playback_turbo_ms"].as_u64().unwrap_or(u64::MAX)
+            < replay["playback_normal_ms"].as_u64().unwrap_or(0)
+    );
+
+    let readiness = call_tool_rpc(4204, "check_g42_pod_audio_replay_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["pod_server_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["spatial_audio_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["replay_theater_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["multiplayer", "pod-showcase", "--json"].as_slice(),
+        ["audio", "spatial-showcase", "--json"].as_slice(),
+        ["replay", "theater-showcase", "--json"].as_slice(),
+        ["qa", "g42-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g42 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g42 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

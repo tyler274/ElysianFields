@@ -1,0 +1,19 @@
+[package]
+name = "ef-spatial-audio-director"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "3D HRTF/VBAP spatial audio director bridging HOYO-MiX boss-phase stems, Stage3D positions, distance attenuation, and ducking."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-audio-director.workspace = true
+ef-audio-playback-bridge.workspace = true
+ef-voice-cast-bridge.workspace = true
+ef-stage3d-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
