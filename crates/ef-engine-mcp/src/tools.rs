@@ -1,4 +1,4 @@
-//! Fifty-seven typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Sixty-one typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -41,6 +41,9 @@ use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
     penacony_mythic_asset_inputs,
 };
+use ef_commander_ai_playtest::{
+    TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
+};
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
 use ef_diff_gui::run_gui_diff_suite;
@@ -62,6 +65,7 @@ use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
 };
+use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
 use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
@@ -146,6 +150,7 @@ use ef_scene_studio::{
 };
 use ef_set_ingest_cli::run_multi_set_ingest_showcase;
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
+use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_vfx_timeline::{
     AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
@@ -300,7 +305,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 57 registered typed tool definitions with JSON Schemas.
+/// Returns all 61 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -401,7 +406,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 39-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, and delayed spectator broadcast + integer win-prob + clip bookmark gate.",
+            description: "Run full 42-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, and 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1026,10 +1031,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_live_client_loop",
+            description: "Drive ef-live-client-loop::run_live_client_loop_showcase() and verify all 10 client screens, pause/resume/reconnect lifecycle guards, mode smoke checks, and replay determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_stage3d_theater_player",
+            description: "Drive ef-stage3d-theater-player::run_stage3d_theater_showcase() and verify synchronized act playback, visemes, camera shots, Spoiler Firewall safety, commercial audio licensing gate, and 0 ms SkipInstant blocking.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_commander_ai_playtest",
+            description: "Drive ef-commander-ai-playtest::run_commander_ai_playtest_showcase() and verify 24-pod seeded 4-player Commander AI fairness, exact 10_000 bps win-rate conservation, CR 104.4b loop-guard reporting, zero hidden-zone leaks, and replay determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g26_playable_vertical_readiness",
+            description: "Aggregate G26 live client loop, Stage3D theater player, and 4-player Commander AI playtest invariants into one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 57 typed tools with JSON arguments.
+/// Strictly dispatches one of the 61 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1099,6 +1140,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_multi_set_ingest_plan" => handle_run_multi_set_ingest_plan(&map),
         "simulate_spectator_broadcast" => handle_simulate_spectator_broadcast(&map),
         "check_g25_platform_readiness" => handle_check_g25_platform_readiness(&map),
+        "run_live_client_loop" => handle_run_live_client_loop(&map),
+        "run_stage3d_theater_player" => handle_run_stage3d_theater_player(&map),
+        "run_commander_ai_playtest" => handle_run_commander_ai_playtest(&map),
+        "check_g26_playable_vertical_readiness" => {
+            handle_check_g26_playable_vertical_readiness(&map)
+        }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2584,6 +2631,31 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": spectator_broadcast_detail,
     }));
 
+    // 40. Live client loop 10-screen FSM, pause/resume/reconnect lifecycle & determinism.
+    let (live_client_loop_ok, live_client_loop_detail) = run_live_client_loop_ci_check();
+    checks.push(json!({
+        "name": "live_client_loop_screens_and_lifecycle",
+        "passed": live_client_loop_ok,
+        "detail": live_client_loop_detail,
+    }));
+
+    // 41. Stage3D theater player Spoiler Firewall, Commercial gate & 0 ms SkipInstant.
+    let (stage3d_theater_ok, stage3d_theater_detail) = run_stage3d_theater_ci_check();
+    checks.push(json!({
+        "name": "stage3d_theater_spoiler_and_commercial_gate",
+        "passed": stage3d_theater_ok,
+        "detail": stage3d_theater_detail,
+    }));
+
+    // 42. 24-pod seeded 4p Commander AI fairness, 10_000 bps conservation & replay parity.
+    let (commander_ai_playtest_ok, commander_ai_playtest_detail) =
+        run_commander_ai_playtest_ci_check();
+    checks.push(json!({
+        "name": "commander_ai_playtest_fairness_and_determinism",
+        "passed": commander_ai_playtest_ok,
+        "detail": commander_ai_playtest_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2643,6 +2715,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && pass_descriptors_ok
         && multiset_ingest_ok
         && spectator_broadcast_ok
+        && live_client_loop_ok
+        && stage3d_theater_ok
+        && commander_ai_playtest_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -7872,6 +7947,280 @@ fn run_spectator_broadcast_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("spectator broadcast error: {err}")),
+    }
+}
+
+fn handle_run_live_client_loop(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_live_client_loop_showcase();
+    let check_report = run_live_client_loop_showcase();
+    let deterministic = report == check_report && report.final_digest == check_report.final_digest;
+    let all_screens_visited = ClientScreen::ALL
+        .iter()
+        .all(|screen| report.screens_visited.contains(screen));
+    let starts_and_ends_on_title = report.screens_visited.first().copied()
+        == Some(ClientScreen::Title)
+        && report.screens_visited.last().copied() == Some(ClientScreen::Title);
+    let distinct_screen_count = ClientScreen::ALL
+        .iter()
+        .filter(|screen| report.screens_visited.contains(screen))
+        .count();
+    let passed = deterministic
+        && all_screens_visited
+        && starts_and_ends_on_title
+        && report.lifecycle.pause_resume_verified
+        && report.lifecycle.disconnect_reconnect_verified
+        && report.lifecycle.all_modes_verified
+        && report.smoke.all_verified()
+        && report.total_frames >= 10
+        && report.final_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "screen_count": distinct_screen_count,
+        "expected_screen_count": ClientScreen::ALL.len(),
+        "all_screens_visited": all_screens_visited,
+        "starts_and_ends_on_title": starts_and_ends_on_title,
+        "total_frames": report.total_frames,
+        "total_ticks": report.total_ticks,
+        "transition_count": report.transition_count,
+        "pause_resume_verified": report.lifecycle.pause_resume_verified,
+        "disconnect_reconnect_verified": report.lifecycle.disconnect_reconnect_verified,
+        "all_modes_verified": report.lifecycle.all_modes_verified,
+        "smoke_all_verified": report.smoke.all_verified(),
+        "final_digest": report.final_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_run_stage3d_theater_player(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_stage3d_theater_showcase();
+    let check_report = run_stage3d_theater_showcase();
+    let deterministic = report == check_report
+        && report.playback_digest == check_report.playback_digest
+        && report.normal_digest == check_report.normal_digest;
+    let all_camera_shots_used = CameraShotKind::ALL
+        .iter()
+        .all(|shot| report.camera_shots_used.contains(shot));
+    let boss_phase_music_visited = report
+        .music_states_visited
+        .contains(&MusicState::BossPhaseTwoTransition);
+    let turbo_faster_than_normal =
+        report.turbo_duration_ms > 0 && report.normal_duration_ms > report.turbo_duration_ms;
+    let skip_zero_latency = report.skip_duration_ms == 0 && report.skip_blocking_ms == 0;
+    let distinct_mode_digests =
+        report.normal_digest != report.turbo_digest && report.normal_digest != report.skip_digest;
+    let passed = deterministic
+        && report.frame_count == 5
+        && all_camera_shots_used
+        && boss_phase_music_visited
+        && report.all_frames_spoiler_safe
+        && report.commercial_gate_passed
+        && report.commercial_fallback_count == 3
+        && report.vfx_choreography_count >= 2
+        && turbo_faster_than_normal
+        && skip_zero_latency
+        && distinct_mode_digests;
+
+    Ok(json!({
+        "passed": passed,
+        "act_id": report.act_id,
+        "volume_id": report.volume_id,
+        "frame_count": report.frame_count,
+        "normal_duration_ms": report.normal_duration_ms,
+        "turbo_duration_ms": report.turbo_duration_ms,
+        "skip_duration_ms": report.skip_duration_ms,
+        "skip_blocking_ms": report.skip_blocking_ms,
+        "turbo_faster_than_normal": turbo_faster_than_normal,
+        "skip_zero_latency": skip_zero_latency,
+        "all_frames_spoiler_safe": report.all_frames_spoiler_safe,
+        "commercial_gate_passed": report.commercial_gate_passed,
+        "commercial_fallback_count": report.commercial_fallback_count,
+        "camera_shots_used_count": report.camera_shots_used.len(),
+        "all_camera_shots_used": all_camera_shots_used,
+        "boss_phase_music_visited": boss_phase_music_visited,
+        "vfx_choreography_count": report.vfx_choreography_count,
+        "distinct_mode_digests": distinct_mode_digests,
+        "playback_digest": report.playback_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_run_commander_ai_playtest(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_commander_ai_playtest_showcase();
+    let check_report = run_commander_ai_playtest_showcase();
+    let deterministic =
+        report == check_report && report.report_digest == check_report.report_digest;
+    let bps_sum: u32 = report.seat_stats.iter().map(|s| s.win_rate_bps).sum();
+    let wins_sum: usize = report.seat_stats.iter().map(|s| s.wins).sum();
+    let bps_conserved = if report.winners_decided > 0 {
+        bps_sum == AI_PLAYTEST_TOTAL_BPS
+    } else {
+        bps_sum == 0
+    };
+    let passed = deterministic
+        && report.pods_played == 24
+        && wins_sum == report.winners_decided
+        && bps_conserved
+        && report.replay_determinism_ok
+        && report.hidden_info_leaks == 0
+        && report.all_checks_passed
+        && report.report_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "pods_played": report.pods_played,
+        "winners_decided": report.winners_decided,
+        "loop_draws": report.loop_draws,
+        "win_rate_bps_sum": bps_sum,
+        "expected_bps_total": AI_PLAYTEST_TOTAL_BPS,
+        "bps_conserved": bps_conserved,
+        "max_seat_skew_bps": report.max_seat_skew_bps,
+        "replay_determinism_ok": report.replay_determinism_ok,
+        "hidden_info_leaks": report.hidden_info_leaks,
+        "all_checks_passed": report.all_checks_passed,
+        "report_digest": report.report_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_check_g26_playable_vertical_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let client_loop = handle_run_live_client_loop(&empty)?;
+    let theater_player = handle_run_stage3d_theater_player(&empty)?;
+    let commander_ai = handle_run_commander_ai_playtest(&empty)?;
+
+    let live_client_loop_ready = client_loop["passed"].as_bool() == Some(true);
+    let stage3d_theater_ready = theater_player["passed"].as_bool() == Some(true);
+    let commander_ai_playtest_ready = commander_ai["passed"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !live_client_loop_ready {
+        blocking_issues.push("live_client_loop_failed".to_owned());
+    }
+    if !stage3d_theater_ready {
+        blocking_issues.push("stage3d_theater_player_failed".to_owned());
+    }
+    if !commander_ai_playtest_ready {
+        blocking_issues.push("commander_ai_playtest_failed".to_owned());
+    }
+
+    let passed = live_client_loop_ready
+        && stage3d_theater_ready
+        && commander_ai_playtest_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            client_loop["final_digest"].as_u64().unwrap_or(0),
+            theater_player["playback_digest"].as_u64().unwrap_or(0),
+            commander_ai["report_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    Ok(json!({
+        "passed": passed,
+        "live_client_loop_ready": live_client_loop_ready,
+        "stage3d_theater_ready": stage3d_theater_ready,
+        "commander_ai_playtest_ready": commander_ai_playtest_ready,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "live_client_loop": {
+            "screen_count": client_loop["screen_count"],
+            "total_frames": client_loop["total_frames"],
+            "pause_resume_verified": client_loop["pause_resume_verified"],
+            "disconnect_reconnect_verified": client_loop["disconnect_reconnect_verified"],
+            "final_digest": client_loop["final_digest"],
+        },
+        "stage3d_theater_player": {
+            "act_id": theater_player["act_id"],
+            "frame_count": theater_player["frame_count"],
+            "all_frames_spoiler_safe": theater_player["all_frames_spoiler_safe"],
+            "commercial_gate_passed": theater_player["commercial_gate_passed"],
+            "skip_blocking_ms": theater_player["skip_blocking_ms"],
+            "playback_digest": theater_player["playback_digest"],
+        },
+        "commander_ai_playtest": {
+            "pods_played": commander_ai["pods_played"],
+            "winners_decided": commander_ai["winners_decided"],
+            "loop_draws": commander_ai["loop_draws"],
+            "bps_conserved": commander_ai["bps_conserved"],
+            "hidden_info_leaks": commander_ai["hidden_info_leaks"],
+            "report_digest": commander_ai["report_digest"],
+        },
+    }))
+}
+
+fn run_live_client_loop_ci_check() -> (bool, String) {
+    match handle_run_live_client_loop(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "screens={}/{}, frames={}, pause_resume={}, reconnect={}, modes_ok={}, det={}",
+                v["screen_count"].as_u64().unwrap_or(0),
+                v["expected_screen_count"].as_u64().unwrap_or(0),
+                v["total_frames"].as_u64().unwrap_or(0),
+                v["pause_resume_verified"].as_bool().unwrap_or(false),
+                v["disconnect_reconnect_verified"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["all_modes_verified"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("live client loop error: {err}")),
+    }
+}
+
+fn run_stage3d_theater_ci_check() -> (bool, String) {
+    match handle_run_stage3d_theater_player(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "frames={}, shots={}, spoiler_safe={}, commercial_ok={}, fallbacks={}, skip_blocking_ms={}, det={}",
+                v["frame_count"].as_u64().unwrap_or(0),
+                v["camera_shots_used_count"].as_u64().unwrap_or(0),
+                v["all_frames_spoiler_safe"].as_bool().unwrap_or(false),
+                v["commercial_gate_passed"].as_bool().unwrap_or(false),
+                v["commercial_fallback_count"].as_u64().unwrap_or(0),
+                v["skip_blocking_ms"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("stage3d theater player error: {err}")),
+    }
+}
+
+fn run_commander_ai_playtest_ci_check() -> (bool, String) {
+    match handle_run_commander_ai_playtest(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "pods={}, winners={}, loop_draws={}, bps_sum={}, leaks={}, replay_ok={}, det={}",
+                v["pods_played"].as_u64().unwrap_or(0),
+                v["winners_decided"].as_u64().unwrap_or(0),
+                v["loop_draws"].as_u64().unwrap_or(0),
+                v["win_rate_bps_sum"].as_u64().unwrap_or(0),
+                v["hidden_info_leaks"].as_u64().unwrap_or(u64::MAX),
+                v["replay_determinism_ok"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("commander AI playtest error: {err}")),
     }
 }
 

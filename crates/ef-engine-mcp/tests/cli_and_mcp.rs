@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (57 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (61 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 57, "expected exactly 57 MCP tools");
+    assert_eq!(tools.len(), 61, "expected exactly 61 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -172,6 +172,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_multi_set_ingest_plan",
         "simulate_spectator_broadcast",
         "check_g25_platform_readiness",
+        "run_live_client_loop",
+        "run_stage3d_theater_player",
+        "run_commander_ai_playtest",
+        "check_g26_playable_vertical_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -303,7 +307,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(39));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(42));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1214,7 +1218,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(57));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(61));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1230,8 +1234,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(57));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(57));
+    assert_eq!(list_json["count"].as_u64(), Some(61));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(61));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1245,7 +1249,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(39));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(42));
     assert_eq!(
         verify_json["checks"][30]["name"].as_str(),
         Some("roguelike_run_engine_and_daily_seed")
@@ -1291,6 +1295,21 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         Some("spectator_broadcast_delay_winprob_and_clips")
     );
     assert_eq!(verify_json["checks"][38]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][39]["name"].as_str(),
+        Some("live_client_loop_screens_and_lifecycle")
+    );
+    assert_eq!(verify_json["checks"][39]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][40]["name"].as_str(),
+        Some("stage3d_theater_spoiler_and_commercial_gate")
+    );
+    assert_eq!(verify_json["checks"][40]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][41]["name"].as_str(),
+        Some("commander_ai_playtest_fairness_and_determinism")
+    );
+    assert_eq!(verify_json["checks"][41]["passed"].as_bool(), Some(true));
     assert_eq!(verify_json["judge_passed"].as_u64(), Some(20));
     assert_eq!(verify_json["games_played"].as_u64(), Some(120));
     assert_eq!(verify_json["violations"].as_array().map(Vec::len), Some(0));
@@ -2541,6 +2560,82 @@ fn g25_platform_bridge_ingest_and_broadcast_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g25 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g26_client_loop_theater_and_commander_ai_tools_pass_end_to_end() {
+    let client = call_tool_rpc(260, "run_live_client_loop", json!({}));
+    assert_eq!(client["passed"].as_bool(), Some(true));
+    assert_eq!(client["screen_count"].as_u64(), Some(10));
+    assert_eq!(client["expected_screen_count"].as_u64(), Some(10));
+    assert_eq!(client["all_screens_visited"].as_bool(), Some(true));
+    assert_eq!(client["starts_and_ends_on_title"].as_bool(), Some(true));
+    assert_eq!(client["pause_resume_verified"].as_bool(), Some(true));
+    assert_eq!(
+        client["disconnect_reconnect_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(client["all_modes_verified"].as_bool(), Some(true));
+    assert_eq!(client["smoke_all_verified"].as_bool(), Some(true));
+    assert_eq!(client["deterministic"].as_bool(), Some(true));
+
+    let theater = call_tool_rpc(261, "run_stage3d_theater_player", json!({}));
+    assert_eq!(theater["passed"].as_bool(), Some(true));
+    assert_eq!(theater["frame_count"].as_u64(), Some(5));
+    assert_eq!(theater["skip_duration_ms"].as_u64(), Some(0));
+    assert_eq!(theater["skip_blocking_ms"].as_u64(), Some(0));
+    assert_eq!(theater["turbo_faster_than_normal"].as_bool(), Some(true));
+    assert_eq!(theater["skip_zero_latency"].as_bool(), Some(true));
+    assert_eq!(theater["all_frames_spoiler_safe"].as_bool(), Some(true));
+    assert_eq!(theater["commercial_gate_passed"].as_bool(), Some(true));
+    assert_eq!(theater["commercial_fallback_count"].as_u64(), Some(3));
+    assert_eq!(theater["camera_shots_used_count"].as_u64(), Some(5));
+    assert_eq!(theater["all_camera_shots_used"].as_bool(), Some(true));
+    assert_eq!(theater["boss_phase_music_visited"].as_bool(), Some(true));
+    assert_eq!(theater["deterministic"].as_bool(), Some(true));
+
+    let playtest = call_tool_rpc(262, "run_commander_ai_playtest", json!({}));
+    assert_eq!(playtest["passed"].as_bool(), Some(true));
+    assert_eq!(playtest["pods_played"].as_u64(), Some(24));
+    assert_eq!(playtest["expected_bps_total"].as_u64(), Some(10_000));
+    assert_eq!(playtest["bps_conserved"].as_bool(), Some(true));
+    assert_eq!(playtest["replay_determinism_ok"].as_bool(), Some(true));
+    assert_eq!(playtest["hidden_info_leaks"].as_u64(), Some(0));
+    assert_eq!(playtest["all_checks_passed"].as_bool(), Some(true));
+    assert_eq!(playtest["deterministic"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(263, "check_g26_playable_vertical_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["live_client_loop_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["stage3d_theater_ready"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["commander_ai_playtest_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["client", "loop", "--json"].as_slice(),
+        ["theater", "play", "--json"].as_slice(),
+        ["playtest", "commander-ai", "--json"].as_slice(),
+        ["qa", "g26-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g26 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g26 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }
