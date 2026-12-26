@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all nineteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -80,6 +80,12 @@
 //!     (LSS) hair and hosiery-cord primitives, `8DNA` cooperative-vector neural
 //!     BRDF MLP, and multi-layer reservoir splatting disocclusion thresholds
 //!     (`ef-neural-render-frontier`)
+//! 20. Virtual geometry & asset streaming: hierarchical meshlet DAG
+//!     (`64`–`128` tris/cluster), `<= 1.0 px` SSE gap-free cut selection, skinned
+//!     meshlet assemblies, `64 KB` demand-paged cluster residency pool, sparse
+//!     virtual texturing (`16x` anisotropic border `>= 4 px`), per-frame upload
+//!     caps (`<= 4 MiB` Desktop, `<= 1.5 MiB` Mobile/WebGPU), and fence-pinned
+//!     LRU eviction (`ef-virtual-geometry`, `ef-asset-streaming`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -104,6 +110,10 @@ use ef_arena_telemetry_hud::{
 };
 use ef_arena_ux::{ManaSourceSpec, SourcePriority, auto_tap_for_cost};
 use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
+use ef_asset_streaming::{
+    DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME, MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME,
+    run_asset_streaming_showcase,
+};
 use ef_audio_director::{
     CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, MusicCueEvent,
     step_audio_director_showcase,
@@ -263,6 +273,7 @@ use ef_viewport_wgpu_bridge::{
     BindResourceKind, HOSIERY_UNIFORM_BLOCK_SIZE, HosieryUniformBlock,
     build_wgpu_pass_descriptors_showcase,
 };
+use ef_virtual_geometry::{CLUSTER_PAGE_BYTES, DEFAULT_MAX_SSE_PX, run_virtual_geometry_showcase};
 use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
 use ef_vrm_stage::{
     SpeakingState, StageActorRig, StageCameraRig, StagePlaybackMode, StageTheaterController,
@@ -446,6 +457,9 @@ pub enum VerticalSliceError {
     /// Pillar 19 (Neural Rendering Frontier: DVSM, DiffusionRenderer, LSS, coop-vec BRDF & Reservoir Splat) invariant failed.
     #[error("pillar 19 (neural rendering frontier) failed: {0}")]
     NeuralRenderingFrontier(String),
+    /// Pillar 20 (Virtual Geometry & Asset Streaming: meshlet DAG, LOD cut, skinned pool, VT & fence-pinned LRU) invariant failed.
+    #[error("pillar 20 (virtual geometry and streaming) failed: {0}")]
+    VirtualGeometryAndStreaming(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -822,7 +836,47 @@ pub struct VerticalSliceReport {
     pub gpu_arena_formal_and_loom: GpuArenaFormalAndLoomReport,
     pub live_renderer_shader_lab_and_offscreen: LiveRendererShaderLabAndOffscreenReport,
     pub neural_rendering_frontier: NeuralRenderingFrontierReport,
+    pub virtual_geometry_and_streaming: VirtualGeometryAndStreamingReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 20: Virtual Geometry & Asset Streaming
+/// (`ef-virtual-geometry`, `ef-asset-streaming`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 20 JSON telemetry report."
+)]
+pub struct VirtualGeometryAndStreamingReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub dag_cluster_count: usize,
+    pub dag_level_count: u32,
+    pub leaf_triangle_count: u64,
+    pub dag_digest: u64,
+    pub uncut_cluster_count: usize,
+    pub visible_cluster_count: usize,
+    pub max_selected_sse_px: f32,
+    pub skinned_max_bones_used: usize,
+    pub skinned_envelopes_sound: bool,
+    pub far_field_kv_cache_bytes: usize,
+    pub cluster_page_bytes: u64,
+    pub pool_conservation_ok: bool,
+    pub pool_total_bytes: u64,
+    pub pool_resident_pages: usize,
+    pub backend_count: usize,
+    pub aniso_16x_border_valid: bool,
+    pub decoded_feedback_pages: usize,
+    pub desktop_upload_cap_bytes: u64,
+    pub desktop_uploaded_bytes: u64,
+    pub mobile_webgpu_upload_cap_bytes: u64,
+    pub mobile_webgpu_uploaded_bytes: u64,
+    pub archive_verified_pages: u64,
+    pub eviction_safety_verified: bool,
+    pub fv_hooks_all_passed: bool,
+    pub vgeom_deterministic: bool,
+    pub streaming_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 19: Neural Rendering Frontier (`TTB-DVSM`,
@@ -1166,6 +1220,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let live_renderer_shader_lab_and_offscreen =
         run_pillar_18_live_renderer_shader_lab_and_offscreen()?;
     let neural_rendering_frontier = run_pillar_19_neural_rendering_frontier()?;
+    let virtual_geometry_and_streaming = run_pillar_20_virtual_geometry_and_streaming()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1199,7 +1254,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && live_renderer_shader_lab_and_offscreen.status == PillarStatus::Passed
         && live_renderer_shader_lab_and_offscreen.passed
         && neural_rendering_frontier.status == PillarStatus::Passed
-        && neural_rendering_frontier.passed;
+        && neural_rendering_frontier.passed
+        && virtual_geometry_and_streaming.status == PillarStatus::Passed
+        && virtual_geometry_and_streaming.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1223,6 +1280,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         gpu_arena_formal_and_loom,
         live_renderer_shader_lab_and_offscreen,
         neural_rendering_frontier,
+        virtual_geometry_and_streaming,
         all_pillars_passed,
     })
 }
@@ -5040,6 +5098,91 @@ fn run_pillar_19_neural_rendering_frontier()
         reservoir_bg_disoccluded: bg.disoccluded,
         reservoir_ok,
         showcase_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_20_virtual_geometry_and_streaming()
+-> Result<VirtualGeometryAndStreamingReport, VerticalSliceError> {
+    let vgeom_a = run_virtual_geometry_showcase();
+    let vgeom_b = run_virtual_geometry_showcase();
+    let vgeom_deterministic = vgeom_a == vgeom_b;
+
+    let streaming_a = run_asset_streaming_showcase();
+    let streaming_b = run_asset_streaming_showcase();
+    let streaming_deterministic = streaming_a == streaming_b;
+
+    let vgeom_ok = vgeom_deterministic
+        && vgeom_a.dag_cluster_count > 1
+        && vgeom_a.dag_level_count >= 2
+        && vgeom_a.max_selected_sse_px <= DEFAULT_MAX_SSE_PX + 1.0e-5
+        && vgeom_a.skinned_envelopes_sound
+        && vgeom_a.far_field_kv_cache_bytes == 0
+        && vgeom_a.pool_stats.conservation_ok
+        && vgeom_a.pool_stats.total_bytes
+            == (vgeom_a.pool_stats.page_capacity as u64) * CLUSTER_PAGE_BYTES;
+
+    let streaming_ok = streaming_deterministic
+        && streaming_a.backends.len() == 5
+        && streaming_a.aniso_16x_border_valid
+        && streaming_a.decoded_feedback_pages == 3
+        && streaming_a.desktop_uploaded_bytes <= DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME
+        && streaming_a.mobile_webgpu_uploaded_bytes <= MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME
+        && streaming_a.archive_verified_pages == 1
+        && streaming_a.eviction_safety_verified
+        && streaming_a.fv_readiness.all_passed;
+
+    let passed = vgeom_ok && streaming_ok;
+    if !passed {
+        return Err(VerticalSliceError::VirtualGeometryAndStreaming(format!(
+            "pillar 20 failed: vgeom_ok={vgeom_ok} (det={vgeom_deterministic}, max_sse={:.3}), streaming_ok={streaming_ok} (det={streaming_deterministic}, desktop={}B, mobile={}B)",
+            vgeom_a.max_selected_sse_px,
+            streaming_a.desktop_uploaded_bytes,
+            streaming_a.mobile_webgpu_uploaded_bytes,
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            vgeom_a.dag_digest, streaming_a.report_digest, vgeom_a.pool_stats.total_bytes,
+        )
+        .as_bytes(),
+    );
+
+    Ok(VirtualGeometryAndStreamingReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        dag_cluster_count: vgeom_a.dag_cluster_count,
+        dag_level_count: vgeom_a.dag_level_count,
+        leaf_triangle_count: vgeom_a.leaf_triangle_count,
+        dag_digest: vgeom_a.dag_digest,
+        uncut_cluster_count: vgeom_a.uncut_cluster_count,
+        visible_cluster_count: vgeom_a.visible_cluster_count,
+        max_selected_sse_px: vgeom_a.max_selected_sse_px,
+        skinned_max_bones_used: vgeom_a.skinned_max_bones_used,
+        skinned_envelopes_sound: vgeom_a.skinned_envelopes_sound,
+        far_field_kv_cache_bytes: vgeom_a.far_field_kv_cache_bytes,
+        cluster_page_bytes: CLUSTER_PAGE_BYTES,
+        pool_conservation_ok: vgeom_a.pool_stats.conservation_ok,
+        pool_total_bytes: vgeom_a.pool_stats.total_bytes,
+        pool_resident_pages: vgeom_a.pool_stats.resident_pages,
+        backend_count: streaming_a.backends.len(),
+        aniso_16x_border_valid: streaming_a.aniso_16x_border_valid,
+        decoded_feedback_pages: streaming_a.decoded_feedback_pages,
+        desktop_upload_cap_bytes: DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME,
+        desktop_uploaded_bytes: streaming_a.desktop_uploaded_bytes,
+        mobile_webgpu_upload_cap_bytes: MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME,
+        mobile_webgpu_uploaded_bytes: streaming_a.mobile_webgpu_uploaded_bytes,
+        archive_verified_pages: streaming_a.archive_verified_pages,
+        eviction_safety_verified: streaming_a.eviction_safety_verified,
+        fv_hooks_all_passed: streaming_a.fv_readiness.all_passed,
+        vgeom_deterministic,
+        streaming_deterministic,
         pillar_digest,
     })
 }

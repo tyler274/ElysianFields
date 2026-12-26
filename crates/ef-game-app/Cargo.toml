@@ -37,6 +37,7 @@ ef-arena-table-ux = { workspace = true }
 ef-arena-telemetry-hud = { workspace = true }
 ef-arena-ux = { workspace = true }
 ef-asset-baker = { workspace = true }
+ef-asset-streaming = { workspace = true }
 ef-audio-director = { workspace = true }
 ef-bevy-renderer = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
@@ -91,6 +92,7 @@ ef-tabletop-3d = { workspace = true }
 ef-vfx-summon = { workspace = true }
 ef-vfx-timeline = { workspace = true }
 ef-viewport-wgpu-bridge = { workspace = true }
+ef-virtual-geometry = { workspace = true }
 ef-voice-cast-bridge = { workspace = true }
 ef-vrm-stage = { workspace = true }
 serde = { workspace = true }

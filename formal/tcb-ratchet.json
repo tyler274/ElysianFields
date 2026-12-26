@@ -1,8 +1,9 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 30,
+  "forbid_unsafe_game_crates": 32,
   "protected_crates": [
     "ef-arena-telemetry-hud",
+    "ef-asset-streaming",
     "ef-audio-director",
     "ef-bevy-renderer",
     "ef-commander-ai-playtest",
@@ -31,6 +32,7 @@
     "ef-story-campaign-ux",
     "ef-vfx-timeline",
     "ef-viewport-wgpu-bridge",
+    "ef-virtual-geometry",
     "ef-voice-cast-bridge"
   ]
 }

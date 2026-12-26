@@ -1,4 +1,4 @@
-//! Seventy-eight typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Eighty-two typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -25,6 +25,13 @@ use ef_asset_pipeline::{
     BossPhaseTransitionEdge, CompressionFormat, DistributionProfile, GltfVrmAssetSpec,
     HosierySidecarSpec, HumanoidSlot, LodBudget, MaterialManifest, PbrChannelKind, PbrChannelSpec,
     StemKind, VertexSkinSample, validate_asset_manifest,
+};
+use ef_asset_streaming::{
+    AsyncPageIoBackend, DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME, FrameUploadBudget,
+    MIN_ANISO_BORDER_PX_8X_16X, MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME, OfflinePackArchive,
+    PageIoRequest, PageKey, SparsePageTable, StreamingError, UploadPriorityQueue,
+    VirtualTextureDesc, all_backend_descriptors, decode_feedback_buffer,
+    encode_feedback_word_triple, run_asset_streaming_showcase,
 };
 use ef_audio_director::{
     AudioAssetLicense, CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, MusicCueEvent,
@@ -195,6 +202,11 @@ use ef_vfx_timeline::{
 use ef_viewport_wgpu_bridge::{
     BindResourceKind, HOSIERY_UNIFORM_BLOCK_SIZE, HosieryUniformBlock,
     build_wgpu_pass_descriptors_showcase,
+};
+use ef_virtual_geometry::{
+    BoneEnvelope, CLUSTER_PAGE_BYTES, CameraView, ClusterBoneWeight, ClusterResidencyPool,
+    DEFAULT_MAX_SSE_PX, MAX_BONES_PER_CLUSTER, MAX_CLUSTER_TRIS, MIN_CLUSTER_TRIS, MeshInput,
+    MeshletDag, SkinnedMeshletAssembly, run_virtual_geometry_showcase, select_lod_cut,
 };
 use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
 use serde::{Deserialize, Serialize};
@@ -1256,10 +1268,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "build_meshlet_dag_and_lod_cut",
+            description: "Build a hierarchical meshlet DAG (64-128 tris/cluster, monotonic error, bounding spheres, normal cones) and select a deterministic <= 1.0 px SSE gap-free LOD cut with frustum and backface normal-cone culling.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_skinned_meshlet_pool",
+            description: "Build a skinned meshlet assembly (bounded bone palettes, conservative animation-envelope bounds) and audit a 64 KB demand-paged cluster residency pool backed by ef-gpu-arena-verifier.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_virtual_texture_streaming",
+            description: "Plan GPU-driven virtual texturing (16x anisotropic border >= 4 px, sparse page table, feedback decode), enforce per-frame upload caps (<= 4 MiB Desktop, <= 1.5 MiB Mobile/WebGPU), and audit fence-pinned LRU eviction plus OfflinePackArchive checksums.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g31_vgeom_streaming_readiness",
+            description: "Drive ef-virtual-geometry::run_virtual_geometry_showcase() and ef-asset-streaming::run_asset_streaming_showcase() to emit one deterministic G31 virtual-geometry and asset-streaming readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 78 typed tools with JSON arguments.
+/// Strictly dispatches one of the 82 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1356,6 +1404,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "build_diffusion_relight_manifest" => handle_build_diffusion_relight_manifest(&map),
         "audit_lss_and_coop_vec_brdf" => handle_audit_lss_and_coop_vec_brdf(&map),
         "check_g30_neural_frontier_readiness" => handle_check_g30_neural_frontier_readiness(&map),
+        "build_meshlet_dag_and_lod_cut" => handle_build_meshlet_dag_and_lod_cut(&map),
+        "audit_skinned_meshlet_pool" => handle_audit_skinned_meshlet_pool(&map),
+        "plan_virtual_texture_streaming" => handle_plan_virtual_texture_streaming(&map),
+        "check_g31_vgeom_streaming_readiness" => handle_check_g31_vgeom_streaming_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -3042,6 +3094,67 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "name": "g30_neural_frontier_readiness",
         "passed": g30_readiness_ok,
         "detail": g30_readiness_detail,
+    }));
+
+    // 58. Hierarchical meshlet DAG & <= 1.0 px SSE LOD cut bounds.
+    let vgeom_cut_val = handle_build_meshlet_dag_and_lod_cut(&serde_json::Map::new());
+    let (vgeom_cut_ok, vgeom_cut_detail) = format_vgeom_cut_ci_result(&vgeom_cut_val);
+    checks.push(json!({
+        "name": "meshlet_dag_sse_cut_bounds",
+        "passed": vgeom_cut_ok,
+        "detail": vgeom_cut_detail,
+    }));
+
+    // 59. Skinned meshlet assembly & 64 KB cluster residency pool audit.
+    let vgeom_pool_val = handle_audit_skinned_meshlet_pool(&serde_json::Map::new());
+    let (vgeom_pool_ok, vgeom_pool_detail) = format_vgeom_pool_ci_result(&vgeom_pool_val);
+    checks.push(json!({
+        "name": "skinned_meshlet_64kb_pool_audit",
+        "passed": vgeom_pool_ok,
+        "detail": vgeom_pool_detail,
+    }));
+
+    // 60. Virtual-texture upload budgets, async archive checksums & fence-pinned LRU eviction.
+    let vt_plan_val = handle_plan_virtual_texture_streaming(&serde_json::Map::new());
+    let (vt_plan_ok, vt_plan_detail) = format_vt_plan_ci_result(&vt_plan_val);
+    checks.push(json!({
+        "name": "virtual_texture_budget_and_fence_lru",
+        "passed": vt_plan_ok,
+        "detail": vt_plan_detail,
+    }));
+
+    // 61. Aggregated G31 virtual-geometry and asset-streaming readiness report.
+    let (g31_readiness_ok, g31_readiness_detail) = match (
+        &vgeom_cut_val,
+        &vgeom_pool_val,
+        &vt_plan_val,
+    ) {
+        (Ok(cut), Ok(pool), Ok(vt)) => {
+            let readiness = aggregate_g31_readiness(cut, pool, vt);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "vgeom_cut={}, skinned_pool={}, vt_streaming={}, kv_cache={}B, blocking={}",
+                readiness["vgeom_cut_ready"].as_bool().unwrap_or(false),
+                readiness["skinned_pool_ready"].as_bool().unwrap_or(false),
+                readiness["vt_streaming_ready"].as_bool().unwrap_or(false),
+                readiness["vgeom_showcase"]["far_field_kv_cache_bytes"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g31 prerequisite failed: vgeom_cut_ok={vgeom_cut_ok}, vgeom_pool_ok={vgeom_pool_ok}, vt_plan_ok={vt_plan_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g31_vgeom_streaming_readiness",
+        "passed": g31_readiness_ok,
+        "detail": g31_readiness_detail,
     }));
 
     let mut perf_ok = true;
@@ -9939,6 +10052,439 @@ fn format_lss_brdf_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, Stri
             (ok, detail)
         }
         Err(err) => (false, format!("lss/brdf error: {err}")),
+    }
+}
+
+fn handle_build_meshlet_dag_and_lod_cut(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let mesh = MeshInput::build_procedural_grid(32, 32, 0.75, 1.5)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let dag = MeshletDag::build("showcase_terrain", &mesh)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    dag.validate_dag()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let cluster_bounds_ok = dag.clusters.iter().all(|c| {
+        c.is_tail_cluster
+            || (MIN_CLUSTER_TRIS..=MAX_CLUSTER_TRIS).contains(&(c.triangle_count as usize))
+    });
+
+    let camera = CameraView::default();
+    let cut_a = select_lod_cut(&dag, &camera, DEFAULT_MAX_SSE_PX)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let cut_b = select_lod_cut(&dag, &camera, DEFAULT_MAX_SSE_PX)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let deterministic = cut_a == cut_b;
+
+    let cut_set: BTreeSet<u32> = cut_a.uncut_cluster_ids.iter().copied().collect();
+    let mut gap_free_cut = cut_set.len() == cut_a.uncut_cluster_ids.len();
+    if gap_free_cut {
+        for &leaf in &dag.leaf_ids {
+            let mut hits = 0_usize;
+            let mut cur = leaf;
+            loop {
+                if cut_set.contains(&cur) {
+                    hits += 1;
+                }
+                if let Some(&parent) = dag.clusters[cur as usize].parent_ids.first() {
+                    cur = parent;
+                } else {
+                    break;
+                }
+            }
+            if hits != 1 {
+                gap_free_cut = false;
+                break;
+            }
+        }
+    }
+
+    let sse_within_budget = cut_a.max_selected_sse_px <= DEFAULT_MAX_SSE_PX + 1.0e-5;
+    let passed = cluster_bounds_ok
+        && dag.level_count >= 2
+        && !cut_a.uncut_cluster_ids.is_empty()
+        && sse_within_budget
+        && gap_free_cut
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "dag_cluster_count": dag.clusters.len(),
+        "dag_level_count": dag.level_count,
+        "leaf_triangle_count": dag.leaf_triangle_count(),
+        "dag_digest": dag.digest,
+        "cluster_bounds_ok": cluster_bounds_ok,
+        "uncut_cluster_count": cut_a.uncut_cluster_ids.len(),
+        "visible_cluster_count": cut_a.visible_cluster_ids.len(),
+        "culled_frustum": cut_a.stats.culled_frustum,
+        "culled_backface": cut_a.stats.culled_backface,
+        "max_selected_sse_px": cut_a.max_selected_sse_px,
+        "max_sse_threshold_px": DEFAULT_MAX_SSE_PX,
+        "sse_within_budget": sse_within_budget,
+        "gap_free_cut": gap_free_cut,
+        "cut_digest": cut_a.cut_digest,
+        "deterministic": deterministic,
+    }))
+}
+
+fn handle_audit_skinned_meshlet_pool(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let mesh = MeshInput::build_procedural_grid(32, 32, 0.75, 1.5)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let dag = MeshletDag::build("showcase_terrain", &mesh)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let camera = CameraView::default();
+    let cut = select_lod_cut(&dag, &camera, DEFAULT_MAX_SSE_PX)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let bone_envelopes = [
+        BoneEnvelope {
+            bone_index: 0,
+            max_displacement: 0.25,
+            max_scale: 1.05,
+        },
+        BoneEnvelope {
+            bone_index: 1,
+            max_displacement: 0.15,
+            max_scale: 1.02,
+        },
+    ];
+    let palettes: Vec<Vec<ClusterBoneWeight>> = dag
+        .clusters
+        .iter()
+        .map(|c| {
+            vec![
+                ClusterBoneWeight {
+                    bone_index: 0,
+                    max_weight: 0.65,
+                },
+                ClusterBoneWeight {
+                    bone_index: 1,
+                    max_weight: if c.id.is_multiple_of(2) { 0.35 } else { 0.20 },
+                },
+            ]
+        })
+        .collect();
+    let skinned = SkinnedMeshletAssembly::from_dag(
+        "showcase_skinned_assembly",
+        &dag,
+        &palettes,
+        &bone_envelopes,
+        0.12,
+    )
+    .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let envelopes_sound = skinned.all_envelopes_enclose_rest();
+    let palette_within_limit = skinned.max_bones_used <= MAX_BONES_PER_CLUSTER;
+
+    let mut pool =
+        ClusterResidencyPool::new(8).map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    pool.begin_frame()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let mut pages_aligned_64kb = true;
+    let mut first_resident_cluster = None;
+    for &cid in &cut.visible_cluster_ids {
+        let payload =
+            ((dag.clusters[cid as usize].triangle_count as u64) * 192).min(CLUSTER_PAGE_BYTES);
+        let handle = pool
+            .request_cluster(cid, payload)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        if !handle.byte_offset.is_multiple_of(CLUSTER_PAGE_BYTES) {
+            pages_aligned_64kb = false;
+        }
+        first_resident_cluster = Some(cid);
+    }
+    pool.end_frame()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let slice_bounds_checked = if let Some(cid) = first_resident_cluster {
+        pool.checked_slice_range(cid, 0, 64).is_ok()
+            && pool
+                .checked_slice_range(cid, CLUSTER_PAGE_BYTES, 1)
+                .is_err()
+    } else {
+        true
+    };
+    pool.check_invariants()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let stats = pool.stats();
+
+    let passed = envelopes_sound
+        && palette_within_limit
+        && pages_aligned_64kb
+        && slice_bounds_checked
+        && stats.conservation_ok
+        && stats.total_bytes == (stats.page_capacity as u64) * CLUSTER_PAGE_BYTES;
+
+    Ok(json!({
+        "passed": passed,
+        "skinned_max_bones_used": skinned.max_bones_used,
+        "max_bones_per_cluster": MAX_BONES_PER_CLUSTER,
+        "palette_within_limit": palette_within_limit,
+        "skinned_envelopes_sound": envelopes_sound,
+        "cluster_page_bytes": CLUSTER_PAGE_BYTES,
+        "pages_aligned_64kb": pages_aligned_64kb,
+        "slice_bounds_checked": slice_bounds_checked,
+        "pool_stats": stats,
+    }))
+}
+
+fn handle_plan_virtual_texture_streaming(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let backends = all_backend_descriptors();
+    let desc = VirtualTextureDesc {
+        texture_id: 1001,
+        width_px: 4096,
+        height_px: 4096,
+        mip_count: 6,
+        tile_size_px: 128,
+        border_px: MIN_ANISO_BORDER_PX_8X_16X,
+        bytes_per_texel: 1,
+        max_anisotropy: 16,
+    };
+    let aniso_16x_border_valid = desc.validate().is_ok();
+
+    let mut page_table = SparsePageTable::new();
+    page_table
+        .register_texture(desc)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let p0 = PageKey::new(1001, 0, 0, 0);
+    let p1 = PageKey::new(1001, 1, 1, 0);
+    let p2 = PageKey::new(1001, 3, 0, 0);
+    let mut feedback_words = Vec::new();
+    feedback_words.extend_from_slice(&encode_feedback_word_triple(p0, 9600));
+    feedback_words.extend_from_slice(&encode_feedback_word_triple(p0, 4800));
+    feedback_words.extend_from_slice(&encode_feedback_word_triple(p1, 4200));
+    feedback_words.extend_from_slice(&encode_feedback_word_triple(p2, 900));
+    let decoded = decode_feedback_buffer(&feedback_words)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let mut pool = ef_asset_streaming::FencePinnedLruPool::new(2)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let s0 = pool
+        .allocate_slot(p0, 1, 10)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let s1 = pool
+        .allocate_slot(p1, 1, 10)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    page_table
+        .map_page(p0, s0)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    page_table
+        .map_page(p1, s1)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let mip_residency_bits = page_table.mip_residency_mask(1001).bits();
+
+    let blocked_while_pinned = matches!(
+        pool.evict_lru(9, 1),
+        Err(StreamingError::PoolExhausted { .. })
+    );
+    let evicted_after_fence = pool.evict_lru(10, 1).is_ok();
+    let uaf_audit_ok = pool.verify_no_use_after_free().is_ok();
+    let eviction_safety_verified = blocked_while_pinned && evicted_after_fence && uaf_audit_ok;
+
+    let mut desktop_budget = FrameUploadBudget::for_target(PlatformRenderTarget::DesktopHardwareRt);
+    let mut mobile_budget = FrameUploadBudget::for_target(PlatformRenderTarget::BrowserWebGpuPbr);
+    let mut desktop_queue = UploadPriorityQueue::new();
+    let mut mobile_queue = UploadPriorityQueue::new();
+    let tile_bytes = 512 * 1024_u64;
+    for i in 0..10_u16 {
+        let key = PageKey::new(1001, 0, i, 0);
+        desktop_queue
+            .push(key, tile_bytes, 10_000 - u32::from(i) * 100, 10, 1)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        mobile_queue
+            .push(key, tile_bytes, 10_000 - u32::from(i) * 100, 10, 1)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    }
+    let desktop_drain = desktop_queue.drain_within_budget(&mut desktop_budget);
+    let mobile_drain = mobile_queue.drain_within_budget(&mut mobile_budget);
+    let desktop_cap_ok = desktop_drain.scheduled_bytes <= DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME
+        && desktop_budget.check_conservation().is_ok();
+    let mobile_cap_ok = mobile_drain.scheduled_bytes <= MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME
+        && mobile_budget.check_conservation().is_ok();
+
+    let mut archive = OfflinePackArchive::new();
+    let payload = vec![0x5a_u8; 64];
+    let checksum = archive.insert_page(p0, payload);
+    let _req_id = archive
+        .submit(PageIoRequest {
+            request_id: 0,
+            page: p0,
+            byte_offset: 0,
+            byte_len: 64,
+            expected_checksum: Some(checksum),
+            priority: 1,
+        })
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let completed = archive
+        .poll_completed(4)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let archive_verified_pages = archive.completed_count();
+
+    let passed = backends.len() == 5
+        && aniso_16x_border_valid
+        && decoded.len() == 3
+        && desktop_cap_ok
+        && mobile_cap_ok
+        && eviction_safety_verified
+        && completed.len() == 1
+        && archive_verified_pages == 1;
+
+    Ok(json!({
+        "passed": passed,
+        "backend_count": backends.len(),
+        "aniso_16x_border_valid": aniso_16x_border_valid,
+        "decoded_feedback_pages": decoded.len(),
+        "mip_residency_bits": mip_residency_bits,
+        "desktop_upload_cap_bytes": DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME,
+        "desktop_uploaded_bytes": desktop_drain.scheduled_bytes,
+        "desktop_deferred_count": desktop_drain.deferred_count,
+        "desktop_cap_ok": desktop_cap_ok,
+        "mobile_webgpu_upload_cap_bytes": MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME,
+        "mobile_webgpu_uploaded_bytes": mobile_drain.scheduled_bytes,
+        "mobile_webgpu_deferred_count": mobile_drain.deferred_count,
+        "mobile_cap_ok": mobile_cap_ok,
+        "archive_verified_pages": archive_verified_pages,
+        "blocked_while_pinned": blocked_while_pinned,
+        "evicted_after_fence": evicted_after_fence,
+        "eviction_safety_verified": eviction_safety_verified,
+    }))
+}
+
+fn aggregate_g31_readiness(cut: &Value, pool: &Value, vt: &Value) -> Value {
+    let vgeom_a = run_virtual_geometry_showcase();
+    let vgeom_b = run_virtual_geometry_showcase();
+    let streaming_a = run_asset_streaming_showcase();
+    let streaming_b = run_asset_streaming_showcase();
+    let vgeom_deterministic = vgeom_a == vgeom_b;
+    let streaming_deterministic = streaming_a == streaming_b;
+
+    let vgeom_cut_ready = cut["passed"].as_bool() == Some(true)
+        && vgeom_a.max_selected_sse_px <= DEFAULT_MAX_SSE_PX + 1.0e-5
+        && vgeom_a.far_field_kv_cache_bytes == 0;
+    let skinned_pool_ready = pool["passed"].as_bool() == Some(true)
+        && vgeom_a.skinned_envelopes_sound
+        && vgeom_a.pool_stats.conservation_ok;
+    let vt_streaming_ready = vt["passed"].as_bool() == Some(true)
+        && streaming_a.backends.len() == 5
+        && streaming_a.aniso_16x_border_valid
+        && streaming_a.desktop_uploaded_bytes <= DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME
+        && streaming_a.mobile_webgpu_uploaded_bytes <= MOBILE_WEBGPU_MAX_UPLOAD_BYTES_PER_FRAME
+        && streaming_a.eviction_safety_verified
+        && streaming_a.fv_readiness.all_passed;
+
+    let mut blocking_issues = Vec::new();
+    if !vgeom_deterministic {
+        blocking_issues.push("vgeom_showcase_nondeterministic".to_owned());
+    }
+    if !streaming_deterministic {
+        blocking_issues.push("streaming_showcase_nondeterministic".to_owned());
+    }
+    if !vgeom_cut_ready {
+        blocking_issues.push("meshlet_dag_or_lod_cut_failed".to_owned());
+    }
+    if !skinned_pool_ready {
+        blocking_issues.push("skinned_meshlet_pool_failed".to_owned());
+    }
+    if !vt_streaming_ready {
+        blocking_issues.push("virtual_texture_streaming_failed".to_owned());
+    }
+
+    let passed = vgeom_deterministic
+        && streaming_deterministic
+        && vgeom_cut_ready
+        && skinned_pool_ready
+        && vt_streaming_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            vgeom_a.dag_digest, streaming_a.report_digest, vgeom_a.pool_stats.total_bytes,
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "vgeom_cut_ready": vgeom_cut_ready,
+        "skinned_pool_ready": skinned_pool_ready,
+        "vt_streaming_ready": vt_streaming_ready,
+        "vgeom_deterministic": vgeom_deterministic,
+        "streaming_deterministic": streaming_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "vgeom_showcase": vgeom_a,
+        "streaming_showcase": streaming_a,
+    })
+}
+
+fn handle_check_g31_vgeom_streaming_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let cut = handle_build_meshlet_dag_and_lod_cut(&empty)?;
+    let pool = handle_audit_skinned_meshlet_pool(&empty)?;
+    let vt = handle_plan_virtual_texture_streaming(&empty)?;
+    Ok(aggregate_g31_readiness(&cut, &pool, &vt))
+}
+
+fn format_vgeom_cut_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "clusters={}, levels={}, visible={}, max_sse={:.3}px, gap_free={}, det={}",
+                v["dag_cluster_count"].as_u64().unwrap_or(0),
+                v["dag_level_count"].as_u64().unwrap_or(0),
+                v["visible_cluster_count"].as_u64().unwrap_or(0),
+                v["max_selected_sse_px"].as_f64().unwrap_or(f64::MAX),
+                v["gap_free_cut"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("vgeom cut error: {err}")),
+    }
+}
+
+fn format_vgeom_pool_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "max_bones={}, env_sound={}, aligned_64kb={}, bounds_ok={}, conservation_ok={}",
+                v["skinned_max_bones_used"].as_u64().unwrap_or(0),
+                v["skinned_envelopes_sound"].as_bool().unwrap_or(false),
+                v["pages_aligned_64kb"].as_bool().unwrap_or(false),
+                v["slice_bounds_checked"].as_bool().unwrap_or(false),
+                v["pool_stats"]["conservation_ok"]
+                    .as_bool()
+                    .unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("vgeom pool error: {err}")),
+    }
+}
+
+fn format_vt_plan_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "backends={}, desktop_bytes={}, mobile_bytes={}, archive_verified={}, lru_safe={}",
+                v["backend_count"].as_u64().unwrap_or(0),
+                v["desktop_uploaded_bytes"].as_u64().unwrap_or(0),
+                v["mobile_webgpu_uploaded_bytes"].as_u64().unwrap_or(0),
+                v["archive_verified_pages"].as_u64().unwrap_or(0),
+                v["eviction_safety_verified"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("vt plan error: {err}")),
     }
 }
 
