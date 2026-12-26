@@ -1,5 +1,6 @@
 //! Extended offline card catalog combining HSR planetary cards with iconic MTG cards.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use ef_mtg_deckbuilder::{CardCatalogSnapshot, CatalogCardEntry, LandKind, Rarity};
@@ -808,6 +809,32 @@ fn iconic_mtg_cards() -> Vec<CatalogCardEntry> {
             commander_legality: CommanderLegality::NotEligible,
         }),
     ]
+}
+
+/// Normalizes typographic Unicode glyphs to clean ASCII so Bevy's default embedded font
+/// renders zero tofu boxes while allowing canonical card lookup keys to remain unchanged.
+#[must_use]
+pub fn ascii_safe_display_text(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            c if c.is_ascii() => out.push(c),
+            '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => out.push('\''),
+            '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => out.push('"'),
+            '\u{2013}' | '\u{2014}' | '\u{2015}' | '\u{2212}' => out.push('-'),
+            '\u{00B7}' | '\u{2022}' | '\u{2027}' => out.push('|'),
+            '\u{00D7}' => out.push('x'),
+            '\u{2192}' => out.push_str("->"),
+            '\u{2190}' => out.push_str("<-"),
+            '\u{2026}' => out.push_str("..."),
+            '\u{00A0}' => out.push(' '),
+            _ => out.push('?'),
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// Builds an offline catalog snapshot containing all HSR planetary cards plus iconic MTG staples,

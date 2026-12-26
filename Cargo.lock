@@ -4657,6 +4657,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-scryfall-bulk-ingest"
+version = "0.1.0"
+dependencies = [
+ "ef-format-ruleset-engine",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-set-ingest-cli"
 version = "0.1.0"
 dependencies = [
