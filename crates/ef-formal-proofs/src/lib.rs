@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Cross-layer formal proofs and deep integration verification for engine, network, and UI layers.
 
+pub mod dag_save_proofs;
 pub mod engine_proofs;
 pub mod net_ui_proofs;
 pub mod render_stream_proofs;
@@ -9,6 +10,11 @@ use ef_match_controller::fnv1a_64;
 use ef_mtg_rules::LETHAL_COMMANDER_DAMAGE;
 use serde::{Deserialize, Serialize};
 
+pub use dag_save_proofs::{
+    Cr614ChainState, FourSeatHiddenState, FourSeatRedactedView, ReplacementDagChoice,
+    SaveRecoveryError, SaveRecoveryModelOutcome, SaveSlotModel, SaveStoreModel, apply_ds_hs_order,
+    model_save_checksum,
+};
 pub use engine_proofs::{
     CANONICAL_ZONE_COUNT, CheckedManaPool, CommanderDamageLedger, EngineProofError, LoopGuardModel,
     MANA_BUCKET_COUNT, ProofZone, SubgameDepthGuard, ZoneLedger,
@@ -24,7 +30,7 @@ pub use render_stream_proofs::{
 };
 
 /// Total number of bounded `#[kani::proof]` harnesses defined in this crate.
-pub const KANI_HARNESS_COUNT: usize = 15;
+pub const KANI_HARNESS_COUNT: usize = 19;
 
 /// Result entry for a single modeled invariant exercised in [`run_formal_proofs_showcase`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

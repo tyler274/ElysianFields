@@ -2372,6 +2372,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-audio-playback-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-audio-director",
+ "ef-stage3d-theater-player",
+ "ef-voice-cast-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-bevy-renderer"
 version = "0.1.0"
 dependencies = [
@@ -2676,6 +2688,7 @@ dependencies = [
  "ef-asset-pipeline",
  "ef-asset-streaming",
  "ef-audio-director",
+ "ef-audio-playback-bridge",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
  "ef-campaign-meta",
@@ -2719,6 +2732,7 @@ dependencies = [
  "ef-mtg-subgames",
  "ef-mtg-tournament",
  "ef-net-session-sync",
+ "ef-net-transport",
  "ef-neural-render-frontier",
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
@@ -2787,6 +2801,7 @@ dependencies = [
  "ef-asset-baker",
  "ef-asset-streaming",
  "ef-audio-director",
+ "ef-audio-playback-bridge",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
  "ef-campaign-meta",
@@ -2825,6 +2840,7 @@ dependencies = [
  "ef-mtg-tutorial",
  "ef-net-commander",
  "ef-net-session-sync",
+ "ef-net-transport",
  "ef-neural-render-frontier",
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
@@ -3386,6 +3402,25 @@ dependencies = [
  "ef-match-controller",
  "ef-net-commander",
  "ef-spectator-broadcast-ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-net-transport"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_replicon",
+ "ef-commander-lobby",
+ "ef-match-controller",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-net-commander",
+ "ef-net-session-sync",
+ "ef-pvpve-betrayal-engine",
+ "ef-roguelike-pvpve",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

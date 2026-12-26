@@ -114,6 +114,8 @@ members = [
     "crates/ef-playable-shell",
     "crates/ef-interactive-duel",
     "crates/ef-live-window-bridge",
+    "crates/ef-net-transport",
+    "crates/ef-audio-playback-bridge",
 ]
 
 [workspace.package]
@@ -228,6 +230,8 @@ ef-hsr-story-campaign-complete = { path = "crates/ef-hsr-story-campaign-complete
 ef-playable-shell = { path = "crates/ef-playable-shell" }
 ef-interactive-duel = { path = "crates/ef-interactive-duel" }
 ef-live-window-bridge = { path = "crates/ef-live-window-bridge" }
+ef-net-transport = { path = "crates/ef-net-transport" }
+ef-audio-playback-bridge = { path = "crates/ef-audio-playback-bridge" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

@@ -1,0 +1,18 @@
+[package]
+name = "ef-audio-playback-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Offline hsr_by_brando HOYO-MiX stem mixer, Boss Phase 1->2 ducking, Commercial voice fallback, and deterministic WAV/timeline verifier."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-audio-director.workspace = true
+ef-stage3d-theater-player.workspace = true
+ef-voice-cast-bridge.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

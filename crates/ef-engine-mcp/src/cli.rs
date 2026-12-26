@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (102 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (106 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -228,7 +228,6 @@ unit_groups! {
     "Run the live 10-screen client loop smoke test.", ClientCmd, Loop;
     "Run the Stage3D theater player.", TheaterCmd, Play;
     "Run the 24-pod 4-player Commander AI playtest.", PlaytestCmd, #[command(name = "commander-ai")] CommanderAi;
-    "Run authoritative network session sync verification.", NetCmd, #[command(name = "session-sync")] SessionSync;
     "Run the Loom async concurrency audit.", LoomCmd, Audit;
     "Validate all WGSL shaders.", ShaderCmd, Validate;
     "Plan virtual texture streaming and fence-pinned LRU.", StreamingCmd, #[command(name = "vt-plan")] VtPlan;
@@ -325,7 +324,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G36).
+    /// Extended QA soak and milestone readiness gates (G25-G37).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -441,7 +440,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (81 checks).
+    /// Run the full CI verification gate (85 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -820,6 +819,18 @@ enum AudioCmd {
         #[arg(long, value_enum)]
         profile: Option<DistributionProfile>,
     },
+    /// Run the offline HOYO-MiX & Voicebox audio playback bridge showcase.
+    #[command(name = "playback-showcase")]
+    PlaybackShowcase,
+}
+#[derive(Debug, Subcommand)]
+enum NetCmd {
+    /// Run authoritative network session sync verification.
+    #[command(name = "session-sync")]
+    SessionSync,
+    /// Run the framed 4-player Commander & PvPvE network transport showcase.
+    #[command(name = "transport-showcase")]
+    TransportShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum RoguelikeCmd {
@@ -896,6 +907,9 @@ enum QaCmd {
     /// Check G36 interactive playable, live window bridge, and 6-scene GPU readiness.
     #[command(name = "g36-readiness")]
     G36Readiness,
+    /// Check G37 live multiplayer transport, audio playback bridge, and Formal Proof Ratchet III readiness.
+    #[command(name = "g37-readiness")]
+    G37Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -919,6 +933,9 @@ enum FormalCmd {
     /// Audit G35 expanded Kani and Loom formal counts.
     #[command(name = "g35-expansion")]
     G35Expansion,
+    /// Audit Formal Proof Ratchet III (Kani, Verus, and Lean 4.35.0 counts).
+    #[command(name = "ratchet-3")]
+    Ratchet3,
 }
 #[derive(Debug, Subcommand)]
 enum RulesCmd {
@@ -1389,6 +1406,18 @@ pub enum CliCommand {
     QaG36Readiness {
         mode: CliOutputMode,
     },
+    NetTransportShowcase {
+        mode: CliOutputMode,
+    },
+    AudioPlaybackShowcase {
+        mode: CliOutputMode,
+    },
+    FormalRatchet3 {
+        mode: CliOutputMode,
+    },
+    QaG37Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1745,6 +1774,7 @@ impl GroupCmd {
                 profile: profile.map(val_str),
                 mode,
             },
+            Self::Audio(AudioCmd::PlaybackShowcase) => CliCommand::AudioPlaybackShowcase { mode },
             Self::Voice(VoiceCmd::Resolve) => CliCommand::VoiceResolve { mode },
             Self::Vfx(VfxCmd::Compile) => CliCommand::VfxCompile { mode },
             Self::Roguelike(RoguelikeCmd::Simulate { seed, ascension }) => {
@@ -1777,17 +1807,20 @@ impl GroupCmd {
             Self::Qa(QaCmd::G34Readiness) => CliCommand::QaG34Readiness { mode },
             Self::Qa(QaCmd::G35Readiness) => CliCommand::QaG35Readiness { mode },
             Self::Qa(QaCmd::G36Readiness) => CliCommand::QaG36Readiness { mode },
+            Self::Qa(QaCmd::G37Readiness) => CliCommand::QaG37Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
             Self::Playtest(PlaytestCmd::CommanderAi) => CliCommand::PlaytestCommanderAi { mode },
             Self::Net(NetCmd::SessionSync) => CliCommand::NetSessionSync { mode },
+            Self::Net(NetCmd::TransportShowcase) => CliCommand::NetTransportShowcase { mode },
             Self::Gpu(GpuCmd::ArenaVerify) => CliCommand::GpuArenaVerify { mode },
             Self::Gpu(GpuCmd::OffscreenCapture) => CliCommand::GpuOffscreenCapture { mode },
             Self::Gpu(GpuCmd::Offscreen6Scenes) => CliCommand::GpuOffscreen6Scenes { mode },
             Self::Formal(FormalCmd::Invariants) => CliCommand::FormalInvariants { mode },
             Self::Formal(FormalCmd::ProofRatchet) => CliCommand::FormalProofRatchet { mode },
             Self::Formal(FormalCmd::G35Expansion) => CliCommand::FormalG35Expansion { mode },
+            Self::Formal(FormalCmd::Ratchet3) => CliCommand::FormalRatchet3 { mode },
             Self::Loom(LoomCmd::Audit) => CliCommand::LoomAudit { mode },
             Self::Shader(ShaderCmd::Validate) => CliCommand::ShaderValidate { mode },
             Self::Frontier(FrontierCmd::Dvsm) => CliCommand::FrontierDvsm { mode },
@@ -2625,5 +2658,13 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
             "check_g36_interactive_playable_and_gpu_compute_readiness",
             mode,
         ),
+        CliCommand::NetTransportShowcase { mode } => exec_unit("run_net_transport_showcase", mode),
+        CliCommand::AudioPlaybackShowcase { mode } => {
+            exec_unit("run_audio_playback_bridge_showcase", mode)
+        }
+        CliCommand::FormalRatchet3 { mode } => exec_unit("audit_formal_ratchet_3", mode),
+        CliCommand::QaG37Readiness { mode } => {
+            exec_unit("check_g37_multiplayer_audio_fv3_readiness", mode)
+        }
     }
 }

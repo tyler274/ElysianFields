@@ -1,11 +1,12 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 41,
+  "forbid_unsafe_game_crates": 43,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
     "ef-asset-streaming",
     "ef-audio-director",
+    "ef-audio-playback-bridge",
     "ef-bevy-renderer",
     "ef-commander-ai-playtest",
     "ef-commander-lobby",
@@ -28,6 +29,7 @@
     "ef-mtg-mechanics",
     "ef-neural-render-frontier",
     "ef-net-session-sync",
+    "ef-net-transport",
     "ef-playable-shell",
     "ef-pvpve-betrayal-engine",
     "ef-qa-corpus-extended",
