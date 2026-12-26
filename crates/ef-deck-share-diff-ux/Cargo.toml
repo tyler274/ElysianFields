@@ -1,0 +1,15 @@
+[package]
+name = "ef-deck-share-diff-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Compact deterministic deck share codes (RFC 4648 base32 + IEEE CRC-32) and decklist import diff viewer with mana-curve/color-pip deltas, legality/Bracket warnings, FNV-1a 64-bit digests, and lossless JSON round-trip (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
