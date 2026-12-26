@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter, deque
 import json
 import os
 import subprocess
@@ -39,6 +40,19 @@ DOCS_PREFIXES: tuple[str, ...] = (
     "book/",
     "specs/",
     ".agents/",
+)
+
+ROOT_MANIFEST_PATHS: frozenset[str] = frozenset(
+    {
+        "Cargo.toml",
+        "Cargo.lock",
+    }
+)
+
+_CRATE_DEP_TABLES: tuple[str, ...] = (
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
 )
 
 # Files inside docs/ or root that directly configure CI enforcement or workspace builds.
@@ -480,6 +494,289 @@ def _git_merge_base(base: str, head: str, cwd: Path | None = None) -> str | None
     return result or None
 
 
+def _git_show_text(rev: str, path: str, cwd: Path | None = None) -> str | None:
+    if not rev or rev == ZERO_SHA or not path:
+        return None
+    proc = _git(["show", f"{rev}:{path}"], cwd=cwd)
+    if proc.returncode != 0:
+        return None
+    try:
+        return proc.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _is_safe_crates_member_path(path: str) -> bool:
+    if not isinstance(path, str) or not path.startswith("crates/"):
+        return False
+    if any(ch in path for ch in ("*", "?", "[", "]", "\\")):
+        return False
+    if path.endswith("/"):
+        return False
+    parts = path.split("/")
+    return (
+        len(parts) == 2
+        and parts[0] == "crates"
+        and bool(parts[1])
+        and parts[1] not in (".", "..")
+    )
+
+
+def analyze_cargo_toml_change(base_text: str, head_text: str) -> tuple[bool, set[str]]:
+    """Verify a root `Cargo.toml` edit only adds/removes path-local workspace entries.
+
+    Permits strictly:
+    - adding/removing `crates/<dir>` entries under `[workspace].members`, and
+    - adding/removing `{ path = "crates/<dir>" }` entries under `[workspace.dependencies]`.
+
+    Any change to `[workspace.package]`, `[profile.*]`, `[workspace.lints]`,
+    external dependency versions, features, existing entries, or any other section
+    fails closed and returns `(False, set())`.
+    """
+    try:
+        base = tomllib.loads(base_text)
+        head = tomllib.loads(head_text)
+    except (tomllib.TOMLDecodeError, TypeError):
+        return False, set()
+
+    if not isinstance(base, dict) or not isinstance(head, dict):
+        return False, set()
+    if set(base.keys()) != set(head.keys()):
+        return False, set()
+    for key in base:
+        if key != "workspace" and base[key] != head[key]:
+            return False, set()
+
+    base_ws = base.get("workspace")
+    head_ws = head.get("workspace")
+    if not isinstance(base_ws, dict) or not isinstance(head_ws, dict):
+        return False, set()
+    if set(base_ws.keys()) != set(head_ws.keys()):
+        return False, set()
+    for key in base_ws:
+        if key not in ("members", "dependencies") and base_ws[key] != head_ws[key]:
+            return False, set()
+
+    affected_dirs: set[str] = set()
+
+    if "members" in base_ws or "members" in head_ws:
+        base_members = base_ws.get("members")
+        head_members = head_ws.get("members")
+        if not isinstance(base_members, list) or not isinstance(head_members, list):
+            return False, set()
+        if not all(isinstance(m, str) for m in base_members):
+            return False, set()
+        if not all(isinstance(m, str) for m in head_members):
+            return False, set()
+        if len(set(base_members)) != len(base_members) or len(set(head_members)) != len(head_members):
+            return False, set()
+        for member in set(base_members) ^ set(head_members):
+            if not _is_safe_crates_member_path(member):
+                return False, set()
+            affected_dirs.add(member.split("/", 1)[1])
+
+    if "dependencies" in base_ws or "dependencies" in head_ws:
+        base_deps = base_ws.get("dependencies")
+        head_deps = head_ws.get("dependencies")
+        if not isinstance(base_deps, dict) or not isinstance(head_deps, dict):
+            return False, set()
+        for dep_key in set(base_deps.keys()) | set(head_deps.keys()):
+            in_base = dep_key in base_deps
+            in_head = dep_key in head_deps
+            if in_base and in_head:
+                if base_deps[dep_key] != head_deps[dep_key]:
+                    return False, set()
+                continue
+            entry = head_deps[dep_key] if in_head else base_deps[dep_key]
+            if not isinstance(entry, dict) or set(entry.keys()) != {"path"}:
+                return False, set()
+            dep_path = entry["path"]
+            if not _is_safe_crates_member_path(dep_path):
+                return False, set()
+            if dep_key in SHARED_FANOUT_CRATES:
+                return False, set()
+            affected_dirs.add(dep_path.split("/", 1)[1])
+
+    if any(crate_dir in SHARED_FANOUT_CRATES for crate_dir in affected_dirs):
+        return False, set()
+
+    return True, affected_dirs
+
+
+def _canonical_toml_obj(obj: dict) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"))
+
+
+def analyze_cargo_lock_change(base_text: str, head_text: str) -> tuple[bool, set[str]]:
+    """Verify a `Cargo.lock` edit only changes path-local `[[package]]` entries.
+
+    Fails closed if any non-`package` top-level key changes, if any package with
+    `source` or `checksum` is added, removed, or modified, if any local package
+    changes `version` or gains `source`/`checksum`/`replace`, or if any changed
+    local package belongs to `SHARED_FANOUT_CRATES`.
+    """
+    try:
+        base = tomllib.loads(base_text)
+        head = tomllib.loads(head_text)
+    except (tomllib.TOMLDecodeError, TypeError):
+        return False, set()
+
+    if not isinstance(base, dict) or not isinstance(head, dict):
+        return False, set()
+    if set(base.keys()) != set(head.keys()):
+        return False, set()
+    for key in base:
+        if key != "package" and base[key] != head[key]:
+            return False, set()
+
+    base_pkgs = base.get("package")
+    head_pkgs = head.get("package")
+    if not isinstance(base_pkgs, list) or not isinstance(head_pkgs, list):
+        return False, set()
+
+    def partition(pkgs: list) -> tuple[list[str], Counter[str], dict[str, str], dict[str, set[str]]] | None:
+        external: list[str] = []
+        local_counts: Counter[str] = Counter()
+        local_by_canon: dict[str, str] = {}
+        local_versions: dict[str, set[str]] = {}
+        for pkg in pkgs:
+            if not isinstance(pkg, dict):
+                return None
+            name = pkg.get("name")
+            version = pkg.get("version")
+            if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
+                return None
+            canon = _canonical_toml_obj(pkg)
+            if "source" in pkg or "checksum" in pkg:
+                external.append(canon)
+            else:
+                if "replace" in pkg:
+                    return None
+                deps = pkg.get("dependencies")
+                if deps is not None and (
+                    not isinstance(deps, list) or not all(isinstance(d, str) for d in deps)
+                ):
+                    return None
+                local_counts[canon] += 1
+                local_by_canon[canon] = name
+                local_versions.setdefault(name, set()).add(version)
+        external.sort()
+        return external, local_counts, local_by_canon, local_versions
+
+    base_part = partition(base_pkgs)
+    head_part = partition(head_pkgs)
+    if base_part is None or head_part is None:
+        return False, set()
+
+    base_ext, base_local, base_by_canon, base_versions = base_part
+    head_ext, head_local, head_by_canon, head_versions = head_part
+
+    if base_ext != head_ext:
+        return False, set()
+
+    for shared_name in set(base_versions.keys()) & set(head_versions.keys()):
+        if base_versions[shared_name] != head_versions[shared_name]:
+            return False, set()
+
+    changed_names: set[str] = set()
+    for canon in set(base_local.keys()) | set(head_local.keys()):
+        if base_local[canon] != head_local[canon]:
+            name = head_by_canon.get(canon) or base_by_canon.get(canon)
+            if not name:
+                return False, set()
+            changed_names.add(name)
+
+    if any(name in SHARED_FANOUT_CRATES for name in changed_names):
+        return False, set()
+
+    return True, changed_names
+
+
+def _extract_dep_names(manifest: dict) -> set[str]:
+    deps: set[str] = set()
+    tables: list[dict] = []
+    for table_name in _CRATE_DEP_TABLES:
+        table = manifest.get(table_name)
+        if isinstance(table, dict):
+            tables.append(table)
+    targets = manifest.get("target")
+    if isinstance(targets, dict):
+        for target_cfg in targets.values():
+            if not isinstance(target_cfg, dict):
+                continue
+            for table_name in _CRATE_DEP_TABLES:
+                table = target_cfg.get(table_name)
+                if isinstance(table, dict):
+                    tables.append(table)
+    for table in tables:
+        for key, spec in table.items():
+            if isinstance(spec, dict) and isinstance(spec.get("package"), str):
+                deps.add(spec["package"])
+            else:
+                deps.add(key)
+    return deps
+
+
+def reverse_workspace_dependents(
+    seeds: Iterable[str],
+    workspace_root: Path,
+) -> set[str] | None:
+    """Return `seeds` union all direct and transitive workspace reverse dependents.
+
+    Scans `crates/*/Cargo.toml` under `workspace_root`. Returns `None` if any
+    manifest cannot be read/parsed or if any seed package is not present in the
+    workspace (fail closed).
+    """
+    crates_dir = workspace_root / "crates"
+    if not crates_dir.is_dir():
+        return None
+
+    try:
+        root_manifest = tomllib.loads((workspace_root / "Cargo.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+    members = root_manifest.get("workspace", {}).get("members", [])
+    if not isinstance(members, list):
+        return None
+
+    pkg_deps: dict[str, set[str]] = {}
+    for member in members:
+        if not isinstance(member, str):
+            return None
+        crate_toml = workspace_root / member / "Cargo.toml"
+        if not crate_toml.is_file():
+            continue
+        try:
+            parsed = tomllib.loads(crate_toml.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            return None
+        pkg_name = parsed.get("package", {}).get("name")
+        if not isinstance(pkg_name, str) or not pkg_name:
+            return None
+        pkg_deps[pkg_name] = _extract_dep_names(parsed)
+
+    seed_set = set(seeds)
+    if not seed_set.issubset(pkg_deps.keys()):
+        return None
+
+    reverse_graph: dict[str, set[str]] = {name: set() for name in pkg_deps}
+    for pkg_name, deps in pkg_deps.items():
+        for dep in deps:
+            if dep in reverse_graph:
+                reverse_graph[dep].add(pkg_name)
+
+    visited: set[str] = set(seed_set)
+    queue: deque[str] = deque(seed_set)
+    while queue:
+        current = queue.popleft()
+        for dependent in reverse_graph.get(current, ()):
+            if dependent not in visited:
+                visited.add(dependent)
+                queue.append(dependent)
+    return visited
+
+
 def _resolve_crate_package_name(
     crate_dir: str,
     workspace_root: Path | None,
@@ -489,7 +786,10 @@ def _resolve_crate_package_name(
     crate_toml = workspace_root / "crates" / crate_dir / "Cargo.toml"
     if not crate_toml.is_file():
         return None
-    pkg = tomllib.loads(crate_toml.read_text(encoding="utf-8")).get("package", {})
+    try:
+        pkg = tomllib.loads(crate_toml.read_text(encoding="utf-8")).get("package", {})
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
     name = pkg.get("name")
     return name if isinstance(name, str) and name else None
 
@@ -499,18 +799,30 @@ def compute_touched_crates(
     *,
     event_name: str,
     workspace_root: Path | None = None,
+    base_cargo_toml: str | None = None,
+    head_cargo_toml: str | None = None,
+    base_cargo_lock: str | None = None,
+    head_cargo_lock: str | None = None,
 ) -> str:
     """Return Cargo `-p <crate>` flags for PRs touching isolated leaf crates.
 
+    When a `pull_request` modifies root `Cargo.toml` and/or `Cargo.lock`, only
+    strictly path-local `[workspace].members` / `[workspace.dependencies]`
+    additions/removals paired with local-only `Cargo.lock` `[[package]]` changes
+    are eligible for targeting; in that case `touched_crates` expands to include
+    direct and transitive reverse workspace dependents plus `ef-boundaries`.
+
     Returns an empty string (signaling full `--workspace` validation) on non-PR
-    events (`main` pushes, `merge_group`, `workflow_dispatch`, `schedule`), root
-    manifest/infra changes, shared-crate fanout changes, or deleted crates.
+    events (`main` pushes, `merge_group`, `workflow_dispatch`, `schedule`),
+    unreadable/unsafe root manifest/lock or infra changes, shared-crate fanout
+    changes (including via reverse dependents), or deleted crates.
     Always includes `-p ef-boundaries` when any crate is targeted.
     """
     if event_name != "pull_request" or paths is None:
         return ""
 
     touched: set[str] = set()
+    root_manifests_changed: set[str] = set()
     for raw_path in paths:
         path = raw_path.strip()
         if not path:
@@ -518,6 +830,9 @@ def compute_touched_crates(
         if is_docs_only_path(path):
             continue
         if path.startswith("scripts/test_") and path.endswith(".py"):
+            continue
+        if path in ROOT_MANIFEST_PATHS:
+            root_manifests_changed.add(path)
             continue
         if is_infra_path(path):
             return ""
@@ -531,6 +846,43 @@ def compute_touched_crates(
             return ""
         touched.add(pkg_name)
 
+    if root_manifests_changed:
+        if "Cargo.toml" in root_manifests_changed:
+            if base_cargo_toml is None or head_cargo_toml is None:
+                return ""
+            safe_toml, affected_dirs = analyze_cargo_toml_change(base_cargo_toml, head_cargo_toml)
+            if not safe_toml:
+                return ""
+            for crate_dir in affected_dirs:
+                if crate_dir in SHARED_FANOUT_CRATES:
+                    return ""
+                pkg_name = _resolve_crate_package_name(crate_dir, workspace_root)
+                if pkg_name is None:
+                    return ""
+                touched.add(pkg_name)
+
+        if "Cargo.lock" in root_manifests_changed:
+            if base_cargo_lock is None or head_cargo_lock is None:
+                return ""
+            safe_lock, changed_lock_pkgs = analyze_cargo_lock_change(base_cargo_lock, head_cargo_lock)
+            if not safe_lock:
+                return ""
+            for pkg_name in changed_lock_pkgs:
+                if pkg_name in SHARED_FANOUT_CRATES:
+                    return ""
+                touched.add(pkg_name)
+
+        if not touched:
+            return ""
+
+        if workspace_root is not None:
+            expanded = reverse_workspace_dependents(touched, workspace_root)
+            if expanded is None:
+                return ""
+            if any(pkg_name in SHARED_FANOUT_CRATES for pkg_name in expanded):
+                return ""
+            touched = expanded
+
     if not touched:
         return ""
 
@@ -540,13 +892,13 @@ def compute_touched_crates(
     return " ".join(f"-p {name}" for name in sorted(touched))
 
 
-def _event_diff_paths(
+def _event_diff_range(
     event_name: str,
     event_payload: dict | None,
     *,
     github_sha: str = "",
     cwd: Path | None = None,
-) -> tuple[list[str] | None, str]:
+) -> tuple[str | None, str | None, str]:
     payload = event_payload or {}
     if event_name == "pull_request":
         pr = payload.get("pull_request") or {}
@@ -555,7 +907,8 @@ def _event_diff_paths(
         merge_base = _git_merge_base(base_sha, head_sha, cwd=cwd)
         if merge_base:
             return (
-                _git_diff_paths(merge_base, head_sha, cwd=cwd),
+                merge_base,
+                head_sha,
                 f"pull_request diff {merge_base[:12]}..{head_sha[:12]}",
             )
     elif event_name == "merge_group":
@@ -563,19 +916,39 @@ def _event_diff_paths(
         base_sha = (mg.get("base_sha") or "").strip()
         head_sha = (mg.get("head_sha") or github_sha or "").strip()
         return (
-            _git_diff_paths(base_sha, head_sha, cwd=cwd),
+            base_sha,
+            head_sha,
             f"merge_group diff {base_sha[:12]}..{head_sha[:12]}",
         )
     elif event_name == "push":
         before = (payload.get("before") or "").strip()
         after = (payload.get("after") or github_sha or "").strip()
         if before == ZERO_SHA or not before:
-            return None, "push has initial/empty base SHA; failing closed to full validation"
+            return None, None, "push has initial/empty base SHA; failing closed to full validation"
         return (
-            _git_diff_paths(before, after, cwd=cwd),
+            before,
+            after,
             f"push diff {before[:12]}..{after[:12]}",
         )
-    return None, f"uncertain comparison for event {event_name!r}; failing closed to full validation"
+    return None, None, f"uncertain comparison for event {event_name!r}; failing closed to full validation"
+
+
+def _event_diff_paths(
+    event_name: str,
+    event_payload: dict | None,
+    *,
+    github_sha: str = "",
+    cwd: Path | None = None,
+) -> tuple[list[str] | None, str]:
+    base_sha, head_sha, reason = _event_diff_range(
+        event_name,
+        event_payload,
+        github_sha=github_sha,
+        cwd=cwd,
+    )
+    if base_sha is None or head_sha is None:
+        return None, reason
+    return _git_diff_paths(base_sha, head_sha, cwd=cwd), reason
 
 
 def select_scope(
@@ -624,12 +997,38 @@ def cmd_select(_args: argparse.Namespace) -> int:
                 payload = None
 
     scope, reason = select_scope(event_name, payload, github_sha=github_sha)
-    diff_paths, _ = _event_diff_paths(event_name, payload, github_sha=github_sha)
+    base_sha, head_sha, _ = _event_diff_range(event_name, payload, github_sha=github_sha)
+    diff_paths = (
+        _git_diff_paths(base_sha, head_sha)
+        if base_sha is not None and head_sha is not None
+        else None
+    )
     repo_root = Path(__file__).resolve().parent.parent
+    base_cargo_toml: str | None = None
+    head_cargo_toml: str | None = None
+    base_cargo_lock: str | None = None
+    head_cargo_lock: str | None = None
+    if (
+        event_name == "pull_request"
+        and diff_paths is not None
+        and base_sha is not None
+        and head_sha is not None
+    ):
+        stripped_paths = {p.strip() for p in diff_paths if p and p.strip()}
+        if "Cargo.toml" in stripped_paths:
+            base_cargo_toml = _git_show_text(base_sha, "Cargo.toml", cwd=repo_root)
+            head_cargo_toml = _git_show_text(head_sha, "Cargo.toml", cwd=repo_root)
+        if "Cargo.lock" in stripped_paths:
+            base_cargo_lock = _git_show_text(base_sha, "Cargo.lock", cwd=repo_root)
+            head_cargo_lock = _git_show_text(head_sha, "Cargo.lock", cwd=repo_root)
     touched_crates = compute_touched_crates(
         diff_paths,
         event_name=event_name,
         workspace_root=repo_root,
+        base_cargo_toml=base_cargo_toml,
+        head_cargo_toml=head_cargo_toml,
+        base_cargo_lock=base_cargo_lock,
+        head_cargo_lock=head_cargo_lock,
     )
 
     lines = [f"{key}={_bool_str(scope[key])}" for key in SCOPE_KEYS]

@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import ci_scope
 
@@ -462,6 +465,557 @@ class VerifyResultTests(unittest.TestCase):
                 else " ".join(f"-p {c}" for c in current)
             )
             self.assertEqual(proc.stdout.strip(), expected)
+
+
+class PathLocalManifestTests(unittest.TestCase):
+    def _build_workspace(self, root: Path, crates: dict[str, str]) -> None:
+        (root / "crates").mkdir(parents=True, exist_ok=True)
+        members = []
+        ws_deps = []
+        for name, extra_deps in crates.items():
+            crate_dir = root / "crates" / name
+            crate_dir.mkdir(parents=True, exist_ok=True)
+            (crate_dir / "src").mkdir(exist_ok=True)
+            (crate_dir / "src" / "lib.rs").write_text("", encoding="utf-8")
+            (crate_dir / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "0.1.0"\n'
+                + (f"\n{extra_deps}\n" if extra_deps else ""),
+                encoding="utf-8",
+            )
+            members.append(f'    "crates/{name}",')
+            ws_deps.append(f'{name} = {{ path = "crates/{name}" }}')
+
+        (root / "Cargo.toml").write_text(
+            "[workspace]\n"
+            'resolver = "3"\n'
+            "members = [\n"
+            + "\n".join(members)
+            + "\n]\n\n"
+            "[workspace.package]\n"
+            'version = "0.1.0"\n'
+            'edition = "2024"\n\n'
+            "[workspace.dependencies]\n"
+            'serde = "1"\n'
+            + "\n".join(ws_deps)
+            + "\n\n"
+            "[profile.dev]\n"
+            "opt-level = 0\n",
+            encoding="utf-8",
+        )
+
+    def _base_lock(self) -> str:
+        return (
+            "version = 4\n\n"
+            "[[package]]\n"
+            'name = "ef-leaf"\n'
+            'version = "0.1.0"\n'
+            'dependencies = ["serde"]\n\n'
+            "[[package]]\n"
+            'name = "ef-mid"\n'
+            'version = "0.1.0"\n'
+            'dependencies = ["ef-leaf"]\n\n'
+            "[[package]]\n"
+            'name = "serde"\n'
+            'version = "1.0.219"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            'checksum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n'
+        )
+
+    def test_pure_path_local_member_addition_targets_reverse_deps_and_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(
+                root,
+                {
+                    "ef-boundaries": "",
+                    "ef-leaf": '[dependencies]\nserde = { workspace = true }',
+                    "ef-mid": '[dependencies]\nef-leaf = { workspace = true }',
+                    "ef-top": '[dependencies]\nef-mid = { workspace = true }',
+                    "ef-unrelated": "",
+                },
+            )
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+
+            # Add a new path-local crate `ef-new` and wire `ef-leaf` to depend on it
+            # indirectly through transitive reverse dependents (ef-new <- ef-leaf <- ef-mid <- ef-top).
+            new_dir = root / "crates" / "ef-new"
+            (new_dir / "src").mkdir(parents=True)
+            (new_dir / "src" / "lib.rs").write_text("", encoding="utf-8")
+            (new_dir / "Cargo.toml").write_text(
+                '[package]\nname = "ef-new"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (root / "crates" / "ef-leaf" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-leaf"\nversion = "0.1.0"\n\n'
+                '[dependencies]\nserde = { workspace = true }\nef-new = { workspace = true }\n',
+                encoding="utf-8",
+            )
+            head_toml = base_toml.replace(
+                '    "crates/ef-unrelated",\n]',
+                '    "crates/ef-unrelated",\n    "crates/ef-new",\n]',
+            ).replace(
+                'ef-unrelated = { path = "crates/ef-unrelated" }\n',
+                'ef-unrelated = { path = "crates/ef-unrelated" }\n'
+                'ef-new = { path = "crates/ef-new" }\n',
+            )
+            (root / "Cargo.toml").write_text(head_toml, encoding="utf-8")
+
+            base_lock = self._base_lock()
+            head_lock = base_lock.replace(
+                'dependencies = ["serde"]\n',
+                'dependencies = ["ef-new", "serde"]\n',
+            ) + (
+                "\n[[package]]\n"
+                'name = "ef-new"\n'
+                'version = "0.1.0"\n'
+            )
+
+            flags = ci_scope.compute_touched_crates(
+                [
+                    "Cargo.toml",
+                    "Cargo.lock",
+                    "crates/ef-new/Cargo.toml",
+                    "crates/ef-new/src/lib.rs",
+                    "crates/ef-leaf/Cargo.toml",
+                ],
+                event_name="pull_request",
+                workspace_root=root,
+                base_cargo_toml=base_toml,
+                head_cargo_toml=head_toml,
+                base_cargo_lock=base_lock,
+                head_cargo_lock=head_lock,
+            )
+            self.assertEqual(
+                flags,
+                "-p ef-boundaries -p ef-leaf -p ef-mid -p ef-new -p ef-top",
+            )
+
+    def test_pure_path_local_member_addition_handles_target_dev_deps_and_renames(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(
+                root,
+                {
+                    "ef-boundaries": "",
+                    "ef-leaf": "",
+                    "ef-renamed-consumer": (
+                        '[target.\'cfg(unix)\'.dev-dependencies]\n'
+                        'renamed = { package = "ef-leaf", workspace = true }'
+                    ),
+                },
+            )
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            (root / "crates" / "ef-new" / "src").mkdir(parents=True)
+            (root / "crates" / "ef-new" / "src" / "lib.rs").write_text("", encoding="utf-8")
+            (root / "crates" / "ef-new" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-new"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            head_toml = base_toml.replace(
+                '    "crates/ef-renamed-consumer",\n]',
+                '    "crates/ef-renamed-consumer",\n    "crates/ef-new",\n]',
+            )
+            (root / "Cargo.toml").write_text(head_toml, encoding="utf-8")
+
+            flags = ci_scope.compute_touched_crates(
+                ["Cargo.toml", "crates/ef-new/Cargo.toml", "crates/ef-leaf/src/lib.rs"],
+                event_name="pull_request",
+                workspace_root=root,
+                base_cargo_toml=base_toml,
+                head_cargo_toml=head_toml,
+            )
+            self.assertEqual(
+                flags,
+                "-p ef-boundaries -p ef-leaf -p ef-new -p ef-renamed-consumer",
+            )
+
+    def test_external_dep_version_bump_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            head_toml = base_toml.replace('serde = "1"', 'serde = "1.0.220"')
+            self.assertEqual(ci_scope.analyze_cargo_toml_change(base_toml, head_toml), (False, set()))
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-leaf/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
+    def test_adding_features_to_workspace_dep_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            head_toml = base_toml.replace(
+                'ef-leaf = { path = "crates/ef-leaf" }',
+                'ef-leaf = { path = "crates/ef-leaf", features = ["extra"] }',
+            )
+            self.assertEqual(ci_scope.analyze_cargo_toml_change(base_toml, head_toml), (False, set()))
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-leaf/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
+    def test_profile_dev_change_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            head_toml = base_toml.replace("opt-level = 0", "opt-level = 1")
+            self.assertEqual(ci_scope.analyze_cargo_toml_change(base_toml, head_toml), (False, set()))
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-leaf/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
+    def test_workspace_package_change_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            head_toml = base_toml.replace('edition = "2024"', 'edition = "2021"')
+            self.assertEqual(ci_scope.analyze_cargo_toml_change(base_toml, head_toml), (False, set()))
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-leaf/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
+    def test_non_crates_or_glob_member_fails_closed(self) -> None:
+        base_toml = (
+            '[workspace]\nmembers = ["crates/ef-leaf"]\n\n'
+            '[workspace.dependencies]\nef-leaf = { path = "crates/ef-leaf" }\n'
+        )
+        for bad_member in ("tools/ef-helper", "crates/*", "crates/../other", "crates/a/b"):
+            head_toml = base_toml.replace(
+                '["crates/ef-leaf"]',
+                f'["crates/ef-leaf", "{bad_member}"]',
+            )
+            self.assertEqual(
+                ci_scope.analyze_cargo_toml_change(base_toml, head_toml),
+                (False, set()),
+                f"expected fail-closed for member {bad_member!r}",
+            )
+
+    def test_cargo_lock_registry_checksum_or_source_change_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_lock = self._base_lock()
+
+            checksum_head = base_lock.replace("aaaa", "bbbb", 1)
+            self.assertEqual(
+                ci_scope.analyze_cargo_lock_change(base_lock, checksum_head),
+                (False, set()),
+            )
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.lock", "crates/ef-leaf/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_lock=base_lock,
+                    head_cargo_lock=checksum_head,
+                ),
+                "",
+            )
+
+            source_head = base_lock.replace(
+                'source = "registry+https://github.com/rust-lang/crates.io-index"',
+                'source = "git+https://github.com/serde-rs/serde#deadbeef"',
+            )
+            self.assertEqual(
+                ci_scope.analyze_cargo_lock_change(base_lock, source_head),
+                (False, set()),
+            )
+
+            version_head = base_lock.replace(
+                'name = "ef-leaf"\nversion = "0.1.0"',
+                'name = "ef-leaf"\nversion = "0.2.0"',
+            )
+            self.assertEqual(
+                ci_scope.analyze_cargo_lock_change(base_lock, version_head),
+                (False, set()),
+            )
+
+            malformed_lock = "[[package\nname = broken"
+            self.assertEqual(
+                ci_scope.analyze_cargo_lock_change(base_lock, malformed_lock),
+                (False, set()),
+            )
+
+    def test_shared_fanout_direct_and_reverse_dep_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(
+                root,
+                {
+                    "ef-boundaries": "",
+                    "ef-leaf": "",
+                    "ef-core": '[dependencies]\nef-leaf = { workspace = true }',
+                },
+            )
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            (root / "crates" / "ef-new" / "src").mkdir(parents=True)
+            (root / "crates" / "ef-new" / "src" / "lib.rs").write_text("", encoding="utf-8")
+            (root / "crates" / "ef-new" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-new"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            head_toml = base_toml.replace(
+                '    "crates/ef-core",\n]',
+                '    "crates/ef-core",\n    "crates/ef-new",\n]',
+            )
+            (root / "Cargo.toml").write_text(head_toml, encoding="utf-8")
+
+            # Indirect: ef-leaf is a reverse dependency of ef-core (SHARED_FANOUT_CRATES).
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-leaf/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
+            # Direct: modifying a SHARED_FANOUT_CRATES entry in Cargo.toml or Cargo.lock fails closed.
+            fanout_head_toml = base_toml.replace(
+                '    "crates/ef-core",\n',
+                "",
+            )
+            self.assertEqual(
+                ci_scope.analyze_cargo_toml_change(base_toml, fanout_head_toml),
+                (False, set()),
+            )
+            base_lock = self._base_lock()
+            fanout_lock = base_lock + '\n[[package]]\nname = "ef-core"\nversion = "0.1.0"\n'
+            self.assertEqual(
+                ci_scope.analyze_cargo_lock_change(base_lock, fanout_lock),
+                (False, set()),
+            )
+
+    def test_missing_diff_text_and_non_pr_events_always_full_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            (root / "crates" / "ef-new" / "src").mkdir(parents=True)
+            (root / "crates" / "ef-new" / "src" / "lib.rs").write_text("", encoding="utf-8")
+            (root / "crates" / "ef-new" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-new"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            head_toml = base_toml.replace(
+                '    "crates/ef-leaf",\n]',
+                '    "crates/ef-leaf",\n    "crates/ef-new",\n]',
+            )
+
+            # Unreadable Cargo.toml / Cargo.lock diff fails closed.
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-new/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=None,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.lock", "crates/ef-new/src/lib.rs"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_lock=None,
+                    head_cargo_lock=None,
+                ),
+                "",
+            )
+
+            # All non-PR events always return "" (full --workspace).
+            for event in ("push", "merge_group", "workflow_dispatch", "schedule"):
+                self.assertEqual(
+                    ci_scope.compute_touched_crates(
+                        ["Cargo.toml", "crates/ef-new/src/lib.rs"],
+                        event_name=event,
+                        workspace_root=root,
+                        base_cargo_toml=base_toml,
+                        head_cargo_toml=head_toml,
+                    ),
+                    "",
+                    f"expected full workspace for event {event!r}",
+                )
+
+    def test_removed_deleted_crate_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._build_workspace(root, {"ef-boundaries": "", "ef-leaf": ""})
+            base_toml = (root / "Cargo.toml").read_text(encoding="utf-8")
+            head_toml = base_toml.replace(
+                '    "crates/ef-leaf",\n',
+                "",
+            ).replace(
+                'ef-leaf = { path = "crates/ef-leaf" }\n',
+                "",
+            )
+            # Simulate deleted crate directory on disk.
+            (root / "crates" / "ef-leaf" / "Cargo.toml").unlink()
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    ["Cargo.toml", "crates/ef-leaf/Cargo.toml"],
+                    event_name="pull_request",
+                    workspace_root=root,
+                    base_cargo_toml=base_toml,
+                    head_cargo_toml=head_toml,
+                ),
+                "",
+            )
+
+    def test_cmd_select_reads_git_cargo_manifests_for_pr_and_skips_for_push(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._build_workspace(
+                repo,
+                {
+                    "ef-boundaries": "",
+                    "ef-leaf": "",
+                    "ef-mid": '[dependencies]\nef-leaf = { workspace = true }',
+                },
+            )
+            base_lock = self._base_lock()
+            (repo / "Cargo.lock").write_text(base_lock, encoding="utf-8")
+
+            def git(*args: str) -> str:
+                proc = subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                return proc.stdout.strip()
+
+            git("init", "-b", "main")
+            git("config", "user.email", "ci@example.test")
+            git("config", "user.name", "CI Test")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base_sha = git("rev-parse", "HEAD")
+
+            (repo / "crates" / "ef-new" / "src").mkdir(parents=True)
+            (repo / "crates" / "ef-new" / "src" / "lib.rs").write_text("", encoding="utf-8")
+            (repo / "crates" / "ef-new" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-new"\nversion = "0.1.0"\n',
+                encoding="utf-8",
+            )
+            (repo / "crates" / "ef-leaf" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-leaf"\nversion = "0.1.0"\n\n'
+                '[dependencies]\nef-new = { workspace = true }\n',
+                encoding="utf-8",
+            )
+            head_toml = (repo / "Cargo.toml").read_text(encoding="utf-8").replace(
+                '    "crates/ef-mid",\n]',
+                '    "crates/ef-mid",\n    "crates/ef-new",\n]',
+            ).replace(
+                'ef-mid = { path = "crates/ef-mid" }\n',
+                'ef-mid = { path = "crates/ef-mid" }\n'
+                'ef-new = { path = "crates/ef-new" }\n',
+            )
+            (repo / "Cargo.toml").write_text(head_toml, encoding="utf-8")
+            head_lock = base_lock.replace(
+                'dependencies = ["serde"]\n',
+                'dependencies = ["ef-new", "serde"]\n',
+            ) + '\n[[package]]\nname = "ef-new"\nversion = "0.1.0"\n'
+            (repo / "Cargo.lock").write_text(head_lock, encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "add ef-new")
+            head_sha = git("rev-parse", "HEAD")
+
+            pr_event = repo / "pr.json"
+            pr_event.write_text(
+                json.dumps(
+                    {
+                        "pull_request": {
+                            "base": {"sha": base_sha},
+                            "head": {"sha": head_sha},
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            push_event = repo / "push.json"
+            push_event.write_text(
+                json.dumps({"before": base_sha, "after": head_sha}),
+                encoding="utf-8",
+            )
+
+            old_cwd = Path.cwd()
+            try:
+                os.chdir(repo)
+                pr_out = repo / "pr.out"
+                with (
+                    mock.patch.object(ci_scope, "__file__", str(repo / "scripts" / "ci_scope.py")),
+                    mock.patch.dict(
+                        os.environ,
+                        {
+                            "GITHUB_EVENT_NAME": "pull_request",
+                            "GITHUB_EVENT_PATH": str(pr_event),
+                            "GITHUB_SHA": head_sha,
+                            "GITHUB_OUTPUT": str(pr_out),
+                        },
+                        clear=False,
+                    ),
+                ):
+                    self.assertEqual(ci_scope.cmd_select(mock.Mock()), 0)
+                pr_kv = dict(line.split("=", 1) for line in pr_out.read_text().splitlines())
+                self.assertEqual(
+                    pr_kv["touched_crates"],
+                    "-p ef-boundaries -p ef-leaf -p ef-mid -p ef-new",
+                )
+
+                push_out = repo / "push.out"
+                with (
+                    mock.patch.object(ci_scope, "__file__", str(repo / "scripts" / "ci_scope.py")),
+                    mock.patch.dict(
+                        os.environ,
+                        {
+                            "GITHUB_EVENT_NAME": "push",
+                            "GITHUB_EVENT_PATH": str(push_event),
+                            "GITHUB_SHA": head_sha,
+                            "GITHUB_OUTPUT": str(push_out),
+                        },
+                        clear=False,
+                    ),
+                ):
+                    self.assertEqual(ci_scope.cmd_select(mock.Mock()), 0)
+                push_kv = dict(line.split("=", 1) for line in push_out.read_text().splitlines())
+                self.assertEqual(push_kv["touched_crates"], "")
+            finally:
+                os.chdir(old_cwd)
 
 
 if __name__ == "__main__":
