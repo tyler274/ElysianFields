@@ -2701,6 +2701,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-deck-compiler"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-live-session",
+ "ef-decklist-import",
+ "ef-format-ruleset-engine",
+ "ef-mtg-bot-ai",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-deck-harvester"
 version = "0.1.0"
 dependencies = [
@@ -2819,6 +2834,15 @@ dependencies = [
 
 [[package]]
 name = "ef-currency-wars-market"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-decklist-import"
 version = "0.1.0"
 dependencies = [
  "serde",
