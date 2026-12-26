@@ -2894,6 +2894,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-design-workbench"
+version = "0.1.0"
+dependencies = [
+ "ef-format-ruleset-engine",
+ "ef-hsr-sets",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-desktop-wasm-runner"
 version = "0.1.0"
 dependencies = [
@@ -3452,6 +3465,43 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-hsr-set-amphoreus-cosmos"
+version = "0.1.0"
+dependencies = [
+ "ef-design-workbench",
+ "ef-format-ruleset-engine",
+ "ef-hsr-sets",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ef-hsr-set-herta-belobog"
+version = "0.1.0"
+dependencies = [
+ "ef-design-workbench",
+ "ef-format-ruleset-engine",
+ "ef-hsr-sets",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ef-hsr-set-luofu-penacony"
+version = "0.1.0"
+dependencies = [
+ "ef-design-workbench",
+ "ef-format-ruleset-engine",
+ "ef-hsr-sets",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
