@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty-three vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty-five vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -162,6 +162,12 @@
 //! 33. Deterministic Oracle rule compiler, 1,000-pod headless multiplayer Commander chaos
 //!     simulator & Formal Proof Ratchet V (`ef-oracle-rule-compiler`,
 //!     `ef-commander-chaos-simulator`, `ef-formal-proofs`)
+//! 34. Tabletop HUD UX, progressive tutorial campaign coach & 5-source offline corpus
+//!     ingestor bridge (`ef-tabletop-hud-ux`, `ef-tutorial-campaign-coach`,
+//!     `ef-corpus-ingestor-bridge`)
+//! 35. Dual-format HSR-MD Stage3D compiler, `calibre-studio` audiobook cast export &
+//!     Inscryption-style 6-node genre transition bridge (`ef-hsrmd-stage-compiler`,
+//!     `ef-audiobook-cast-export`, `ef-inscryption-genre-bridge`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -199,6 +205,7 @@ use ef_audio_playback_bridge::{
     DEFAULT_BITS_PER_SAMPLE, DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE_HZ,
     run_audio_playback_bridge_showcase,
 };
+use ef_audiobook_cast_export::run_audiobook_cast_export_showcase;
 use ef_bevy_renderer::{
     ActiveUpscalerKind, DecorrelationConfig, EfRenderNodeKind, HardwareExecutionLabel,
     ReconnectionMode, SHOWCASE_MEASURED_FRAMES, SHOWCASE_WARMUP_FRAMES, run_bevy_renderer_showcase,
@@ -271,6 +278,8 @@ use ef_hsr_story_campaign_complete::{
     MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
     run_story_campaign_complete_showcase,
 };
+use ef_hsrmd_stage_compiler::run_hsrmd_stage_compiler_showcase;
+use ef_inscryption_genre_bridge::run_inscryption_genre_bridge_showcase;
 use ef_interactive_duel::{
     DEFAULT_SESSION_SEED, InteractiveSession, PlayMode as DuelPlayMode,
     run_interactive_duel_showcase,
@@ -652,6 +661,12 @@ pub enum VerticalSliceError {
     /// Pillar 34 (Tabletop HUD UX, Tutorial Campaign Coach & Offline Corpus Ingestor Bridge) invariant failed.
     #[error("pillar 34 (tabletop hud ux, tutorial coach and corpus bridge) failed: {0}")]
     TabletopHudCoachAndCorpusBridge(String),
+
+    /// Pillar 35 (HSR-MD Stage3D Compiler, Audiobook Cast Export & Inscryption Genre Bridge) invariant failed.
+    #[error(
+        "pillar 35 (hsrmd stage3d compiler, audiobook cast export and genre bridge) failed: {0}"
+    )]
+    HsrmdStage3dAudiobookAndGenreBridge(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1043,7 +1058,55 @@ pub struct VerticalSliceReport {
     pub pathtrace_tabletop_upscaler_and_vrm_summons: PathtraceTabletopUpscalerAndVrmSummonsReport,
     pub oracle_compiler_chaos_sim_and_fv5: OracleCompilerChaosSimAndFv5Report,
     pub tabletop_hud_coach_and_corpus_bridge: TabletopHudCoachAndCorpusBridgeReport,
+    pub hsrmd_stage3d_audiobook_and_genre_bridge: HsrmdStage3dAudiobookAndGenreBridgeReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 35: Dual-Format HSR-MD Stage3D Compiler,
+/// `calibre-studio` Audiobook Cast Export & Inscryption-Style 6-Node Genre Transition Bridge
+/// (`ef-hsrmd-stage-compiler`, `ef-audiobook-cast-export`, `ef-inscryption-genre-bridge`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 35 JSON telemetry report."
+)]
+pub struct HsrmdStage3dAudiobookAndGenreBridgeReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub hsrmd_act_id: String,
+    pub hsrmd_campaign_total_acts: usize,
+    pub hsrmd_direction_cues_parsed: usize,
+    pub hsrmd_omnivoice_tags_extracted: usize,
+    pub hsrmd_boss_phase_transitions: usize,
+    pub hsrmd_skip_blocking_ms: u64,
+    pub hsrmd_spoiler_firewall_passed: bool,
+    pub hsrmd_early_leak_blocked_fail_closed: bool,
+    pub hsrmd_commercial_gate_passed: bool,
+    pub hsrmd_normal_digest: u64,
+    pub hsrmd_deterministic: bool,
+    pub audio_narrator_voice_id: String,
+    pub audio_commercial_gate_passed: bool,
+    pub audio_commercial_blocked_probe_passed: bool,
+    pub audio_commercial_fallback_count: usize,
+    pub audio_non_commercial_cloned_count: usize,
+    pub audio_pronunciation_lexicon_passed: bool,
+    pub audio_sha256_nist_vectors_passed: bool,
+    pub audio_manifest_sha256_commercial: String,
+    pub audio_deterministic: bool,
+    pub genre_total_nodes: usize,
+    pub genre_live_nodes: usize,
+    pub genre_legal_transition_edges: usize,
+    pub genre_blocked_transition_edges: usize,
+    pub genre_zero_ms_skip_verified: bool,
+    pub genre_context_preserved_verified: bool,
+    pub genre_rollback_verified: bool,
+    pub genre_snapshot_restore_verified: bool,
+    pub genre_dormant_clinic_isolated: bool,
+    pub genre_roguelike_boss_defeated: bool,
+    pub genre_pvpve_economy_conserved: bool,
+    pub genre_report_digest: u64,
+    pub genre_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 34: Tabletop HUD UX, Progressive Tutorial Campaign
@@ -2036,6 +2099,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let oracle_compiler_chaos_sim_and_fv5 = run_pillar_33_oracle_compiler_chaos_sim_and_fv5()?;
     let tabletop_hud_coach_and_corpus_bridge =
         run_pillar_34_tabletop_hud_coach_and_corpus_bridge()?;
+    let hsrmd_stage3d_audiobook_and_genre_bridge =
+        run_pillar_35_hsrmd_stage3d_audiobook_and_genre_bridge()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2099,7 +2164,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && oracle_compiler_chaos_sim_and_fv5.status == PillarStatus::Passed
         && oracle_compiler_chaos_sim_and_fv5.passed
         && tabletop_hud_coach_and_corpus_bridge.status == PillarStatus::Passed
-        && tabletop_hud_coach_and_corpus_bridge.passed;
+        && tabletop_hud_coach_and_corpus_bridge.passed
+        && hsrmd_stage3d_audiobook_and_genre_bridge.status == PillarStatus::Passed
+        && hsrmd_stage3d_audiobook_and_genre_bridge.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2138,6 +2205,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         pathtrace_tabletop_upscaler_and_vrm_summons,
         oracle_compiler_chaos_sim_and_fv5,
         tabletop_hud_coach_and_corpus_bridge,
+        hsrmd_stage3d_audiobook_and_genre_bridge,
         all_pillars_passed,
     })
 }
@@ -7700,6 +7768,142 @@ fn run_pillar_34_tabletop_hud_coach_and_corpus_bridge()
         corpus_diff_monotonic_passed: corpus_a.diff_summary.monotonic_passed,
         corpus_bundle_sha256: corpus_a.bundle.bundle_sha256,
         corpus_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_35_hsrmd_stage3d_audiobook_and_genre_bridge()
+-> Result<HsrmdStage3dAudiobookAndGenreBridgeReport, VerticalSliceError> {
+    let hsrmd_a = run_hsrmd_stage_compiler_showcase();
+    let hsrmd_b = run_hsrmd_stage_compiler_showcase();
+    let hsrmd_deterministic = hsrmd_a == hsrmd_b && hsrmd_a.normal_digest == hsrmd_b.normal_digest;
+    let hsrmd_ok = hsrmd_a.act_id == "book-01-act-05"
+        && hsrmd_a.campaign_main_books == 7
+        && hsrmd_a.campaign_novellas == 16
+        && hsrmd_a.campaign_total_acts == 51
+        && hsrmd_a.direction_cues_parsed == 5
+        && hsrmd_a.omnivoice_tags_extracted >= 5
+        && hsrmd_a.boss_phase_transitions == 1
+        && hsrmd_a.vfx_choreographies_compiled >= 1
+        && hsrmd_a.skip_duration_ms == 0
+        && hsrmd_a.skip_blocking_ms == 0
+        && hsrmd_a.spoiler_firewall_passed
+        && hsrmd_a.early_leak_blocked_fail_closed
+        && hsrmd_a.late_volume_reveal_permitted
+        && hsrmd_a.commercial_gate_passed
+        && hsrmd_a.normal_digest != 0
+        && hsrmd_deterministic;
+
+    let audio_a = run_audiobook_cast_export_showcase();
+    let audio_b = run_audiobook_cast_export_showcase();
+    let audio_deterministic = audio_a == audio_b
+        && audio_a.manifest_sha256_commercial == audio_b.manifest_sha256_commercial
+        && audio_a.manifest_sha256_non_commercial == audio_b.manifest_sha256_non_commercial;
+    let audio_commercial_gate_passed = audio_a.commercial_gate_status.is_passed();
+    let audio_commercial_blocked_probe_passed = audio_a.commercial_blocked_probe_status.is_passed();
+    let audio_sha256_nist_vectors_passed = audio_a.sha256_nist_vectors_status.is_passed();
+    let audio_ok = audio_a.all_invariants_passed
+        && audio_commercial_gate_passed
+        && audio_commercial_blocked_probe_passed
+        && audio_sha256_nist_vectors_passed
+        && audio_a.pronunciation_gap_report.passed
+        && audio_a.commercial_fallback_count == 3
+        && audio_a.non_commercial_cloned_count == 3
+        && !audio_a.manifest_sha256_commercial.is_empty()
+        && audio_a.manifest_sha256_commercial != audio_a.manifest_sha256_non_commercial
+        && audio_deterministic;
+
+    let genre_a = run_inscryption_genre_bridge_showcase().map_err(|err| {
+        VerticalSliceError::HsrmdStage3dAudiobookAndGenreBridge(format!(
+            "genre bridge showcase failed: {err}"
+        ))
+    })?;
+    let genre_b = run_inscryption_genre_bridge_showcase().map_err(|err| {
+        VerticalSliceError::HsrmdStage3dAudiobookAndGenreBridge(format!(
+            "genre bridge showcase failed: {err}"
+        ))
+    })?;
+    let genre_deterministic = genre_a == genre_b && genre_a.report_digest == genre_b.report_digest;
+    let genre_ok = genre_a.all_checks_passed
+        && genre_a.total_genre_nodes == 6
+        && genre_a.live_genre_nodes == 5
+        && genre_a.legal_transition_edges == 16
+        && genre_a.blocked_transition_edges == 20
+        && genre_a.zero_ms_skip_verified
+        && genre_a.context_preserved_verified
+        && genre_a.rollback_verified
+        && genre_a.snapshot_restore_verified
+        && genre_a.dormant_clinic_audit.isolated
+        && genre_a.roguelike_boss_defeated
+        && genre_a.pvpve_economy_conserved
+        && genre_a.stage3d_skip_blocking_ms == 0
+        && genre_a.report_digest != 0
+        && genre_deterministic;
+
+    let passed = hsrmd_ok && audio_ok && genre_ok;
+    if !passed {
+        return Err(VerticalSliceError::HsrmdStage3dAudiobookAndGenreBridge(
+            format!(
+                "pillar 35 failed: hsrmd_ok={hsrmd_ok} (act={}, skip_ms={}, fw={}, det={hsrmd_deterministic}), audio_ok={audio_ok} (comm_fb={}, noncomm_cl={}, nist={}, det={audio_deterministic}), genre_ok={genre_ok} (nodes={}/{}, edges={}/{}, clinic_iso={}, det={genre_deterministic})",
+                hsrmd_a.act_id,
+                hsrmd_a.skip_blocking_ms,
+                hsrmd_a.spoiler_firewall_passed,
+                audio_a.commercial_fallback_count,
+                audio_a.non_commercial_cloned_count,
+                audio_sha256_nist_vectors_passed,
+                genre_a.live_genre_nodes,
+                genre_a.total_genre_nodes,
+                genre_a.legal_transition_edges,
+                genre_a.blocked_transition_edges,
+                genre_a.dormant_clinic_audit.isolated,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "hsrmd={}|audio={}|genre={}|{passed}",
+            hsrmd_a.normal_digest, audio_a.manifest_sha256_commercial, genre_a.report_digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(HsrmdStage3dAudiobookAndGenreBridgeReport {
+        status: PillarStatus::Passed,
+        passed,
+        hsrmd_act_id: hsrmd_a.act_id,
+        hsrmd_campaign_total_acts: hsrmd_a.campaign_total_acts,
+        hsrmd_direction_cues_parsed: hsrmd_a.direction_cues_parsed,
+        hsrmd_omnivoice_tags_extracted: hsrmd_a.omnivoice_tags_extracted,
+        hsrmd_boss_phase_transitions: hsrmd_a.boss_phase_transitions,
+        hsrmd_skip_blocking_ms: hsrmd_a.skip_blocking_ms,
+        hsrmd_spoiler_firewall_passed: hsrmd_a.spoiler_firewall_passed,
+        hsrmd_early_leak_blocked_fail_closed: hsrmd_a.early_leak_blocked_fail_closed,
+        hsrmd_commercial_gate_passed: hsrmd_a.commercial_gate_passed,
+        hsrmd_normal_digest: hsrmd_a.normal_digest,
+        hsrmd_deterministic,
+        audio_narrator_voice_id: audio_a.narrator_voice_id,
+        audio_commercial_gate_passed,
+        audio_commercial_blocked_probe_passed,
+        audio_commercial_fallback_count: audio_a.commercial_fallback_count,
+        audio_non_commercial_cloned_count: audio_a.non_commercial_cloned_count,
+        audio_pronunciation_lexicon_passed: audio_a.pronunciation_gap_report.passed,
+        audio_sha256_nist_vectors_passed,
+        audio_manifest_sha256_commercial: audio_a.manifest_sha256_commercial,
+        audio_deterministic,
+        genre_total_nodes: genre_a.total_genre_nodes,
+        genre_live_nodes: genre_a.live_genre_nodes,
+        genre_legal_transition_edges: genre_a.legal_transition_edges,
+        genre_blocked_transition_edges: genre_a.blocked_transition_edges,
+        genre_zero_ms_skip_verified: genre_a.zero_ms_skip_verified,
+        genre_context_preserved_verified: genre_a.context_preserved_verified,
+        genre_rollback_verified: genre_a.rollback_verified,
+        genre_snapshot_restore_verified: genre_a.snapshot_restore_verified,
+        genre_dormant_clinic_isolated: genre_a.dormant_clinic_audit.isolated,
+        genre_roguelike_boss_defeated: genre_a.roguelike_boss_defeated,
+        genre_pvpve_economy_conserved: genre_a.pvpve_economy_conserved,
+        genre_report_digest: genre_a.report_digest,
+        genre_deterministic,
         pillar_digest,
     })
 }

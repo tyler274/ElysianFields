@@ -44,6 +44,7 @@ ef-asset-baker = { workspace = true }
 ef-asset-streaming = { workspace = true }
 ef-audio-director = { workspace = true }
 ef-audio-playback-bridge = { workspace = true }
+ef-audiobook-cast-export = { workspace = true }
 ef-bevy-renderer = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
@@ -70,6 +71,8 @@ ef-gpu-pathtrace-tabletop = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-hsr-story-campaign-complete = { workspace = true }
+ef-hsrmd-stage-compiler = { workspace = true }
+ef-inscryption-genre-bridge = { workspace = true }
 ef-interactive-duel = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-ai-director = { workspace = true }

@@ -1,4 +1,4 @@
-//! One hundred thirty-eight typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred forty-two typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -44,6 +44,7 @@ use ef_audio_playback_bridge::{
     DEFAULT_BITS_PER_SAMPLE, DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE_HZ,
     run_audio_playback_bridge_showcase,
 };
+use ef_audiobook_cast_export::run_audiobook_cast_export_showcase;
 use ef_bevy_renderer::{
     ActiveUpscalerKind, DecorrelationConfig, EfRenderNodeKind, HardwareExecutionLabel,
     ReconnectionMode, SHOWCASE_MEASURED_FRAMES, SHOWCASE_WARMUP_FRAMES, run_bevy_renderer_showcase,
@@ -130,6 +131,8 @@ use ef_hsr_story_campaign_complete::{
     MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
     run_story_campaign_complete_showcase,
 };
+use ef_hsrmd_stage_compiler::run_hsrmd_stage_compiler_showcase;
+use ef_inscryption_genre_bridge::run_inscryption_genre_bridge_showcase;
 use ef_interactive_duel::{PlayMode as DuelPlayMode, run_interactive_duel_showcase};
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
@@ -432,7 +435,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 138 registered typed tool definitions with JSON Schemas.
+/// Returns all 142 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -533,7 +536,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 117-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, and G45 HUD/coach/corpus readiness gate.",
+            description: "Run full 121-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, and G46 HSR-MD/audiobook/genre readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1887,10 +1890,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_hsrmd_stage_compiler_showcase",
+            description: "Run ef-hsrmd-stage-compiler offline across dual-format HSR-MD parsing, OmniVoice tags, boss phase transitions, Chapter-Indexed Spoiler Firewall positive/negative probes, Commercial voice fallback, 0 ms skip safety, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_audiobook_cast_export_showcase",
+            description: "Run ef-audiobook-cast-export offline emitting StudioSnapshotV1 under Commercial and NonCommercial profiles with locked Aha narrator UUID, pronunciation gap audit, HOYO-MiX StemTrack cues, FIPS 180-4 SHA-256 verification, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_inscryption_genre_bridge_showcase",
+            description: "Run ef-inscryption-genre-bridge offline across the 6-node genre matrix, preserved RunContext, 0 ms skip transitions, atomic rollback, snapshot restore, dormant ClinicMinigame isolation, and all 5 bridged crate showcases.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g46_hsrmd_audiobook_genre_readiness",
+            description: "Run all three G46 checks (HSR-MD Stage3D compiler showcase, audiobook cast export showcase, and Inscryption genre bridge showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 138 typed tools with JSON arguments.
+/// Strictly dispatches one of the 142 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2063,6 +2102,14 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_tutorial_campaign_coach_showcase" => handle_run_tutorial_campaign_coach_showcase(&map),
         "run_corpus_ingestor_bridge_showcase" => handle_run_corpus_ingestor_bridge_showcase(&map),
         "check_g45_hud_coach_corpus_readiness" => handle_check_g45_hud_coach_corpus_readiness(&map),
+        "run_hsrmd_stage_compiler_showcase" => handle_run_hsrmd_stage_compiler_showcase(&map),
+        "run_audiobook_cast_export_showcase" => handle_run_audiobook_cast_export_showcase(&map),
+        "run_inscryption_genre_bridge_showcase" => {
+            handle_run_inscryption_genre_bridge_showcase(&map)
+        }
+        "check_g46_hsrmd_audiobook_genre_readiness" => {
+            handle_check_g46_hsrmd_audiobook_genre_readiness(&map)
+        }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -4726,6 +4773,71 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g45_readiness_detail,
     }));
 
+    // 118. G46 dual-format HSR-MD Stage3D compiler showcase (Spoiler Firewall, Commercial gate, 0 ms skip).
+    let g46_hsrmd_val = handle_run_hsrmd_stage_compiler_showcase(&serde_json::Map::new());
+    let (g46_hsrmd_ok, g46_hsrmd_detail) = format_g46_hsrmd_compiler_ci_result(&g46_hsrmd_val);
+    checks.push(json!({
+        "name": "g46_hsrmd_stage_compiler_showcase",
+        "passed": g46_hsrmd_ok,
+        "detail": g46_hsrmd_detail,
+    }));
+
+    // 119. G46 calibre-studio audiobook cast export showcase (narrator lock, Commercial gate, SHA-256).
+    let g46_audio_val = handle_run_audiobook_cast_export_showcase(&serde_json::Map::new());
+    let (g46_audio_ok, g46_audio_detail) = format_g46_audiobook_export_ci_result(&g46_audio_val);
+    checks.push(json!({
+        "name": "g46_audiobook_cast_export_showcase",
+        "passed": g46_audio_ok,
+        "detail": g46_audio_detail,
+    }));
+
+    // 120. G46 Inscryption-style 6-node genre transition bridge showcase (rollback, dormant Clinic isolation).
+    let g46_genre_val = handle_run_inscryption_genre_bridge_showcase(&serde_json::Map::new());
+    let (g46_genre_ok, g46_genre_detail) = format_g46_genre_bridge_ci_result(&g46_genre_val);
+    checks.push(json!({
+        "name": "g46_inscryption_genre_bridge_showcase",
+        "passed": g46_genre_ok,
+        "detail": g46_genre_detail,
+    }));
+
+    // 121. Aggregated G46 HSR-MD Stage3D compiler, audiobook cast export & Inscryption genre bridge readiness.
+    let (g46_readiness_ok, g46_readiness_detail) = match (
+        &g46_hsrmd_val,
+        &g46_audio_val,
+        &g46_genre_val,
+    ) {
+        (Ok(hsrmd), Ok(audio), Ok(genre)) => {
+            let readiness = aggregate_g46_readiness(hsrmd, audio, genre);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "hsrmd={}, audio={}, genre={}, det={}, blocking={}",
+                readiness["hsrmd_stage_compiler_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["audiobook_cast_export_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["genre_bridge_ready"].as_bool().unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g46 prerequisite failed: hsrmd_ok={g46_hsrmd_ok}, audio_ok={g46_audio_ok}, genre_ok={g46_genre_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g46_hsrmd_audiobook_genre_readiness",
+        "passed": g46_readiness_ok,
+        "detail": g46_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -4847,6 +4959,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && g45_coach_ok
         && g45_corpus_ok
         && g45_readiness_ok
+        && g46_hsrmd_ok
+        && g46_audio_ok
+        && g46_genre_ok
+        && g46_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -16393,6 +16509,309 @@ fn format_g45_corpus_ingestor_ci_result(res: &Result<Value, EngineMcpError>) -> 
         Err(err) => (
             false,
             format!("corpus ingestor bridge showcase error: {err}"),
+        ),
+    }
+}
+
+fn handle_run_hsrmd_stage_compiler_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_hsrmd_stage_compiler_showcase();
+    let report_b = run_hsrmd_stage_compiler_showcase();
+    let deterministic = report_a == report_b && report_a.normal_digest == report_b.normal_digest;
+    let passed = report_a.act_id == "book-01-act-05"
+        && report_a.campaign_main_books == 7
+        && report_a.campaign_novellas == 16
+        && report_a.campaign_total_acts == 51
+        && report_a.direction_cues_parsed == 5
+        && report_a.omnivoice_tags_extracted >= 5
+        && report_a.boss_phase_transitions == 1
+        && report_a.vfx_choreographies_compiled >= 1
+        && report_a.skip_duration_ms == 0
+        && report_a.skip_blocking_ms == 0
+        && report_a.spoiler_firewall_passed
+        && report_a.early_leak_blocked_fail_closed
+        && report_a.late_volume_reveal_permitted
+        && report_a.commercial_gate_passed
+        && report_a.normal_digest != 0
+        && report_a.turbo_digest != 0
+        && report_a.skip_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "act_id": report_a.act_id,
+        "volume_id": report_a.volume_id,
+        "narrator_persona": report_a.narrator_persona,
+        "campaign_main_books": report_a.campaign_main_books,
+        "campaign_novellas": report_a.campaign_novellas,
+        "campaign_total_acts": report_a.campaign_total_acts,
+        "direction_cues_parsed": report_a.direction_cues_parsed,
+        "omnivoice_tags_extracted": report_a.omnivoice_tags_extracted,
+        "boss_phase_transitions": report_a.boss_phase_transitions,
+        "vfx_choreographies_compiled": report_a.vfx_choreographies_compiled,
+        "frame_count": report_a.frame_count,
+        "normal_duration_ms": report_a.normal_duration_ms,
+        "turbo_duration_ms": report_a.turbo_duration_ms,
+        "skip_duration_ms": report_a.skip_duration_ms,
+        "skip_blocking_ms": report_a.skip_blocking_ms,
+        "spoiler_firewall_passed": report_a.spoiler_firewall_passed,
+        "early_leak_blocked_fail_closed": report_a.early_leak_blocked_fail_closed,
+        "late_volume_reveal_permitted": report_a.late_volume_reveal_permitted,
+        "commercial_gate_passed": report_a.commercial_gate_passed,
+        "commercial_fallback_substitutions": report_a.commercial_fallback_substitutions,
+        "camera_shots_count": report_a.camera_shots_used.len(),
+        "music_states_count": report_a.music_states_visited.len(),
+        "normal_digest": report_a.normal_digest,
+        "turbo_digest": report_a.turbo_digest,
+        "skip_digest": report_a.skip_digest,
+    }))
+}
+
+fn handle_run_audiobook_cast_export_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_audiobook_cast_export_showcase();
+    let report_b = run_audiobook_cast_export_showcase();
+    let deterministic = report_a == report_b
+        && report_a.manifest_sha256_commercial == report_b.manifest_sha256_commercial
+        && report_a.manifest_sha256_non_commercial == report_b.manifest_sha256_non_commercial;
+    let commercial_gate_passed = report_a.commercial_gate_status.is_passed();
+    let commercial_blocked_probe_passed = report_a.commercial_blocked_probe_status.is_passed();
+    let sha256_nist_vectors_passed = report_a.sha256_nist_vectors_status.is_passed();
+    let passed = report_a.all_invariants_passed
+        && commercial_gate_passed
+        && commercial_blocked_probe_passed
+        && sha256_nist_vectors_passed
+        && report_a.pronunciation_gap_report.passed
+        && report_a.commercial_fallback_count == 3
+        && report_a.non_commercial_cloned_count == 3
+        && !report_a.manifest_sha256_commercial.is_empty()
+        && !report_a.manifest_sha256_non_commercial.is_empty()
+        && report_a.manifest_sha256_commercial != report_a.manifest_sha256_non_commercial
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_invariants_passed": report_a.all_invariants_passed,
+        "deterministic": deterministic,
+        "schema_version": report_a.schema_version,
+        "narrator_name": report_a.narrator_name,
+        "narrator_voice_id": report_a.narrator_voice_id,
+        "commercial_gate_passed": commercial_gate_passed,
+        "commercial_blocked_probe_passed": commercial_blocked_probe_passed,
+        "commercial_fallback_count": report_a.commercial_fallback_count,
+        "non_commercial_cloned_count": report_a.non_commercial_cloned_count,
+        "pronunciation_lexicon_passed": report_a.pronunciation_gap_report.passed,
+        "pronunciation_entries": report_a.pronunciation_gap_report.entry_count,
+        "pronunciation_complete_entries": report_a.pronunciation_gap_report.complete_entry_count,
+        "stem_track_cue_count": report_a.commercial_snapshot.stem_track_cues.len(),
+        "manifest_sha256_commercial": report_a.manifest_sha256_commercial,
+        "manifest_sha256_non_commercial": report_a.manifest_sha256_non_commercial,
+        "sha256_nist_vectors_passed": sha256_nist_vectors_passed,
+        "invariant_check_count": report_a.invariant_checks.len(),
+    }))
+}
+
+fn handle_run_inscryption_genre_bridge_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_inscryption_genre_bridge_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("genre bridge failed: {err}")))?;
+    let report_b = run_inscryption_genre_bridge_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("genre bridge failed: {err}")))?;
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_checks_passed
+        && report_a.total_genre_nodes == 6
+        && report_a.live_genre_nodes == 5
+        && report_a.legal_transition_edges == 16
+        && report_a.blocked_transition_edges == 20
+        && report_a.zero_ms_skip_verified
+        && report_a.context_preserved_verified
+        && report_a.rollback_verified
+        && report_a.snapshot_restore_verified
+        && report_a.dormant_clinic_audit.isolated
+        && report_a.roguelike_boss_defeated
+        && report_a.pvpve_economy_conserved
+        && report_a.stage3d_skip_blocking_ms == 0
+        && report_a.report_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_checks_passed": report_a.all_checks_passed,
+        "deterministic": deterministic,
+        "seed": report_a.seed,
+        "total_genre_nodes": report_a.total_genre_nodes,
+        "live_genre_nodes": report_a.live_genre_nodes,
+        "legal_transition_edges": report_a.legal_transition_edges,
+        "blocked_transition_edges": report_a.blocked_transition_edges,
+        "transitions_committed": report_a.transitions_committed,
+        "zero_ms_skip_verified": report_a.zero_ms_skip_verified,
+        "context_preserved_verified": report_a.context_preserved_verified,
+        "rollback_verified": report_a.rollback_verified,
+        "snapshot_restore_verified": report_a.snapshot_restore_verified,
+        "dormant_clinic_isolated": report_a.dormant_clinic_audit.isolated,
+        "shell_modes_launched": report_a.shell_modes_launched,
+        "roguelike_boss_defeated": report_a.roguelike_boss_defeated,
+        "roguelike_nodes_cleared": report_a.roguelike_nodes_cleared,
+        "pvpve_economy_conserved": report_a.pvpve_economy_conserved,
+        "pvpve_player_count": report_a.pvpve_player_count,
+        "stage3d_frame_count": report_a.stage3d_frame_count,
+        "stage3d_skip_blocking_ms": report_a.stage3d_skip_blocking_ms,
+        "duel_modes_verified": report_a.duel_modes_verified,
+        "report_digest": report_a.report_digest,
+    }))
+}
+
+fn aggregate_g46_readiness(hsrmd: &Value, audio: &Value, genre: &Value) -> Value {
+    let hsrmd_stage_compiler_ready =
+        hsrmd["passed"].as_bool() == Some(true) && hsrmd["deterministic"].as_bool() == Some(true);
+    let audiobook_cast_export_ready =
+        audio["passed"].as_bool() == Some(true) && audio["deterministic"].as_bool() == Some(true);
+    let genre_bridge_ready =
+        genre["passed"].as_bool() == Some(true) && genre["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = hsrmd["deterministic"].as_bool() == Some(true)
+        && audio["deterministic"].as_bool() == Some(true)
+        && genre["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !hsrmd_stage_compiler_ready {
+        blocking_issues.push("g46_hsrmd_stage_compiler_showcase");
+    }
+    if !audiobook_cast_export_ready {
+        blocking_issues.push("g46_audiobook_cast_export_showcase");
+    }
+    if !genre_bridge_ready {
+        blocking_issues.push("g46_inscryption_genre_bridge_showcase");
+    }
+    if !showcase_deterministic {
+        blocking_issues.push("g46_showcase_nondeterministic");
+    }
+
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            hsrmd["normal_digest"].as_u64().unwrap_or(0),
+            audio["manifest_sha256_commercial"].as_str().unwrap_or(""),
+            genre["report_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "hsrmd_stage_compiler_ready": hsrmd_stage_compiler_ready,
+        "audiobook_cast_export_ready": audiobook_cast_export_ready,
+        "genre_bridge_ready": genre_bridge_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "hsrmd_stage_compiler": {
+            "act_id": hsrmd["act_id"],
+            "campaign_total_acts": hsrmd["campaign_total_acts"],
+            "direction_cues_parsed": hsrmd["direction_cues_parsed"],
+            "spoiler_firewall_passed": hsrmd["spoiler_firewall_passed"],
+            "skip_blocking_ms": hsrmd["skip_blocking_ms"],
+            "normal_digest": hsrmd["normal_digest"],
+        },
+        "audiobook_cast_export": {
+            "narrator_voice_id": audio["narrator_voice_id"],
+            "commercial_fallback_count": audio["commercial_fallback_count"],
+            "non_commercial_cloned_count": audio["non_commercial_cloned_count"],
+            "manifest_sha256_commercial": audio["manifest_sha256_commercial"],
+            "sha256_nist_vectors_passed": audio["sha256_nist_vectors_passed"],
+        },
+        "inscryption_genre_bridge": {
+            "total_genre_nodes": genre["total_genre_nodes"],
+            "legal_transition_edges": genre["legal_transition_edges"],
+            "dormant_clinic_isolated": genre["dormant_clinic_isolated"],
+            "zero_ms_skip_verified": genre["zero_ms_skip_verified"],
+            "report_digest": genre["report_digest"],
+        },
+    })
+}
+
+fn handle_check_g46_hsrmd_audiobook_genre_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let hsrmd = handle_run_hsrmd_stage_compiler_showcase(&empty)?;
+    let audio = handle_run_audiobook_cast_export_showcase(&empty)?;
+    let genre = handle_run_inscryption_genre_bridge_showcase(&empty)?;
+    Ok(aggregate_g46_readiness(&hsrmd, &audio, &genre))
+}
+
+fn format_g46_hsrmd_compiler_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "act={}, acts={}, cues={}, tags={}, boss={}, skip_ms={}, fw={}, leak_blk={}, comm={}, det={}",
+                v["act_id"].as_str().unwrap_or(""),
+                v["campaign_total_acts"].as_u64().unwrap_or(0),
+                v["direction_cues_parsed"].as_u64().unwrap_or(0),
+                v["omnivoice_tags_extracted"].as_u64().unwrap_or(0),
+                v["boss_phase_transitions"].as_u64().unwrap_or(0),
+                v["skip_blocking_ms"].as_u64().unwrap_or(u64::MAX),
+                v["spoiler_firewall_passed"].as_bool().unwrap_or(false),
+                v["early_leak_blocked_fail_closed"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["commercial_gate_passed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("hsrmd stage compiler showcase error: {err}")),
+    }
+}
+
+fn format_g46_audiobook_export_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "narrator_ok={}, comm_fb={}, noncomm_cl={}, lex={}, nist={}, comm_blk={}, det={}",
+                v["narrator_voice_id"].as_str() == Some("00613a3b-6460-4b4c-81df-13b06418310e"),
+                v["commercial_fallback_count"].as_u64().unwrap_or(0),
+                v["non_commercial_cloned_count"].as_u64().unwrap_or(0),
+                v["pronunciation_lexicon_passed"].as_bool().unwrap_or(false),
+                v["sha256_nist_vectors_passed"].as_bool().unwrap_or(false),
+                v["commercial_blocked_probe_passed"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("audiobook cast export showcase error: {err}"),
+        ),
+    }
+}
+
+fn format_g46_genre_bridge_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "nodes={}/{}, edges={}/{}, skip0={}, ctx={}, rollback={}, clinic_iso={}, det={}",
+                v["live_genre_nodes"].as_u64().unwrap_or(0),
+                v["total_genre_nodes"].as_u64().unwrap_or(0),
+                v["legal_transition_edges"].as_u64().unwrap_or(0),
+                v["blocked_transition_edges"].as_u64().unwrap_or(0),
+                v["zero_ms_skip_verified"].as_bool().unwrap_or(false),
+                v["context_preserved_verified"].as_bool().unwrap_or(false),
+                v["rollback_verified"].as_bool().unwrap_or(false),
+                v["dormant_clinic_isolated"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("inscryption genre bridge showcase error: {err}"),
         ),
     }
 }

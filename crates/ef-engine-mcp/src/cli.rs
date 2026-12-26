@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (138 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (142 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -244,10 +244,10 @@ unit_groups! {
     "Run the declarative Asset Studio CLI bridge workflow showcase across all 7 studio crates.", StudioCmd, #[command(name = "workflow-showcase")] WorkflowShowcase;
     "Run the authoritative 4-6p Commander pod server showcase (clocks, reconnect, redaction, directory).", MultiplayerCmd, #[command(name = "pod-showcase")] PodShowcase;
     "Run the versioned replay theater format showcase (EFRP, O(log K) seek parity, redaction, commentary).", ReplayCmd, #[command(name = "theater-showcase")] TheaterShowcase;
-    "Run the VRM summon rig, spring-bone, and hosiery/foil material bridge showcase.", StageCmd, #[command(name = "vrm-summon-showcase")] VrmSummonShowcase;
     "Run the deterministic Oracle rule compiler showcase and catalog-scale audit.", OracleCmd, #[command(name = "compiler-showcase")] CompilerShowcase;
     "Run the tabletop HUD UX showcase (1,024-token grouping, auto-tapper, LIFO stack hints).", UxCmd, #[command(name = "tabletop-hud-showcase")] TabletopHudShowcase;
     "Run the 5-lesson / 20-step tutorial campaign coach showcase.", TutorialCmd, #[command(name = "coach-showcase")] CoachShowcase;
+    "Run the Inscryption-style 6-node genre transition bridge showcase.", GenreCmd, #[command(name = "bridge-showcase")] BridgeShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -337,7 +337,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G45).
+    /// Extended QA soak and milestone readiness gates (G25-G46).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -427,7 +427,7 @@ enum GroupCmd {
     /// Versioned replay theater format showcase (G42).
     #[command(subcommand)]
     Replay(ReplayCmd),
-    /// VRM summon rig, spring-bone, and hosiery/foil material bridge showcase (G43).
+    /// VRM summon rig and dual-format HSR-MD Stage3D compiler showcases (G43, G46).
     #[command(subcommand)]
     Stage(StageCmd),
     /// Deterministic Oracle text to typed IR rule compiler showcase (G44).
@@ -439,6 +439,9 @@ enum GroupCmd {
     /// Progressive tutorial campaign coach showcase (G45).
     #[command(subcommand)]
     Tutorial(TutorialCmd),
+    /// Inscryption-style 6-node genre transition bridge showcase (G46).
+    #[command(subcommand)]
+    Genre(GenreCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -498,7 +501,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (117 checks).
+    /// Run the full CI verification gate (121 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -892,6 +895,18 @@ enum AudioCmd {
     /// Run the 3D VBAP 5.1 + Woodworth ITD spatial audio director showcase (G42).
     #[command(name = "spatial-showcase")]
     SpatialShowcase,
+    /// Run the calibre-studio audiobook cast export and licensing gate showcase (G46).
+    #[command(name = "cast-export-showcase")]
+    CastExportShowcase,
+}
+#[derive(Debug, Subcommand)]
+enum StageCmd {
+    /// Run the VRM summon rig, spring-bone, and hosiery/foil material bridge showcase (G43).
+    #[command(name = "vrm-summon-showcase")]
+    VrmSummonShowcase,
+    /// Run the dual-format HSR-MD Stage3D compiler and Spoiler Firewall showcase (G46).
+    #[command(name = "hsrmd-compile-showcase")]
+    HsrmdCompileShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum NetCmd {
@@ -1010,6 +1025,9 @@ enum QaCmd {
     /// Check G45 tabletop HUD UX, tutorial campaign coach, and offline corpus ingestor bridge readiness.
     #[command(name = "g45-readiness")]
     G45Readiness,
+    /// Check G46 HSR-MD Stage3D compiler, audiobook cast export, and Inscryption genre bridge readiness.
+    #[command(name = "g46-readiness")]
+    G46Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1630,6 +1648,18 @@ pub enum CliCommand {
     QaG45Readiness {
         mode: CliOutputMode,
     },
+    StageHsrmdCompileShowcase {
+        mode: CliOutputMode,
+    },
+    AudioCastExportShowcase {
+        mode: CliOutputMode,
+    },
+    GenreBridgeShowcase {
+        mode: CliOutputMode,
+    },
+    QaG46Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1988,6 +2018,9 @@ impl GroupCmd {
             },
             Self::Audio(AudioCmd::PlaybackShowcase) => CliCommand::AudioPlaybackShowcase { mode },
             Self::Audio(AudioCmd::SpatialShowcase) => CliCommand::AudioSpatialShowcase { mode },
+            Self::Audio(AudioCmd::CastExportShowcase) => {
+                CliCommand::AudioCastExportShowcase { mode }
+            }
             Self::Voice(VoiceCmd::Resolve) => CliCommand::VoiceResolve { mode },
             Self::Vfx(VfxCmd::Compile) => CliCommand::VfxCompile { mode },
             Self::Roguelike(RoguelikeCmd::Simulate { seed, ascension }) => {
@@ -2061,6 +2094,9 @@ impl GroupCmd {
             Self::Replay(ReplayCmd::TheaterShowcase) => CliCommand::ReplayTheaterShowcase { mode },
             Self::Qa(QaCmd::G42Readiness) => CliCommand::QaG42Readiness { mode },
             Self::Stage(StageCmd::VrmSummonShowcase) => CliCommand::StageVrmSummonShowcase { mode },
+            Self::Stage(StageCmd::HsrmdCompileShowcase) => {
+                CliCommand::StageHsrmdCompileShowcase { mode }
+            }
             Self::Qa(QaCmd::G43Readiness) => CliCommand::QaG43Readiness { mode },
             Self::Oracle(OracleCmd::CompilerShowcase) => {
                 CliCommand::OracleCompilerShowcase { mode }
@@ -2078,6 +2114,8 @@ impl GroupCmd {
                 CliCommand::CorpusIngestorShowcase { mode }
             }
             Self::Qa(QaCmd::G45Readiness) => CliCommand::QaG45Readiness { mode },
+            Self::Genre(GenreCmd::BridgeShowcase) => CliCommand::GenreBridgeShowcase { mode },
+            Self::Qa(QaCmd::G46Readiness) => CliCommand::QaG46Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -3025,6 +3063,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG45Readiness { mode } => {
             exec_unit("check_g45_hud_coach_corpus_readiness", mode)
+        }
+        CliCommand::StageHsrmdCompileShowcase { mode } => {
+            exec_unit("run_hsrmd_stage_compiler_showcase", mode)
+        }
+        CliCommand::AudioCastExportShowcase { mode } => {
+            exec_unit("run_audiobook_cast_export_showcase", mode)
+        }
+        CliCommand::GenreBridgeShowcase { mode } => {
+            exec_unit("run_inscryption_genre_bridge_showcase", mode)
+        }
+        CliCommand::QaG46Readiness { mode } => {
+            exec_unit("check_g46_hsrmd_audiobook_genre_readiness", mode)
         }
     }
 }
