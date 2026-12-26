@@ -1,4 +1,4 @@
-//! One hundred six typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred ten typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -70,6 +70,7 @@ use ef_commander_ai_playtest::{
     TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
 };
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
+use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
 use ef_diff_gui::run_gui_diff_suite;
 use ef_diff_render::{
@@ -142,6 +143,9 @@ use ef_mtg_card_factory::{
     CardBlueprintInput, MechanicBindingKind, canonical_showcase_batch, check_engine_binding_health,
     compile_universal_card_batch, prioritize_outliers,
 };
+use ef_mtg_catalog_scale::{
+    CANONICAL_AUDIT_CARD_COUNT, CANONICAL_CHUNK_SIZE, run_28k_catalog_audit_showcase,
+};
 use ef_mtg_corpus::{
     CorpusRunConfig, DEFAULT_CORPUS_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME,
     fnv1a_64, run_all_judge_scenarios, run_corpus_suite,
@@ -193,6 +197,9 @@ use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showc
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
+};
+use ef_release_packager::{
+    Platform as ReleasePlatform, WASM_STATIC_MOUNT_PATH, run_release_packager_showcase,
 };
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, PathSample,
@@ -396,7 +403,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 106 registered typed tool definitions with JSON Schemas.
+/// Returns all 110 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -497,7 +504,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 85-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, and G37 multiplayer/audio/FV3 readiness gate.",
+            description: "Run full 89-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, and G38 catalog/packaging/runner readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1563,10 +1570,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_28k_catalog_audit_showcase",
+            description: "Drive ef-mtg-catalog-scale across 28,000 streamed cards, all 23 official MTG layouts, and all 12 mechanic families, verifying deterministic chunk digests and the monotonic formal/mtg-catalog-ratchet.json coverage floor.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_release_packager_showcase",
+            description: "Drive ef-release-packager across Linux, macOS, Windows, and Wasm (/elysianfields) bundle manifests, FIPS 180-4 SHA-256 checksums, path-traversal guards, and CycloneDX 1.5 SPDX-allowlisted SBOM auditing.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_desktop_wasm_runner_showcase",
+            description: "Drive ef-desktop-wasm-runner across all 5 desktop and Wasm (/elysianfields) launch profiles plus 5 fail-closed validation probes covering argv parsing, subpath traversal, resolution bounds, streaming upload caps, and 0 ms instant skip.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g38_catalog_packaging_runner_readiness",
+            description: "Run all three G38 checks (ef-mtg-catalog-scale 28k audit, ef-release-packager 4-platform SBOM showcase, and ef-desktop-wasm-runner 5-profile showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 106 typed tools with JSON arguments.
+/// Strictly dispatches one of the 110 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1700,6 +1743,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "audit_formal_ratchet_3" => handle_audit_formal_ratchet_3(&map),
         "check_g37_multiplayer_audio_fv3_readiness" => {
             handle_check_g37_multiplayer_audio_fv3_readiness(&map)
+        }
+        "run_28k_catalog_audit_showcase" => handle_run_28k_catalog_audit_showcase(&map),
+        "run_release_packager_showcase" => handle_run_release_packager_showcase(&map),
+        "run_desktop_wasm_runner_showcase" => handle_run_desktop_wasm_runner_showcase(&map),
+        "check_g38_catalog_packaging_runner_readiness" => {
+            handle_check_g38_catalog_packaging_runner_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -3842,6 +3891,73 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g37_readiness_detail,
     }));
 
+    // 86. G38 28,000-card 23-layout offline catalog audit and coverage ratchet.
+    let catalog_28k_val = handle_run_28k_catalog_audit_showcase(&serde_json::Map::new());
+    let (catalog_28k_ok, catalog_28k_detail) = format_28k_catalog_ci_result(&catalog_28k_val);
+    checks.push(json!({
+        "name": "g38_28k_catalog_audit_and_ratchet",
+        "passed": catalog_28k_ok,
+        "detail": catalog_28k_detail,
+    }));
+
+    // 87. G38 4-platform release packager, FIPS 180-4 SHA-256, and SPDX SBOM showcase.
+    let release_packager_val = handle_run_release_packager_showcase(&serde_json::Map::new());
+    let (release_packager_ok, release_packager_detail) =
+        format_release_packager_ci_result(&release_packager_val);
+    checks.push(json!({
+        "name": "g38_release_packager_4platform_sbom",
+        "passed": release_packager_ok,
+        "detail": release_packager_detail,
+    }));
+
+    // 88. G38 5-profile desktop and Wasm (/elysianfields) launch profile runner.
+    let desktop_wasm_runner_val = handle_run_desktop_wasm_runner_showcase(&serde_json::Map::new());
+    let (desktop_wasm_runner_ok, desktop_wasm_runner_detail) =
+        format_desktop_wasm_runner_ci_result(&desktop_wasm_runner_val);
+    checks.push(json!({
+        "name": "g38_desktop_wasm_runner_5profiles",
+        "passed": desktop_wasm_runner_ok,
+        "detail": desktop_wasm_runner_detail,
+    }));
+
+    // 89. Aggregated G38 28k catalog, release packager & desktop/Wasm runner readiness.
+    let (g38_readiness_ok, g38_readiness_detail) = match (
+        &catalog_28k_val,
+        &release_packager_val,
+        &desktop_wasm_runner_val,
+    ) {
+        (Ok(catalog), Ok(packager), Ok(runner)) => {
+            let readiness = aggregate_g38_readiness(catalog, packager, runner);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "catalog={}, packager={}, runner={}, det={}, blocking={}",
+                readiness["catalog_28k_ready"].as_bool().unwrap_or(false),
+                readiness["release_packager_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["desktop_wasm_runner_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g38 prerequisite failed: catalog_ok={catalog_28k_ok}, packager_ok={release_packager_ok}, runner_ok={desktop_wasm_runner_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g38_catalog_packaging_runner_readiness",
+        "passed": g38_readiness_ok,
+        "detail": g38_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -3931,6 +4047,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && window_bridge_ok
         && gpu_6_scenes_ok
         && g36_readiness_ok
+        && catalog_28k_ok
+        && release_packager_ok
+        && desktop_wasm_runner_ok
+        && g38_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -13104,6 +13224,241 @@ fn format_formal_ratchet_3_ci_result(res: &Result<Value, EngineMcpError>) -> (bo
             (ok, detail)
         }
         Err(err) => (false, format!("formal ratchet 3 audit error: {err}")),
+    }
+}
+
+fn handle_run_28k_catalog_audit_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_28k_catalog_audit_showcase();
+    let report_b = run_28k_catalog_audit_showcase();
+    let deterministic = report_a.audit_digest_hex == report_b.audit_digest_hex
+        && report_a.card_stream_digest_hex == report_b.card_stream_digest_hex
+        && report_a.chunk_digests == report_b.chunk_digests
+        && report_a.clean_parse_bps == report_b.clean_parse_bps
+        && report_a.synthesized_bps == report_b.synthesized_bps;
+    let passed = report_a.ratchet_result.passed
+        && report_a.ratchet_result.violations.is_empty()
+        && report_a.total_cards_audited == CANONICAL_AUDIT_CARD_COUNT
+        && report_a.chunk_size == CANONICAL_CHUNK_SIZE
+        && report_a.layouts_covered == 23
+        && report_a.families_covered == 12
+        && report_a.streaming_seed_cards_verified > 0
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "total_cards_audited": report_a.total_cards_audited,
+        "chunk_size": report_a.chunk_size,
+        "chunk_count": report_a.chunk_count,
+        "layouts_covered": report_a.layouts_covered,
+        "families_covered": report_a.families_covered,
+        "clean_parse_count": report_a.clean_parse_count,
+        "clean_parse_bps": report_a.clean_parse_bps,
+        "synthesized_count": report_a.synthesized_count,
+        "synthesized_bps": report_a.synthesized_bps,
+        "outlier_total_cards": report_a.outlier_worklist.total_outlier_cards,
+        "outlier_groups_returned": report_a.outlier_worklist.groups.len(),
+        "streaming_seed_cards_verified": report_a.streaming_seed_cards_verified,
+        "ratchet_passed": report_a.ratchet_result.passed,
+        "ratchet_violations": report_a.ratchet_result.violations,
+        "card_stream_digest_hex": report_a.card_stream_digest_hex,
+        "audit_digest_hex": report_a.audit_digest_hex,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_release_packager_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_release_packager_showcase();
+    let report_b = run_release_packager_showcase();
+    let deterministic = report_a == report_b && report_a.report_sha256 == report_b.report_sha256;
+    let passed = report_a.all_checks_passed
+        && report_a.platforms.len() == ReleasePlatform::ALL.len()
+        && report_a.manifests.len() == ReleasePlatform::ALL.len()
+        && report_a.platforms.iter().all(|p| p.checksums_verified)
+        && report_a.sbom_compliant
+        && report_a.sbom_component_count > 0
+        && report_a.nist_sha256_vectors_ok
+        && report_a.wasm_mount_path == WASM_STATIC_MOUNT_PATH
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "release_version": report_a.release_version,
+        "platform_count": report_a.platforms.len(),
+        "manifest_count": report_a.manifests.len(),
+        "sbom_component_count": report_a.sbom_component_count,
+        "sbom_compliant": report_a.sbom_compliant,
+        "sbom_sha256": report_a.sbom_sha256,
+        "wasm_mount_path": report_a.wasm_mount_path,
+        "nist_sha256_vectors_ok": report_a.nist_sha256_vectors_ok,
+        "check_count": report_a.checks.len(),
+        "report_sha256": report_a.report_sha256,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_desktop_wasm_runner_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_desktop_wasm_runner_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("desktop/wasm runner failed: {err}")))?;
+    let report_b = run_desktop_wasm_runner_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("desktop/wasm runner failed: {err}")))?;
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_profiles_passed
+        && report_a.profiles_exercised == LaunchProfileKind::ALL.len()
+        && report_a.receipts.len() == LaunchProfileKind::ALL.len()
+        && report_a.receipts.iter().all(|r| r.all_checks_passed)
+        && report_a.invalid_flag_rejected
+        && report_a.unsafe_subpath_rejected
+        && report_a.oversized_resolution_rejected
+        && report_a.excessive_frame_budget_rejected
+        && report_a.nonzero_skip_rejected
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "profiles_exercised": report_a.profiles_exercised,
+        "invalid_flag_rejected": report_a.invalid_flag_rejected,
+        "unsafe_subpath_rejected": report_a.unsafe_subpath_rejected,
+        "oversized_resolution_rejected": report_a.oversized_resolution_rejected,
+        "excessive_frame_budget_rejected": report_a.excessive_frame_budget_rejected,
+        "nonzero_skip_rejected": report_a.nonzero_skip_rejected,
+        "report_digest": report_a.report_digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn aggregate_g38_readiness(catalog: &Value, packager: &Value, runner: &Value) -> Value {
+    let catalog_28k_ready = catalog["passed"].as_bool() == Some(true)
+        && catalog["deterministic"].as_bool() == Some(true);
+    let release_packager_ready = packager["passed"].as_bool() == Some(true)
+        && packager["deterministic"].as_bool() == Some(true);
+    let desktop_wasm_runner_ready =
+        runner["passed"].as_bool() == Some(true) && runner["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = catalog["deterministic"].as_bool() == Some(true)
+        && packager["deterministic"].as_bool() == Some(true)
+        && runner["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g38_showcase_nondeterministic".to_owned());
+    }
+    if !catalog_28k_ready {
+        blocking_issues.push("catalog_28k_audit_failed".to_owned());
+    }
+    if !release_packager_ready {
+        blocking_issues.push("release_packager_showcase_failed".to_owned());
+    }
+    if !desktop_wasm_runner_ready {
+        blocking_issues.push("desktop_wasm_runner_showcase_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && catalog_28k_ready
+        && release_packager_ready
+        && desktop_wasm_runner_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            catalog["audit_digest_hex"].as_str().unwrap_or(""),
+            packager["report_sha256"].as_str().unwrap_or(""),
+            runner["report_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "catalog_28k_ready": catalog_28k_ready,
+        "release_packager_ready": release_packager_ready,
+        "desktop_wasm_runner_ready": desktop_wasm_runner_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "catalog_28k": catalog["report"].clone(),
+        "release_packager": packager["report"].clone(),
+        "desktop_wasm_runner": runner["report"].clone(),
+    })
+}
+
+fn handle_check_g38_catalog_packaging_runner_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let catalog = handle_run_28k_catalog_audit_showcase(&empty)?;
+    let packager = handle_run_release_packager_showcase(&empty)?;
+    let runner = handle_run_desktop_wasm_runner_showcase(&empty)?;
+    Ok(aggregate_g38_readiness(&catalog, &packager, &runner))
+}
+
+fn format_28k_catalog_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "cards={}, layouts={}, families={}, clean_bps={}, synth_bps={}, ratchet_ok={}, det={}",
+                v["total_cards_audited"].as_u64().unwrap_or(0),
+                v["layouts_covered"].as_u64().unwrap_or(0),
+                v["families_covered"].as_u64().unwrap_or(0),
+                v["clean_parse_bps"].as_u64().unwrap_or(0),
+                v["synthesized_bps"].as_u64().unwrap_or(0),
+                v["ratchet_passed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("28k catalog audit error: {err}")),
+    }
+}
+
+fn format_release_packager_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "platforms={}, sbom_components={}, sbom_ok={}, nist_ok={}, mount={}, det={}",
+                v["platform_count"].as_u64().unwrap_or(0),
+                v["sbom_component_count"].as_u64().unwrap_or(0),
+                v["sbom_compliant"].as_bool().unwrap_or(false),
+                v["nist_sha256_vectors_ok"].as_bool().unwrap_or(false),
+                v["wasm_mount_path"].as_str().unwrap_or(""),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("release packager showcase error: {err}")),
+    }
+}
+
+fn format_desktop_wasm_runner_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "profiles={}, bad_flag_rej={}, bad_subpath_rej={}, bad_res_rej={}, bad_budget_rej={}, bad_skip_rej={}, det={}",
+                v["profiles_exercised"].as_u64().unwrap_or(0),
+                v["invalid_flag_rejected"].as_bool().unwrap_or(false),
+                v["unsafe_subpath_rejected"].as_bool().unwrap_or(false),
+                v["oversized_resolution_rejected"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["excessive_frame_budget_rejected"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["nonzero_skip_rejected"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("desktop/wasm runner showcase error: {err}")),
     }
 }
 

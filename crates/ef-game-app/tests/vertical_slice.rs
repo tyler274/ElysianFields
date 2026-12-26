@@ -620,6 +620,31 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_eq!(p26.fv3_verus_vc_count, 72);
     assert_eq!(p26.fv3_lean_theorem_count, 67);
 
+    // Pillar 27: 28,000-card catalog scale audit, 4-platform release packager & desktop/Wasm runner
+    let p27 = &report.catalog_28k_packaging_and_runner;
+    assert_eq!(p27.status, PillarStatus::Passed);
+    assert!(p27.passed);
+    assert_eq!(p27.catalog_total_cards_audited, 28_000);
+    assert_eq!(p27.catalog_layouts_covered, 23);
+    assert_eq!(p27.catalog_families_covered, 12);
+    assert!(p27.catalog_clean_parse_bps >= 8335);
+    assert!(p27.catalog_synthesized_bps >= 8663);
+    assert!(p27.catalog_ratchet_passed);
+    assert!(p27.catalog_deterministic);
+    assert_eq!(p27.packager_platform_count, 4);
+    assert!(p27.packager_sbom_component_count > 0);
+    assert!(p27.packager_sbom_compliant);
+    assert!(p27.packager_nist_sha256_vectors_ok);
+    assert_eq!(p27.packager_wasm_mount_path, "/elysianfields");
+    assert!(p27.packager_deterministic);
+    assert_eq!(p27.runner_profiles_exercised, 5);
+    assert!(p27.runner_invalid_flag_rejected);
+    assert!(p27.runner_unsafe_subpath_rejected);
+    assert!(p27.runner_oversized_resolution_rejected);
+    assert!(p27.runner_excessive_frame_budget_rejected);
+    assert!(p27.runner_nonzero_skip_rejected);
+    assert!(p27.runner_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -908,6 +933,26 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p26.fv3_verus_proof_fn_count, 44);
     assert_eq!(p26.fv3_verus_vc_count, 72);
     assert_eq!(p26.fv3_lean_theorem_count, 67);
+    let p27 = &report.catalog_28k_packaging_and_runner;
+    assert_eq!(p27.status, PillarStatus::Passed);
+    assert!(p27.passed);
+    assert_eq!(p27.catalog_total_cards_audited, 28_000);
+    assert_eq!(p27.catalog_layouts_covered, 23);
+    assert_eq!(p27.catalog_families_covered, 12);
+    assert!(p27.catalog_ratchet_passed);
+    assert!(p27.catalog_deterministic);
+    assert_eq!(p27.packager_platform_count, 4);
+    assert!(p27.packager_sbom_compliant);
+    assert!(p27.packager_nist_sha256_vectors_ok);
+    assert_eq!(p27.packager_wasm_mount_path, "/elysianfields");
+    assert!(p27.packager_deterministic);
+    assert_eq!(p27.runner_profiles_exercised, 5);
+    assert!(p27.runner_invalid_flag_rejected);
+    assert!(p27.runner_unsafe_subpath_rejected);
+    assert!(p27.runner_oversized_resolution_rejected);
+    assert!(p27.runner_excessive_frame_budget_rejected);
+    assert!(p27.runner_nonzero_skip_rejected);
+    assert!(p27.runner_deterministic);
 }
 
 #[test]

@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (106 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (110 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -235,6 +235,9 @@ unit_groups! {
     "Run the 6-mode playable shell showcase and save recovery check.", ShellCmd, Showcase;
     "Run the 6-mode interactive duel session showcase and replay check.", DuelCmd, Showcase;
     "Run the Bevy 0.20.1 live window bridge showcase.", BridgeCmd, Showcase;
+    "Run the 28,000-card 23-layout offline catalog audit and ratchet check.", CatalogCmd, #[command(name = "audit-28k")] Audit28k;
+    "Run the 4-platform release packager, SHA-256, and SPDX SBOM showcase.", ReleaseCmd, #[command(name = "package-showcase")] PackageShowcase;
+    "Run the 5-profile desktop and Wasm (/elysianfields) runner showcase.", RunnerCmd, #[command(name = "desktop-wasm-showcase")] DesktopWasmShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -324,7 +327,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G37).
+    /// Extended QA soak and milestone readiness gates (G25-G38).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -384,6 +387,15 @@ enum GroupCmd {
     /// Bevy 0.20.1 live window bridge showcase (G36).
     #[command(subcommand)]
     Bridge(BridgeCmd),
+    /// 28,000-card catalog scale audit and coverage ratchet (G38).
+    #[command(subcommand)]
+    Catalog(CatalogCmd),
+    /// Multi-platform release packaging, SHA-256, and SPDX SBOM audit (G38).
+    #[command(subcommand)]
+    Release(ReleaseCmd),
+    /// Unified desktop and Wasm (/elysianfields) launch profile runner (G38).
+    #[command(subcommand)]
+    Runner(RunnerCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -440,7 +452,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (85 checks).
+    /// Run the full CI verification gate (89 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -910,6 +922,9 @@ enum QaCmd {
     /// Check G37 live multiplayer transport, audio playback bridge, and Formal Proof Ratchet III readiness.
     #[command(name = "g37-readiness")]
     G37Readiness,
+    /// Check G38 28k catalog audit, 4-platform release packager, and desktop/Wasm runner readiness.
+    #[command(name = "g38-readiness")]
+    G38Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1418,6 +1433,18 @@ pub enum CliCommand {
     QaG37Readiness {
         mode: CliOutputMode,
     },
+    CatalogAudit28k {
+        mode: CliOutputMode,
+    },
+    ReleasePackageShowcase {
+        mode: CliOutputMode,
+    },
+    RunnerDesktopWasmShowcase {
+        mode: CliOutputMode,
+    },
+    QaG38Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1808,6 +1835,14 @@ impl GroupCmd {
             Self::Qa(QaCmd::G35Readiness) => CliCommand::QaG35Readiness { mode },
             Self::Qa(QaCmd::G36Readiness) => CliCommand::QaG36Readiness { mode },
             Self::Qa(QaCmd::G37Readiness) => CliCommand::QaG37Readiness { mode },
+            Self::Catalog(CatalogCmd::Audit28k) => CliCommand::CatalogAudit28k { mode },
+            Self::Release(ReleaseCmd::PackageShowcase) => {
+                CliCommand::ReleasePackageShowcase { mode }
+            }
+            Self::Runner(RunnerCmd::DesktopWasmShowcase) => {
+                CliCommand::RunnerDesktopWasmShowcase { mode }
+            }
+            Self::Qa(QaCmd::G38Readiness) => CliCommand::QaG38Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2665,6 +2700,16 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         CliCommand::FormalRatchet3 { mode } => exec_unit("audit_formal_ratchet_3", mode),
         CliCommand::QaG37Readiness { mode } => {
             exec_unit("check_g37_multiplayer_audio_fv3_readiness", mode)
+        }
+        CliCommand::CatalogAudit28k { mode } => exec_unit("run_28k_catalog_audit_showcase", mode),
+        CliCommand::ReleasePackageShowcase { mode } => {
+            exec_unit("run_release_packager_showcase", mode)
+        }
+        CliCommand::RunnerDesktopWasmShowcase { mode } => {
+            exec_unit("run_desktop_wasm_runner_showcase", mode)
+        }
+        CliCommand::QaG38Readiness { mode } => {
+            exec_unit("check_g38_catalog_packaging_runner_readiness", mode)
         }
     }
 }

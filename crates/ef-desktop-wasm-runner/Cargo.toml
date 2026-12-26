@@ -1,0 +1,18 @@
+[package]
+name = "ef-desktop-wasm-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Unified native-window (Linux x11/wayland, macOS, Windows) and Wasm (/elysianfields) entry harness and launch profiles."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-interactive-duel.workspace = true
+ef-live-window-bridge.workspace = true
+ef-playable-shell.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

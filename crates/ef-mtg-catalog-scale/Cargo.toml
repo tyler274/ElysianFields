@@ -1,0 +1,19 @@
+[package]
+name = "ef-mtg-catalog-scale"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "28,000+ card offline MTGJSON AtomicCards.json streaming loader, 23-layout scale audit, and monotonic coverage ratchet."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-bulk.workspace = true
+ef-mtg-card-factory.workspace = true
+ef-mtg-importer.workspace = true
+ef-mtg-oracle.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

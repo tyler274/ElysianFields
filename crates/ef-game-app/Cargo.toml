@@ -16,6 +16,8 @@ native-window = [
     "bevy/bevy_ui_render",
     "bevy/default_font",
     "bevy/png",
+    "bevy/x11",
+    "bevy/wayland",
 ]
 
 [dependencies]
@@ -50,6 +52,7 @@ ef-cloth-hair-sim = { workspace = true }
 ef-commander-ai-playtest = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
+ef-desktop-wasm-runner = { workspace = true }
 ef-ecs-verifier = { workspace = true }
 ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
@@ -69,6 +72,7 @@ ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
 ef-mtg-card-factory = { workspace = true }
+ef-mtg-catalog-scale = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-deckbuilder = { workspace = true }
 ef-mtg-full-rules-audit = { workspace = true }
@@ -85,6 +89,7 @@ ef-neural-render-frontier = { workspace = true }
 ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
+ef-release-packager = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 ef-render-viewport-plan = { workspace = true }
 ef-rig-anim = { workspace = true }

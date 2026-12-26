@@ -1,0 +1,15 @@
+[package]
+name = "ef-release-packager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic multi-platform release bundle manifest, SHA-256 checksums, and SBOM audit for Linux/macOS/Windows/Wasm."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
