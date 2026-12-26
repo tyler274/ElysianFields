@@ -1,0 +1,16 @@
+[package]
+name = "ef-voice-emote-director"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic HSR character voice-line and Aeon Aha frame-narrator quip director with anti-spam ducking, cooldown scheduling, priority preemption, and commercial licensing gate."
+
+[dependencies]
+ef-stage3d-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

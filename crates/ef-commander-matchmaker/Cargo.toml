@@ -1,0 +1,15 @@
+[package]
+name = "ef-commander-matchmaker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic Bracket 1-5 Commander pod matchmaker, Rule-0 tag compatibility, Bo1/Bo3 Swiss & Commander pod tournament brackets, and integer-math multiplayer Elo season leaderboard."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

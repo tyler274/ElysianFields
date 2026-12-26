@@ -1,0 +1,15 @@
+[package]
+name = "ef-arena-board-presets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic Arena camera and zone layout presets, seat-redacted graveyard/exile/command-zone browser, token-stack grouping, and multi-counter badge formatting."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
