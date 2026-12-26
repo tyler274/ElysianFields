@@ -13,12 +13,13 @@ pub mod showcase;
 pub use decks::{CommanderDeckBlueprint, DeckCardTemplate, DeckId, all_starter_decks, deck_by_id};
 pub use protocol::{
     CardView, ClientCommand, CombatView, CommandOutcome, CommandRejectReason, CommanderDamageEntry,
-    EmoteLogEntry, LegalActionSummary, PublicSeatView, RedactedTableSnapshot, SeatConfig, SeatRole,
+    CustomDeckCardEntry, CustomDeckSubmission, EmoteLogEntry, LegalActionSummary,
+    LobbyRulesetConfig, PublicSeatView, RedactedTableSnapshot, SeatConfig, SeatRole,
     SessionLogEntry, SessionPhase, StackItemView,
 };
 pub use session::{
     CommanderLiveSession, MAX_SEATS, MIN_SEATS, MulliganState, OPENING_HAND_SIZE, SessionConfig,
-    SessionError, fnv1a_64,
+    SessionError, fnv1a_64, validate_custom_deck_against_policy, validate_ruleset_update,
 };
 pub use showcase::{
     CommanderLiveSessionShowcase, SHOWCASE_SEED, ShowcaseSeatSummary,

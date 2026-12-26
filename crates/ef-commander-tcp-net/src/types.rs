@@ -61,6 +61,30 @@ pub trait PodCommandHandler: Send + 'static {
     ///
     /// Default implementation is a no-op so existing handlers remain source-compatible.
     fn on_leave(&mut self, _seat: u8) {}
+    /// Validates and applies a lobby admin format/Rule-0 ruleset override JSON payload.
+    ///
+    /// Returns the normalized effective ruleset JSON to broadcast to all connected clients.
+    fn on_update_ruleset(
+        &mut self,
+        _requester_seat: u8,
+        _ruleset_json: &str,
+    ) -> Result<String, String> {
+        Err("ruleset overrides are not supported by this pod handler".to_owned())
+    }
+    /// Validates and accepts a custom deck JSON submission for `seat`.
+    ///
+    /// Returns `(deck_id, deck_name)` encoded as `"<deck_id>|<deck_name>"` or a JSON object.
+    fn on_submit_custom_deck(
+        &mut self,
+        _seat: u8,
+        _deck_json: &str,
+    ) -> Result<(String, String), String> {
+        Err("custom deck submissions are not supported by this pod handler".to_owned())
+    }
+    /// Returns the current effective ruleset JSON to sync to newly joined or reconnected clients.
+    fn ruleset_json(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Default maximum concurrent TCP connections permitted by [`crate::LiveTcpPodServer`].
@@ -163,6 +187,20 @@ pub enum ClientNetEvent {
     CommandRejected {
         /// Human-readable explanation suitable for a UI toast.
         reason: String,
+    },
+    /// Broadcast announcing the active lobby format and Rule-0 overrides.
+    RulesetUpdated {
+        /// Effective ruleset JSON payload.
+        ruleset_json: String,
+    },
+    /// Broadcast confirming a player's custom deck passed format legality validation.
+    CustomDeckAccepted {
+        /// Seat index whose custom deck was accepted.
+        seat: u8,
+        /// Assigned deck identifier slug.
+        deck_id: String,
+        /// Human-readable deck title.
+        deck_name: String,
     },
     /// Another seated player disconnected.
     PeerDisconnected {

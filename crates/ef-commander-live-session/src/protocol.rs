@@ -126,6 +126,174 @@ pub enum ClientCommand {
         /// Display message text.
         message: String,
     },
+    /// Lobby admin (seat 0 / host) request to update the active format and Rule-0 overrides.
+    UpdateLobbyRuleset {
+        /// Proposed format and Rule-0 policy configuration.
+        ruleset: LobbyRulesetConfig,
+    },
+    /// Submits a custom decklist for format legality validation against the active ruleset.
+    SubmitCustomDeck {
+        /// Custom deck submission payload.
+        deck: CustomDeckSubmission,
+    },
+}
+
+/// Serializable single card entry inside a [`CustomDeckSubmission`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomDeckCardEntry {
+    /// Card display name.
+    pub name: String,
+    /// Number of copies in this deck section.
+    pub quantity: u32,
+}
+
+/// Custom decklist submitted by a player for server-side format legality checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomDeckSubmission {
+    /// Player-facing deck title.
+    pub name: String,
+    /// Primary commander card name, when playing a commander format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commander_name: Option<String>,
+    /// Optional partner commander card name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partner_name: Option<String>,
+    /// Main deck card entries (excludes commander slot when present).
+    #[serde(default)]
+    pub main_deck: Vec<CustomDeckCardEntry>,
+    /// Optional sideboard card entries.
+    #[serde(default)]
+    pub sideboard: Vec<CustomDeckCardEntry>,
+    /// Optional raw MTGA-format decklist text for authoritative parsing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtga_text: Option<String>,
+}
+
+impl CustomDeckSubmission {
+    /// Counts total main-deck cards including any designated commander(s).
+    #[must_use]
+    pub fn total_main_cards(&self) -> u32 {
+        let body: u32 = self
+            .main_deck
+            .iter()
+            .map(|c| c.quantity)
+            .fold(0_u32, u32::saturating_add);
+        let cmdr =
+            u32::from(self.commander_name.is_some()) + u32::from(self.partner_name.is_some());
+        body.saturating_add(cmdr)
+    }
+
+    /// Counts total sideboard cards.
+    #[must_use]
+    pub fn total_sideboard_cards(&self) -> u32 {
+        self.sideboard
+            .iter()
+            .map(|c| c.quantity)
+            .fold(0_u32, u32::saturating_add)
+    }
+}
+
+/// Wire-safe, cycle-free format and Rule-0 override policy synchronized across sessions and TCP.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbyRulesetConfig {
+    /// Format identifier slug (e.g. `"commander"`, `"modern"`, `"tiny_leaders"`, `"sandbox"`).
+    pub format_id: String,
+    /// Optional custom Rule-0 preset label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_label: Option<String>,
+    /// Disable the base format's built-in banlist (explicit house bans still apply).
+    #[serde(default)]
+    pub disable_banlist: bool,
+    /// Cards explicitly unbanned by the lobby admin.
+    #[serde(default)]
+    pub unbanned_cards: BTreeSet<String>,
+    /// Cards explicitly banned by the lobby admin.
+    #[serde(default)]
+    pub house_banned_cards: BTreeSet<String>,
+    /// Cards explicitly restricted to 1 copy by the lobby admin.
+    #[serde(default)]
+    pub house_restricted_cards: BTreeSet<String>,
+    /// Whether strict commander color identity is enforced.
+    pub enforce_color_identity: bool,
+    /// Whether hybrid mana symbols count as either color for color identity.
+    #[serde(default)]
+    pub hybrid_counts_as_either_color: bool,
+    /// Whether planeswalkers may serve as commanders.
+    #[serde(default)]
+    pub allow_planeswalker_commander: bool,
+    /// Whether any creature may serve as a commander.
+    #[serde(default)]
+    pub allow_any_creature_commander: bool,
+    /// Non-basic copy limit (`Some(1)` = singleton, `Some(4)` = playset, `None` = unlimited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_limit_override: Option<u32>,
+    /// Minimum total deck size (including commander slot when applicable).
+    pub min_deck_size: u32,
+    /// Optional maximum total deck size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deck_size: Option<u32>,
+    /// Starting life total for every seat.
+    pub starting_life: i32,
+    /// Optional maximum allowed mana value per card (e.g. `Some(3)` for Tiny Leaders).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mana_value: Option<u32>,
+    /// Whether accumulating commander tax is waived.
+    #[serde(default)]
+    pub free_commander_tax: bool,
+    /// Deterministic FNV-1a ruleset hash computed by the ruleset engine.
+    #[serde(default)]
+    pub effective_ruleset_hash: u64,
+    /// Human-readable Rule-0 diff badges broadcast to all connected lobby clients.
+    #[serde(default)]
+    pub diff_badges: Vec<String>,
+}
+
+impl Default for LobbyRulesetConfig {
+    fn default() -> Self {
+        Self::default_commander()
+    }
+}
+
+impl LobbyRulesetConfig {
+    /// Returns the baseline Commander (EDH) ruleset configuration.
+    #[must_use]
+    pub fn default_commander() -> Self {
+        Self {
+            format_id: "commander".to_owned(),
+            custom_label: None,
+            disable_banlist: false,
+            unbanned_cards: BTreeSet::new(),
+            house_banned_cards: BTreeSet::new(),
+            house_restricted_cards: BTreeSet::new(),
+            enforce_color_identity: true,
+            hybrid_counts_as_either_color: false,
+            allow_planeswalker_commander: false,
+            allow_any_creature_commander: false,
+            copy_limit_override: Some(1),
+            min_deck_size: 100,
+            max_deck_size: Some(100),
+            starting_life: 40,
+            max_mana_value: None,
+            free_commander_tax: false,
+            effective_ruleset_hash: 0,
+            diff_badges: Vec::new(),
+        }
+    }
+
+    /// Returns a compact human-readable lobby badge summarizing format and active Rule-0 diffs.
+    #[must_use]
+    pub fn display_badge(&self) -> String {
+        let label = self
+            .custom_label
+            .as_deref()
+            .unwrap_or(self.format_id.as_str());
+        if self.diff_badges.is_empty() {
+            label.to_owned()
+        } else {
+            format!("{label} (Rule-0: {} changes)", self.diff_badges.len())
+        }
+    }
 }
 
 /// Structured, human-readable rejection reasons suitable for Arena-style error toasts.
@@ -177,6 +345,22 @@ pub enum CommandRejectReason {
     /// Chat emote payload was empty or malformed.
     #[error("Chat emote message and identifier must not be empty.")]
     EmptyEmote,
+    /// A non-admin seat attempted to update the lobby format or Rule-0 overrides.
+    #[error("Only lobby admin seat {admin_seat} may update the ruleset (got seat {actor_seat}).")]
+    UnauthorizedRulesetAdmin {
+        /// Lobby admin seat ID.
+        admin_seat: PlayerId,
+        /// Seat ID that attempted the mutation.
+        actor_seat: PlayerId,
+    },
+    /// Submitted custom deck failed validation against the active lobby ruleset.
+    #[error("Deck is not legal in {format}: {reasons:?}")]
+    DeckFormatIllegal {
+        /// Active format identifier.
+        format: String,
+        /// Human-readable legality violations.
+        reasons: Vec<String>,
+    },
     /// Underlying Magic: The Gathering rules violation forwarded from `ef-mtg-rules`.
     #[error("{detail} ({cr_rule_ref})")]
     RulesViolation {
@@ -233,6 +417,8 @@ impl CommandRejectReason {
             Self::AlreadyKeptHand | Self::InvalidMulliganBottomSelection { .. } => "CR 103.5",
             Self::UnknownCard { .. } => "CR 400.1",
             Self::EmptyEmote => "UI",
+            Self::UnauthorizedRulesetAdmin { .. } => "RULE0",
+            Self::DeckFormatIllegal { .. } => "DECK",
             Self::RulesViolation { cr_rule_ref, .. } => cr_rule_ref.as_str(),
         }
     }

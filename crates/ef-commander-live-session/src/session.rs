@@ -20,8 +20,8 @@ use thiserror::Error;
 use crate::decks::{CommanderDeckBlueprint, deck_by_id};
 use crate::protocol::{
     CardView, ClientCommand, CombatView, CommandOutcome, CommandRejectReason, CommanderDamageEntry,
-    EmoteLogEntry, LegalActionSummary, PublicSeatView, RedactedTableSnapshot, SeatConfig,
-    SessionLogEntry, SessionPhase, StackItemView,
+    CustomDeckSubmission, EmoteLogEntry, LegalActionSummary, LobbyRulesetConfig, PublicSeatView,
+    RedactedTableSnapshot, SeatConfig, SessionLogEntry, SessionPhase, StackItemView,
 };
 
 /// Minimum number of seated players in a live Commander session.
@@ -68,6 +68,9 @@ pub enum SessionError {
         #[source]
         source: DeckValidationError,
     },
+    /// Proposed lobby ruleset override failed validation.
+    #[error("invalid ruleset configuration: {0}")]
+    InvalidRuleset(String),
 }
 
 /// Configuration for initializing a [`CommanderLiveSession`].
@@ -144,12 +147,53 @@ pub struct CommanderLiveSession {
     next_emote_seq: u64,
     awaiting_blockers_from: BTreeSet<PlayerId>,
     attackers_declared_this_combat: bool,
+    #[serde(default)]
+    active_ruleset: LobbyRulesetConfig,
+    #[serde(default)]
+    custom_decks: BTreeMap<PlayerId, CustomDeckSubmission>,
 }
 
 impl CommanderLiveSession {
     /// Initializes a new authoritative session, validating all selected 100-card decks
     /// against [`validate_commander_deck`], shuffling deterministically, and dealing 7 cards.
     pub fn new(config: SessionConfig) -> Result<Self, SessionError> {
+        Self::new_with_ruleset(config, LobbyRulesetConfig::default_commander())
+    }
+
+    /// Initializes a new authoritative session using an explicit [`LobbyRulesetConfig`].
+    ///
+    /// Preserves default Commander behavior when `ruleset` matches default Commander rules
+    /// and applies starting life overrides to every seated player.
+    pub fn new_with_ruleset(
+        config: SessionConfig,
+        ruleset: LobbyRulesetConfig,
+    ) -> Result<Self, SessionError> {
+        if ruleset.starting_life <= 0 {
+            return Err(SessionError::InvalidRuleset(format!(
+                "starting_life must be positive, got {}",
+                ruleset.starting_life
+            )));
+        }
+        if ruleset.min_deck_size == 0 {
+            return Err(SessionError::InvalidRuleset(
+                "min_deck_size must be at least 1".to_owned(),
+            ));
+        }
+        if let Some(max_size) = ruleset.max_deck_size
+            && ruleset.min_deck_size > max_size
+        {
+            return Err(SessionError::InvalidRuleset(format!(
+                "min_deck_size {} exceeds max_deck_size {max_size}",
+                ruleset.min_deck_size
+            )));
+        }
+        if let Some(limit) = ruleset.copy_limit_override
+            && limit == 0
+        {
+            return Err(SessionError::InvalidRuleset(
+                "copy_limit_override must be at least 1".to_owned(),
+            ));
+        }
         if !(MIN_SEATS..=MAX_SEATS).contains(&config.seats.len()) {
             return Err(SessionError::InvalidSeatCount {
                 count: config.seats.len(),
@@ -182,6 +226,12 @@ impl CommanderLiveSession {
         }
 
         let mut engine = GameEngine::new(FormatRules::Commander, player_ids.clone())?;
+        // Apply Rule-0 starting life override (default Commander keeps 40 life).
+        if ruleset.starting_life != 40 {
+            for player_state in engine.state.game.players.values_mut() {
+                player_state.life = ruleset.starting_life;
+            }
+        }
         let mut next_obj_id = 1u64;
         let mut mulligans = BTreeMap::new();
 
@@ -229,6 +279,8 @@ impl CommanderLiveSession {
             next_emote_seq: 1,
             awaiting_blockers_from: BTreeSet::new(),
             attackers_declared_this_combat: false,
+            active_ruleset: ruleset,
+            custom_decks: BTreeMap::new(),
         };
 
         for player_id in player_ids {
@@ -238,12 +290,31 @@ impl CommanderLiveSession {
         session.push_log(
             PlayerId(0),
             format!(
-                "Match initialized with {} seats (London Mulligan; first mulligan is free).",
-                session.config.seats.len()
+                "Match initialized with {} seats [{}] (London Mulligan; first mulligan is free).",
+                session.config.seats.len(),
+                session.active_ruleset.display_badge()
             ),
         );
 
         Ok(session)
+    }
+
+    /// Returns the active [`LobbyRulesetConfig`] governing this session.
+    #[must_use]
+    pub const fn active_ruleset(&self) -> &LobbyRulesetConfig {
+        &self.active_ruleset
+    }
+
+    /// Returns the designated lobby admin seat (first configured seat, normally `PlayerId(1)` / wire seat `0`).
+    #[must_use]
+    pub fn admin_seat(&self) -> PlayerId {
+        self.config.seats.first().map_or(PlayerId(1), |s| s.seat)
+    }
+
+    /// Returns the accepted custom deck submission for `seat`, if any.
+    #[must_use]
+    pub fn custom_deck_for_seat(&self, seat: PlayerId) -> Option<&CustomDeckSubmission> {
+        self.custom_decks.get(&seat)
     }
 
     /// Returns a read-only reference to the session configuration.
@@ -354,6 +425,48 @@ impl CommanderLiveSession {
         // Chat emotes never alter rules state and are allowed even after elimination/game end.
         if let ClientCommand::ChatEmote { emote_id, message } = command {
             return self.handle_emote(seat, emote_id, message);
+        }
+
+        // Lobby admin ruleset update & custom deck validation (only before active game ends).
+        if let ClientCommand::UpdateLobbyRuleset { ruleset } = command {
+            let admin_seat = self.admin_seat();
+            validate_ruleset_update(admin_seat, seat, &ruleset)?;
+            if self.session_phase == SessionPhase::Mulligan {
+                for player_state in self.engine.state.game.players.values_mut() {
+                    player_state.life = ruleset.starting_life;
+                }
+            }
+            let badge = ruleset.display_badge();
+            self.active_ruleset = ruleset;
+            let summary = format!("Ruleset updated to {badge}.");
+            let seq = self.push_log(seat, summary.clone());
+            return Ok(CommandOutcome {
+                sequence: seq,
+                actor: seat,
+                summary,
+                session_phase: self.session_phase,
+                turn_number: self.turn_number(),
+                winner: self.winner(),
+            });
+        }
+
+        if let ClientCommand::SubmitCustomDeck { deck } = command {
+            validate_custom_deck_against_policy(&deck, &self.active_ruleset)?;
+            let deck_name = deck.name.clone();
+            let _ = self.custom_decks.insert(seat, deck);
+            let summary = format!(
+                "Custom deck '{deck_name}' accepted for {}.",
+                self.active_ruleset.format_id
+            );
+            let seq = self.push_log(seat, summary.clone());
+            return Ok(CommandOutcome {
+                sequence: seq,
+                actor: seat,
+                summary,
+                session_phase: self.session_phase,
+                turn_number: self.turn_number(),
+                winner: self.winner(),
+            });
         }
 
         if self.is_game_over() || self.engine.winner().is_some() {
@@ -512,7 +625,9 @@ impl CommanderLiveSession {
                 self.ensure_active_game()?;
                 self.handle_auto_tap_and_cast(seat, object_id, targets, from_command_zone)?
             }
-            ClientCommand::ChatEmote { .. } => unreachable!("handled above"),
+            ClientCommand::ChatEmote { .. }
+            | ClientCommand::UpdateLobbyRuleset { .. }
+            | ClientCommand::SubmitCustomDeck { .. } => unreachable!("handled above"),
         };
 
         self.post_command_housekeeping();
@@ -1751,6 +1866,153 @@ fn shuffle_deterministic<T>(items: &mut [T], seed: u64) {
         let j = (z as usize) % (i + 1);
         items.swap(i, j);
     }
+}
+
+/// Validates that `actor_seat` holds lobby admin authority and `ruleset` bounds are sane.
+pub fn validate_ruleset_update(
+    admin_seat: PlayerId,
+    actor_seat: PlayerId,
+    ruleset: &LobbyRulesetConfig,
+) -> Result<(), CommandRejectReason> {
+    if actor_seat != admin_seat {
+        return Err(CommandRejectReason::UnauthorizedRulesetAdmin {
+            admin_seat,
+            actor_seat,
+        });
+    }
+    let mut reasons = Vec::new();
+    if ruleset.format_id.trim().is_empty() {
+        reasons.push("format_id must not be empty".to_owned());
+    }
+    if ruleset.starting_life <= 0 {
+        reasons.push(format!(
+            "starting_life must be positive (got {})",
+            ruleset.starting_life
+        ));
+    }
+    if ruleset.min_deck_size == 0 {
+        reasons.push("min_deck_size must be at least 1".to_owned());
+    }
+    if let Some(max_size) = ruleset.max_deck_size
+        && ruleset.min_deck_size > max_size
+    {
+        reasons.push(format!(
+            "min_deck_size {} exceeds max_deck_size {max_size}",
+            ruleset.min_deck_size
+        ));
+    }
+    if let Some(limit) = ruleset.copy_limit_override
+        && limit == 0
+    {
+        reasons.push("copy_limit_override must be at least 1".to_owned());
+    }
+    if reasons.is_empty() {
+        Ok(())
+    } else {
+        Err(CommandRejectReason::DeckFormatIllegal {
+            format: ruleset.format_id.clone(),
+            reasons,
+        })
+    }
+}
+
+/// Validates a [`CustomDeckSubmission`] against the policy knobs of a [`LobbyRulesetConfig`].
+///
+/// Checks deck size bounds, copy limits (respecting basic lands), house bans, and house restrictions.
+pub fn validate_custom_deck_against_policy(
+    deck: &CustomDeckSubmission,
+    ruleset: &LobbyRulesetConfig,
+) -> Result<(), CommandRejectReason> {
+    let mut reasons = Vec::new();
+    let total = deck.total_main_cards();
+    if total < ruleset.min_deck_size {
+        reasons.push(format!(
+            "deck has {total} cards, minimum for {} is {}",
+            ruleset.format_id, ruleset.min_deck_size
+        ));
+    }
+    if let Some(max_size) = ruleset.max_deck_size
+        && total > max_size
+    {
+        reasons.push(format!(
+            "deck has {total} cards, maximum for {} is {max_size}",
+            ruleset.format_id
+        ));
+    }
+
+    let house_banned: BTreeSet<String> = ruleset
+        .house_banned_cards
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect();
+    let house_restricted: BTreeSet<String> = ruleset
+        .house_restricted_cards
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect();
+
+    let mut counts: BTreeMap<String, (String, u32)> = BTreeMap::new();
+    for name in [deck.commander_name.as_ref(), deck.partner_name.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        let key = name.trim().to_ascii_lowercase();
+        let entry = counts.entry(key).or_insert_with(|| (name.clone(), 0));
+        entry.1 = entry.1.saturating_add(1);
+    }
+    for card in &deck.main_deck {
+        let key = card.name.trim().to_ascii_lowercase();
+        let entry = counts.entry(key).or_insert_with(|| (card.name.clone(), 0));
+        entry.1 = entry.1.saturating_add(card.quantity);
+    }
+
+    for (key, (display_name, qty)) in counts {
+        if house_banned.contains(&key) {
+            reasons.push(format!("{display_name} is house-banned by Rule-0"));
+        }
+        if is_basic_land_policy(&key) {
+            continue;
+        }
+        if house_restricted.contains(&key) && qty > 1 {
+            reasons.push(format!(
+                "{display_name} is house-restricted to 1 copy (got {qty})"
+            ));
+        }
+        if let Some(limit) = ruleset.copy_limit_override
+            && qty > limit
+        {
+            reasons.push(format!(
+                "{display_name} exceeds copy limit of {limit} (got {qty})"
+            ));
+        }
+    }
+
+    if reasons.is_empty() {
+        Ok(())
+    } else {
+        Err(CommandRejectReason::DeckFormatIllegal {
+            format: ruleset.format_id.clone(),
+            reasons,
+        })
+    }
+}
+
+fn is_basic_land_policy(lower_name: &str) -> bool {
+    matches!(
+        lower_name,
+        "plains"
+            | "island"
+            | "swamp"
+            | "mountain"
+            | "forest"
+            | "wastes"
+            | "snow-covered plains"
+            | "snow-covered island"
+            | "snow-covered swamp"
+            | "snow-covered mountain"
+            | "snow-covered forest"
+            | "snow-covered wastes"
+    )
 }
 
 fn format_effect_label(effect: &AbilityEffectKind) -> String {

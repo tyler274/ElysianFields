@@ -281,6 +281,16 @@ pub enum WireMessage {
     },
     /// Client request to start the match.
     StartMatch,
+    /// Lobby admin (seat 0 / host) request to update the active format and Rule-0 overrides.
+    UpdateLobbyRuleset {
+        /// Proposed ruleset/Rule-0 JSON payload.
+        ruleset_json: String,
+    },
+    /// Client request to submit a custom decklist for server-side format validation.
+    SubmitCustomDeck {
+        /// Custom deck submission JSON payload.
+        deck_json: String,
+    },
     /// Client gameplay command JSON routed to `PodCommandHandler::on_command`.
     Command {
         /// Opaque command payload JSON.
@@ -344,6 +354,20 @@ pub enum WireMessage {
         /// Human-readable reason explaining the rejection.
         reason: String,
     },
+    /// Server broadcast of the active format and Rule-0 overrides.
+    RulesetUpdated {
+        /// Effective ruleset JSON payload.
+        ruleset_json: String,
+    },
+    /// Server broadcast confirming a custom deck passed format validation.
+    CustomDeckAccepted {
+        /// Seat index whose deck was accepted.
+        seat: u8,
+        /// Assigned deck identifier slug.
+        deck_id: String,
+        /// Human-readable deck title.
+        deck_name: String,
+    },
     /// Server notice that another connected seat disconnected.
     PeerDisconnected {
         /// Seat index that disconnected.
@@ -379,6 +403,8 @@ impl WireMessage {
             Self::Join { .. }
             | Self::SetReady { .. }
             | Self::StartMatch
+            | Self::UpdateLobbyRuleset { .. }
+            | Self::SubmitCustomDeck { .. }
             | Self::Reconnect { .. }
             | Self::Ping { .. }
             | Self::Leave
@@ -386,6 +412,8 @@ impl WireMessage {
             | Self::Reconnected { .. }
             | Self::LobbyUpdate { .. }
             | Self::CommandRejected { .. }
+            | Self::RulesetUpdated { .. }
+            | Self::CustomDeckAccepted { .. }
             | Self::PeerDisconnected { .. }
             | Self::PeerReconnected { .. }
             | Self::Pong { .. }

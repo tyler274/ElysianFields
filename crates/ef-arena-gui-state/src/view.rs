@@ -21,6 +21,8 @@ pub enum ArenaScreen {
     LiveTabletop,
     /// Post-match standings and rematch / return-to-menu actions.
     MatchSummary,
+    /// Full MTG Arena-style decklist builder accessible from Main Menu and Lobby.
+    Deckbuilder,
 }
 
 /// Built-in Commander deck choice displayed in the menu, lobby, and join form.
@@ -822,4 +824,11 @@ pub enum GuiActionIntent {
     RequestRematch,
     /// Return to the Main Menu screen.
     ReturnToMenu,
+    /// Broadcast a lobby admin format and Rule-0 override JSON payload.
+    ApplyLobbyRuleset { ruleset_json: String },
+    /// Submit a custom decklist from the Deckbuilder for lobby validation.
+    SubmitCustomDeck {
+        deck_name: String,
+        mtga_text: String,
+    },
 }

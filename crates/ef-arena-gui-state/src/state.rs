@@ -292,6 +292,29 @@ pub enum ArenaUiInput {
     ClickRematch,
     /// Click "Return to Menu".
     ClickReturnToMenu,
+
+    // --- Deckbuilder & Lobby Admin Rule-0 ---
+    /// Open the MTG Arena Deckbuilder screen from Main Menu or Multiplayer Lobby.
+    OpenDeckbuilder,
+    /// Close the Deckbuilder and return to the screen that opened it.
+    CloseDeckbuilder,
+    /// Select a custom deck built in the Deckbuilder for use in the lobby/solo game.
+    UseDeckInLobby {
+        deck_id: String,
+        deck_name: String,
+        mtga_text: String,
+    },
+    /// Toggle visibility of the Lobby Admin Rule-0 Editor panel.
+    ToggleRule0Panel,
+    /// Sync active lobby format and Rule-0 diff badges received from the server.
+    SyncLobbyRuleset {
+        format_id: String,
+        label: String,
+        diff_badges: Vec<String>,
+        ruleset_hash: u64,
+    },
+    /// Request applying a Rule-0 ruleset JSON payload (host/admin only).
+    ApplyLobbyRulesetRequested { ruleset_json: String },
 }
 
 /// Output actions emitted by [`ArenaGuiState::apply`].
@@ -695,6 +718,90 @@ impl ArenaGuiState {
             ArenaUiInput::ClickReturnToMenu => {
                 self.reset_to_menu(&mut actions);
             }
+
+            // --- Deckbuilder & Lobby Admin Rule-0 ---
+            ArenaUiInput::OpenDeckbuilder => {
+                if matches!(
+                    self.screen,
+                    ArenaScreen::MainMenu | ArenaScreen::MultiplayerLobby
+                ) {
+                    self.screen = ArenaScreen::Deckbuilder;
+                    actions.push(ArenaUiAction::FocusScreen(ArenaScreen::Deckbuilder));
+                }
+            }
+            ArenaUiInput::CloseDeckbuilder => {
+                let target = if self.lobby.seats.iter().any(LobbySeatView::is_occupied) {
+                    ArenaScreen::MultiplayerLobby
+                } else {
+                    ArenaScreen::MainMenu
+                };
+                self.screen = target;
+                actions.push(ArenaUiAction::FocusScreen(target));
+            }
+            ArenaUiInput::UseDeckInLobby {
+                deck_id,
+                deck_name,
+                mtga_text,
+            } => {
+                self.join_form.selected_deck_id = deck_id;
+                actions.push(ArenaUiAction::EmitIntent(
+                    GuiActionIntent::SubmitCustomDeck {
+                        deck_name: deck_name.clone(),
+                        mtga_text,
+                    },
+                ));
+                self.push_toast_internal(
+                    "DECK_SELECTED",
+                    &format!("Selected custom deck: {deck_name}"),
+                    ToastSeverity::Info,
+                    None,
+                    &mut actions,
+                );
+                let target = if self.lobby.seats.iter().any(LobbySeatView::is_occupied) {
+                    ArenaScreen::MultiplayerLobby
+                } else {
+                    ArenaScreen::MainMenu
+                };
+                self.screen = target;
+                actions.push(ArenaUiAction::FocusScreen(target));
+            }
+            ArenaUiInput::ToggleRule0Panel => {
+                actions.push(ArenaUiAction::PlaySfxCue("ui_rule0_toggle".to_string()));
+            }
+            ArenaUiInput::SyncLobbyRuleset {
+                format_id,
+                label,
+                diff_badges,
+                ruleset_hash: _,
+            } => {
+                self.lobby.rule_zero_bracket = if diff_badges.is_empty() {
+                    if label.is_empty() { format_id } else { label }
+                } else {
+                    format!(
+                        "{} (Rule-0: {} changes)",
+                        if label.is_empty() { &format_id } else { &label },
+                        diff_badges.len()
+                    )
+                };
+            }
+            ArenaUiInput::ApplyLobbyRulesetRequested { ruleset_json } => {
+                if !self.lobby.local_is_host() && self.lobby.occupied_count() > 0 {
+                    self.push_toast_internal(
+                        "RULE0_NOT_ADMIN",
+                        &format!(
+                            "Only host seat {} may update Lobby Rule-0 rules.",
+                            self.lobby.host_seat
+                        ),
+                        ToastSeverity::RulesViolation,
+                        None,
+                        &mut actions,
+                    );
+                } else {
+                    actions.push(ArenaUiAction::EmitIntent(
+                        GuiActionIntent::ApplyLobbyRuleset { ruleset_json },
+                    ));
+                }
+            }
         }
         actions
     }
@@ -710,7 +817,7 @@ impl ArenaGuiState {
         };
 
         match self.screen {
-            ArenaScreen::MainMenu => disabled("Ready"),
+            ArenaScreen::MainMenu | ArenaScreen::Deckbuilder => disabled("Ready"),
             ArenaScreen::MultiplayerLobby => {
                 if self.lobby.can_start_match() {
                     PrimaryActionView {

@@ -16,14 +16,22 @@ use ef_arena_gui_state::{
     StackItemView as GuiStackItemView, StandingEntry, TokenClusterView,
 };
 use ef_commander_live_session::{
-    CardView, ClientCommand, CommanderLiveSession, DeckId, PublicSeatView, RedactedTableSnapshot,
-    SeatConfig, SeatRole, SessionConfig, SessionPhase, StackItemView as SessionStackItemView,
+    CardView, ClientCommand, CommanderLiveSession, CustomDeckSubmission, DeckId,
+    LobbyRulesetConfig, PublicSeatView, RedactedTableSnapshot, SeatConfig, SeatRole, SessionConfig,
+    SessionPhase, StackItemView as SessionStackItemView,
 };
 use ef_commander_tcp_net::{LobbySeat, LobbySnapshot, PodCommandHandler};
+use ef_format_ruleset_engine::EffectiveRuleset;
+use ef_mtg_deckbuilder::CardCatalogSnapshot;
 use ef_mtg_rules::{
     ActionTarget, AttackerDeclaration, BeginningStep, BlockerDeclaration, CardKind, Color,
     CombatStep, CommanderStatus, EndingStep, KeywordAbility, ManaCost, ManaPool, ManaSymbol,
     ObjectId, Phase, PlayerId, PlayerStatus, SpellTiming, SummoningSickness, TargetRequirement,
+};
+
+use crate::ruleset_bridge::{
+    apply_config_to_effective_ruleset, build_deckbuilder_catalog, default_effective_ruleset,
+    effective_ruleset_to_config, validate_custom_deck_submission,
 };
 
 /// Converts an authoritative [`PlayerId`] (`1..=4`) back to a wire seat index (`0..=3`).
@@ -1198,7 +1206,9 @@ pub fn gui_intent_to_client_command(intent: GuiActionIntent) -> Option<ClientCom
         | GuiActionIntent::StartMatch
         | GuiActionIntent::ActivateAbility { .. }
         | GuiActionIntent::RequestRematch
-        | GuiActionIntent::ReturnToMenu => None,
+        | GuiActionIntent::ReturnToMenu
+        | GuiActionIntent::ApplyLobbyRuleset { .. }
+        | GuiActionIntent::SubmitCustomDeck { .. } => None,
     }
 }
 
@@ -1214,6 +1224,9 @@ pub struct LiveSessionPodHandler {
     seed: u64,
     seats: Vec<LobbySeat>,
     session: Option<CommanderLiveSession>,
+    ruleset: EffectiveRuleset,
+    catalog: CardCatalogSnapshot,
+    custom_decks: BTreeMap<u8, CustomDeckSubmission>,
 }
 
 impl LiveSessionPodHandler {
@@ -1229,7 +1242,28 @@ impl LiveSessionPodHandler {
             seed,
             seats: Vec::new(),
             session: None,
+            ruleset: default_effective_ruleset(),
+            catalog: build_deckbuilder_catalog(),
+            custom_decks: BTreeMap::new(),
         }
+    }
+
+    /// Returns the currently active [`EffectiveRuleset`] enforced by this pod handler.
+    #[must_use]
+    pub const fn active_ruleset(&self) -> &EffectiveRuleset {
+        &self.ruleset
+    }
+
+    /// Returns the active wire [`LobbyRulesetConfig`] snapshot for broadcast.
+    #[must_use]
+    pub fn active_ruleset_config(&self) -> LobbyRulesetConfig {
+        effective_ruleset_to_config(&self.ruleset)
+    }
+
+    /// Returns the accepted custom deck for `seat`, if one was submitted.
+    #[must_use]
+    pub fn custom_deck_for_seat(&self, seat: u8) -> Option<&CustomDeckSubmission> {
+        self.custom_decks.get(&seat)
     }
 
     /// Creates a handler with default pod ID and deterministic seed.
@@ -1414,8 +1448,12 @@ impl PodCommandHandler for LiveSessionPodHandler {
             })
             .collect();
 
-        let session = CommanderLiveSession::new(SessionConfig::new(self.seed, seat_configs))
-            .map_err(|err| err.to_string())?;
+        let ruleset_cfg = effective_ruleset_to_config(&self.ruleset);
+        let session = CommanderLiveSession::new_with_ruleset(
+            SessionConfig::new(self.seed, seat_configs),
+            ruleset_cfg,
+        )
+        .map_err(|err| err.to_string())?;
         self.session = Some(session);
         Ok(())
     }
@@ -1480,6 +1518,49 @@ impl PodCommandHandler for LiveSessionPodHandler {
     fn on_leave(&mut self, seat: u8) {
         self.remove_lobby_seat(seat);
     }
+
+    fn on_update_ruleset(
+        &mut self,
+        requester_seat: u8,
+        ruleset_json: &str,
+    ) -> Result<String, String> {
+        if self.session.is_some() {
+            return Err("cannot modify ruleset after match has started".to_owned());
+        }
+        let admin_seat = self.seats.first().map(|s| s.seat).unwrap_or(0);
+        let cfg: LobbyRulesetConfig = serde_json::from_str(ruleset_json)
+            .map_err(|err| format!("invalid LobbyRulesetConfig JSON: {err}"))?;
+        let effective = apply_config_to_effective_ruleset(admin_seat, requester_seat, &cfg)?;
+        let effective_cfg = effective_ruleset_to_config(&effective);
+        let out_json = serde_json::to_string(&effective_cfg)
+            .map_err(|err| format!("failed to serialize effective ruleset: {err}"))?;
+        self.ruleset = effective;
+        Ok(out_json)
+    }
+
+    fn on_submit_custom_deck(
+        &mut self,
+        seat: u8,
+        deck_json: &str,
+    ) -> Result<(String, String), String> {
+        if self.session.is_some() {
+            return Err("cannot submit custom deck after match has started".to_owned());
+        }
+        let submission: CustomDeckSubmission = serde_json::from_str(deck_json)
+            .map_err(|err| format!("invalid CustomDeckSubmission JSON: {err}"))?;
+        let (slug, name) =
+            validate_custom_deck_submission(&submission, &self.ruleset, &self.catalog)?;
+        if let Some(entry) = self.seats.iter_mut().find(|s| s.seat == seat) {
+            entry.deck_id = slug.clone();
+        }
+        let _ = self.custom_decks.insert(seat, submission);
+        Ok((slug, name))
+    }
+
+    fn ruleset_json(&self) -> Option<String> {
+        let cfg = effective_ruleset_to_config(&self.ruleset);
+        serde_json::to_string(&cfg).ok()
+    }
 }
 
 /// Thread-safe handle allowing an embedded GUI host to mutate lobby seats/bots
@@ -1543,5 +1624,34 @@ impl PodCommandHandler for SharedLiveSessionPodHandler {
         if let Ok(mut handler) = self.0.lock() {
             handler.on_leave(seat);
         }
+    }
+
+    fn on_update_ruleset(
+        &mut self,
+        requester_seat: u8,
+        ruleset_json: &str,
+    ) -> Result<String, String> {
+        self.0
+            .lock()
+            .map_err(|err| format!("pod handler lock poisoned: {err}"))?
+            .on_update_ruleset(requester_seat, ruleset_json)
+    }
+
+    fn on_submit_custom_deck(
+        &mut self,
+        seat: u8,
+        deck_json: &str,
+    ) -> Result<(String, String), String> {
+        self.0
+            .lock()
+            .map_err(|err| format!("pod handler lock poisoned: {err}"))?
+            .on_submit_custom_deck(seat, deck_json)
+    }
+
+    fn ruleset_json(&self) -> Option<String> {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|handler| handler.ruleset_json())
     }
 }

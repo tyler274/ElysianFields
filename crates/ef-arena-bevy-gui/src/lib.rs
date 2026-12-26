@@ -6,6 +6,7 @@
 pub mod adapter;
 pub mod error;
 pub mod plugin;
+pub mod ruleset_bridge;
 pub mod showcase;
 pub mod ui;
 

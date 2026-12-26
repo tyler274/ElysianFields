@@ -433,7 +433,9 @@ pub fn intent_to_client_command(
         | GuiActionIntent::StartMatch
         | GuiActionIntent::ActivateAbility { .. }
         | GuiActionIntent::RequestRematch
-        | GuiActionIntent::ReturnToMenu => None,
+        | GuiActionIntent::ReturnToMenu
+        | GuiActionIntent::ApplyLobbyRuleset { .. }
+        | GuiActionIntent::SubmitCustomDeck { .. } => None,
     }
 }
 
