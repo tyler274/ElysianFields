@@ -1,0 +1,15 @@
+[package]
+name = "ef-card-summon-3d-fx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic 3D hologram card summon choreography, HSR Path/Element VFX routing, combat clash/spell-stack FX, and combo board-clarity governor."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
