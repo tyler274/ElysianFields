@@ -250,6 +250,7 @@ use ef_currency_wars::{
 };
 use ef_currency_wars_market::run_currency_wars_market_showcase;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
+use ef_diff_triad_harness::run_diff_triad_harness_showcase;
 use ef_divergent_universe_equations::run_divergent_universe_showcase;
 use ef_draft_sealed_engine::{
     DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
@@ -259,6 +260,7 @@ use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
     KANI_FV4_HARNESS_COUNT as FORMAL_KANI_FV4_HARNESS_COUNT,
     KANI_FV5_HARNESS_COUNT as FORMAL_KANI_FV5_HARNESS_COUNT,
+    KANI_FV6_HARNESS_COUNT as FORMAL_KANI_FV6_HARNESS_COUNT,
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
 };
 use ef_game_shell::{
@@ -307,11 +309,13 @@ use ef_lfs_publisher::{
 };
 use ef_live_ai_director::{DifficultyTier, run_live_ai_director_showcase};
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
+use ef_live_release_gate::run_live_release_gate_showcase;
 use ef_live_window_bridge::{
     BridgeMode, bridge_frame_from_session, run_live_window_bridge_showcase,
 };
 use ef_loom_concurrency::{
-    LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, run_loom_concurrency_showcase,
+    LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, LOOM_TOTAL_ASYNC_FUTURE_COUNT,
+    LOOM_TOTAL_MODEL_COUNT, run_loom_concurrency_showcase,
 };
 use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
@@ -702,6 +706,9 @@ pub enum VerticalSliceError {
         "pillar 38 (divergent universe equations, currency wars market and raccoon betrayal director) failed: {0}"
     )]
     DivergentCurrencyAndRaccoonBetrayal(String),
+    /// Pillar 39 (Formal Proof Ratchet VI, Differential Triad Harness & Live Release Gate) invariant failed.
+    #[error("pillar 39 (formal ratchet vi, diff triad harness and live release gate) failed: {0}")]
+    FormalRatchetViTriadAndReleaseGate(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1097,7 +1104,56 @@ pub struct VerticalSliceReport {
     pub holo_summon_scene11_and_board_clarity: HoloSummonScene11AndBoardClarityReport,
     pub recursive_subgames_layers_and_permutations: RecursiveSubgamesLayersAndPermutationsReport,
     pub divergent_currency_and_raccoon_betrayal: DivergentCurrencyAndRaccoonBetrayalReport,
+    pub formal_ratchet_vi_triad_and_release_gate: FormalRatchetViTriadAndReleaseGateReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 39: Formal Proof Ratchet VI (`FV6`),
+/// Unified 3-Domain Differential Triad Harness, and End-to-End Live Release Gate
+/// (`ef-formal-proofs`, `ef-loom-concurrency`, `ef-diff-triad-harness`,
+/// `ef-live-release-gate`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormalRatchetViTriadAndReleaseGateReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub fv6_formal_kani_fv6_harness_count: usize,
+    pub fv6_formal_kani_total: usize,
+    pub fv6_workspace_kani_harness_count: usize,
+    pub fv6_ratchet_kani_harnesses: usize,
+    pub fv6_ratchet_verus_proof_fns: usize,
+    pub fv6_ratchet_lean_theorems: usize,
+    pub fv6_loom_total_model_count: usize,
+    pub fv6_loom_total_async_future_count: usize,
+    pub fv6_all_models_verified: bool,
+    pub fv6_deterministic: bool,
+    pub triad_all_domains_passed: bool,
+    pub triad_total_regression_deltas: usize,
+    pub triad_domain_count: usize,
+    pub triad_render_arena_leaked_bytes: u64,
+    pub triad_gameplay_total_divergences: usize,
+    pub triad_gui_total_a11y_violations: usize,
+    pub triad_gui_max_skip_latency_ms: u64,
+    pub triad_digest: u64,
+    pub triad_deterministic: bool,
+    pub gate_approved: bool,
+    pub gate_blocker_count: usize,
+    pub gate_all_domains_passed: bool,
+    pub gate_digest_verified: bool,
+    pub gate_pillars: usize,
+    pub gate_mcp_tools: usize,
+    pub gate_ci_gates: usize,
+    pub gate_kani_harnesses: usize,
+    pub gate_verus_proof_fns: usize,
+    pub gate_lean_theorems: usize,
+    pub gate_loom_models: usize,
+    pub gate_proof_escapes: usize,
+    pub gate_corpus_cards_audited: usize,
+    pub gate_packaging_passed: bool,
+    pub gate_voice_licensing_passed: bool,
+    pub gate_signature_fnv1a64_hex: String,
+    pub gate_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 38: Divergent Universe 12-Path Equation Engine,
@@ -2286,6 +2342,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_37_recursive_subgames_layers_and_permutations()?;
     let divergent_currency_and_raccoon_betrayal =
         run_pillar_38_divergent_currency_and_raccoon_betrayal()?;
+    let formal_ratchet_vi_triad_and_release_gate =
+        run_pillar_39_formal_ratchet_vi_triad_and_release_gate()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2357,7 +2415,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && recursive_subgames_layers_and_permutations.status == PillarStatus::Passed
         && recursive_subgames_layers_and_permutations.passed
         && divergent_currency_and_raccoon_betrayal.status == PillarStatus::Passed
-        && divergent_currency_and_raccoon_betrayal.passed;
+        && divergent_currency_and_raccoon_betrayal.passed
+        && formal_ratchet_vi_triad_and_release_gate.status == PillarStatus::Passed
+        && formal_ratchet_vi_triad_and_release_gate.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2400,6 +2460,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         holo_summon_scene11_and_board_clarity,
         recursive_subgames_layers_and_permutations,
         divergent_currency_and_raccoon_betrayal,
+        formal_ratchet_vi_triad_and_release_gate,
         all_pillars_passed,
     })
 }
@@ -8527,6 +8588,157 @@ fn run_pillar_38_divergent_currency_and_raccoon_betrayal()
         raccoon_soak_redaction_violations: soak.redaction_violations,
         raccoon_fnv1a_digest: rac_a.fnv1a_digest,
         raccoon_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_39_formal_ratchet_vi_triad_and_release_gate()
+-> Result<FormalRatchetViTriadAndReleaseGateReport, VerticalSliceError> {
+    let formal_a = run_formal_proofs_showcase();
+    let formal_b = run_formal_proofs_showcase();
+    let fv6_deterministic =
+        formal_a == formal_b && formal_a.report_digest == formal_b.report_digest;
+    let ratchet_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formal/proof-ratchet.json");
+    let ratchet_raw = fs::read_to_string(&ratchet_path).map_err(|err| {
+        VerticalSliceError::FormalRatchetViTriadAndReleaseGate(format!(
+            "failed to read formal/proof-ratchet.json: {err}"
+        ))
+    })?;
+    let ratchet_json: serde_json::Value = serde_json::from_str(&ratchet_raw).map_err(|err| {
+        VerticalSliceError::FormalRatchetViTriadAndReleaseGate(format!(
+            "failed to parse formal/proof-ratchet.json: {err}"
+        ))
+    })?;
+    let fv6_ratchet_kani_harnesses = ratchet_json["kani_harnesses"].as_u64().unwrap_or(0) as usize;
+    let fv6_ratchet_verus_proof_fns =
+        ratchet_json["verus_proof_fns"].as_u64().unwrap_or(0) as usize;
+    let fv6_ratchet_lean_theorems = ratchet_json["lean_theorems"].as_u64().unwrap_or(0) as usize;
+
+    let gpu_arena_kani_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/ef-gpu-arena-verifier/src/proofs.rs");
+    let gpu_arena_kani_count = fs::read_to_string(&gpu_arena_kani_path)
+        .map(|src| {
+            src.lines()
+                .filter(|line| line.trim() == "#[kani::proof]")
+                .count()
+        })
+        .unwrap_or(0);
+    let fv6_formal_kani_total = FORMAL_KANI_HARNESS_COUNT
+        + FORMAL_KANI_FV4_HARNESS_COUNT
+        + FORMAL_KANI_FV5_HARNESS_COUNT
+        + FORMAL_KANI_FV6_HARNESS_COUNT;
+    let fv6_workspace_kani_harness_count = fv6_formal_kani_total + gpu_arena_kani_count;
+    let fv6_loom_total_model_count = LOOM_TOTAL_MODEL_COUNT;
+    let fv6_loom_total_async_future_count = LOOM_TOTAL_ASYNC_FUTURE_COUNT;
+    let fv6_ok = formal_a.all_models_verified
+        && fv6_deterministic
+        && FORMAL_KANI_FV6_HARNESS_COUNT >= 4
+        && fv6_formal_kani_total >= 31
+        && fv6_workspace_kani_harness_count >= 38
+        && fv6_ratchet_kani_harnesses >= 34
+        && fv6_ratchet_verus_proof_fns >= 66
+        && fv6_ratchet_lean_theorems >= 105
+        && fv6_loom_total_model_count >= 15
+        && fv6_loom_total_async_future_count >= 10;
+
+    let triad_a = run_diff_triad_harness_showcase();
+    let triad_b = run_diff_triad_harness_showcase();
+    let triad_deterministic = triad_a == triad_b && triad_a.triad_digest == triad_b.triad_digest;
+    let triad_ok = triad_a.all_domains_passed
+        && triad_a.total_regression_deltas == 0
+        && triad_a.domains.len() == 3
+        && triad_a.render.arena_leaked_bytes == 0
+        && triad_a.gameplay.total_divergences == 0
+        && triad_a.gui.total_a11y_violations == 0
+        && triad_a.gui.max_skip_latency_ms == 0
+        && triad_a.triad_digest != 0
+        && triad_deterministic;
+
+    let gate_a = run_live_release_gate_showcase();
+    let gate_b = run_live_release_gate_showcase();
+    let gate_deterministic = gate_a == gate_b && gate_a.signature == gate_b.signature;
+    let gate_approved = gate_a.decision.is_approved();
+    let gate_blocker_count = gate_a.decision.blockers().len();
+    let gate_all_domains_passed =
+        !gate_a.domains.is_empty() && gate_a.domains.iter().all(|d| d.passed);
+    let gate_digest_verified = gate_a.verify_digest();
+    let gate_ok = gate_approved
+        && gate_blocker_count == 0
+        && gate_all_domains_passed
+        && gate_digest_verified
+        && gate_a.monotonic_counts.pillars >= 39
+        && gate_a.monotonic_counts.mcp_tools >= 158
+        && gate_a.monotonic_counts.ci_gates >= 137
+        && gate_a.formal_proofs.kani_harnesses >= 38
+        && gate_a.formal_proofs.verus_proof_fns >= 76
+        && gate_a.formal_proofs.lean_theorems >= 123
+        && gate_a.formal_proofs.loom_models >= 15
+        && gate_a.formal_proofs.escapes == 0
+        && gate_a.corpus.total_catalog_cards_audited >= 28_000
+        && gate_a.packaging_report.passed
+        && gate_a.voice_report.passed
+        && gate_deterministic;
+
+    let passed = fv6_ok && triad_ok && gate_ok;
+    if !passed {
+        return Err(VerticalSliceError::FormalRatchetViTriadAndReleaseGate(
+            format!(
+                "fv6_ok={fv6_ok} (kani={fv6_workspace_kani_harness_count}, loom={fv6_loom_total_model_count}/{fv6_loom_total_async_future_count}, det={fv6_deterministic}), \
+                 triad_ok={triad_ok} (all={}, deltas={}, det={triad_deterministic}), \
+                 gate_ok={gate_ok} (approved={gate_approved}, blockers={gate_blocker_count}, digest={gate_digest_verified}, det={gate_deterministic})",
+                triad_a.all_domains_passed, triad_a.total_regression_deltas,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "fv6={fv6_workspace_kani_harness_count}/{fv6_loom_total_model_count}|triad={}|gate={}|{passed}",
+            triad_a.triad_digest, gate_a.signature.payload_fnv1a64_hex,
+        )
+        .as_bytes(),
+    );
+
+    Ok(FormalRatchetViTriadAndReleaseGateReport {
+        status: PillarStatus::Passed,
+        passed,
+        fv6_formal_kani_fv6_harness_count: FORMAL_KANI_FV6_HARNESS_COUNT,
+        fv6_formal_kani_total,
+        fv6_workspace_kani_harness_count,
+        fv6_ratchet_kani_harnesses,
+        fv6_ratchet_verus_proof_fns,
+        fv6_ratchet_lean_theorems,
+        fv6_loom_total_model_count,
+        fv6_loom_total_async_future_count,
+        fv6_all_models_verified: formal_a.all_models_verified,
+        fv6_deterministic,
+        triad_all_domains_passed: triad_a.all_domains_passed,
+        triad_total_regression_deltas: triad_a.total_regression_deltas,
+        triad_domain_count: triad_a.domains.len(),
+        triad_render_arena_leaked_bytes: triad_a.render.arena_leaked_bytes,
+        triad_gameplay_total_divergences: triad_a.gameplay.total_divergences,
+        triad_gui_total_a11y_violations: triad_a.gui.total_a11y_violations,
+        triad_gui_max_skip_latency_ms: triad_a.gui.max_skip_latency_ms,
+        triad_digest: triad_a.triad_digest,
+        triad_deterministic,
+        gate_approved,
+        gate_blocker_count,
+        gate_all_domains_passed,
+        gate_digest_verified,
+        gate_pillars: gate_a.monotonic_counts.pillars,
+        gate_mcp_tools: gate_a.monotonic_counts.mcp_tools,
+        gate_ci_gates: gate_a.monotonic_counts.ci_gates,
+        gate_kani_harnesses: gate_a.formal_proofs.kani_harnesses,
+        gate_verus_proof_fns: gate_a.formal_proofs.verus_proof_fns,
+        gate_lean_theorems: gate_a.formal_proofs.lean_theorems,
+        gate_loom_models: gate_a.formal_proofs.loom_models,
+        gate_proof_escapes: gate_a.formal_proofs.escapes,
+        gate_corpus_cards_audited: gate_a.corpus.total_catalog_cards_audited,
+        gate_packaging_passed: gate_a.packaging_report.passed,
+        gate_voice_licensing_passed: gate_a.voice_report.passed,
+        gate_signature_fnv1a64_hex: gate_a.signature.payload_fnv1a64_hex,
+        gate_deterministic,
         pillar_digest,
     })
 }

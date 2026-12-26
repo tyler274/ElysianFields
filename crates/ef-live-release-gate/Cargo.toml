@@ -1,0 +1,18 @@
+[package]
+name = "ef-live-release-gate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "End-to-end release readiness orchestrator aggregating pillars, MCP tools, CI gates, formal ratchets, corpus, and SBOM/SHA-256."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-full-corpus.workspace = true
+ef-mtg-catalog-scale.workspace = true
+ef-release-packager.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

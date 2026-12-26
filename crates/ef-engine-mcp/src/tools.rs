@@ -1,4 +1,4 @@
-//! One hundred fifty-four typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred fifty-eight typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -85,6 +85,7 @@ use ef_diff_render::{
     CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
     render_canonical_scene, run_render_diff_suite,
 };
+use ef_diff_triad_harness::run_diff_triad_harness_showcase;
 use ef_divergent_universe_equations::run_divergent_universe_showcase;
 use ef_draft_sealed_engine::{
     DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
@@ -98,6 +99,7 @@ use ef_ecs_verifier::{
 use ef_formal_proofs::{
     KANI_FV4_HARNESS_COUNT as FORMAL_KANI_FV4_HARNESS_COUNT,
     KANI_FV5_HARNESS_COUNT as FORMAL_KANI_FV5_HARNESS_COUNT,
+    KANI_FV6_HARNESS_COUNT as FORMAL_KANI_FV6_HARNESS_COUNT,
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
 };
 use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
@@ -147,9 +149,11 @@ use ef_lfs_publisher::{
 };
 use ef_live_ai_director::{DifficultyTier, run_live_ai_director_showcase};
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
+use ef_live_release_gate::run_live_release_gate_showcase;
 use ef_live_window_bridge::{BridgeMode, run_live_window_bridge_showcase};
 use ef_loom_concurrency::{
-    LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, run_loom_concurrency_showcase,
+    LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, LOOM_TOTAL_ASYNC_FUTURE_COUNT,
+    LOOM_TOTAL_MODEL_COUNT, run_loom_concurrency_showcase,
 };
 use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
@@ -444,7 +448,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 154 registered typed tool definitions with JSON Schemas.
+/// Returns all 158 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -545,7 +549,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 133-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, G47 holographic summon/Scene 11/board clarity readiness gate, deep nested CR 727 recursive subgame engine showcase gate, full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase gate, wild-card Commander permutation matrix showcase gate, G48 recursive subgames/layers/permutations readiness gate, Divergent Universe 12-Path equation engine showcase gate, Currency Wars conserved integer market & blind auction showcase gate, Trashy Raccoon 1v3 betrayal director & 200-raid fairness soak showcase gate, and G49 Divergent/Currency/Raccoon readiness gate.",
+            description: "Run full 137-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, G47 holographic summon/Scene 11/board clarity readiness gate, deep nested CR 727 recursive subgame engine showcase gate, full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase gate, wild-card Commander permutation matrix showcase gate, G48 recursive subgames/layers/permutations readiness gate, Divergent Universe 12-Path equation engine showcase gate, Currency Wars conserved integer market & blind auction showcase gate, Trashy Raccoon 1v3 betrayal director & 200-raid fairness soak showcase gate, G49 Divergent/Currency/Raccoon readiness gate, Formal Proof Ratchet VI (38 Kani / 76 Verus / 123 Lean / 15 Loom / 10 async) gate, unified 3-domain differential triad harness gate, end-to-end live release gate scorecard gate, and G50 FV6/triad/release-gate readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -2043,10 +2047,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_formal_ratchet_vi_showcase",
+            description: "Audit Formal Proof Ratchet VI (FV6) offline across Kani (38 workspace harnesses including FV6 subgame/betrayal proofs), Verus (76 proof fns), Lean 4 (123 theorems), Loom 0.7 (15 models / 10 async futures), zero proof escapes, and monotonic ratchet baselines.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_diff_triad_harness_showcase",
+            description: "Run ef-diff-triad-harness offline across all three differential regression domains (render, gameplay, GUI/AccessKit) and emit a fail-closed deterministic JSON diff report and FNV-1a digest.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_live_release_gate_showcase",
+            description: "Run ef-live-release-gate offline across monotonic surface counts, FV6 proof floors, 28,000-card Commander corpus and pairwise t=2 floors, 4-platform packaging SHA-256 and CycloneDX 1.5 SPDX SBOM verification, and Commercial voice licensing.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g50_formal_triad_release_gate_readiness",
+            description: "Run all three G50 checks (Formal Proof Ratchet VI summary, unified 3-domain differential triad harness, and end-to-end live release gate scorecard) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 154 typed tools with JSON arguments.
+/// Strictly dispatches one of the 158 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2250,6 +2290,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         }
         "check_g49_divergent_currency_raccoon_readiness" => {
             handle_check_g49_divergent_currency_raccoon_readiness(&map)
+        }
+        "run_formal_ratchet_vi_showcase" => handle_run_formal_ratchet_vi_showcase(&map),
+        "run_diff_triad_harness_showcase" => handle_run_diff_triad_harness_showcase(&map),
+        "run_live_release_gate_showcase" => handle_run_live_release_gate_showcase(&map),
+        "check_g50_formal_triad_release_gate_readiness" => {
+            handle_check_g50_formal_triad_release_gate_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -5184,6 +5230,71 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g49_readiness_detail,
     }));
 
+    // 134. G50 Formal Proof Ratchet VI (FV6: 38 Kani / 76 Verus / 123 Lean / 15 Loom / 10 async).
+    let g50_fv6_val = handle_run_formal_ratchet_vi_showcase(&serde_json::Map::new());
+    let (g50_fv6_ok, g50_fv6_detail) = format_g50_fv6_ci_result(&g50_fv6_val);
+    checks.push(json!({
+        "name": "g50_formal_ratchet_vi_showcase",
+        "passed": g50_fv6_ok,
+        "detail": g50_fv6_detail,
+    }));
+
+    // 135. G50 unified 3-domain differential triad harness (render, gameplay, GUI/AccessKit).
+    let g50_triad_val = handle_run_diff_triad_harness_showcase(&serde_json::Map::new());
+    let (g50_triad_ok, g50_triad_detail) = format_g50_triad_ci_result(&g50_triad_val);
+    checks.push(json!({
+        "name": "g50_diff_triad_harness_showcase",
+        "passed": g50_triad_ok,
+        "detail": g50_triad_detail,
+    }));
+
+    // 136. G50 end-to-end live release gate scorecard (counts, FV6, 28k corpus, packaging, voice).
+    let g50_gate_val = handle_run_live_release_gate_showcase(&serde_json::Map::new());
+    let (g50_gate_ok, g50_gate_detail) = format_g50_release_gate_ci_result(&g50_gate_val);
+    checks.push(json!({
+        "name": "g50_live_release_gate_showcase",
+        "passed": g50_gate_ok,
+        "detail": g50_gate_detail,
+    }));
+
+    // 137. Aggregated G50 FV6, differential triad harness & live release gate readiness.
+    let (g50_readiness_ok, g50_readiness_detail) = match (
+        &g50_fv6_val,
+        &g50_triad_val,
+        &g50_gate_val,
+    ) {
+        (Ok(fv6), Ok(triad), Ok(gate)) => {
+            let readiness = aggregate_g50_readiness(fv6, triad, gate);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "fv6={}, triad={}, release_gate={}, det={}, blocking={}",
+                readiness["formal_ratchet_vi_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["diff_triad_ready"].as_bool().unwrap_or(false),
+                readiness["live_release_gate_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g50 prerequisite failed: fv6_ok={g50_fv6_ok}, triad_ok={g50_triad_ok}, gate_ok={g50_gate_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g50_formal_triad_release_gate_readiness",
+        "passed": g50_readiness_ok,
+        "detail": g50_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -5313,6 +5424,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && g48_layer_ok
         && g48_perm_ok
         && g48_readiness_ok
+        && g50_fv6_ok
+        && g50_triad_ok
+        && g50_gate_ok
+        && g50_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -18001,6 +18116,356 @@ fn format_g49_raccoon_director_ci_result(res: &Result<Value, EngineMcpError>) ->
             false,
             format!("raccoon betrayal director showcase error: {err}"),
         ),
+    }
+}
+
+fn handle_run_formal_ratchet_vi_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let formal_a = run_formal_proofs_showcase();
+    let formal_b = run_formal_proofs_showcase();
+    let deterministic = formal_a == formal_b && formal_a.report_digest == formal_b.report_digest;
+
+    let proof_ratchet_path = resolve_workspace_file("formal/proof-ratchet.json");
+    let proof_raw = fs::read_to_string(&proof_ratchet_path)?;
+    let proof_json: Value = serde_json::from_str(&proof_raw)?;
+    let ratchet_kani = proof_json["kani_harnesses"].as_u64().unwrap_or(0) as usize;
+    let ratchet_verus = proof_json["verus_proof_fns"].as_u64().unwrap_or(0) as usize;
+    let ratchet_lean = proof_json["lean_theorems"].as_u64().unwrap_or(0) as usize;
+
+    let gpu_arena_kani_path = resolve_workspace_file("crates/ef-gpu-arena-verifier/src/proofs.rs");
+    let gpu_arena_kani_count = fs::read_to_string(&gpu_arena_kani_path)
+        .map(|src| {
+            src.lines()
+                .filter(|line| line.trim() == "#[kani::proof]")
+                .count()
+        })
+        .unwrap_or(0);
+    let formal_kani_total = FORMAL_KANI_HARNESS_COUNT
+        + FORMAL_KANI_FV4_HARNESS_COUNT
+        + FORMAL_KANI_FV5_HARNESS_COUNT
+        + FORMAL_KANI_FV6_HARNESS_COUNT;
+    let workspace_kani_harness_count = formal_kani_total + gpu_arena_kani_count;
+
+    let (verus_module_count, verus_proof_fn_count) =
+        count_matching_lines_in_dir("formal/verus", "rs", |line| {
+            let trimmed = line.trim_start();
+            trimmed.starts_with("proof fn ") || trimmed.starts_with("pub proof fn ")
+        });
+    let (lean_module_count, lean_theorem_count) =
+        count_matching_lines_in_dir("formal/lean", "lean", |line| {
+            let trimmed = line.trim_start();
+            trimmed.starts_with("theorem ") || trimmed.starts_with("private theorem ")
+        });
+
+    let verus_escapes = scan_proof_escapes_in_dir(
+        "formal/verus",
+        "rs",
+        "//",
+        &["assume(", "admit(", "verifier::external_body"],
+    );
+    let lean_escapes = scan_proof_escapes_in_dir("formal/lean", "lean", "--", &["sorry", "axiom"]);
+    let rust_escapes = scan_proof_escapes_in_dir(
+        "crates/ef-formal-proofs/src",
+        "rs",
+        "//",
+        &[
+            "kani::assume",
+            "kani::any_where",
+            "kani::stub",
+            "verifier::external_body",
+        ],
+    ) + scan_proof_escapes_in_dir(
+        "crates/ef-gpu-arena-verifier/src",
+        "rs",
+        "//",
+        &[
+            "kani::assume",
+            "kani::any_where",
+            "kani::stub",
+            "verifier::external_body",
+        ],
+    );
+    let proof_escapes = verus_escapes + lean_escapes + rust_escapes;
+    let zero_escapes = proof_escapes == 0;
+
+    let loom_total_models = LOOM_TOTAL_MODEL_COUNT;
+    let loom_total_async_futures = LOOM_TOTAL_ASYNC_FUTURE_COUNT;
+    let loom_ok = loom_total_models >= 15 && loom_total_async_futures >= 10;
+
+    let ratchet_ok = ratchet_kani >= 34
+        && ratchet_verus >= 66
+        && ratchet_lean >= 105
+        && workspace_kani_harness_count >= ratchet_kani
+        && verus_proof_fn_count >= ratchet_verus
+        && lean_theorem_count >= ratchet_lean;
+    let passed = formal_a.all_models_verified
+        && FORMAL_KANI_FV6_HARNESS_COUNT >= 4
+        && formal_kani_total >= 31
+        && workspace_kani_harness_count >= 38
+        && verus_module_count >= 9
+        && verus_proof_fn_count >= 76
+        && lean_module_count >= 6
+        && lean_theorem_count >= 123
+        && loom_ok
+        && ratchet_ok
+        && zero_escapes
+        && deterministic;
+
+    let ratchet_digest = fnv1a_64(
+        format!(
+            "fv6|kani={formal_kani_total}/{workspace_kani_harness_count}/{ratchet_kani}|verus={verus_proof_fn_count}/{verus_module_count}/{ratchet_verus}|lean={lean_theorem_count}/{lean_module_count}/{ratchet_lean}|loom={loom_total_models}/{loom_total_async_futures}|escapes={proof_escapes}|{passed}"
+        )
+        .as_bytes(),
+    );
+
+    Ok(json!({
+        "passed": passed,
+        "ratchet_kani_harnesses": ratchet_kani,
+        "ratchet_verus_proof_fns": ratchet_verus,
+        "ratchet_lean_theorems": ratchet_lean,
+        "formal_kani_harness_count": formal_kani_total,
+        "formal_kani_fv4_harness_count": FORMAL_KANI_FV4_HARNESS_COUNT,
+        "formal_kani_fv5_harness_count": FORMAL_KANI_FV5_HARNESS_COUNT,
+        "formal_kani_fv6_harness_count": FORMAL_KANI_FV6_HARNESS_COUNT,
+        "gpu_arena_kani_harness_count": gpu_arena_kani_count,
+        "workspace_kani_harness_count": workspace_kani_harness_count,
+        "verus_module_count": verus_module_count,
+        "verus_proof_fn_count": verus_proof_fn_count,
+        "lean_module_count": lean_module_count,
+        "lean_theorem_count": lean_theorem_count,
+        "loom_total_model_count": loom_total_models,
+        "loom_total_async_future_count": loom_total_async_futures,
+        "proof_escapes": proof_escapes,
+        "zero_escapes": zero_escapes,
+        "ratchet_baseline_verified": ratchet_ok,
+        "formal_all_models_verified": formal_a.all_models_verified,
+        "deterministic": deterministic,
+        "ratchet_digest": ratchet_digest,
+    }))
+}
+
+fn handle_run_diff_triad_harness_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_diff_triad_harness_showcase();
+    let report_b = run_diff_triad_harness_showcase();
+    let deterministic = report_a == report_b && report_a.triad_digest == report_b.triad_digest;
+    let passed = report_a.all_domains_passed
+        && report_a.total_regression_deltas == 0
+        && report_a.domains.len() == 3
+        && report_a.triad_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "schema_version": report_a.schema_version,
+        "all_domains_passed": report_a.all_domains_passed,
+        "total_regression_deltas": report_a.total_regression_deltas,
+        "domain_count": report_a.domains.len(),
+        "render_checks_passed": report_a.render.checks_passed,
+        "render_checks_total": report_a.render.checks_total,
+        "render_arena_leaked_bytes": report_a.render.arena_leaked_bytes,
+        "gameplay_checks_passed": report_a.gameplay.checks_passed,
+        "gameplay_checks_total": report_a.gameplay.checks_total,
+        "gameplay_total_divergences": report_a.gameplay.total_divergences,
+        "gui_checks_passed": report_a.gui.checks_passed,
+        "gui_checks_total": report_a.gui.checks_total,
+        "gui_total_a11y_violations": report_a.gui.total_a11y_violations,
+        "gui_max_skip_latency_ms": report_a.gui.max_skip_latency_ms,
+        "triad_digest": report_a.triad_digest,
+        "deterministic": deterministic,
+    }))
+}
+
+fn handle_run_live_release_gate_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let card_a = run_live_release_gate_showcase();
+    let card_b = run_live_release_gate_showcase();
+    let deterministic = card_a == card_b && card_a.signature == card_b.signature;
+    let digest_verified = card_a.verify_digest();
+    let approved = card_a.decision.is_approved();
+    let blocker_count = card_a.decision.blockers().len();
+    let all_domains_passed = !card_a.domains.is_empty() && card_a.domains.iter().all(|d| d.passed);
+    let passed = approved
+        && blocker_count == 0
+        && all_domains_passed
+        && digest_verified
+        && card_a.monotonic_counts.pillars >= 39
+        && card_a.monotonic_counts.mcp_tools >= 158
+        && card_a.monotonic_counts.ci_gates >= 137
+        && card_a.formal_proofs.kani_harnesses >= 38
+        && card_a.formal_proofs.verus_proof_fns >= 76
+        && card_a.formal_proofs.lean_theorems >= 123
+        && card_a.formal_proofs.loom_models >= 15
+        && card_a.formal_proofs.escapes == 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "schema_version": card_a.schema_version,
+        "release_version": card_a.release_version,
+        "approved": approved,
+        "blocker_count": blocker_count,
+        "domain_count": card_a.domains.len(),
+        "all_domains_passed": all_domains_passed,
+        "digest_verified": digest_verified,
+        "pillars": card_a.monotonic_counts.pillars,
+        "mcp_tools": card_a.monotonic_counts.mcp_tools,
+        "ci_gates": card_a.monotonic_counts.ci_gates,
+        "kani_harnesses": card_a.formal_proofs.kani_harnesses,
+        "verus_proof_fns": card_a.formal_proofs.verus_proof_fns,
+        "lean_theorems": card_a.formal_proofs.lean_theorems,
+        "loom_models": card_a.formal_proofs.loom_models,
+        "proof_escapes": card_a.formal_proofs.escapes,
+        "corpus_cards_audited": card_a.corpus.total_catalog_cards_audited,
+        "corpus_unique_coverage_bps": card_a.corpus.unique_coverage_bps,
+        "corpus_pairwise_coverage_bps": card_a.corpus.pairwise_coverage_bps,
+        "packaging_passed": card_a.packaging_report.passed,
+        "voice_licensing_passed": card_a.voice_report.passed,
+        "signature_algorithm": card_a.signature.algorithm,
+        "signature_sha256_hex": card_a.signature.payload_sha256_hex,
+        "signature_fnv1a64_hex": card_a.signature.payload_fnv1a64_hex,
+        "deterministic": deterministic,
+    }))
+}
+
+fn aggregate_g50_readiness(fv6: &Value, triad: &Value, gate: &Value) -> Value {
+    let formal_ratchet_vi_ready =
+        fv6["passed"].as_bool() == Some(true) && fv6["deterministic"].as_bool() == Some(true);
+    let diff_triad_ready =
+        triad["passed"].as_bool() == Some(true) && triad["deterministic"].as_bool() == Some(true);
+    let live_release_gate_ready =
+        gate["passed"].as_bool() == Some(true) && gate["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = fv6["deterministic"].as_bool() == Some(true)
+        && triad["deterministic"].as_bool() == Some(true)
+        && gate["deterministic"].as_bool() == Some(true);
+    let mut blocking_issues = Vec::new();
+    if !formal_ratchet_vi_ready {
+        blocking_issues.push("g50_formal_ratchet_vi_showcase_failed");
+    }
+    if !diff_triad_ready {
+        blocking_issues.push("g50_diff_triad_harness_showcase_failed");
+    }
+    if !live_release_gate_ready {
+        blocking_issues.push("g50_live_release_gate_showcase_failed");
+    }
+    if !showcase_deterministic {
+        blocking_issues.push("g50_showcase_nondeterministic");
+    }
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "g50|fv6={}|triad={}|gate={}|ok={passed}",
+            fv6["ratchet_digest"].as_u64().unwrap_or(0),
+            triad["triad_digest"].as_u64().unwrap_or(0),
+            gate["signature_fnv1a64_hex"].as_str().unwrap_or(""),
+        )
+        .as_bytes(),
+    );
+    json!({
+        "passed": passed,
+        "formal_ratchet_vi_ready": formal_ratchet_vi_ready,
+        "diff_triad_ready": diff_triad_ready,
+        "live_release_gate_ready": live_release_gate_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "formal_ratchet_vi": {
+            "workspace_kani_harness_count": fv6["workspace_kani_harness_count"],
+            "verus_proof_fn_count": fv6["verus_proof_fn_count"],
+            "lean_theorem_count": fv6["lean_theorem_count"],
+            "loom_total_model_count": fv6["loom_total_model_count"],
+            "loom_total_async_future_count": fv6["loom_total_async_future_count"],
+            "proof_escapes": fv6["proof_escapes"],
+            "ratchet_digest": fv6["ratchet_digest"],
+        },
+        "diff_triad_harness": {
+            "all_domains_passed": triad["all_domains_passed"],
+            "total_regression_deltas": triad["total_regression_deltas"],
+            "domain_count": triad["domain_count"],
+            "triad_digest": triad["triad_digest"],
+        },
+        "live_release_gate": {
+            "approved": gate["approved"],
+            "blocker_count": gate["blocker_count"],
+            "digest_verified": gate["digest_verified"],
+            "pillars": gate["pillars"],
+            "mcp_tools": gate["mcp_tools"],
+            "ci_gates": gate["ci_gates"],
+            "signature_fnv1a64_hex": gate["signature_fnv1a64_hex"],
+        },
+    })
+}
+
+fn handle_check_g50_formal_triad_release_gate_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let fv6 = handle_run_formal_ratchet_vi_showcase(&empty)?;
+    let triad = handle_run_diff_triad_harness_showcase(&empty)?;
+    let gate = handle_run_live_release_gate_showcase(&empty)?;
+    Ok(aggregate_g50_readiness(&fv6, &triad, &gate))
+}
+
+fn format_g50_fv6_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "kani={}, verus={}, lean={}, loom={}/{}, escapes={}, det={}",
+                v["workspace_kani_harness_count"].as_u64().unwrap_or(0),
+                v["verus_proof_fn_count"].as_u64().unwrap_or(0),
+                v["lean_theorem_count"].as_u64().unwrap_or(0),
+                v["loom_total_model_count"].as_u64().unwrap_or(0),
+                v["loom_total_async_future_count"].as_u64().unwrap_or(0),
+                v["proof_escapes"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("formal ratchet vi showcase error: {err}")),
+    }
+}
+
+fn format_g50_triad_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "domains={}, all_ok={}, deltas={}, render_leak={}, gp_div={}, gui_a11y={}, det={}",
+                v["domain_count"].as_u64().unwrap_or(0),
+                v["all_domains_passed"].as_bool().unwrap_or(false),
+                v["total_regression_deltas"].as_u64().unwrap_or(u64::MAX),
+                v["render_arena_leaked_bytes"].as_u64().unwrap_or(u64::MAX),
+                v["gameplay_total_divergences"].as_u64().unwrap_or(u64::MAX),
+                v["gui_total_a11y_violations"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("diff triad harness showcase error: {err}")),
+    }
+}
+
+fn format_g50_release_gate_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "approved={}, blockers={}, digest_ok={}, counts={}/{}/{}, pkg={}, voice={}, det={}",
+                v["approved"].as_bool().unwrap_or(false),
+                v["blocker_count"].as_u64().unwrap_or(u64::MAX),
+                v["digest_verified"].as_bool().unwrap_or(false),
+                v["pillars"].as_u64().unwrap_or(0),
+                v["mcp_tools"].as_u64().unwrap_or(0),
+                v["ci_gates"].as_u64().unwrap_or(0),
+                v["packaging_passed"].as_bool().unwrap_or(false),
+                v["voice_licensing_passed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("live release gate showcase error: {err}")),
     }
 }
 

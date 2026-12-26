@@ -7,6 +7,7 @@ pub mod engine_proofs;
 pub mod net_ui_proofs;
 pub mod pod_replay_compiler_proofs;
 pub mod render_stream_proofs;
+pub mod subgame_betrayal_proofs;
 
 use ef_match_controller::fnv1a_64;
 use ef_mtg_rules::LETHAL_COMMANDER_DAMAGE;
@@ -40,6 +41,14 @@ pub use render_stream_proofs::{
     CLUSTER_PAGE_BYTES, DESKTOP_UPLOAD_BUDGET_BYTES, FencePinnedLruModel,
     GPU_ECS_WORKGROUP_SIZE_1D, GpuEcsSwarmCounter, MOBILE_UPLOAD_BUDGET_BYTES, MeshletPagePool,
     RenderProofError, StreamingBudgetLedger, VrptRayBudgetModel, ceil_div_checked,
+};
+pub use subgame_betrayal_proofs::{
+    BETRAYAL_MAX_HEIST_PCT, BETRAYAL_MIN_HEIST_PCT, BetrayalLootModel, BetrayalViewerProjection,
+    CW_DEFAULT_INTEREST_CAP, CW_STAR_MERGE_COST, CurrencyWarsLedgerModel, DEFAULT_BASE_SUMMON_MS,
+    FV6_POD_SEATS, KANI_FV6_HARNESS_COUNT, MAX_COMBO_SUMMON_MS, MAX_HOLO_HITBOX_MM,
+    MAX_SUBGAME_DEPTH, MIN_HOLO_HITBOX_MM, SubgameDepthStackModel, clamp_heist_pct,
+    clamp_holo_hitbox_mm, compress_summon_duration_ms, halve_life_rounded_up,
+    subgame_life_loss_rounded_up,
 };
 
 /// Total number of bounded `#[kani::proof]` harnesses defined in this crate.
