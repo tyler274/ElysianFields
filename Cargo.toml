@@ -164,6 +164,7 @@ members = [
     "crates/ef-decklist-import",
     "crates/ef-commander-rules-bridge",
     "crates/ef-arena-client-ux",
+    "crates/ef-design-workbench",
     "crates/ef-hsr-set-herta-belobog",
     "crates/ef-hsr-set-luofu-penacony",
     "crates/ef-hsr-set-amphoreus-cosmos",
@@ -331,6 +332,7 @@ ef-commander-deck-compiler = { path = "crates/ef-commander-deck-compiler" }
 ef-decklist-import = { path = "crates/ef-decklist-import" }
 ef-commander-rules-bridge = { path = "crates/ef-commander-rules-bridge" }
 ef-arena-client-ux = { path = "crates/ef-arena-client-ux" }
+ef-design-workbench = { path = "crates/ef-design-workbench" }
 ef-hsr-set-herta-belobog = { path = "crates/ef-hsr-set-herta-belobog" }
 ef-hsr-set-luofu-penacony = { path = "crates/ef-hsr-set-luofu-penacony" }
 ef-hsr-set-amphoreus-cosmos = { path = "crates/ef-hsr-set-amphoreus-cosmos" }
