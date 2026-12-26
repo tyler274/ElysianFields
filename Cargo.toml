@@ -173,6 +173,7 @@ members = [
     "crates/ef-card-renderer-core",
     "crates/ef-rich-card-text",
     "crates/ef-mechanic-explainer",
+    "crates/ef-crossplatform-perf-hud",
 ]
 
 [workspace.package]
@@ -345,6 +346,7 @@ ef-card-summon-3d-fx = { path = "crates/ef-card-summon-3d-fx" }
 ef-card-renderer-core = { path = "crates/ef-card-renderer-core" }
 ef-rich-card-text = { path = "crates/ef-rich-card-text" }
 ef-mechanic-explainer = { path = "crates/ef-mechanic-explainer" }
+ef-crossplatform-perf-hud = { path = "crates/ef-crossplatform-perf-hud" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
