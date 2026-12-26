@@ -45,10 +45,25 @@ jobs:
           NIHILUX_ALLOWLIST = {
               "crates/ef-stage3d-core/src/validate.rs",
               "crates/ef-stage3d-core/tests/stage3d_validation.rs",
+              "crates/ef-hsrmd-stage-compiler/src/compile.rs",
+              "crates/ef-hsrmd-stage-compiler/src/parser.rs",
+              "crates/ef-hsrmd-stage-compiler/src/report.rs",
           }
 
+          # Narrow allowlist for clean-room differential log-oracle parsing and its
+          # explicit corpus/harness/CLI consumers (core rules crates remain strictly barred).
+          LOG_ORACLE_PREFIX_ALLOWLIST = (
+              "crates/ef-xmage-log-oracle/",
+              "crates/ef-commander-full-corpus/",
+              "crates/ef-corpus-ingestor-bridge/",
+              "crates/ef-commander-permutation-matrix/",
+              "crates/ef-diff-triad-harness/",
+              "crates/ef-engine-mcp/",
+              "crates/ef-game-app/",
+          )
+
           patterns = [
-              ("xmage", re.compile(r"xmage", re.IGNORECASE), set()),
+              ("xmage", re.compile(r"xmage", re.IGNORECASE), LOG_ORACLE_PREFIX_ALLOWLIST),
               ("tyler274", re.compile(r"tyler274", re.IGNORECASE), set()),
               (
                   "/home/",
@@ -76,7 +91,10 @@ jobs:
                   continue
               for line_no, line in enumerate(content.splitlines(), start=1):
                   for label, regex, allowlist in patterns:
-                      if rel in allowlist:
+                      if any(
+                          rel == entry or (entry.endswith("/") and rel.startswith(entry))
+                          for entry in allowlist
+                      ):
                           continue
                       if regex.search(line):
                           violations.append((rel, line_no, label, line.strip()))

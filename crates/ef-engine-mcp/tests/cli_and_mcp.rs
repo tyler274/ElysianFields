@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 118, "expected exactly 118 MCP tools");
+    assert_eq!(tools.len(), 122, "expected exactly 122 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -233,6 +233,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_studio_cli_bridge_showcase",
         "check_g40_formal_ratchet_iv_summary",
         "check_g40_cloth_studio_fv4_readiness",
+        "run_deck_harvester_showcase",
+        "run_xmage_log_oracle_showcase",
+        "run_full_card_commander_corpus_showcase",
+        "check_g41_commander_corpus_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -364,7 +368,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(97));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(101));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1275,7 +1279,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(118));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(122));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1291,8 +1295,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(118));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(118));
+    assert_eq!(list_json["count"].as_u64(), Some(122));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(122));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1306,7 +1310,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(97));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(101));
+    assert_eq!(
+        verify_json["checks"][97]["name"].as_str(),
+        Some("g41_commander_deck_harvester")
+    );
+    assert_eq!(verify_json["checks"][97]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][98]["name"].as_str(),
+        Some("g41_xmage_log_oracle")
+    );
+    assert_eq!(verify_json["checks"][98]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][99]["name"].as_str(),
+        Some("g41_full_card_commander_corpus")
+    );
+    assert_eq!(verify_json["checks"][99]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][100]["name"].as_str(),
+        Some("g41_commander_corpus_readiness")
+    );
+    assert_eq!(verify_json["checks"][100]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][93]["name"].as_str(),
         Some("g40_gpu_cloth_hair_scenes7_8")
@@ -4019,6 +4043,85 @@ fn g40_cloth_studio_and_fv4_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g40 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g41_commander_corpus_and_oracles_tools_and_cli_work_end_to_end() {
+    let harvest = call_tool_rpc(4101, "run_deck_harvester_showcase", json!({}));
+    assert_eq!(harvest["passed"].as_bool(), Some(true));
+    assert_eq!(harvest["deterministic"].as_bool(), Some(true));
+    assert_eq!(harvest["decks_harvested"].as_u64(), Some(4));
+    assert_eq!(harvest["sources_covered"].as_u64(), Some(4));
+    assert!(harvest["spellbook_variants_loaded"].as_u64().unwrap_or(0) > 0);
+    assert!(harvest["total_combos_linked"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(harvest["total_cards_bridged"].as_u64(), Some(400));
+
+    let oracle = call_tool_rpc(4102, "run_xmage_log_oracle_showcase", json!({}));
+    assert_eq!(oracle["passed"].as_bool(), Some(true));
+    assert_eq!(oracle["deterministic"].as_bool(), Some(true));
+    assert_eq!(oracle["fixtures_parsed"].as_u64(), Some(6));
+    assert!(oracle["total_events"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(oracle["xmage_scenarios_transpiled"].as_u64(), Some(2));
+    assert_eq!(oracle["cross_log_parity_passed"].as_bool(), Some(true));
+    assert_eq!(
+        oracle["divergence_detection_verified"].as_bool(),
+        Some(true)
+    );
+
+    let corpus = call_tool_rpc(4103, "run_full_card_commander_corpus_showcase", json!({}));
+    assert_eq!(corpus["passed"].as_bool(), Some(true));
+    assert_eq!(corpus["deterministic"].as_bool(), Some(true));
+    let total_cards = corpus["total_catalog_cards"].as_u64().unwrap_or(0);
+    assert!(total_cards >= 28_000);
+    assert_eq!(
+        corpus["total_unique_cards_covered"].as_u64(),
+        Some(total_cards)
+    );
+    assert_eq!(corpus["unique_coverage_bps"].as_u64(), Some(10_000));
+    assert!(corpus["pods_generated"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(corpus["singleton_violations"].as_u64(), Some(0));
+    assert_eq!(corpus["color_identity_violations"].as_u64(), Some(0));
+    assert_eq!(corpus["deck_size_violations"].as_u64(), Some(0));
+    assert_eq!(corpus["pod_seat_violations"].as_u64(), Some(0));
+    assert_eq!(corpus["uncovered_outliers"].as_u64(), Some(0));
+    assert!(corpus["layouts_covered"].as_u64().unwrap_or(0) >= 23);
+    assert!(corpus["families_covered"].as_u64().unwrap_or(0) >= 12);
+    let pairs_total = corpus["pairwise_pairs_total"].as_u64().unwrap_or(0);
+    assert!(pairs_total >= 364);
+    assert_eq!(corpus["pairwise_pairs_covered"].as_u64(), Some(pairs_total));
+    assert_eq!(corpus["pairwise_coverage_bps"].as_u64(), Some(10_000));
+    assert_eq!(corpus["ratchet_passed"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(4104, "check_g41_commander_corpus_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["deck_harvester_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["xmage_log_oracle_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["full_corpus_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["commander", "harvest-showcase", "--json"].as_slice(),
+        ["commander", "xmage-oracle-showcase", "--json"].as_slice(),
+        ["commander", "full-corpus-showcase", "--json"].as_slice(),
+        ["qa", "g41-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g41 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g41 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

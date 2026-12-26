@@ -50,6 +50,8 @@ ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
 ef-commander-ai-playtest = { workspace = true }
+ef-commander-deck-harvester = { workspace = true }
+ef-commander-full-corpus = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
@@ -117,6 +119,7 @@ ef-viewport-wgpu-bridge = { workspace = true }
 ef-virtual-geometry = { workspace = true }
 ef-voice-cast-bridge = { workspace = true }
 ef-vrm-stage = { workspace = true }
+ef-xmage-log-oracle = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

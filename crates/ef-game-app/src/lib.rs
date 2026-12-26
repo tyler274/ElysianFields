@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty-nine vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -146,6 +146,12 @@
 //!     unifying 7 studio crates with signed manifests and Commercial gate
 //!     (`ef-studio-cli-bridge`), and Formal Proof Ratchet IV (`kani>=30`, `verus>=54`,
 //!     `lean>=84`, `ef-formal-proofs`)
+//! 30. Full-card Commander corpus & differential log oracles: offline Moxfield /
+//!     Archidekt / EDHREC / Commander Spellbook deck harvester
+//!     (`ef-commander-deck-harvester`), XMage Java DSL transpiler & Card-Forge / MTGO /
+//!     Cockatrice differential log oracle (`ef-xmage-log-oracle`), and 28,000+ card greedy
+//!     Commander set-cover, pairwise `t=2` covering array & monotonic coverage ratchet
+//!     (`ef-commander-full-corpus`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -204,6 +210,8 @@ use ef_cloth_hair_sim::{
 use ef_commander_ai_playtest::{
     TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
 };
+use ef_commander_deck_harvester::run_deck_harvester_showcase;
+use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
@@ -389,6 +397,7 @@ use ef_vrm_stage::{
     SpeakingState, StageActorRig, StageCameraRig, StagePlaybackMode, StageTheaterController,
     VoiceboxEndpoint, build_headless_stage_app,
 };
+use ef_xmage_log_oracle::run_xmage_log_oracle_showcase_result;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -599,6 +608,10 @@ pub enum VerticalSliceError {
     /// Pillar 29 (RTX 4090 Cloth/Hair Compute, Asset Studio CLI Bridge & Formal Proof Ratchet IV) invariant failed.
     #[error("pillar 29 (gpu cloth/hair compute, studio cli bridge and fv4) failed: {0}")]
     GpuClothHairStudioAndFv4(String),
+
+    /// Pillar 30 (Full-Card Commander Corpus, Deck Harvester & XMage/Log Differential Oracles) invariant failed.
+    #[error("pillar 30 (full-card commander corpus and log oracles) failed: {0}")]
+    FullCardCommanderCorpusAndOracles(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -985,7 +998,55 @@ pub struct VerticalSliceReport {
     pub catalog_28k_packaging_and_runner: Catalog28kPackagingAndRunnerReport,
     pub live_ai_draft_and_ranked_ops: LiveAiDraftAndRankedOpsReport,
     pub gpu_cloth_hair_studio_and_fv4: GpuClothHairStudioAndFv4Report,
+    pub full_card_commander_corpus_and_oracles: FullCardCommanderCorpusAndOraclesReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 30: Full-Card Commander Corpus, Deck Harvester &
+/// XMage/Log Differential Oracles (`ef-commander-deck-harvester`, `ef-xmage-log-oracle`,
+/// `ef-commander-full-corpus`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 30 JSON telemetry report."
+)]
+pub struct FullCardCommanderCorpusAndOraclesReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub harvester_decks_harvested: usize,
+    pub harvester_sources_covered: usize,
+    pub harvester_spellbook_variants_loaded: usize,
+    pub harvester_total_combos_linked: usize,
+    pub harvester_total_cards_bridged: usize,
+    pub harvester_report_provenance_sha: String,
+    pub harvester_deterministic: bool,
+    pub oracle_fixtures_parsed: usize,
+    pub oracle_total_events: usize,
+    pub oracle_total_assertions: usize,
+    pub oracle_xmage_scenarios_transpiled: usize,
+    pub oracle_cross_log_parity_passed: bool,
+    pub oracle_divergence_detection_verified: bool,
+    pub oracle_report_digest: u64,
+    pub oracle_deterministic: bool,
+    pub corpus_total_catalog_cards: usize,
+    pub corpus_total_unique_cards_covered: usize,
+    pub corpus_unique_coverage_bps: u32,
+    pub corpus_pods_generated: usize,
+    pub corpus_singleton_violations: usize,
+    pub corpus_color_identity_violations: usize,
+    pub corpus_deck_size_violations: usize,
+    pub corpus_pod_seat_violations: usize,
+    pub corpus_uncovered_outliers: usize,
+    pub corpus_layouts_covered: usize,
+    pub corpus_families_covered: usize,
+    pub corpus_pairwise_cases_generated: usize,
+    pub corpus_pairwise_pairs_covered: usize,
+    pub corpus_pairwise_pairs_total: usize,
+    pub corpus_pairwise_coverage_bps: u32,
+    pub corpus_ratchet_passed: bool,
+    pub corpus_report_digest_hex: String,
+    pub corpus_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 29: RTX 4090 / CPU Fallback Cloth & Hair Compute,
@@ -1687,7 +1748,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all twenty-nine headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all thirty headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -1730,6 +1791,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let catalog_28k_packaging_and_runner = run_pillar_27_catalog_28k_packaging_and_runner()?;
     let live_ai_draft_and_ranked_ops = run_pillar_28_live_ai_draft_and_ranked_ops()?;
     let gpu_cloth_hair_studio_and_fv4 = run_pillar_29_gpu_cloth_hair_studio_and_fv4()?;
+    let full_card_commander_corpus_and_oracles =
+        run_pillar_30_full_card_commander_corpus_and_oracles()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1783,7 +1846,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && live_ai_draft_and_ranked_ops.status == PillarStatus::Passed
         && live_ai_draft_and_ranked_ops.passed
         && gpu_cloth_hair_studio_and_fv4.status == PillarStatus::Passed
-        && gpu_cloth_hair_studio_and_fv4.passed;
+        && gpu_cloth_hair_studio_and_fv4.passed
+        && full_card_commander_corpus_and_oracles.status == PillarStatus::Passed
+        && full_card_commander_corpus_and_oracles.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1817,6 +1882,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         catalog_28k_packaging_and_runner,
         live_ai_draft_and_ranked_ops,
         gpu_cloth_hair_studio_and_fv4,
+        full_card_commander_corpus_and_oracles,
         all_pillars_passed,
     })
 }
@@ -6730,6 +6796,142 @@ fn run_pillar_29_gpu_cloth_hair_studio_and_fv4()
         gpu_report_digest: gpu_a.report_digest,
         studio_workflow_manifest_digest: studio_a.workflow_manifest_digest,
         formal_report_digest: formal_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_30_full_card_commander_corpus_and_oracles()
+-> Result<FullCardCommanderCorpusAndOraclesReport, VerticalSliceError> {
+    let harvest_a = run_deck_harvester_showcase().map_err(|err| {
+        VerticalSliceError::FullCardCommanderCorpusAndOracles(format!(
+            "deck harvester failed: {err}"
+        ))
+    })?;
+    let harvest_b = run_deck_harvester_showcase().map_err(|err| {
+        VerticalSliceError::FullCardCommanderCorpusAndOracles(format!(
+            "deck harvester second run failed: {err}"
+        ))
+    })?;
+    let harvester_deterministic = harvest_a == harvest_b;
+    let harvester_ok = harvest_a.decks_harvested == 4
+        && harvest_a.sources_covered == 4
+        && harvest_a.spellbook_variants_loaded > 0
+        && harvest_a.total_combos_linked > 0
+        && harvest_a.total_cards_bridged == 400
+        && !harvest_a.report_provenance_sha.is_empty()
+        && harvester_deterministic;
+
+    let oracle_a = run_xmage_log_oracle_showcase_result().map_err(|err| {
+        VerticalSliceError::FullCardCommanderCorpusAndOracles(format!(
+            "xmage log oracle failed: {err}"
+        ))
+    })?;
+    let oracle_b = run_xmage_log_oracle_showcase_result().map_err(|err| {
+        VerticalSliceError::FullCardCommanderCorpusAndOracles(format!(
+            "xmage log oracle second run failed: {err}"
+        ))
+    })?;
+    let oracle_deterministic =
+        oracle_a.report_digest == oracle_b.report_digest && oracle_a == oracle_b;
+    let oracle_ok = oracle_a.fixtures_parsed == 6
+        && oracle_a.xmage_scenarios_transpiled == 2
+        && oracle_a.cross_log_parity_passed
+        && oracle_a.divergence_detection_verified
+        && oracle_a.total_events > 0
+        && oracle_a.report_digest != 0
+        && oracle_deterministic;
+
+    let corpus_a = run_full_card_commander_corpus_showcase();
+    let corpus_b = run_full_card_commander_corpus_showcase();
+    let corpus_deterministic = corpus_a.report_digest_hex == corpus_b.report_digest_hex
+        && corpus_a.set_cover_digest_hex == corpus_b.set_cover_digest_hex
+        && corpus_a.pairwise_digest_hex == corpus_b.pairwise_digest_hex
+        && corpus_a.ratchet_result == corpus_b.ratchet_result;
+    let corpus_ok = corpus_a.total_catalog_cards >= 28_000
+        && corpus_a.total_unique_cards_covered == corpus_a.total_catalog_cards
+        && corpus_a.unique_coverage_bps == 10_000
+        && corpus_a.pods_generated > 0
+        && corpus_a.singleton_violations == 0
+        && corpus_a.color_identity_violations == 0
+        && corpus_a.deck_size_violations == 0
+        && corpus_a.pod_seat_violations == 0
+        && corpus_a.uncovered_outliers.is_empty()
+        && corpus_a.layouts_covered >= 23
+        && corpus_a.families_covered >= 12
+        && corpus_a.pairwise_pairs_covered == corpus_a.pairwise_pairs_total
+        && corpus_a.pairwise_pairs_total >= 364
+        && corpus_a.pairwise_coverage_bps == 10_000
+        && corpus_a.ratchet_result.passed
+        && !corpus_a.report_digest_hex.is_empty()
+        && corpus_deterministic;
+
+    let passed = harvester_ok && oracle_ok && corpus_ok;
+    if !passed {
+        return Err(VerticalSliceError::FullCardCommanderCorpusAndOracles(
+            format!(
+                "pillar 30 failed: harvester_ok={harvester_ok} (decks={}, sources={}, combos={}, bridged={}, det={harvester_deterministic}), oracle_ok={oracle_ok} (fixtures={}, xmage={}, parity={}, div={}, det={oracle_deterministic}), corpus_ok={corpus_ok} (cards={}/{}, pods={}, pairs={}/{}, ratchet={}, det={corpus_deterministic})",
+                harvest_a.decks_harvested,
+                harvest_a.sources_covered,
+                harvest_a.total_combos_linked,
+                harvest_a.total_cards_bridged,
+                oracle_a.fixtures_parsed,
+                oracle_a.xmage_scenarios_transpiled,
+                oracle_a.cross_log_parity_passed,
+                oracle_a.divergence_detection_verified,
+                corpus_a.total_unique_cards_covered,
+                corpus_a.total_catalog_cards,
+                corpus_a.pods_generated,
+                corpus_a.pairwise_pairs_covered,
+                corpus_a.pairwise_pairs_total,
+                corpus_a.ratchet_result.passed,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "harvest={}|oracle={}|corpus={}|{passed}",
+            harvest_a.report_provenance_sha, oracle_a.report_digest, corpus_a.report_digest_hex,
+        )
+        .as_bytes(),
+    );
+
+    Ok(FullCardCommanderCorpusAndOraclesReport {
+        status: PillarStatus::Passed,
+        passed,
+        harvester_decks_harvested: harvest_a.decks_harvested,
+        harvester_sources_covered: harvest_a.sources_covered,
+        harvester_spellbook_variants_loaded: harvest_a.spellbook_variants_loaded,
+        harvester_total_combos_linked: harvest_a.total_combos_linked,
+        harvester_total_cards_bridged: harvest_a.total_cards_bridged,
+        harvester_report_provenance_sha: harvest_a.report_provenance_sha,
+        harvester_deterministic,
+        oracle_fixtures_parsed: oracle_a.fixtures_parsed,
+        oracle_total_events: oracle_a.total_events,
+        oracle_total_assertions: oracle_a.total_assertions,
+        oracle_xmage_scenarios_transpiled: oracle_a.xmage_scenarios_transpiled,
+        oracle_cross_log_parity_passed: oracle_a.cross_log_parity_passed,
+        oracle_divergence_detection_verified: oracle_a.divergence_detection_verified,
+        oracle_report_digest: oracle_a.report_digest,
+        oracle_deterministic,
+        corpus_total_catalog_cards: corpus_a.total_catalog_cards,
+        corpus_total_unique_cards_covered: corpus_a.total_unique_cards_covered,
+        corpus_unique_coverage_bps: corpus_a.unique_coverage_bps,
+        corpus_pods_generated: corpus_a.pods_generated,
+        corpus_singleton_violations: corpus_a.singleton_violations,
+        corpus_color_identity_violations: corpus_a.color_identity_violations,
+        corpus_deck_size_violations: corpus_a.deck_size_violations,
+        corpus_pod_seat_violations: corpus_a.pod_seat_violations,
+        corpus_uncovered_outliers: corpus_a.uncovered_outliers.len(),
+        corpus_layouts_covered: corpus_a.layouts_covered,
+        corpus_families_covered: corpus_a.families_covered,
+        corpus_pairwise_cases_generated: corpus_a.pairwise_cases_generated,
+        corpus_pairwise_pairs_covered: corpus_a.pairwise_pairs_covered,
+        corpus_pairwise_pairs_total: corpus_a.pairwise_pairs_total,
+        corpus_pairwise_coverage_bps: corpus_a.pairwise_coverage_bps,
+        corpus_ratchet_passed: corpus_a.ratchet_result.passed,
+        corpus_report_digest_hex: corpus_a.report_digest_hex,
+        corpus_deterministic,
         pillar_digest,
     })
 }

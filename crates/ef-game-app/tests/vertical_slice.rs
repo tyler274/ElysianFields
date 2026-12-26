@@ -709,6 +709,47 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p29.fv4_ratchet_lean_theorems >= 84);
     assert!(p29.fv4_all_models_verified);
 
+    // Pillar 30: Full-card Commander corpus, deck harvester & XMage/log differential oracles
+    let p30 = &report.full_card_commander_corpus_and_oracles;
+    assert_eq!(p30.status, PillarStatus::Passed);
+    assert!(p30.passed);
+    assert_eq!(p30.harvester_decks_harvested, 4);
+    assert_eq!(p30.harvester_sources_covered, 4);
+    assert!(p30.harvester_spellbook_variants_loaded > 0);
+    assert!(p30.harvester_total_combos_linked > 0);
+    assert_eq!(p30.harvester_total_cards_bridged, 400);
+    assert!(!p30.harvester_report_provenance_sha.is_empty());
+    assert!(p30.harvester_deterministic);
+    assert_eq!(p30.oracle_fixtures_parsed, 6);
+    assert!(p30.oracle_total_events > 0);
+    assert_eq!(p30.oracle_xmage_scenarios_transpiled, 2);
+    assert!(p30.oracle_cross_log_parity_passed);
+    assert!(p30.oracle_divergence_detection_verified);
+    assert_ne!(p30.oracle_report_digest, 0);
+    assert!(p30.oracle_deterministic);
+    assert!(p30.corpus_total_catalog_cards >= 28_000);
+    assert_eq!(
+        p30.corpus_total_unique_cards_covered,
+        p30.corpus_total_catalog_cards
+    );
+    assert_eq!(p30.corpus_unique_coverage_bps, 10_000);
+    assert!(p30.corpus_pods_generated > 0);
+    assert_eq!(p30.corpus_singleton_violations, 0);
+    assert_eq!(p30.corpus_color_identity_violations, 0);
+    assert_eq!(p30.corpus_deck_size_violations, 0);
+    assert_eq!(p30.corpus_pod_seat_violations, 0);
+    assert_eq!(p30.corpus_uncovered_outliers, 0);
+    assert!(p30.corpus_layouts_covered >= 23);
+    assert!(p30.corpus_families_covered >= 12);
+    assert_eq!(
+        p30.corpus_pairwise_pairs_covered,
+        p30.corpus_pairwise_pairs_total
+    );
+    assert!(p30.corpus_pairwise_pairs_total >= 364);
+    assert_eq!(p30.corpus_pairwise_coverage_bps, 10_000);
+    assert!(p30.corpus_ratchet_passed);
+    assert!(p30.corpus_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1051,6 +1092,39 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p29.fv4_ratchet_verus_proof_fns >= 54);
     assert!(p29.fv4_ratchet_lean_theorems >= 84);
     assert!(p29.fv4_all_models_verified);
+    let p30 = &report.full_card_commander_corpus_and_oracles;
+    assert_eq!(p30.status, PillarStatus::Passed);
+    assert!(p30.passed);
+    assert_eq!(p30.harvester_decks_harvested, 4);
+    assert_eq!(p30.harvester_sources_covered, 4);
+    assert_eq!(p30.harvester_total_cards_bridged, 400);
+    assert!(p30.harvester_deterministic);
+    assert_eq!(p30.oracle_fixtures_parsed, 6);
+    assert_eq!(p30.oracle_xmage_scenarios_transpiled, 2);
+    assert!(p30.oracle_cross_log_parity_passed);
+    assert!(p30.oracle_divergence_detection_verified);
+    assert!(p30.oracle_deterministic);
+    assert!(p30.corpus_total_catalog_cards >= 28_000);
+    assert_eq!(
+        p30.corpus_total_unique_cards_covered,
+        p30.corpus_total_catalog_cards
+    );
+    assert_eq!(p30.corpus_unique_coverage_bps, 10_000);
+    assert_eq!(p30.corpus_singleton_violations, 0);
+    assert_eq!(p30.corpus_color_identity_violations, 0);
+    assert_eq!(p30.corpus_deck_size_violations, 0);
+    assert_eq!(p30.corpus_pod_seat_violations, 0);
+    assert_eq!(p30.corpus_uncovered_outliers, 0);
+    assert!(p30.corpus_layouts_covered >= 23);
+    assert!(p30.corpus_families_covered >= 12);
+    assert!(p30.corpus_pairwise_pairs_total >= 364);
+    assert_eq!(
+        p30.corpus_pairwise_pairs_covered,
+        p30.corpus_pairwise_pairs_total
+    );
+    assert_eq!(p30.corpus_pairwise_coverage_bps, 10_000);
+    assert!(p30.corpus_ratchet_passed);
+    assert!(p30.corpus_deterministic);
 }
 
 #[test]

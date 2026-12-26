@@ -2605,6 +2605,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-deck-harvester"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-cards",
+ "ef-mtg-catalog-scale",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-commander-full-corpus"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-deck-harvester",
+ "ef-mtg-catalog-scale",
+ "ef-mtg-corpus",
+ "ef-mtg-full-rules-audit",
+ "ef-mtg-tournament",
+ "ef-qa-corpus-extended",
+ "ef-xmage-log-oracle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-lobby"
 version = "0.1.0"
 dependencies = [
@@ -2766,6 +2795,8 @@ dependencies = [
  "ef-card-assets",
  "ef-cloth-hair-sim",
  "ef-commander-ai-playtest",
+ "ef-commander-deck-harvester",
+ "ef-commander-full-corpus",
  "ef-commander-lobby",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
@@ -2833,6 +2864,7 @@ dependencies = [
  "ef-viewport-wgpu-bridge",
  "ef-virtual-geometry",
  "ef-voice-cast-bridge",
+ "ef-xmage-log-oracle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2887,6 +2919,8 @@ dependencies = [
  "ef-card-assets",
  "ef-cloth-hair-sim",
  "ef-commander-ai-playtest",
+ "ef-commander-deck-harvester",
+ "ef-commander-full-corpus",
  "ef-commander-lobby",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
@@ -2954,6 +2988,7 @@ dependencies = [
  "ef-virtual-geometry",
  "ef-voice-cast-bridge",
  "ef-vrm-stage",
+ "ef-xmage-log-oracle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4005,6 +4040,20 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-xmage-log-oracle"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-corpus",
+ "ef-mtg-oracle",
+ "ef-mtg-rules",
+ "ef-mtg-scenario-dsl",
+ "ef-qa-corpus-extended",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

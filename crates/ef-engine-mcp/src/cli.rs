@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (118 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (122 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -331,7 +331,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G40).
+    /// Extended QA soak and milestone readiness gates (G25-G41).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -412,6 +412,9 @@ enum GroupCmd {
     /// Declarative Asset Studio CLI bridge workflow showcase (G40).
     #[command(subcommand)]
     Studio(StudioCmd),
+    /// Full-card Commander deck harvester, XMage/log oracle, and 28k set-cover corpus (G41).
+    #[command(subcommand)]
+    Commander(CommanderCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -468,7 +471,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (97 checks).
+    /// Run the full CI verification gate (101 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -953,6 +956,9 @@ enum QaCmd {
     /// Check G40 RTX 4090 cloth/hair compute, Asset Studio CLI bridge, and Formal Proof Ratchet IV readiness.
     #[command(name = "g40-readiness")]
     G40Readiness,
+    /// Check G41 Commander deck harvester, XMage/log differential oracle, and 28k full-card corpus readiness.
+    #[command(name = "g41-readiness")]
+    G41Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1027,6 +1033,19 @@ enum SwarmsCmd {
     /// Audit the 48 B FrameStatGpu ring and arena conservation.
     #[command(name = "framestat-audit")]
     FramestatAudit,
+}
+
+#[derive(Debug, Subcommand)]
+enum CommanderCmd {
+    /// Run the offline Moxfield/Archidekt/EDHREC/Spellbook Commander deck harvester showcase.
+    #[command(name = "harvest-showcase")]
+    Harvest,
+    /// Run the offline XMage Java DSL transpiler and Card-Forge/MTGO/Cockatrice log oracle showcase.
+    #[command(name = "xmage-oracle-showcase")]
+    XmageOracle,
+    /// Run the 28,000+ card greedy Commander set-cover, pairwise t=2 covering array, and ratchet showcase.
+    #[command(name = "full-corpus-showcase")]
+    FullCorpus,
 }
 
 /// Structured command produced by [`parse_args`].
@@ -1497,6 +1516,18 @@ pub enum CliCommand {
     QaG40Readiness {
         mode: CliOutputMode,
     },
+    CommanderHarvestShowcase {
+        mode: CliOutputMode,
+    },
+    CommanderXmageOracleShowcase {
+        mode: CliOutputMode,
+    },
+    CommanderFullCorpusShowcase {
+        mode: CliOutputMode,
+    },
+    QaG41Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1907,6 +1938,14 @@ impl GroupCmd {
             }
             Self::Qa(QaCmd::G40Fv4Summary) => CliCommand::QaG40Fv4Summary { mode },
             Self::Qa(QaCmd::G40Readiness) => CliCommand::QaG40Readiness { mode },
+            Self::Commander(CommanderCmd::Harvest) => CliCommand::CommanderHarvestShowcase { mode },
+            Self::Commander(CommanderCmd::XmageOracle) => {
+                CliCommand::CommanderXmageOracleShowcase { mode }
+            }
+            Self::Commander(CommanderCmd::FullCorpus) => {
+                CliCommand::CommanderFullCorpusShowcase { mode }
+            }
+            Self::Qa(QaCmd::G41Readiness) => CliCommand::QaG41Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2794,6 +2833,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG40Readiness { mode } => {
             exec_unit("check_g40_cloth_studio_fv4_readiness", mode)
+        }
+        CliCommand::CommanderHarvestShowcase { mode } => {
+            exec_unit("run_deck_harvester_showcase", mode)
+        }
+        CliCommand::CommanderXmageOracleShowcase { mode } => {
+            exec_unit("run_xmage_log_oracle_showcase", mode)
+        }
+        CliCommand::CommanderFullCorpusShowcase { mode } => {
+            exec_unit("run_full_card_commander_corpus_showcase", mode)
+        }
+        CliCommand::QaG41Readiness { mode } => {
+            exec_unit("check_g41_commander_corpus_readiness", mode)
         }
     }
 }
