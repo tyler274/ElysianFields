@@ -2,6 +2,8 @@
 
 Elysian Realm is a clean-room Rust workspace implementing the Elysian Fields suite: **Curie Clinic** (clinical workspace for physicians), **Curie Mobile** (personal health record and recovery companion for patients), the **Public Site and Dei Recovery Finder**, and the **Chrome MV3 Connector Extension**.
 
+The suite mark is the original Miss Pink Elf emblem in `assets/brand/`. User-facing web chrome uses the Love Elf accent. Curie Clinic and Curie Mobile keep their clinical marks in `assets/desktop/`.
+
 ## Core Architectural Invariants
 
 1. **Product Isolation**:
