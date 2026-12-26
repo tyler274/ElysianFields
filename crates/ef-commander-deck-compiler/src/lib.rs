@@ -1,0 +1,29 @@
+//! Multi-tier offline MTG Commander card catalog resolver and playable deck compiler.
+//!
+//! Bridges parsed deck inputs into validated, playable [`CompiledPlayableDeck`] and
+//! [`CompiledDeckPayload`] structures compatible with `ef-commander-live-session`,
+//! honoring `ef-format-ruleset-engine` formats and Lobby Admin Rule-0 overrides.
+
+#![forbid(unsafe_code)]
+
+pub mod compiler;
+pub mod resolver;
+pub mod staples;
+pub mod types;
+
+pub use compiler::{
+    analyze_partner_compatibility, build_deck_analytics, compile_commander_deck,
+    compute_deck_digest, load_payload_into_session, mana_source_colors, showcase_deck_compiler,
+    showcase_deck_compiler_json,
+};
+pub use resolver::{
+    CardCatalogResolver, ResolvedCard, fold_accents, levenshtein_distance, lookup_candidates,
+    normalize_lookup_name, synthesize_unknown_card,
+};
+pub use staples::{StapleCardRecord, expanded_commander_staples, parse_mana_cost_str};
+pub use types::{
+    CardEffectTag, CompiledCardSpec, CompiledDeckPayload, CompiledPlayableDeck, CompilerDeckInput,
+    CompilerDiagnostic, CompilerError, CompilerOptions, DeckAnalyticsSummary, DeckCardInput,
+    DeckCompilerShowcase, DiagnosticSeverity, PartnerCompatibility, PartnerKind, ResolutionTier,
+    UnknownCardPolicy, parse_basic_lines,
+};

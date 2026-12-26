@@ -2701,6 +2701,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-deck-compiler"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-live-session",
+ "ef-format-ruleset-engine",
+ "ef-mtg-bot-ai",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "ef-commander-deck-harvester"
 version = "0.1.0"
 dependencies = [
