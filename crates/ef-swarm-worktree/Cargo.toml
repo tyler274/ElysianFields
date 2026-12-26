@@ -1,0 +1,20 @@
+[package]
+name = "ef-swarm-worktree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Parallel multi-agent git worktree orchestrator CLI and library with ownership audits, diff3 Cargo.toml union resolution, clean-room hygiene scanning, and safe GC."
+
+[[bin]]
+name = "ef-worktree"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
