@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (98 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (102 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -234,6 +234,8 @@ unit_groups! {
     "Plan virtual texture streaming and fence-pinned LRU.", StreamingCmd, #[command(name = "vt-plan")] VtPlan;
     "Verify static archetype ECS schedule soundness.", EcsCmd, #[command(name = "verify-schedule")] VerifySchedule;
     "Run the 6-mode playable shell showcase and save recovery check.", ShellCmd, Showcase;
+    "Run the 6-mode interactive duel session showcase and replay check.", DuelCmd, Showcase;
+    "Run the Bevy 0.20.1 live window bridge showcase.", BridgeCmd, Showcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -323,7 +325,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G35).
+    /// Extended QA soak and milestone readiness gates (G25-G36).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -377,6 +379,12 @@ enum GroupCmd {
     /// 6-mode playable shell launcher, save recovery, and input routing (G35).
     #[command(subcommand)]
     Shell(ShellCmd),
+    /// 6-mode interactive duel session showcase (G36).
+    #[command(subcommand)]
+    Duel(DuelCmd),
+    /// Bevy 0.20.1 live window bridge showcase (G36).
+    #[command(subcommand)]
+    Bridge(BridgeCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -433,7 +441,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (77 checks).
+    /// Run the full CI verification gate (81 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -885,6 +893,9 @@ enum QaCmd {
     /// Check G35 clap shell, exact DAG, and formal expansion readiness.
     #[command(name = "g35-readiness")]
     G35Readiness,
+    /// Check G36 interactive playable, live window bridge, and 6-scene GPU readiness.
+    #[command(name = "g36-readiness")]
+    G36Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -894,6 +905,9 @@ enum GpuCmd {
     /// Run the 4-scene offscreen GPU capture suite.
     #[command(name = "offscreen-capture")]
     OffscreenCapture,
+    /// Audit all 6 offscreen GPU scenes (canonical 4 + Scene 5 swarm compute + Scene 6 hosiery PSR).
+    #[command(name = "offscreen-6-scenes")]
+    Offscreen6Scenes,
 }
 #[derive(Debug, Subcommand)]
 enum FormalCmd {
@@ -1363,6 +1377,18 @@ pub enum CliCommand {
     QaG35Readiness {
         mode: CliOutputMode,
     },
+    DuelShowcase {
+        mode: CliOutputMode,
+    },
+    BridgeShowcase {
+        mode: CliOutputMode,
+    },
+    GpuOffscreen6Scenes {
+        mode: CliOutputMode,
+    },
+    QaG36Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1750,6 +1776,7 @@ impl GroupCmd {
             Self::Qa(QaCmd::G33Readiness) => CliCommand::QaG33Readiness { mode },
             Self::Qa(QaCmd::G34Readiness) => CliCommand::QaG34Readiness { mode },
             Self::Qa(QaCmd::G35Readiness) => CliCommand::QaG35Readiness { mode },
+            Self::Qa(QaCmd::G36Readiness) => CliCommand::QaG36Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -1757,6 +1784,7 @@ impl GroupCmd {
             Self::Net(NetCmd::SessionSync) => CliCommand::NetSessionSync { mode },
             Self::Gpu(GpuCmd::ArenaVerify) => CliCommand::GpuArenaVerify { mode },
             Self::Gpu(GpuCmd::OffscreenCapture) => CliCommand::GpuOffscreenCapture { mode },
+            Self::Gpu(GpuCmd::Offscreen6Scenes) => CliCommand::GpuOffscreen6Scenes { mode },
             Self::Formal(FormalCmd::Invariants) => CliCommand::FormalInvariants { mode },
             Self::Formal(FormalCmd::ProofRatchet) => CliCommand::FormalProofRatchet { mode },
             Self::Formal(FormalCmd::G35Expansion) => CliCommand::FormalG35Expansion { mode },
@@ -1779,6 +1807,8 @@ impl GroupCmd {
             Self::Rules(RulesCmd::FullAudit) => CliCommand::RulesFullAudit { mode },
             Self::Rules(RulesCmd::ExactDag) => CliCommand::RulesExactDag { mode },
             Self::Shell(ShellCmd::Showcase) => CliCommand::ShellShowcase { mode },
+            Self::Duel(DuelCmd::Showcase) => CliCommand::DuelShowcase { mode },
+            Self::Bridge(BridgeCmd::Showcase) => CliCommand::BridgeShowcase { mode },
             Self::Mcp(McpCmd::ListTools) => CliCommand::McpListTools { mode },
         }
     }
@@ -2588,5 +2618,12 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         CliCommand::QaG35Readiness { mode } => {
             exec_unit("check_g35_clap_shell_and_exact_dag_readiness", mode)
         }
+        CliCommand::DuelShowcase { mode } => exec_unit("run_interactive_duel_showcase", mode),
+        CliCommand::BridgeShowcase { mode } => exec_unit("run_live_window_bridge_showcase", mode),
+        CliCommand::GpuOffscreen6Scenes { mode } => exec_unit("audit_gpu_offscreen_6_scenes", mode),
+        CliCommand::QaG36Readiness { mode } => exec_unit(
+            "check_g36_interactive_playable_and_gpu_compute_readiness",
+            mode,
+        ),
     }
 }

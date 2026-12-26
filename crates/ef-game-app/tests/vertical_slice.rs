@@ -571,6 +571,29 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_eq!(p24.loom_model_count, 12);
     assert_eq!(p24.loom_async_future_count, 7);
 
+    // Pillar 25: Interactive playable build, live window bridge & 6-scene GPU offscreen compute
+    let p25 = &report.interactive_playable_and_gpu_compute;
+    assert_eq!(p25.status, PillarStatus::Passed);
+    assert!(p25.passed);
+    assert_eq!(p25.duel_modes_exercised, 6);
+    assert!(p25.duel_guidance_toggle_verified);
+    assert!(p25.duel_all_replays_deterministic);
+    assert!(p25.duel_all_saves_verified);
+    assert_eq!(p25.duel_adapter_modes_verified, 6);
+    assert_eq!(p25.bridge_frames_executed, 6);
+    assert_eq!(p25.bridge_exercised_device_count, 5);
+    assert_eq!(p25.bridge_max_skip_latency_ms, 0);
+    assert!(p25.bridge_keyboard_parity_ok);
+    assert!(p25.bridge_tabletop_plugin_mounted);
+    assert!(p25.bridge_renderer_plugin_mounted);
+    assert!(p25.bridge_deterministic);
+    assert_eq!(p25.gpu_total_scene_count, 6);
+    assert_eq!(p25.gpu_scene5_entity_count, 1_024);
+    assert_eq!(p25.gpu_scene5_frame_stat_bytes, 48);
+    assert!(p25.gpu_scene5_passed);
+    assert!(p25.gpu_scene6_passed);
+    assert_eq!(p25.gpu_total_arena_live_bytes_after_free, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -827,6 +850,19 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p24.formal_kani_harness_count, 15);
     assert_eq!(p24.loom_model_count, 12);
     assert_eq!(p24.loom_async_future_count, 7);
+    let p25 = &report.interactive_playable_and_gpu_compute;
+    assert_eq!(p25.status, PillarStatus::Passed);
+    assert!(p25.passed);
+    assert_eq!(p25.duel_modes_exercised, 6);
+    assert_eq!(p25.duel_adapter_modes_verified, 6);
+    assert_eq!(p25.bridge_frames_executed, 6);
+    assert_eq!(p25.bridge_exercised_device_count, 5);
+    assert_eq!(p25.bridge_max_skip_latency_ms, 0);
+    assert!(p25.bridge_deterministic);
+    assert_eq!(p25.gpu_total_scene_count, 6);
+    assert!(p25.gpu_scene5_passed);
+    assert!(p25.gpu_scene6_passed);
+    assert_eq!(p25.gpu_total_arena_live_bytes_after_free, 0);
 }
 
 #[test]
@@ -849,6 +885,7 @@ fn cli_render_offscreen_emits_valid_json_report() {
     assert_eq!(json["width"].as_u64(), Some(512));
     assert_eq!(json["height"].as_u64(), Some(512));
     assert_eq!(json["results"].as_array().map(Vec::len), Some(4));
+    assert_eq!(json["total_scene_count"].as_u64(), Some(6));
     assert_eq!(json["total_arena_live_bytes_after_free"].as_u64(), Some(0));
 }
 

@@ -1,4 +1,4 @@
-//! Ninety-eight typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred two typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -89,7 +89,10 @@ use ef_gpu_ecs_swarms::{
 use ef_gpu_golden::{
     GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
 };
-use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, run_gpu_offscreen_showcase};
+use ef_gpu_offscreen::{
+    CANONICAL_CAPTURE_SIZE, HOSIERY_OPTICAL_MIN_PSNR_DB, SWARM_ENTITY_COUNT,
+    execute_hosiery_cpu_fallback, execute_swarm_cpu_reference, run_gpu_offscreen_showcase,
+};
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -105,11 +108,13 @@ use ef_hsr_story_campaign_complete::{
     MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
     run_story_campaign_complete_showcase,
 };
+use ef_interactive_duel::{PlayMode as DuelPlayMode, run_interactive_duel_showcase};
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
 };
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
+use ef_live_window_bridge::{BridgeMode, run_live_window_bridge_showcase};
 use ef_loom_concurrency::{
     LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, run_loom_concurrency_showcase,
 };
@@ -384,7 +389,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 98 registered typed tool definitions with JSON Schemas.
+/// Returns all 102 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -485,7 +490,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 77-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, and G35 clap/shell/exact-DAG readiness gate.",
+            description: "Run full 81-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, and G36 interactive playable & GPU compute readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1479,10 +1484,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_interactive_duel_showcase",
+            description: "Drive ef-interactive-duel across all 6 play modes verifying scripted playthroughs, guidance toggling, replay determinism, and checksummed SaveProfileV1 round-trips.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_live_window_bridge_showcase",
+            description: "Drive ef-live-window-bridge for 6 headless Bevy 0.20.1 ticks verifying AccessKit HUD tree snapshots, all 5 input device families, 0 ms instant skip, Tabletop3dRuntimePlugin, and EfRendererPlugin.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_gpu_offscreen_6_scenes",
+            description: "Run and audit all 6 ef-gpu-offscreen scenes (4 canonical optical captures, Scene 5 1,024-entity GPU-ECS swarm compute + 48 B FrameStatGpu, and Scene 6 512x512 hosiery/foil PSR) with zero leaked bytes; safe on headless CI without a GPU adapter.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g36_interactive_playable_and_gpu_compute_readiness",
+            description: "Run all three G36 checks (interactive 6-mode duel showcase, live Bevy 0.20.1 window bridge showcase, and 6-scene GPU offscreen compute & hosiery PSR audit) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 98 typed tools with JSON arguments.
+/// Strictly dispatches one of the 102 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1604,6 +1645,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "audit_g35_formal_expansion" => handle_audit_g35_formal_expansion(&map),
         "check_g35_clap_shell_and_exact_dag_readiness" => {
             handle_check_g35_clap_shell_and_exact_dag_readiness(&map)
+        }
+        "run_interactive_duel_showcase" => handle_run_interactive_duel_showcase(&map),
+        "run_live_window_bridge_showcase" => handle_run_live_window_bridge_showcase(&map),
+        "audit_gpu_offscreen_6_scenes" => handle_audit_gpu_offscreen_6_scenes(&map),
+        "check_g36_interactive_playable_and_gpu_compute_readiness" => {
+            handle_check_g36_interactive_playable_and_gpu_compute_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -3609,6 +3656,76 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g35_readiness_detail,
     }));
 
+    // 78. G36 interactive 6-mode duel showcase & SaveProfileV1 replay determinism.
+    let interactive_duel_val = handle_run_interactive_duel_showcase(&serde_json::Map::new());
+    let (interactive_duel_ok, interactive_duel_detail) =
+        format_interactive_duel_ci_result(&interactive_duel_val);
+    checks.push(json!({
+        "name": "g36_interactive_duel_6_modes",
+        "passed": interactive_duel_ok,
+        "detail": interactive_duel_detail,
+    }));
+
+    // 79. G36 live Bevy 0.20.1 window bridge showcase (AccessKit, 5 input families, 0 ms skip).
+    let window_bridge_val = handle_run_live_window_bridge_showcase(&serde_json::Map::new());
+    let (window_bridge_ok, window_bridge_detail) =
+        format_live_window_bridge_ci_result(&window_bridge_val);
+    checks.push(json!({
+        "name": "g36_live_window_bridge_bevy020",
+        "passed": window_bridge_ok,
+        "detail": window_bridge_detail,
+    }));
+
+    // 80. G36 6-scene GPU offscreen compute & hosiery PSR audit (zero leaked bytes, CI-safe).
+    let gpu_6_scenes_val = handle_audit_gpu_offscreen_6_scenes(&serde_json::Map::new());
+    let (gpu_6_scenes_ok, gpu_6_scenes_detail) =
+        format_gpu_offscreen_6_scenes_ci_result(&gpu_6_scenes_val);
+    checks.push(json!({
+        "name": "g36_gpu_offscreen_6_scenes_zero_leaks",
+        "passed": gpu_6_scenes_ok,
+        "detail": gpu_6_scenes_detail,
+    }));
+
+    // 81. Aggregated G36 interactive playable & GPU compute readiness.
+    let (g36_readiness_ok, g36_readiness_detail) = match (
+        &interactive_duel_val,
+        &window_bridge_val,
+        &gpu_6_scenes_val,
+    ) {
+        (Ok(duel), Ok(bridge), Ok(gpu6)) => {
+            let readiness = aggregate_g36_readiness(duel, bridge, gpu6);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "duel={}, bridge={}, gpu_6_scenes={}, det={}, blocking={}",
+                readiness["interactive_duel_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["live_window_bridge_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["gpu_offscreen_6_scenes_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g36 prerequisite failed: duel_ok={interactive_duel_ok}, bridge_ok={window_bridge_ok}, gpu6_ok={gpu_6_scenes_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g36_interactive_playable_and_gpu_compute_readiness",
+        "passed": g36_readiness_ok,
+        "detail": g36_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -3694,6 +3811,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && exact_dag_ok
         && g35_formal_ok
         && g35_readiness_ok
+        && interactive_duel_ok
+        && window_bridge_ok
+        && gpu_6_scenes_ok
+        && g36_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -12314,6 +12435,259 @@ fn format_g35_formal_expansion_ci_result(res: &Result<Value, EngineMcpError>) ->
             (ok, detail)
         }
         Err(err) => (false, format!("g35 formal expansion error: {err}")),
+    }
+}
+
+fn handle_run_interactive_duel_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_interactive_duel_showcase();
+    let report_b = run_interactive_duel_showcase();
+    let deterministic = report_a == report_b;
+    let passed = report_a.all_passed
+        && report_a.modes_exercised == DuelPlayMode::ALL.len()
+        && report_a.guidance_toggle_verified
+        && report_a.all_replays_deterministic
+        && report_a.all_saves_verified
+        && deterministic;
+    let digest_input = serde_json::to_vec(&report_a).unwrap_or_default();
+    let report_digest = fnv1a_64(&digest_input);
+
+    Ok(json!({
+        "passed": passed,
+        "modes_exercised": report_a.modes_exercised,
+        "guidance_toggle_verified": report_a.guidance_toggle_verified,
+        "all_replays_deterministic": report_a.all_replays_deterministic,
+        "all_saves_verified": report_a.all_saves_verified,
+        "deterministic": deterministic,
+        "report_digest": report_digest,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_live_window_bridge_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_live_window_bridge_showcase();
+    let report_b = run_live_window_bridge_showcase();
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_checks_passed
+        && report_a.frames_executed == 6
+        && report_a.active_mode == BridgeMode::Commander
+        && report_a.exercised_devices.len() == 5
+        && report_a.max_skip_latency_ms == 0
+        && report_a.keyboard_parity_ok
+        && report_a.instant_skip_guarantee_ok
+        && report_a.tabletop_plugin_mounted
+        && report_a.renderer_plugin_mounted
+        && report_a.renderer_zero_capacity_growth
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "frames_executed": report_a.frames_executed,
+        "active_mode": report_a.active_mode,
+        "inputs_processed": report_a.inputs_processed,
+        "intents_emitted": report_a.intents_emitted,
+        "exercised_device_count": report_a.exercised_devices.len(),
+        "instant_skip_count": report_a.instant_skip_count,
+        "max_skip_latency_ms": report_a.max_skip_latency_ms,
+        "keyboard_parity_ok": report_a.keyboard_parity_ok,
+        "instant_skip_guarantee_ok": report_a.instant_skip_guarantee_ok,
+        "tabletop_plugin_mounted": report_a.tabletop_plugin_mounted,
+        "renderer_plugin_mounted": report_a.renderer_plugin_mounted,
+        "renderer_swaps": report_a.renderer_swaps,
+        "renderer_zero_capacity_growth": report_a.renderer_zero_capacity_growth,
+        "platform_count": report_a.platform_matrix.len(),
+        "deterministic": deterministic,
+        "report_digest": report_a.report_digest,
+        "report": report_a,
+    }))
+}
+
+fn handle_audit_gpu_offscreen_6_scenes(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_gpu_offscreen_showcase();
+    let swarm_ref_a = execute_swarm_cpu_reference(SWARM_ENTITY_COUNT)
+        .map_err(|err| EngineMcpError::CheckFailed(format!("scene5 cpu ref failed: {err}")))?;
+    let swarm_ref_b = execute_swarm_cpu_reference(SWARM_ENTITY_COUNT)
+        .map_err(|err| EngineMcpError::CheckFailed(format!("scene5 cpu ref failed: {err}")))?;
+    let hosiery_ref_a = execute_hosiery_cpu_fallback(64, 64)
+        .map_err(|err| EngineMcpError::CheckFailed(format!("scene6 cpu ref failed: {err}")))?;
+    let hosiery_ref_b = execute_hosiery_cpu_fallback(64, 64)
+        .map_err(|err| EngineMcpError::CheckFailed(format!("scene6 cpu ref failed: {err}")))?;
+    let cpu_reference_deterministic = swarm_ref_a == swarm_ref_b && hosiery_ref_a == hosiery_ref_b;
+
+    let scene5_ok = report.swarm_compute_scene.as_ref().is_some_and(|s| {
+        s.passed
+            && s.entity_count == SWARM_ENTITY_COUNT
+            && s.frame_stat_bytes == 48
+            && s.conservation_ok
+            && s.indirection_verified
+            && s.non_finite_value_count == 0
+            && s.leaked_bytes == 0
+    });
+    let scene6_ok = report.hosiery_optical_scene.as_ref().is_some_and(|h| {
+        h.passed
+            && h.width == CANONICAL_CAPTURE_SIZE
+            && h.height == CANONICAL_CAPTURE_SIZE
+            && h.psnr_db >= HOSIERY_OPTICAL_MIN_PSNR_DB
+            && h.nan_pixel_count == 0
+            && h.psr_hosiery_pixels > 0
+            && h.psr_foil_pixels > 0
+            && h.leaked_bytes == 0
+    });
+    let passed = report.all_passed
+        && report.total_scene_count == 6
+        && report.results.len() == 4
+        && report.total_arena_live_bytes_after_free == 0
+        && scene5_ok
+        && scene6_ok
+        && cpu_reference_deterministic
+        && report.suite_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report.all_passed,
+        "backend_kind": report.backend_kind.label(),
+        "adapter_name": report.adapter_name,
+        "driver_key": report.driver_key,
+        "width": report.width,
+        "height": report.height,
+        "canonical_scene_count": report.results.len(),
+        "total_scene_count": report.total_scene_count,
+        "total_arena_live_bytes_after_free": report.total_arena_live_bytes_after_free,
+        "scene5_ok": scene5_ok,
+        "scene6_ok": scene6_ok,
+        "cpu_reference_deterministic": cpu_reference_deterministic,
+        "suite_digest": report.suite_digest,
+        "scene5_swarm": report.swarm_compute_scene,
+        "scene6_hosiery": report.hosiery_optical_scene,
+    }))
+}
+
+fn aggregate_g36_readiness(duel: &Value, bridge: &Value, gpu6: &Value) -> Value {
+    let interactive_duel_ready =
+        duel["passed"].as_bool() == Some(true) && duel["deterministic"].as_bool() == Some(true);
+    let live_window_bridge_ready =
+        bridge["passed"].as_bool() == Some(true) && bridge["deterministic"].as_bool() == Some(true);
+    let gpu_offscreen_6_scenes_ready = gpu6["passed"].as_bool() == Some(true)
+        && gpu6["cpu_reference_deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = duel["deterministic"].as_bool() == Some(true)
+        && bridge["deterministic"].as_bool() == Some(true)
+        && gpu6["cpu_reference_deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g36_showcase_nondeterministic".to_owned());
+    }
+    if !interactive_duel_ready {
+        blocking_issues.push("interactive_duel_showcase_failed".to_owned());
+    }
+    if !live_window_bridge_ready {
+        blocking_issues.push("live_window_bridge_showcase_failed".to_owned());
+    }
+    if !gpu_offscreen_6_scenes_ready {
+        blocking_issues.push("gpu_offscreen_6_scenes_audit_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && interactive_duel_ready
+        && live_window_bridge_ready
+        && gpu_offscreen_6_scenes_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            duel["report_digest"].as_u64().unwrap_or(0),
+            bridge["report_digest"].as_u64().unwrap_or(0),
+            gpu6["suite_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "interactive_duel_ready": interactive_duel_ready,
+        "live_window_bridge_ready": live_window_bridge_ready,
+        "gpu_offscreen_6_scenes_ready": gpu_offscreen_6_scenes_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "interactive_duel": duel["report"].clone(),
+        "live_window_bridge": bridge["report"].clone(),
+        "gpu_offscreen_6_scenes": gpu6.clone(),
+    })
+}
+
+fn handle_check_g36_interactive_playable_and_gpu_compute_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let duel = handle_run_interactive_duel_showcase(&empty)?;
+    let bridge = handle_run_live_window_bridge_showcase(&empty)?;
+    let gpu6 = handle_audit_gpu_offscreen_6_scenes(&empty)?;
+    Ok(aggregate_g36_readiness(&duel, &bridge, &gpu6))
+}
+
+fn format_interactive_duel_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "modes={}, guidance_toggle={}, replays_det={}, saves_ok={}, det={}",
+                v["modes_exercised"].as_u64().unwrap_or(0),
+                v["guidance_toggle_verified"].as_bool().unwrap_or(false),
+                v["all_replays_deterministic"].as_bool().unwrap_or(false),
+                v["all_saves_verified"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("interactive duel showcase error: {err}")),
+    }
+}
+
+fn format_live_window_bridge_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "frames={}, devices={}, inputs={}, skips={}, max_skip_ms={}, kbd={}, swaps={}, det={}",
+                v["frames_executed"].as_u64().unwrap_or(0),
+                v["exercised_device_count"].as_u64().unwrap_or(0),
+                v["inputs_processed"].as_u64().unwrap_or(0),
+                v["instant_skip_count"].as_u64().unwrap_or(0),
+                v["max_skip_latency_ms"].as_u64().unwrap_or(u64::MAX),
+                v["keyboard_parity_ok"].as_bool().unwrap_or(false),
+                v["renderer_swaps"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("live window bridge showcase error: {err}")),
+    }
+}
+
+fn format_gpu_offscreen_6_scenes_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "backend={}, scenes={}, s5_ok={}, s6_ok={}, leaked={}, det={}",
+                v["backend_kind"].as_str().unwrap_or("unknown"),
+                v["total_scene_count"].as_u64().unwrap_or(0),
+                v["scene5_ok"].as_bool().unwrap_or(false),
+                v["scene6_ok"].as_bool().unwrap_or(false),
+                v["total_arena_live_bytes_after_free"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX),
+                v["cpu_reference_deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gpu offscreen 6 scenes audit error: {err}")),
     }
 }
 

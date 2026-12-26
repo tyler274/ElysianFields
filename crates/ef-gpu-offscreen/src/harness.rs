@@ -9,6 +9,10 @@ use ef_gpu_golden::{DriverFingerprint, GpuBackendTarget, default_threshold_for_s
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::scene5_swarm::{
+    SWARM_ENTITY_COUNT, SwarmComputeSceneResult, execute_swarm_cpu_reference,
+};
+use crate::scene6_hosiery::{HosieryOpticalSceneResult, execute_hosiery_cpu_fallback};
 use crate::shaders::{
     SHADER_ENTRY_POINT, UNIFORM_BUFFER_SIZE_BYTES, WORKGROUP_SIZE, render_cpu_reference,
 };
@@ -159,7 +163,9 @@ pub struct OffscreenCaptureResult {
     pub threshold_ssim: f32,
 }
 
-/// Aggregated report covering all four canonical offscreen capture scenes.
+/// Aggregated report covering all six offscreen capture & compute verification scenes
+/// (Scenes 1–4 canonical optical captures, Scene 5 GPU-ECS swarm compute & compaction,
+/// and Scene 6 sheer/fishnet hosiery PSR + cooperative-vector neural BRDF optical render).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OffscreenSuiteReport {
     /// Capture width in pixels.
@@ -172,13 +178,19 @@ pub struct OffscreenSuiteReport {
     pub adapter_name: String,
     /// Driver fingerprint key formatted via `ef-gpu-golden::DriverFingerprint`.
     pub driver_key: String,
-    /// Per-scene capture outcomes in canonical order.
+    /// Per-scene capture outcomes in canonical order (Scenes 1–4).
     pub results: Vec<OffscreenCaptureResult>,
+    /// Scene 5: Live `wgpu 30.0.2` GPU-ECS swarm compute dispatch & compaction telemetry.
+    pub swarm_compute_scene: Option<SwarmComputeSceneResult>,
+    /// Scene 6: Live `wgpu 30.0.2` hosiery PSR & cooperative-vector neural BRDF render result.
+    pub hosiery_optical_scene: Option<HosieryOpticalSceneResult>,
+    /// Total number of scenes executed in this report (`6` on full runs).
+    pub total_scene_count: usize,
     /// Total live staging arena bytes across all scenes after teardown (must be `0`).
     pub total_arena_live_bytes_after_free: u64,
-    /// `true` when every scene passed golden thresholds and zero bytes leaked.
+    /// `true` when every scene passed thresholds/conservation checks and zero bytes leaked.
     pub all_passed: bool,
-    /// Combined deterministic 64-bit FNV-1a digest over suite metadata and scene digests.
+    /// Combined deterministic 64-bit FNV-1a digest over suite metadata and all 6 scene digests.
     pub suite_digest: u64,
     /// WebGPU contract corresponding to this suite's compute layout.
     pub webgpu_contract: WebGpuContract,
@@ -195,6 +207,9 @@ impl OffscreenSuiteReport {
             adapter_name: format!("validation_error: {reason}"),
             driver_key: "none:validation_error".to_owned(),
             results: Vec::new(),
+            swarm_compute_scene: None,
+            hosiery_optical_scene: None,
+            total_scene_count: 0,
             total_arena_live_bytes_after_free: 0,
             all_passed: false,
             suite_digest: 0,
@@ -292,6 +307,9 @@ pub fn try_run_cpu_fallback_suite(
         )?);
     }
 
+    let swarm_scene = execute_swarm_cpu_reference(SWARM_ENTITY_COUNT)?;
+    let hosiery_scene = execute_hosiery_cpu_fallback(width, height)?;
+
     Ok(finalize_suite_report(
         width,
         height,
@@ -299,6 +317,8 @@ pub fn try_run_cpu_fallback_suite(
         adapter_name,
         driver_key,
         results,
+        Some(swarm_scene),
+        Some(hosiery_scene),
     ))
 }
 
@@ -374,6 +394,7 @@ fn score_capture(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finalize_suite_report(
     width: u32,
     height: u32,
@@ -381,14 +402,29 @@ fn finalize_suite_report(
     adapter_name: String,
     driver_key: String,
     results: Vec<OffscreenCaptureResult>,
+    swarm_compute_scene: Option<SwarmComputeSceneResult>,
+    hosiery_optical_scene: Option<HosieryOpticalSceneResult>,
 ) -> OffscreenSuiteReport {
+    let total_scene_count = results.len()
+        + usize::from(swarm_compute_scene.is_some())
+        + usize::from(hosiery_optical_scene.is_some());
     let total_arena_live_bytes_after_free = results
         .iter()
         .map(|r| r.arena_live_bytes_after_free)
-        .sum::<u64>();
+        .sum::<u64>()
+        + swarm_compute_scene.as_ref().map_or(0, |s| s.leaked_bytes)
+        + hosiery_optical_scene.as_ref().map_or(0, |h| h.leaked_bytes);
+    let swarm_passed = swarm_compute_scene
+        .as_ref()
+        .is_some_and(|s| s.passed && s.leaked_bytes == 0);
+    let hosiery_passed = hosiery_optical_scene
+        .as_ref()
+        .is_some_and(|h| h.passed && h.leaked_bytes == 0);
     let all_passed = !results.is_empty()
         && total_arena_live_bytes_after_free == 0
-        && results.iter().all(|r| r.golden_passed);
+        && results.iter().all(|r| r.golden_passed)
+        && swarm_passed
+        && hosiery_passed;
 
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in width
@@ -406,6 +442,18 @@ fn finalize_suite_report(
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
+    if let Some(ref s) = swarm_compute_scene {
+        for byte in s.digest.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    if let Some(ref h) = hosiery_optical_scene {
+        for byte in h.digest.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
 
     OffscreenSuiteReport {
         width,
@@ -414,6 +462,9 @@ fn finalize_suite_report(
         adapter_name,
         driver_key,
         results,
+        swarm_compute_scene,
+        hosiery_optical_scene,
+        total_scene_count,
         total_arena_live_bytes_after_free,
         all_passed,
         suite_digest: hash,
@@ -433,6 +484,10 @@ mod native {
     use ef_gpu_golden::{DriverFingerprint, GpuBackendTarget};
     use wgpu::util::DeviceExt;
 
+    use crate::scene5_swarm::{
+        SWARM_ENTITY_COUNT, execute_swarm_cpu_reference, execute_swarm_on_gpu,
+    };
+    use crate::scene6_hosiery::execute_hosiery_on_gpu;
     use crate::shaders::{
         SHADER_ENTRY_POINT, UNIFORM_BUFFER_SIZE_BYTES, render_cpu_reference, scene_uniform_bytes,
         shader_source_for_scene, workgroup_dispatch_size,
@@ -534,10 +589,18 @@ mod native {
         )
         .canonical_key();
 
+        let adapter_limits = adapter.limits();
+        let mut required_limits =
+            wgpu::Limits::downlevel_defaults().using_resolution(adapter_limits.clone());
+        // Scene 5 (`gpu_ecs_pingpong_compact.wgsl`) binds 5 storage buffers in one compute stage.
+        required_limits.max_storage_buffers_per_shader_stage = required_limits
+            .max_storage_buffers_per_shader_stage
+            .max(6.min(adapter_limits.max_storage_buffers_per_shader_stage));
+
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ef-gpu-offscreen-device"),
             required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            required_limits,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             trace: wgpu::Trace::Off,
@@ -744,6 +807,29 @@ mod native {
             )?);
         }
 
+        // Scene 5: live GPU-ECS swarm compute dispatch & compaction for 1,024 entities.
+        let swarm_scene = if gpu.device.limits().max_storage_buffers_per_shader_stage >= 5 {
+            execute_swarm_on_gpu(
+                &gpu.device,
+                &gpu.queue,
+                gpu.backend_kind,
+                &gpu.adapter_name,
+                SWARM_ENTITY_COUNT,
+            )?
+        } else {
+            execute_swarm_cpu_reference(SWARM_ENTITY_COUNT)?
+        };
+
+        // Scene 6: live hosiery PSR & cooperative-vector neural BRDF optical render.
+        let hosiery_scene = execute_hosiery_on_gpu(
+            &gpu.device,
+            &gpu.queue,
+            gpu.backend_kind,
+            &gpu.adapter_name,
+            width,
+            height,
+        )?;
+
         Ok(finalize_suite_report(
             width,
             height,
@@ -751,6 +837,8 @@ mod native {
             gpu.adapter_name,
             gpu.driver_key,
             results,
+            Some(swarm_scene),
+            Some(hosiery_scene),
         ))
     }
 }
@@ -760,6 +848,8 @@ mod wasm {
     use ef_diff_render::CanonicalDiffScene;
     use ef_gpu_golden::DriverFingerprint;
 
+    use crate::scene5_swarm::{SWARM_ENTITY_COUNT, execute_swarm_cpu_reference};
+    use crate::scene6_hosiery::execute_hosiery_cpu_fallback;
     use crate::shaders::{UNIFORM_BUFFER_SIZE_BYTES, render_cpu_reference};
 
     use super::{
@@ -816,6 +906,13 @@ mod wasm {
             )?);
         }
 
+        let mut swarm_scene = execute_swarm_cpu_reference(SWARM_ENTITY_COUNT)?;
+        swarm_scene.backend_kind = backend_kind;
+        swarm_scene.adapter_name = adapter_name.clone();
+        let mut hosiery_scene = execute_hosiery_cpu_fallback(width, height)?;
+        hosiery_scene.backend_kind = backend_kind;
+        hosiery_scene.adapter_name = adapter_name.clone();
+
         Ok(finalize_suite_report(
             width,
             height,
@@ -823,6 +920,8 @@ mod wasm {
             adapter_name,
             driver_key,
             results,
+            Some(swarm_scene),
+            Some(hosiery_scene),
         ))
     }
 }

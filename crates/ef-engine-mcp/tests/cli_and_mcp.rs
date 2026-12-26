@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (98 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (102 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 98, "expected exactly 98 MCP tools");
+    assert_eq!(tools.len(), 102, "expected exactly 102 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -213,6 +213,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "verify_exact_replacement_dag",
         "audit_g35_formal_expansion",
         "check_g35_clap_shell_and_exact_dag_readiness",
+        "run_interactive_duel_showcase",
+        "run_live_window_bridge_showcase",
+        "audit_gpu_offscreen_6_scenes",
+        "check_g36_interactive_playable_and_gpu_compute_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -344,7 +348,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(77));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(81));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1255,7 +1259,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(98));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(102));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1271,8 +1275,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(98));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(98));
+    assert_eq!(list_json["count"].as_u64(), Some(102));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(102));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1286,7 +1290,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(77));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(81));
     assert_eq!(
         verify_json["checks"][61]["name"].as_str(),
         Some("solari_dlss_rr_policy_and_specular_boost")
@@ -3553,6 +3557,75 @@ fn g35_playable_shell_exact_dag_and_formal_expansion_tools_and_cli_work_end_to_e
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g35 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g36_interactive_duel_window_bridge_and_gpu_6_scenes_tools_and_cli_work_end_to_end() {
+    let duel = call_tool_rpc(360, "run_interactive_duel_showcase", json!({}));
+    assert_eq!(duel["passed"].as_bool(), Some(true));
+    assert_eq!(duel["modes_exercised"].as_u64(), Some(6));
+    assert_eq!(duel["guidance_toggle_verified"].as_bool(), Some(true));
+    assert_eq!(duel["all_replays_deterministic"].as_bool(), Some(true));
+    assert_eq!(duel["all_saves_verified"].as_bool(), Some(true));
+    assert_eq!(duel["deterministic"].as_bool(), Some(true));
+
+    let bridge = call_tool_rpc(361, "run_live_window_bridge_showcase", json!({}));
+    assert_eq!(bridge["passed"].as_bool(), Some(true));
+    assert_eq!(bridge["frames_executed"].as_u64(), Some(6));
+    assert_eq!(bridge["active_mode"].as_str(), Some("commander"));
+    assert_eq!(bridge["exercised_device_count"].as_u64(), Some(5));
+    assert_eq!(bridge["max_skip_latency_ms"].as_u64(), Some(0));
+    assert_eq!(bridge["keyboard_parity_ok"].as_bool(), Some(true));
+    assert_eq!(bridge["tabletop_plugin_mounted"].as_bool(), Some(true));
+    assert_eq!(bridge["renderer_plugin_mounted"].as_bool(), Some(true));
+    assert_eq!(bridge["deterministic"].as_bool(), Some(true));
+
+    let gpu6 = call_tool_rpc(362, "audit_gpu_offscreen_6_scenes", json!({}));
+    assert_eq!(gpu6["passed"].as_bool(), Some(true));
+    assert_eq!(gpu6["canonical_scene_count"].as_u64(), Some(4));
+    assert_eq!(gpu6["total_scene_count"].as_u64(), Some(6));
+    assert_eq!(gpu6["total_arena_live_bytes_after_free"].as_u64(), Some(0));
+    assert_eq!(gpu6["scene5_ok"].as_bool(), Some(true));
+    assert_eq!(gpu6["scene6_ok"].as_bool(), Some(true));
+    assert_eq!(gpu6["cpu_reference_deterministic"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(
+        363,
+        "check_g36_interactive_playable_and_gpu_compute_readiness",
+        json!({}),
+    );
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["interactive_duel_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["live_window_bridge_ready"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["gpu_offscreen_6_scenes_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["duel", "showcase", "--json"].as_slice(),
+        ["bridge", "showcase", "--json"].as_slice(),
+        ["gpu", "offscreen-6-scenes", "--json"].as_slice(),
+        ["qa", "g36-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g36 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g36 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

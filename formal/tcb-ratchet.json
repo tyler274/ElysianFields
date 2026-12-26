@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 39,
+  "forbid_unsafe_game_crates": 41,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -16,7 +16,9 @@
     "ef-gpu-offscreen",
     "ef-hsr-planar-expansion",
     "ef-hsr-story-campaign-complete",
+    "ef-interactive-duel",
     "ef-live-client-loop",
+    "ef-live-window-bridge",
     "ef-loom-concurrency",
     "ef-match-controller",
     "ef-meta-progression",

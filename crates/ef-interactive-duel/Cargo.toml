@@ -1,0 +1,24 @@
+[package]
+name = "ef-interactive-duel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Unified turn-by-turn InteractiveSession bridging Tutorial, Story, 4p Commander, Roguelike, PvPvE Betrayal, and Stage3D."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-arena-ux.workspace = true
+ef-match-controller.workspace = true
+ef-mtg-rules.workspace = true
+ef-mtg-tutorial.workspace = true
+ef-playable-shell.workspace = true
+ef-pvpve-betrayal-engine.workspace = true
+ef-roguelike-pvpve.workspace = true
+ef-roguelike-run-engine.workspace = true
+ef-story-duel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

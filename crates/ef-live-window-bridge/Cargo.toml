@@ -1,0 +1,32 @@
+[package]
+name = "ef-live-window-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Bevy 0.20.1 bridge connecting InteractiveSession to Tabletop3dRuntimePlugin, EfRendererPlugin, AccessKit HUD, and input routing."
+
+[lints]
+workspace = true
+
+[dependencies]
+accesskit.workspace = true
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_input_focus",
+    "bevy_state",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_window",
+] }
+ef-bevy-renderer.workspace = true
+ef-bevy-table-3d.workspace = true
+ef-interactive-duel.workspace = true
+ef-playable-shell.workspace = true
+ef-render-viewport-plan.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
