@@ -15282,8 +15282,10 @@ fn handle_check_g40_formal_ratchet_iv_summary(
                 .count()
         })
         .unwrap_or(0);
-    let formal_kani_total =
-        FORMAL_KANI_HARNESS_COUNT + FORMAL_KANI_FV4_HARNESS_COUNT + FORMAL_KANI_FV5_HARNESS_COUNT;
+    let formal_kani_total = FORMAL_KANI_HARNESS_COUNT
+        + FORMAL_KANI_FV4_HARNESS_COUNT
+        + FORMAL_KANI_FV5_HARNESS_COUNT
+        + FORMAL_KANI_FV6_HARNESS_COUNT;
     let workspace_kani_harness_count = formal_kani_total + gpu_arena_kani_count;
 
     let (verus_module_count, verus_proof_fn_count) =
@@ -16476,8 +16478,10 @@ fn handle_check_g44_formal_ratchet_v_summary(
                 .count()
         })
         .unwrap_or(0);
-    let formal_kani_total =
-        FORMAL_KANI_HARNESS_COUNT + FORMAL_KANI_FV4_HARNESS_COUNT + FORMAL_KANI_FV5_HARNESS_COUNT;
+    let formal_kani_total = FORMAL_KANI_HARNESS_COUNT
+        + FORMAL_KANI_FV4_HARNESS_COUNT
+        + FORMAL_KANI_FV5_HARNESS_COUNT
+        + FORMAL_KANI_FV6_HARNESS_COUNT;
     let workspace_kani_harness_count = formal_kani_total + gpu_arena_kani_count;
 
     let (verus_module_count, verus_proof_fn_count) =

@@ -62,7 +62,7 @@ pub proof fn lemma_subgame_unwind_life_halving_bounds(life: int)
         life > 0 ==> life - life_loss_rounded_up(life) >= 0,
         life > 0 ==> 2 * life_loss_rounded_up(life) >= life,
         life > 0 ==> 2 * life_loss_rounded_up(life) <= life + 1,
-        life - life_loss_rounded_up(1) == 0,
+        life == 1 ==> life - life_loss_rounded_up(life) == 0,
 {
 }
 
