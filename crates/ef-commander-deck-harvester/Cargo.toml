@@ -1,0 +1,19 @@
+[package]
+name = "ef-commander-deck-harvester"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Offline parsers and normalized schema for Moxfield, Archidekt, EDHREC, and Commander Spellbook Commander decklists."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-cards.workspace = true
+ef-mtg-catalog-scale.workspace = true
+ef-mtg-importer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

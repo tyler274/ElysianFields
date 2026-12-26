@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 51,
+  "forbid_unsafe_game_crates": 54,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -9,6 +9,8 @@
     "ef-audio-playback-bridge",
     "ef-bevy-renderer",
     "ef-commander-ai-playtest",
+    "ef-commander-deck-harvester",
+    "ef-commander-full-corpus",
     "ef-commander-lobby",
     "ef-desktop-wasm-runner",
     "ef-draft-sealed-engine",
@@ -52,6 +54,7 @@
     "ef-vfx-timeline",
     "ef-viewport-wgpu-bridge",
     "ef-virtual-geometry",
-    "ef-voice-cast-bridge"
+    "ef-voice-cast-bridge",
+    "ef-xmage-log-oracle"
   ]
 }

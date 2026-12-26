@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "total_unique_cards_covered": 28000,
+  "pods_generated": 57,
+  "pairwise_pairs_covered": 364,
+  "layouts_covered": 23,
+  "families_covered": 12,
+  "min_unique_coverage_bps": 10000,
+  "min_pairwise_coverage_bps": 10000,
+  "max_uncovered_outliers": 0
+}

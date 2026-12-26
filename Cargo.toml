@@ -124,6 +124,9 @@ members = [
     "crates/ef-ranked-season-ops",
     "crates/ef-gpu-cloth-hair-compute",
     "crates/ef-studio-cli-bridge",
+    "crates/ef-commander-deck-harvester",
+    "crates/ef-xmage-log-oracle",
+    "crates/ef-commander-full-corpus",
 ]
 
 [workspace.package]
@@ -248,6 +251,9 @@ ef-draft-sealed-engine = { path = "crates/ef-draft-sealed-engine" }
 ef-ranked-season-ops = { path = "crates/ef-ranked-season-ops" }
 ef-gpu-cloth-hair-compute = { path = "crates/ef-gpu-cloth-hair-compute" }
 ef-studio-cli-bridge = { path = "crates/ef-studio-cli-bridge" }
+ef-commander-deck-harvester = { path = "crates/ef-commander-deck-harvester" }
+ef-xmage-log-oracle = { path = "crates/ef-xmage-log-oracle" }
+ef-commander-full-corpus = { path = "crates/ef-commander-full-corpus" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

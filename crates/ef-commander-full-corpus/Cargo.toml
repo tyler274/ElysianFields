@@ -1,0 +1,22 @@
+[package]
+name = "ef-commander-full-corpus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Every-MTG-card (28k+) greedy set-cover multiplayer Commander pod generator, pairwise t=2 permutations, and monotonic ratchet."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-corpus.workspace = true
+ef-qa-corpus-extended.workspace = true
+ef-mtg-tournament.workspace = true
+ef-mtg-full-rules-audit.workspace = true
+ef-mtg-catalog-scale.workspace = true
+ef-commander-deck-harvester.workspace = true
+ef-xmage-log-oracle.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
