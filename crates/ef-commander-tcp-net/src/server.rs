@@ -186,7 +186,7 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
             match self.listener.accept() {
                 Ok((stream, _peer)) => {
                     if self.conns.len() >= self.limits.max_concurrent_connections {
-                        drop(stream);
+                        let _ = stream;
                         continue;
                     }
                     if stream.set_nonblocking(true).is_err() {
