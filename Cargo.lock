@@ -2748,7 +2748,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2821,7 +2821,7 @@ dependencies = [
  "ef-roguelike-core",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3950,7 +3950,7 @@ dependencies = [
  "ef-roguelike-pvpve",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
