@@ -108,6 +108,9 @@ members = [
     "crates/ef-solari-lighting",
     "crates/ef-ecs-verifier",
     "crates/ef-gpu-ecs-swarms",
+    "crates/ef-mtg-full-rules-audit",
+    "crates/ef-arena-playable-slice",
+    "crates/ef-hsr-story-campaign-complete",
 ]
 
 [workspace.package]
@@ -216,6 +219,9 @@ ef-asset-streaming = { path = "crates/ef-asset-streaming" }
 ef-solari-lighting = { path = "crates/ef-solari-lighting" }
 ef-ecs-verifier = { path = "crates/ef-ecs-verifier" }
 ef-gpu-ecs-swarms = { path = "crates/ef-gpu-ecs-swarms" }
+ef-mtg-full-rules-audit = { path = "crates/ef-mtg-full-rules-audit" }
+ef-arena-playable-slice = { path = "crates/ef-arena-playable-slice" }
+ef-hsr-story-campaign-complete = { path = "crates/ef-hsr-story-campaign-complete" }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
 serde = { version = "1", features = ["derive"] }

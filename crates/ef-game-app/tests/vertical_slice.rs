@@ -498,6 +498,42 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_eq!(p22.swarm_arena_leaked_bytes, 0);
     assert!(p22.swarm_deterministic);
 
+    // Pillar 23: Full rules parity, playable arena slice & complete HSR story campaign
+    let p23 = &report.full_rules_playable_and_campaign;
+    assert_eq!(p23.status, PillarStatus::Passed);
+    assert!(p23.passed);
+    assert!(p23.rules_layers_and_replacements_passed);
+    assert!(p23.rules_subgames_passed);
+    assert_eq!(p23.rules_fixtures_total, 112);
+    assert_eq!(p23.rules_fixtures_passed, 112);
+    assert!(p23.rules_deterministic);
+    assert!(p23.slice_tutorial_complete);
+    assert!(p23.slice_all_client_modes_verified);
+    assert!(p23.slice_rematch_reset_distinct);
+    assert_eq!(p23.slice_seeded_tokens, 1_000);
+    assert!(p23.slice_wcag_profiles_passed);
+    assert!(p23.slice_cpu_overhead_under_5pct);
+    assert_eq!(p23.slice_frame_stat_record_bytes, 48);
+    assert_eq!(p23.slice_arena_leaked_bytes, 0);
+    assert!(p23.slice_schedules_conflict_free);
+    assert!(p23.slice_hazard_detector_verified);
+    assert!(p23.slice_deterministic);
+    assert_eq!(p23.campaign_main_books, 7);
+    assert_eq!(p23.campaign_novellas, 16);
+    assert_eq!(p23.campaign_main_acts, 35);
+    assert_eq!(p23.campaign_novella_acts, 16);
+    assert_eq!(p23.campaign_total_acts, 51);
+    assert_eq!(p23.campaign_total_cards, 416);
+    assert_eq!(p23.campaign_acts_completed, 51);
+    assert!(p23.campaign_spoiler_firewall_passed);
+    assert_eq!(p23.campaign_spoiler_firewall_violations, 0);
+    assert!(p23.campaign_commercial_gate_passed);
+    assert!(p23.campaign_unbacked_clone_blocked_fail_closed);
+    assert!(p23.campaign_all_boss_skip_modes_zero_ms);
+    assert!(p23.campaign_theater_baseline_ok);
+    assert!(p23.campaign_all_boss_phase_two_music_wired);
+    assert!(p23.campaign_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -722,6 +758,26 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p22.swarm_frame_stat_record_bytes, 48);
     assert!(p22.swarm_arena_conservation_ok);
     assert_eq!(p22.swarm_arena_leaked_bytes, 0);
+
+    let p23 = &report.full_rules_playable_and_campaign;
+    assert_eq!(p23.status, PillarStatus::Passed);
+    assert!(p23.passed);
+    assert!(p23.rules_layers_and_replacements_passed);
+    assert!(p23.rules_subgames_passed);
+    assert_eq!(p23.rules_fixtures_total, 112);
+    assert_eq!(p23.rules_fixtures_passed, 112);
+    assert!(p23.slice_tutorial_complete);
+    assert_eq!(p23.slice_seeded_tokens, 1_000);
+    assert!(p23.slice_wcag_profiles_passed);
+    assert!(p23.slice_schedules_conflict_free);
+    assert_eq!(p23.slice_arena_leaked_bytes, 0);
+    assert_eq!(p23.campaign_main_books, 7);
+    assert_eq!(p23.campaign_novellas, 16);
+    assert_eq!(p23.campaign_total_acts, 51);
+    assert_eq!(p23.campaign_total_cards, 416);
+    assert!(p23.campaign_spoiler_firewall_passed);
+    assert!(p23.campaign_commercial_gate_passed);
+    assert!(p23.campaign_unbacked_clone_blocked_fail_closed);
 }
 
 #[test]

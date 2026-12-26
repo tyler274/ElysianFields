@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty-two vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty-three vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -96,6 +96,13 @@
 //!     `ef-live-client-loop`, 120-frame 1,024-token + 2,048-VFX SoA ping-pong
 //!     compaction soak, 48 B 16-byte-aligned `FrameStatGpu` ring, and exact arena
 //!     zero-leak conservation (`ef-ecs-verifier`, `ef-gpu-ecs-swarms`)
+//! 23. Full CR 613/614–616/727 rules parity, playable Bevy arena slice & complete
+//!     Book 1–5B HSR story campaign: 112 deterministic rules/Commander fixtures,
+//!     onboarding/tutorial/match/rematch + 1,000-token GPU swarm clarity + static
+//!     and runtime ECS schedule audit, and 7 Main Books + 16 Novellas (51 acts,
+//!     416 unique cards, Spoiler Firewall, Commercial narrator fallback & 0 ms skip)
+//!     (`ef-mtg-full-rules-audit`, `ef-arena-playable-slice`,
+//!     `ef-hsr-story-campaign-complete`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -106,6 +113,7 @@ use accesskit::Role;
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::{Quat, State, Transform, Vec3, With};
+use ef_arena_playable_slice::run_playable_arena_slice_showcase;
 use ef_arena_table_ux::{
     ArenaTableLayoutFrame, ArrowFilterMode, ArrowKind, Board3dBudget, CameraFocusTarget,
     CastabilityGlow, ClusterSplitRequest, CombatRole, DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
@@ -178,6 +186,10 @@ use ef_hsr_sets::{
     PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PathIdentity, PlanarSetId, XIANZHOU_LUOFU_SET_SIZE,
     all_hsr_card_records, planar_expansion_stats, simulate_penacony_draft,
 };
+use ef_hsr_story_campaign_complete::{
+    MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
+    run_story_campaign_complete_showcase,
+};
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
@@ -204,6 +216,7 @@ use ef_mtg_deckbuilder::{
     CardCatalogSnapshot, CatalogCardEntry, DeckFormat, LandKind, LondonMulliganState, Rarity,
     SideboardSwap, apply_sideboard_swap, export_decklist, parse_decklist, validate_deck_legality,
 };
+use ef_mtg_full_rules_audit::{MIN_REQUIRED_FIXTURES, run_full_rules_audit_showcase};
 use ef_mtg_mechanics::run_mechanics_parity_suite;
 use ef_mtg_oracle::{ingest_atomic_cards_json, wild_showcase_catalog};
 use ef_mtg_politics::RedactedZoneView;
@@ -485,6 +498,9 @@ pub enum VerticalSliceError {
     /// Pillar 22 (Formal ECS Verifier & GPU-Resident Sub-ECS Swarms) invariant failed.
     #[error("pillar 22 (formal ecs and gpu swarms) failed: {0}")]
     FormalEcsAndGpuSwarms(String),
+    /// Pillar 23 (Full Rules Parity, Playable Arena Slice & Complete HSR Story Campaign) invariant failed.
+    #[error("pillar 23 (full rules, playable slice and campaign) failed: {0}")]
+    FullRulesPlayableAndCampaign(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -864,7 +880,56 @@ pub struct VerticalSliceReport {
     pub virtual_geometry_and_streaming: VirtualGeometryAndStreamingReport,
     pub solari_020_lighting: Solari020LightingReport,
     pub formal_ecs_and_gpu_swarms: FormalEcsAndGpuSwarmsReport,
+    pub full_rules_playable_and_campaign: FullRulesPlayableAndCampaignReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 23: Full Rules Parity, Playable Arena Slice & Complete
+/// HSR Story Campaign (`ef-mtg-full-rules-audit`, `ef-arena-playable-slice`,
+/// `ef-hsr-story-campaign-complete`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 23 JSON telemetry report."
+)]
+pub struct FullRulesPlayableAndCampaignReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub rules_layers_and_replacements_passed: bool,
+    pub rules_subgames_passed: bool,
+    pub rules_fixtures_total: usize,
+    pub rules_fixtures_passed: usize,
+    pub rules_deterministic: bool,
+    pub slice_tutorial_complete: bool,
+    pub slice_all_client_modes_verified: bool,
+    pub slice_rematch_reset_distinct: bool,
+    pub slice_seeded_tokens: u32,
+    pub slice_wcag_profiles_passed: bool,
+    pub slice_cpu_overhead_under_5pct: bool,
+    pub slice_frame_stat_record_bytes: usize,
+    pub slice_arena_leaked_bytes: u64,
+    pub slice_schedules_conflict_free: bool,
+    pub slice_hazard_detector_verified: bool,
+    pub slice_deterministic: bool,
+    pub campaign_main_books: usize,
+    pub campaign_novellas: usize,
+    pub campaign_main_acts: usize,
+    pub campaign_novella_acts: usize,
+    pub campaign_total_acts: usize,
+    pub campaign_total_cards: usize,
+    pub campaign_acts_completed: usize,
+    pub campaign_spoiler_firewall_passed: bool,
+    pub campaign_spoiler_firewall_violations: usize,
+    pub campaign_commercial_gate_passed: bool,
+    pub campaign_unbacked_clone_blocked_fail_closed: bool,
+    pub campaign_all_boss_skip_modes_zero_ms: bool,
+    pub campaign_theater_baseline_ok: bool,
+    pub campaign_all_boss_phase_two_music_wired: bool,
+    pub campaign_deterministic: bool,
+    pub rules_audit_checksum: u64,
+    pub slice_report_digest: u64,
+    pub campaign_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 22: Formal ECS Verification & GPU-Resident Sub-ECS Swarms
@@ -1314,6 +1379,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let virtual_geometry_and_streaming = run_pillar_20_virtual_geometry_and_streaming()?;
     let solari_020_lighting = run_pillar_21_solari_020_lighting()?;
     let formal_ecs_and_gpu_swarms = run_pillar_22_formal_ecs_and_gpu_swarms()?;
+    let full_rules_playable_and_campaign = run_pillar_23_full_rules_playable_and_campaign()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1353,7 +1419,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && solari_020_lighting.status == PillarStatus::Passed
         && solari_020_lighting.passed
         && formal_ecs_and_gpu_swarms.status == PillarStatus::Passed
-        && formal_ecs_and_gpu_swarms.passed;
+        && formal_ecs_and_gpu_swarms.passed
+        && full_rules_playable_and_campaign.status == PillarStatus::Passed
+        && full_rules_playable_and_campaign.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1380,6 +1448,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         virtual_geometry_and_streaming,
         solari_020_lighting,
         formal_ecs_and_gpu_swarms,
+        full_rules_playable_and_campaign,
         all_pillars_passed,
     })
 }
@@ -5473,6 +5542,119 @@ fn run_pillar_22_formal_ecs_and_gpu_swarms()
         swarm_deterministic,
         ecs_report_digest: ecs_a.report_digest,
         swarm_report_digest: swarm_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_23_full_rules_playable_and_campaign()
+-> Result<FullRulesPlayableAndCampaignReport, VerticalSliceError> {
+    let rules_a = run_full_rules_audit_showcase()
+        .map_err(|err| VerticalSliceError::FullRulesPlayableAndCampaign(err.to_string()))?;
+    let rules_b = run_full_rules_audit_showcase()
+        .map_err(|err| VerticalSliceError::FullRulesPlayableAndCampaign(err.to_string()))?;
+    let rules_deterministic =
+        rules_a == rules_b && rules_a.audit_checksum == rules_b.audit_checksum;
+    let rules_ok = rules_deterministic
+        && rules_a.all_passed
+        && rules_a.layers_and_replacements.all_passed
+        && rules_a.subgames.all_passed
+        && rules_a.fixtures.all_passed
+        && rules_a.total_fixtures >= MIN_REQUIRED_FIXTURES
+        && rules_a.passed_fixtures == rules_a.total_fixtures;
+
+    let slice_a = run_playable_arena_slice_showcase()
+        .map_err(|err| VerticalSliceError::FullRulesPlayableAndCampaign(err.to_string()))?;
+    let slice_b = run_playable_arena_slice_showcase()
+        .map_err(|err| VerticalSliceError::FullRulesPlayableAndCampaign(err.to_string()))?;
+    let slice_deterministic = slice_a == slice_b && slice_a.report_digest == slice_b.report_digest;
+    let slice_ok = slice_deterministic
+        && slice_a.all_checks_passed
+        && slice_a.session.tutorial.lesson_complete
+        && slice_a.swarm_clarity.all_wcag_profiles_passed
+        && slice_a.swarm_clarity.cpu_overhead_under_5pct
+        && slice_a.swarm_clarity.arena_audit.conservation_verified
+        && slice_a.swarm_clarity.arena_audit.leaked_bytes == 0
+        && slice_a.schedule_audit.all_schedules_conflict_free
+        && slice_a.schedule_audit.hazard_detector_verified;
+
+    let campaign_a = run_story_campaign_complete_showcase();
+    let campaign_b = run_story_campaign_complete_showcase();
+    let campaign_deterministic =
+        campaign_a == campaign_b && campaign_a.campaign_digest == campaign_b.campaign_digest;
+    let campaign_ok = campaign_deterministic
+        && campaign_a.main_book_count == MAIN_BOOK_COUNT
+        && campaign_a.novella_count == NOVELLA_COUNT
+        && campaign_a.total_act_count == TOTAL_STAGE_PLAY_ACTS
+        && campaign_a.total_card_count == TOTAL_PLANAR_CARDS
+        && campaign_a.acts_completed == TOTAL_STAGE_PLAY_ACTS
+        && campaign_a.spoiler_firewall_audit.passed
+        && campaign_a.spoiler_firewall_audit.violations == 0
+        && campaign_a.commercial_gate_passed
+        && campaign_a.unbacked_clone_blocked_fail_closed
+        && campaign_a.all_boss_skip_modes_zero_ms
+        && campaign_a.theater_player_baseline_ok
+        && campaign_a.all_boss_phase_two_music_wired;
+
+    let passed = rules_ok && slice_ok && campaign_ok;
+    if !passed {
+        return Err(VerticalSliceError::FullRulesPlayableAndCampaign(format!(
+            "pillar 23 failed: rules_ok={rules_ok} (det={rules_deterministic}, fixtures={}/{}), slice_ok={slice_ok} (det={slice_deterministic}, sched={}, leaked={}), campaign_ok={campaign_ok} (det={campaign_deterministic}, acts={}/{}, spoiler_ok={}, comm_ok={})",
+            rules_a.passed_fixtures,
+            rules_a.total_fixtures,
+            slice_a.schedule_audit.all_schedules_conflict_free,
+            slice_a.swarm_clarity.arena_audit.leaked_bytes,
+            campaign_a.acts_completed,
+            campaign_a.total_act_count,
+            campaign_a.spoiler_firewall_audit.passed,
+            campaign_a.commercial_gate_passed,
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            rules_a.audit_checksum, slice_a.report_digest, campaign_a.campaign_digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(FullRulesPlayableAndCampaignReport {
+        status: PillarStatus::Passed,
+        passed,
+        rules_layers_and_replacements_passed: rules_a.layers_and_replacements.all_passed,
+        rules_subgames_passed: rules_a.subgames.all_passed,
+        rules_fixtures_total: rules_a.total_fixtures,
+        rules_fixtures_passed: rules_a.passed_fixtures,
+        rules_deterministic,
+        slice_tutorial_complete: slice_a.session.tutorial.lesson_complete,
+        slice_all_client_modes_verified: slice_a.session.all_client_modes_verified,
+        slice_rematch_reset_distinct: slice_a.session.rematch_reset_distinct,
+        slice_seeded_tokens: slice_a.swarm_clarity.seeded_tokens,
+        slice_wcag_profiles_passed: slice_a.swarm_clarity.all_wcag_profiles_passed,
+        slice_cpu_overhead_under_5pct: slice_a.swarm_clarity.cpu_overhead_under_5pct,
+        slice_frame_stat_record_bytes: slice_a.swarm_clarity.frame_stat_record_bytes,
+        slice_arena_leaked_bytes: slice_a.swarm_clarity.arena_audit.leaked_bytes,
+        slice_schedules_conflict_free: slice_a.schedule_audit.all_schedules_conflict_free,
+        slice_hazard_detector_verified: slice_a.schedule_audit.hazard_detector_verified,
+        slice_deterministic,
+        campaign_main_books: campaign_a.main_book_count,
+        campaign_novellas: campaign_a.novella_count,
+        campaign_main_acts: campaign_a.main_act_count,
+        campaign_novella_acts: campaign_a.novella_act_count,
+        campaign_total_acts: campaign_a.total_act_count,
+        campaign_total_cards: campaign_a.total_card_count,
+        campaign_acts_completed: campaign_a.acts_completed,
+        campaign_spoiler_firewall_passed: campaign_a.spoiler_firewall_audit.passed,
+        campaign_spoiler_firewall_violations: campaign_a.spoiler_firewall_audit.violations,
+        campaign_commercial_gate_passed: campaign_a.commercial_gate_passed,
+        campaign_unbacked_clone_blocked_fail_closed: campaign_a.unbacked_clone_blocked_fail_closed,
+        campaign_all_boss_skip_modes_zero_ms: campaign_a.all_boss_skip_modes_zero_ms,
+        campaign_theater_baseline_ok: campaign_a.theater_player_baseline_ok,
+        campaign_all_boss_phase_two_music_wired: campaign_a.all_boss_phase_two_music_wired,
+        campaign_deterministic,
+        rules_audit_checksum: rules_a.audit_checksum,
+        slice_report_digest: slice_a.report_digest,
+        campaign_digest: campaign_a.campaign_digest,
         pillar_digest,
     })
 }
