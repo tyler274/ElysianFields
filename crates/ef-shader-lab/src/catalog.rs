@@ -48,6 +48,22 @@ pub fn validate_cloth_hair_compute_shaders() -> Result<Vec<ShaderValidationRepor
         .map(|(name, source)| validate_and_reflect_wgsl(name, source))
         .collect()
 }
+/// Embedded WGSL source for the path-traced tabletop card foil, bevel, and coat-bounce compute shader.
+pub const TABLETOP_CARD_PATHTRACE_WGSL: &str =
+    include_str!("../assets/shaders/tabletop_card_pathtrace.wgsl");
+
+/// Embedded WGSL source for the anisotropic micro-mesh fishnet and sheer denier optics II compute shader.
+pub const HOSIERY_FISHNET_OPTICS_II_WGSL: &str =
+    include_str!("../assets/shaders/hosiery_fishnet_optics_ii.wgsl");
+
+/// Additional G43 path-traced tabletop and hosiery optics II shaders (Option A: kept separate from [`ShaderId::ALL`]).
+pub const PATHTRACE_TABLETOP_SHADERS: [(&str, &str); 2] = [
+    ("tabletop_card_pathtrace.wgsl", TABLETOP_CARD_PATHTRACE_WGSL),
+    (
+        "hosiery_fishnet_optics_ii.wgsl",
+        HOSIERY_FISHNET_OPTICS_II_WGSL,
+    ),
+];
 
 /// Provenance distinguishing existing repository shaders from shader-lab additions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

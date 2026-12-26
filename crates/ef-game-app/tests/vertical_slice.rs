@@ -792,6 +792,43 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_ne!(p31.replay_deterministic_digest, 0);
     assert!(p31.replay_deterministic);
 
+    // Pillar 32: RTX 4090 / CPU fallback Scenes 9 & 10, upscaler/framegen bridge & VRM summon rig bridge
+    let p32 = &report.pathtrace_tabletop_upscaler_and_vrm_summons;
+    assert_eq!(p32.status, PillarStatus::Passed);
+    assert!(p32.passed);
+    assert!(p32.scene9_passed);
+    assert!(p32.scene9_solari_foil_psr_routed);
+    assert!(p32.scene10_passed);
+    assert!(p32.scene10_solari_hosiery_psr_routed);
+    assert!(p32.scene10_spec_masked_out_pixel_count > 0);
+    assert_eq!(p32.pathtrace_total_nan_pixels, 0);
+    assert_eq!(p32.pathtrace_total_leaked_bytes, 0);
+    assert_ne!(p32.pathtrace_report_digest, 0);
+    assert!(p32.pathtrace_deterministic);
+    assert!(p32.upscaler_all_budgets_ok);
+    assert_eq!(p32.upscaler_capability_matrix_count, 7);
+    assert!(p32.upscaler_mobile_fallback_applied);
+    assert!(p32.upscaler_webgpu_fallback_applied);
+    assert!(p32.upscaler_desktop_jitter_phases > 0);
+    assert!(!p32.upscaler_dlss_rr_restir_enabled);
+    assert_eq!(p32.upscaler_neural_dvsm_kv_cache_bytes, 0);
+    assert_ne!(p32.upscaler_report_digest, 0);
+    assert!(p32.upscaler_deterministic);
+    assert!(p32.vrm_all_invariants_passed);
+    assert_eq!(p32.vrm_binding_count, 2);
+    assert!(p32.vrm_spring_chain_count > 0);
+    assert!(p32.vrm_spring_node_count > 0);
+    assert!(p32.vrm_collider_capsule_count > 0);
+    assert!(p32.vrm_hair_sim_all_finite);
+    assert_eq!(p32.vrm_hosiery_preset_count, 7);
+    assert_eq!(p32.vrm_card_foil_finish_count, 4);
+    assert!(p32.vrm_choreography_plan_count > 0);
+    assert!(p32.vrm_total_emitted_events > 0);
+    assert!(p32.vrm_all_skip_modes_zero_ms);
+    assert_ne!(p32.vrm_digest, 0);
+    assert!(p32.vrm_deterministic);
+    assert_ne!(p32.pillar_digest, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1182,6 +1219,24 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p31.replay_spectator_redaction_verified);
     assert_eq!(p31.replay_playback_skip_ms, 0);
     assert!(p31.replay_deterministic);
+    let p32 = &report.pathtrace_tabletop_upscaler_and_vrm_summons;
+    assert_eq!(p32.status, PillarStatus::Passed);
+    assert!(p32.passed);
+    assert!(p32.scene9_passed);
+    assert!(p32.scene10_passed);
+    assert_eq!(p32.pathtrace_total_nan_pixels, 0);
+    assert_eq!(p32.pathtrace_total_leaked_bytes, 0);
+    assert!(p32.pathtrace_deterministic);
+    assert!(p32.upscaler_all_budgets_ok);
+    assert_eq!(p32.upscaler_capability_matrix_count, 7);
+    assert!(!p32.upscaler_dlss_rr_restir_enabled);
+    assert_eq!(p32.upscaler_neural_dvsm_kv_cache_bytes, 0);
+    assert!(p32.upscaler_deterministic);
+    assert!(p32.vrm_all_invariants_passed);
+    assert_eq!(p32.vrm_hosiery_preset_count, 7);
+    assert_eq!(p32.vrm_card_foil_finish_count, 4);
+    assert!(p32.vrm_all_skip_modes_zero_ms);
+    assert!(p32.vrm_deterministic);
 }
 
 #[test]

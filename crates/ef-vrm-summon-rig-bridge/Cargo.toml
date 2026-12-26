@@ -1,0 +1,20 @@
+[package]
+name = "ef-vrm-summon-rig-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "VRM summon rig, spring-bone, and hosiery/foil material bridge connecting Stage3D characters to Bevy 0.20 tabletop cards."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-vrm-stage.workspace = true
+ef-vfx-summon.workspace = true
+ef-rig-anim.workspace = true
+ef-cloth-hair-sim.workspace = true
+ef-vfx-timeline.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
