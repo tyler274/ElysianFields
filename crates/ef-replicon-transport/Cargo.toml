@@ -1,0 +1,22 @@
+[package]
+name = "ef-replicon-transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "EFNT-framed non-blocking TCP and WebSocket-adapter transport plugins for Bevy 0.20.1 and bevy_replicon 0.45.11."
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon.workspace = true
+ef-commander-tcp-net.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
