@@ -161,6 +161,7 @@ members = [
     "crates/ef-arena-deckbuilder-ui",
     "crates/ef-commander-deck-compiler",
     "crates/ef-decklist-import",
+    "crates/ef-commander-rules-bridge",
 ]
 
 [workspace.package]
@@ -322,6 +323,7 @@ ef-format-ruleset-engine = { path = "crates/ef-format-ruleset-engine" }
 ef-arena-deckbuilder-ui = { path = "crates/ef-arena-deckbuilder-ui" }
 ef-commander-deck-compiler = { path = "crates/ef-commander-deck-compiler" }
 ef-decklist-import = { path = "crates/ef-decklist-import" }
+ef-commander-rules-bridge = { path = "crates/ef-commander-rules-bridge" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

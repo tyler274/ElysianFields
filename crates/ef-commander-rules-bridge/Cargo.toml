@@ -1,0 +1,18 @@
+[package]
+name = "ef-commander-rules-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic CR 601/603/510/704/800/903 multiplayer Commander rules engine bridge with mana payment solver, APNAP stack, replacement choices, combat, attachments, politics, and SBA fixed-point loop."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-mechanics.workspace = true
+ef-mtg-politics.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
