@@ -1,0 +1,19 @@
+[package]
+name = "ef-design-workbench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Conflict-free modular game-design authoring, cross-pack collision detection, balance analytics, and Commander precon validator."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-format-ruleset-engine.workspace = true
+ef-hsr-sets.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

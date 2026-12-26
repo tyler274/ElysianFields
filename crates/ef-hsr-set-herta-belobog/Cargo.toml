@@ -1,0 +1,21 @@
+[package]
+name = "ef-hsr-set-herta-belobog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Herta Space Station (HSS) and Jarilo-VI / Belobog (BLB) design packs, Commander precons, boss encounters, and Simulated Universe relics."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-design-workbench.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-hsr-sets.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ef-mtg-deckbuilder.workspace = true

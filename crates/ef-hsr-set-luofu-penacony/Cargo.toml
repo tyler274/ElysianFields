@@ -1,0 +1,18 @@
+[package]
+name = "ef-hsr-set-luofu-penacony"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Xianzhou Luofu (XLF) and Penacony (PNC) modular DesignPacks with Commander precons, boss encounters, and relics."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-design-workbench.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-hsr-sets.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
