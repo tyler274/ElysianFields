@@ -14,6 +14,7 @@
 //! - XML-escaped HTML + inline SVG rendering.
 
 pub mod layout;
+pub mod mana_font;
 pub mod render;
 pub mod symbols;
 pub mod tokenizer;
@@ -27,6 +28,18 @@ pub use layout::{
     DEFAULT_MAX_FONT_MILLI_PT, DEFAULT_MIN_FONT_MILLI_PT, DEFAULT_PARAGRAPH_GAP_BPS,
     LaidOutTextBox, LayoutLine, PositionedToken, TextBoxConstraints, compute_layout_digest,
     fit_oracle_text_to_box, measure_span_width_milli_px, milli_pt_to_milli_px,
+};
+pub use mana_font::{
+    FontDistributionProfile, MANA_FONT_ASSET_DIR, MANA_FONT_CSS_PATH, MANA_FONT_FAMILY,
+    MANA_FONT_LICENSE, MANA_FONT_TTF_PATH, MANA_FONT_WEB_MIRROR_DIR, MANA_FONT_WOFF2_PATH,
+    ManaFontGlyph, ManaFontLoyaltyGlyph, ManaFontSagaGlyph, PUA_ACORN, PUA_BLACK, PUA_BLUE,
+    PUA_CHAOS, PUA_COLORLESS, PUA_ENERGY, PUA_GENERIC_0, PUA_GENERIC_2, PUA_GREEN,
+    PUA_LOYALTY_DOWN, PUA_LOYALTY_UP, PUA_LOYALTY_ZERO, PUA_PHYREXIAN, PUA_PLANESWALK, PUA_RED,
+    PUA_SAGA_EMBLEM, PUA_SNOW, PUA_TAP, PUA_UNKNOWN_FALLBACK, PUA_UNTAP, PUA_VARIABLE_X,
+    PUA_VARIABLE_Y, PUA_VARIABLE_Z, PUA_WHITE, SymbolRenderMode, generate_local_mana_font_css,
+    is_mana_font_allowed, is_pua_char, mana_color_pua_char, mana_font_glyph,
+    mana_font_glyph_for_loyalty, mana_font_glyph_for_saga_chapter, render_rich_text_with_mode,
+    render_rich_text_with_mode_and_palette, render_symbol_with_mode, resolve_effective_symbol_mode,
 };
 pub use render::{
     escape_xml, render_laid_out_box_html_svg, render_rich_text_html_svg, render_symbol_svg,
