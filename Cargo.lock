@@ -2993,6 +2993,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-deck-upgrade-advisor"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-deck-compiler",
+ "ef-decklist-import",
+ "ef-design-workbench",
+ "ef-format-ruleset-engine",
+ "ef-hsr-set-dfc-sagas",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-decklist-import"
 version = "0.1.0"
 dependencies = [
@@ -3605,6 +3621,22 @@ dependencies = [
  "ef-design-workbench",
  "ef-format-ruleset-engine",
  "ef-hsr-sets",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ef-hsr-set-dfc-sagas"
+version = "0.1.0"
+dependencies = [
+ "ef-design-workbench",
+ "ef-format-ruleset-engine",
+ "ef-hsr-set-amphoreus-cosmos",
+ "ef-hsr-set-herta-belobog",
+ "ef-hsr-set-luofu-penacony",
+ "ef-hsr-sets",
+ "ef-mtg-deckbuilder",
  "ef-mtg-rules",
  "serde",
  "serde_json",
