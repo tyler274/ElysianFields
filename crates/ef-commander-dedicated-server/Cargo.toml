@@ -18,3 +18,12 @@ ef-mtg-rules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+ef-arena-client-ux.workspace = true
+ef-arena-gui-state.workspace = true
+ef-commander-deck-compiler.workspace = true
+ef-commander-rules-bridge.workspace = true
+ef-decklist-import.workspace = true
+ef-mtg-mechanics.workspace = true
+ef-mtg-politics.workspace = true
