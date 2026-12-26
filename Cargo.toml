@@ -207,6 +207,7 @@ members = [
     "crates/ef-bevy-ecs-tabletop",
     "crates/ef-replicon-transport",
     "crates/ef-tabletop-shortcuts-a11y",
+    "crates/ef-scryfall-bulk-ingest",
 ]
 
 [workspace.package]

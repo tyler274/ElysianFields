@@ -1,0 +1,18 @@
+[package]
+name = "ef-scryfall-bulk-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Offline Scryfall Bulk JSON and MTGJSON AtomicCards ingestor with compact JSONL indexing, alias lookup, fuzzy search, and format-ruleset catalog bridging."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-format-ruleset-engine.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

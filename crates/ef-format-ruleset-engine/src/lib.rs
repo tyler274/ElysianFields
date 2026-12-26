@@ -9,7 +9,10 @@ pub mod overrides;
 pub mod showcase;
 pub mod validator;
 
-pub use catalog::{default_extended_catalog, hybrid_pairs_for_card, matches_color_identity};
+pub use catalog::{
+    ascii_safe_display_text, default_extended_catalog, hybrid_pairs_for_card,
+    matches_color_identity,
+};
 pub use formats::{
     ColorIdentityPolicy, CommanderMode, CommanderPolicy, DeckSizePolicy, FormatId, FormatRuleset,
     PlanarFlavor, RarityRestriction, all_builtin_rulesets, builtin_ruleset, normalize_card_name,
