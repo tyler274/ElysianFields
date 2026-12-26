@@ -22,12 +22,3 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-
-# Optional locally hydrated mana-font binaries (SIL OFL 1.1 / non-commercial only)
-/assets/fonts/mana/*.ttf
-/assets/fonts/mana/*.woff2
-/assets/fonts/mana/mana.min.css
-/assets/fonts/mana/SHA256SUMS
-/crates/ef-wasm-web-client/web/fonts/*.ttf
-/crates/ef-wasm-web-client/web/fonts/*.woff2
-/crates/ef-wasm-web-client/web/fonts/mana.min.css
