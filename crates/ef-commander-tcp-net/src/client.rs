@@ -138,6 +138,26 @@ impl LiveTcpClient {
         self.send_message(WireMessage::StartMatch)
     }
 
+    /// Queues a lobby admin format / Rule-0 ruleset override update.
+    pub fn send_update_lobby_ruleset(
+        &mut self,
+        ruleset_json: impl Into<String>,
+    ) -> Result<(), TcpNetError> {
+        self.send_message(WireMessage::UpdateLobbyRuleset {
+            ruleset_json: ruleset_json.into(),
+        })
+    }
+
+    /// Queues a custom decklist JSON submission for server-side format validation.
+    pub fn send_submit_custom_deck(
+        &mut self,
+        deck_json: impl Into<String>,
+    ) -> Result<(), TcpNetError> {
+        self.send_message(WireMessage::SubmitCustomDeck {
+            deck_json: deck_json.into(),
+        })
+    }
+
     /// Queues a gameplay command JSON payload for authoritative execution.
     pub fn send_command_json(
         &mut self,
@@ -419,6 +439,18 @@ fn map_server_message(message: WireMessage, shared: &ClientShared) -> MappedMess
         WireMessage::CommandRejected { reason } => {
             MappedMessage::Event(ClientNetEvent::CommandRejected { reason })
         }
+        WireMessage::RulesetUpdated { ruleset_json } => {
+            MappedMessage::Event(ClientNetEvent::RulesetUpdated { ruleset_json })
+        }
+        WireMessage::CustomDeckAccepted {
+            seat,
+            deck_id,
+            deck_name,
+        } => MappedMessage::Event(ClientNetEvent::CustomDeckAccepted {
+            seat,
+            deck_id,
+            deck_name,
+        }),
         WireMessage::PeerDisconnected { seat } => {
             MappedMessage::Event(ClientNetEvent::PeerDisconnected { seat })
         }

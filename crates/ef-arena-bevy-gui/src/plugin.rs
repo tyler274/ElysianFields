@@ -13,17 +13,19 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::ResMut;
 use bevy::state::app::{AppExtStates, StatesPlugin};
 use bevy::state::state::{NextState, States};
+use ef_arena_deckbuilder_ui::{DeckbuilderAction, DeckbuilderInput, DeckbuilderState, LobbyRole};
 use ef_arena_gui_state::{
     ArenaGuiState, ArenaScreen, ArenaUiAction, ArenaUiInput, GuiActionIntent, LobbyView,
     ToastSeverity,
 };
 use ef_commander_live_session::{
-    CommanderLiveSession, DeckId, RedactedTableSnapshot, SeatConfig, SeatRole, SessionConfig,
-    SessionPhase,
+    CommanderLiveSession, CustomDeckSubmission, DeckId, LobbyRulesetConfig, RedactedTableSnapshot,
+    SeatConfig, SeatRole, SessionConfig, SessionPhase,
 };
 use ef_commander_tcp_net::{
     ClientNetEvent, LiveTcpClient, LiveTcpPodServer, PodCommandHandler, ServerConfig,
 };
+use ef_format_ruleset_engine::EffectiveRuleset;
 use ef_mtg_rules::{CardKind, TargetRequirement};
 use serde::{Deserialize, Serialize};
 
@@ -33,6 +35,12 @@ use crate::adapter::{
     project_match_summary, project_mulligan_view, project_snapshot_to_gui_view, seat_id, seat_u8,
 };
 use crate::error::ArenaGuiError;
+use crate::ruleset_bridge::{
+    SAMPLE_MTGA_COMMANDER_IMPORT, annotations_from_effective_ruleset,
+    apply_config_to_effective_ruleset, build_deckbuilder_catalog, db_format_from_engine,
+    default_effective_ruleset, effective_ruleset_to_config, engine_format_from_slug,
+    slugify_deck_name, validate_custom_deck_submission,
+};
 use crate::ui::{
     arena_handle_button_interactions, arena_handle_keyboard_shortcuts, arena_sync_ui_tree,
     arena_update_button_hover_visuals, setup_arena_ui_root,
@@ -98,6 +106,8 @@ pub enum ArenaBevyScreenState {
     LiveTabletop,
     /// Post-match summary and rematch screen.
     MatchSummary,
+    /// Full MTG Arena-style decklist builder screen.
+    Deckbuilder,
 }
 
 impl From<ArenaScreen> for ArenaBevyScreenState {
@@ -108,6 +118,7 @@ impl From<ArenaScreen> for ArenaBevyScreenState {
             ArenaScreen::MulliganModal => Self::MulliganModal,
             ArenaScreen::LiveTabletop => Self::LiveTabletop,
             ArenaScreen::MatchSummary => Self::MatchSummary,
+            ArenaScreen::Deckbuilder => Self::Deckbuilder,
         }
     }
 }
@@ -159,6 +170,24 @@ pub struct ArenaGuiSessionResource {
     pub ticks: u64,
     /// Deterministic seed used for local solo matches.
     pub seed: u64,
+    /// Full MTG Arena-style deckbuilder ViewModel and reducer.
+    pub deckbuilder: DeckbuilderState,
+    /// Authoritative effective format + Rule-0 override state currently synced in the lobby.
+    pub active_ruleset: EffectiveRuleset,
+    /// Local host/admin draft edited in the Lobby Admin Rule-0 Editor panel before clicking Apply.
+    pub rule0_draft: LobbyRulesetConfig,
+    /// Whether the Lobby Admin Rule-0 Editor panel is expanded.
+    pub rule0_panel_open: bool,
+    /// Whether the Deckbuilder MTGA Import/Export panel is expanded.
+    pub show_mtga_box: bool,
+    /// Current MTGA import text buffer shown in the Deckbuilder import/export panel.
+    pub mtga_import_buffer: String,
+    /// Most recent exported MTGA text generated from the active deck.
+    pub mtga_export_preview: String,
+    /// Current 0-based page index inside the Deckbuilder collection browser.
+    pub collection_page: usize,
+    /// Screen to return to when closing the Deckbuilder.
+    pub deckbuilder_return_screen: ArenaScreen,
 }
 
 impl ArenaGuiSessionResource {
@@ -203,6 +232,20 @@ impl ArenaGuiSessionResource {
             }
         };
 
+        let active_ruleset = default_effective_ruleset();
+        let rule0_draft = effective_ruleset_to_config(&active_ruleset);
+        let catalog = build_deckbuilder_catalog();
+        let mut deckbuilder = DeckbuilderState::new(
+            catalog,
+            db_format_from_engine(active_ruleset.ruleset.format_id),
+            "commander-pod-1",
+            LobbyRole::Admin,
+        );
+        let _ = deckbuilder.apply(DeckbuilderInput::SyncFormatAnnotations {
+            annotations: annotations_from_effective_ruleset(&active_ruleset),
+        });
+        let mtga_export_preview = deckbuilder.export_mtga_text();
+
         Self {
             gui,
             launch_config,
@@ -226,6 +269,15 @@ impl ArenaGuiSessionResource {
             net_events_processed: 0,
             ticks: 0,
             seed,
+            deckbuilder,
+            active_ruleset,
+            rule0_draft,
+            rule0_panel_open: false,
+            show_mtga_box: false,
+            mtga_import_buffer: SAMPLE_MTGA_COMMANDER_IMPORT.to_owned(),
+            mtga_export_preview,
+            collection_page: 0,
+            deckbuilder_return_screen: ArenaScreen::MainMenu,
         }
     }
 
@@ -294,7 +346,11 @@ impl ArenaGuiSessionResource {
             },
         ];
 
-        let session = CommanderLiveSession::new(SessionConfig::new(self.seed, seats))?;
+        let ruleset_cfg = effective_ruleset_to_config(&self.active_ruleset);
+        let session = CommanderLiveSession::new_with_ruleset(
+            SessionConfig::new(self.seed, seats),
+            ruleset_cfg,
+        )?;
         self.local_seat = 0;
         self.room_address = "local-solo".to_owned();
         self.solo_session = Some(session);
@@ -567,6 +623,89 @@ impl ArenaGuiSessionResource {
                 }
             }
             GuiActionIntent::ActivateAbility { .. } => {}
+            GuiActionIntent::ApplyLobbyRuleset { ruleset_json } => {
+                if let Some(client_mutex) = self.tcp_client.as_ref() {
+                    let send_res = client_mutex
+                        .lock()
+                        .map_err(|err| format!("client lock poisoned: {err}"))
+                        .and_then(|mut c| {
+                            c.send_update_lobby_ruleset(ruleset_json)
+                                .map_err(|err| err.to_string())
+                        });
+                    if let Err(err) = send_res {
+                        self.push_rules_error("NET_SEND_FAILED", err);
+                    }
+                } else {
+                    match serde_json::from_str::<LobbyRulesetConfig>(&ruleset_json)
+                        .map_err(|err| format!("invalid ruleset JSON: {err}"))
+                        .and_then(|cfg| apply_config_to_effective_ruleset(0, self.local_seat, &cfg))
+                    {
+                        Ok(effective) => {
+                            let label = effective.ruleset.display_name.clone();
+                            self.sync_ruleset_to_gui_and_deckbuilder(effective);
+                            self.push_toast_notice(
+                                "RULE0_APPLIED",
+                                format!("Ruleset updated: {label}"),
+                                ToastSeverity::Info,
+                            );
+                        }
+                        Err(err) => self.push_rules_error("RULE0_REJECTED", err),
+                    }
+                }
+            }
+            GuiActionIntent::SubmitCustomDeck {
+                deck_name,
+                mtga_text,
+            } => {
+                let submission = CustomDeckSubmission {
+                    name: deck_name,
+                    commander_name: self.deckbuilder.commander.as_ref().map(|c| c.name.clone()),
+                    partner_name: self
+                        .deckbuilder
+                        .partner_commander
+                        .as_ref()
+                        .map(|c| c.name.clone()),
+                    main_deck: Vec::new(),
+                    sideboard: Vec::new(),
+                    mtga_text: Some(mtga_text),
+                };
+                if let Some(client_mutex) = self.tcp_client.as_ref() {
+                    match serde_json::to_string(&submission) {
+                        Ok(deck_json) => {
+                            let send_res = client_mutex
+                                .lock()
+                                .map_err(|err| format!("client lock poisoned: {err}"))
+                                .and_then(|mut c| {
+                                    c.send_submit_custom_deck(deck_json)
+                                        .map_err(|err| err.to_string())
+                                });
+                            if let Err(err) = send_res {
+                                self.push_rules_error("NET_SEND_FAILED", err);
+                            }
+                        }
+                        Err(err) => self.push_rules_error("SERIALIZE_FAILED", err.to_string()),
+                    }
+                } else {
+                    match validate_custom_deck_submission(
+                        &submission,
+                        &self.active_ruleset,
+                        &self.deckbuilder.catalog,
+                    ) {
+                        Ok((slug, name)) => {
+                            self.gui.join_form.selected_deck_id = slug;
+                            self.push_toast_notice(
+                                "CUSTOM_DECK_OK",
+                                format!(
+                                    "Deck '{name}' is legal in {}!",
+                                    self.active_ruleset.ruleset.display_name
+                                ),
+                                ToastSeverity::Info,
+                            );
+                        }
+                        Err(err) => self.push_rules_error("DECK_ILLEGAL", err),
+                    }
+                }
+            }
             gameplay => {
                 if let Some(command) = gui_intent_to_client_command(gameplay) {
                     self.submit_gameplay_command(command);
@@ -659,6 +798,7 @@ impl ArenaGuiSessionResource {
                     self.local_seat = seat;
                     self.reconnect_token = Some(reconnect_token);
                     let view = lobby_snapshot_to_gui_view(&lobby, seat, &self.room_address);
+                    self.sync_deckbuilder_role(view.local_is_host());
                     let _ = self.gui.apply(ArenaUiInput::SyncLobby(view));
                     self.ui_revision = self.ui_revision.saturating_add(1);
                 }
@@ -672,6 +812,7 @@ impl ArenaGuiSessionResource {
                     self.local_seat = seat;
                     self.reconnect_token = Some(reconnect_token);
                     let view = lobby_snapshot_to_gui_view(&lobby, seat, &self.room_address);
+                    self.sync_deckbuilder_role(view.local_is_host());
                     let _ = self.gui.apply(ArenaUiInput::SyncLobby(view));
                     if match_started && let Some(json) = snapshot_json {
                         self.apply_snapshot_json(&json);
@@ -681,8 +822,44 @@ impl ArenaGuiSessionResource {
                 ClientNetEvent::LobbyUpdated(lobby) => {
                     let view =
                         lobby_snapshot_to_gui_view(&lobby, self.local_seat, &self.room_address);
+                    self.sync_deckbuilder_role(view.local_is_host());
                     let _ = self.gui.apply(ArenaUiInput::SyncLobby(view));
                     self.ui_revision = self.ui_revision.saturating_add(1);
+                }
+                ClientNetEvent::RulesetUpdated { ruleset_json } => {
+                    match serde_json::from_str::<LobbyRulesetConfig>(&ruleset_json) {
+                        Ok(cfg) => {
+                            let admin_seat = self.gui.lobby.host_seat;
+                            if let Ok(effective) =
+                                apply_config_to_effective_ruleset(admin_seat, admin_seat, &cfg)
+                            {
+                                let badge = effective_ruleset_to_config(&effective).display_badge();
+                                self.sync_ruleset_to_gui_and_deckbuilder(effective);
+                                self.push_toast_notice(
+                                    "RULE0_SYNC",
+                                    format!("Lobby ruleset: {badge}"),
+                                    ToastSeverity::Info,
+                                );
+                            }
+                        }
+                        Err(err) => {
+                            self.push_rules_error("RULE0_PARSE_ERROR", err.to_string());
+                        }
+                    }
+                }
+                ClientNetEvent::CustomDeckAccepted {
+                    seat,
+                    deck_id,
+                    deck_name,
+                } => {
+                    if seat == self.local_seat {
+                        self.gui.join_form.selected_deck_id = deck_id;
+                    }
+                    self.push_toast_notice(
+                        "CUSTOM_DECK_OK",
+                        format!("Seat {seat} locked in custom deck '{deck_name}'."),
+                        ToastSeverity::Info,
+                    );
                 }
                 ClientNetEvent::MatchStarted { snapshot_json }
                 | ClientNetEvent::Snapshot { snapshot_json, .. } => {
@@ -866,6 +1043,170 @@ impl ArenaGuiSessionResource {
             severity: ToastSeverity::RulesViolation,
             ttl_ticks: None,
         });
+        self.ui_revision = self.ui_revision.saturating_add(1);
+    }
+
+    /// Dispatches an input into the embedded MTG Arena [`DeckbuilderState`] and updates previews.
+    pub fn apply_deckbuilder_input(&mut self, input: DeckbuilderInput) {
+        let actions = self.deckbuilder.apply(input);
+        self.mtga_export_preview = self.deckbuilder.export_mtga_text();
+        for action in actions {
+            match action {
+                DeckbuilderAction::DeckExported { text } => {
+                    self.mtga_export_preview = text.clone();
+                    self.mtga_import_buffer = text;
+                    self.show_mtga_box = true;
+                    self.push_toast_notice(
+                        "MTGA_EXPORTED",
+                        "Exported active decklist to MTGA text panel.".to_owned(),
+                        ToastSeverity::Info,
+                    );
+                }
+                DeckbuilderAction::ImportFailed { message, .. } => {
+                    self.push_rules_error("MTGA_IMPORT_FAILED", message);
+                }
+                DeckbuilderAction::OperationFailed { message } => {
+                    self.push_rules_error("DECKBUILDER_ERROR", message);
+                }
+                DeckbuilderAction::RejectedNonAdmin { message, .. } => {
+                    self.push_rules_error("RULE0_NOT_ADMIN", message);
+                }
+                DeckbuilderAction::DeckImported { name, .. } => {
+                    self.push_toast_notice(
+                        "DECK_IMPORTED",
+                        format!("Imported deck '{name}'."),
+                        ToastSeverity::Info,
+                    );
+                }
+                DeckbuilderAction::SavedDeckUpdated { name, .. } => {
+                    self.push_toast_notice(
+                        "DECK_SAVED",
+                        format!("Saved deck '{name}'."),
+                        ToastSeverity::Info,
+                    );
+                }
+                DeckbuilderAction::JumpedToDiagnostic { card_name, .. } => {
+                    self.collection_page = 0;
+                    let label = card_name.unwrap_or_else(|| "deck diagnostics".to_owned());
+                    self.push_toast_notice(
+                        "DIAGNOSTIC_JUMP",
+                        format!("Jumped to '{label}'."),
+                        ToastSeverity::Info,
+                    );
+                }
+                DeckbuilderAction::FormatChanged { format } => {
+                    let engine_fmt = crate::ruleset_bridge::engine_format_from_db(format);
+                    let effective = EffectiveRuleset::from_base(
+                        ef_format_ruleset_engine::builtin_ruleset(engine_fmt),
+                    );
+                    let _ = self
+                        .deckbuilder
+                        .apply(DeckbuilderInput::SyncFormatAnnotations {
+                            annotations: annotations_from_effective_ruleset(&effective),
+                        });
+                }
+                _ => {}
+            }
+        }
+        self.ui_revision = self.ui_revision.saturating_add(1);
+    }
+
+    /// Synchronizes an authoritative [`EffectiveRuleset`] into the Lobby View, Rule-0 draft,
+    /// and Deckbuilder legality engine so badges update immediately.
+    pub fn sync_ruleset_to_gui_and_deckbuilder(&mut self, effective: EffectiveRuleset) {
+        let cfg = effective_ruleset_to_config(&effective);
+        let label = effective.ruleset.display_name.clone();
+        let _ = self.gui.apply(ArenaUiInput::SyncLobbyRuleset {
+            format_id: cfg.format_id.clone(),
+            label,
+            diff_badges: cfg.diff_badges.clone(),
+            ruleset_hash: cfg.effective_ruleset_hash,
+        });
+        let db_fmt = db_format_from_engine(effective.ruleset.format_id);
+        self.deckbuilder.format = db_fmt;
+        self.deckbuilder.annotations = annotations_from_effective_ruleset(&effective);
+        self.deckbuilder.rule0_editor.overrides.banlist_policy = if effective.banlist_disabled {
+            ef_arena_deckbuilder_ui::BanlistPolicy::Disabled
+        } else {
+            ef_arena_deckbuilder_ui::BanlistPolicy::Enforced
+        };
+        self.deckbuilder
+            .rule0_editor
+            .overrides
+            .color_identity_policy = if effective
+            .ruleset
+            .commander
+            .color_identity
+            .enforce_color_identity
+        {
+            ef_arena_deckbuilder_ui::ColorIdentityPolicy::Enforced
+        } else {
+            ef_arena_deckbuilder_ui::ColorIdentityPolicy::Ignored
+        };
+        self.deckbuilder.rule0_editor.overrides.unbanned_cards = effective
+            .unbanned_cards
+            .iter()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        self.deckbuilder.rule0_editor.overrides.house_banned_cards = effective
+            .house_banned_cards
+            .iter()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        self.deckbuilder
+            .rule0_editor
+            .overrides
+            .house_restricted_cards = effective
+            .house_restricted_cards
+            .iter()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        self.deckbuilder.rule0_editor.overrides.copy_limit = effective.ruleset.deck_size.copy_limit;
+        self.deckbuilder.rule0_editor.overrides.min_deck_size =
+            effective.ruleset.deck_size.min_deck_size;
+        self.deckbuilder.rule0_editor.overrides.max_deck_size =
+            effective.ruleset.deck_size.max_deck_size;
+        self.deckbuilder.rule0_editor.overrides.starting_life =
+            effective.ruleset.starting_life.max(1) as u32;
+        self.deckbuilder.rule0_editor.overrides.max_mana_value =
+            effective.ruleset.deck_size.max_mana_value;
+        let _ = self.deckbuilder.apply(DeckbuilderInput::SetDeckName {
+            name: self.deckbuilder.deck_name.clone(),
+        });
+        self.rule0_draft = cfg;
+        self.active_ruleset = effective;
+        self.ui_revision = self.ui_revision.saturating_add(1);
+    }
+
+    fn sync_deckbuilder_role(&mut self, is_admin: bool) {
+        self.deckbuilder.rule0_editor.role = if is_admin {
+            LobbyRole::Admin
+        } else {
+            LobbyRole::Player
+        };
+    }
+
+    /// Returns a human-readable deck slug derived from the active Deckbuilder deck title.
+    #[must_use]
+    pub fn active_custom_deck_slug(&self) -> String {
+        format!("custom:{}", slugify_deck_name(&self.deckbuilder.deck_name))
+    }
+
+    /// Serializes and dispatches `rule0_draft` through the Lobby Admin ruleset pipeline.
+    pub fn apply_rule0_draft(&mut self) {
+        let draft = self.rule0_draft.clone();
+        match serde_json::to_string(&draft) {
+            Ok(ruleset_json) => {
+                self.process_input(ArenaUiInput::ApplyLobbyRulesetRequested { ruleset_json });
+            }
+            Err(err) => self.push_rules_error("SERIALIZE_FAILED", err.to_string()),
+        }
+    }
+
+    /// Ensures the active draft format matches the baseline rules of `format_slug`.
+    pub fn set_rule0_draft_format(&mut self, format_slug: &str) {
+        let fmt = engine_format_from_slug(format_slug);
+        self.rule0_draft = crate::ruleset_bridge::baseline_config_for_format(fmt);
         self.ui_revision = self.ui_revision.saturating_add(1);
     }
 }

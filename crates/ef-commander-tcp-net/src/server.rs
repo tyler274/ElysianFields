@@ -435,6 +435,55 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 }
                 None
             }
+            WireMessage::UpdateLobbyRuleset { ruleset_json } => {
+                let Some(seat) = auth_seat else {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    return Some("must join or reconnect before updating ruleset".to_string());
+                };
+                let admin_seat = self.merged_lobby_snapshot().host_seat.unwrap_or(0);
+                if seat != admin_seat {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    let reason = format!(
+                        "unauthorized ruleset update: only lobby admin seat {admin_seat} may modify Rule-0 (got seat {seat})"
+                    );
+                    self.send_to_conn(conn_id, &WireMessage::CommandRejected { reason });
+                    return None;
+                }
+                match self.handler.on_update_ruleset(seat, &ruleset_json) {
+                    Ok(effective_json) => {
+                        self.broadcast_all(&WireMessage::RulesetUpdated {
+                            ruleset_json: effective_json,
+                        });
+                        self.broadcast_lobby();
+                    }
+                    Err(reason) => {
+                        self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                        self.send_to_conn(conn_id, &WireMessage::CommandRejected { reason });
+                    }
+                }
+                None
+            }
+            WireMessage::SubmitCustomDeck { deck_json } => {
+                let Some(seat) = auth_seat else {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    return Some("must join or reconnect before submitting a deck".to_string());
+                };
+                match self.handler.on_submit_custom_deck(seat, &deck_json) {
+                    Ok((deck_id, deck_name)) => {
+                        self.broadcast_all(&WireMessage::CustomDeckAccepted {
+                            seat,
+                            deck_id,
+                            deck_name,
+                        });
+                        self.broadcast_lobby();
+                    }
+                    Err(reason) => {
+                        self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                        self.send_to_conn(conn_id, &WireMessage::CommandRejected { reason });
+                    }
+                }
+                None
+            }
             WireMessage::Command { payload_json } => {
                 let Some(seat) = auth_seat else {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
@@ -465,6 +514,8 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
             | WireMessage::MatchStarted { .. }
             | WireMessage::Snapshot { .. }
             | WireMessage::CommandRejected { .. }
+            | WireMessage::RulesetUpdated { .. }
+            | WireMessage::CustomDeckAccepted { .. }
             | WireMessage::PeerDisconnected { .. }
             | WireMessage::PeerReconnected { .. }
             | WireMessage::Pong { .. }
@@ -533,6 +584,9 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 lobby: lobby.clone(),
             },
         );
+        if let Some(ruleset_json) = self.handler.ruleset_json() {
+            self.send_to_conn(conn_id, &WireMessage::RulesetUpdated { ruleset_json });
+        }
         self.broadcast_to_others(conn_id, &WireMessage::LobbyUpdate { lobby });
         None
     }
@@ -598,6 +652,9 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 snapshot_json,
             },
         );
+        if let Some(ruleset_json) = self.handler.ruleset_json() {
+            self.send_to_conn(conn_id, &WireMessage::RulesetUpdated { ruleset_json });
+        }
         self.broadcast_to_others(conn_id, &WireMessage::PeerReconnected { seat });
         self.broadcast_to_others(conn_id, &WireMessage::LobbyUpdate { lobby });
         None

@@ -25,12 +25,17 @@ use bevy::ui::{
     AlignItems, BackgroundColor, BorderColor, FlexDirection, FlexWrap, JustifyContent, Node,
     Overflow, Pressed, UiRect, Val,
 };
+use ef_arena_deckbuilder_ui::{
+    CollectionSort, DeckPaneSection, DeckbuilderInput, FormatId as DbFormatId, LegalityFilter,
+};
 use ef_arena_gui_state::{
     ArenaScreen, ArenaUiInput, CombatStepMode, GuiCardView, LegalityStatus, LobbySeatStatus,
     PhaseStop, SeatKind, TargetMode, ToastSeverity, TokenClusterView,
 };
+use ef_mtg_rules::Color as ManaColor;
 
 use crate::plugin::ArenaGuiSessionResource;
+use crate::ruleset_bridge::QUICK_RULE0_CARDS;
 
 // Dark-fantasy MTG Arena palette (sRGB).
 const COLOR_BG: Color = Color::srgb(0.05, 0.07, 0.10);
@@ -43,6 +48,7 @@ const COLOR_PANEL_PRESSED: Color = Color::srgb(0.24, 0.32, 0.44);
 const COLOR_GOLD: Color = Color::srgb(0.79, 0.64, 0.30);
 const COLOR_EMERALD: Color = Color::srgb(0.20, 0.83, 0.60);
 const COLOR_AMBER: Color = Color::srgb(0.96, 0.62, 0.04);
+const COLOR_TEAL: Color = Color::srgb(0.18, 0.83, 0.75);
 const COLOR_SAPPHIRE: Color = Color::srgb(0.22, 0.74, 0.97);
 const COLOR_CRIMSON: Color = Color::srgb(0.86, 0.15, 0.15);
 const COLOR_TEXT: Color = Color::srgb(0.93, 0.95, 0.98);
@@ -132,6 +138,42 @@ pub enum ArenaButtonAction {
     Rematch,
     /// Return to the main menu.
     ReturnToMenu,
+    /// Open the MTG Arena Deckbuilder screen.
+    OpenDeckbuilder,
+    /// Close the Deckbuilder screen and return to Main Menu or Lobby.
+    CloseDeckbuilder,
+    /// Toggle the Lobby Admin Rule-0 Editor panel.
+    ToggleRule0Panel,
+    /// Select a format preset inside the Rule-0 Editor draft (admin only).
+    Rule0SelectFormat(String),
+    /// Toggle a boolean Rule-0 policy knob in the draft (admin only).
+    Rule0TogglePolicy(String),
+    /// Toggle a card between unbanned / default inside the Rule-0 draft.
+    Rule0ToggleUnbanCard(String),
+    /// Toggle a card between house-banned / default inside the Rule-0 draft.
+    Rule0ToggleHouseBanCard(String),
+    /// Set draft copy limit (`None` = unlimited, `Some(1)` = singleton, `Some(4)` = playset).
+    Rule0SetCopyLimit(Option<u32>),
+    /// Set draft deck size (`min`, `max`).
+    Rule0SetDeckSize { min: u32, max: Option<u32> },
+    /// Set draft starting life total.
+    Rule0SetStartingLife(i32),
+    /// Set draft max mana value cap (`None` = uncapped).
+    Rule0SetMaxMv(Option<u32>),
+    /// Apply the current Rule-0 draft to the lobby (server enforces admin seat).
+    Rule0Apply,
+    /// Dispatch a typed input directly into the Deckbuilder ViewModel.
+    DeckbuilderAction(DeckbuilderInput),
+    /// Toggle visibility of the MTGA Import/Export text box panel.
+    ToggleMtgaBox,
+    /// Import the current MTGA import text buffer into the active deck.
+    ImportMtgaBuffer,
+    /// Load the built-in sample Commander MTGA decklist into the import buffer.
+    LoadSampleMtgaBuffer,
+    /// Export the active decklist and submit it for use in the lobby/solo game.
+    UseDeckInLobby,
+    /// Change collection browser page by `delta` (`-1` or `+1`).
+    DeckbuilderPage(i32),
 }
 
 /// Startup system spawning the root `bevy::ui` container.
@@ -238,6 +280,164 @@ pub fn arena_handle_button_interactions(
             ArenaButtonAction::DismissToast(id) => ArenaUiInput::DismissToast { toast_id: *id },
             ArenaButtonAction::Rematch => ArenaUiInput::ClickRematch,
             ArenaButtonAction::ReturnToMenu => ArenaUiInput::ClickReturnToMenu,
+            ArenaButtonAction::OpenDeckbuilder => ArenaUiInput::OpenDeckbuilder,
+            ArenaButtonAction::CloseDeckbuilder => ArenaUiInput::CloseDeckbuilder,
+            ArenaButtonAction::ToggleRule0Panel => {
+                session.rule0_panel_open = !session.rule0_panel_open;
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                ArenaUiInput::ToggleRule0Panel
+            }
+            ArenaButtonAction::Rule0SelectFormat(slug) => {
+                session.set_rule0_draft_format(slug);
+                continue;
+            }
+            ArenaButtonAction::Rule0TogglePolicy(key) => {
+                match key.as_str() {
+                    "disable_banlist" => {
+                        session.rule0_draft.disable_banlist = !session.rule0_draft.disable_banlist;
+                    }
+                    "enforce_color_identity" => {
+                        session.rule0_draft.enforce_color_identity =
+                            !session.rule0_draft.enforce_color_identity;
+                    }
+                    "hybrid_either" => {
+                        session.rule0_draft.hybrid_counts_as_either_color =
+                            !session.rule0_draft.hybrid_counts_as_either_color;
+                    }
+                    "planeswalker_cmdr" => {
+                        session.rule0_draft.allow_planeswalker_commander =
+                            !session.rule0_draft.allow_planeswalker_commander;
+                    }
+                    "any_creature_cmdr" => {
+                        session.rule0_draft.allow_any_creature_commander =
+                            !session.rule0_draft.allow_any_creature_commander;
+                    }
+                    "free_tax" => {
+                        session.rule0_draft.free_commander_tax =
+                            !session.rule0_draft.free_commander_tax;
+                    }
+                    _ => {}
+                }
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0ToggleUnbanCard(card_name) => {
+                let target_lower = card_name.trim().to_ascii_lowercase();
+                let existed = session
+                    .rule0_draft
+                    .unbanned_cards
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(&target_lower));
+                session
+                    .rule0_draft
+                    .unbanned_cards
+                    .retain(|c| !c.eq_ignore_ascii_case(&target_lower));
+                if !existed {
+                    session
+                        .rule0_draft
+                        .house_banned_cards
+                        .retain(|c| !c.eq_ignore_ascii_case(&target_lower));
+                    session
+                        .rule0_draft
+                        .unbanned_cards
+                        .insert(card_name.trim().to_owned());
+                }
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0ToggleHouseBanCard(card_name) => {
+                let target_lower = card_name.trim().to_ascii_lowercase();
+                let existed = session
+                    .rule0_draft
+                    .house_banned_cards
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(&target_lower));
+                session
+                    .rule0_draft
+                    .house_banned_cards
+                    .retain(|c| !c.eq_ignore_ascii_case(&target_lower));
+                if !existed {
+                    session
+                        .rule0_draft
+                        .unbanned_cards
+                        .retain(|c| !c.eq_ignore_ascii_case(&target_lower));
+                    session
+                        .rule0_draft
+                        .house_banned_cards
+                        .insert(card_name.trim().to_owned());
+                }
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0SetCopyLimit(limit) => {
+                session.rule0_draft.copy_limit_override = *limit;
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0SetDeckSize { min, max } => {
+                session.rule0_draft.min_deck_size = *min;
+                session.rule0_draft.max_deck_size = *max;
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0SetStartingLife(life) => {
+                session.rule0_draft.starting_life = *life;
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0SetMaxMv(max_mv) => {
+                session.rule0_draft.max_mana_value = *max_mv;
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::Rule0Apply => {
+                session.apply_rule0_draft();
+                continue;
+            }
+            ArenaButtonAction::DeckbuilderAction(db_input) => {
+                session.apply_deckbuilder_input(db_input.clone());
+                continue;
+            }
+            ArenaButtonAction::ToggleMtgaBox => {
+                session.show_mtga_box = !session.show_mtga_box;
+                session.mtga_export_preview = session.deckbuilder.export_mtga_text();
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::ImportMtgaBuffer => {
+                let text = session.mtga_import_buffer.clone();
+                session.apply_deckbuilder_input(DeckbuilderInput::ImportMtgaText { text });
+                continue;
+            }
+            ArenaButtonAction::LoadSampleMtgaBuffer => {
+                session.mtga_import_buffer =
+                    crate::ruleset_bridge::SAMPLE_MTGA_COMMANDER_IMPORT.to_owned();
+                session.show_mtga_box = true;
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::UseDeckInLobby => {
+                let mtga_text = session.deckbuilder.export_mtga_text();
+                let deck_name = session.deckbuilder.deck_name.clone();
+                let deck_id = session.active_custom_deck_slug();
+                ArenaUiInput::UseDeckInLobby {
+                    deck_id,
+                    deck_name,
+                    mtga_text,
+                }
+            }
+            ArenaButtonAction::DeckbuilderPage(delta) => {
+                if *delta < 0 {
+                    session.collection_page = session
+                        .collection_page
+                        .saturating_sub(delta.unsigned_abs() as usize);
+                } else {
+                    session.collection_page =
+                        session.collection_page.saturating_add(*delta as usize);
+                }
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
         };
         session.queue_input(input);
     }
@@ -297,6 +497,7 @@ pub fn arena_sync_ui_tree(
                 ArenaScreen::MulliganModal => spawn_mulligan_modal(parent, &session),
                 ArenaScreen::LiveTabletop => spawn_live_tabletop(parent, &session),
                 ArenaScreen::MatchSummary => spawn_match_summary(parent, &session),
+                ArenaScreen::Deckbuilder => spawn_deckbuilder(parent, &session),
             }
         });
     });
@@ -447,6 +648,13 @@ fn spawn_main_menu(parent: &mut ChildSpawnerCommands, session: &ArenaGuiSessionR
                         "Join Pod",
                         ArenaButtonAction::JoinPod,
                         COLOR_SAPPHIRE,
+                        COLOR_PANEL_ALT,
+                    );
+                    spawn_button(
+                        row,
+                        "Deckbuilder",
+                        ArenaButtonAction::OpenDeckbuilder,
+                        COLOR_TEAL,
                         COLOR_PANEL_ALT,
                     );
                 });
@@ -631,12 +839,32 @@ fn spawn_lobby(parent: &mut ChildSpawnerCommands, session: &ArenaGuiSessionResou
                 }
                 spawn_button(
                     row,
+                    "Deckbuilder",
+                    ArenaButtonAction::OpenDeckbuilder,
+                    COLOR_TEAL,
+                    COLOR_PANEL_ALT,
+                );
+                spawn_button(
+                    row,
+                    if session.rule0_panel_open {
+                        "Hide Rule-0 Panel"
+                    } else {
+                        "Rule-0 Ruleset"
+                    },
+                    ArenaButtonAction::ToggleRule0Panel,
+                    COLOR_GOLD,
+                    COLOR_PANEL_ALT,
+                );
+                spawn_button(
+                    row,
                     "Return to Menu",
                     ArenaButtonAction::ReturnToMenu,
                     COLOR_BORDER_MUTED,
                     COLOR_PANEL_ALT,
                 );
             });
+
+            spawn_lobby_rule0_panel(node, session);
         });
 }
 
@@ -1421,6 +1649,969 @@ fn spawn_match_summary(parent: &mut ChildSpawnerCommands, session: &ArenaGuiSess
                     COLOR_BORDER_MUTED,
                     COLOR_PANEL_ALT,
                 );
+            });
+        });
+}
+
+fn spawn_lobby_rule0_panel(parent: &mut ChildSpawnerCommands, session: &ArenaGuiSessionResource) {
+    let lobby = &session.gui.lobby;
+    let is_admin = lobby.local_is_host();
+    let active = &session.active_ruleset;
+    let draft = &session.rule0_draft;
+
+    parent
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(10.0)),
+                row_gap: Val::Px(6.0),
+                border: UiRect::all(Val::Px(1.5)),
+                ..Default::default()
+            },
+            BackgroundColor(COLOR_PANEL_ALT),
+            BorderColor::all(if is_admin { COLOR_GOLD } else { COLOR_TEAL }),
+        ))
+        .with_children(|panel| {
+            let role_tag = if is_admin {
+                "ADMIN EDIT"
+            } else {
+                "READ-ONLY (Host Controls Rule-0)"
+            };
+            spawn_label(
+                panel,
+                format!(
+                    "Format: {}  |  Life: {}  |  Deck: {}{}  |  Copy Cap: {}  |  Color ID: {}  |  Banlist: {}  |  [{role_tag}]",
+                    active.ruleset.display_name,
+                    active.ruleset.starting_life,
+                    active.ruleset.deck_size.min_deck_size,
+                    active
+                        .ruleset
+                        .deck_size
+                        .max_deck_size
+                        .map_or_else(|| "+".to_owned(), |m| format!("-{m}")),
+                    active
+                        .ruleset
+                        .deck_size
+                        .copy_limit
+                        .map_or_else(|| "Unl".to_owned(), |c| c.to_string()),
+                    if active.ruleset.commander.color_identity.enforce_color_identity {
+                        "ON"
+                    } else {
+                        "OFF"
+                    },
+                    if active.banlist_disabled { "OFF" } else { "ON" },
+                ),
+                12.0,
+                COLOR_TEXT,
+            );
+
+            if !active.rule0_diffs.is_empty() {
+                let badges = active
+                    .rule0_diffs
+                    .iter()
+                    .map(|d| d.summary.as_str())
+                    .collect::<Vec<_>>()
+                    .join("  •  ");
+                spawn_label(
+                    panel,
+                    format!("Active Rule-0 Overrides: {badges}"),
+                    11.0,
+                    COLOR_TEAL,
+                );
+            }
+
+            if !session.rule0_panel_open {
+                return;
+            }
+
+            if !is_admin {
+                spawn_label(
+                    panel,
+                    format!(
+                        "Viewing live ruleset hash {:#018x}. Only host seat {} may modify format or Rule-0 settings.",
+                        active.effective_ruleset_hash, lobby.host_seat
+                    ),
+                    11.0,
+                    COLOR_TEXT_MUTED,
+                );
+                return;
+            }
+
+            // Format Preset Selector
+            spawn_label(panel, "Format Preset", 12.0, COLOR_GOLD);
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(4.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    for fmt in ef_format_ruleset_engine::FormatId::ALL {
+                        let slug = fmt.slug();
+                        let selected = draft.format_id == slug;
+                        spawn_button(
+                            row,
+                            fmt.display_name(),
+                            ArenaButtonAction::Rule0SelectFormat(slug.to_owned()),
+                            if selected {
+                                COLOR_EMERALD
+                            } else {
+                                COLOR_BORDER_MUTED
+                            },
+                            if selected { COLOR_PANEL_HOVER } else { COLOR_CARD },
+                        );
+                    }
+                });
+
+            // Rule-0 Toggle Knobs
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(4.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    let toggles = [
+                        ("disable_banlist", "Disable Banlist", draft.disable_banlist),
+                        ("enforce_color_identity", "Color Identity", draft.enforce_color_identity),
+                        ("hybrid_either", "Hybrid Either", draft.hybrid_counts_as_either_color),
+                        ("planeswalker_cmdr", "PW Cmdr", draft.allow_planeswalker_commander),
+                        ("any_creature_cmdr", "Any Creature Cmdr", draft.allow_any_creature_commander),
+                        ("free_tax", "Free Cmdr Tax", draft.free_commander_tax),
+                    ];
+                    for (key, label, on) in toggles {
+                        spawn_button(
+                            row,
+                            format!("{label}: {}", if on { "ON" } else { "OFF" }),
+                            ArenaButtonAction::Rule0TogglePolicy(key.to_owned()),
+                            if on { COLOR_TEAL } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                    }
+                });
+
+            // Numeric Rule-0 Presets (Copy Limit, Deck Size, Starting Life, Max MV)
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(4.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    for (lbl, limit) in [("Singleton (1)", Some(1)), ("4-of", Some(4)), ("Unl Copies", None)] {
+                        let on = draft.copy_limit_override == limit;
+                        spawn_button(
+                            row,
+                            lbl,
+                            ArenaButtonAction::Rule0SetCopyLimit(limit),
+                            if on { COLOR_GOLD } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                    }
+                    for (lbl, min, max) in [
+                        ("50 Cards", 50, Some(50)),
+                        ("60+ Cards", 60, None),
+                        ("100 Cards", 100, Some(100)),
+                    ] {
+                        let on = draft.min_deck_size == min && draft.max_deck_size == max;
+                        spawn_button(
+                            row,
+                            lbl,
+                            ArenaButtonAction::Rule0SetDeckSize { min, max },
+                            if on { COLOR_GOLD } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                    }
+                    for life in [20, 25, 40, 60] {
+                        let on = draft.starting_life == life;
+                        spawn_button(
+                            row,
+                            format!("{life} Life"),
+                            ArenaButtonAction::Rule0SetStartingLife(life),
+                            if on { COLOR_GOLD } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                    }
+                    for (lbl, cap) in [("Any MV", None), ("MV<=3", Some(3)), ("MV<=5", Some(5))] {
+                        let on = draft.max_mana_value == cap;
+                        spawn_button(
+                            row,
+                            lbl,
+                            ArenaButtonAction::Rule0SetMaxMv(cap),
+                            if on { COLOR_GOLD } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                    }
+                });
+
+            // Quick Unban / House-Ban Iconic Card Toggles
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(4.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    for &card_name in QUICK_RULE0_CARDS {
+                        let key = card_name.to_ascii_lowercase();
+                        let unbanned = draft
+                            .unbanned_cards
+                            .iter()
+                            .any(|c| c.eq_ignore_ascii_case(&key));
+                        let banned = draft
+                            .house_banned_cards
+                            .iter()
+                            .any(|c| c.eq_ignore_ascii_case(&key));
+                        spawn_button(
+                            row,
+                            if unbanned {
+                                format!("Unban ON: {card_name}")
+                            } else {
+                                format!("Unban {card_name}")
+                            },
+                            ArenaButtonAction::Rule0ToggleUnbanCard(card_name.to_owned()),
+                            if unbanned { COLOR_TEAL } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                        spawn_button(
+                            row,
+                            if banned {
+                                format!("Ban ON: {card_name}")
+                            } else {
+                                format!("Ban {card_name}")
+                            },
+                            ArenaButtonAction::Rule0ToggleHouseBanCard(card_name.to_owned()),
+                            if banned { COLOR_CRIMSON } else { COLOR_BORDER_MUTED },
+                            COLOR_CARD,
+                        );
+                    }
+                });
+
+            // Apply Button
+            panel
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: Val::Px(10.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    spawn_button(
+                        row,
+                        "Apply Ruleset",
+                        ArenaButtonAction::Rule0Apply,
+                        COLOR_EMERALD,
+                        COLOR_PANEL_PRESSED,
+                    );
+                    spawn_label(
+                        row,
+                        format!("Draft: {}  |  Life: {}", draft.format_id, draft.starting_life),
+                        11.0,
+                        COLOR_TEXT_MUTED,
+                    );
+                });
+        });
+}
+
+fn spawn_deckbuilder(parent: &mut ChildSpawnerCommands, session: &ArenaGuiSessionResource) {
+    let db = &session.deckbuilder;
+    let deck_view = db.active_deck_view();
+    let analytics = &db.analytics;
+    let legality = &db.legality;
+    let all_rows = db.collection_rows();
+    const PAGE_SIZE: usize = 8;
+    let total_pages = all_rows.len().div_ceil(PAGE_SIZE).max(1);
+    let page = session.collection_page.min(total_pages - 1);
+    let start = page * PAGE_SIZE;
+    let visible_rows = &all_rows[start..all_rows.len().min(start + PAGE_SIZE)];
+
+    parent
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(Val::Px(12.0)),
+                row_gap: Val::Px(8.0),
+                border: UiRect::all(Val::Px(1.5)),
+                overflow: Overflow::clip(),
+                ..Default::default()
+            },
+            BackgroundColor(COLOR_PANEL),
+            BorderColor::all(COLOR_GOLD),
+        ))
+        .with_children(|root| {
+            // --- Header & Actions ---
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Row,
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: Val::Px(8.0),
+                row_gap: Val::Px(4.0),
+                ..Default::default()
+            })
+            .with_children(|bar| {
+                spawn_label(
+                    bar,
+                    format!(
+                        "MTG Arena Deckbuilder — {} ({})  [{}]",
+                        deck_view.deck_name,
+                        deck_view.count_indicator.label,
+                        db.format.display_name(),
+                    ),
+                    17.0,
+                    COLOR_GOLD,
+                );
+                let pill_color = if legality.is_legal {
+                    COLOR_EMERALD
+                } else {
+                    COLOR_CRIMSON
+                };
+                spawn_label(
+                    bar,
+                    if legality.is_legal {
+                        "LEGAL".to_owned()
+                    } else {
+                        format!("{} ERROR(S)", legality.error_count)
+                    },
+                    13.0,
+                    pill_color,
+                );
+                spawn_button(
+                    bar,
+                    if session.show_mtga_box {
+                        "Hide MTGA Box"
+                    } else {
+                        "MTGA Import/Export"
+                    },
+                    ArenaButtonAction::ToggleMtgaBox,
+                    COLOR_SAPPHIRE,
+                    COLOR_PANEL_ALT,
+                );
+                spawn_button(
+                    bar,
+                    "Save Deck",
+                    ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::SaveCurrentDeck),
+                    COLOR_GOLD,
+                    COLOR_PANEL_ALT,
+                );
+                spawn_button(
+                    bar,
+                    "Use in Lobby",
+                    ArenaButtonAction::UseDeckInLobby,
+                    COLOR_EMERALD,
+                    COLOR_PANEL_ALT,
+                );
+                spawn_button(
+                    bar,
+                    "Back",
+                    ArenaButtonAction::CloseDeckbuilder,
+                    COLOR_BORDER_MUTED,
+                    COLOR_PANEL_ALT,
+                );
+            });
+
+            // --- Format Picker Row ---
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: Val::Px(4.0),
+                row_gap: Val::Px(4.0),
+                ..Default::default()
+            })
+            .with_children(|row| {
+                for fmt in DbFormatId::ALL {
+                    let active = db.format == fmt;
+                    spawn_button(
+                        row,
+                        fmt.display_name(),
+                        ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::SelectFormat {
+                            format: fmt,
+                        }),
+                        if active {
+                            COLOR_EMERALD
+                        } else {
+                            COLOR_BORDER_MUTED
+                        },
+                        if active {
+                            COLOR_PANEL_HOVER
+                        } else {
+                            COLOR_CARD
+                        },
+                    );
+                }
+            });
+
+            // --- Filter Bar (Search presets, Color Pips, Legality Pills, Sort) ---
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: Val::Px(5.0),
+                row_gap: Val::Px(4.0),
+                ..Default::default()
+            })
+            .with_children(|row| {
+                for (lbl, color) in [
+                    ("W", ManaColor::White),
+                    ("U", ManaColor::Blue),
+                    ("B", ManaColor::Black),
+                    ("R", ManaColor::Red),
+                    ("G", ManaColor::Green),
+                ] {
+                    let on = db.filter.color_pips.colors.contains(color);
+                    spawn_button(
+                        row,
+                        lbl,
+                        ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::ToggleColorPip {
+                            color,
+                        }),
+                        if on { COLOR_GOLD } else { COLOR_BORDER_MUTED },
+                        COLOR_CARD,
+                    );
+                }
+                spawn_button(
+                    row,
+                    "C",
+                    ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::ToggleColorlessPip),
+                    if db.filter.color_pips.colorless {
+                        COLOR_GOLD
+                    } else {
+                        COLOR_BORDER_MUTED
+                    },
+                    COLOR_CARD,
+                );
+                for (lbl, flt) in [
+                    ("All", LegalityFilter::All),
+                    ("Legal", LegalityFilter::LegalOnly),
+                    ("Illegal", LegalityFilter::BannedOrIllegal),
+                    ("Rule-0", LegalityFilter::Rule0Unbanned),
+                ] {
+                    let on = db.filter.legality == flt;
+                    spawn_button(
+                        row,
+                        lbl,
+                        ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::SetLegalityFilter {
+                            filter: flt,
+                        }),
+                        if on { COLOR_TEAL } else { COLOR_BORDER_MUTED },
+                        COLOR_CARD,
+                    );
+                }
+                spawn_button(
+                    row,
+                    if db.filter.commander_only {
+                        "Cmdr Only: ON"
+                    } else {
+                        "Cmdr Only"
+                    },
+                    ArenaButtonAction::DeckbuilderAction(
+                        DeckbuilderInput::SetCommanderOnlyFilter {
+                            enabled: !db.filter.commander_only,
+                        },
+                    ),
+                    if db.filter.commander_only {
+                        COLOR_GOLD
+                    } else {
+                        COLOR_BORDER_MUTED
+                    },
+                    COLOR_CARD,
+                );
+                let next_sort = match db.filter.sort_by {
+                    CollectionSort::ManaValue => CollectionSort::Name,
+                    CollectionSort::Name => CollectionSort::Rarity,
+                    CollectionSort::Rarity => CollectionSort::Color,
+                    CollectionSort::Color => CollectionSort::ManaValue,
+                };
+                spawn_button(
+                    row,
+                    format!("Sort: {:?}", db.filter.sort_by),
+                    ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::SetSortBy {
+                        sort_by: next_sort,
+                    }),
+                    COLOR_SAPPHIRE,
+                    COLOR_CARD,
+                );
+                for (lbl, q) in [
+                    ("Find: Sol", "Sol"),
+                    ("Find: Lotus", "Lotus"),
+                    ("Find: Mana", "Mana"),
+                ] {
+                    spawn_button(
+                        row,
+                        lbl,
+                        ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::SetSearchText {
+                            text: q.to_owned(),
+                        }),
+                        COLOR_BORDER_MUTED,
+                        COLOR_PANEL_ALT,
+                    );
+                }
+                spawn_button(
+                    row,
+                    "Reset Filters",
+                    ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::ResetFilters),
+                    COLOR_BORDER_MUTED,
+                    COLOR_PANEL_ALT,
+                );
+            });
+
+            // --- Optional MTGA Import/Export Panel ---
+            if session.show_mtga_box {
+                root.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::all(Val::Px(8.0)),
+                        row_gap: Val::Px(4.0),
+                        border: UiRect::all(Val::Px(1.5)),
+                        ..Default::default()
+                    },
+                    BackgroundColor(COLOR_PANEL_ALT),
+                    BorderColor::all(COLOR_SAPPHIRE),
+                ))
+                .with_children(|mtga| {
+                    spawn_label(mtga, "MTGA Import / Export Text", 12.0, COLOR_SAPPHIRE);
+                    let preview_lines: String = session
+                        .mtga_export_preview
+                        .lines()
+                        .take(6)
+                        .collect::<Vec<_>>()
+                        .join("  |  ");
+                    spawn_label(
+                        mtga,
+                        format!("Export: {preview_lines}"),
+                        10.0,
+                        COLOR_TEXT_MUTED,
+                    );
+                    mtga.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(6.0),
+                        ..Default::default()
+                    })
+                    .with_children(|row| {
+                        spawn_button(
+                            row,
+                            "Load Sample Commander",
+                            ArenaButtonAction::LoadSampleMtgaBuffer,
+                            COLOR_GOLD,
+                            COLOR_CARD,
+                        );
+                        spawn_button(
+                            row,
+                            "Import Buffer",
+                            ArenaButtonAction::ImportMtgaBuffer,
+                            COLOR_EMERALD,
+                            COLOR_CARD,
+                        );
+                        spawn_button(
+                            row,
+                            "Export Active Deck",
+                            ArenaButtonAction::DeckbuilderAction(DeckbuilderInput::ExportMtgaText),
+                            COLOR_SAPPHIRE,
+                            COLOR_CARD,
+                        );
+                    });
+                });
+            }
+
+            // --- Main Two-Column Area (Collection Browser + Active Deck/Curve/Legality) ---
+            root.spawn(Node {
+                width: Val::Percent(100.0),
+                flex_grow: 1.0,
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(10.0),
+                overflow: Overflow::clip(),
+                ..Default::default()
+            })
+            .with_children(|cols| {
+                // LEFT: Card Catalog / Collection Browser
+                cols.spawn((
+                    Node {
+                        flex_grow: 1.2,
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::all(Val::Px(8.0)),
+                        row_gap: Val::Px(4.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        overflow: Overflow::clip(),
+                        ..Default::default()
+                    },
+                    BackgroundColor(COLOR_BG),
+                    BorderColor::all(COLOR_BORDER_MUTED),
+                ))
+                .with_children(|left| {
+                    left.spawn(Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Row,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        ..Default::default()
+                    })
+                    .with_children(|hdr| {
+                        spawn_label(
+                            hdr,
+                            format!(
+                                "Card Catalog — {} match(es)  (Page {}/{total_pages})",
+                                all_rows.len(),
+                                page + 1
+                            ),
+                            13.0,
+                            COLOR_GOLD,
+                        );
+                        hdr.spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            column_gap: Val::Px(4.0),
+                            ..Default::default()
+                        })
+                        .with_children(|pager| {
+                            spawn_button(
+                                pager,
+                                "Prev",
+                                ArenaButtonAction::DeckbuilderPage(-1),
+                                COLOR_BORDER_MUTED,
+                                COLOR_CARD,
+                            );
+                            spawn_button(
+                                pager,
+                                "Next",
+                                ArenaButtonAction::DeckbuilderPage(1),
+                                COLOR_BORDER_MUTED,
+                                COLOR_CARD,
+                            );
+                        });
+                    });
+
+                    for card in visible_rows {
+                        let badge_color = match card.badge_tone {
+                            ef_arena_deckbuilder_ui::BadgeTone::Green => COLOR_EMERALD,
+                            ef_arena_deckbuilder_ui::BadgeTone::Red => COLOR_CRIMSON,
+                            ef_arena_deckbuilder_ui::BadgeTone::Amber => COLOR_AMBER,
+                            ef_arena_deckbuilder_ui::BadgeTone::Teal => COLOR_TEAL,
+                        };
+                        left.spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                flex_direction: FlexDirection::Row,
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
+                                column_gap: Val::Px(6.0),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..Default::default()
+                            },
+                            BackgroundColor(COLOR_CARD),
+                            BorderColor::all(badge_color),
+                        ))
+                        .with_children(|r| {
+                            spawn_label(
+                                r,
+                                format!(
+                                    "[{}] {}  ({})  MV {}  {}",
+                                    card.badge.label(),
+                                    card.name,
+                                    card.color_identity_label,
+                                    card.mana_value,
+                                    if card.copies_in_deck > 0 {
+                                        format!("x{}", card.copies_in_deck)
+                                    } else {
+                                        String::new()
+                                    },
+                                ),
+                                11.0,
+                                badge_color,
+                            );
+                            r.spawn(Node {
+                                flex_direction: FlexDirection::Row,
+                                column_gap: Val::Px(4.0),
+                                ..Default::default()
+                            })
+                            .with_children(|btns| {
+                                if card.can_be_commander {
+                                    spawn_button(
+                                        btns,
+                                        "Cmdr",
+                                        ArenaButtonAction::DeckbuilderAction(
+                                            DeckbuilderInput::SetCommander {
+                                                card_name: card.name.clone(),
+                                            },
+                                        ),
+                                        COLOR_GOLD,
+                                        COLOR_PANEL_ALT,
+                                    );
+                                }
+                                spawn_button(
+                                    btns,
+                                    "+Main",
+                                    ArenaButtonAction::DeckbuilderAction(
+                                        DeckbuilderInput::AddCard {
+                                            section: DeckPaneSection::Mainboard,
+                                            card_name: card.name.clone(),
+                                            quantity: 1,
+                                        },
+                                    ),
+                                    COLOR_EMERALD,
+                                    COLOR_PANEL_ALT,
+                                );
+                                spawn_button(
+                                    btns,
+                                    "+SB",
+                                    ArenaButtonAction::DeckbuilderAction(
+                                        DeckbuilderInput::AddCard {
+                                            section: DeckPaneSection::Sideboard,
+                                            card_name: card.name.clone(),
+                                            quantity: 1,
+                                        },
+                                    ),
+                                    COLOR_SAPPHIRE,
+                                    COLOR_PANEL_ALT,
+                                );
+                            });
+                        });
+                    }
+                });
+
+                // RIGHT: Active Decklist + Mana Curve + Clickable Legality Diagnostics
+                cols.spawn((
+                    Node {
+                        flex_grow: 1.0,
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::all(Val::Px(8.0)),
+                        row_gap: Val::Px(6.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        overflow: Overflow::clip(),
+                        ..Default::default()
+                    },
+                    BackgroundColor(COLOR_BG),
+                    BorderColor::all(COLOR_BORDER_MUTED),
+                ))
+                .with_children(|right| {
+                    // Commander Slot
+                    let cmdr_label = deck_view
+                        .commander
+                        .as_ref()
+                        .map_or_else(|| "None".to_owned(), |c| c.name.clone());
+                    right
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            flex_direction: FlexDirection::Row,
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Center,
+                            ..Default::default()
+                        })
+                        .with_children(|row| {
+                            spawn_label(row, format!("Commander: {cmdr_label}"), 12.0, COLOR_GOLD);
+                            if deck_view.commander.is_some() {
+                                spawn_button(
+                                    row,
+                                    "Clear",
+                                    ArenaButtonAction::DeckbuilderAction(
+                                        DeckbuilderInput::ClearCommander,
+                                    ),
+                                    COLOR_BORDER_MUTED,
+                                    COLOR_CARD,
+                                );
+                            }
+                        });
+
+                    // Mainboard Rows (bounded to keep UI tree clean)
+                    spawn_label(
+                        right,
+                        format!(
+                            "Mainboard ({})  |  Sideboard ({})  |  Avg MV: {}",
+                            deck_view.count_indicator.mainboard,
+                            deck_view.count_indicator.sideboard,
+                            analytics.format_avg_mv(),
+                        ),
+                        11.0,
+                        COLOR_TEXT_MUTED,
+                    );
+                    for entry in deck_view.mainboard.iter().take(6) {
+                        right
+                            .spawn(Node {
+                                width: Val::Percent(100.0),
+                                flex_direction: FlexDirection::Row,
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                ..Default::default()
+                            })
+                            .with_children(|row| {
+                                spawn_label(
+                                    row,
+                                    format!(
+                                        "{}x {} [{}]",
+                                        entry.quantity,
+                                        entry.name,
+                                        entry.badge.label()
+                                    ),
+                                    11.0,
+                                    if entry.badge.is_illegal() {
+                                        COLOR_CRIMSON
+                                    } else {
+                                        COLOR_TEXT
+                                    },
+                                );
+                                row.spawn(Node {
+                                    flex_direction: FlexDirection::Row,
+                                    column_gap: Val::Px(3.0),
+                                    ..Default::default()
+                                })
+                                .with_children(|btns| {
+                                    spawn_button(
+                                        btns,
+                                        "-",
+                                        ArenaButtonAction::DeckbuilderAction(
+                                            DeckbuilderInput::DecrementCard {
+                                                section: DeckPaneSection::Mainboard,
+                                                card_name: entry.name.clone(),
+                                            },
+                                        ),
+                                        COLOR_BORDER_MUTED,
+                                        COLOR_CARD,
+                                    );
+                                    spawn_button(
+                                        btns,
+                                        "+",
+                                        ArenaButtonAction::DeckbuilderAction(
+                                            DeckbuilderInput::IncrementCard {
+                                                section: DeckPaneSection::Mainboard,
+                                                card_name: entry.name.clone(),
+                                            },
+                                        ),
+                                        COLOR_BORDER_MUTED,
+                                        COLOR_CARD,
+                                    );
+                                });
+                            });
+                    }
+                    if deck_view.mainboard.len() > 6 {
+                        spawn_label(
+                            right,
+                            format!("+{} more mainboard entries", deck_view.mainboard.len() - 6),
+                            10.0,
+                            COLOR_TEXT_MUTED,
+                        );
+                    }
+
+                    // Mana Curve Histogram (0..=7+)
+                    spawn_label(right, "Mana Curve", 12.0, COLOR_SAPPHIRE);
+                    let max_bucket = analytics
+                        .mana_curve
+                        .iter()
+                        .copied()
+                        .max()
+                        .unwrap_or(1)
+                        .max(1);
+                    right
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            height: Val::Px(46.0),
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::FlexEnd,
+                            column_gap: Val::Px(4.0),
+                            ..Default::default()
+                        })
+                        .with_children(|chart| {
+                            for (idx, &count) in analytics.mana_curve.iter().enumerate() {
+                                let bar_h = 6.0 + (count as f32 / max_bucket as f32) * 28.0;
+                                chart
+                                    .spawn(Node {
+                                        flex_grow: 1.0,
+                                        flex_direction: FlexDirection::Column,
+                                        align_items: AlignItems::Center,
+                                        row_gap: Val::Px(1.0),
+                                        ..Default::default()
+                                    })
+                                    .with_children(|col| {
+                                        col.spawn((
+                                            Node {
+                                                width: Val::Percent(80.0),
+                                                height: Val::Px(bar_h),
+                                                ..Default::default()
+                                            },
+                                            BackgroundColor(if count > 0 {
+                                                COLOR_SAPPHIRE
+                                            } else {
+                                                COLOR_BORDER_MUTED
+                                            }),
+                                        ));
+                                        let lbl = if idx == 7 {
+                                            format!("7+:{count}")
+                                        } else {
+                                            format!("{idx}:{count}")
+                                        };
+                                        spawn_label(col, lbl, 9.0, COLOR_TEXT_MUTED);
+                                    });
+                            }
+                        });
+
+                    // Clickable Legality Diagnostics
+                    spawn_label(
+                        right,
+                        format!("Legality Diagnostics ({} issues)", legality.issues.len()),
+                        12.0,
+                        if legality.is_legal {
+                            COLOR_EMERALD
+                        } else {
+                            COLOR_CRIMSON
+                        },
+                    );
+                    for issue in legality.issues.iter().take(4) {
+                        spawn_button(
+                            right,
+                            format!("[{}] {}", issue.badge.label(), issue.message),
+                            ArenaButtonAction::DeckbuilderAction(
+                                DeckbuilderInput::ClickDiagnosticIssue { issue_id: issue.id },
+                            ),
+                            if matches!(
+                                issue.severity,
+                                ef_arena_deckbuilder_ui::DiagnosticSeverity::Error
+                            ) {
+                                COLOR_CRIMSON
+                            } else {
+                                COLOR_TEAL
+                            },
+                            COLOR_CARD,
+                        );
+                    }
+
+                    // Saved Decks Quick Load
+                    if !db.saved_decks.decks.is_empty() {
+                        spawn_label(right, "Saved Decks", 11.0, COLOR_GOLD);
+                        right
+                            .spawn(Node {
+                                flex_direction: FlexDirection::Row,
+                                flex_wrap: FlexWrap::Wrap,
+                                column_gap: Val::Px(4.0),
+                                ..Default::default()
+                            })
+                            .with_children(|row| {
+                                for saved in db.saved_decks.decks.values().take(4) {
+                                    spawn_button(
+                                        row,
+                                        saved.name.clone(),
+                                        ArenaButtonAction::DeckbuilderAction(
+                                            DeckbuilderInput::LoadSavedDeck {
+                                                deck_id: saved.id.clone(),
+                                            },
+                                        ),
+                                        COLOR_GOLD,
+                                        COLOR_PANEL_ALT,
+                                    );
+                                }
+                            });
+                    }
+                });
             });
         });
 }
