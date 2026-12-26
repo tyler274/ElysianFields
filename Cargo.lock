@@ -2429,6 +2429,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-audiobook-cast-export"
+version = "0.1.0"
+dependencies = [
+ "ef-audio-director",
+ "ef-audio-playback-bridge",
+ "ef-release-packager",
+ "ef-voice-cast-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-bevy-renderer"
 version = "0.1.0"
 dependencies = [
@@ -2816,6 +2829,7 @@ dependencies = [
  "ef-asset-streaming",
  "ef-audio-director",
  "ef-audio-playback-bridge",
+ "ef-audiobook-cast-export",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
  "ef-campaign-meta",
@@ -2844,6 +2858,8 @@ dependencies = [
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
+ "ef-hsrmd-stage-compiler",
+ "ef-inscryption-genre-bridge",
  "ef-interactive-duel",
  "ef-lfs-publisher",
  "ef-live-ai-director",
@@ -2951,6 +2967,7 @@ dependencies = [
  "ef-asset-streaming",
  "ef-audio-director",
  "ef-audio-playback-bridge",
+ "ef-audiobook-cast-export",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
  "ef-campaign-meta",
@@ -2977,6 +2994,8 @@ dependencies = [
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
+ "ef-hsrmd-stage-compiler",
+ "ef-inscryption-genre-bridge",
  "ef-interactive-duel",
  "ef-lfs-publisher",
  "ef-live-ai-director",
@@ -3189,6 +3208,33 @@ dependencies = [
  "ef-story-campaign-ux",
  "ef-vfx-timeline",
  "ef-voice-cast-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-hsrmd-stage-compiler"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-story-campaign-complete",
+ "ef-stage3d-core",
+ "ef-stage3d-theater-player",
+ "ef-vfx-timeline",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-inscryption-genre-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-interactive-duel",
+ "ef-playable-shell",
+ "ef-pvpve-betrayal-engine",
+ "ef-roguelike-run-engine",
+ "ef-stage3d-theater-player",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

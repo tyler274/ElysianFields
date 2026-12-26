@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 138, "expected exactly 138 MCP tools");
+    assert_eq!(tools.len(), 142, "expected exactly 142 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -253,6 +253,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_tutorial_campaign_coach_showcase",
         "run_corpus_ingestor_bridge_showcase",
         "check_g45_hud_coach_corpus_readiness",
+        "run_hsrmd_stage_compiler_showcase",
+        "run_audiobook_cast_export_showcase",
+        "run_inscryption_genre_bridge_showcase",
+        "check_g46_hsrmd_audiobook_genre_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -384,7 +388,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(117));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(121));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1295,7 +1299,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(138));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(142));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1311,8 +1315,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(138));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(138));
+    assert_eq!(list_json["count"].as_u64(), Some(142));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(142));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1326,7 +1330,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(117));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(121));
+    assert_eq!(
+        verify_json["checks"][117]["name"].as_str(),
+        Some("g46_hsrmd_stage_compiler_showcase")
+    );
+    assert_eq!(verify_json["checks"][117]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][118]["name"].as_str(),
+        Some("g46_audiobook_cast_export_showcase")
+    );
+    assert_eq!(verify_json["checks"][118]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][119]["name"].as_str(),
+        Some("g46_inscryption_genre_bridge_showcase")
+    );
+    assert_eq!(verify_json["checks"][119]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][120]["name"].as_str(),
+        Some("g46_hsrmd_audiobook_genre_readiness")
+    );
+    assert_eq!(verify_json["checks"][120]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][113]["name"].as_str(),
         Some("g45_tabletop_hud_ux_showcase")
@@ -4527,6 +4551,105 @@ fn g45_tabletop_hud_coach_corpus_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g45 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g46_hsrmd_audiobook_genre_tools_and_cli_work_end_to_end() {
+    let hsrmd = call_tool_rpc(4601, "run_hsrmd_stage_compiler_showcase", json!({}));
+    assert_eq!(hsrmd["passed"].as_bool(), Some(true));
+    assert_eq!(hsrmd["act_id"].as_str(), Some("book-01-act-05"));
+    assert_eq!(hsrmd["campaign_total_acts"].as_u64(), Some(51));
+    assert_eq!(hsrmd["direction_cues_parsed"].as_u64(), Some(5));
+    assert!(hsrmd["omnivoice_tags_extracted"].as_u64().unwrap_or(0) >= 5);
+    assert_eq!(hsrmd["boss_phase_transitions"].as_u64(), Some(1));
+    assert_eq!(hsrmd["skip_duration_ms"].as_u64(), Some(0));
+    assert_eq!(hsrmd["skip_blocking_ms"].as_u64(), Some(0));
+    assert_eq!(hsrmd["spoiler_firewall_passed"].as_bool(), Some(true));
+    assert_eq!(
+        hsrmd["early_leak_blocked_fail_closed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(hsrmd["late_volume_reveal_permitted"].as_bool(), Some(true));
+    assert_eq!(hsrmd["commercial_gate_passed"].as_bool(), Some(true));
+    assert_eq!(hsrmd["deterministic"].as_bool(), Some(true));
+    assert_ne!(hsrmd["normal_digest"].as_u64(), Some(0));
+
+    let audio = call_tool_rpc(4602, "run_audiobook_cast_export_showcase", json!({}));
+    assert_eq!(audio["passed"].as_bool(), Some(true));
+    assert_eq!(audio["all_invariants_passed"].as_bool(), Some(true));
+    assert_eq!(
+        audio["narrator_voice_id"].as_str(),
+        Some("00613a3b-6460-4b4c-81df-13b06418310e")
+    );
+    assert_eq!(audio["commercial_gate_passed"].as_bool(), Some(true));
+    assert_eq!(
+        audio["commercial_blocked_probe_passed"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(audio["commercial_fallback_count"].as_u64(), Some(3));
+    assert_eq!(audio["non_commercial_cloned_count"].as_u64(), Some(3));
+    assert_eq!(audio["pronunciation_lexicon_passed"].as_bool(), Some(true));
+    assert_eq!(audio["sha256_nist_vectors_passed"].as_bool(), Some(true));
+    assert_ne!(
+        audio["manifest_sha256_commercial"].as_str(),
+        audio["manifest_sha256_non_commercial"].as_str()
+    );
+    assert_eq!(audio["deterministic"].as_bool(), Some(true));
+
+    let genre = call_tool_rpc(4603, "run_inscryption_genre_bridge_showcase", json!({}));
+    assert_eq!(genre["passed"].as_bool(), Some(true));
+    assert_eq!(genre["all_checks_passed"].as_bool(), Some(true));
+    assert_eq!(genre["total_genre_nodes"].as_u64(), Some(6));
+    assert_eq!(genre["live_genre_nodes"].as_u64(), Some(5));
+    assert_eq!(genre["legal_transition_edges"].as_u64(), Some(16));
+    assert_eq!(genre["blocked_transition_edges"].as_u64(), Some(20));
+    assert_eq!(genre["zero_ms_skip_verified"].as_bool(), Some(true));
+    assert_eq!(genre["context_preserved_verified"].as_bool(), Some(true));
+    assert_eq!(genre["rollback_verified"].as_bool(), Some(true));
+    assert_eq!(genre["snapshot_restore_verified"].as_bool(), Some(true));
+    assert_eq!(genre["dormant_clinic_isolated"].as_bool(), Some(true));
+    assert_eq!(genre["roguelike_boss_defeated"].as_bool(), Some(true));
+    assert_eq!(genre["pvpve_economy_conserved"].as_bool(), Some(true));
+    assert_eq!(genre["stage3d_skip_blocking_ms"].as_u64(), Some(0));
+    assert_eq!(genre["deterministic"].as_bool(), Some(true));
+    assert_ne!(genre["report_digest"].as_u64(), Some(0));
+
+    let readiness = call_tool_rpc(4604, "check_g46_hsrmd_audiobook_genre_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["hsrmd_stage_compiler_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["audiobook_cast_export_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(readiness["genre_bridge_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["stage", "hsrmd-compile-showcase", "--json"].as_slice(),
+        ["audio", "cast-export-showcase", "--json"].as_slice(),
+        ["genre", "bridge-showcase", "--json"].as_slice(),
+        ["qa", "g46-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g46 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g46 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

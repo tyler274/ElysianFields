@@ -1,0 +1,20 @@
+[package]
+name = "ef-inscryption-genre-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Inscryption-style genre transition bridge uniting Tabletop Duel, Stage3D Play, Roguelike Map, PvPvE Betrayal Lobby, and dormant Clinic minigame."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-playable-shell.workspace = true
+ef-roguelike-run-engine.workspace = true
+ef-pvpve-betrayal-engine.workspace = true
+ef-stage3d-theater-player.workspace = true
+ef-interactive-duel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -886,6 +886,48 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p34.corpus_deterministic);
     assert_ne!(p34.pillar_digest, 0);
 
+    // Pillar 35: Dual-format HSR-MD Stage3D compiler, audiobook cast export & Inscryption genre bridge
+    let p35 = &report.hsrmd_stage3d_audiobook_and_genre_bridge;
+    assert_eq!(p35.status, PillarStatus::Passed);
+    assert!(p35.passed);
+    assert_eq!(p35.hsrmd_act_id, "book-01-act-05");
+    assert_eq!(p35.hsrmd_campaign_total_acts, 51);
+    assert_eq!(p35.hsrmd_direction_cues_parsed, 5);
+    assert!(p35.hsrmd_omnivoice_tags_extracted >= 5);
+    assert_eq!(p35.hsrmd_boss_phase_transitions, 1);
+    assert_eq!(p35.hsrmd_skip_blocking_ms, 0);
+    assert!(p35.hsrmd_spoiler_firewall_passed);
+    assert!(p35.hsrmd_early_leak_blocked_fail_closed);
+    assert!(p35.hsrmd_commercial_gate_passed);
+    assert_ne!(p35.hsrmd_normal_digest, 0);
+    assert!(p35.hsrmd_deterministic);
+    assert_eq!(
+        p35.audio_narrator_voice_id,
+        "00613a3b-6460-4b4c-81df-13b06418310e"
+    );
+    assert!(p35.audio_commercial_gate_passed);
+    assert!(p35.audio_commercial_blocked_probe_passed);
+    assert_eq!(p35.audio_commercial_fallback_count, 3);
+    assert_eq!(p35.audio_non_commercial_cloned_count, 3);
+    assert!(p35.audio_pronunciation_lexicon_passed);
+    assert!(p35.audio_sha256_nist_vectors_passed);
+    assert!(!p35.audio_manifest_sha256_commercial.is_empty());
+    assert!(p35.audio_deterministic);
+    assert_eq!(p35.genre_total_nodes, 6);
+    assert_eq!(p35.genre_live_nodes, 5);
+    assert_eq!(p35.genre_legal_transition_edges, 16);
+    assert_eq!(p35.genre_blocked_transition_edges, 20);
+    assert!(p35.genre_zero_ms_skip_verified);
+    assert!(p35.genre_context_preserved_verified);
+    assert!(p35.genre_rollback_verified);
+    assert!(p35.genre_snapshot_restore_verified);
+    assert!(p35.genre_dormant_clinic_isolated);
+    assert!(p35.genre_roguelike_boss_defeated);
+    assert!(p35.genre_pvpve_economy_conserved);
+    assert_ne!(p35.genre_report_digest, 0);
+    assert!(p35.genre_deterministic);
+    assert_ne!(p35.pillar_digest, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1322,6 +1364,18 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p34.corpus_all_five_sources_verified);
     assert!(p34.corpus_diff_monotonic_passed);
     assert!(p34.corpus_deterministic);
+    let p35 = &report.hsrmd_stage3d_audiobook_and_genre_bridge;
+    assert_eq!(p35.status, PillarStatus::Passed);
+    assert!(p35.passed);
+    assert_eq!(p35.hsrmd_skip_blocking_ms, 0);
+    assert!(p35.hsrmd_spoiler_firewall_passed);
+    assert!(p35.hsrmd_deterministic);
+    assert!(p35.audio_commercial_gate_passed);
+    assert!(p35.audio_sha256_nist_vectors_passed);
+    assert!(p35.audio_deterministic);
+    assert_eq!(p35.genre_total_nodes, 6);
+    assert!(p35.genre_dormant_clinic_isolated);
+    assert!(p35.genre_deterministic);
 }
 
 #[test]

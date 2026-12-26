@@ -138,6 +138,9 @@ members = [
     "crates/ef-tabletop-hud-ux",
     "crates/ef-tutorial-campaign-coach",
     "crates/ef-corpus-ingestor-bridge",
+    "crates/ef-hsrmd-stage-compiler",
+    "crates/ef-audiobook-cast-export",
+    "crates/ef-inscryption-genre-bridge",
 ]
 
 [workspace.package]
@@ -276,6 +279,9 @@ ef-commander-chaos-simulator = { path = "crates/ef-commander-chaos-simulator" }
 ef-tabletop-hud-ux = { path = "crates/ef-tabletop-hud-ux" }
 ef-tutorial-campaign-coach = { path = "crates/ef-tutorial-campaign-coach" }
 ef-corpus-ingestor-bridge = { path = "crates/ef-corpus-ingestor-bridge" }
+ef-hsrmd-stage-compiler = { path = "crates/ef-hsrmd-stage-compiler" }
+ef-audiobook-cast-export = { path = "crates/ef-audiobook-cast-export" }
+ef-inscryption-genre-bridge = { path = "crates/ef-inscryption-genre-bridge" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
