@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 130, "expected exactly 130 MCP tools");
+    assert_eq!(tools.len(), 134, "expected exactly 134 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -245,6 +245,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_upscaler_framegen_showcase",
         "run_vrm_summon_rig_showcase",
         "check_g43_pathtrace_upscaler_vrm_readiness",
+        "run_oracle_rule_compiler_showcase",
+        "run_commander_chaos_sim_showcase",
+        "check_g44_formal_ratchet_v_summary",
+        "check_g44_oracle_chaos_fv5_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -376,7 +380,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(109));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(113));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1287,7 +1291,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(130));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(134));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1303,8 +1307,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(130));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(130));
+    assert_eq!(list_json["count"].as_u64(), Some(134));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(134));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1318,7 +1322,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(109));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(113));
     assert_eq!(
         verify_json["checks"][105]["name"].as_str(),
         Some("g43_gpu_pathtrace_tabletop_scenes9_10")
@@ -4352,6 +4356,71 @@ fn g43_pathtrace_upscaler_vrm_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g43 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g44_oracle_compiler_chaos_sim_fv5_tools_and_cli_work_end_to_end() {
+    let oracle = call_tool_rpc(4401, "run_oracle_rule_compiler_showcase", json!({}));
+    assert_eq!(oracle["passed"].as_bool(), Some(true));
+    assert!(oracle["total_cards"].as_u64().unwrap_or(0) > 0);
+    assert!(oracle["total_clauses"].as_u64().unwrap_or(0) > 0);
+    assert!(oracle["clause_compiled_bps"].as_u64().unwrap_or(0) >= 8_000);
+    assert_eq!(
+        oracle["showcase_clean_count"].as_u64(),
+        oracle["showcase_card_count"].as_u64()
+    );
+    assert_eq!(oracle["deterministic"].as_bool(), Some(true));
+    assert!(!oracle["digest_hex"].as_str().unwrap_or("").is_empty());
+
+    let chaos = call_tool_rpc(4402, "run_commander_chaos_sim_showcase", json!({}));
+    assert_eq!(chaos["passed"].as_bool(), Some(true));
+    assert_eq!(chaos["all_checks_passed"].as_bool(), Some(true));
+    assert_eq!(chaos["total_pods"].as_u64(), Some(1_000));
+    assert_eq!(chaos["total_violations"].as_u64(), Some(0));
+    assert_eq!(chaos["all_bridges_ok"].as_bool(), Some(true));
+    assert_eq!(chaos["deterministic"].as_bool(), Some(true));
+    assert!(chaos["report_digest"].as_u64().unwrap_or(0) > 0);
+
+    let fv5 = call_tool_rpc(4403, "check_g44_formal_ratchet_v_summary", json!({}));
+    assert_eq!(fv5["passed"].as_bool(), Some(true));
+    assert_eq!(fv5["deterministic"].as_bool(), Some(true));
+    assert!(fv5["workspace_kani_harness_count"].as_u64().unwrap_or(0) >= 34);
+    assert!(fv5["verus_proof_fn_count"].as_u64().unwrap_or(0) >= 66);
+    assert!(fv5["lean_theorem_count"].as_u64().unwrap_or(0) >= 105);
+    assert_eq!(fv5["proof_escapes"].as_u64(), Some(0));
+    assert_eq!(fv5["zero_escapes"].as_bool(), Some(true));
+    assert_eq!(fv5["ratchet_baseline_verified"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(4404, "check_g44_oracle_chaos_fv5_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["oracle_compiler_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["chaos_simulator_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["formal_ratchet_v_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["oracle", "compiler-showcase", "--json"].as_slice(),
+        ["commander", "chaos-sim-showcase", "--json"].as_slice(),
+        ["qa", "g44-fv5-summary", "--json"].as_slice(),
+        ["qa", "g44-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g44 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g44 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

@@ -2605,6 +2605,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-chaos-simulator"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-ai-playtest",
+ "ef-mtg-full-rules-audit",
+ "ef-mtg-politics",
+ "ef-mtg-subgames",
+ "ef-mtg-tournament",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-deck-harvester"
 version = "0.1.0"
 dependencies = [
@@ -2795,6 +2809,7 @@ dependencies = [
  "ef-card-assets",
  "ef-cloth-hair-sim",
  "ef-commander-ai-playtest",
+ "ef-commander-chaos-simulator",
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
  "ef-commander-lobby",
@@ -2843,6 +2858,7 @@ dependencies = [
  "ef-net-session-sync",
  "ef-net-transport",
  "ef-neural-render-frontier",
+ "ef-oracle-rule-compiler",
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
@@ -2925,6 +2941,7 @@ dependencies = [
  "ef-card-assets",
  "ef-cloth-hair-sim",
  "ef-commander-ai-playtest",
+ "ef-commander-chaos-simulator",
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
  "ef-commander-lobby",
@@ -2968,6 +2985,7 @@ dependencies = [
  "ef-net-session-sync",
  "ef-net-transport",
  "ef-neural-render-frontier",
+ "ef-oracle-rule-compiler",
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
@@ -3641,6 +3659,20 @@ dependencies = [
  "ef-render-pathtrace",
  "ef-shader-lab",
  "ef-viewport-wgpu-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-oracle-rule-compiler"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-card-factory",
+ "ef-mtg-catalog-scale",
+ "ef-mtg-cr",
+ "ef-mtg-mechanics",
+ "ef-mtg-oracle",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

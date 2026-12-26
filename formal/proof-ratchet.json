@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "kani_harnesses": 30,
-  "verus_proof_fns": 54,
-  "lean_theorems": 84
+  "kani_harnesses": 34,
+  "verus_proof_fns": 66,
+  "lean_theorems": 105
 }
