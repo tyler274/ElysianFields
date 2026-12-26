@@ -402,6 +402,14 @@ pub enum CliCommand {
     StreamingVtPlan { mode: CliOutputMode },
     /// `qa g31-readiness [--json]`
     QaG31Readiness { mode: CliOutputMode },
+    /// `solari policy [--json]`
+    SolariPolicy { mode: CliOutputMode },
+    /// `solari psr-audit [--json]`
+    SolariPsrAudit { mode: CliOutputMode },
+    /// `solari envmap-vrpt [--json]`
+    SolariEnvmapVrpt { mode: CliOutputMode },
+    /// `qa g32-readiness [--json]`
+    QaG32Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -416,7 +424,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (82 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (86 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -501,6 +509,10 @@ USAGE:
   ef-cli vgeom pool-audit [--json]
   ef-cli streaming vt-plan [--json]
   ef-cli qa g31-readiness [--json]
+  ef-cli solari policy [--json]
+  ef-cli solari psr-audit [--json]
+  ef-cli solari envmap-vrpt [--json]
+  ef-cli qa g32-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -698,6 +710,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g31-readiness")) => Ok(CliCommand::QaG31Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("solari", Some("policy")) => Ok(CliCommand::SolariPolicy {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("solari", Some("psr-audit")) => Ok(CliCommand::SolariPsrAudit {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("solari", Some("envmap-vrpt")) => Ok(CliCommand::SolariEnvmapVrpt {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g32-readiness")) => Ok(CliCommand::QaG32Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -3041,6 +3065,30 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         ),
         CliCommand::QaG31Readiness { mode } => exec_tool(
             "check_g31_vgeom_streaming_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::SolariPolicy { mode } => exec_tool(
+            "evaluate_solari_lighting_policy",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::SolariPsrAudit { mode } => exec_tool(
+            "audit_solari_dual_tlas_and_psr",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::SolariEnvmapVrpt { mode } => exec_tool(
+            "plan_envmap_cdf_and_vrpt_clusters",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::QaG32Readiness { mode } => exec_tool(
+            "check_g32_solari_lighting_readiness",
             json!({}),
             mode,
             &["passed"],

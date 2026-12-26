@@ -454,6 +454,28 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p20.vgeom_deterministic);
     assert!(p20.streaming_deterministic);
 
+    // Pillar 21: Solari 0.20 lighting & PSR policy
+    let p21 = &report.solari_020_lighting;
+    assert_eq!(p21.status, PillarStatus::Passed);
+    assert!(p21.passed);
+    assert!(p21.upstream_bevy_light_reused);
+    assert_eq!(p21.desktop_default_policy, "off_with_dlss_rr_45");
+    assert_eq!(p21.desktop_many_light_policy, "unified_opt_in");
+    assert_eq!(p21.webgpu_policy, "disabled_mobile_webgpu");
+    assert!(p21.spatial_radius_halving_banned);
+    assert!(p21.dielectric_specular_boost_verified);
+    assert!(p21.dual_tlas_swapped_cleanly);
+    assert!(p21.dual_tlas_zero_leak);
+    assert!(p21.dual_tlas_conservation_ok);
+    assert_eq!(p21.dual_tlas_hook_count, 3);
+    assert!(p21.hosiery_psr_rule_count > 0);
+    assert_eq!(p21.psr_rule_count, 3 + p21.hosiery_psr_rule_count);
+    assert_eq!(p21.arena_cdfs_verified, 4);
+    assert!(p21.vrpt_exact_conservation_ok);
+    assert_eq!(p21.vrpt_total_allocated_rays, 1_024);
+    assert!(p21.vrpt_hero_to_smooth_ratio > 1.0);
+    assert!(p21.showcase_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -649,6 +671,20 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p20.fv_hooks_all_passed);
     assert!(p20.vgeom_deterministic);
     assert!(p20.streaming_deterministic);
+    let p21 = &report.solari_020_lighting;
+    assert_eq!(p21.status, PillarStatus::Passed);
+    assert!(p21.passed);
+    assert!(p21.upstream_bevy_light_reused);
+    assert_eq!(p21.desktop_default_policy, "off_with_dlss_rr_45");
+    assert_eq!(p21.desktop_many_light_policy, "unified_opt_in");
+    assert_eq!(p21.webgpu_policy, "disabled_mobile_webgpu");
+    assert!(p21.spatial_radius_halving_banned);
+    assert!(p21.dielectric_specular_boost_verified);
+    assert!(p21.dual_tlas_zero_leak);
+    assert_eq!(p21.arena_cdfs_verified, 4);
+    assert!(p21.vrpt_exact_conservation_ok);
+    assert_eq!(p21.vrpt_total_allocated_rays, 1_024);
+    assert!(p21.showcase_deterministic);
 }
 
 #[test]

@@ -2678,6 +2678,7 @@ dependencies = [
  "ef-scene-studio",
  "ef-set-ingest-cli",
  "ef-shader-lab",
+ "ef-solari-lighting",
  "ef-spectator-broadcast-ui",
  "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
@@ -2774,6 +2775,7 @@ dependencies = [
  "ef-scene-studio",
  "ef-set-ingest-cli",
  "ef-shader-lab",
+ "ef-solari-lighting",
  "ef-spectator-broadcast-ui",
  "ef-stage3d-core",
  "ef-stage3d-theater-player",
@@ -3474,6 +3476,22 @@ dependencies = [
  "ef-vfx-summon",
  "ef-viewport-wgpu-bridge",
  "naga",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-solari-lighting"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-cloth-hair-sim",
+ "ef-gpu-arena-verifier",
+ "ef-neural-render-frontier",
+ "ef-render-viewport-plan",
+ "ef-shader-lab",
+ "ef-virtual-geometry",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

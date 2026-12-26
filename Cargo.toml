@@ -105,6 +105,7 @@ members = [
     "crates/ef-neural-render-frontier",
     "crates/ef-virtual-geometry",
     "crates/ef-asset-streaming",
+    "crates/ef-solari-lighting",
 ]
 
 [workspace.package]
@@ -210,6 +211,7 @@ ef-gpu-offscreen = { path = "crates/ef-gpu-offscreen" }
 ef-neural-render-frontier = { path = "crates/ef-neural-render-frontier" }
 ef-virtual-geometry = { path = "crates/ef-virtual-geometry" }
 ef-asset-streaming = { path = "crates/ef-asset-streaming" }
+ef-solari-lighting = { path = "crates/ef-solari-lighting" }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
 serde = { version = "1", features = ["derive"] }

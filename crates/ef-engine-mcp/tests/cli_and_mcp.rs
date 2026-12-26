@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (82 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (86 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 82, "expected exactly 82 MCP tools");
+    assert_eq!(tools.len(), 86, "expected exactly 86 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -197,6 +197,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "audit_skinned_meshlet_pool",
         "plan_virtual_texture_streaming",
         "check_g31_vgeom_streaming_readiness",
+        "evaluate_solari_lighting_policy",
+        "audit_solari_dual_tlas_and_psr",
+        "plan_envmap_cdf_and_vrpt_clusters",
+        "check_g32_solari_lighting_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -328,7 +332,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(61));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(65));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1239,7 +1243,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(82));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(86));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1255,8 +1259,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(82));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(82));
+    assert_eq!(list_json["count"].as_u64(), Some(86));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(86));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1270,7 +1274,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(61));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(65));
+    assert_eq!(
+        verify_json["checks"][61]["name"].as_str(),
+        Some("solari_dlss_rr_policy_and_specular_boost")
+    );
+    assert_eq!(verify_json["checks"][61]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][62]["name"].as_str(),
+        Some("solari_dual_tlas_ping_pong_audit")
+    );
+    assert_eq!(verify_json["checks"][62]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][63]["name"].as_str(),
+        Some("solari_envmap_cdf_and_vrpt_conservation")
+    );
+    assert_eq!(verify_json["checks"][63]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][64]["name"].as_str(),
+        Some("g32_solari_lighting_readiness")
+    );
+    assert_eq!(verify_json["checks"][64]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][57]["name"].as_str(),
         Some("meshlet_dag_sse_cut_bounds")
@@ -3147,6 +3171,92 @@ fn g31_virtual_geometry_and_streaming_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g31 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g32_solari_lighting_tools_pass_end_to_end() {
+    let policy = call_tool_rpc(320, "evaluate_solari_lighting_policy", json!({}));
+    assert_eq!(policy["passed"].as_bool(), Some(true));
+    assert_eq!(
+        policy["desktop_default_policy"].as_str(),
+        Some("off_with_dlss_rr_45")
+    );
+    assert_eq!(
+        policy["desktop_many_light_policy"].as_str(),
+        Some("unified_opt_in")
+    );
+    assert_eq!(
+        policy["webgpu_policy"].as_str(),
+        Some("disabled_mobile_webgpu")
+    );
+    assert_eq!(
+        policy["spatial_radius_halving_banned"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(policy["dielectric_specular_boost_ok"].as_bool(), Some(true));
+    assert_eq!(policy["roughness_gate_ok"].as_bool(), Some(true));
+    assert_eq!(policy["all_viewport_budgets_ok"].as_bool(), Some(true));
+
+    let psr = call_tool_rpc(321, "audit_solari_dual_tlas_and_psr", json!({}));
+    assert_eq!(psr["passed"].as_bool(), Some(true));
+    assert_eq!(psr["dual_tlas_ok"].as_bool(), Some(true));
+    assert_eq!(psr["psr_routing_ok"].as_bool(), Some(true));
+    assert_eq!(psr["overflow_rejected"].as_bool(), Some(true));
+    assert_eq!(psr["overflow_retired_zero_leak"].as_bool(), Some(true));
+    assert_eq!(psr["bad_mv_rejected"].as_bool(), Some(true));
+    assert_eq!(psr["dual_tlas_hook_count"].as_u64(), Some(3));
+    assert!(psr["hosiery_psr_rule_count"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(
+        psr["dual_tlas_audit"]["zero_leak_verified"].as_bool(),
+        Some(true)
+    );
+
+    let vrpt = call_tool_rpc(322, "plan_envmap_cdf_and_vrpt_clusters", json!({}));
+    assert_eq!(vrpt["passed"].as_bool(), Some(true));
+    assert_eq!(vrpt["upstream_bevy_light_reused"].as_bool(), Some(true));
+    assert_eq!(vrpt["arena_cdfs_verified"].as_u64(), Some(4));
+    assert_eq!(vrpt["all_cdfs_valid"].as_bool(), Some(true));
+    assert_eq!(vrpt["vrpt_exact_conservation_ok"].as_bool(), Some(true));
+    assert_eq!(vrpt["vrpt_hero_prioritized"].as_bool(), Some(true));
+    assert_eq!(
+        vrpt["vrpt_budget"]["total_allocated_rays"].as_u64(),
+        Some(1_024)
+    );
+
+    let readiness = call_tool_rpc(323, "check_g32_solari_lighting_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["policy_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["dual_tlas_psr_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["envmap_vrpt_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        readiness["solari_showcase"]["all_invariants_ok"].as_bool(),
+        Some(true)
+    );
+
+    for args in [
+        ["solari", "policy", "--json"].as_slice(),
+        ["solari", "psr-audit", "--json"].as_slice(),
+        ["solari", "envmap-vrpt", "--json"].as_slice(),
+        ["qa", "g32-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g32 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g32 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

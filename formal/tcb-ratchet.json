@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 32,
+  "forbid_unsafe_game_crates": 33,
   "protected_crates": [
     "ef-arena-telemetry-hud",
     "ef-asset-streaming",
@@ -27,6 +27,7 @@
     "ef-roguelike-run-engine",
     "ef-set-ingest-cli",
     "ef-shader-lab",
+    "ef-solari-lighting",
     "ef-spectator-broadcast-ui",
     "ef-stage3d-theater-player",
     "ef-story-campaign-ux",

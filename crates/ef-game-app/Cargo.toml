@@ -83,6 +83,7 @@ ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
 ef-shader-lab = { workspace = true }
+ef-solari-lighting = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-stage3d-theater-player = { workspace = true }

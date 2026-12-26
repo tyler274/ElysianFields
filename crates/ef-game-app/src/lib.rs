@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty-one vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -86,6 +86,11 @@
 //!     virtual texturing (`16x` anisotropic border `>= 4 px`), per-frame upload
 //!     caps (`<= 4 MiB` Desktop, `<= 1.5 MiB` Mobile/WebGPU), and fence-pinned
 //!     LRU eviction (`ef-virtual-geometry`, `ef-asset-streaming`)
+//! 21. Solari 0.20 lighting & PSR policy: upstream `bevy_light` planetary presets,
+//!     `OffWithDlssRr45` default vs `UnifiedOptIn` / `DisabledMobileWebGpu` policy,
+//!     banned spatial radius halving, dielectric specular boost, dual-TLAS zero-leak
+//!     ping-pong audit, extended PSR/hosiery routing, 2D envmap CDF NEE, and exact
+//!     VRPT ray-budget conservation (`ef-solari-lighting`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -252,6 +257,11 @@ use ef_set_ingest_cli::run_multi_set_ingest_showcase;
 use ef_shader_lab::{
     ShaderId, UNIFIED_PATH_RESERVOIR_BYTES, run_shader_lab_showcase,
     verify_unified_path_reservoir_layout,
+};
+use ef_solari_lighting::{
+    DEFAULT_MANY_LIGHT_THRESHOLD, DIELECTRIC_SPECULAR_FLOOR, PlanetaryArena, SolariError,
+    SolariRestirPolicy, planetary_lighting_preset, policy_for_platform,
+    run_solari_lighting_showcase, specular_lobe_sampling_probability, validate_policy,
 };
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
@@ -460,6 +470,9 @@ pub enum VerticalSliceError {
     /// Pillar 20 (Virtual Geometry & Asset Streaming: meshlet DAG, LOD cut, skinned pool, VT & fence-pinned LRU) invariant failed.
     #[error("pillar 20 (virtual geometry and streaming) failed: {0}")]
     VirtualGeometryAndStreaming(String),
+    /// Pillar 21 (Solari 0.20 Lighting & PSR: policy, dual-TLAS audit, PSR/hosiery, 2D CDF NEE & VRPT conservation) invariant failed.
+    #[error("pillar 21 (solari 0.20 lighting) failed: {0}")]
+    Solari020Lighting(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -837,7 +850,39 @@ pub struct VerticalSliceReport {
     pub live_renderer_shader_lab_and_offscreen: LiveRendererShaderLabAndOffscreenReport,
     pub neural_rendering_frontier: NeuralRenderingFrontierReport,
     pub virtual_geometry_and_streaming: VirtualGeometryAndStreamingReport,
+    pub solari_020_lighting: Solari020LightingReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 21: Solari 0.20 Lighting & PSR (`ef-solari-lighting`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 21 JSON telemetry report."
+)]
+pub struct Solari020LightingReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub upstream_bevy_light_reused: bool,
+    pub desktop_default_policy: String,
+    pub desktop_many_light_policy: String,
+    pub webgpu_policy: String,
+    pub spatial_radius_halving_banned: bool,
+    pub dielectric_specular_boost_verified: bool,
+    pub dual_tlas_swapped_cleanly: bool,
+    pub dual_tlas_zero_leak: bool,
+    pub dual_tlas_conservation_ok: bool,
+    pub dual_tlas_hook_count: usize,
+    pub psr_rule_count: usize,
+    pub hosiery_psr_rule_count: usize,
+    pub arena_cdfs_verified: usize,
+    pub vrpt_exact_conservation_ok: bool,
+    pub vrpt_total_allocated_rays: u64,
+    pub vrpt_hero_to_smooth_ratio: f32,
+    pub vrpt_visible_skinned_clusters: usize,
+    pub showcase_deterministic: bool,
+    pub report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 20: Virtual Geometry & Asset Streaming
@@ -1221,6 +1266,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_18_live_renderer_shader_lab_and_offscreen()?;
     let neural_rendering_frontier = run_pillar_19_neural_rendering_frontier()?;
     let virtual_geometry_and_streaming = run_pillar_20_virtual_geometry_and_streaming()?;
+    let solari_020_lighting = run_pillar_21_solari_020_lighting()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1256,7 +1302,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && neural_rendering_frontier.status == PillarStatus::Passed
         && neural_rendering_frontier.passed
         && virtual_geometry_and_streaming.status == PillarStatus::Passed
-        && virtual_geometry_and_streaming.passed;
+        && virtual_geometry_and_streaming.passed
+        && solari_020_lighting.status == PillarStatus::Passed
+        && solari_020_lighting.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1281,6 +1329,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         live_renderer_shader_lab_and_offscreen,
         neural_rendering_frontier,
         virtual_geometry_and_streaming,
+        solari_020_lighting,
         all_pillars_passed,
     })
 }
@@ -5183,6 +5232,119 @@ fn run_pillar_20_virtual_geometry_and_streaming()
         fv_hooks_all_passed: streaming_a.fv_readiness.all_passed,
         vgeom_deterministic,
         streaming_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_21_solari_020_lighting() -> Result<Solari020LightingReport, VerticalSliceError> {
+    let report_a = run_solari_lighting_showcase();
+    let report_b = run_solari_lighting_showcase();
+    let showcase_deterministic = report_a == report_b;
+
+    let desktop_default = policy_for_platform(PlatformRenderTarget::DesktopHardwareRt, true, 16);
+    let desktop_many_light = policy_for_platform(
+        PlatformRenderTarget::DesktopHardwareRt,
+        true,
+        DEFAULT_MANY_LIGHT_THRESHOLD,
+    );
+    let webgpu = policy_for_platform(PlatformRenderTarget::BrowserWebGpuPbr, false, 64);
+
+    let mut halved = desktop_many_light.clone();
+    halved.allow_spatial_radius_halving = true;
+    let spatial_radius_halving_banned = matches!(
+        validate_policy(&halved),
+        Err(SolariError::SpatialRadiusHalvingBanned)
+    );
+
+    let smooth_prob = specular_lobe_sampling_probability(0.1, 0.9, 0.0)
+        .map_err(|err| VerticalSliceError::Solari020Lighting(err.to_string()))?;
+    let rough_prob = specular_lobe_sampling_probability(0.1, 0.9, 1.0)
+        .map_err(|err| VerticalSliceError::Solari020Lighting(err.to_string()))?;
+    let dielectric_specular_boost_verified = (smooth_prob - DIELECTRIC_SPECULAR_FLOOR).abs()
+        < 1.0e-5
+        && (rough_prob - 0.1).abs() < 1.0e-5;
+
+    let upstream_bevy_light_reused = PlanetaryArena::ALL.iter().all(|&arena| {
+        let preset = planetary_lighting_preset(arena);
+        preset.atmosphere.outer_radius > preset.atmosphere.inner_radius
+            && preset.environment_map.intensity > 0.0
+            && preset.key_light.illuminance > 0.0
+            && !preset.accent_points.is_empty()
+            && !preset.area_rects.is_empty()
+    });
+
+    let dual_tlas_ok = report_a.dual_tlas_audit.swapped_cleanly
+        && report_a.dual_tlas_audit.zero_leak_verified
+        && report_a.dual_tlas_audit.conservation_verified
+        && report_a.dual_tlas_audit.hooks.len() == 3;
+    let psr_ok = report_a.hosiery_psr_rule_count == HosieryPreset::ALL.len()
+        && report_a.psr_rule_count == 3 + HosieryPreset::ALL.len();
+    let cdf_ok = report_a.arena_cdfs_verified == PlanetaryArena::ALL.len()
+        && report_a
+            .arena_pdf_sums
+            .iter()
+            .all(|&(_, sum)| (sum - 1.0).abs() < 1.0e-4);
+    let vrpt_ok = report_a.vrpt_budget.exact_conservation_ok
+        && report_a.vrpt_budget.total_allocated_rays == 1_024
+        && report_a.vrpt_budget.hero_to_smooth_ratio > 1.0;
+
+    let policy_ok = desktop_default.restir_policy == SolariRestirPolicy::OffWithDlssRr45
+        && desktop_many_light.restir_policy == SolariRestirPolicy::UnifiedOptIn
+        && webgpu.restir_policy == SolariRestirPolicy::DisabledMobileWebGpu
+        && spatial_radius_halving_banned
+        && dielectric_specular_boost_verified;
+
+    let passed = showcase_deterministic
+        && report_a.all_invariants_ok
+        && upstream_bevy_light_reused
+        && policy_ok
+        && dual_tlas_ok
+        && psr_ok
+        && cdf_ok
+        && vrpt_ok;
+    if !passed {
+        return Err(VerticalSliceError::Solari020Lighting(format!(
+            "pillar 21 failed: det={showcase_deterministic}, all_inv={}, bevy_light={upstream_bevy_light_reused}, policy={policy_ok}, tlas={dual_tlas_ok}, psr={psr_ok}, cdf={cdf_ok}, vrpt={vrpt_ok}",
+            report_a.all_invariants_ok
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            report_a.report_digest,
+            report_a.psr_rule_count,
+            report_a.vrpt_budget.total_allocated_rays,
+        )
+        .as_bytes(),
+    );
+
+    Ok(Solari020LightingReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        upstream_bevy_light_reused,
+        desktop_default_policy: desktop_default.restir_policy.label().to_owned(),
+        desktop_many_light_policy: desktop_many_light.restir_policy.label().to_owned(),
+        webgpu_policy: webgpu.restir_policy.label().to_owned(),
+        spatial_radius_halving_banned,
+        dielectric_specular_boost_verified,
+        dual_tlas_swapped_cleanly: report_a.dual_tlas_audit.swapped_cleanly,
+        dual_tlas_zero_leak: report_a.dual_tlas_audit.zero_leak_verified,
+        dual_tlas_conservation_ok: report_a.dual_tlas_audit.conservation_verified,
+        dual_tlas_hook_count: report_a.dual_tlas_audit.hooks.len(),
+        psr_rule_count: report_a.psr_rule_count,
+        hosiery_psr_rule_count: report_a.hosiery_psr_rule_count,
+        arena_cdfs_verified: report_a.arena_cdfs_verified,
+        vrpt_exact_conservation_ok: report_a.vrpt_budget.exact_conservation_ok,
+        vrpt_total_allocated_rays: report_a.vrpt_budget.total_allocated_rays,
+        vrpt_hero_to_smooth_ratio: report_a.vrpt_budget.hero_to_smooth_ratio,
+        vrpt_visible_skinned_clusters: report_a.vrpt_budget.visible_skinned_clusters,
+        showcase_deterministic,
+        report_digest: report_a.report_digest,
         pillar_digest,
     })
 }
