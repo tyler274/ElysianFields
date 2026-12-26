@@ -2585,6 +2585,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-card-summon-3d-fx"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-clinic-client"
 version = "0.1.0"
 dependencies = [
@@ -3525,6 +3534,20 @@ dependencies = [
  "ef-story-campaign-ux",
  "ef-vfx-timeline",
  "ef-voice-cast-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-hsr-story-mode-campaign"
+version = "0.1.0"
+dependencies = [
+ "ef-design-workbench",
+ "ef-format-ruleset-engine",
+ "ef-hsr-set-amphoreus-cosmos",
+ "ef-hsr-set-herta-belobog",
+ "ef-hsr-set-luofu-penacony",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
