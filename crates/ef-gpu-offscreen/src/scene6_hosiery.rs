@@ -12,6 +12,7 @@ use ef_gpu_arena_verifier::{GpuArenaAllocator, GpuArenaKind, align_up_checked};
 use serde::{Deserialize, Serialize};
 
 use crate::harness::{ExecutionBackendKind, OffscreenError, STAGING_ALIGNMENT_BYTES};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::shaders::workgroup_dispatch_size;
 
 /// Embedded WGSL source for `hosiery_transmission_psr.wgsl` from `ef-shader-lab`.
