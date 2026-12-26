@@ -1,0 +1,15 @@
+[package]
+name = "ef-format-ruleset-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Built-in MTG format rulesets, banlists, restricted lists, Commander color identity, and Lobby Admin Rule-0 override validator."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
