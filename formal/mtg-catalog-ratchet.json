@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "total_cards_audited": 28000,
+  "layouts_covered": 23,
+  "families_covered": 12,
+  "min_clean_parse_bps": 8335,
+  "min_synthesized_bps": 8663,
+  "outlier_worklist_cap": 8
+}

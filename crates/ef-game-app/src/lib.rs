@@ -125,6 +125,13 @@
 //!     (`ef-audio-playback-bridge`), and Formal Proof Ratchet III (`19` Kani
 //!     in `ef-formal-proofs` / `26` workspace total, `44` Verus / `72` VCs,
 //!     `67` Lean 4.35.0 theorems)
+//! 27. 28,000-card catalog scale audit, 4-platform release packaging & desktop/Wasm
+//!     runner: 28,000 streamed cards across all 23 layouts and 12 mechanic families
+//!     passing `formal/mtg-catalog-ratchet.json` (`ef-mtg-catalog-scale`), 4-platform
+//!     bundle manifests with FIPS 180-4 SHA-256 checksums and CycloneDX 1.5 SPDX SBOM
+//!     verification (`ef-release-packager`), and 5-profile desktop/Wasm
+//!     (`/elysianfields`) launch validation with fail-closed probes
+//!     (`ef-desktop-wasm-runner`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -188,6 +195,7 @@ use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
 };
+use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
@@ -244,6 +252,9 @@ use ef_mtg_card_factory::{
     MechanicBindingKind, check_engine_binding_health, compile_universal_card_batch_showcase,
     prioritize_outliers,
 };
+use ef_mtg_catalog_scale::{
+    CANONICAL_AUDIT_CARD_COUNT, CANONICAL_CHUNK_SIZE, run_28k_catalog_audit_showcase,
+};
 use ef_mtg_corpus::{fnv1a_64, run_all_judge_scenarios};
 use ef_mtg_deckbuilder::{
     CardCatalogSnapshot, CatalogCardEntry, DeckFormat, LandKind, LondonMulliganState, Rarity,
@@ -284,6 +295,9 @@ use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showc
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
+};
+use ef_release_packager::{
+    Platform as ReleasePlatform, WASM_STATIC_MOUNT_PATH, run_release_packager_showcase,
 };
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameGenSupport, FrameTimingSample, GraphicsApiKind,
@@ -548,6 +562,9 @@ pub enum VerticalSliceError {
     /// Pillar 26 (Live Multiplayer Transport, Offline Audio Playback Bridge & Formal Proof Ratchet III) invariant failed.
     #[error("pillar 26 (live multiplayer audio and fv r3) failed: {0}")]
     LiveMultiplayerAudioAndFvR3(String),
+    /// Pillar 27 (28k Catalog Scale Audit, 4-Platform Release Packager & Desktop/Wasm Runner) invariant failed.
+    #[error("pillar 27 (catalog 28k packaging and runner) failed: {0}")]
+    Catalog28kPackagingAndRunner(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -931,7 +948,45 @@ pub struct VerticalSliceReport {
     pub playable_shell_and_exact_dag: PlayableShellAndExactDagReport,
     pub interactive_playable_and_gpu_compute: InteractivePlayableAndGpuComputeReport,
     pub live_multiplayer_audio_and_fv_r3: LiveMultiplayerAudioAndFvR3Report,
+    pub catalog_28k_packaging_and_runner: Catalog28kPackagingAndRunnerReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 27: 28,000-Card Catalog Scale Audit, 4-Platform Release
+/// Packager & Desktop/Wasm Runner (`ef-mtg-catalog-scale`, `ef-release-packager`,
+/// `ef-desktop-wasm-runner`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 27 JSON telemetry report."
+)]
+pub struct Catalog28kPackagingAndRunnerReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub catalog_total_cards_audited: usize,
+    pub catalog_layouts_covered: usize,
+    pub catalog_families_covered: usize,
+    pub catalog_clean_parse_bps: u32,
+    pub catalog_synthesized_bps: u32,
+    pub catalog_ratchet_passed: bool,
+    pub catalog_deterministic: bool,
+    pub packager_platform_count: usize,
+    pub packager_sbom_component_count: usize,
+    pub packager_sbom_compliant: bool,
+    pub packager_nist_sha256_vectors_ok: bool,
+    pub packager_wasm_mount_path: String,
+    pub packager_deterministic: bool,
+    pub runner_profiles_exercised: usize,
+    pub runner_invalid_flag_rejected: bool,
+    pub runner_unsafe_subpath_rejected: bool,
+    pub runner_oversized_resolution_rejected: bool,
+    pub runner_excessive_frame_budget_rejected: bool,
+    pub runner_nonzero_skip_rejected: bool,
+    pub runner_deterministic: bool,
+    pub catalog_audit_digest_hex: String,
+    pub packager_report_sha256: String,
+    pub runner_report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 26: Live Multiplayer Transport, Offline Audio Playback Bridge
@@ -1544,6 +1599,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let interactive_playable_and_gpu_compute =
         run_pillar_25_interactive_playable_and_gpu_compute()?;
     let live_multiplayer_audio_and_fv_r3 = run_pillar_26_live_multiplayer_audio_and_fv_r3()?;
+    let catalog_28k_packaging_and_runner = run_pillar_27_catalog_28k_packaging_and_runner()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1591,7 +1647,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && interactive_playable_and_gpu_compute.status == PillarStatus::Passed
         && interactive_playable_and_gpu_compute.passed
         && live_multiplayer_audio_and_fv_r3.status == PillarStatus::Passed
-        && live_multiplayer_audio_and_fv_r3.passed;
+        && live_multiplayer_audio_and_fv_r3.passed
+        && catalog_28k_packaging_and_runner.status == PillarStatus::Passed
+        && catalog_28k_packaging_and_runner.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1622,6 +1680,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         playable_shell_and_exact_dag,
         interactive_playable_and_gpu_compute,
         live_multiplayer_audio_and_fv_r3,
+        catalog_28k_packaging_and_runner,
         all_pillars_passed,
     })
 }
@@ -6170,6 +6229,109 @@ fn run_pillar_26_live_multiplayer_audio_and_fv_r3()
         fv3_lean_theorem_count: lean_theorem_count,
         net_report_digest: net_a.report_digest,
         audio_timeline_digest: audio_a.timeline_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_27_catalog_28k_packaging_and_runner()
+-> Result<Catalog28kPackagingAndRunnerReport, VerticalSliceError> {
+    let catalog_a = run_28k_catalog_audit_showcase();
+    let catalog_b = run_28k_catalog_audit_showcase();
+    let catalog_deterministic = catalog_a.audit_digest_hex == catalog_b.audit_digest_hex
+        && catalog_a.card_stream_digest_hex == catalog_b.card_stream_digest_hex
+        && catalog_a.chunk_digests == catalog_b.chunk_digests
+        && catalog_a.clean_parse_bps == catalog_b.clean_parse_bps
+        && catalog_a.synthesized_bps == catalog_b.synthesized_bps;
+    let catalog_ok = catalog_a.ratchet_result.passed
+        && catalog_a.ratchet_result.violations.is_empty()
+        && catalog_a.total_cards_audited == CANONICAL_AUDIT_CARD_COUNT
+        && catalog_a.chunk_size == CANONICAL_CHUNK_SIZE
+        && catalog_a.layouts_covered == 23
+        && catalog_a.families_covered == 12
+        && catalog_a.streaming_seed_cards_verified > 0
+        && catalog_deterministic;
+
+    let packager_a = run_release_packager_showcase();
+    let packager_b = run_release_packager_showcase();
+    let packager_deterministic =
+        packager_a == packager_b && packager_a.report_sha256 == packager_b.report_sha256;
+    let packager_ok = packager_a.all_checks_passed
+        && packager_a.platforms.len() == ReleasePlatform::ALL.len()
+        && packager_a.manifests.len() == ReleasePlatform::ALL.len()
+        && packager_a.platforms.iter().all(|p| p.checksums_verified)
+        && packager_a.sbom_compliant
+        && packager_a.sbom_component_count > 0
+        && packager_a.nist_sha256_vectors_ok
+        && packager_a.wasm_mount_path == WASM_STATIC_MOUNT_PATH
+        && packager_deterministic;
+
+    let runner_a = run_desktop_wasm_runner_showcase().map_err(|err| {
+        VerticalSliceError::Catalog28kPackagingAndRunner(format!(
+            "desktop/wasm runner failed: {err}"
+        ))
+    })?;
+    let runner_b = run_desktop_wasm_runner_showcase().map_err(|err| {
+        VerticalSliceError::Catalog28kPackagingAndRunner(format!(
+            "desktop/wasm runner failed: {err}"
+        ))
+    })?;
+    let runner_deterministic =
+        runner_a == runner_b && runner_a.report_digest == runner_b.report_digest;
+    let runner_ok = runner_a.all_profiles_passed
+        && runner_a.profiles_exercised == LaunchProfileKind::ALL.len()
+        && runner_a.receipts.len() == LaunchProfileKind::ALL.len()
+        && runner_a.receipts.iter().all(|r| r.all_checks_passed)
+        && runner_a.invalid_flag_rejected
+        && runner_a.unsafe_subpath_rejected
+        && runner_a.oversized_resolution_rejected
+        && runner_a.excessive_frame_budget_rejected
+        && runner_a.nonzero_skip_rejected
+        && runner_deterministic;
+
+    let passed = catalog_ok && packager_ok && runner_ok;
+    if !passed {
+        return Err(VerticalSliceError::Catalog28kPackagingAndRunner(format!(
+            "pillar 27 failed: catalog_ok={catalog_ok} (cards={}, det={catalog_deterministic}), packager_ok={packager_ok} (platforms={}, det={packager_deterministic}), runner_ok={runner_ok} (profiles={}, det={runner_deterministic})",
+            catalog_a.total_cards_audited,
+            packager_a.platforms.len(),
+            runner_a.profiles_exercised,
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "catalog={}|packager={}|runner={}|{passed}",
+            catalog_a.audit_digest_hex, packager_a.report_sha256, runner_a.report_digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(Catalog28kPackagingAndRunnerReport {
+        status: PillarStatus::Passed,
+        passed,
+        catalog_total_cards_audited: catalog_a.total_cards_audited,
+        catalog_layouts_covered: catalog_a.layouts_covered,
+        catalog_families_covered: catalog_a.families_covered,
+        catalog_clean_parse_bps: catalog_a.clean_parse_bps,
+        catalog_synthesized_bps: catalog_a.synthesized_bps,
+        catalog_ratchet_passed: catalog_a.ratchet_result.passed,
+        catalog_deterministic,
+        packager_platform_count: packager_a.platforms.len(),
+        packager_sbom_component_count: packager_a.sbom_component_count,
+        packager_sbom_compliant: packager_a.sbom_compliant,
+        packager_nist_sha256_vectors_ok: packager_a.nist_sha256_vectors_ok,
+        packager_wasm_mount_path: packager_a.wasm_mount_path,
+        packager_deterministic,
+        runner_profiles_exercised: runner_a.profiles_exercised,
+        runner_invalid_flag_rejected: runner_a.invalid_flag_rejected,
+        runner_unsafe_subpath_rejected: runner_a.unsafe_subpath_rejected,
+        runner_oversized_resolution_rejected: runner_a.oversized_resolution_rejected,
+        runner_excessive_frame_budget_rejected: runner_a.excessive_frame_budget_rejected,
+        runner_nonzero_skip_rejected: runner_a.nonzero_skip_rejected,
+        runner_deterministic,
+        catalog_audit_digest_hex: catalog_a.audit_digest_hex,
+        packager_report_sha256: packager_a.report_sha256,
+        runner_report_digest: runner_a.report_digest,
         pillar_digest,
     })
 }

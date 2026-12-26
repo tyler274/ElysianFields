@@ -86,9 +86,21 @@
             pname = "elysian-smoke";
             cargoExtraArgs = "-p elysian-smoke";
           });
+
+          ef-game-app = craneLib.buildPackage (nativeCommon // {
+            cargoArtifacts = deps-native;
+            pname = "ef-game-app";
+            cargoExtraArgs = "-p ef-game-app";
+          });
+
+          ef-cli = craneLib.buildPackage (nativeCommon // {
+            cargoArtifacts = deps-native;
+            pname = "ef-cli";
+            cargoExtraArgs = "-p ef-engine-mcp --bin ef-cli";
+          });
         in
         {
-          inherit deps-native deps-wasm elysian-smoke;
+          inherit deps-native deps-wasm elysian-smoke ef-game-app ef-cli;
           default = elysian-smoke;
         };
 
