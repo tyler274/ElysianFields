@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 38,
+  "forbid_unsafe_game_crates": 39,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -26,6 +26,7 @@
     "ef-mtg-mechanics",
     "ef-neural-render-frontier",
     "ef-net-session-sync",
+    "ef-playable-shell",
     "ef-pvpve-betrayal-engine",
     "ef-qa-corpus-extended",
     "ef-render-viewport-plan",

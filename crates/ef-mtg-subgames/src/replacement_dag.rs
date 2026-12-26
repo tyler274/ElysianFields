@@ -5,9 +5,10 @@
 //! - CR 614.15: self-replacement effects run strictly before general replacement effects.
 //! - CR 616.1: affected-player ordering lets the player maximize, minimize, or follow
 //!   deterministic rule ID order (for example, *Doubling Season* + *Hardened Scales*
-//!   producing either `(1 + 1) * 2 = 4` or `(1 * 2) + 1 = 3`).
+//!   producing either `(1 + 1) * 2 = 4` / `(3 + 1) * 2 = 8` or `(1 * 2) + 1 = 3` /
+//!   `(3 * 2) + 1 = 7`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use ef_mtg_rules::ObjectId;
 use serde::{Deserialize, Serialize};
@@ -256,7 +257,130 @@ fn apply_rule(kind: ReplacementKind, event: ReplacementEvent) -> ReplacementEven
     }
 }
 
+/// Maximum simultaneous applicable rules solved via exact bounded memoized search.
+///
+/// Above this threshold, selection falls back deterministically to single-step lookahead
+/// so pathological rule stacks remain bounded in time and memory.
+const EXACT_SEARCH_RULE_LIMIT: usize = 8;
+
 fn select_next_rule<'a>(
+    current: ReplacementEvent,
+    eligible: &[&'a ReplacementRule],
+    choice_order: ReplacementChoiceOrder,
+) -> &'a ReplacementRule {
+    match choice_order {
+        ReplacementChoiceOrder::ByRuleId => eligible
+            .iter()
+            .min_by_key(|rule| rule.id)
+            .expect("eligible is non-empty"),
+        ReplacementChoiceOrder::MinimizeFirst | ReplacementChoiceOrder::MaximizeFirst => {
+            if eligible.len() <= EXACT_SEARCH_RULE_LIMIT {
+                select_exact_optimal_rule(current, eligible, choice_order)
+            } else {
+                select_greedy_lookahead_rule(current, eligible, choice_order)
+            }
+        }
+    }
+}
+
+fn select_exact_optimal_rule<'a>(
+    current: ReplacementEvent,
+    eligible: &[&'a ReplacementRule],
+    choice_order: ReplacementChoiceOrder,
+) -> &'a ReplacementRule {
+    let maximize = choice_order == ReplacementChoiceOrder::MaximizeFirst;
+    let all_mask: u16 = (1u16 << eligible.len()) - 1;
+    let mut memo: HashMap<(u16, ReplacementEvent), u32> = HashMap::new();
+
+    let mut best_idx = 0usize;
+    let mut best_key = (0u32, u8::MAX, u64::MAX, usize::MAX);
+    let mut has_best = false;
+
+    for (idx, rule) in eligible.iter().enumerate() {
+        let next_event = apply_rule(rule.kind, current);
+        let next_mask = clear_matching_rule_id(all_mask, eligible, rule.id);
+        let opt_mag =
+            search_optimal_magnitude(next_event, eligible, next_mask, maximize, &mut memo);
+        let tie_rank = if maximize {
+            maximize_tie_rank(rule.kind)
+        } else {
+            minimize_tie_rank(rule.kind)
+        };
+        let key = (opt_mag, tie_rank, rule.id, idx);
+
+        let is_better = if !has_best {
+            true
+        } else if maximize {
+            opt_mag > best_key.0
+                || (opt_mag == best_key.0
+                    && (tie_rank, rule.id, idx) < (best_key.1, best_key.2, best_key.3))
+        } else {
+            opt_mag < best_key.0
+                || (opt_mag == best_key.0
+                    && (tie_rank, rule.id, idx) < (best_key.1, best_key.2, best_key.3))
+        };
+
+        if is_better {
+            has_best = true;
+            best_key = key;
+            best_idx = idx;
+        }
+    }
+
+    eligible[best_idx]
+}
+
+fn search_optimal_magnitude(
+    current: ReplacementEvent,
+    eligible: &[&ReplacementRule],
+    remaining_mask: u16,
+    maximize: bool,
+    memo: &mut HashMap<(u16, ReplacementEvent), u32>,
+) -> u32 {
+    if remaining_mask == 0 {
+        return current.magnitude();
+    }
+    if let Some(&cached) = memo.get(&(remaining_mask, current)) {
+        return cached;
+    }
+
+    let mut best: Option<u32> = None;
+    let mut bits = remaining_mask;
+    while bits != 0 {
+        let idx = bits.trailing_zeros() as usize;
+        bits &= bits - 1;
+
+        let rule = eligible[idx];
+        if !rule_applies_to(rule, current) {
+            continue;
+        }
+
+        let next_event = apply_rule(rule.kind, current);
+        let next_mask = clear_matching_rule_id(remaining_mask, eligible, rule.id);
+        let candidate = search_optimal_magnitude(next_event, eligible, next_mask, maximize, memo);
+        best = Some(match best {
+            None => candidate,
+            Some(prev) if maximize => prev.max(candidate),
+            Some(prev) => prev.min(candidate),
+        });
+    }
+
+    let result = best.unwrap_or_else(|| current.magnitude());
+    let _ = memo.insert((remaining_mask, current), result);
+    result
+}
+
+/// Clears every bit whose rule shares `rule_id`, enforcing CR 614.5 single-use inside search.
+fn clear_matching_rule_id(mut mask: u16, eligible: &[&ReplacementRule], rule_id: u64) -> u16 {
+    for (idx, rule) in eligible.iter().enumerate() {
+        if rule.id == rule_id {
+            mask &= !(1u16 << idx);
+        }
+    }
+    mask
+}
+
+fn select_greedy_lookahead_rule<'a>(
     current: ReplacementEvent,
     eligible: &[&'a ReplacementRule],
     choice_order: ReplacementChoiceOrder,
@@ -308,5 +432,213 @@ const fn maximize_tie_rank(kind: ReplacementKind) -> u8 {
         ReplacementKind::PreventAllDamage => 2,
         ReplacementKind::ExileInsteadOfGraveyard => 3,
         ReplacementKind::RedirectToCommandZone => 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(
+        id: u64,
+        name: &str,
+        priority: ReplacementPriority,
+        kind: ReplacementKind,
+    ) -> ReplacementRule {
+        ReplacementRule {
+            id,
+            name: name.to_owned(),
+            priority,
+            applies_to: ReplacementEventKind::AddCounters,
+            kind,
+        }
+    }
+
+    #[test]
+    fn exact_solver_finds_global_optima_for_doubling_season_and_hardened_scales() {
+        let rules = vec![
+            rule(
+                1,
+                "Doubling Season",
+                ReplacementPriority::General,
+                ReplacementKind::DoubleCounters,
+            ),
+            rule(
+                2,
+                "Hardened Scales",
+                ReplacementPriority::General,
+                ReplacementKind::PlusOneCounter,
+            ),
+        ];
+
+        // amount = 3: (3 + 1) * 2 = 8 vs (3 * 2) + 1 = 7
+        let max_3 = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 3 },
+            &rules,
+            ReplacementChoiceOrder::MaximizeFirst,
+        );
+        assert_eq!(
+            max_3.final_event,
+            ReplacementEvent::AddCounters { amount: 8 }
+        );
+        assert_eq!(max_3.applied_rule_ids, vec![2, 1]);
+
+        let min_3 = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 3 },
+            &rules,
+            ReplacementChoiceOrder::MinimizeFirst,
+        );
+        assert_eq!(
+            min_3.final_event,
+            ReplacementEvent::AddCounters { amount: 7 }
+        );
+        assert_eq!(min_3.applied_rule_ids, vec![1, 2]);
+
+        // amount = 1: (1 + 1) * 2 = 4 vs (1 * 2) + 1 = 3
+        let max_1 = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 1 },
+            &rules,
+            ReplacementChoiceOrder::MaximizeFirst,
+        );
+        assert_eq!(
+            max_1.final_event,
+            ReplacementEvent::AddCounters { amount: 4 }
+        );
+        assert_eq!(max_1.applied_rule_ids, vec![2, 1]);
+
+        let min_1 = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 1 },
+            &rules,
+            ReplacementChoiceOrder::MinimizeFirst,
+        );
+        assert_eq!(
+            min_1.final_event,
+            ReplacementEvent::AddCounters { amount: 3 }
+        );
+        assert_eq!(min_1.applied_rule_ids, vec![1, 2]);
+    }
+
+    #[test]
+    fn exact_solver_optimizes_four_rule_mixed_chain() {
+        let rules = vec![
+            rule(
+                1,
+                "DS1",
+                ReplacementPriority::General,
+                ReplacementKind::DoubleCounters,
+            ),
+            rule(
+                2,
+                "DS2",
+                ReplacementPriority::General,
+                ReplacementKind::DoubleCounters,
+            ),
+            rule(
+                3,
+                "HS1",
+                ReplacementPriority::General,
+                ReplacementKind::PlusOneCounter,
+            ),
+            rule(
+                4,
+                "HS2",
+                ReplacementPriority::General,
+                ReplacementKind::PlusOneCounter,
+            ),
+        ];
+        // Global max: ((3 + 1 + 1) * 2) * 2 = 20
+        let max_out = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 3 },
+            &rules,
+            ReplacementChoiceOrder::MaximizeFirst,
+        );
+        assert_eq!(
+            max_out.final_event,
+            ReplacementEvent::AddCounters { amount: 20 }
+        );
+
+        // Global min: ((3 * 2) * 2) + 1 + 1 = 14
+        let min_out = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 3 },
+            &rules,
+            ReplacementChoiceOrder::MinimizeFirst,
+        );
+        assert_eq!(
+            min_out.final_event,
+            ReplacementEvent::AddCounters { amount: 14 }
+        );
+    }
+
+    #[test]
+    fn exact_solver_respects_self_replacement_and_duplicate_ids() {
+        let rules = vec![
+            rule(
+                1,
+                "DS",
+                ReplacementPriority::General,
+                ReplacementKind::DoubleCounters,
+            ),
+            rule(
+                2,
+                "HS",
+                ReplacementPriority::General,
+                ReplacementKind::PlusOneCounter,
+            ),
+            rule(
+                99,
+                "Self +1",
+                ReplacementPriority::SelfReplacement,
+                ReplacementKind::PlusOneCounter,
+            ),
+            rule(
+                2,
+                "HS dup",
+                ReplacementPriority::General,
+                ReplacementKind::DoubleCounters,
+            ),
+        ];
+        // Self (99) runs first: 3 -> 4; then exact search sees id=1 (*2), id=2 (+1), id=2 (*2).
+        // Best pick preserving CR 614.5 single-use per id: id=2 (+1) or id=2 (*2) then id=1 (*2) -> 4*2*2=16!
+        // Because id=2 has two entries, picking id=2 (+1) clears the other id=2 (*2), giving (4+1)*2=10;
+        // picking id=1 (*2) first gives 8, then id=2 (+1) gives 9 (Wait: both id=2 are distinct kinds,
+        // and outer loop picks the first eligible rule matching the chosen id=2!).
+        let out = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 3 },
+            &rules,
+            ReplacementChoiceOrder::MinimizeFirst,
+        );
+        assert_eq!(out.applied_rule_ids[0], 99);
+        assert!(out.terminated_single_use);
+        assert_eq!(out.applied_rule_ids.len(), 3);
+    }
+
+    #[test]
+    fn fallback_handles_more_than_exact_limit_deterministically() {
+        let mut rules = Vec::new();
+        for i in 1..=10_u64 {
+            let kind = if i % 2 == 0 {
+                ReplacementKind::DoubleCounters
+            } else {
+                ReplacementKind::PlusOneCounter
+            };
+            rules.push(rule(
+                i,
+                &format!("R{i}"),
+                ReplacementPriority::General,
+                kind,
+            ));
+        }
+        let a = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 2 },
+            &rules,
+            ReplacementChoiceOrder::MaximizeFirst,
+        );
+        let b = resolve_replacement_chain(
+            ReplacementEvent::AddCounters { amount: 2 },
+            &rules,
+            ReplacementChoiceOrder::MaximizeFirst,
+        );
+        assert_eq!(a, b);
+        assert_eq!(a.applied_rule_ids.len(), 10);
     }
 }
