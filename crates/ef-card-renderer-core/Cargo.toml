@@ -1,0 +1,15 @@
+[package]
+name = "ef-card-renderer-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Reusable 5-LOD MTG/HSR card frame composer, normalized basis-point layout scene, and self-contained SVG renderer for desktop and WASM."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "ef-rich-card-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Reusable MTG/HSR oracle text & inline mana-symbol rich-text typesetter, pure-integer box-fit line wrapper, mechanic hover extractor, and HTML/SVG renderer."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-crossplatform-perf-hud.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
