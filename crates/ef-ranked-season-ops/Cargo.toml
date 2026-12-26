@@ -1,0 +1,19 @@
+[package]
+name = "ef-ranked-season-ops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ranked season ladders, deterministic Glicko-2/Elo ratings, matchmaking bands, rewards, and telemetry ops."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-meta-progression.workspace = true
+ef-campaign-meta.workspace = true
+ef-playable-shell.workspace = true
+ef-net-session-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

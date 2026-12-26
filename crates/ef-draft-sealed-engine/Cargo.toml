@@ -1,0 +1,20 @@
+[package]
+name = "ef-draft-sealed-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "8-player Booster Draft, Sealed Pool, and HSR Planar Set Draft simulation with signal reading and deck export."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-cards.workspace = true
+ef-hsr-sets.workspace = true
+ef-hsr-planar-expansion.workspace = true
+ef-mtg-catalog-scale.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

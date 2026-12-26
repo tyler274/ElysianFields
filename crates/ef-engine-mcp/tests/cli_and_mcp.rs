@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 110, "expected exactly 110 MCP tools");
+    assert_eq!(tools.len(), 114, "expected exactly 114 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -225,6 +225,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_release_packager_showcase",
         "run_desktop_wasm_runner_showcase",
         "check_g38_catalog_packaging_runner_readiness",
+        "run_live_ai_director_showcase",
+        "run_draft_sealed_showcase",
+        "run_ranked_season_ops_showcase",
+        "check_g39_ai_draft_ranked_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -356,7 +360,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(89));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(93));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1267,7 +1271,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(110));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(114));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1283,8 +1287,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(110));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(110));
+    assert_eq!(list_json["count"].as_u64(), Some(114));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(114));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1298,7 +1302,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(89));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(93));
+    assert_eq!(
+        verify_json["checks"][89]["name"].as_str(),
+        Some("g39_live_ai_director_5tiers_and_explain")
+    );
+    assert_eq!(verify_json["checks"][89]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][90]["name"].as_str(),
+        Some("g39_draft_8p_and_sealed_6pack")
+    );
+    assert_eq!(verify_json["checks"][90]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][91]["name"].as_str(),
+        Some("g39_ranked_season_ops_and_telemetry")
+    );
+    assert_eq!(verify_json["checks"][91]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][92]["name"].as_str(),
+        Some("g39_ai_draft_ranked_readiness")
+    );
+    assert_eq!(verify_json["checks"][92]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][85]["name"].as_str(),
         Some("g38_28k_catalog_audit_and_ratchet")
@@ -3820,6 +3844,82 @@ fn g38_catalog_packaging_and_runner_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g38 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g39_ai_draft_and_ranked_ops_tools_and_cli_work_end_to_end() {
+    let ai = call_tool_rpc(3901, "run_live_ai_director_showcase", json!({}));
+    assert_eq!(ai["passed"].as_bool(), Some(true));
+    assert_eq!(ai["deterministic"].as_bool(), Some(true));
+    assert_eq!(ai["tiers_evaluated"].as_u64(), Some(5));
+    assert_eq!(ai["budgets_respected"].as_bool(), Some(true));
+    assert!(ai["total_nodes_expanded"].as_u64().unwrap_or(0) > 0);
+    assert!(ai["interactive_actions_applied"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(ai["playtest_pods_played"].as_u64(), Some(4));
+    assert!(ai["sample_trace_top_k_len"].as_u64().unwrap_or(0) > 0);
+
+    let draft = call_tool_rpc(3902, "run_draft_sealed_showcase", json!({}));
+    assert_eq!(draft["passed"].as_bool(), Some(true));
+    assert_eq!(draft["deterministic"].as_bool(), Some(true));
+    assert_eq!(draft["total_pod_cards"].as_u64(), Some(360));
+    assert_eq!(draft["seat_count"].as_u64(), Some(8));
+    assert_eq!(draft["packs_per_seat"].as_u64(), Some(3));
+    assert_eq!(draft["pack_size"].as_u64(), Some(15));
+    assert_eq!(draft["draft_pick_count"].as_u64(), Some(360));
+    assert_eq!(draft["unique_uid_count"].as_u64(), Some(360));
+    assert_eq!(draft["duplicate_uid_count"].as_u64(), Some(0));
+    assert_eq!(draft["draft_all_seats_legal"].as_bool(), Some(true));
+    assert_eq!(draft["sealed_pack_count"].as_u64(), Some(6));
+    assert_eq!(draft["sealed_pool_size"].as_u64(), Some(90));
+    assert!(draft["sealed_deck_size"].as_u64().unwrap_or(0) >= 40);
+    assert_eq!(draft["sealed_deck_legal"].as_bool(), Some(true));
+    assert_eq!(draft["hsr_planar_draft_cards"].as_u64(), Some(360));
+    assert_eq!(draft["hsr_planar_all_legal"].as_bool(), Some(true));
+    assert_eq!(draft["mtg_archetype_pack_cards"].as_u64(), Some(15));
+
+    let ranked = call_tool_rpc(3903, "run_ranked_season_ops_showcase", json!({}));
+    assert_eq!(ranked["passed"].as_bool(), Some(true));
+    assert_eq!(ranked["deterministic"].as_bool(), Some(true));
+    assert!(ranked["matches_1v1_simulated"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(ranked["commander_zero_sum_total"].as_i64(), Some(0));
+    assert_eq!(ranked["promotion_shield_verified"].as_bool(), Some(true));
+    assert!(ranked["reward_shards_first_claim"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(ranked["reward_shards_duplicate_claim"].as_u64(), Some(0));
+    assert!(ranked["shell_save_checksum"].as_u64().unwrap_or(0) != 0);
+    assert!(ranked["commander_pod_sync_checksum"].as_u64().is_some());
+    assert_eq!(ranked["queue_matches_formed"].as_u64(), Some(1));
+    assert_eq!(ranked["telemetry_healthy"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(3904, "check_g39_ai_draft_ranked_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["live_ai_director_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["draft_sealed_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["ranked_season_ops_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["ai", "director-showcase", "--json"].as_slice(),
+        ["draft", "sealed-showcase", "--json"].as_slice(),
+        ["ranked", "season-showcase", "--json"].as_slice(),
+        ["qa", "g39-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g39 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g39 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (110 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (114 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -238,6 +238,9 @@ unit_groups! {
     "Run the 28,000-card 23-layout offline catalog audit and ratchet check.", CatalogCmd, #[command(name = "audit-28k")] Audit28k;
     "Run the 4-platform release packager, SHA-256, and SPDX SBOM showcase.", ReleaseCmd, #[command(name = "package-showcase")] PackageShowcase;
     "Run the 5-profile desktop and Wasm (/elysianfields) runner showcase.", RunnerCmd, #[command(name = "desktop-wasm-showcase")] DesktopWasmShowcase;
+    "Run the live AI director showcase across all 5 difficulty tiers with lethal and explainability checks.", AiCmd, #[command(name = "director-showcase")] DirectorShowcase;
+    "Run the 8-player Booster Draft, 6-pack Sealed Pool, and HSR Planar Set draft showcase.", DraftCmd, #[command(name = "sealed-showcase")] SealedShowcase;
+    "Run the ranked season ops showcase (Glicko-2, 4p zero-sum, rewards, soft reset, matchmaking, telemetry).", RankedCmd, #[command(name = "season-showcase")] SeasonShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -327,7 +330,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G38).
+    /// Extended QA soak and milestone readiness gates (G25-G39).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -396,6 +399,15 @@ enum GroupCmd {
     /// Unified desktop and Wasm (/elysianfields) launch profile runner (G38).
     #[command(subcommand)]
     Runner(RunnerCmd),
+    /// Tactical live AI director showcase and explainability (G39).
+    #[command(subcommand)]
+    Ai(AiCmd),
+    /// 8-player Booster Draft and 6-pack Sealed Pool engine (G39).
+    #[command(subcommand)]
+    Draft(DraftCmd),
+    /// Ranked season ladders, Glicko-2 ratings, matchmaking, and telemetry (G39).
+    #[command(subcommand)]
+    Ranked(RankedCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -452,7 +464,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (89 checks).
+    /// Run the full CI verification gate (93 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -925,6 +937,9 @@ enum QaCmd {
     /// Check G38 28k catalog audit, 4-platform release packager, and desktop/Wasm runner readiness.
     #[command(name = "g38-readiness")]
     G38Readiness,
+    /// Check G39 live AI director, 8-player draft/sealed engine, and ranked season ops readiness.
+    #[command(name = "g39-readiness")]
+    G39Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1445,6 +1460,18 @@ pub enum CliCommand {
     QaG38Readiness {
         mode: CliOutputMode,
     },
+    AiDirectorShowcase {
+        mode: CliOutputMode,
+    },
+    DraftSealedShowcase {
+        mode: CliOutputMode,
+    },
+    RankedSeasonShowcase {
+        mode: CliOutputMode,
+    },
+    QaG39Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1843,6 +1870,10 @@ impl GroupCmd {
                 CliCommand::RunnerDesktopWasmShowcase { mode }
             }
             Self::Qa(QaCmd::G38Readiness) => CliCommand::QaG38Readiness { mode },
+            Self::Ai(AiCmd::DirectorShowcase) => CliCommand::AiDirectorShowcase { mode },
+            Self::Draft(DraftCmd::SealedShowcase) => CliCommand::DraftSealedShowcase { mode },
+            Self::Ranked(RankedCmd::SeasonShowcase) => CliCommand::RankedSeasonShowcase { mode },
+            Self::Qa(QaCmd::G39Readiness) => CliCommand::QaG39Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2710,6 +2741,14 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG38Readiness { mode } => {
             exec_unit("check_g38_catalog_packaging_runner_readiness", mode)
+        }
+        CliCommand::AiDirectorShowcase { mode } => exec_unit("run_live_ai_director_showcase", mode),
+        CliCommand::DraftSealedShowcase { mode } => exec_unit("run_draft_sealed_showcase", mode),
+        CliCommand::RankedSeasonShowcase { mode } => {
+            exec_unit("run_ranked_season_ops_showcase", mode)
+        }
+        CliCommand::QaG39Readiness { mode } => {
+            exec_unit("check_g39_ai_draft_ranked_readiness", mode)
         }
     }
 }
