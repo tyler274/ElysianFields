@@ -345,7 +345,7 @@ impl HsrAudioManifestBundle {
 
 /// Loads real offline HSR audio manifests (`soundscapes.yaml`, `boss_phase_transitions.yaml`,
 /// `pronunciation.yaml`, `cast_manifest.yaml`) from a local directory such as
-/// `/home/luluco/code/hsr_by_brando/audio/`.
+/// `<hsr-audio-dir>/` (or `EF_HSR_AUDIO_DIR`).
 ///
 /// Missing optional files fall back cleanly to the embedded deterministic defaults.
 /// On `wasm32`, this returns [`AudioPlaybackError::UnsupportedTarget`].

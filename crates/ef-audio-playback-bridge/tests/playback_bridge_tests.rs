@@ -214,7 +214,10 @@ fn missing_hsr_manifest_dir_fails_gracefully() {
 
 #[test]
 fn optional_local_hsr_manifest_dir_loads_if_present() {
-    let dir = Path::new("/home/luluco/code/hsr_by_brando/audio");
+    let Some(dir_os) = std::env::var_os("EF_HSR_AUDIO_DIR") else {
+        return; // 100% self-contained in CI when external repo is absent.
+    };
+    let dir = Path::new(&dir_os);
     if !dir.is_dir() {
         return; // 100% self-contained in CI when external repo is absent.
     }
