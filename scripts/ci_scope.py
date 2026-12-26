@@ -823,6 +823,14 @@ def compute_touched_crates(
 
     touched: set[str] = set()
     root_manifests_changed: set[str] = set()
+    ci_python_script_changed = False
+    ci_python_scripts = frozenset(
+        {
+            "scripts/ci_scope.py",
+            "scripts/ci_timings.py",
+            "scripts/ci_dep_audit.py",
+        }
+    )
     for raw_path in paths:
         path = raw_path.strip()
         if not path:
@@ -832,6 +840,9 @@ def compute_touched_crates(
         if path.startswith("formal/"):
             continue
         if path.startswith("scripts/test_") and path.endswith(".py"):
+            continue
+        if path in ci_python_scripts:
+            ci_python_script_changed = True
             continue
         if path in ROOT_MANIFEST_PATHS:
             root_manifests_changed.add(path)
@@ -886,6 +897,11 @@ def compute_touched_crates(
             touched = expanded
 
     if not touched:
+        if ci_python_script_changed and (
+            workspace_root is None
+            or (workspace_root / "crates" / "ef-boundaries" / "Cargo.toml").is_file()
+        ):
+            return "-p ef-boundaries"
         return ""
 
     if workspace_root is None or (workspace_root / "crates" / "ef-boundaries" / "Cargo.toml").is_file():

@@ -1062,6 +1062,32 @@ class PathLocalManifestTests(unittest.TestCase):
                 "",
             )
 
+    def test_pure_ci_python_script_pr_targets_boundaries_only(self) -> None:
+        self.assertEqual(
+            ci_scope.compute_touched_crates(
+                ["scripts/ci_scope.py", "scripts/test_ci_scope.py"],
+                event_name="pull_request",
+                workspace_root=REPO_ROOT,
+            ),
+            "-p ef-boundaries",
+        )
+        self.assertEqual(
+            ci_scope.compute_touched_crates(
+                ["scripts/ci_scope.py", "scripts/test_ci_scope.py"],
+                event_name="push",
+                workspace_root=REPO_ROOT,
+            ),
+            "",
+        )
+        self.assertEqual(
+            ci_scope.compute_touched_crates(
+                [".github/workflows/ci.yml", "scripts/ci_scope.py"],
+                event_name="pull_request",
+                workspace_root=REPO_ROOT,
+            ),
+            "",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
