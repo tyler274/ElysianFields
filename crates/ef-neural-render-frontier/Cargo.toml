@@ -1,0 +1,19 @@
+[package]
+name = "ef-neural-render-frontier"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-asset-baker.workspace = true
+ef-cloth-hair-sim.workspace = true
+ef-render-pathtrace.workspace = true
+ef-shader-lab.workspace = true
+ef-viewport-wgpu-bridge.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

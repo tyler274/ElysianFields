@@ -386,6 +386,14 @@ pub enum CliCommand {
     GpuOffscreenCapture { mode: CliOutputMode },
     /// `qa g29-readiness [--json]`
     QaG29Readiness { mode: CliOutputMode },
+    /// `frontier dvsm [--json]`
+    FrontierDvsm { mode: CliOutputMode },
+    /// `frontier diffusion-relight [--json]`
+    FrontierDiffusionRelight { mode: CliOutputMode },
+    /// `frontier lss-brdf [--json]`
+    FrontierLssBrdf { mode: CliOutputMode },
+    /// `qa g30-readiness [--json]`
+    QaG30Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -400,7 +408,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (74 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (78 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -477,6 +485,10 @@ USAGE:
   ef-cli render bevy-graph [--json]
   ef-cli gpu offscreen-capture [--json]
   ef-cli qa g29-readiness [--json]
+  ef-cli frontier dvsm [--json]
+  ef-cli frontier diffusion-relight [--json]
+  ef-cli frontier lss-brdf [--json]
+  ef-cli qa g30-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -650,6 +662,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g29-readiness")) => Ok(CliCommand::QaG29Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("frontier", Some("dvsm")) => Ok(CliCommand::FrontierDvsm {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("frontier", Some("diffusion-relight")) => Ok(CliCommand::FrontierDiffusionRelight {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("frontier", Some("lss-brdf")) => Ok(CliCommand::FrontierLssBrdf {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g30-readiness")) => Ok(CliCommand::QaG30Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -2958,6 +2982,24 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         CliCommand::QaG29Readiness { mode } => {
             exec_tool("check_g29_renderer_readiness", json!({}), mode, &["passed"])
         }
+        CliCommand::FrontierDvsm { mode } => {
+            exec_tool("evaluate_dvsm_view_synthesis", json!({}), mode, &["passed"])
+        }
+        CliCommand::FrontierDiffusionRelight { mode } => exec_tool(
+            "build_diffusion_relight_manifest",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::FrontierLssBrdf { mode } => {
+            exec_tool("audit_lss_and_coop_vec_brdf", json!({}), mode, &["passed"])
+        }
+        CliCommand::QaG30Readiness { mode } => exec_tool(
+            "check_g30_neural_frontier_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
     }
 }
 

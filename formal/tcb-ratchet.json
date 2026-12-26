@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 29,
+  "forbid_unsafe_game_crates": 30,
   "protected_crates": [
     "ef-arena-telemetry-hud",
     "ef-audio-director",
@@ -18,6 +18,7 @@
     "ef-mtg-card-factory",
     "ef-mtg-deckbuilder",
     "ef-mtg-mechanics",
+    "ef-neural-render-frontier",
     "ef-net-session-sync",
     "ef-pvpve-betrayal-engine",
     "ef-qa-corpus-extended",

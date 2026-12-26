@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all eighteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all nineteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -74,6 +74,12 @@
 //!     3.0 `ReconnectionMode::Footprint`, and DLSS-RR auto-decorrelation, plus
 //!     4-scene 512×512 offscreen GPU capture with zero leaked bytes
 //!     (`ef-shader-lab`, `ef-bevy-renderer`, `ef-gpu-offscreen`)
+//! 19. Neural rendering frontier: `TTB-DVSM` `O(1)` fast-weight novel-view
+//!     synthesis (`kv_cache_bytes == 0`), *DiffusionRenderer* 5-channel inverse
+//!     G-buffer and 4-preset forward relight manifest, Linear Swept Spheres
+//!     (LSS) hair and hosiery-cord primitives, `8DNA` cooperative-vector neural
+//!     BRDF MLP, and multi-layer reservoir splatting disocclusion thresholds
+//!     (`ef-neural-render-frontier`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -117,7 +123,9 @@ use ef_campaign_meta::{
     canonical_campaign_chapters, find_station, load_and_verify_campaign_json, save_campaign_json,
     verify_campaign_spoiler_firewall,
 };
-use ef_cloth_hair_sim::{BodyCapsule, HosieryPreset};
+use ef_cloth_hair_sim::{
+    BodyCapsule, HairNode, HairStrand, HairSupportZone, HosieryPreset, SimulationArenaBudget,
+};
 use ef_commander_ai_playtest::{
     TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
 };
@@ -191,14 +199,22 @@ use ef_net_commander::{
     PublicTableState, SeatPrivateSnapshot, build_headless_net_app,
 };
 use ef_net_session_sync::run_net_session_sync_showcase;
+use ef_neural_render_frontier::{
+    BakedFastWeightMlp, COOP_VEC_TILE_WIDTH, CoopVecBrdfInput, CoopVecBrdfMlp,
+    DiffusionRelightManifest, DvsmFastWeightConfig, ForwardRelightPreset, GbufferChannelKind,
+    MaterialFibreKind, MultiLayerReservoirSplatConfig, ReservoirLayerKind,
+    build_lss_from_cloth_hair_budget, build_lss_hosiery_cords, evaluate_dvsm_view,
+    intersect_ray_lss, run_neural_frontier_showcase, splat_reservoir_layered,
+};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
 use ef_render_pathtrace::{
     BvhTree, CapabilityLevel, FrameGenSupport, FrameTimingSample, GraphicsApiKind,
-    HardwareCapabilities, Ray, RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3,
-    VramArenaUsage, audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier,
+    HardwareCapabilities, PathSample, Ray, RenderTier, Reservoir, RngState, RtFeatureFlags,
+    TargetProfile, Triangle, Vec3 as PtVec3, VramArenaUsage, audit_frame_budget,
+    evaluate_hosiery_ray_bounce, select_render_tier, update_reservoir,
 };
 use ef_render_viewport_plan::{
     HosieryWeaveKind, PlatformRenderTarget, adapt_hosiery_spec_for_target,
@@ -427,6 +443,9 @@ pub enum VerticalSliceError {
     /// Pillar 18 (Shader Lab, Bevy 0.20.1 RenderGraph & Offscreen GPU Capture) invariant failed.
     #[error("pillar 18 (shader lab, bevy renderer & offscreen gpu capture) failed: {0}")]
     LiveRendererShaderLabAndOffscreen(String),
+    /// Pillar 19 (Neural Rendering Frontier: DVSM, DiffusionRenderer, LSS, coop-vec BRDF & Reservoir Splat) invariant failed.
+    #[error("pillar 19 (neural rendering frontier) failed: {0}")]
+    NeuralRenderingFrontier(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -802,7 +821,37 @@ pub struct VerticalSliceReport {
     pub hsr_expansion_sync_and_hud: HsrExpansionSyncAndHudReport,
     pub gpu_arena_formal_and_loom: GpuArenaFormalAndLoomReport,
     pub live_renderer_shader_lab_and_offscreen: LiveRendererShaderLabAndOffscreenReport,
+    pub neural_rendering_frontier: NeuralRenderingFrontierReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 19: Neural Rendering Frontier (`TTB-DVSM`,
+/// *DiffusionRenderer*, LSS primitives, `8DNA` coop-vec BRDF MLP & multi-layer reservoir splatting).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 19 JSON telemetry report."
+)]
+pub struct NeuralRenderingFrontierReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub dvsm_kv_cache_bytes: usize,
+    pub dvsm_flops_per_ray: usize,
+    pub dvsm_deterministic: bool,
+    pub diffusion_channel_count: usize,
+    pub diffusion_relight_pass_count: usize,
+    pub diffusion_manifest_digest: u64,
+    pub diffusion_deterministic: bool,
+    pub lss_segment_count: usize,
+    pub lss_hit_detected: bool,
+    pub coop_vec_tile_width: usize,
+    pub coop_vec_brdf_rgb: [f32; 3],
+    pub all_materials_bounded: bool,
+    pub reservoir_fg_disoccluded: bool,
+    pub reservoir_bg_disoccluded: bool,
+    pub reservoir_ok: bool,
+    pub showcase_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 18: WGSL Shader Lab, Bevy 0.20.1 RenderGraph/RTXDI 3.0 & Offscreen GPU Capture.
@@ -1085,7 +1134,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all eighteen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all nineteen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -1116,6 +1165,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let gpu_arena_formal_and_loom = run_pillar_17_gpu_arena_formal_and_loom()?;
     let live_renderer_shader_lab_and_offscreen =
         run_pillar_18_live_renderer_shader_lab_and_offscreen()?;
+    let neural_rendering_frontier = run_pillar_19_neural_rendering_frontier()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1147,7 +1197,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && gpu_arena_formal_and_loom.status == PillarStatus::Passed
         && gpu_arena_formal_and_loom.passed
         && live_renderer_shader_lab_and_offscreen.status == PillarStatus::Passed
-        && live_renderer_shader_lab_and_offscreen.passed;
+        && live_renderer_shader_lab_and_offscreen.passed
+        && neural_rendering_frontier.status == PillarStatus::Passed
+        && neural_rendering_frontier.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1170,6 +1222,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         hsr_expansion_sync_and_hud,
         gpu_arena_formal_and_loom,
         live_renderer_shader_lab_and_offscreen,
+        neural_rendering_frontier,
         all_pillars_passed,
     })
 }
@@ -4760,6 +4813,233 @@ fn run_pillar_18_live_renderer_shader_lab_and_offscreen()
         offscreen_total_leaked_bytes: offscreen.total_arena_live_bytes_after_free,
         offscreen_all_passed: offscreen.all_passed,
         offscreen_suite_digest: offscreen.suite_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_19_neural_rendering_frontier()
+-> Result<NeuralRenderingFrontierReport, VerticalSliceError> {
+    // 1. TTB-DVSM zero-KV-cache O(1) fast-weight novel-view evaluation.
+    let dvsm_cfg = DvsmFastWeightConfig::default();
+    let mlp =
+        BakedFastWeightMlp::bake_deterministic("penacony_diorama_stage", dvsm_cfg, 0x5EED_0030)
+            .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let sample_a = evaluate_dvsm_view(&mlp, [0.0, 1.2, -3.5], [0.0, -0.1, 1.0])
+        .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let sample_b = evaluate_dvsm_view(&mlp, [0.0, 1.2, -3.5], [0.0, -0.1, 1.0])
+        .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let dvsm_deterministic = sample_a == sample_b;
+    let dvsm_kv_cache_bytes = mlp.kv_cache_bytes();
+    let dvsm_flops_per_ray = mlp.flops_per_ray();
+    let dvsm_ok = dvsm_deterministic
+        && dvsm_kv_cache_bytes == 0
+        && sample_a.kv_cache_bytes == 0
+        && dvsm_flops_per_ray > 0
+        && sample_a
+            .rgb
+            .iter()
+            .all(|c| c.is_finite() && (0.0..=dvsm_cfg.max_radiance).contains(c))
+        && sample_a.density.is_finite()
+        && (0.0..=1.0).contains(&sample_a.density);
+    if !dvsm_ok {
+        return Err(VerticalSliceError::NeuralRenderingFrontier(format!(
+            "dvsm failed: det={dvsm_deterministic}, kv={dvsm_kv_cache_bytes}, flops={dvsm_flops_per_ray}"
+        )));
+    }
+
+    // 2. DiffusionRenderer 5-channel inverse G-buffer + 4-preset forward relight manifest.
+    let manifest_a = DiffusionRelightManifest::build_manifest(
+        "penacony_key_card_001",
+        512,
+        716,
+        &ForwardRelightPreset::ALL,
+        24,
+        0xD1FF_0030,
+    )
+    .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let manifest_b = DiffusionRelightManifest::build_manifest(
+        "penacony_key_card_001",
+        512,
+        716,
+        &ForwardRelightPreset::ALL,
+        24,
+        0xD1FF_0030,
+    )
+    .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let diffusion_deterministic = manifest_a == manifest_b;
+    let all_channels_present = GbufferChannelKind::ALL
+        .iter()
+        .all(|c| manifest_a.inverse_plan.channels.contains(c));
+    let diffusion_ok = diffusion_deterministic
+        && all_channels_present
+        && manifest_a.inverse_plan.channels.len() == 5
+        && manifest_a.relight_passes.len() == 4
+        && manifest_a.manifest_digest != 0;
+    if !diffusion_ok {
+        return Err(VerticalSliceError::NeuralRenderingFrontier(format!(
+            "diffusion manifest failed: det={diffusion_deterministic}, ch={}, passes={}",
+            manifest_a.inverse_plan.channels.len(),
+            manifest_a.relight_passes.len()
+        )));
+    }
+
+    // 3. LSS hair/hosiery-cord primitives, coop-vec neural BRDF MLP & multi-layer reservoir splat.
+    let strand = HairStrand {
+        support: HairSupportZone::Head,
+        segment_length: 0.05,
+        stretch_compliance: 0.0,
+        bend_compliance: 0.001,
+        nodes: vec![
+            HairNode {
+                pos: [0.0, 1.6, 0.0],
+                prev_pos: [0.0, 1.6, 0.0],
+                orientation_quat: [0.0, 0.0, 0.0, 1.0],
+                inv_mass: 0.0,
+            },
+            HairNode {
+                pos: [0.0, 1.5, 0.02],
+                prev_pos: [0.0, 1.5, 0.02],
+                orientation_quat: [0.0, 0.0, 0.0, 1.0],
+                inv_mass: 1.0,
+            },
+            HairNode {
+                pos: [0.0, 1.4, 0.05],
+                prev_pos: [0.0, 1.4, 0.05],
+                orientation_quat: [0.0, 0.0, 0.0, 1.0],
+                inv_mass: 1.0,
+            },
+        ],
+    };
+    let mut lss_segments = build_lss_from_cloth_hair_budget(
+        &SimulationArenaBudget::default(),
+        &[strand],
+        0.015,
+        0.004,
+    )
+    .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let cords = build_lss_hosiery_cords(HosieryPreset::FishnetFine, [0.0, 0.2, 0.0], 0.5, 4, 100)
+        .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    lss_segments.extend(cords);
+    let ray = Ray::new(
+        PtVec3::new(0.0, 1.55, -1.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.001,
+        10.0,
+    );
+    let lss_hit_detected = lss_segments
+        .iter()
+        .any(|seg| matches!(intersect_ray_lss(seg, &ray), Ok(Some(_))));
+
+    let brdf_input = CoopVecBrdfInput {
+        wo: [0.2, 0.1, 0.97],
+        wi: [-0.3, 0.2, 0.93],
+        stretch_area: 1.15,
+        denier: 15.0,
+    };
+    let all_materials_bounded = MaterialFibreKind::ALL.iter().all(|material| {
+        let brdf = CoopVecBrdfMlp::for_material(*material);
+        brdf.tile_width == COOP_VEC_TILE_WIDTH
+            && brdf
+                .evaluate(&brdf_input)
+                .is_ok_and(|rgb| rgb.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c)))
+    });
+
+    let splat_cfg = MultiLayerReservoirSplatConfig::default();
+    let mut rng = RngState::new(0x0030_5741);
+    let mut src = Reservoir::new();
+    update_reservoir(
+        &mut src,
+        PathSample {
+            radiance: [1.2, 0.8, 0.6],
+            target_pdf: 0.7,
+            source_pdf: 0.5,
+            sample_id: 1,
+        },
+        &mut rng,
+    );
+    let mut fg_dst = Reservoir::new();
+    let fg = splat_reservoir_layered(
+        &splat_cfg,
+        &mut fg_dst,
+        &src,
+        2.0,
+        2.02,
+        [0.0, 0.0, 1.0],
+        [0.04, 0.0, 0.999],
+        &mut rng,
+    )
+    .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let mut bg_dst = Reservoir::new();
+    let bg = splat_reservoir_layered(
+        &splat_cfg,
+        &mut bg_dst,
+        &src,
+        10.0,
+        2.0,
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0],
+        &mut rng,
+    )
+    .map_err(|err| VerticalSliceError::NeuralRenderingFrontier(err.to_string()))?;
+    let reservoir_ok = fg.layer == ReservoirLayerKind::Foreground
+        && !fg.disoccluded
+        && fg_dst.sample_count == 1
+        && bg.layer == ReservoirLayerKind::Background
+        && bg.disoccluded
+        && bg_dst.sample_count == 0;
+
+    // 4. Consolidated deterministic showcase check.
+    let showcase_a = run_neural_frontier_showcase();
+    let showcase_b = run_neural_frontier_showcase();
+    let showcase_deterministic = showcase_a == showcase_b;
+
+    let passed = dvsm_ok
+        && diffusion_ok
+        && lss_segments.len() >= 6
+        && lss_hit_detected
+        && all_materials_bounded
+        && reservoir_ok
+        && showcase_deterministic
+        && showcase_a.dvsm_kv_cache_bytes == 0
+        && showcase_a.coop_vec_tile_width == COOP_VEC_TILE_WIDTH;
+    if !passed {
+        return Err(VerticalSliceError::NeuralRenderingFrontier(format!(
+            "frontier pillar failed: lss_segs={}, hit={lss_hit_detected}, materials={all_materials_bounded}, reservoir={reservoir_ok}, showcase_det={showcase_deterministic}",
+            lss_segments.len()
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            mlp.parameter_digest, manifest_a.manifest_digest, showcase_a.lss_segment_count
+        )
+        .as_bytes(),
+    );
+
+    Ok(NeuralRenderingFrontierReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        dvsm_kv_cache_bytes: showcase_a.dvsm_kv_cache_bytes,
+        dvsm_flops_per_ray: showcase_a.dvsm_flops_per_ray,
+        dvsm_deterministic,
+        diffusion_channel_count: showcase_a.diffusion_channel_count,
+        diffusion_relight_pass_count: showcase_a.diffusion_relight_pass_count,
+        diffusion_manifest_digest: showcase_a.diffusion_manifest_digest,
+        diffusion_deterministic,
+        lss_segment_count: showcase_a.lss_segment_count,
+        lss_hit_detected: showcase_a.lss_hit_detected,
+        coop_vec_tile_width: showcase_a.coop_vec_tile_width,
+        coop_vec_brdf_rgb: showcase_a.coop_vec_brdf_rgb,
+        all_materials_bounded,
+        reservoir_fg_disoccluded: fg.disoccluded,
+        reservoir_bg_disoccluded: bg.disoccluded,
+        reservoir_ok,
+        showcase_deterministic,
         pillar_digest,
     })
 }

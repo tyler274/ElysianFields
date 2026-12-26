@@ -70,6 +70,7 @@ ef-mtg-subgames = { workspace = true }
 ef-mtg-tutorial = { workspace = true }
 ef-net-commander = { workspace = true }
 ef-net-session-sync = { workspace = true }
+ef-neural-render-frontier = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
 ef-render-pathtrace = { workspace = true }

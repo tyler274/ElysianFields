@@ -15,7 +15,7 @@ USAGE:
     ef-game-app --help | -h
 
 OPTIONS:
-    --headless-vertical-slice    Run all 18 vertical-slice pillars headlessly and print JSON telemetry (default).
+    --headless-vertical-slice    Run all 19 vertical-slice pillars headlessly and print JSON telemetry (default).
     --render-offscreen           Execute the 4-scene 512x512 offscreen GPU capture suite and print JSON telemetry.
     -h, --help                   Show this usage message.
 ";

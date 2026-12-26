@@ -2621,6 +2621,7 @@ dependencies = [
  "ef-bevy-table-3d",
  "ef-campaign-meta",
  "ef-card-assets",
+ "ef-cloth-hair-sim",
  "ef-commander-ai-playtest",
  "ef-commander-lobby",
  "ef-currency-wars",
@@ -2653,6 +2654,7 @@ dependencies = [
  "ef-mtg-subgames",
  "ef-mtg-tournament",
  "ef-net-session-sync",
+ "ef-neural-render-frontier",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
  "ef-render-pathtrace",
@@ -2746,6 +2748,7 @@ dependencies = [
  "ef-mtg-tutorial",
  "ef-net-commander",
  "ef-net-session-sync",
+ "ef-neural-render-frontier",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
  "ef-render-pathtrace",
@@ -3225,6 +3228,20 @@ dependencies = [
  "ef-match-controller",
  "ef-net-commander",
  "ef-spectator-broadcast-ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-neural-render-frontier"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-baker",
+ "ef-cloth-hair-sim",
+ "ef-render-pathtrace",
+ "ef-shader-lab",
+ "ef-viewport-wgpu-bridge",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
