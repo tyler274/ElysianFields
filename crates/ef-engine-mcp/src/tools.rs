@@ -1,4 +1,4 @@
-//! One hundred fifty typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred fifty-four typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -77,6 +77,7 @@ use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_commander_permutation_matrix::run_commander_permutation_matrix_showcase;
 use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
+use ef_currency_wars_market::run_currency_wars_market_showcase;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
 use ef_diff_gui::run_gui_diff_suite;
@@ -84,6 +85,7 @@ use ef_diff_render::{
     CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
     render_canonical_scene, run_render_diff_suite,
 };
+use ef_divergent_universe_equations::run_divergent_universe_showcase;
 use ef_draft_sealed_engine::{
     DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
     SEALED_PACK_COUNT, SEALED_POOL_SIZE, run_draft_sealed_showcase,
@@ -226,6 +228,7 @@ use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
+use ef_raccoon_betrayal_director::run_raccoon_betrayal_director_showcase;
 use ef_ranked_season_ops::run_ranked_season_ops_showcase;
 use ef_recursive_subgame_engine::run_recursive_subgame_showcase;
 use ef_release_packager::{
@@ -441,7 +444,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 150 registered typed tool definitions with JSON Schemas.
+/// Returns all 154 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -542,7 +545,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 129-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, G47 holographic summon/Scene 11/board clarity readiness gate, deep nested CR 727 recursive subgame engine showcase gate, full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase gate, wild-card Commander permutation matrix showcase gate, and G48 recursive subgames/layers/permutations readiness gate.",
+            description: "Run full 133-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, G47 holographic summon/Scene 11/board clarity readiness gate, deep nested CR 727 recursive subgame engine showcase gate, full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase gate, wild-card Commander permutation matrix showcase gate, G48 recursive subgames/layers/permutations readiness gate, Divergent Universe 12-Path equation engine showcase gate, Currency Wars conserved integer market & blind auction showcase gate, Trashy Raccoon 1v3 betrayal director & 200-raid fairness soak showcase gate, and G49 Divergent/Currency/Raccoon readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -2004,10 +2007,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_divergent_universe_equations_showcase",
+            description: "Run ef-divergent-universe-equations offline across all 12 Paths, 3-tier Equations, Curios, branching Occurrences, Ascension A0-A20 scaling, and SplitMix64 replay digest parity.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_currency_wars_market_showcase",
+            description: "Run ef-currency-wars-market offline across interest tiers, shop odds levels 3-10, 9x1-to-1x3 cascade Star-Merge, Bronze/Silver/Gold faction Bonds, and 4-player blind auction settlement backed by a conserved zero-float integer GoldLedger.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_raccoon_betrayal_director_showcase",
+            description: "Run ef-raccoon-betrayal-director offline across a featured 1v3 raid (CoOpRaid -> HeelTurnBetrayal -> FinalHeist audio progression, zero-leak redaction, conserved payouts) and the deterministic 200-raid fairness soak.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g49_divergent_currency_raccoon_readiness",
+            description: "Run all three G49 checks (Divergent Universe 12-Path equations showcase, Currency Wars conserved market showcase, and Trashy Raccoon 1v3 betrayal director & 200-raid soak showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 150 typed tools with JSON arguments.
+/// Strictly dispatches one of the 154 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2201,6 +2240,16 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         }
         "check_g48_recursive_layers_permutations_readiness" => {
             handle_check_g48_recursive_layers_permutations_readiness(&map)
+        }
+        "run_divergent_universe_equations_showcase" => {
+            handle_run_divergent_universe_equations_showcase(&map)
+        }
+        "run_currency_wars_market_showcase" => handle_run_currency_wars_market_showcase(&map),
+        "run_raccoon_betrayal_director_showcase" => {
+            handle_run_raccoon_betrayal_director_showcase(&map)
+        }
+        "check_g49_divergent_currency_raccoon_readiness" => {
+            handle_check_g49_divergent_currency_raccoon_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -5063,6 +5112,76 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "name": "g48_recursive_layers_permutations_readiness",
         "passed": g48_readiness_ok,
         "detail": g48_readiness_detail,
+    }));
+
+    // 130. G49 Divergent Universe 12-Path equations, curios, occurrences & Ascension A0-A20 showcase.
+    let g49_divergent_val =
+        handle_run_divergent_universe_equations_showcase(&serde_json::Map::new());
+    let (g49_divergent_ok, g49_divergent_detail) =
+        format_g49_divergent_equations_ci_result(&g49_divergent_val);
+    checks.push(json!({
+        "name": "g49_divergent_universe_equations_showcase",
+        "passed": g49_divergent_ok,
+        "detail": g49_divergent_detail,
+    }));
+
+    // 131. G49 Currency Wars conserved integer market, Star-Merge, Bonds & blind auction showcase.
+    let g49_market_val = handle_run_currency_wars_market_showcase(&serde_json::Map::new());
+    let (g49_market_ok, g49_market_detail) = format_g49_currency_market_ci_result(&g49_market_val);
+    checks.push(json!({
+        "name": "g49_currency_wars_market_showcase",
+        "passed": g49_market_ok,
+        "detail": g49_market_detail,
+    }));
+
+    // 132. G49 Trashy Raccoon 1v3 betrayal director & 200-raid fairness soak showcase.
+    let g49_raccoon_val = handle_run_raccoon_betrayal_director_showcase(&serde_json::Map::new());
+    let (g49_raccoon_ok, g49_raccoon_detail) =
+        format_g49_raccoon_director_ci_result(&g49_raccoon_val);
+    checks.push(json!({
+        "name": "g49_raccoon_betrayal_director_showcase",
+        "passed": g49_raccoon_ok,
+        "detail": g49_raccoon_detail,
+    }));
+
+    // 133. Aggregated G49 Divergent Universe equations, Currency Wars market & Trashy Raccoon director readiness.
+    let (g49_readiness_ok, g49_readiness_detail) = match (
+        &g49_divergent_val,
+        &g49_market_val,
+        &g49_raccoon_val,
+    ) {
+        (Ok(divergent), Ok(market), Ok(raccoon)) => {
+            let readiness = aggregate_g49_readiness(divergent, market, raccoon);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "divergent={}, market={}, raccoon={}, det={}, blocking={}",
+                readiness["divergent_equations_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["currency_wars_market_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["raccoon_betrayal_director_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g49 prerequisite failed: divergent_ok={g49_divergent_ok}, market_ok={g49_market_ok}, raccoon_ok={g49_raccoon_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g49_divergent_currency_raccoon_readiness",
+        "passed": g49_readiness_ok,
+        "detail": g49_readiness_detail,
     }));
 
     let mut perf_ok = true;
@@ -17605,6 +17724,282 @@ fn format_g48_permutation_matrix_ci_result(res: &Result<Value, EngineMcpError>) 
         Err(err) => (
             false,
             format!("commander permutation matrix showcase error: {err}"),
+        ),
+    }
+}
+
+fn handle_run_divergent_universe_equations_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_divergent_universe_showcase();
+    let report_b = run_divergent_universe_showcase();
+    let deterministic =
+        report_a == report_b && report_a.primary_digest_hex == report_b.primary_digest_hex;
+    let passed = report_a.path_count == 12
+        && report_a.early_book_path_labels.len() == 12
+        && report_a.equation_catalog_count > 0
+        && report_a.peak_active_equations > 0
+        && report_a.replay_parity_verified
+        && report_a.primary_digest_hex == report_a.replay_digest_hex
+        && !report_a.primary_digest_hex.is_empty()
+        && report_a.primary_digest_hex != "0000000000000000"
+        && report_a.ascension_comparison.a0 != report_a.ascension_comparison.a20
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "path_count": report_a.path_count,
+        "early_book_path_label_count": report_a.early_book_path_labels.len(),
+        "equation_catalog_count": report_a.equation_catalog_count,
+        "peak_active_equations": report_a.peak_active_equations,
+        "peak_expanded_equations": report_a.peak_expanded_equations,
+        "final_broken_curios": report_a.final_broken_curios,
+        "ascension_scaling_distinct": report_a.ascension_comparison.a0 != report_a.ascension_comparison.a20,
+        "replay_parity_verified": report_a.replay_parity_verified,
+        "primary_digest_hex": report_a.primary_digest_hex,
+        "replay_digest_hex": report_a.replay_digest_hex,
+    }))
+}
+
+fn handle_run_currency_wars_market_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_currency_wars_market_showcase().map_err(|err| {
+        EngineMcpError::CheckFailed(format!("currency wars market showcase: {err}"))
+    })?;
+    let report_b = run_currency_wars_market_showcase().map_err(|err| {
+        EngineMcpError::CheckFailed(format!("currency wars market showcase: {err}"))
+    })?;
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_checks_passed
+        && report_a.seat_count == 4
+        && report_a.rounds_simulated == 4
+        && report_a.transactions_recorded > 0
+        && report_a.interest_tiers_verified == 6
+        && report_a.shop_levels_verified == 8
+        && report_a.cascade_merge_verified
+        && report_a.cascade_merge_events == 4
+        && report_a.bronze_bond_verified
+        && report_a.silver_bond_verified
+        && report_a.gold_bond_verified
+        && report_a.auction_lots_settled == 2
+        && report_a.auction_tie_break_verified
+        && report_a.auction_escrow_refunded > 0
+        && report_a.auction_burned > 0
+        && report_a.insufficient_funds_rejected
+        && report_a.ledger_conserved_every_tx
+        && report_a.zero_floats_guaranteed
+        && report_a.final_ledger.conserved
+        && report_a.report_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_checks_passed": report_a.all_checks_passed,
+        "deterministic": deterministic,
+        "seed": report_a.seed,
+        "seat_count": report_a.seat_count,
+        "rounds_simulated": report_a.rounds_simulated,
+        "transactions_recorded": report_a.transactions_recorded,
+        "interest_tiers_verified": report_a.interest_tiers_verified,
+        "shop_levels_verified": report_a.shop_levels_verified,
+        "cascade_merge_verified": report_a.cascade_merge_verified,
+        "cascade_merge_events": report_a.cascade_merge_events,
+        "bronze_bond_verified": report_a.bronze_bond_verified,
+        "silver_bond_verified": report_a.silver_bond_verified,
+        "gold_bond_verified": report_a.gold_bond_verified,
+        "auction_lots_settled": report_a.auction_lots_settled,
+        "auction_tie_break_verified": report_a.auction_tie_break_verified,
+        "auction_escrow_refunded": report_a.auction_escrow_refunded,
+        "auction_burned": report_a.auction_burned,
+        "insufficient_funds_rejected": report_a.insufficient_funds_rejected,
+        "ledger_conserved_every_tx": report_a.ledger_conserved_every_tx,
+        "zero_floats_guaranteed": report_a.zero_floats_guaranteed,
+        "final_ledger_conserved": report_a.final_ledger.conserved,
+        "report_digest": report_a.report_digest,
+    }))
+}
+
+fn handle_run_raccoon_betrayal_director_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_raccoon_betrayal_director_showcase();
+    let report_b = run_raccoon_betrayal_director_showcase();
+    let deterministic = report_a == report_b && report_a.fnv1a_digest == report_b.fnv1a_digest;
+    let soak = &report_a.soak_summary;
+    let soak_outcomes_sum_ok =
+        soak.coop_wins + soak.traitor_heist_wins + soak.double_losses == soak.raid_count;
+    let passed = report_a.schema_version == 1
+        && report_a.all_invariants_passed
+        && report_a.music_progression.len() == 3
+        && report_a.sample_conservation_verified
+        && report_a.sample_redaction_violations == 0
+        && soak.raid_count == 200
+        && soak_outcomes_sum_ok
+        && soak.conservation_violations == 0
+        && soak.redaction_violations == 0
+        && report_a.fnv1a_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_invariants_passed": report_a.all_invariants_passed,
+        "deterministic": deterministic,
+        "schema_version": report_a.schema_version,
+        "featured_session_id": report_a.featured_session_id,
+        "music_cue_count": report_a.music_progression.len(),
+        "sample_conservation_verified": report_a.sample_conservation_verified,
+        "sample_redaction_violations": report_a.sample_redaction_violations,
+        "soak_raid_count": soak.raid_count,
+        "soak_coop_wins": soak.coop_wins,
+        "soak_traitor_heist_wins": soak.traitor_heist_wins,
+        "soak_double_losses": soak.double_losses,
+        "soak_outcomes_sum_ok": soak_outcomes_sum_ok,
+        "soak_conservation_violations": soak.conservation_violations,
+        "soak_redaction_violations": soak.redaction_violations,
+        "soak_digest": soak.fnv1a_digest,
+        "fnv1a_digest": report_a.fnv1a_digest,
+    }))
+}
+
+fn aggregate_g49_readiness(divergent: &Value, market: &Value, raccoon: &Value) -> Value {
+    let divergent_equations_ready = divergent["passed"].as_bool() == Some(true)
+        && divergent["deterministic"].as_bool() == Some(true);
+    let currency_wars_market_ready =
+        market["passed"].as_bool() == Some(true) && market["deterministic"].as_bool() == Some(true);
+    let raccoon_betrayal_director_ready = raccoon["passed"].as_bool() == Some(true)
+        && raccoon["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = divergent["deterministic"].as_bool() == Some(true)
+        && market["deterministic"].as_bool() == Some(true)
+        && raccoon["deterministic"].as_bool() == Some(true);
+    let mut blocking_issues = Vec::new();
+    if !divergent_equations_ready {
+        blocking_issues.push("divergent_universe_equations_showcase_failed");
+    }
+    if !currency_wars_market_ready {
+        blocking_issues.push("currency_wars_market_showcase_failed");
+    }
+    if !raccoon_betrayal_director_ready {
+        blocking_issues.push("raccoon_betrayal_director_showcase_failed");
+    }
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "g49|divergent={}|market={}|raccoon={}|ok={passed}",
+            divergent["primary_digest_hex"].as_str().unwrap_or(""),
+            market["report_digest"].as_u64().unwrap_or(0),
+            raccoon["fnv1a_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+    json!({
+        "passed": passed,
+        "divergent_equations_ready": divergent_equations_ready,
+        "currency_wars_market_ready": currency_wars_market_ready,
+        "raccoon_betrayal_director_ready": raccoon_betrayal_director_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "divergent_universe_equations": {
+            "path_count": divergent["path_count"],
+            "equation_catalog_count": divergent["equation_catalog_count"],
+            "peak_active_equations": divergent["peak_active_equations"],
+            "replay_parity_verified": divergent["replay_parity_verified"],
+            "primary_digest_hex": divergent["primary_digest_hex"],
+        },
+        "currency_wars_market": {
+            "seat_count": market["seat_count"],
+            "rounds_simulated": market["rounds_simulated"],
+            "transactions_recorded": market["transactions_recorded"],
+            "cascade_merge_verified": market["cascade_merge_verified"],
+            "auction_tie_break_verified": market["auction_tie_break_verified"],
+            "ledger_conserved_every_tx": market["ledger_conserved_every_tx"],
+            "report_digest": market["report_digest"],
+        },
+        "raccoon_betrayal_director": {
+            "music_cue_count": raccoon["music_cue_count"],
+            "sample_redaction_violations": raccoon["sample_redaction_violations"],
+            "soak_raid_count": raccoon["soak_raid_count"],
+            "soak_conservation_violations": raccoon["soak_conservation_violations"],
+            "soak_redaction_violations": raccoon["soak_redaction_violations"],
+            "fnv1a_digest": raccoon["fnv1a_digest"],
+        },
+    })
+}
+
+fn handle_check_g49_divergent_currency_raccoon_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let divergent = handle_run_divergent_universe_equations_showcase(&empty)?;
+    let market = handle_run_currency_wars_market_showcase(&empty)?;
+    let raccoon = handle_run_raccoon_betrayal_director_showcase(&empty)?;
+    Ok(aggregate_g49_readiness(&divergent, &market, &raccoon))
+}
+
+fn format_g49_divergent_equations_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "paths={}, eq={}, active={}, expanded={}, replay_parity={}, det={}",
+                v["path_count"].as_u64().unwrap_or(0),
+                v["equation_catalog_count"].as_u64().unwrap_or(0),
+                v["peak_active_equations"].as_u64().unwrap_or(0),
+                v["peak_expanded_equations"].as_u64().unwrap_or(0),
+                v["replay_parity_verified"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("divergent universe equations showcase error: {err}"),
+        ),
+    }
+}
+
+fn format_g49_currency_market_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "seats={}, rounds={}, txs={}, merges={}, lots={}, conserved={}, zero_f={}, det={}",
+                v["seat_count"].as_u64().unwrap_or(0),
+                v["rounds_simulated"].as_u64().unwrap_or(0),
+                v["transactions_recorded"].as_u64().unwrap_or(0),
+                v["cascade_merge_events"].as_u64().unwrap_or(0),
+                v["auction_lots_settled"].as_u64().unwrap_or(0),
+                v["ledger_conserved_every_tx"].as_bool().unwrap_or(false),
+                v["zero_floats_guaranteed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("currency wars market showcase error: {err}")),
+    }
+}
+
+fn format_g49_raccoon_director_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "cues={}, raids={}, cons_v={}, red_v={}, sample_red_v={}, det={}",
+                v["music_cue_count"].as_u64().unwrap_or(0),
+                v["soak_raid_count"].as_u64().unwrap_or(0),
+                v["soak_conservation_violations"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX),
+                v["soak_redaction_violations"].as_u64().unwrap_or(u64::MAX),
+                v["sample_redaction_violations"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("raccoon betrayal director showcase error: {err}"),
         ),
     }
 }

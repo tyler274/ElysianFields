@@ -147,6 +147,9 @@ members = [
     "crates/ef-recursive-subgame-engine",
     "crates/ef-layer-dependency-solver",
     "crates/ef-commander-permutation-matrix",
+    "crates/ef-divergent-universe-equations",
+    "crates/ef-currency-wars-market",
+    "crates/ef-raccoon-betrayal-director",
 ]
 
 [workspace.package]
@@ -294,6 +297,9 @@ ef-board-clarity-governor = { path = "crates/ef-board-clarity-governor" }
 ef-recursive-subgame-engine = { path = "crates/ef-recursive-subgame-engine" }
 ef-layer-dependency-solver = { path = "crates/ef-layer-dependency-solver" }
 ef-commander-permutation-matrix = { path = "crates/ef-commander-permutation-matrix" }
+ef-divergent-universe-equations = { path = "crates/ef-divergent-universe-equations" }
+ef-currency-wars-market = { path = "crates/ef-currency-wars-market" }
+ef-raccoon-betrayal-director = { path = "crates/ef-raccoon-betrayal-director" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

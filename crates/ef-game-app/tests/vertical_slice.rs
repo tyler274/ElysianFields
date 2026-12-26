@@ -1457,6 +1457,44 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p37.perm_xmage_cross_log_parity_passed);
     assert!(p37.perm_ratchet_passed);
     assert!(p37.perm_deterministic);
+    let p38 = &report.divergent_currency_and_raccoon_betrayal;
+    assert_eq!(p38.status, PillarStatus::Passed);
+    assert!(p38.passed);
+    assert_eq!(p38.divergent_path_count, 12);
+    assert!(p38.divergent_equation_catalog_count > 0);
+    assert!(p38.divergent_peak_active_equations > 0);
+    assert!(p38.divergent_replay_parity_verified);
+    assert!(p38.divergent_deterministic);
+    assert_ne!(p38.divergent_primary_digest_hex, "0000000000000000");
+    assert_eq!(p38.market_seat_count, 4);
+    assert_eq!(p38.market_rounds_simulated, 4);
+    assert!(p38.market_transactions_recorded > 0);
+    assert_eq!(p38.market_interest_tiers_verified, 6);
+    assert_eq!(p38.market_shop_levels_verified, 8);
+    assert!(p38.market_cascade_merge_verified);
+    assert_eq!(p38.market_cascade_merge_events, 4);
+    assert!(p38.market_all_bonds_verified);
+    assert_eq!(p38.market_auction_lots_settled, 2);
+    assert!(p38.market_auction_tie_break_verified);
+    assert!(p38.market_ledger_conserved_every_tx);
+    assert!(p38.market_zero_floats_guaranteed);
+    assert!(p38.market_deterministic);
+    assert_ne!(p38.market_report_digest, 0);
+    assert_eq!(p38.raccoon_music_cue_count, 3);
+    assert!(p38.raccoon_sample_conservation_verified);
+    assert_eq!(p38.raccoon_sample_redaction_violations, 0);
+    assert_eq!(p38.raccoon_soak_raid_count, 200);
+    assert_eq!(
+        p38.raccoon_soak_coop_wins
+            + p38.raccoon_soak_traitor_heist_wins
+            + p38.raccoon_soak_double_losses,
+        200
+    );
+    assert_eq!(p38.raccoon_soak_conservation_violations, 0);
+    assert_eq!(p38.raccoon_soak_redaction_violations, 0);
+    assert!(p38.raccoon_deterministic);
+    assert_ne!(p38.raccoon_fnv1a_digest, 0);
+    assert_ne!(p38.pillar_digest, 0);
 }
 
 #[test]

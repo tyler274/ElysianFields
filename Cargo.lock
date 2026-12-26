@@ -2743,6 +2743,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-currency-wars-market"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "ef-desktop-wasm-runner"
 version = "0.1.0"
 dependencies = [
@@ -2803,6 +2812,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-divergent-universe-equations"
+version = "0.1.0"
+dependencies = [
+ "ef-roguelike-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -2869,10 +2888,12 @@ dependencies = [
  "ef-commander-permutation-matrix",
  "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
+ "ef-currency-wars-market",
  "ef-desktop-wasm-runner",
  "ef-diff-gameplay",
  "ef-diff-gui",
  "ef-diff-render",
+ "ef-divergent-universe-equations",
  "ef-draft-sealed-engine",
  "ef-ecs-verifier",
  "ef-formal-proofs",
@@ -2922,6 +2943,7 @@ dependencies = [
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
+ "ef-raccoon-betrayal-director",
  "ef-ranked-season-ops",
  "ef-recursive-subgame-engine",
  "ef-release-packager",
@@ -3013,7 +3035,9 @@ dependencies = [
  "ef-commander-permutation-matrix",
  "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
+ "ef-currency-wars-market",
  "ef-desktop-wasm-runner",
+ "ef-divergent-universe-equations",
  "ef-draft-sealed-engine",
  "ef-ecs-verifier",
  "ef-formal-proofs",
@@ -3061,6 +3085,7 @@ dependencies = [
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
+ "ef-raccoon-betrayal-director",
  "ef-ranked-season-ops",
  "ef-recursive-subgame-engine",
  "ef-release-packager",
@@ -3914,6 +3939,18 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-raccoon-betrayal-director"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-rules",
+ "ef-pvpve-betrayal-engine",
+ "ef-roguelike-pvpve",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

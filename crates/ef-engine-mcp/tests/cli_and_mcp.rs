@@ -113,8 +113,8 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         .as_array()
         .expect("tools array in tools/list");
     assert!(
-        tools.len() >= 150,
-        "expected >= 150 MCP tools, got {}",
+        tools.len() >= 154,
+        "expected >= 154 MCP tools, got {}",
         tools.len()
     );
 
@@ -401,8 +401,8 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
     assert!(
-        ci["checks"].as_array().map(Vec::len).unwrap_or(0) >= 129,
-        "expected >= 129 CI checks, got {:?}",
+        ci["checks"].as_array().map(Vec::len).unwrap_or(0) >= 133,
+        "expected >= 133 CI checks, got {:?}",
         ci["checks"].as_array().map(Vec::len)
     );
     assert_eq!(
@@ -1320,8 +1320,8 @@ fn stdio_mcp_server_subprocess_round_trip() {
             .as_array()
             .map(Vec::len)
             .unwrap_or(0)
-            >= 150,
-        "expected >= 150 MCP tools in stdio list"
+            >= 154,
+        "expected >= 154 MCP tools in stdio list"
     );
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
@@ -1338,8 +1338,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert!(list_json["count"].as_u64().unwrap_or(0) >= 150);
-    assert!(list_json["tools"].as_array().map(Vec::len).unwrap_or(0) >= 150);
+    assert!(list_json["count"].as_u64().unwrap_or(0) >= 154);
+    assert!(list_json["tools"].as_array().map(Vec::len).unwrap_or(0) >= 154);
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1353,7 +1353,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert!(verify_json["checks"].as_array().map(Vec::len).unwrap_or(0) >= 129);
+    assert!(verify_json["checks"].as_array().map(Vec::len).unwrap_or(0) >= 133);
+    assert_eq!(
+        verify_json["checks"][129]["name"].as_str(),
+        Some("g49_divergent_universe_equations_showcase")
+    );
+    assert_eq!(verify_json["checks"][129]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][130]["name"].as_str(),
+        Some("g49_currency_wars_market_showcase")
+    );
+    assert_eq!(verify_json["checks"][130]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][131]["name"].as_str(),
+        Some("g49_raccoon_betrayal_director_showcase")
+    );
+    assert_eq!(verify_json["checks"][131]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][132]["name"].as_str(),
+        Some("g49_divergent_currency_raccoon_readiness")
+    );
+    assert_eq!(verify_json["checks"][132]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][125]["name"].as_str(),
         Some("g48_recursive_subgame_showcase")
@@ -4920,6 +4940,113 @@ fn g48_recursive_layers_and_permutations_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g48 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g49_divergent_currency_and_raccoon_tools_and_cli_work_end_to_end() {
+    let divergent = call_tool_rpc(4901, "run_divergent_universe_equations_showcase", json!({}));
+    assert_eq!(divergent["passed"].as_bool(), Some(true));
+    assert_eq!(divergent["path_count"].as_u64(), Some(12));
+    assert_eq!(divergent["early_book_path_label_count"].as_u64(), Some(12));
+    assert!(
+        divergent["equation_catalog_count"].as_u64().unwrap_or(0) > 0,
+        "expected non-empty equation catalog"
+    );
+    assert!(
+        divergent["peak_active_equations"].as_u64().unwrap_or(0) > 0,
+        "expected active equations at peak"
+    );
+    assert_eq!(
+        divergent["ascension_scaling_distinct"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(divergent["replay_parity_verified"].as_bool(), Some(true));
+    assert_eq!(divergent["deterministic"].as_bool(), Some(true));
+    assert_ne!(
+        divergent["primary_digest_hex"].as_str(),
+        Some("0000000000000000")
+    );
+
+    let market = call_tool_rpc(4902, "run_currency_wars_market_showcase", json!({}));
+    assert_eq!(market["passed"].as_bool(), Some(true));
+    assert_eq!(market["all_checks_passed"].as_bool(), Some(true));
+    assert_eq!(market["seat_count"].as_u64(), Some(4));
+    assert_eq!(market["rounds_simulated"].as_u64(), Some(4));
+    assert!(market["transactions_recorded"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(market["interest_tiers_verified"].as_u64(), Some(6));
+    assert_eq!(market["shop_levels_verified"].as_u64(), Some(8));
+    assert_eq!(market["cascade_merge_verified"].as_bool(), Some(true));
+    assert_eq!(market["cascade_merge_events"].as_u64(), Some(4));
+    assert_eq!(market["bronze_bond_verified"].as_bool(), Some(true));
+    assert_eq!(market["silver_bond_verified"].as_bool(), Some(true));
+    assert_eq!(market["gold_bond_verified"].as_bool(), Some(true));
+    assert_eq!(market["auction_lots_settled"].as_u64(), Some(2));
+    assert_eq!(market["auction_tie_break_verified"].as_bool(), Some(true));
+    assert!(market["auction_escrow_refunded"].as_u64().unwrap_or(0) > 0);
+    assert!(market["auction_burned"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(market["insufficient_funds_rejected"].as_bool(), Some(true));
+    assert_eq!(market["ledger_conserved_every_tx"].as_bool(), Some(true));
+    assert_eq!(market["zero_floats_guaranteed"].as_bool(), Some(true));
+    assert_eq!(market["final_ledger_conserved"].as_bool(), Some(true));
+    assert_eq!(market["deterministic"].as_bool(), Some(true));
+    assert_ne!(market["report_digest"].as_u64(), Some(0));
+
+    let raccoon = call_tool_rpc(4903, "run_raccoon_betrayal_director_showcase", json!({}));
+    assert_eq!(raccoon["passed"].as_bool(), Some(true));
+    assert_eq!(raccoon["all_invariants_passed"].as_bool(), Some(true));
+    assert_eq!(raccoon["music_cue_count"].as_u64(), Some(3));
+    assert_eq!(
+        raccoon["sample_conservation_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(raccoon["sample_redaction_violations"].as_u64(), Some(0));
+    assert_eq!(raccoon["soak_raid_count"].as_u64(), Some(200));
+    assert_eq!(raccoon["soak_outcomes_sum_ok"].as_bool(), Some(true));
+    assert_eq!(raccoon["soak_conservation_violations"].as_u64(), Some(0));
+    assert_eq!(raccoon["soak_redaction_violations"].as_u64(), Some(0));
+    assert_eq!(raccoon["deterministic"].as_bool(), Some(true));
+    assert_ne!(raccoon["fnv1a_digest"].as_u64(), Some(0));
+
+    let readiness = call_tool_rpc(
+        4904,
+        "check_g49_divergent_currency_raccoon_readiness",
+        json!({}),
+    );
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["divergent_equations_ready"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["currency_wars_market_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["raccoon_betrayal_director_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["roguelike", "divergent-equations-showcase", "--json"].as_slice(),
+        ["roguelike", "currency-wars-market-showcase", "--json"].as_slice(),
+        ["pvpve", "raccoon-betrayal-showcase", "--json"].as_slice(),
+        ["qa", "g49-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g49 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g49 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }
