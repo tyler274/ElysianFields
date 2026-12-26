@@ -1,4 +1,4 @@
-//! Fifty-three typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Fifty-seven typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -144,10 +144,16 @@ use ef_scene_studio::{
     ScriptNodeKind, SnapMode, SnapSettings, apply_edit, compute_gizmo_edit, compute_scene_digest,
     inspect_scene_hierarchy, undo, validate_scene_doc, validate_script_graph,
 };
+use ef_set_ingest_cli::run_multi_set_ingest_showcase;
+use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_vfx_timeline::{
     AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
     validate_choreography,
+};
+use ef_viewport_wgpu_bridge::{
+    BindResourceKind, HOSIERY_UNIFORM_BLOCK_SIZE, HosieryUniformBlock,
+    build_wgpu_pass_descriptors_showcase,
 };
 use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
 use serde::{Deserialize, Serialize};
@@ -294,7 +300,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 53 registered typed tool definitions with JSON Schemas.
+/// Returns all 57 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -395,7 +401,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 36-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, and 11-axis extended QA soak + release readiness scorecard gate.",
+            description: "Run full 39-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, and delayed spectator broadcast + integer win-prob + clip bookmark gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -984,10 +990,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "build_wgpu_pass_descriptors",
+            description: "Drive ef-viewport-wgpu-bridge::build_wgpu_pass_descriptors_showcase() and validate compiled Desktop/Mobile/Browser pass descriptors, WebGPU resource compatibility, and 48-byte 16-byte-aligned hosiery uniform blocks.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_multi_set_ingest_plan",
+            description: "Drive ef-set-ingest-cli::run_multi_set_ingest_showcase() and verify resumable checkpoint completion, monotonic coverage ratchet enforcement, and zero-duplicate LFS OID deduplication.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "simulate_spectator_broadcast",
+            description: "Drive ef-spectator-broadcast-ui::simulate_spectator_broadcast_showcase() and verify strict delay-gated caster hand reveal, zero live hidden-zone leakage, exact 10_000 bps integer win-probability curves, and chronological clip bookmark reel export.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g25_platform_readiness",
+            description: "Aggregate G25 pass-descriptor bridge, resumable multi-set ingest, and delayed spectator broadcast invariants into one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 53 typed tools with JSON arguments.
+/// Strictly dispatches one of the 57 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1053,6 +1095,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "plan_viewport_render_graph" => handle_plan_viewport_render_graph(&map),
         "run_extended_qa_soak" => handle_run_extended_qa_soak(&map),
         "check_release_readiness_scorecard" => handle_check_release_readiness_scorecard(&map),
+        "build_wgpu_pass_descriptors" => handle_build_wgpu_pass_descriptors(&map),
+        "run_multi_set_ingest_plan" => handle_run_multi_set_ingest_plan(&map),
+        "simulate_spectator_broadcast" => handle_simulate_spectator_broadcast(&map),
+        "check_g25_platform_readiness" => handle_check_g25_platform_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2514,6 +2560,30 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": extended_qa_detail,
     }));
 
+    // 37. Compiled cross-platform pass descriptors & 48 B 16-byte-aligned hosiery uniforms.
+    let (pass_descriptors_ok, pass_descriptors_detail) = run_wgpu_pass_descriptors_ci_check();
+    checks.push(json!({
+        "name": "wgpu_pass_descriptors_and_hosiery_uniforms",
+        "passed": pass_descriptors_ok,
+        "detail": pass_descriptors_detail,
+    }));
+
+    // 38. Resumable multi-set ingest checkpoints, coverage ratchet & LFS OID dedup.
+    let (multiset_ingest_ok, multiset_ingest_detail) = run_multi_set_ingest_ci_check();
+    checks.push(json!({
+        "name": "multiset_ingest_resumable_and_lfs_dedup",
+        "passed": multiset_ingest_ok,
+        "detail": multiset_ingest_detail,
+    }));
+
+    // 39. Delayed spectator broadcast, integer win-prob curves & clip bookmark reel.
+    let (spectator_broadcast_ok, spectator_broadcast_detail) = run_spectator_broadcast_ci_check();
+    checks.push(json!({
+        "name": "spectator_broadcast_delay_winprob_and_clips",
+        "passed": spectator_broadcast_ok,
+        "detail": spectator_broadcast_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2570,6 +2640,9 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && card_factory_ok
         && viewport_plan_ok
         && extended_qa_ok
+        && pass_descriptors_ok
+        && multiset_ingest_ok
+        && spectator_broadcast_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -7533,6 +7606,273 @@ fn run_extended_qa_and_scorecard_ci_check() -> (bool, String) {
         fail_closed_ok,
     );
     (ok, detail)
+}
+
+fn handle_build_wgpu_pass_descriptors(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = build_wgpu_pass_descriptors_showcase();
+    let check_report = build_wgpu_pass_descriptors_showcase();
+    let deterministic =
+        report == check_report && report.report_digest == check_report.report_digest;
+    let webgpu_zero_accel = report.webgpu.passes.iter().all(|pass| {
+        pass.bind_group_layouts.iter().all(|layout| {
+            layout
+                .entries
+                .iter()
+                .all(|entry| entry.resource_kind != BindResourceKind::AccelerationStructure)
+        })
+    });
+    let uniform_struct_size = std::mem::size_of::<HosieryUniformBlock>();
+    let uniform_aligned = uniform_struct_size == HOSIERY_UNIFORM_BLOCK_SIZE
+        && uniform_struct_size == 48
+        && uniform_struct_size.is_multiple_of(16)
+        && report.hosiery_uniform_bytes == HOSIERY_UNIFORM_BLOCK_SIZE
+        && report.hosiery_uniforms.len() == HosieryWeaveKind::ALL.len()
+        && report.hosiery_uniforms.iter().all(|block| {
+            block.as_bytes().len() == HOSIERY_UNIFORM_BLOCK_SIZE
+                && block.pad == 0
+                && block.pad_align == [0, 0]
+        });
+    let passed = deterministic
+        && report.all_webgpu_checks_passed
+        && report.webgpu.webgpu_compatible
+        && webgpu_zero_accel
+        && uniform_aligned
+        && report.desktop.passes.len() == 10
+        && report.mobile.passes.len() == 8
+        && report.webgpu.passes.len() == 7;
+
+    Ok(json!({
+        "passed": passed,
+        "desktop_pass_count": report.desktop.passes.len(),
+        "mobile_pass_count": report.mobile.passes.len(),
+        "webgpu_pass_count": report.webgpu.passes.len(),
+        "all_webgpu_checks_passed": report.all_webgpu_checks_passed,
+        "webgpu_compatible": report.webgpu.webgpu_compatible,
+        "webgpu_zero_acceleration_structures": webgpu_zero_accel,
+        "hosiery_uniform_bytes": report.hosiery_uniform_bytes,
+        "hosiery_uniform_aligned_16b": uniform_aligned,
+        "hosiery_uniform_count": report.hosiery_uniforms.len(),
+        "report_digest": report.report_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_run_multi_set_ingest_plan(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_multi_set_ingest_showcase();
+    let check_report = run_multi_set_ingest_showcase();
+    let deterministic = report == check_report && report.report_hash == check_report.report_hash;
+    let passed = deterministic
+        && report.completed_total == report.total_sets
+        && report.total_sets == 3
+        && report.resume_from_index == report.total_sets
+        && report.total_cards_processed == 38
+        && report.aggregate_coverage_pct >= report.effective_ratchet_min_coverage_pct
+        && report.lfs_delta_verified
+        && report.lfs_total_bytes_to_upload > 0
+        && report.lfs_total_unchanged_oids == 2;
+
+    Ok(json!({
+        "passed": passed,
+        "plan_id": report.plan_id,
+        "completed_total": report.completed_total,
+        "total_sets": report.total_sets,
+        "resume_from_index": report.resume_from_index,
+        "total_cards_processed": report.total_cards_processed,
+        "aggregate_coverage_pct": report.aggregate_coverage_pct,
+        "effective_ratchet_min_coverage_pct": report.effective_ratchet_min_coverage_pct,
+        "lfs_delta_verified": report.lfs_delta_verified,
+        "lfs_total_bytes_to_upload": report.lfs_total_bytes_to_upload,
+        "lfs_total_unchanged_oids": report.lfs_total_unchanged_oids,
+        "report_hash": report.report_hash,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_simulate_spectator_broadcast(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = simulate_spectator_broadcast_showcase();
+    let check_report = simulate_spectator_broadcast_showcase();
+    let deterministic = report == check_report;
+    let win_prob_balanced = report.win_prob_history.is_balanced()
+        && !report.win_prob_history.is_empty()
+        && report
+            .win_prob_history
+            .samples()
+            .iter()
+            .all(|sample| sample.total_bps() == u32::from(TOTAL_WIN_PROB_BPS));
+    let clip_reel_non_empty =
+        !report.clip_reel.is_empty() && !report.exported_reel_json.trim().is_empty();
+    let broadcast_digest = fnv1a_64(report.exported_reel_json.as_bytes());
+    let passed = deterministic
+        && report.redaction_gate_verified
+        && report.caster_reveal_verified
+        && report.zero_live_leak_verified
+        && report.frames_rendered > 0
+        && win_prob_balanced
+        && report.largest_swing.is_some()
+        && clip_reel_non_empty;
+
+    Ok(json!({
+        "passed": passed,
+        "delay_ticks": report.delay_ticks,
+        "redaction_gate_verified": report.redaction_gate_verified,
+        "caster_reveal_verified": report.caster_reveal_verified,
+        "zero_live_leak_verified": report.zero_live_leak_verified,
+        "frames_rendered": report.frames_rendered,
+        "win_prob_sample_count": report.win_prob_history.len(),
+        "win_prob_total_bps": TOTAL_WIN_PROB_BPS,
+        "win_prob_balanced": win_prob_balanced,
+        "largest_swing": report.largest_swing,
+        "clip_bookmark_count": report.clip_reel.len(),
+        "clip_reel_json_bytes": report.exported_reel_json.len(),
+        "broadcast_digest": broadcast_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_check_g25_platform_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let pass_descriptors = handle_build_wgpu_pass_descriptors(&empty)?;
+    let multi_set_ingest = handle_run_multi_set_ingest_plan(&empty)?;
+    let spectator_broadcast = handle_simulate_spectator_broadcast(&empty)?;
+
+    let gpu_bridge_ready = pass_descriptors["passed"].as_bool() == Some(true);
+    let multi_set_ingest_ready = multi_set_ingest["passed"].as_bool() == Some(true);
+    let spectator_broadcast_ready = spectator_broadcast["passed"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !gpu_bridge_ready {
+        blocking_issues.push("gpu_pass_descriptor_bridge_failed".to_owned());
+    }
+    if !multi_set_ingest_ready {
+        blocking_issues.push("multi_set_ingest_plan_failed".to_owned());
+    }
+    if !spectator_broadcast_ready {
+        blocking_issues.push("spectator_broadcast_verification_failed".to_owned());
+    }
+
+    let passed = gpu_bridge_ready
+        && multi_set_ingest_ready
+        && spectator_broadcast_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            pass_descriptors["report_digest"].as_u64().unwrap_or(0),
+            multi_set_ingest["report_hash"].as_u64().unwrap_or(0),
+            spectator_broadcast["broadcast_digest"]
+                .as_u64()
+                .unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    Ok(json!({
+        "passed": passed,
+        "gpu_bridge_ready": gpu_bridge_ready,
+        "multi_set_ingest_ready": multi_set_ingest_ready,
+        "spectator_broadcast_ready": spectator_broadcast_ready,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "pass_descriptor_bridge": {
+            "desktop_pass_count": pass_descriptors["desktop_pass_count"],
+            "mobile_pass_count": pass_descriptors["mobile_pass_count"],
+            "webgpu_pass_count": pass_descriptors["webgpu_pass_count"],
+            "hosiery_uniform_bytes": pass_descriptors["hosiery_uniform_bytes"],
+            "hosiery_uniform_aligned_16b": pass_descriptors["hosiery_uniform_aligned_16b"],
+            "report_digest": pass_descriptors["report_digest"],
+        },
+        "multi_set_ingest": {
+            "completed_total": multi_set_ingest["completed_total"],
+            "total_sets": multi_set_ingest["total_sets"],
+            "total_cards_processed": multi_set_ingest["total_cards_processed"],
+            "lfs_total_unchanged_oids": multi_set_ingest["lfs_total_unchanged_oids"],
+            "report_hash": multi_set_ingest["report_hash"],
+        },
+        "spectator_broadcast": {
+            "delay_ticks": spectator_broadcast["delay_ticks"],
+            "frames_rendered": spectator_broadcast["frames_rendered"],
+            "win_prob_sample_count": spectator_broadcast["win_prob_sample_count"],
+            "win_prob_balanced": spectator_broadcast["win_prob_balanced"],
+            "clip_bookmark_count": spectator_broadcast["clip_bookmark_count"],
+            "broadcast_digest": spectator_broadcast["broadcast_digest"],
+        },
+    }))
+}
+
+fn run_wgpu_pass_descriptors_ci_check() -> (bool, String) {
+    match handle_build_wgpu_pass_descriptors(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "desktop={}, mobile={}, webgpu={}, webgpu_ok={}, zero_rt_accel={}, hosiery_bytes={}, aligned_16b={}, uniforms={}, det={}",
+                v["desktop_pass_count"].as_u64().unwrap_or(0),
+                v["mobile_pass_count"].as_u64().unwrap_or(0),
+                v["webgpu_pass_count"].as_u64().unwrap_or(0),
+                v["webgpu_compatible"].as_bool().unwrap_or(false),
+                v["webgpu_zero_acceleration_structures"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["hosiery_uniform_bytes"].as_u64().unwrap_or(0),
+                v["hosiery_uniform_aligned_16b"].as_bool().unwrap_or(false),
+                v["hosiery_uniform_count"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("pass descriptor bridge error: {err}")),
+    }
+}
+
+fn run_multi_set_ingest_ci_check() -> (bool, String) {
+    match handle_run_multi_set_ingest_plan(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "sets={}/{}, cards={}, coverage_pct={:.1}, lfs_verified={}, dedup_oids={}, det={}",
+                v["completed_total"].as_u64().unwrap_or(0),
+                v["total_sets"].as_u64().unwrap_or(0),
+                v["total_cards_processed"].as_u64().unwrap_or(0),
+                v["aggregate_coverage_pct"].as_f64().unwrap_or(0.0),
+                v["lfs_delta_verified"].as_bool().unwrap_or(false),
+                v["lfs_total_unchanged_oids"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("multi-set ingest error: {err}")),
+    }
+}
+
+fn run_spectator_broadcast_ci_check() -> (bool, String) {
+    match handle_simulate_spectator_broadcast(&serde_json::Map::new()) {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "delay={}, frames={}, redacted={}, caster_reveal={}, zero_leak={}, winprob_balanced={}, clips={}, det={}",
+                v["delay_ticks"].as_u64().unwrap_or(0),
+                v["frames_rendered"].as_u64().unwrap_or(0),
+                v["redaction_gate_verified"].as_bool().unwrap_or(false),
+                v["caster_reveal_verified"].as_bool().unwrap_or(false),
+                v["zero_live_leak_verified"].as_bool().unwrap_or(false),
+                v["win_prob_balanced"].as_bool().unwrap_or(false),
+                v["clip_bookmark_count"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("spectator broadcast error: {err}")),
+    }
 }
 
 fn run_deckbuilder_mulligan_sideboard_ci_check() -> (bool, String) {

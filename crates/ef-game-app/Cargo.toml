@@ -69,12 +69,15 @@ ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
 ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
+ef-set-ingest-cli = { workspace = true }
+ef-spectator-broadcast-ui = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-tabletop-3d = { workspace = true }
 ef-vfx-summon = { workspace = true }
 ef-vfx-timeline = { workspace = true }
+ef-viewport-wgpu-bridge = { workspace = true }
 ef-voice-cast-bridge = { workspace = true }
 ef-vrm-stage = { workspace = true }
 serde = { workspace = true }

@@ -87,6 +87,9 @@ members = [
     "crates/ef-mtg-card-factory",
     "crates/ef-render-viewport-plan",
     "crates/ef-qa-corpus-extended",
+    "crates/ef-viewport-wgpu-bridge",
+    "crates/ef-set-ingest-cli",
+    "crates/ef-spectator-broadcast-ui",
 ]
 
 [workspace.package]
@@ -173,6 +176,9 @@ ef-meta-progression = { path = "crates/ef-meta-progression" }
 ef-mtg-card-factory = { path = "crates/ef-mtg-card-factory" }
 ef-render-viewport-plan = { path = "crates/ef-render-viewport-plan" }
 ef-qa-corpus-extended = { path = "crates/ef-qa-corpus-extended" }
+ef-viewport-wgpu-bridge = { path = "crates/ef-viewport-wgpu-bridge" }
+ef-set-ingest-cli = { path = "crates/ef-set-ingest-cli" }
+ef-spectator-broadcast-ui = { path = "crates/ef-spectator-broadcast-ui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
