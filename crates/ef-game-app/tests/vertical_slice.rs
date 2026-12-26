@@ -1495,6 +1495,45 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p38.raccoon_deterministic);
     assert_ne!(p38.raccoon_fnv1a_digest, 0);
     assert_ne!(p38.pillar_digest, 0);
+    let p39 = &report.formal_ratchet_vi_triad_and_release_gate;
+    assert_eq!(p39.status, PillarStatus::Passed);
+    assert!(p39.passed);
+    assert_eq!(p39.fv6_formal_kani_fv6_harness_count, 4);
+    assert!(p39.fv6_workspace_kani_harness_count >= 38);
+    assert!(p39.fv6_ratchet_kani_harnesses >= 34);
+    assert!(p39.fv6_ratchet_verus_proof_fns >= 66);
+    assert!(p39.fv6_ratchet_lean_theorems >= 105);
+    assert!(p39.fv6_loom_total_model_count >= 15);
+    assert!(p39.fv6_loom_total_async_future_count >= 10);
+    assert!(p39.fv6_all_models_verified);
+    assert!(p39.fv6_deterministic);
+    assert!(p39.triad_all_domains_passed);
+    assert_eq!(p39.triad_total_regression_deltas, 0);
+    assert_eq!(p39.triad_domain_count, 3);
+    assert_eq!(p39.triad_render_arena_leaked_bytes, 0);
+    assert_eq!(p39.triad_gameplay_total_divergences, 0);
+    assert_eq!(p39.triad_gui_total_a11y_violations, 0);
+    assert_eq!(p39.triad_gui_max_skip_latency_ms, 0);
+    assert!(p39.triad_deterministic);
+    assert_ne!(p39.triad_digest, 0);
+    assert!(p39.gate_approved);
+    assert_eq!(p39.gate_blocker_count, 0);
+    assert!(p39.gate_all_domains_passed);
+    assert!(p39.gate_digest_verified);
+    assert!(p39.gate_pillars >= 39);
+    assert!(p39.gate_mcp_tools >= 158);
+    assert!(p39.gate_ci_gates >= 137);
+    assert!(p39.gate_kani_harnesses >= 38);
+    assert!(p39.gate_verus_proof_fns >= 76);
+    assert!(p39.gate_lean_theorems >= 123);
+    assert!(p39.gate_loom_models >= 15);
+    assert_eq!(p39.gate_proof_escapes, 0);
+    assert!(p39.gate_corpus_cards_audited >= 28_000);
+    assert!(p39.gate_packaging_passed);
+    assert!(p39.gate_voice_licensing_passed);
+    assert!(p39.gate_deterministic);
+    assert!(!p39.gate_signature_fnv1a64_hex.is_empty());
+    assert_ne!(p39.pillar_digest, 0);
 }
 
 #[test]

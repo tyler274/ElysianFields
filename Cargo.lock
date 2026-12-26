@@ -2815,6 +2815,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-diff-triad-harness"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-telemetry-hud",
+ "ef-diff-gameplay",
+ "ef-diff-gui",
+ "ef-diff-render",
+ "ef-gpu-arena-verifier",
+ "ef-mtg-full-rules-audit",
+ "ef-playable-shell",
+ "ef-xmage-log-oracle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-divergent-universe-equations"
 version = "0.1.0"
 dependencies = [
@@ -2893,6 +2910,7 @@ dependencies = [
  "ef-diff-gameplay",
  "ef-diff-gui",
  "ef-diff-render",
+ "ef-diff-triad-harness",
  "ef-divergent-universe-equations",
  "ef-draft-sealed-engine",
  "ef-ecs-verifier",
@@ -2915,6 +2933,7 @@ dependencies = [
  "ef-lfs-publisher",
  "ef-live-ai-director",
  "ef-live-client-loop",
+ "ef-live-release-gate",
  "ef-live-window-bridge",
  "ef-loom-concurrency",
  "ef-match-controller",
@@ -3037,6 +3056,7 @@ dependencies = [
  "ef-currency-wars",
  "ef-currency-wars-market",
  "ef-desktop-wasm-runner",
+ "ef-diff-triad-harness",
  "ef-divergent-universe-equations",
  "ef-draft-sealed-engine",
  "ef-ecs-verifier",
@@ -3060,6 +3080,7 @@ dependencies = [
  "ef-lfs-publisher",
  "ef-live-ai-director",
  "ef-live-client-loop",
+ "ef-live-release-gate",
  "ef-live-window-bridge",
  "ef-loom-concurrency",
  "ef-match-controller",
@@ -3390,6 +3411,18 @@ dependencies = [
  "ef-roguelike-run-engine",
  "ef-spectator-broadcast-ui",
  "ef-story-campaign-ux",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-live-release-gate"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-full-corpus",
+ "ef-mtg-catalog-scale",
+ "ef-release-packager",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

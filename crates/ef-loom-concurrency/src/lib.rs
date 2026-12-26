@@ -2,6 +2,7 @@
 //! Lock-free and async concurrency primitives verified with Loom 0.7 (futures) and Miri.
 
 pub mod asset_stream;
+pub mod betrayal_and_subgame;
 pub mod dual_tlas;
 pub mod fence_lru;
 pub mod gpu_handoff;
@@ -14,6 +15,12 @@ use serde::{Deserialize, Serialize};
 pub use asset_stream::{
     AssetHandle, AssetPayload, AssetResidencySlot, AssetStreamError, AssetStreamMetrics,
     WaitReadyFuture, pack_residency_state, unpack_residency_state,
+};
+pub use betrayal_and_subgame::{
+    CurrencyWarsEscrowAuction, ESCROW_AUCTION_SEATS, EscrowAuctionError, EscrowAuctionSnapshot,
+    HeelTurnViewPublisher, HeelTurnViewSnapshot, SubgameBarrierError, SubgameBarrierSnapshot,
+    SubgameFrameGuard, SubgameGenBarrier, WaitAuctionSettledFuture, WaitHeelTurnRevealFuture,
+    WaitSubgameUnwindFuture, compute_heel_turn_checksum,
 };
 pub use dual_tlas::{
     DualTlasError, DualTlasMetrics, DualTlasSwap, TlasReadLease, TlasSnapshot,
@@ -36,11 +43,24 @@ pub use ui_arbiter::{
     WaitSettledFuture, is_valid_ui_transition,
 };
 
-/// Number of Loom model-checked concurrency tests defined in this crate.
+/// Number of Loom model-checked concurrency tests defined in this crate (pre-G50 baseline).
 pub const LOOM_MODEL_COUNT: usize = 12;
 
 /// Number of async `loom::future::block_on` tests included in [`LOOM_MODEL_COUNT`].
 pub const LOOM_ASYNC_FUTURE_COUNT: usize = 7;
+
+/// Number of new Loom model-checked concurrency tests introduced in G50 (FV6).
+pub const LOOM_FV6_MODEL_COUNT: usize = 3;
+
+/// Number of new async `loom::future::block_on` tests introduced in G50 (FV6).
+pub const LOOM_FV6_ASYNC_FUTURE_COUNT: usize = 3;
+
+/// Total number of Loom model-checked concurrency tests across the crate (`15`).
+pub const LOOM_TOTAL_MODEL_COUNT: usize = LOOM_MODEL_COUNT + LOOM_FV6_MODEL_COUNT;
+
+/// Total number of async `loom::future::block_on` tests across the crate (`10`).
+pub const LOOM_TOTAL_ASYNC_FUTURE_COUNT: usize =
+    LOOM_ASYNC_FUTURE_COUNT + LOOM_FV6_ASYNC_FUTURE_COUNT;
 
 /// Deterministic summary emitted by [`run_loom_concurrency_showcase`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,6 +534,80 @@ mod tests {
         assert_eq!(m.active_readers, 0);
         assert_eq!(m.front_index + m.back_index, 1);
     }
+
+    #[test]
+    fn subgame_gen_barrier_enforces_depth_and_unwinds_on_drop() {
+        let barrier = SubgameGenBarrier::new(2);
+        let g1 = barrier.begin_subgame().unwrap();
+        let g2 = barrier.begin_subgame().unwrap();
+        assert_eq!(
+            barrier.begin_subgame().unwrap_err(),
+            SubgameBarrierError::DepthLimitReached { max_depth: 2 }
+        );
+        assert_eq!(g1.frame_id(), 1);
+        assert_eq!(g2.frame_id(), 2);
+        assert_eq!(barrier.snapshot().depth, 2);
+
+        let waiter = barrier.clone();
+        let th = std::thread::spawn(move || block_on_local(waiter.wait_unwound_to_root(4)));
+        drop(g2);
+        let snap = g1.unwind();
+        assert_eq!(snap.depth, 0);
+        let observed = th.join().unwrap();
+        assert_eq!(observed.depth, 0);
+        assert!(observed.generation >= 4);
+    }
+
+    #[test]
+    fn escrow_auction_refunds_prior_leader_and_conserves_gold() {
+        let auction = CurrencyWarsEscrowAuction::new([20, 20, 20, 20]);
+        let initial = auction.snapshot().total_gold();
+        let s1 = auction.place_bid(0, 10).unwrap();
+        assert_eq!(s1.wallets[0], 10);
+        assert_eq!(s1.escrowed[0], 10);
+        assert_eq!(s1.total_gold(), initial);
+
+        assert_eq!(
+            auction.place_bid(1, 10).unwrap_err(),
+            EscrowAuctionError::BidTooLow {
+                amount: 10,
+                current_high: 10
+            }
+        );
+        let s2 = auction.place_bid(1, 15).unwrap();
+        assert_eq!(s2.wallets[0], 20);
+        assert_eq!(s2.escrowed[0], 0);
+        assert_eq!(s2.wallets[1], 5);
+        assert_eq!(s2.escrowed[1], 15);
+        assert_eq!(s2.total_gold(), initial);
+
+        let settled = auction.settle();
+        assert!(settled.settled);
+        assert_eq!(settled.bank, 15);
+        assert_eq!(settled.escrowed, [0; ESCROW_AUCTION_SEATS]);
+        assert_eq!(settled.total_gold(), initial);
+    }
+
+    #[test]
+    fn heel_turn_view_publisher_hides_betrayer_until_atomic_reveal() {
+        let pub_view = HeelTurnViewPublisher::new(200, 3);
+        let pre = pub_view.current_view();
+        assert!(pre.is_intact());
+        assert!(!pre.triggered);
+        assert_eq!(pre.revealed_betrayer, None);
+
+        let waiter = pub_view.clone();
+        let th = std::thread::spawn(move || block_on_local(waiter.wait_reveal()));
+        let published = pub_view.publish_reveal(100);
+        assert!(published.is_intact());
+        assert!(published.triggered);
+        assert_eq!(published.revealed_betrayer, Some(3));
+        assert_eq!(published.vault, 100);
+
+        let seen = th.join().unwrap();
+        assert!(seen.is_intact());
+        assert_eq!(seen, published);
+    }
 }
 
 #[cfg(all(loom, test))]
@@ -891,6 +985,105 @@ mod loom_tests {
             assert_eq!(m.active_readers, 0);
             assert_eq!(m.front_index + m.back_index, 1);
             assert!(m.front_snapshot.is_intact());
+        });
+    }
+
+    #[test]
+    fn loom_subgame_gen_barrier_async_unwind_no_lost_wakeup() {
+        loom::model(|| {
+            let barrier = SubgameGenBarrier::new(2);
+            let outer = barrier.begin_subgame().unwrap();
+            let nested = barrier.begin_subgame().unwrap();
+            let target_gen = nested.generation() + 2;
+
+            let unlocker = barrier.clone();
+            let t_unwind = thread::spawn(move || {
+                // Verify depth limit holds while both guards are live.
+                assert_eq!(
+                    unlocker.begin_subgame().unwrap_err(),
+                    SubgameBarrierError::DepthLimitReached { max_depth: 2 }
+                );
+                // Drop nested frame to model cancellation unwind, then explicitly unwind outer.
+                drop(nested);
+                let _ = outer.unwind();
+            });
+
+            let root = block_on(barrier.wait_unwound_to_root(target_gen));
+            t_unwind.join().unwrap();
+
+            assert_eq!(root.depth, 0);
+            assert_eq!(root.active_frames, 0);
+            assert!(root.generation >= target_gen);
+        });
+    }
+
+    #[test]
+    fn loom_currency_wars_escrow_auction_no_double_spend() {
+        loom::model(|| {
+            let auction = CurrencyWarsEscrowAuction::new([20, 20, 10, 10]);
+            let initial_total = auction.snapshot().total_gold();
+
+            let b0 = auction.clone();
+            let b1 = auction.clone();
+            let t0 = thread::spawn(move || {
+                let _ = b0.place_bid(0, 12);
+                b0.settle()
+            });
+            let t1 = thread::spawn(move || {
+                let _ = b1.place_bid(1, 15);
+            });
+
+            let settled = block_on(auction.wait_settled());
+            let settled_from_t0 = t0.join().unwrap();
+            t1.join().unwrap();
+
+            assert!(settled.settled);
+            assert!(settled_from_t0.settled);
+            assert_eq!(settled.total_gold(), initial_total);
+            assert_eq!(settled.escrowed, [0; ESCROW_AUCTION_SEATS]);
+            assert!(settled.bank <= 15);
+            if let Some(winner) = settled.highest_bidder {
+                assert!(winner == 0 || winner == 1);
+                assert_eq!(settled.bank, settled.highest_bid);
+                assert_eq!(settled.wallets[winner], 20 - settled.highest_bid);
+            }
+        });
+    }
+
+    #[test]
+    fn loom_heel_turn_view_publish_no_torn_traitor_flag() {
+        loom::model(|| {
+            let publisher = HeelTurnViewPublisher::new(200, 2);
+            let pre = publisher.current_view();
+            assert!(pre.is_intact());
+            assert!(!pre.triggered);
+            assert_eq!(pre.revealed_betrayer, None);
+
+            let revealer = publisher.clone();
+            let t_reveal = thread::spawn(move || {
+                let snap = revealer.publish_reveal(100);
+                assert!(snap.is_intact());
+                assert_eq!(snap.revealed_betrayer, Some(2));
+            });
+
+            let mid = publisher.current_view();
+            assert!(mid.is_intact(), "torn Heel-Turn snapshot detected");
+            if mid.triggered {
+                assert_eq!(mid.revealed_betrayer, Some(2));
+                assert_eq!(mid.vault, 100);
+            } else {
+                assert_eq!(mid.revealed_betrayer, None);
+                assert_eq!(mid.vault, 200);
+            }
+
+            let revealed = block_on(publisher.wait_reveal());
+            t_reveal.join().unwrap();
+
+            assert!(revealed.is_intact());
+            assert!(revealed.triggered);
+            assert_eq!(revealed.revealed_betrayer, Some(2));
+            assert_eq!(revealed.vault, 100);
+            assert!(revealed.generation >= 2);
         });
     }
 }

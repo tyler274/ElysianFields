@@ -1060,6 +1060,18 @@ enum QaCmd {
     /// Check G49 Divergent Universe equations, Currency Wars market, and Trashy Raccoon 1v3 director readiness.
     #[command(name = "g49-readiness")]
     G49Readiness,
+    /// Audit Formal Proof Ratchet VI (FV6) across Kani, Verus, Lean 4, and Loom 0.7.
+    #[command(name = "formal-ratchet-vi-showcase")]
+    FormalRatchetViShowcase,
+    /// Run unified 3-domain differential regression harness across render, gameplay, and GUI/AccessKit.
+    #[command(name = "diff-triad-showcase")]
+    DiffTriadShowcase,
+    /// Run end-to-end live release readiness gate scorecard across counts, FV6, corpus, packaging, and voice licensing.
+    #[command(name = "live-release-gate-showcase")]
+    LiveReleaseGateShowcase,
+    /// Check G50 Formal Proof Ratchet VI, differential triad harness, and live release gate readiness.
+    #[command(name = "g50-readiness")]
+    G50Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1734,6 +1746,18 @@ pub enum CliCommand {
     QaG49Readiness {
         mode: CliOutputMode,
     },
+    QaFormalRatchetViShowcase {
+        mode: CliOutputMode,
+    },
+    QaDiffTriadShowcase {
+        mode: CliOutputMode,
+    },
+    QaLiveReleaseGateShowcase {
+        mode: CliOutputMode,
+    },
+    QaG50Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2212,6 +2236,14 @@ impl GroupCmd {
             Self::Qa(QaCmd::G47Readiness) => CliCommand::QaG47Readiness { mode },
             Self::Qa(QaCmd::G48Readiness) => CliCommand::QaG48Readiness { mode },
             Self::Qa(QaCmd::G49Readiness) => CliCommand::QaG49Readiness { mode },
+            Self::Qa(QaCmd::FormalRatchetViShowcase) => {
+                CliCommand::QaFormalRatchetViShowcase { mode }
+            }
+            Self::Qa(QaCmd::DiffTriadShowcase) => CliCommand::QaDiffTriadShowcase { mode },
+            Self::Qa(QaCmd::LiveReleaseGateShowcase) => {
+                CliCommand::QaLiveReleaseGateShowcase { mode }
+            }
+            Self::Qa(QaCmd::G50Readiness) => CliCommand::QaG50Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -3213,6 +3245,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG49Readiness { mode } => {
             exec_unit("check_g49_divergent_currency_raccoon_readiness", mode)
+        }
+        CliCommand::QaFormalRatchetViShowcase { mode } => {
+            exec_unit("run_formal_ratchet_vi_showcase", mode)
+        }
+        CliCommand::QaDiffTriadShowcase { mode } => {
+            exec_unit("run_diff_triad_harness_showcase", mode)
+        }
+        CliCommand::QaLiveReleaseGateShowcase { mode } => {
+            exec_unit("run_live_release_gate_showcase", mode)
+        }
+        CliCommand::QaG50Readiness { mode } => {
+            exec_unit("check_g50_formal_triad_release_gate_readiness", mode)
         }
     }
 }

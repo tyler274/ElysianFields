@@ -53,6 +53,7 @@ python3 scripts/check_proof_ratchet.py
 - Engineering rules: [`AGENTS.md`](AGENTS.md)
 - Protocol & workspace book: [`book/src/`](book/src/)
 - Game architecture & crate map: [`docs/game/ARCHITECTURE.md`](docs/game/ARCHITECTURE.md)
+- Formal Ratchet VI & live release gate: [`docs/game/FORMAL_RATCHET_VI_AND_RELEASE_GATE.md`](docs/game/FORMAL_RATCHET_VI_AND_RELEASE_GATE.md)
 - Interactive playable build & launch guide: [`docs/game/INTERACTIVE_PLAYABLE_BUILD.md`](docs/game/INTERACTIVE_PLAYABLE_BUILD.md)
 - Declarative `clap 4.6` CLI & playable shell: [`docs/game/CLAP_CLI_AND_PLAYABLE_SHELL.md`](docs/game/CLAP_CLI_AND_PLAYABLE_SHELL.md)
 - Formal ECS & GPU swarms: [`docs/game/FORMAL_ECS_AND_GPU_SWARMS.md`](docs/game/FORMAL_ECS_AND_GPU_SWARMS.md)
@@ -64,3 +65,16 @@ python3 scripts/check_proof_ratchet.py
 - Bevy `0.20` Solari lighting & PSR: [`docs/game/SOLARI_020_LIGHTING_AND_PSR.md`](docs/game/SOLARI_020_LIGHTING_AND_PSR.md)
 - MTG engine & MCP reference: [`docs/game/UNIVERSAL_MTG_ENGINE_AND_MCP.md`](docs/game/UNIVERSAL_MTG_ENGINE_AND_MCP.md)
 - Arena UX & rules parity: [`docs/game/ARENA_UX_AND_RULES_PARITY.md`](docs/game/ARENA_UX_AND_RULES_PARITY.md)
+
+## Elysian Fields Game Engine (Post-G50 Snapshot)
+
+The pure-Rust clean-room MTG + Commander + HSR tabletop engine (`crates/ef-*`, Bevy `0.20.1` + `wgpu 30.0.2`, offline-by-default) stands at:
+
+- **123 game crates** (`109` headless + `14` ECS/renderer/GPU/app)
+- **158 typed MCP tools** (`ef-engine-mcp` / `ef-cli`) and **137/137 CI verify gates**
+- **39/39 headless vertical-slice pillars** (`ef-game-app --headless-vertical-slice`)
+- **Formal Proof Ratchet VI (`FV6`)**: `38` Kani harnesses · `76` Verus `proof fn`s · `123` Lean 4 theorems · `15` Loom 0.7 models (`10` async), `0` proof escapes
+- **RTX 4090 / CPU-fallback GPU Scenes 1–11** (including optical hosiery, XPBD cloth, LSS hair, path-traced tabletop, and volumetric holographic summon)
+- **28,000-card Commander corpus** (`28,000/28,000` set-cover, `364/364` pairwise `t=2`, `23` layouts, `12` families)
+
+See [`docs/game/ARCHITECTURE.md`](docs/game/ARCHITECTURE.md) and [`docs/game/FORMAL_RATCHET_VI_AND_RELEASE_GATE.md`](docs/game/FORMAL_RATCHET_VI_AND_RELEASE_GATE.md) for details.

@@ -1,0 +1,23 @@
+[package]
+name = "ef-diff-triad-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Unified 3-domain differential regression runner across render, gameplay, and GUI/AccessKit domains."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-arena-telemetry-hud.workspace = true
+ef-diff-gameplay.workspace = true
+ef-diff-gui.workspace = true
+ef-diff-render.workspace = true
+ef-gpu-arena-verifier.workspace = true
+ef-mtg-full-rules-audit.workspace = true
+ef-playable-shell.workspace = true
+ef-xmage-log-oracle.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

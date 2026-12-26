@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 77,
+  "forbid_unsafe_game_crates": 79,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -19,6 +19,7 @@
     "ef-corpus-ingestor-bridge",
     "ef-currency-wars-market",
     "ef-desktop-wasm-runner",
+    "ef-diff-triad-harness",
     "ef-divergent-universe-equations",
     "ef-draft-sealed-engine",
     "ef-ecs-verifier",
@@ -38,6 +39,7 @@
     "ef-layer-dependency-solver",
     "ef-live-ai-director",
     "ef-live-client-loop",
+    "ef-live-release-gate",
     "ef-live-window-bridge",
     "ef-loom-concurrency",
     "ef-match-controller",

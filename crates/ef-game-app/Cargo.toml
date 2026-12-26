@@ -61,6 +61,7 @@ ef-corpus-ingestor-bridge = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-currency-wars-market = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
+ef-diff-triad-harness = { workspace = true }
 ef-divergent-universe-equations = { workspace = true }
 ef-draft-sealed-engine = { workspace = true }
 ef-ecs-verifier = { workspace = true }
@@ -84,6 +85,7 @@ ef-layer-dependency-solver = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-ai-director = { workspace = true }
 ef-live-client-loop = { workspace = true }
+ef-live-release-gate = { workspace = true }
 ef-live-window-bridge = { workspace = true }
 ef-loom-concurrency = { workspace = true }
 ef-match-controller = { workspace = true }
