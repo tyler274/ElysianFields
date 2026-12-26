@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all sixteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all seventeen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -63,6 +63,11 @@
 //!     profiles with 1,000-token LOD budget & hesitation hints
 //!     (`ef-hsr-planar-expansion`, `ef-net-session-sync`,
 //!     `ef-arena-telemetry-hud`)
+//! 17. Fixed-budget GPU arena lifecycle verifier (multi-platform VRAM caps,
+//!     48 B / 16 B-aligned hosiery uniforms, 300-frame zero-leak soak),
+//!     cross-layer formal invariant suite (10 engine/net/UI models), and
+//!     Loom lock-free & async concurrency audit (`ef-gpu-arena-verifier`,
+//!     `ef-formal-proofs`, `ef-loom-concurrency`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -111,11 +116,15 @@ use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
 };
+use ef_formal_proofs::{
+    KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
+};
 use ef_game_shell::{
     ActiveModeSummary, DORMANT_CLINIC_STATUS_NOTE, GameModeState, HsrCatalogResource,
     RulesEngineResource, ShellCommand, ShellErrorLog, ShellRootNode, TutorialDirectorResource,
     build_headless_shell_app,
 };
+use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
 use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
@@ -131,6 +140,9 @@ use ef_lfs_publisher::{
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
 };
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
+use ef_loom_concurrency::{
+    LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, run_loom_concurrency_showcase,
+};
 use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
@@ -394,6 +406,9 @@ pub enum VerticalSliceError {
     /// Pillar 16 (HSR Planar Expansion, Net Session Sync & Arena Telemetry HUD) invariant failed.
     #[error("pillar 16 (hsr planar expansion, net session sync & arena telemetry hud) failed: {0}")]
     HsrExpansionSyncAndHud(String),
+    /// Pillar 17 (GPU Arena Lifecycle, Formal Proofs & Loom Concurrency Audit) invariant failed.
+    #[error("pillar 17 (gpu arena lifecycle, formal proofs & loom concurrency) failed: {0}")]
+    GpuArenaFormalAndLoom(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -767,7 +782,46 @@ pub struct VerticalSliceReport {
     pub wgpu_bridge_ingest_and_broadcast: WgpuBridgeIngestAndBroadcastReport,
     pub playable_client_theater_and_playtest: PlayableClientTheaterAndPlaytestReport,
     pub hsr_expansion_sync_and_hud: HsrExpansionSyncAndHudReport,
+    pub gpu_arena_formal_and_loom: GpuArenaFormalAndLoomReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 17: GPU Arena Lifecycle, Formal Invariant Suite & Loom Concurrency Audit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 17 JSON telemetry report."
+)]
+pub struct GpuArenaFormalAndLoomReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub gpu_platform_count: usize,
+    pub gpu_all_platforms_budget_ok: bool,
+    pub gpu_hosiery_block_size_bytes: usize,
+    pub gpu_hosiery_aligned_16b: bool,
+    pub gpu_hosiery_padding_zeroed: bool,
+    pub gpu_soak_frame_count: u32,
+    pub gpu_soak_high_water_growth_bytes: u64,
+    pub gpu_soak_end_live_bytes: u64,
+    pub gpu_soak_zero_leak_verified: bool,
+    pub gpu_deterministic: bool,
+    pub gpu_report_digest: u64,
+    pub formal_passed_count: usize,
+    pub formal_total_count: usize,
+    pub formal_kani_harness_count: usize,
+    pub formal_all_models_verified: bool,
+    pub formal_deterministic: bool,
+    pub formal_report_digest: u64,
+    pub loom_model_count: usize,
+    pub loom_async_future_count: usize,
+    pub loom_unsafe_blocks: usize,
+    pub loom_all_invariants_passed: bool,
+    pub loom_gpu_in_flight_permits: usize,
+    pub loom_asset_stale_rejections: u64,
+    pub loom_ui_transitions_rolled_back: u64,
+    pub loom_deterministic: bool,
+    pub loom_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 16: HSR Planar Expansion, Net Session Sync & Arena Telemetry HUD.
@@ -969,7 +1023,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all sixteen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all seventeen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -997,6 +1051,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let playable_client_theater_and_playtest =
         run_pillar_15_playable_client_theater_and_playtest()?;
     let hsr_expansion_sync_and_hud = run_pillar_16_hsr_expansion_sync_and_hud()?;
+    let gpu_arena_formal_and_loom = run_pillar_17_gpu_arena_formal_and_loom()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1024,7 +1079,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && playable_client_theater_and_playtest.status == PillarStatus::Passed
         && playable_client_theater_and_playtest.passed
         && hsr_expansion_sync_and_hud.status == PillarStatus::Passed
-        && hsr_expansion_sync_and_hud.passed;
+        && hsr_expansion_sync_and_hud.passed
+        && gpu_arena_formal_and_loom.status == PillarStatus::Passed
+        && gpu_arena_formal_and_loom.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1045,6 +1102,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         wgpu_bridge_ingest_and_broadcast,
         playable_client_theater_and_playtest,
         hsr_expansion_sync_and_hud,
+        gpu_arena_formal_and_loom,
         all_pillars_passed,
     })
 }
@@ -4344,6 +4402,139 @@ fn run_pillar_16_hsr_expansion_sync_and_hud()
         hud_narration_event_count,
         hud_deterministic,
         hud_digest: hud_a.digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_17_gpu_arena_formal_and_loom()
+-> Result<GpuArenaFormalAndLoomReport, VerticalSliceError> {
+    // 1. GPU arena lifecycle verifier: VRAM tier caps, 48 B hosiery alignment & 300-frame zero-leak soak.
+    let gpu_a = run_gpu_arena_verifier_showcase();
+    let gpu_b = run_gpu_arena_verifier_showcase();
+    let gpu_deterministic = gpu_a == gpu_b && gpu_a.report_digest == gpu_b.report_digest;
+    let gpu_all_platforms_budget_ok = gpu_a
+        .platforms
+        .iter()
+        .all(|p| p.all_arenas_within_budget && p.conservation_verified);
+    let hosiery = &gpu_a.hosiery_alignment;
+    let soak = &gpu_a.soak;
+    if !gpu_deterministic
+        || !gpu_a.all_passed
+        || gpu_a.platforms.len() != 3
+        || !gpu_all_platforms_budget_ok
+        || hosiery.block_size_bytes != 48
+        || !hosiery.size_is_aligned
+        || !hosiery.arena_alloc_aligned
+        || !hosiery.all_padding_zeroed
+        || !soak.conservation_verified
+        || !soak.zero_leak_verified
+        || !soak.zero_growth_verified
+        || soak.end_live_bytes != 0
+        || soak.high_water_growth_bytes != 0
+        || gpu_a.report_digest == 0
+    {
+        return Err(VerticalSliceError::GpuArenaFormalAndLoom(format!(
+            "gpu arena verifier failed: det={gpu_deterministic}, all_passed={}, platforms={}, growth={}, end_live={}",
+            gpu_a.all_passed,
+            gpu_a.platforms.len(),
+            soak.high_water_growth_bytes,
+            soak.end_live_bytes,
+        )));
+    }
+
+    // 2. Formal engine, network redaction & UI state invariant suite (10 models + Kani count).
+    let formal_a = run_formal_proofs_showcase();
+    let formal_b = run_formal_proofs_showcase();
+    let formal_deterministic =
+        formal_a == formal_b && formal_a.report_digest == formal_b.report_digest;
+    if !formal_deterministic
+        || !formal_a.all_models_verified
+        || formal_a.total_count != 10
+        || formal_a.passed_count != formal_a.total_count
+        || formal_a.kani_harness_count != FORMAL_KANI_HARNESS_COUNT
+        || formal_a.report_digest == 0
+    {
+        return Err(VerticalSliceError::GpuArenaFormalAndLoom(format!(
+            "formal invariant suite failed: det={formal_deterministic}, passed={}/{}, kani={}",
+            formal_a.passed_count, formal_a.total_count, formal_a.kani_harness_count,
+        )));
+    }
+
+    // 3. Loom lock-free & async concurrency audit (10 models / 5 async, zero unsafe blocks).
+    let loom_a = run_loom_concurrency_showcase();
+    let loom_b = run_loom_concurrency_showcase();
+    let loom_deterministic = loom_a == loom_b && loom_a.digest == loom_b.digest;
+    if !loom_deterministic
+        || !loom_a.all_invariants_passed
+        || loom_a.loom_model_count != LOOM_MODEL_COUNT
+        || loom_a.async_future_test_count != LOOM_ASYNC_FUTURE_COUNT
+        || loom_a.unsafe_blocks != 0
+        || loom_a.gpu_handoff.in_flight_permits != 0
+        || !loom_a.net_handoff.disconnected
+        || loom_a.asset_stream.stale_rejections != 1
+        || loom_a.ui_arbiter.transitions_rolled_back != 1
+        || loom_a.digest == 0
+    {
+        return Err(VerticalSliceError::GpuArenaFormalAndLoom(format!(
+            "loom concurrency audit failed: det={loom_deterministic}, all_passed={}, models={}, async={}, unsafe={}",
+            loom_a.all_invariants_passed,
+            loom_a.loom_model_count,
+            loom_a.async_future_test_count,
+            loom_a.unsafe_blocks,
+        )));
+    }
+
+    let passed = gpu_deterministic
+        && gpu_a.all_passed
+        && gpu_all_platforms_budget_ok
+        && soak.zero_leak_verified
+        && formal_deterministic
+        && formal_a.all_models_verified
+        && loom_deterministic
+        && loom_a.all_invariants_passed
+        && loom_a.unsafe_blocks == 0;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            gpu_a.report_digest, formal_a.report_digest, loom_a.digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(GpuArenaFormalAndLoomReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        gpu_platform_count: gpu_a.platforms.len(),
+        gpu_all_platforms_budget_ok,
+        gpu_hosiery_block_size_bytes: hosiery.block_size_bytes,
+        gpu_hosiery_aligned_16b: hosiery.size_is_aligned && hosiery.arena_alloc_aligned,
+        gpu_hosiery_padding_zeroed: hosiery.all_padding_zeroed,
+        gpu_soak_frame_count: soak.frame_count,
+        gpu_soak_high_water_growth_bytes: soak.high_water_growth_bytes,
+        gpu_soak_end_live_bytes: soak.end_live_bytes,
+        gpu_soak_zero_leak_verified: soak.zero_leak_verified,
+        gpu_deterministic,
+        gpu_report_digest: gpu_a.report_digest,
+        formal_passed_count: formal_a.passed_count,
+        formal_total_count: formal_a.total_count,
+        formal_kani_harness_count: formal_a.kani_harness_count,
+        formal_all_models_verified: formal_a.all_models_verified,
+        formal_deterministic,
+        formal_report_digest: formal_a.report_digest,
+        loom_model_count: loom_a.loom_model_count,
+        loom_async_future_count: loom_a.async_future_test_count,
+        loom_unsafe_blocks: loom_a.unsafe_blocks,
+        loom_all_invariants_passed: loom_a.all_invariants_passed,
+        loom_gpu_in_flight_permits: loom_a.gpu_handoff.in_flight_permits,
+        loom_asset_stale_rejections: loom_a.asset_stream.stale_rejections,
+        loom_ui_transitions_rolled_back: loom_a.ui_arbiter.transitions_rolled_back,
+        loom_deterministic,
+        loom_digest: loom_a.digest,
         pillar_digest,
     })
 }

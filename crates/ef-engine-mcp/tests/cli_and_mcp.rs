@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (65 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (70 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 65, "expected exactly 65 MCP tools");
+    assert_eq!(tools.len(), 70, "expected exactly 70 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -180,6 +180,11 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_net_session_sync",
         "run_arena_telemetry_hud",
         "check_g27_expansion_sync_hud_readiness",
+        "verify_gpu_arena_lifecycle",
+        "run_formal_invariant_suite",
+        "run_loom_concurrency_audit",
+        "check_proof_ratchet_summary",
+        "check_g28_formal_verification_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -311,7 +316,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(45));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(49));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1222,7 +1227,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(65));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(70));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1238,8 +1243,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(65));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(65));
+    assert_eq!(list_json["count"].as_u64(), Some(70));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(70));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1253,7 +1258,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(45));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(49));
+    assert_eq!(
+        verify_json["checks"][45]["name"].as_str(),
+        Some("gpu_arena_lifecycle_conservation_and_no_leaks")
+    );
+    assert_eq!(verify_json["checks"][45]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][46]["name"].as_str(),
+        Some("formal_proofs_engine_net_ui_invariants")
+    );
+    assert_eq!(verify_json["checks"][46]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][47]["name"].as_str(),
+        Some("loom_concurrency_async_audit_report")
+    );
+    assert_eq!(verify_json["checks"][47]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][48]["name"].as_str(),
+        Some("proof_ratchet_zero_escapes_contract")
+    );
+    assert_eq!(verify_json["checks"][48]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][30]["name"].as_str(),
         Some("roguelike_run_engine_and_daily_seed")
@@ -2728,6 +2753,93 @@ fn g27_expansion_sync_and_telemetry_hud_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g27 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g28_gpu_arena_formal_proofs_loom_and_ratchet_tools_pass_end_to_end() {
+    let gpu = call_tool_rpc(280, "verify_gpu_arena_lifecycle", json!({}));
+    assert_eq!(gpu["passed"].as_bool(), Some(true));
+    assert_eq!(gpu["platform_count"].as_u64(), Some(3));
+    assert_eq!(gpu["all_platforms_budget_ok"].as_bool(), Some(true));
+    assert_eq!(gpu["hosiery_block_size_bytes"].as_u64(), Some(48));
+    assert_eq!(gpu["hosiery_alignment_bytes"].as_u64(), Some(16));
+    assert_eq!(gpu["hosiery_size_is_aligned"].as_bool(), Some(true));
+    assert_eq!(gpu["hosiery_arena_alloc_aligned"].as_bool(), Some(true));
+    assert_eq!(gpu["hosiery_all_padding_zeroed"].as_bool(), Some(true));
+    assert_eq!(gpu["soak_frame_count"].as_u64(), Some(300));
+    assert_eq!(gpu["soak_high_water_growth_bytes"].as_u64(), Some(0));
+    assert_eq!(gpu["soak_end_live_bytes"].as_u64(), Some(0));
+    assert_eq!(gpu["soak_conservation_verified"].as_bool(), Some(true));
+    assert_eq!(gpu["soak_zero_leak_verified"].as_bool(), Some(true));
+    assert_eq!(gpu["soak_zero_growth_verified"].as_bool(), Some(true));
+    assert_eq!(gpu["deterministic"].as_bool(), Some(true));
+
+    let formal = call_tool_rpc(281, "run_formal_invariant_suite", json!({}));
+    assert_eq!(formal["passed"].as_bool(), Some(true));
+    assert_eq!(formal["passed_count"].as_u64(), Some(10));
+    assert_eq!(formal["total_count"].as_u64(), Some(10));
+    assert_eq!(formal["kani_harness_count"].as_u64(), Some(10));
+    assert_eq!(formal["all_models_verified"].as_bool(), Some(true));
+    assert_eq!(formal["deterministic"].as_bool(), Some(true));
+
+    let loom = call_tool_rpc(282, "run_loom_concurrency_audit", json!({}));
+    assert_eq!(loom["passed"].as_bool(), Some(true));
+    assert_eq!(loom["loom_model_count"].as_u64(), Some(10));
+    assert_eq!(loom["async_future_test_count"].as_u64(), Some(5));
+    assert_eq!(loom["unsafe_blocks"].as_u64(), Some(0));
+    assert_eq!(loom["all_invariants_passed"].as_bool(), Some(true));
+    assert_eq!(loom["gpu_in_flight_permits"].as_u64(), Some(0));
+    assert_eq!(loom["deterministic"].as_bool(), Some(true));
+
+    let ratchet = call_tool_rpc(283, "check_proof_ratchet_summary", json!({}));
+    assert_eq!(ratchet["passed"].as_bool(), Some(true));
+    assert_eq!(ratchet["prover_count"].as_u64(), Some(5));
+    assert_eq!(ratchet["kani_harnesses"].as_u64(), Some(17));
+    assert_eq!(ratchet["verus_proof_fns"].as_u64(), Some(24));
+    assert_eq!(ratchet["verus_vcs"].as_u64(), Some(49));
+    assert_eq!(ratchet["loom_models"].as_u64(), Some(10));
+    assert_eq!(ratchet["loom_async_models"].as_u64(), Some(5));
+    assert_eq!(ratchet["lean_theorems"].as_u64(), Some(17));
+    assert_eq!(ratchet["lean_version"].as_str(), Some("4.35"));
+    assert_eq!(ratchet["miri_tree_borrows"].as_bool(), Some(true));
+    assert_eq!(ratchet["miri_strict_provenance"].as_bool(), Some(true));
+    assert_eq!(ratchet["miri_leak_detection"].as_bool(), Some(true));
+    assert_eq!(ratchet["forbid_unsafe_game_crates"].as_u64(), Some(26));
+    assert_eq!(ratchet["proof_escapes"].as_u64(), Some(0));
+    assert_eq!(ratchet["zero_escapes"].as_bool(), Some(true));
+    assert_eq!(ratchet["ratchet_baseline_verified"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(284, "check_g28_formal_verification_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["gpu_arena_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["formal_invariants_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["loom_concurrency_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["proof_ratchet_ready"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["gpu", "arena-verify", "--json"].as_slice(),
+        ["formal", "invariants", "--json"].as_slice(),
+        ["loom", "audit", "--json"].as_slice(),
+        ["formal", "proof-ratchet", "--json"].as_slice(),
+        ["qa", "g28-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g28 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g28 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

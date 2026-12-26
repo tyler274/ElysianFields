@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_sixteen_pillars() {
+fn library_vertical_slice_passes_all_seventeen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -353,6 +353,34 @@ fn library_vertical_slice_passes_all_sixteen_pillars() {
     assert!(p16.hud_narration_event_count > 0);
     assert!(p16.hud_deterministic);
 
+    // Pillar 17: GPU arena lifecycle verifier, formal invariant suite & Loom async concurrency audit
+    let p17 = &report.gpu_arena_formal_and_loom;
+    assert_eq!(p17.status, PillarStatus::Passed);
+    assert!(p17.passed);
+    assert_eq!(p17.gpu_platform_count, 3);
+    assert!(p17.gpu_all_platforms_budget_ok);
+    assert_eq!(p17.gpu_hosiery_block_size_bytes, 48);
+    assert!(p17.gpu_hosiery_aligned_16b);
+    assert!(p17.gpu_hosiery_padding_zeroed);
+    assert_eq!(p17.gpu_soak_frame_count, 300);
+    assert_eq!(p17.gpu_soak_high_water_growth_bytes, 0);
+    assert_eq!(p17.gpu_soak_end_live_bytes, 0);
+    assert!(p17.gpu_soak_zero_leak_verified);
+    assert!(p17.gpu_deterministic);
+    assert_eq!(p17.formal_passed_count, 10);
+    assert_eq!(p17.formal_total_count, 10);
+    assert_eq!(p17.formal_kani_harness_count, 10);
+    assert!(p17.formal_all_models_verified);
+    assert!(p17.formal_deterministic);
+    assert_eq!(p17.loom_model_count, 10);
+    assert_eq!(p17.loom_async_future_count, 5);
+    assert_eq!(p17.loom_unsafe_blocks, 0);
+    assert!(p17.loom_all_invariants_passed);
+    assert_eq!(p17.loom_gpu_in_flight_permits, 0);
+    assert_eq!(p17.loom_asset_stale_rejections, 1);
+    assert_eq!(p17.loom_ui_transitions_rolled_back, 1);
+    assert!(p17.loom_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -505,6 +533,18 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p16.hud_all_profiles_wcag_ok);
     assert!(p16.hud_all_profiles_glyphs_unique);
     assert!(p16.hud_lod_budget_ok);
+    let p17 = &report.gpu_arena_formal_and_loom;
+    assert_eq!(p17.status, PillarStatus::Passed);
+    assert!(p17.passed);
+    assert_eq!(p17.gpu_platform_count, 3);
+    assert_eq!(p17.gpu_soak_frame_count, 300);
+    assert!(p17.gpu_soak_zero_leak_verified);
+    assert_eq!(p17.formal_passed_count, 10);
+    assert_eq!(p17.formal_total_count, 10);
+    assert_eq!(p17.loom_model_count, 10);
+    assert_eq!(p17.loom_async_future_count, 5);
+    assert_eq!(p17.loom_unsafe_blocks, 0);
+    assert!(p17.loom_all_invariants_passed);
 }
 
 #[test]
