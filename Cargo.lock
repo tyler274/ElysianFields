@@ -2261,6 +2261,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-arena-telemetry-hud"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-bevy-table-3d",
+ "ef-live-client-loop",
+ "ef-mtg-tutorial",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-ux"
 version = "0.1.0"
 dependencies = [
@@ -2582,6 +2595,7 @@ name = "ef-engine-mcp"
 version = "0.1.0"
 dependencies = [
  "ef-arena-table-ux",
+ "ef-arena-telemetry-hud",
  "ef-asset-baker",
  "ef-asset-pipeline",
  "ef-audio-director",
@@ -2595,6 +2609,7 @@ dependencies = [
  "ef-diff-gui",
  "ef-diff-render",
  "ef-gpu-golden",
+ "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-lfs-publisher",
  "ef-live-client-loop",
@@ -2614,6 +2629,7 @@ dependencies = [
  "ef-mtg-scenario-dsl",
  "ef-mtg-subgames",
  "ef-mtg-tournament",
+ "ef-net-session-sync",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
  "ef-render-pathtrace",
@@ -2654,6 +2670,7 @@ dependencies = [
  "bevy",
  "bevy_replicon",
  "ef-arena-table-ux",
+ "ef-arena-telemetry-hud",
  "ef-arena-ux",
  "ef-asset-baker",
  "ef-audio-director",
@@ -2666,6 +2683,7 @@ dependencies = [
  "ef-currency-wars",
  "ef-game-shell",
  "ef-gpu-golden",
+ "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-lfs-publisher",
  "ef-live-client-loop",
@@ -2682,6 +2700,7 @@ dependencies = [
  "ef-mtg-subgames",
  "ef-mtg-tutorial",
  "ef-net-commander",
+ "ef-net-session-sync",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
  "ef-render-pathtrace",
@@ -2743,6 +2762,18 @@ name = "ef-harness"
 version = "0.1.0"
 dependencies = [
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-hsr-planar-expansion"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-sets",
+ "ef-mtg-card-factory",
+ "ef-mtg-cards",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3097,6 +3128,19 @@ dependencies = [
  "ef-mtg-politics",
  "ef-mtg-rules",
  "ef-roguelike-pvpve",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-net-session-sync"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-lobby",
+ "ef-match-controller",
+ "ef-net-commander",
+ "ef-spectator-broadcast-ui",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

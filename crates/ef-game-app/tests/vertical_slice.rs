@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_fifteen_pillars() {
+fn library_vertical_slice_passes_all_sixteen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -319,6 +319,40 @@ fn library_vertical_slice_passes_all_fifteen_pillars() {
     assert!(p15.playtest_replay_determinism_ok);
     assert!(p15.playtest_deterministic);
 
+    // Pillar 16: HSR +60 planar expansion, net session sync & Arena telemetry HUD
+    let p16 = &report.hsr_expansion_sync_and_hud;
+    assert_eq!(p16.status, PillarStatus::Passed);
+    assert!(p16.passed);
+    assert_eq!(p16.expansion_card_count, 60);
+    assert_eq!(p16.expansion_base_catalog_count, 356);
+    assert_eq!(p16.expansion_combined_unique_count, 416);
+    assert_eq!(p16.expansion_duplicate_id_count, 0);
+    assert!(p16.expansion_all_sets_exact);
+    assert!(p16.expansion_spoiler_firewall_clean);
+    assert!(p16.expansion_all_oracle_compiled_ok);
+    assert_eq!(p16.expansion_factory_outlier_count, 0);
+    assert!(p16.expansion_factory_health_ok);
+    assert!(p16.expansion_deterministic);
+    assert_eq!(p16.sync_player_count, 4);
+    assert!(p16.sync_spectator_count >= 1);
+    assert!(p16.sync_per_seat_redacted);
+    assert!(p16.sync_zero_opponent_leaks);
+    assert!(p16.sync_spectator_delay_gated);
+    assert!(p16.sync_monotonic_seq);
+    assert!(p16.sync_reconnect_converged);
+    assert!(p16.sync_desync_recovered);
+    assert!(p16.sync_deterministic);
+    assert_eq!(p16.hud_profiles_checked, 5);
+    assert!(p16.hud_all_profiles_wcag_ok);
+    assert!(p16.hud_all_profiles_glyphs_unique);
+    assert!(p16.hud_global_min_contrast_x100 >= 450);
+    assert_eq!(p16.hud_token_count, 1_000);
+    assert!(p16.hud_lod_budget_ok);
+    assert!(p16.hud_ecs_budget_ok);
+    assert!(p16.hud_hesitation_hints_count > 0);
+    assert!(p16.hud_narration_event_count > 0);
+    assert!(p16.hud_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -458,6 +492,19 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p15.playtest_bps_conserved);
     assert_eq!(p15.playtest_hidden_info_leaks, 0);
     assert!(p15.playtest_replay_determinism_ok);
+    let p16 = &report.hsr_expansion_sync_and_hud;
+    assert_eq!(p16.status, PillarStatus::Passed);
+    assert!(p16.passed);
+    assert_eq!(p16.expansion_card_count, 60);
+    assert_eq!(p16.expansion_combined_unique_count, 416);
+    assert!(p16.expansion_spoiler_firewall_clean);
+    assert!(p16.sync_zero_opponent_leaks);
+    assert!(p16.sync_reconnect_converged);
+    assert!(p16.sync_desync_recovered);
+    assert_eq!(p16.hud_profiles_checked, 5);
+    assert!(p16.hud_all_profiles_wcag_ok);
+    assert!(p16.hud_all_profiles_glyphs_unique);
+    assert!(p16.hud_lod_budget_ok);
 }
 
 #[test]

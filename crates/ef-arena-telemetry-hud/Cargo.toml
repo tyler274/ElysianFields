@@ -1,0 +1,18 @@
+[package]
+name = "ef-arena-telemetry-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-arena-table-ux.workspace = true
+ef-bevy-table-3d.workspace = true
+ef-live-client-loop.workspace = true
+ef-mtg-tutorial.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

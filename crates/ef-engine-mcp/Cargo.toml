@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 61 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, extended QA soak/readiness, GPU pass-descriptor bridge, resumable multi-set ingest, delayed spectator broadcast, G25 platform readiness, live client loop, Stage3D theater player, 4p Commander AI playtest, and G26 playable vertical readiness tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 65 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, extended QA soak/readiness, GPU pass-descriptor bridge, resumable multi-set ingest, delayed spectator broadcast, G25 platform readiness, live client loop, Stage3D theater player, 4p Commander AI playtest, G26 playable vertical readiness, HSR planar expansion, authoritative net session sync, Arena telemetry HUD, and G27 expansion/sync/HUD readiness tools."
 
 [[bin]]
 name = "ef-cli"
@@ -16,6 +16,7 @@ path = "src/bin/ef-engine-mcp.rs"
 
 [dependencies]
 ef-arena-table-ux = { workspace = true }
+ef-arena-telemetry-hud = { workspace = true }
 ef-asset-pipeline = { workspace = true }
 ef-asset-baker = { workspace = true }
 ef-audio-director = { workspace = true }
@@ -29,6 +30,7 @@ ef-diff-gameplay = { workspace = true }
 ef-diff-gui = { workspace = true }
 ef-diff-render = { workspace = true }
 ef-gpu-golden = { workspace = true }
+ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-client-loop = { workspace = true }
@@ -48,6 +50,7 @@ ef-mtg-rules = { workspace = true }
 ef-mtg-scenario-dsl = { workspace = true }
 ef-mtg-subgames = { workspace = true }
 ef-mtg-tournament = { workspace = true }
+ef-net-session-sync = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
 ef-render-pathtrace = { workspace = true }
