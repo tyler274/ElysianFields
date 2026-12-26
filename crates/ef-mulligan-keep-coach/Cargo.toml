@@ -1,0 +1,15 @@
+[package]
+name = "ef-mulligan-keep-coach"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic opening-hand mulligan keep coach and optimal London mulligan bottom-card picker with pure integer math, Commander free-mulligan awareness, coaching tips, lossless JSON round-trip, and FNV-1a 64-bit digests (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

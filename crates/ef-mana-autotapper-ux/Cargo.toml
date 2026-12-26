@@ -1,0 +1,15 @@
+[package]
+name = "ef-mana-autotapper-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Smart mana auto-tapper and hover payment preview planner with pure integer scoring, hybrid/Phyrexian/colorless/X handling, Full Control override, undo snapshots, JSON round-trip, and FNV-1a 64-bit digests (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

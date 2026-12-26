@@ -2888,6 +2888,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-synergy-graph"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-tcp-net"
 version = "0.1.0"
 dependencies = [
@@ -2967,6 +2976,15 @@ dependencies = [
 
 [[package]]
 name = "ef-deck-collection-manager"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-deck-share-diff-ux"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -3798,6 +3816,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mana-autotapper-ux"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-match-controller"
 version = "0.1.0"
 dependencies = [
@@ -3808,6 +3835,15 @@ dependencies = [
  "ef-mtg-politics",
  "ef-mtg-rules",
  "ef-vfx-summon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-match-stats-profile-ux"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4140,6 +4176,15 @@ version = "0.1.0"
 dependencies = [
  "ef-mtg-cr",
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mulligan-keep-coach"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
