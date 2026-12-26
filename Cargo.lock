@@ -2585,6 +2585,7 @@ dependencies = [
  "ef-meta-progression",
  "ef-mtg-bot-ai",
  "ef-mtg-bulk",
+ "ef-mtg-card-factory",
  "ef-mtg-corpus",
  "ef-mtg-cr",
  "ef-mtg-deckbuilder",
@@ -2597,7 +2598,9 @@ dependencies = [
  "ef-mtg-subgames",
  "ef-mtg-tournament",
  "ef-pvpve-betrayal-engine",
+ "ef-qa-corpus-extended",
  "ef-render-pathtrace",
+ "ef-render-viewport-plan",
  "ef-rig-anim",
  "ef-roguelike-core",
  "ef-roguelike-pvpve",
@@ -2646,6 +2649,7 @@ dependencies = [
  "ef-match-controller",
  "ef-meta-progression",
  "ef-mtg-bulk",
+ "ef-mtg-card-factory",
  "ef-mtg-corpus",
  "ef-mtg-deckbuilder",
  "ef-mtg-mechanics",
@@ -2656,7 +2660,9 @@ dependencies = [
  "ef-mtg-tutorial",
  "ef-net-commander",
  "ef-pvpve-betrayal-engine",
+ "ef-qa-corpus-extended",
  "ef-render-pathtrace",
+ "ef-render-viewport-plan",
  "ef-rig-anim",
  "ef-roguelike-core",
  "ef-roguelike-pvpve",
@@ -2862,6 +2868,20 @@ dependencies = [
  "ef-mtg-importer",
  "ef-mtg-oracle",
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-mtg-card-factory"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-importer",
+ "ef-mtg-mechanics",
+ "ef-mtg-oracle",
+ "ef-mtg-rules",
+ "ef-mtg-subgames",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3087,6 +3107,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-qa-corpus-extended"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-audio-director",
+ "ef-bevy-table-3d",
+ "ef-commander-lobby",
+ "ef-match-controller",
+ "ef-meta-progression",
+ "ef-mtg-card-factory",
+ "ef-mtg-mechanics",
+ "ef-mtg-rules",
+ "ef-mtg-tournament",
+ "ef-pvpve-betrayal-engine",
+ "ef-render-viewport-plan",
+ "ef-roguelike-run-engine",
+ "ef-story-campaign-ux",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-qa-soak"
 version = "0.1.0"
 dependencies = [
@@ -3107,6 +3150,20 @@ name = "ef-render-pathtrace"
 version = "0.1.0"
 dependencies = [
  "ef-cloth-hair-sim",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-render-viewport-plan"
+version = "0.1.0"
+dependencies = [
+ "ef-bevy-table-3d",
+ "ef-cloth-hair-sim",
+ "ef-diff-render",
+ "ef-render-pathtrace",
+ "ef-rig-anim",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

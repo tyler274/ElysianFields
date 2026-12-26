@@ -84,6 +84,9 @@ members = [
     "crates/ef-roguelike-run-engine",
     "crates/ef-pvpve-betrayal-engine",
     "crates/ef-meta-progression",
+    "crates/ef-mtg-card-factory",
+    "crates/ef-render-viewport-plan",
+    "crates/ef-qa-corpus-extended",
 ]
 
 [workspace.package]
@@ -167,6 +170,9 @@ ef-vfx-timeline = { path = "crates/ef-vfx-timeline" }
 ef-roguelike-run-engine = { path = "crates/ef-roguelike-run-engine" }
 ef-pvpve-betrayal-engine = { path = "crates/ef-pvpve-betrayal-engine" }
 ef-meta-progression = { path = "crates/ef-meta-progression" }
+ef-mtg-card-factory = { path = "crates/ef-mtg-card-factory" }
+ef-render-viewport-plan = { path = "crates/ef-render-viewport-plan" }
+ef-qa-corpus-extended = { path = "crates/ef-qa-corpus-extended" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

@@ -50,6 +50,7 @@ ef-lfs-publisher = { workspace = true }
 ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }
 ef-mtg-bulk = { workspace = true }
+ef-mtg-card-factory = { workspace = true }
 ef-mtg-corpus = { workspace = true }
 ef-mtg-deckbuilder = { workspace = true }
 ef-mtg-mechanics = { workspace = true }
@@ -60,7 +61,9 @@ ef-mtg-subgames = { workspace = true }
 ef-mtg-tutorial = { workspace = true }
 ef-net-commander = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
+ef-qa-corpus-extended = { workspace = true }
 ef-render-pathtrace = { workspace = true }
+ef-render-viewport-plan = { workspace = true }
 ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }

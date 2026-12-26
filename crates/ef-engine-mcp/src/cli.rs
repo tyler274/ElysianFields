@@ -321,6 +321,29 @@ pub enum CliCommand {
     },
     /// `meta evaluate [--json]`
     MetaEvaluate { mode: CliOutputMode },
+    /// `cards factory [--cards <json>] [--json]`
+    CardsFactory {
+        cards_json: Option<String>,
+        mode: CliOutputMode,
+    },
+    /// `render viewport-plan [--target all|desktop|mobile|webgpu] [--width <n>] [--height <n>] [--heroes <n>] [--json]`
+    RenderViewportPlan {
+        target: Option<String>,
+        width: Option<u64>,
+        height: Option<u64>,
+        heroes: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `qa extended-soak [--seed <n>] [--json]`
+    QaExtendedSoak {
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
+    /// `qa readiness [--seed <n>] [--json]`
+    QaReadiness {
+        seed: Option<u64>,
+        mode: CliOutputMode,
+    },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -335,7 +358,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (49 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (53 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -387,6 +410,10 @@ USAGE:
   ef-cli roguelike verify-daily [--seed-key <key>] [--actions <json>] [--json]
   ef-cli pvpve simulate [--seed <n>] [--json]
   ef-cli meta evaluate [--json]
+  ef-cli cards factory [--cards <json>] [--json]
+  ef-cli render viewport-plan [--target all|desktop|mobile|webgpu] [--width <n>] [--height <n>] [--heroes <n>] [--json]
+  ef-cli qa extended-soak [--seed <n>] [--json]
+  ef-cli qa readiness [--seed <n>] [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -442,9 +469,11 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("scene", Some("validate-script")) => parse_scene_validate_script(&args[2..]),
         ("scene", Some("gizmo")) => parse_scene_gizmo(&args[2..]),
         ("render", Some("check")) => parse_render_check(&args[2..]),
+        ("render", Some("viewport-plan")) => parse_render_viewport_plan(&args[2..]),
         ("rig", Some("retarget")) => parse_rig_retarget(&args[2..]),
         ("cards", Some("inspect")) => parse_cards_inspect(&args[2..]),
         ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
+        ("cards", Some("factory")) => parse_cards_factory(&args[2..]),
         ("import", Some("set")) => parse_import_set(&args[2..]),
         ("import", Some("worklist")) => parse_import_worklist(&args[2..]),
         ("import", Some("bulk-benchmark")) => parse_import_bulk_benchmark(&args[2..]),
@@ -495,6 +524,8 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
         ("meta", Some("evaluate")) => Ok(CliCommand::MetaEvaluate {
             mode: parse_mode_only(&args[2..])?,
         }),
+        ("qa", Some("extended-soak")) => parse_qa_extended_soak(&args[2..]),
+        ("qa", Some("readiness")) => parse_qa_readiness(&args[2..]),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
             mode: parse_mode_only(&args[2..])?,
         }),
@@ -608,6 +639,78 @@ fn parse_pvpve_simulate(args: &[String]) -> Result<CliCommand, String> {
         i += 1;
     }
     Ok(CliCommand::PvpveSimulate { seed, mode })
+}
+
+fn parse_cards_factory(args: &[String]) -> Result<CliCommand, String> {
+    let mut cards_json: Option<String> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--cards" => cards_json = Some(take_value(args, &mut i, "--cards")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'cards factory'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::CardsFactory { cards_json, mode })
+}
+
+fn parse_render_viewport_plan(args: &[String]) -> Result<CliCommand, String> {
+    let mut target: Option<String> = None;
+    let mut width: Option<u64> = None;
+    let mut height: Option<u64> = None;
+    let mut heroes: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--target" => target = Some(take_value(args, &mut i, "--target")?),
+            "--width" => width = Some(parse_u64_flag(args, &mut i, "--width")?),
+            "--height" => height = Some(parse_u64_flag(args, &mut i, "--height")?),
+            "--heroes" => heroes = Some(parse_u64_flag(args, &mut i, "--heroes")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'render viewport-plan'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::RenderViewportPlan {
+        target,
+        width,
+        height,
+        heroes,
+        mode,
+    })
+}
+
+fn parse_qa_extended_soak(args: &[String]) -> Result<CliCommand, String> {
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'qa extended-soak'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::QaExtendedSoak { seed, mode })
+}
+
+fn parse_qa_readiness(args: &[String]) -> Result<CliCommand, String> {
+    let mut seed: Option<u64> = None;
+    let mut mode = CliOutputMode::Human;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
+            "--json" => mode = CliOutputMode::Json,
+            other => return Err(format!("unknown flag '{other}' for 'qa readiness'")),
+        }
+        i += 1;
+    }
+    Ok(CliCommand::QaReadiness { seed, mode })
 }
 
 fn parse_cr_lookup(args: &[String]) -> Result<CliCommand, String> {
@@ -2584,6 +2687,78 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::MetaEvaluate { mode } => {
             exec_tool("evaluate_meta_progression", json!({}), mode, &["passed"])
+        }
+        CliCommand::CardsFactory { cards_json, mode } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(raw) = cards_json {
+                let parsed: Value = match serde_json::from_str(&raw) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        return CliRunResult {
+                            exit_code: 2,
+                            output: format!("usage error: invalid JSON for '--cards': {err}"),
+                        };
+                    }
+                };
+                let _ = payload.insert("cards".to_owned(), parsed);
+            }
+            exec_tool(
+                "compile_universal_card_batch",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::RenderViewportPlan {
+            target,
+            width,
+            height,
+            heroes,
+            mode,
+        } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(t) = target {
+                let _ = payload.insert("target".to_owned(), json!(t));
+            }
+            if let Some(w) = width {
+                let _ = payload.insert("width".to_owned(), json!(w));
+            }
+            if let Some(h) = height {
+                let _ = payload.insert("height".to_owned(), json!(h));
+            }
+            if let Some(hc) = heroes {
+                let _ = payload.insert("hero_3d_count".to_owned(), json!(hc));
+            }
+            exec_tool(
+                "plan_viewport_render_graph",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::QaExtendedSoak { seed, mode } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "run_extended_qa_soak",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
+        }
+        CliCommand::QaReadiness { seed, mode } => {
+            let mut payload = serde_json::Map::new();
+            if let Some(s) = seed {
+                let _ = payload.insert("seed".to_owned(), json!(s));
+            }
+            exec_tool(
+                "check_release_readiness_scorecard",
+                Value::Object(payload),
+                mode,
+                &["passed"],
+            )
         }
     }
 }
