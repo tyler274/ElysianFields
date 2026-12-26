@@ -2329,6 +2329,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-arena-client-ux"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-gui-state",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-deckbuilder-ui"
 version = "0.1.0"
 dependencies = [
@@ -2729,6 +2739,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-dedicated-server"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-client-ux",
+ "ef-arena-gui-state",
+ "ef-commander-deck-compiler",
+ "ef-commander-live-session",
+ "ef-commander-rules-bridge",
+ "ef-commander-tcp-net",
+ "ef-decklist-import",
+ "ef-format-ruleset-engine",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-mechanics",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-full-corpus"
 version = "0.1.0"
 dependencies = [
@@ -2776,6 +2807,18 @@ version = "0.1.0"
 dependencies = [
  "ef-commander-full-corpus",
  "ef-xmage-log-oracle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-commander-rules-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-mechanics",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -1,0 +1,29 @@
+[package]
+name = "ef-commander-dedicated-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Multi-room dedicated Commander TCP server with lobby admin authority, spectator redaction, reconnect catchup, chess clocks, auto-yields, and deterministic .efreplay JSONL recording."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-live-session.workspace = true
+ef-commander-tcp-net.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ef-arena-client-ux.workspace = true
+ef-arena-gui-state.workspace = true
+ef-commander-deck-compiler.workspace = true
+ef-commander-rules-bridge.workspace = true
+ef-decklist-import.workspace = true
+ef-mtg-mechanics.workspace = true
+ef-mtg-politics.workspace = true

@@ -154,6 +154,7 @@ members = [
     "crates/ef-live-release-gate",
     "crates/ef-commander-live-session",
     "crates/ef-commander-tcp-net",
+    "crates/ef-commander-dedicated-server",
     "crates/ef-arena-gui-state",
     "crates/ef-arena-bevy-gui",
     "crates/ef-arena-gui-e2e",
@@ -161,6 +162,8 @@ members = [
     "crates/ef-arena-deckbuilder-ui",
     "crates/ef-commander-deck-compiler",
     "crates/ef-decklist-import",
+    "crates/ef-commander-rules-bridge",
+    "crates/ef-arena-client-ux",
 ]
 
 [workspace.package]
@@ -315,6 +318,7 @@ ef-diff-triad-harness = { path = "crates/ef-diff-triad-harness" }
 ef-live-release-gate = { path = "crates/ef-live-release-gate" }
 ef-commander-live-session = { path = "crates/ef-commander-live-session" }
 ef-commander-tcp-net = { path = "crates/ef-commander-tcp-net" }
+ef-commander-dedicated-server = { path = "crates/ef-commander-dedicated-server" }
 ef-arena-gui-state = { path = "crates/ef-arena-gui-state" }
 ef-arena-bevy-gui = { path = "crates/ef-arena-bevy-gui" }
 ef-arena-gui-e2e = { path = "crates/ef-arena-gui-e2e" }
@@ -322,6 +326,8 @@ ef-format-ruleset-engine = { path = "crates/ef-format-ruleset-engine" }
 ef-arena-deckbuilder-ui = { path = "crates/ef-arena-deckbuilder-ui" }
 ef-commander-deck-compiler = { path = "crates/ef-commander-deck-compiler" }
 ef-decklist-import = { path = "crates/ef-decklist-import" }
+ef-commander-rules-bridge = { path = "crates/ef-commander-rules-bridge" }
+ef-arena-client-ux = { path = "crates/ef-arena-client-ux" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
