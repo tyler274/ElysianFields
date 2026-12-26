@@ -2312,6 +2312,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "ef-arena-gui-state"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-playable-slice"
 version = "0.1.0"
 dependencies = [
@@ -2675,6 +2684,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-live-session"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-bot-ai",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-lobby"
 version = "0.1.0"
 dependencies = [
@@ -2695,6 +2715,15 @@ version = "0.1.0"
 dependencies = [
  "ef-commander-full-corpus",
  "ef-xmage-log-oracle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-commander-tcp-net"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",

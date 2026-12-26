@@ -1,0 +1,536 @@
+//! Exact `EFNT` v1 length-prefixed binary/JSON wire codec with FNV-1a checksums.
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::types::LobbySnapshot;
+
+/// Four-byte magic prefix identifying an `EFNT` wire frame.
+pub const FRAME_MAGIC: [u8; 4] = *b"EFNT";
+
+/// Current wire protocol version enforced fail-closed by the decoder.
+pub const PROTOCOL_VERSION: u16 = 1;
+
+/// Byte length of header bytes covered (alongside payload) by the FNV-1a checksum.
+pub const HEADER_PREFIX_LEN: usize = 28;
+
+/// Fixed byte length of the binary [`FrameHeader`].
+///
+/// Layout (little-endian):
+/// - `[0..4]`: magic (`"EFNT"`)
+/// - `[4..6]`: `protocol_version` (`u16`)
+/// - `[6]`: `seat_id` (`0..=3` for client seats, `0xFF` for server/unassigned)
+/// - `[7]`: `channel_id` (`u8`)
+/// - `[8..16]`: `seq` (`u64`)
+/// - `[16..24]`: `ack` (`u64`)
+/// - `[24..28]`: `payload_len` (`u32`)
+/// - `[28..36]`: `checksum` (`u64`, FNV-1a 64-bit over header `[0..28]` + payload bytes)
+pub const HEADER_LEN: usize = 36;
+
+/// Default maximum permitted JSON payload length per frame (64 KiB).
+pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
+
+/// Maximum seats in a Commander pod.
+pub const POD_SEAT_COUNT: usize = 4;
+
+/// Sentinel `seat_id` denoting an authoritative server or pre-join client origin.
+pub const SERVER_SEAT_ID: u8 = 0xFF;
+
+/// Channel ID for authoritative sync/game command and snapshot envelopes.
+pub const CHANNEL_SYNC: u8 = 0;
+
+/// Channel ID for transport control frames (join, ready, reconnect, ping, disconnect).
+pub const CHANNEL_CONTROL: u8 = 3;
+
+const FNV_OFFSET_BASIS_64: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME_64: u64 = 0x0000_0100_0000_01b3;
+
+/// Computes the standard 64-bit FNV-1a hash of `bytes`.
+#[must_use]
+pub fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS_64;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME_64);
+    }
+    hash
+}
+
+/// Errors produced by `EFNT` framing, TCP transport, auth, and pod lifecycle operations.
+#[derive(Debug, Error)]
+pub enum TcpNetError {
+    /// Underlying OS socket I/O error.
+    #[error("tcp i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    /// Frame buffer is shorter than the fixed header length.
+    #[error("frame too short: got {actual} bytes, minimum {min}")]
+    FrameTooShort {
+        /// Bytes available.
+        actual: usize,
+        /// Minimum required bytes.
+        min: usize,
+    },
+    /// Frame magic did not equal `"EFNT"`.
+    #[error("bad frame magic: got {got:?}, expected \"EFNT\"")]
+    BadMagic {
+        /// Four magic bytes read from the stream.
+        got: [u8; 4],
+    },
+    /// Wire protocol version mismatch.
+    #[error("unsupported protocol version: expected {expected}, got {got}")]
+    UnsupportedVersion {
+        /// Supported version.
+        expected: u16,
+        /// Received version.
+        got: u16,
+    },
+    /// Seat ID was neither `0..4` nor [`SERVER_SEAT_ID`].
+    #[error("invalid seat id: {got}")]
+    InvalidSeatId {
+        /// Offending seat identifier.
+        got: u8,
+    },
+    /// Frame payload exceeded the configured maximum byte length.
+    #[error("payload too large: {actual} bytes exceeds max {max}")]
+    PayloadTooLarge {
+        /// Declared payload byte length.
+        actual: usize,
+        /// Configured ceiling.
+        max: usize,
+    },
+    /// Payload bytes ended before `header.payload_len`.
+    #[error("truncated payload: expected {expected} bytes, got {actual}")]
+    TruncatedPayload {
+        /// Declared payload byte length.
+        expected: usize,
+        /// Bytes actually present.
+        actual: usize,
+    },
+    /// FNV-1a checksum validation failed.
+    #[error("checksum mismatch: expected {expected:#018x}, computed {actual:#018x}")]
+    ChecksumMismatch {
+        /// Checksum encoded in the frame header.
+        expected: u64,
+        /// Checksum computed over header prefix + payload.
+        actual: u64,
+    },
+    /// JSON payload could not be serialized or deserialized.
+    #[error("invalid json payload: {0}")]
+    InvalidJson(#[from] serde_json::Error),
+    /// Invalid configuration or protocol state transition.
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    /// Client attempted to send on a closed or disconnected session.
+    #[error("not connected")]
+    NotConnected,
+}
+
+/// Fixed-size 36-byte binary header prepended to every `EFNT` wire frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameHeader {
+    /// Wire protocol version; must equal [`PROTOCOL_VERSION`].
+    pub protocol_version: u16,
+    /// Origin seat (`0..=3`) or [`SERVER_SEAT_ID`] (`0xFF`).
+    pub seat_id: u8,
+    /// Logical channel identifier (`CHANNEL_SYNC` or `CHANNEL_CONTROL`).
+    pub channel_id: u8,
+    /// Sender-assigned monotonic sequence number.
+    pub seq: u64,
+    /// Highest contiguous sequence acknowledged by the sender.
+    pub ack: u64,
+    /// Byte length of the serialized JSON payload following this header.
+    pub payload_len: u32,
+    /// FNV-1a 64-bit checksum over header bytes `[0..28]` + payload bytes.
+    pub checksum: u64,
+}
+
+impl FrameHeader {
+    /// Serializes header bytes `[0..28]` (everything prior to the checksum field).
+    #[must_use]
+    pub fn prefix_bytes(&self) -> [u8; HEADER_PREFIX_LEN] {
+        let mut out = [0u8; HEADER_PREFIX_LEN];
+        out[0..4].copy_from_slice(&FRAME_MAGIC);
+        out[4..6].copy_from_slice(&self.protocol_version.to_le_bytes());
+        out[6] = self.seat_id;
+        out[7] = self.channel_id;
+        out[8..16].copy_from_slice(&self.seq.to_le_bytes());
+        out[16..24].copy_from_slice(&self.ack.to_le_bytes());
+        out[24..28].copy_from_slice(&self.payload_len.to_le_bytes());
+        out
+    }
+
+    /// Serializes the full 36-byte header including magic and checksum.
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; HEADER_LEN] {
+        let mut out = [0u8; HEADER_LEN];
+        out[0..HEADER_PREFIX_LEN].copy_from_slice(&self.prefix_bytes());
+        out[HEADER_PREFIX_LEN..HEADER_LEN].copy_from_slice(&self.checksum.to_le_bytes());
+        out
+    }
+
+    /// Parses and validates structural invariants from the first [`HEADER_LEN`] bytes.
+    pub fn from_bytes(bytes: &[u8], max_payload_bytes: usize) -> Result<Self, TcpNetError> {
+        if bytes.len() < HEADER_LEN {
+            return Err(TcpNetError::FrameTooShort {
+                actual: bytes.len(),
+                min: HEADER_LEN,
+            });
+        }
+        let mut magic = [0u8; 4];
+        magic.copy_from_slice(&bytes[0..4]);
+        if magic != FRAME_MAGIC {
+            return Err(TcpNetError::BadMagic { got: magic });
+        }
+
+        let protocol_version = u16::from_le_bytes([bytes[4], bytes[5]]);
+        if protocol_version != PROTOCOL_VERSION {
+            return Err(TcpNetError::UnsupportedVersion {
+                expected: PROTOCOL_VERSION,
+                got: protocol_version,
+            });
+        }
+
+        let seat_id = bytes[6];
+        validate_seat_id(seat_id)?;
+
+        let channel_id = bytes[7];
+        let seq = u64::from_le_bytes([
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
+        ]);
+        let ack = u64::from_le_bytes([
+            bytes[16], bytes[17], bytes[18], bytes[19], bytes[20], bytes[21], bytes[22], bytes[23],
+        ]);
+        let payload_len = u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]);
+        if payload_len as usize > max_payload_bytes {
+            return Err(TcpNetError::PayloadTooLarge {
+                actual: payload_len as usize,
+                max: max_payload_bytes,
+            });
+        }
+        let checksum = u64::from_le_bytes([
+            bytes[28], bytes[29], bytes[30], bytes[31], bytes[32], bytes[33], bytes[34], bytes[35],
+        ]);
+
+        Ok(Self {
+            protocol_version,
+            seat_id,
+            channel_id,
+            seq,
+            ack,
+            payload_len,
+            checksum,
+        })
+    }
+}
+
+/// Validates that `seat_id` identifies a pod seat (`0..4`) or [`SERVER_SEAT_ID`] (`0xFF`).
+pub fn validate_seat_id(seat_id: u8) -> Result<(), TcpNetError> {
+    if seat_id == SERVER_SEAT_ID || usize::from(seat_id) < POD_SEAT_COUNT {
+        Ok(())
+    } else {
+        Err(TcpNetError::InvalidSeatId { got: seat_id })
+    }
+}
+
+/// Computes the canonical FNV-1a 64-bit checksum over header `[0..28]` and payload bytes.
+#[must_use]
+pub fn compute_frame_checksum(header: &FrameHeader, payload: &[u8]) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS_64;
+    for &byte in &header.prefix_bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME_64);
+    }
+    for &byte in payload {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME_64);
+    }
+    hash
+}
+
+/// Validated wire message exchanged over an `EFNT` TCP connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WireMessage {
+    /// Client request to join an open seat in the pod.
+    Join {
+        /// Display name requested by the player.
+        name: String,
+        /// Selected Commander deck identifier.
+        deck_id: String,
+    },
+    /// Client toggle for lobby readiness.
+    SetReady {
+        /// Ready state requested by the player.
+        ready: bool,
+    },
+    /// Client request to start the match.
+    StartMatch,
+    /// Client gameplay command JSON routed to `PodCommandHandler::on_command`.
+    Command {
+        /// Opaque command payload JSON.
+        payload_json: String,
+    },
+    /// Client request to resume an existing seat using its issued reconnect token.
+    Reconnect {
+        /// Previously assigned seat index (`0..4`).
+        seat: u8,
+        /// Per-seat secret reconnect token issued in `Welcome`.
+        token: String,
+    },
+    /// Keepalive ping carrying an arbitrary caller nonce.
+    Ping {
+        /// Caller-supplied nonce echoed in `Pong`.
+        nonce: u64,
+    },
+    /// Graceful client departure notice.
+    Leave,
+    /// Server response acknowledging a successful `Join`.
+    Welcome {
+        /// Assigned seat index (`0..4`).
+        seat: u8,
+        /// Secret token required to reconnect to `seat`.
+        reconnect_token: String,
+        /// Current pod lobby state.
+        lobby: LobbySnapshot,
+    },
+    /// Server response acknowledging a verified `Reconnect`.
+    Reconnected {
+        /// Reclaimed seat index (`0..4`).
+        seat: u8,
+        /// Active reconnect token for this seat.
+        reconnect_token: String,
+        /// Current pod lobby state.
+        lobby: LobbySnapshot,
+        /// Whether the match has already started.
+        match_started: bool,
+        /// Latest redacted snapshot JSON for `seat` when `match_started` is true.
+        snapshot_json: Option<String>,
+    },
+    /// Server broadcast whenever lobby membership, readiness, or match state changes.
+    LobbyUpdate {
+        /// Current pod lobby state.
+        lobby: LobbySnapshot,
+    },
+    /// Server per-seat notification when the match begins.
+    MatchStarted {
+        /// Strictly per-seat redacted initial snapshot JSON.
+        snapshot_json: String,
+    },
+    /// Server per-seat state snapshot emitted after a command or bot step.
+    Snapshot {
+        /// Monotonic authoritative server snapshot sequence.
+        seq: u64,
+        /// Strictly per-seat redacted snapshot JSON.
+        snapshot_json: String,
+    },
+    /// Server rejection of a client gameplay command or start request.
+    CommandRejected {
+        /// Human-readable reason explaining the rejection.
+        reason: String,
+    },
+    /// Server notice that another connected seat disconnected.
+    PeerDisconnected {
+        /// Seat index that disconnected.
+        seat: u8,
+    },
+    /// Server notice that a previously disconnected seat reconnected.
+    PeerReconnected {
+        /// Seat index that reconnected.
+        seat: u8,
+    },
+    /// Server echo responding to `Ping`.
+    Pong {
+        /// Echoed nonce from `Ping`.
+        nonce: u64,
+    },
+    /// Server fatal or framing/auth error notice prior to closing a bad connection.
+    Error {
+        /// Human-readable error detail.
+        message: String,
+    },
+    /// Server notice emitted during graceful shutdown.
+    ServerShuttingDown,
+}
+
+impl WireMessage {
+    /// Returns the default `EFNT` logical channel ID for this message variant.
+    #[must_use]
+    pub const fn channel_id(&self) -> u8 {
+        match self {
+            Self::Command { .. } | Self::MatchStarted { .. } | Self::Snapshot { .. } => {
+                CHANNEL_SYNC
+            }
+            Self::Join { .. }
+            | Self::SetReady { .. }
+            | Self::StartMatch
+            | Self::Reconnect { .. }
+            | Self::Ping { .. }
+            | Self::Leave
+            | Self::Welcome { .. }
+            | Self::Reconnected { .. }
+            | Self::LobbyUpdate { .. }
+            | Self::CommandRejected { .. }
+            | Self::PeerDisconnected { .. }
+            | Self::PeerReconnected { .. }
+            | Self::Pong { .. }
+            | Self::Error { .. }
+            | Self::ServerShuttingDown => CHANNEL_CONTROL,
+        }
+    }
+}
+
+/// Decoded `EFNT` wire frame containing its validated header and typed message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WireFrame {
+    /// Validated 36-byte header.
+    pub header: FrameHeader,
+    /// Deserialized message payload.
+    pub message: WireMessage,
+}
+
+/// Encodes a raw byte payload into an `EFNT` frame with validated checksum and length.
+pub fn encode_raw_frame(
+    seat_id: u8,
+    channel_id: u8,
+    seq: u64,
+    ack: u64,
+    payload: &[u8],
+    max_payload_bytes: usize,
+) -> Result<Vec<u8>, TcpNetError> {
+    validate_seat_id(seat_id)?;
+    if payload.len() > max_payload_bytes {
+        return Err(TcpNetError::PayloadTooLarge {
+            actual: payload.len(),
+            max: max_payload_bytes,
+        });
+    }
+    let payload_len =
+        u32::try_from(payload.len()).map_err(|_overflow| TcpNetError::PayloadTooLarge {
+            actual: payload.len(),
+            max: max_payload_bytes,
+        })?;
+    let mut header = FrameHeader {
+        protocol_version: PROTOCOL_VERSION,
+        seat_id,
+        channel_id,
+        seq,
+        ack,
+        payload_len,
+        checksum: 0,
+    };
+    header.checksum = compute_frame_checksum(&header, payload);
+    let mut out = Vec::with_capacity(HEADER_LEN + payload.len());
+    out.extend_from_slice(&header.to_bytes());
+    out.extend_from_slice(payload);
+    Ok(out)
+}
+
+/// Encodes a typed [`WireMessage`] into an `EFNT` frame.
+pub fn encode_wire_frame(
+    seat_id: u8,
+    seq: u64,
+    ack: u64,
+    message: &WireMessage,
+    max_payload_bytes: usize,
+) -> Result<Vec<u8>, TcpNetError> {
+    let payload = serde_json::to_vec(message)?;
+    encode_raw_frame(
+        seat_id,
+        message.channel_id(),
+        seq,
+        ack,
+        &payload,
+        max_payload_bytes,
+    )
+}
+
+/// Decodes a single raw `EFNT` frame from a complete byte slice, verifying checksum fail-closed.
+pub fn decode_raw_frame(
+    bytes: &[u8],
+    max_payload_bytes: usize,
+) -> Result<(FrameHeader, Vec<u8>), TcpNetError> {
+    let header = FrameHeader::from_bytes(bytes, max_payload_bytes)?;
+    let total_len = HEADER_LEN + header.payload_len as usize;
+    if bytes.len() < total_len {
+        return Err(TcpNetError::TruncatedPayload {
+            expected: header.payload_len as usize,
+            actual: bytes.len().saturating_sub(HEADER_LEN),
+        });
+    }
+    let payload = &bytes[HEADER_LEN..total_len];
+    let computed = compute_frame_checksum(&header, payload);
+    if computed != header.checksum {
+        return Err(TcpNetError::ChecksumMismatch {
+            expected: header.checksum,
+            actual: computed,
+        });
+    }
+    Ok((header, payload.to_vec()))
+}
+
+/// Decodes a typed [`WireFrame`] from a complete byte slice.
+pub fn decode_wire_frame(bytes: &[u8], max_payload_bytes: usize) -> Result<WireFrame, TcpNetError> {
+    let (header, payload) = decode_raw_frame(bytes, max_payload_bytes)?;
+    let message: WireMessage = serde_json::from_slice(&payload)?;
+    Ok(WireFrame { header, message })
+}
+
+/// Attempts to parse the next complete `EFNT` frame from a streaming TCP read buffer.
+///
+/// Fails closed early on bad magic, unsupported protocol version, invalid seat ID, or
+/// oversized payload declarations even before the full payload has arrived.
+/// Returns `Ok(None)` when more bytes are still needed from the socket.
+pub fn try_pop_frame(
+    buf: &mut Vec<u8>,
+    max_payload_bytes: usize,
+) -> Result<Option<WireFrame>, TcpNetError> {
+    if buf.len() >= 4 {
+        let mut magic = [0u8; 4];
+        magic.copy_from_slice(&buf[0..4]);
+        if magic != FRAME_MAGIC {
+            return Err(TcpNetError::BadMagic { got: magic });
+        }
+    }
+    if buf.len() >= 6 {
+        let version = u16::from_le_bytes([buf[4], buf[5]]);
+        if version != PROTOCOL_VERSION {
+            return Err(TcpNetError::UnsupportedVersion {
+                expected: PROTOCOL_VERSION,
+                got: version,
+            });
+        }
+    }
+    if buf.len() >= 7 {
+        validate_seat_id(buf[6])?;
+    }
+    if buf.len() >= HEADER_PREFIX_LEN {
+        let declared_len = u32::from_le_bytes([buf[24], buf[25], buf[26], buf[27]]) as usize;
+        if declared_len > max_payload_bytes {
+            return Err(TcpNetError::PayloadTooLarge {
+                actual: declared_len,
+                max: max_payload_bytes,
+            });
+        }
+    }
+    if buf.len() < HEADER_LEN {
+        return Ok(None);
+    }
+
+    let header = FrameHeader::from_bytes(&buf[..HEADER_LEN], max_payload_bytes)?;
+    let total_len = HEADER_LEN + header.payload_len as usize;
+    if buf.len() < total_len {
+        return Ok(None);
+    }
+
+    let payload = &buf[HEADER_LEN..total_len];
+    let computed = compute_frame_checksum(&header, payload);
+    if computed != header.checksum {
+        return Err(TcpNetError::ChecksumMismatch {
+            expected: header.checksum,
+            actual: computed,
+        });
+    }
+    let message: WireMessage = serde_json::from_slice(payload)?;
+    buf.drain(..total_len);
+    Ok(Some(WireFrame { header, message }))
+}
