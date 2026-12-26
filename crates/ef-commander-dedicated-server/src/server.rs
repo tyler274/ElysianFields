@@ -220,7 +220,7 @@ impl ReactorState {
             match self.listener.accept() {
                 Ok((stream, _peer)) => {
                     if self.conns.len() >= self.config.max_connections {
-                        drop(stream);
+                        let _ = stream;
                         continue;
                     }
                     if stream.set_nonblocking(true).is_err() {
