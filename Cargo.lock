@@ -2312,6 +2312,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "ef-arena-bevy-gui"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-arena-gui-state",
+ "ef-commander-live-session",
+ "ef-commander-tcp-net",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-arena-gui-e2e"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-gui-state",
+ "ef-commander-live-session",
+ "ef-commander-tcp-net",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-gui-state"
 version = "0.1.0"
 dependencies = [
@@ -3060,6 +3087,9 @@ dependencies = [
  "bevy",
  "bevy_replicon",
  "clap",
+ "ef-arena-bevy-gui",
+ "ef-arena-gui-e2e",
+ "ef-arena-gui-state",
  "ef-arena-playable-slice",
  "ef-arena-table-ux",
  "ef-arena-telemetry-hud",
@@ -3079,8 +3109,10 @@ dependencies = [
  "ef-commander-chaos-simulator",
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
+ "ef-commander-live-session",
  "ef-commander-lobby",
  "ef-commander-permutation-matrix",
+ "ef-commander-tcp-net",
  "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
  "ef-currency-wars-market",

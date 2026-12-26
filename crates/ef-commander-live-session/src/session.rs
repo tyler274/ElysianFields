@@ -379,6 +379,33 @@ impl CommanderLiveSession {
             }
             ClientCommand::TapForMana { object_id, color } => {
                 self.ensure_active_game()?;
+                if let Some(perm) = self.engine.state.game.permanents.get(&object_id)
+                    && perm.controller == seat
+                    && perm.tapped_state == TapState::Untapped
+                    && let Some(meta) = self.engine.state.objects.get(&object_id)
+                    && !meta.mana_production.contains(&color)
+                {
+                    let detail = if meta.mana_production.is_empty() {
+                        format!("{} cannot produce {} mana.", meta.name, color.code())
+                    } else {
+                        let produced = meta
+                            .mana_production
+                            .iter()
+                            .map(|c| c.code().to_string())
+                            .collect::<Vec<_>>()
+                            .join("/");
+                        format!(
+                            "{} cannot produce {} mana (produces {produced}).",
+                            meta.name,
+                            color.code()
+                        )
+                    };
+                    return Err(CommandRejectReason::RulesViolation {
+                        code: "wrong_mana_color".to_owned(),
+                        detail,
+                        cr_rule_ref: "CR 605.1a".to_owned(),
+                    });
+                }
                 self.apply_engine_action(seat, GameAction::TapForMana { object_id, color })?
             }
             ClientCommand::CastSpell { object_id, targets } => {
@@ -420,6 +447,28 @@ impl CommanderLiveSession {
             }
             ClientCommand::DeclareAttackers { declarations } => {
                 self.ensure_active_game()?;
+                if self.phase() == Phase::Combat(ef_mtg_rules::CombatStep::DeclareAttackers)
+                    && self.active_player() == seat
+                    && self.priority_player() == Some(seat)
+                {
+                    if self.attackers_declared_this_combat {
+                        return Err(CommandRejectReason::RulesViolation {
+                            code: "attackers_already_declared".to_owned(),
+                            detail: "Attackers have already been declared for this combat step."
+                                .to_owned(),
+                            cr_rule_ref: "CR 508.1".to_owned(),
+                        });
+                    }
+                    if let Some(non_creature) =
+                        self.first_non_creature_name(declarations.iter().map(|d| d.attacker))
+                    {
+                        return Err(CommandRejectReason::RulesViolation {
+                            code: "not_a_creature".to_owned(),
+                            detail: format!("{non_creature} is not a creature and cannot attack."),
+                            cr_rule_ref: "CR 508.1a".to_owned(),
+                        });
+                    }
+                }
                 let msg =
                     self.apply_engine_action(seat, GameAction::DeclareAttackers { declarations })?;
                 self.attackers_declared_this_combat = true;
@@ -427,6 +476,25 @@ impl CommanderLiveSession {
             }
             ClientCommand::DeclareBlockers { declarations } => {
                 self.ensure_active_game()?;
+                if self.phase() != Phase::Combat(ef_mtg_rules::CombatStep::DeclareBlockers) {
+                    return Err(CommandRejectReason::from_rules(
+                        &IllegalityReason::WrongPhaseForSorcerySpeed,
+                    ));
+                }
+                if !self.awaiting_blockers_from.contains(&seat) {
+                    return Err(CommandRejectReason::from_rules(
+                        &IllegalityReason::NotYourPriority,
+                    ));
+                }
+                if let Some(non_creature) =
+                    self.first_non_creature_name(declarations.iter().map(|d| d.blocker))
+                {
+                    return Err(CommandRejectReason::RulesViolation {
+                        code: "not_a_creature".to_owned(),
+                        detail: format!("{non_creature} is not a creature and cannot block."),
+                        cr_rule_ref: "CR 509.1a".to_owned(),
+                    });
+                }
                 let msg =
                     self.apply_engine_action(seat, GameAction::DeclareBlockers { declarations })?;
                 let _ = self.awaiting_blockers_from.remove(&seat);
@@ -855,19 +923,39 @@ impl CommanderLiveSession {
         });
 
         if all_kept {
-            self.session_phase = SessionPhase::ActiveGame;
-            // Advance Turn 1 cleanly into PrecombatMain so active player can act immediately.
-            while self.engine.state.game.phase != Phase::PrecombatMain {
-                let _ = self.engine.advance_phase();
-            }
-            let active = self.active_player();
-            self.engine.state.game.priority.grant_to_active(active);
+            let active = self.begin_active_game_turn_one();
             Ok(format!(
                 "{seat} kept hand (bottomed {required}); Turn 1 Precombat Main begins for {active}"
             ))
         } else {
             Ok(format!("{seat} kept opening hand (bottomed {required})"))
         }
+    }
+
+    fn begin_active_game_turn_one(&mut self) -> PlayerId {
+        self.session_phase = SessionPhase::ActiveGame;
+        // Advance Turn 1 cleanly into PrecombatMain so active player can act immediately.
+        // CR 103.8a / CR 903.11: In multiplayer (3+ players), the starting player draws on Turn 1.
+        let mut drew_turn_one = false;
+        while self.engine.state.game.phase != Phase::PrecombatMain {
+            let _ = self.engine.advance_phase();
+            if self.engine.state.game.phase == Phase::Beginning(ef_mtg_rules::BeginningStep::Draw)
+                && !drew_turn_one
+                && self.config.auto_draw_on_turn
+                && self.config.seats.len() >= 3
+            {
+                let active = self.active_player();
+                let drew = self.draw_cards_internal(active, 1);
+                if !drew && let Some(pstate) = self.engine.state.game.players.get_mut(&active) {
+                    pstate.library_draw_state = ef_mtg_rules::LibraryDrawState::DrewFromEmpty;
+                }
+                let _ = self.engine.run_sba_with_replacements();
+                drew_turn_one = true;
+            }
+        }
+        let active = self.active_player();
+        self.engine.state.game.priority.grant_to_active(active);
+        active
     }
 
     fn handle_concede(&mut self, seat: PlayerId) -> Result<String, CommandRejectReason> {
@@ -881,12 +969,7 @@ impl CommanderLiveSession {
                     || self.mulligans.get(&pid).is_some_and(|m| m.has_kept)
             });
             if all_kept {
-                self.session_phase = SessionPhase::ActiveGame;
-                while self.engine.state.game.phase != Phase::PrecombatMain {
-                    let _ = self.engine.advance_phase();
-                }
-                let active = self.active_player();
-                self.engine.state.game.priority.grant_to_active(active);
+                let _ = self.begin_active_game_turn_one();
             }
         }
 
@@ -1205,6 +1288,27 @@ impl CommanderLiveSession {
 
         // If the active player died to SBAs (e.g., 21 commander damage or 0 life), advance turn cleanly.
         if self.session_phase == SessionPhase::ActiveGame {
+            self.awaiting_blockers_from.retain(|pid| {
+                self.engine
+                    .state
+                    .game
+                    .players
+                    .get(pid)
+                    .is_some_and(|p| p.status == PlayerStatus::Active)
+            });
+            if !matches!(
+                self.phase(),
+                Phase::Combat(ef_mtg_rules::CombatStep::DeclareAttackers)
+            ) {
+                self.attackers_declared_this_combat = false;
+            }
+            if !matches!(
+                self.phase(),
+                Phase::Combat(ef_mtg_rules::CombatStep::DeclareBlockers)
+            ) {
+                self.awaiting_blockers_from.clear();
+            }
+
             let active = self.active_player();
             let active_alive = self
                 .engine
@@ -1216,8 +1320,27 @@ impl CommanderLiveSession {
             if !active_alive
                 && let Some(next_active) = self.engine.state.game.turn_order.advance_turn()
             {
+                self.engine.state.current_attackers.clear();
+                self.engine.state.current_blockers.clear();
+                self.attackers_declared_this_combat = false;
+                self.awaiting_blockers_from.clear();
+                for pstate in self.engine.state.game.players.values_mut() {
+                    pstate.mana_pool.empty_on_step_end();
+                }
+                self.engine.state.game.phase = Phase::Beginning(ef_mtg_rules::BeginningStep::Untap);
+                for (obj_id, perm) in &mut self.engine.state.game.permanents {
+                    if perm.controller == next_active {
+                        perm.tapped_state = TapState::Untapped;
+                        if let Some(meta) = self.engine.state.objects.get_mut(obj_id) {
+                            meta.summoning_sickness = SummoningSickness::Ready;
+                        }
+                    }
+                }
                 let _ = self.engine.state.land_drops_used.insert(next_active, 0);
                 self.engine.state.game.priority.grant_to_active(next_active);
+            }
+            if self.phase() == Phase::Beginning(ef_mtg_rules::BeginningStep::Untap) {
+                self.on_phase_entered(Phase::Beginning(ef_mtg_rules::BeginningStep::Untap));
             }
         }
     }
@@ -1346,6 +1469,7 @@ impl CommanderLiveSession {
         if self.phase() == Phase::Combat(ef_mtg_rules::CombatStep::DeclareAttackers)
             && self.active_player() == viewer
             && self.priority_player() == Some(viewer)
+            && !self.attackers_declared_this_combat
         {
             actions.push(LegalActionSummary {
                 action_kind: "declare_attackers".to_owned(),
@@ -1491,6 +1615,17 @@ impl CommanderLiveSession {
             .zones
             .values_mut()
             .find(|z| z.kind() == kind && z.owner() == owner)
+    }
+
+    fn first_non_creature_name(&self, ids: impl IntoIterator<Item = ObjectId>) -> Option<String> {
+        for id in ids {
+            if self.engine.state.game.permanents.contains_key(&id)
+                && !self.engine.is_effective_creature(id)
+            {
+                return Some(self.object_name(id));
+            }
+        }
+        None
     }
 
     fn object_name(&self, object_id: ObjectId) -> String {

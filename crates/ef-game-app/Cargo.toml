@@ -18,6 +18,7 @@ native-window = [
     "bevy/png",
     "bevy/x11",
     "bevy/wayland",
+    "ef-arena-bevy-gui/native-window",
 ]
 
 [dependencies]
@@ -36,6 +37,9 @@ bevy = { workspace = true, features = [
 ] }
 bevy_replicon = { workspace = true }
 clap = { workspace = true }
+ef-arena-bevy-gui = { workspace = true }
+ef-arena-gui-e2e = { workspace = true }
+ef-arena-gui-state = { workspace = true }
 ef-arena-playable-slice = { workspace = true }
 ef-arena-table-ux = { workspace = true }
 ef-arena-telemetry-hud = { workspace = true }
@@ -55,8 +59,10 @@ ef-commander-ai-playtest = { workspace = true }
 ef-commander-chaos-simulator = { workspace = true }
 ef-commander-deck-harvester = { workspace = true }
 ef-commander-full-corpus = { workspace = true }
+ef-commander-live-session = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-commander-permutation-matrix = { workspace = true }
+ef-commander-tcp-net = { workspace = true }
 ef-corpus-ingestor-bridge = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-currency-wars-market = { workspace = true }

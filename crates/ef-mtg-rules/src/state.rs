@@ -364,6 +364,43 @@ impl GameState {
                         state.status = PlayerStatus::Lost(reason);
                     }
                     self.turn_order.mark_eliminated(player);
+
+                    // CR 800.4a: Objects owned by the eliminated player leave the game, and
+                    // permanents they controlled but did not own return to their owners.
+                    let mut owned_permanents = Vec::new();
+                    let mut returned_permanents = Vec::new();
+                    for (&obj_id, perm) in &self.permanents {
+                        if perm.owner == player {
+                            owned_permanents.push(obj_id);
+                        } else if perm.controller == player {
+                            returned_permanents.push((obj_id, perm.owner));
+                        }
+                    }
+                    for obj_id in &owned_permanents {
+                        let _ = self.permanents.remove(obj_id);
+                    }
+                    for zone in self.zones.values_mut() {
+                        if zone.kind() == ZoneKind::Battlefield {
+                            for &obj_id in &owned_permanents {
+                                let _ = zone.remove(obj_id);
+                            }
+                        }
+                    }
+                    for (obj_id, owner) in returned_permanents {
+                        if let Some(perm) = self.permanents.get_mut(&obj_id) {
+                            perm.controller = owner;
+                        }
+                    }
+                    let removed_stack = self.stack.remove_where(|item| item.controller() == player);
+                    for item in &removed_stack {
+                        if let crate::stack::StackItemKind::Spell { object_id, .. } = item.kind {
+                            for zone in self.zones.values_mut() {
+                                if zone.kind() == ZoneKind::Stack {
+                                    let _ = zone.remove(object_id);
+                                }
+                            }
+                        }
+                    }
                 }
                 SbaAction::DestroyPermanent { object_id, .. } => {
                     let owner = self.permanents.remove(&object_id).map(|perm| perm.owner);
