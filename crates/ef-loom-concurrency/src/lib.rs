@@ -2,6 +2,8 @@
 //! Lock-free and async concurrency primitives verified with Loom 0.7 (futures) and Miri.
 
 pub mod asset_stream;
+pub mod dual_tlas;
+pub mod fence_lru;
 pub mod gpu_handoff;
 pub mod net_handoff;
 mod sync;
@@ -12,6 +14,14 @@ use serde::{Deserialize, Serialize};
 pub use asset_stream::{
     AssetHandle, AssetPayload, AssetResidencySlot, AssetStreamError, AssetStreamMetrics,
     WaitReadyFuture, pack_residency_state, unpack_residency_state,
+};
+pub use dual_tlas::{
+    DualTlasError, DualTlasMetrics, DualTlasSwap, TlasReadLease, TlasSnapshot,
+    WaitTlasGenerationFuture, compute_tlas_checksum,
+};
+pub use fence_lru::{
+    EvictedSlot, FENCE_LRU_SLOT_COUNT, FenceLruError, FenceLruMetrics, FencePinnedLruCache,
+    WaitEvictFuture,
 };
 pub use gpu_handoff::{
     AcquirePermitFuture, GpuFrameRing, GpuFrameSlot, GpuHandoffError, GpuHandoffMetrics,
@@ -27,10 +37,10 @@ pub use ui_arbiter::{
 };
 
 /// Number of Loom model-checked concurrency tests defined in this crate.
-pub const LOOM_MODEL_COUNT: usize = 10;
+pub const LOOM_MODEL_COUNT: usize = 12;
 
 /// Number of async `loom::future::block_on` tests included in [`LOOM_MODEL_COUNT`].
-pub const LOOM_ASYNC_FUTURE_COUNT: usize = 5;
+pub const LOOM_ASYNC_FUTURE_COUNT: usize = 7;
 
 /// Deterministic summary emitted by [`run_loom_concurrency_showcase`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -460,6 +470,50 @@ mod tests {
         assert_eq!(ring.metrics().in_flight_permits, 0);
         assert_eq!(ring.metrics().available_permits, 2);
     }
+
+    #[test]
+    fn fence_pinned_lru_evicts_only_after_fence_completion() {
+        let cache = FencePinnedLruCache::new([10, 20], [1, 2]);
+        assert_eq!(cache.try_evict_lru(), None);
+        let waiter = cache.clone();
+        let th = std::thread::spawn(move || block_on_local(waiter.wait_and_evict()));
+        cache.advance_fence(10);
+        let evicted = th.join().unwrap();
+        assert_eq!(evicted.slot_index, 0);
+        assert!(evicted.pinned_until_fence <= evicted.evicted_at_fence);
+        let m = cache.metrics();
+        assert_eq!(m.occupied_count, 1);
+        assert_eq!(m.evicted_count, 1);
+        assert_eq!(m.uaf_violations, 0);
+    }
+
+    #[test]
+    fn dual_tlas_ping_pong_rejects_overwrite_while_lease_held() {
+        let tlas = DualTlasSwap::new(32);
+        let lease0 = tlas.acquire_front_lease();
+        assert!(lease0.snapshot().is_intact());
+        assert_eq!(lease0.snapshot().buffer_index, 0);
+
+        let swap1 = tlas.try_publish_and_swap(64).unwrap();
+        assert_eq!(swap1.buffer_index, 1);
+        assert!(swap1.is_intact());
+
+        assert_eq!(
+            tlas.try_publish_and_swap(128).unwrap_err(),
+            DualTlasError::BackBufferInUse {
+                back_index: 0,
+                active_readers: 1
+            }
+        );
+        drop(lease0);
+        let swap2 = tlas.try_publish_and_swap(128).unwrap();
+        assert_eq!(swap2.buffer_index, 0);
+        assert_eq!(swap2.generation, 3);
+        assert!(swap2.is_intact());
+        let m = tlas.metrics();
+        assert_eq!(m.active_readers, 0);
+        assert_eq!(m.front_index + m.back_index, 1);
+    }
 }
 
 #[cfg(all(loom, test))]
@@ -765,6 +819,78 @@ mod loom_tests {
             assert!(!settled.transitioning);
             assert!(!settled.cancel_requested);
             assert!(settled.epoch > active_epoch);
+        });
+    }
+
+    #[test]
+    fn loom_fence_pinned_lru_eviction_no_uaf() {
+        loom::model(|| {
+            let cache = FencePinnedLruCache::new([10, 20], [1, 2]);
+            let gpu = cache.clone();
+
+            let t_gpu = thread::spawn(move || {
+                let _ = gpu.pin_slot(1, 25, 3);
+                gpu.advance_fence(10);
+            });
+
+            let evicted = block_on(cache.wait_and_evict());
+            t_gpu.join().unwrap();
+
+            assert_eq!(evicted.slot_index, 0);
+            assert!(
+                evicted.pinned_until_fence <= evicted.evicted_at_fence,
+                "UAF detected: evicted slot pinned past completed fence"
+            );
+            let m = cache.metrics();
+            assert_eq!(m.occupied_count, 1);
+            assert_eq!(m.evicted_count, 1);
+            assert_eq!(m.uaf_violations, 0);
+        });
+    }
+
+    #[test]
+    fn loom_dual_tlas_ping_pong_swap_conservation() {
+        loom::model(|| {
+            let tlas = DualTlasSwap::new(32);
+            let lease0 = tlas.acquire_front_lease();
+            assert_eq!(lease0.snapshot().buffer_index, 0);
+            assert!(lease0.snapshot().is_intact());
+
+            let builder = tlas.clone();
+            let t_build = thread::spawn(move || {
+                let first = builder.try_publish_and_swap(64).expect("back 1 free");
+                assert_eq!(first.buffer_index, 1);
+                assert!(first.is_intact());
+                builder.try_publish_and_swap(128)
+            });
+
+            let observed = block_on(tlas.wait_for_generation(2));
+            assert!(observed.is_intact());
+            assert!(observed.generation >= 2);
+            assert!(lease0.snapshot().is_intact());
+            drop(lease0);
+
+            let second = t_build.join().unwrap();
+            match second {
+                Ok(snap) => {
+                    assert_eq!(snap.buffer_index, 0);
+                    assert_eq!(snap.generation, 3);
+                    assert_eq!(snap.instance_count, 128);
+                    assert!(snap.is_intact());
+                }
+                Err(DualTlasError::BackBufferInUse {
+                    back_index,
+                    active_readers,
+                }) => {
+                    assert_eq!(back_index, 0);
+                    assert_eq!(active_readers, 1);
+                }
+            }
+
+            let m = tlas.metrics();
+            assert_eq!(m.active_readers, 0);
+            assert_eq!(m.front_index + m.back_index, 1);
+            assert!(m.front_snapshot.is_intact());
         });
     }
 }

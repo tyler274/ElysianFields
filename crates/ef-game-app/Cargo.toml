@@ -33,6 +33,7 @@ bevy = { workspace = true, features = [
     "bevy_window",
 ] }
 bevy_replicon = { workspace = true }
+clap = { workspace = true }
 ef-arena-playable-slice = { workspace = true }
 ef-arena-table-ux = { workspace = true }
 ef-arena-telemetry-hud = { workspace = true }
@@ -77,6 +78,7 @@ ef-mtg-tutorial = { workspace = true }
 ef-net-commander = { workspace = true }
 ef-net-session-sync = { workspace = true }
 ef-neural-render-frontier = { workspace = true }
+ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
 ef-render-pathtrace = { workspace = true }

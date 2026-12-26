@@ -1,4 +1,4 @@
-//! Ninety-four typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Ninety-eight typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -159,8 +159,9 @@ use ef_mtg_rules::{
 };
 use ef_mtg_scenario_dsl::{ScenarioCategory, run_all_tournament_scenarios};
 use ef_mtg_subgames::{
-    DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
-    evaluate_with_dependencies,
+    DependentEffect, OrderReason, ReplacementChoiceOrder, ReplacementEvent, ReplacementEventKind,
+    ReplacementKind, ReplacementPriority, ReplacementRule, SubgameConfig, SubgameError,
+    SubgameLossPenalty, SubgameSession, evaluate_with_dependencies, resolve_replacement_chain,
 };
 use ef_mtg_tournament::{
     DEFAULT_BASE_SEED as DEFAULT_TOURNAMENT_SEED,
@@ -176,6 +177,7 @@ use ef_neural_render_frontier::{
     ReservoirLayerKind, build_lss_from_cloth_hair_budget, build_lss_hosiery_cords,
     evaluate_dvsm_view, intersect_ray_lss, run_neural_frontier_showcase, splat_reservoir_layered,
 };
+use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showcase};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
@@ -382,7 +384,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 94 registered typed tool definitions with JSON Schemas.
+/// Returns all 98 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -483,7 +485,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 73-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, and G34 full-rules/playable/campaign readiness gate.",
+            description: "Run full 77-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, and G35 clap/shell/exact-DAG readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1441,10 +1443,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_playable_shell_showcase",
+            description: "Drive ef-playable-shell verifying SaveProfileV1 atomic backup recovery, fail-closed payload/schema checks, keyboard parity, 0 ms instant skip, Desktop and Mobile/WebGPU streaming budgets, Spoiler Firewall archive blocking, and all 6 launcher modes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "verify_exact_replacement_dag",
+            description: "Verify the exact CR 616 replacement DAG solver in ef-mtg-subgames for Doubling Season + Hardened Scales across amount=3 (8 max / 7 min) and amount=1 (4 max / 3 min) with deterministic rule application ordering.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_g35_formal_expansion",
+            description: "Verify the G35 formal verification expansion counts across ef-formal-proofs (KANI_HARNESS_COUNT == 15) and ef-loom-concurrency (LOOM_MODEL_COUNT == 12, LOOM_ASYNC_FUTURE_COUNT == 7) with zero unsafe blocks.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g35_clap_shell_and_exact_dag_readiness",
+            description: "Run all three G35 showcase checks (playable shell, exact CR 616 replacement DAG solver, and expanded Kani/Loom formal counts) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 94 typed tools with JSON arguments.
+/// Strictly dispatches one of the 98 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1560,6 +1598,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "audit_hsr_story_campaign_complete" => handle_audit_hsr_story_campaign_complete(&map),
         "check_g34_full_rules_and_campaign_readiness" => {
             handle_check_g34_full_rules_and_campaign_readiness(&map)
+        }
+        "run_playable_shell_showcase" => handle_run_playable_shell_showcase(&map),
+        "verify_exact_replacement_dag" => handle_verify_exact_replacement_dag(&map),
+        "audit_g35_formal_expansion" => handle_audit_g35_formal_expansion(&map),
+        "check_g35_clap_shell_and_exact_dag_readiness" => {
+            handle_check_g35_clap_shell_and_exact_dag_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -3501,6 +3545,70 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g34_readiness_detail,
     }));
 
+    // 74. 6-mode playable shell launcher, SaveProfileV1 recovery & unified input routing.
+    let playable_shell_val = handle_run_playable_shell_showcase(&serde_json::Map::new());
+    let (playable_shell_ok, playable_shell_detail) =
+        format_playable_shell_ci_result(&playable_shell_val);
+    checks.push(json!({
+        "name": "playable_shell_6_modes_and_save_recovery",
+        "passed": playable_shell_ok,
+        "detail": playable_shell_detail,
+    }));
+
+    // 75. Exact CR 616 replacement DAG solver (Doubling Season + Hardened Scales).
+    let exact_dag_val = handle_verify_exact_replacement_dag(&serde_json::Map::new());
+    let (exact_dag_ok, exact_dag_detail) = format_exact_replacement_dag_ci_result(&exact_dag_val);
+    checks.push(json!({
+        "name": "exact_cr616_replacement_dag_solver",
+        "passed": exact_dag_ok,
+        "detail": exact_dag_detail,
+    }));
+
+    // 76. G35 formal verification expansion (15 Kani in ef-formal-proofs, 12 Loom / 7 async).
+    let g35_formal_val = handle_audit_g35_formal_expansion(&serde_json::Map::new());
+    let (g35_formal_ok, g35_formal_detail) = format_g35_formal_expansion_ci_result(&g35_formal_val);
+    checks.push(json!({
+        "name": "g35_formal_expansion_kani15_loom12",
+        "passed": g35_formal_ok,
+        "detail": g35_formal_detail,
+    }));
+
+    // 77. Aggregated G35 clap shell, exact replacement DAG & formal expansion readiness.
+    let (g35_readiness_ok, g35_readiness_detail) = match (
+        &playable_shell_val,
+        &exact_dag_val,
+        &g35_formal_val,
+    ) {
+        (Ok(shell), Ok(dag), Ok(expansion)) => {
+            let readiness = aggregate_g35_readiness(shell, dag, expansion);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "shell={}, exact_dag={}, formal_expansion={}, det={}, blocking={}",
+                readiness["playable_shell_ready"].as_bool().unwrap_or(false),
+                readiness["exact_dag_ready"].as_bool().unwrap_or(false),
+                readiness["formal_expansion_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g35 prerequisite failed: shell_ok={playable_shell_ok}, exact_dag_ok={exact_dag_ok}, formal_ok={g35_formal_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g35_clap_shell_and_exact_dag_readiness",
+        "passed": g35_readiness_ok,
+        "detail": g35_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -3582,6 +3690,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && playable_slice_ok
         && story_campaign_ok
         && g34_readiness_ok
+        && playable_shell_ok
+        && exact_dag_ok
+        && g35_formal_ok
+        && g35_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -11893,6 +12005,315 @@ fn format_hsr_story_campaign_ci_result(res: &Result<Value, EngineMcpError>) -> (
             (ok, detail)
         }
         Err(err) => (false, format!("hsr story campaign audit error: {err}")),
+    }
+}
+
+fn handle_run_playable_shell_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_playable_shell_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let report_b = run_playable_shell_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_checks_passed
+        && report_a.save_corruption_recovered
+        && report_a.oversized_payload_rejected
+        && report_a.schema_mismatch_rejected
+        && report_a.keyboard_parity.all_interactions_keyboard_reachable
+        && report_a.instant_skip.zero_ms_skip_guaranteed
+        && report_a.desktop_budget.conservation_ok
+        && report_a.desktop_budget.uploaded_bytes
+            <= RenderBudgetTier::Desktop.max_upload_bytes_per_frame()
+        && report_a.mobile_webgpu_budget.conservation_ok
+        && report_a.mobile_webgpu_budget.uploaded_bytes
+            <= RenderBudgetTier::MobileWebGpu.max_upload_bytes_per_frame()
+        && report_a.launched_modes.len() == LaunchModeId::ALL.len()
+        && report_a.meta_save_verified
+        && report_a.theater_spoiler_block_verified
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "save_schema_version": report_a.save_schema_version,
+        "save_corruption_recovered": report_a.save_corruption_recovered,
+        "oversized_payload_rejected": report_a.oversized_payload_rejected,
+        "schema_mismatch_rejected": report_a.schema_mismatch_rejected,
+        "keyboard_parity_ok": report_a.keyboard_parity.all_interactions_keyboard_reachable,
+        "instant_skip_zero_ms": report_a.instant_skip.zero_ms_skip_guaranteed,
+        "desktop_budget_ok": report_a.desktop_budget.conservation_ok
+            && report_a.desktop_budget.uploaded_bytes
+                <= RenderBudgetTier::Desktop.max_upload_bytes_per_frame(),
+        "mobile_webgpu_budget_ok": report_a.mobile_webgpu_budget.conservation_ok
+            && report_a.mobile_webgpu_budget.uploaded_bytes
+                <= RenderBudgetTier::MobileWebGpu.max_upload_bytes_per_frame(),
+        "launched_mode_count": report_a.launched_modes.len(),
+        "meta_save_verified": report_a.meta_save_verified,
+        "theater_spoiler_block_verified": report_a.theater_spoiler_block_verified,
+        "deterministic": deterministic,
+        "report_digest": report_a.report_digest,
+        "report": report_a,
+    }))
+}
+
+fn evaluate_doubling_season_hardened_scales() -> (Value, bool) {
+    let rules = vec![
+        ReplacementRule {
+            id: 1,
+            name: "Doubling Season".to_owned(),
+            priority: ReplacementPriority::General,
+            applies_to: ReplacementEventKind::AddCounters,
+            kind: ReplacementKind::DoubleCounters,
+        },
+        ReplacementRule {
+            id: 2,
+            name: "Hardened Scales".to_owned(),
+            priority: ReplacementPriority::General,
+            applies_to: ReplacementEventKind::AddCounters,
+            kind: ReplacementKind::PlusOneCounter,
+        },
+    ];
+    let amount = |ev: ReplacementEvent| match ev {
+        ReplacementEvent::AddCounters { amount } => Some(amount),
+        _ => None,
+    };
+
+    let max_3 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 3 },
+        &rules,
+        ReplacementChoiceOrder::MaximizeFirst,
+    );
+    let min_3 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 3 },
+        &rules,
+        ReplacementChoiceOrder::MinimizeFirst,
+    );
+    let max_1 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 1 },
+        &rules,
+        ReplacementChoiceOrder::MaximizeFirst,
+    );
+    let min_1 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 1 },
+        &rules,
+        ReplacementChoiceOrder::MinimizeFirst,
+    );
+
+    let ok = amount(max_3.final_event) == Some(8)
+        && max_3.applied_rule_ids == vec![2, 1]
+        && amount(min_3.final_event) == Some(7)
+        && min_3.applied_rule_ids == vec![1, 2]
+        && amount(max_1.final_event) == Some(4)
+        && max_1.applied_rule_ids == vec![2, 1]
+        && amount(min_1.final_event) == Some(3)
+        && min_1.applied_rule_ids == vec![1, 2];
+
+    let summary = json!({
+        "amount_3_max": amount(max_3.final_event),
+        "amount_3_max_rule_ids": max_3.applied_rule_ids,
+        "amount_3_min": amount(min_3.final_event),
+        "amount_3_min_rule_ids": min_3.applied_rule_ids,
+        "amount_1_max": amount(max_1.final_event),
+        "amount_1_max_rule_ids": max_1.applied_rule_ids,
+        "amount_1_min": amount(min_1.final_event),
+        "amount_1_min_rule_ids": min_1.applied_rule_ids,
+    });
+    (summary, ok)
+}
+
+fn handle_verify_exact_replacement_dag(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let (summary_a, ok_a) = evaluate_doubling_season_hardened_scales();
+    let (summary_b, ok_b) = evaluate_doubling_season_hardened_scales();
+    let deterministic = summary_a == summary_b && ok_a == ok_b;
+    let passed = ok_a && deterministic;
+    let verification_digest = fnv1a_64(format!("{summary_a}|passed={passed}").as_bytes());
+
+    Ok(json!({
+        "passed": passed,
+        "amount_3_max": summary_a["amount_3_max"].clone(),
+        "amount_3_max_rule_ids": summary_a["amount_3_max_rule_ids"].clone(),
+        "amount_3_min": summary_a["amount_3_min"].clone(),
+        "amount_3_min_rule_ids": summary_a["amount_3_min_rule_ids"].clone(),
+        "amount_1_max": summary_a["amount_1_max"].clone(),
+        "amount_1_max_rule_ids": summary_a["amount_1_max_rule_ids"].clone(),
+        "amount_1_min": summary_a["amount_1_min"].clone(),
+        "amount_1_min_rule_ids": summary_a["amount_1_min_rule_ids"].clone(),
+        "deterministic": deterministic,
+        "verification_digest": verification_digest,
+    }))
+}
+
+fn handle_audit_g35_formal_expansion(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let formal_a = run_formal_proofs_showcase();
+    let formal_b = run_formal_proofs_showcase();
+    let loom_a = run_loom_concurrency_showcase();
+    let loom_b = run_loom_concurrency_showcase();
+    let deterministic = formal_a == formal_b
+        && formal_a.report_digest == formal_b.report_digest
+        && loom_a == loom_b
+        && loom_a.digest == loom_b.digest;
+    let passed = formal_a.all_models_verified
+        && FORMAL_KANI_HARNESS_COUNT == 15
+        && formal_a.kani_harness_count == 15
+        && loom_a.all_invariants_passed
+        && LOOM_MODEL_COUNT == 12
+        && loom_a.loom_model_count == 12
+        && LOOM_ASYNC_FUTURE_COUNT == 7
+        && loom_a.async_future_test_count == 7
+        && loom_a.unsafe_blocks == 0
+        && deterministic;
+    let expansion_digest = fnv1a_64(
+        format!(
+            "formal={}|{}|loom={}|{}|{}|{passed}",
+            formal_a.kani_harness_count,
+            formal_a.report_digest,
+            loom_a.loom_model_count,
+            loom_a.async_future_test_count,
+            loom_a.digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(json!({
+        "passed": passed,
+        "formal_kani_harness_count": formal_a.kani_harness_count,
+        "expected_formal_kani_harness_count": 15,
+        "loom_model_count": loom_a.loom_model_count,
+        "expected_loom_model_count": 12,
+        "loom_async_future_count": loom_a.async_future_test_count,
+        "expected_loom_async_future_count": 7,
+        "loom_unsafe_blocks": loom_a.unsafe_blocks,
+        "formal_all_models_verified": formal_a.all_models_verified,
+        "loom_all_invariants_passed": loom_a.all_invariants_passed,
+        "deterministic": deterministic,
+        "expansion_digest": expansion_digest,
+    }))
+}
+
+fn aggregate_g35_readiness(shell: &Value, dag: &Value, expansion: &Value) -> Value {
+    let playable_shell_ready =
+        shell["passed"].as_bool() == Some(true) && shell["deterministic"].as_bool() == Some(true);
+    let exact_dag_ready =
+        dag["passed"].as_bool() == Some(true) && dag["deterministic"].as_bool() == Some(true);
+    let formal_expansion_ready = expansion["passed"].as_bool() == Some(true)
+        && expansion["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = shell["deterministic"].as_bool() == Some(true)
+        && dag["deterministic"].as_bool() == Some(true)
+        && expansion["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g35_showcase_nondeterministic".to_owned());
+    }
+    if !playable_shell_ready {
+        blocking_issues.push("playable_shell_showcase_failed".to_owned());
+    }
+    if !exact_dag_ready {
+        blocking_issues.push("exact_replacement_dag_failed".to_owned());
+    }
+    if !formal_expansion_ready {
+        blocking_issues.push("g35_formal_expansion_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && playable_shell_ready
+        && exact_dag_ready
+        && formal_expansion_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            shell["report_digest"].as_u64().unwrap_or(0),
+            dag["verification_digest"].as_u64().unwrap_or(0),
+            expansion["expansion_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "playable_shell_ready": playable_shell_ready,
+        "exact_dag_ready": exact_dag_ready,
+        "formal_expansion_ready": formal_expansion_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "playable_shell": shell["report"].clone(),
+        "exact_replacement_dag": dag.clone(),
+        "formal_expansion": expansion.clone(),
+    })
+}
+
+fn handle_check_g35_clap_shell_and_exact_dag_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let shell = handle_run_playable_shell_showcase(&empty)?;
+    let dag = handle_verify_exact_replacement_dag(&empty)?;
+    let expansion = handle_audit_g35_formal_expansion(&empty)?;
+    Ok(aggregate_g35_readiness(&shell, &dag, &expansion))
+}
+
+fn format_playable_shell_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "modes={}, recovery={}, kbd={}, skip_0ms={}, desktop_ok={}, mobile_ok={}, spoiler_block={}, det={}",
+                v["launched_mode_count"].as_u64().unwrap_or(0),
+                v["save_corruption_recovered"].as_bool().unwrap_or(false),
+                v["keyboard_parity_ok"].as_bool().unwrap_or(false),
+                v["instant_skip_zero_ms"].as_bool().unwrap_or(false),
+                v["desktop_budget_ok"].as_bool().unwrap_or(false),
+                v["mobile_webgpu_budget_ok"].as_bool().unwrap_or(false),
+                v["theater_spoiler_block_verified"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("playable shell showcase error: {err}")),
+    }
+}
+
+fn format_exact_replacement_dag_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "a3={}/{}, a1={}/{}, det={}",
+                v["amount_3_max"].as_u64().unwrap_or(0),
+                v["amount_3_min"].as_u64().unwrap_or(0),
+                v["amount_1_max"].as_u64().unwrap_or(0),
+                v["amount_1_min"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("exact replacement dag error: {err}")),
+    }
+}
+
+fn format_g35_formal_expansion_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "kani={}, loom={}/{}, unsafe={}, det={}",
+                v["formal_kani_harness_count"].as_u64().unwrap_or(0),
+                v["loom_model_count"].as_u64().unwrap_or(0),
+                v["loom_async_future_count"].as_u64().unwrap_or(0),
+                v["loom_unsafe_blocks"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("g35 formal expansion error: {err}")),
     }
 }
 

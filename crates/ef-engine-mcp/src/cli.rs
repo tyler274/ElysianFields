@@ -1,11 +1,12 @@
-//! Zero-dependency developer CLI parser and dispatcher for `ef-cli`.
+//! Declarative `clap 4.6` developer CLI parser and dispatcher for `ef-cli`.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use serde_json::{Map, Value, json};
 
-use crate::tools::{call_tool, list_tool_definitions};
+use crate::tools::{DEFAULT_MAX_NON_LFS_BYTES, call_tool, list_tool_definitions};
 
 /// Output formatting preference selected via `--json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,22 +17,21 @@ pub enum CliOutputMode {
     Json,
 }
 
-/// Supported preset selectors for `ef-cli engine layers`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayerPreset {
-    /// *Blood Moon* + *Urborg* CR 613.8 acyclic dependency.
-    BloodMoonUrborg,
-    /// *Humility* + *Opalescence* CR 613.8b cycle fallback.
-    HumilityOpalescence,
+impl CliOutputMode {
+    const fn from_json(json: bool) -> Self {
+        if json { Self::Json } else { Self::Human }
+    }
 }
 
-impl LayerPreset {
-    fn as_tool_str(self) -> &'static str {
-        match self {
-            Self::BloodMoonUrborg => "blood-moon",
-            Self::HumilityOpalescence => "humility",
-        }
-    }
+/// Supported preset selectors for `ef-cli engine layers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LayerPreset {
+    /// *Blood Moon* + *Urborg* CR 613.8 acyclic dependency.
+    #[value(name = "blood-moon", alias = "blood_moon")]
+    BloodMoonUrborg,
+    /// *Humility* + *Opalescence* CR 613.8b cycle fallback.
+    #[value(name = "humility", alias = "humility_opalescence")]
+    HumilityOpalescence,
 }
 
 /// Supported edit execution mode for `ef-cli scene edit`.
@@ -43,74 +43,977 @@ pub enum EditExecutionMode {
     DryRun,
 }
 
+fn val_str<T: ValueEnum>(value: T) -> String {
+    value
+        .to_possible_value()
+        .map_or_else(String::new, |pv| pv.get_name().to_owned())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum DistributionProfile {
+    Commercial,
+    #[value(name = "non-commercial", alias = "non_commercial")]
+    NonCommercial,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum GizmoMode {
+    Translate,
+    Rotate,
+    Scale,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum GizmoAxis {
+    X,
+    Y,
+    Z,
+    Xy,
+    Xz,
+    Yz,
+    Uniform,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum RenderProfile {
+    #[value(name = "desktop-120")]
+    Desktop120,
+    #[value(name = "desktop-60")]
+    Desktop60,
+    Handheld,
+    Mobile,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CardsInspectSet {
+    Penacony,
+    #[value(name = "penacony-set2")]
+    PenaconySet2,
+    Xianzhou,
+    Amphoreus,
+    Hss,
+    #[value(name = "jarilo-vi")]
+    JariloVi,
+    All,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CardsGenerateSet {
+    Penacony,
+    Hss,
+    #[value(name = "jarilo-vi")]
+    JariloVi,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CardsScope {
+    Mythics,
+    Full,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum BakeSet {
+    Penacony,
+    #[value(name = "penacony-set2")]
+    PenaconySet2,
+    Xianzhou,
+    Amphoreus,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum BakeScope {
+    Sample,
+    Mythics,
+    Full,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ImportFormat {
+    Auto,
+    #[value(name = "mtgjson-set")]
+    MtgjsonSet,
+    #[value(name = "mtgjson-atomic")]
+    MtgjsonAtomic,
+    Scryfall,
+    #[value(name = "hsr-custom")]
+    HsrCustom,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CompareScene {
+    Card,
+    Hosiery,
+    Fishnet,
+    Boss,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CompareRenderMode {
+    Tier1,
+    Tier3,
+    Tier4,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CampaignWorld {
+    #[value(name = "herta-space-station")]
+    HertaSpaceStation,
+    #[value(name = "jarilo-vi")]
+    JariloVi,
+    #[value(name = "xianzhou-luofu")]
+    XianzhouLuofu,
+    Penacony,
+    Amphoreus,
+    Planarcadia,
+    All,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ScenarioCategory {
+    All,
+    Stack,
+    Layers,
+    Replacement,
+    Loops,
+    Commander,
+    Multiplayer,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum SwissFormat {
+    Cedh,
+    Commander,
+    Duel,
+    Bo3,
+}
+
+fn parse_finite_f64_str(raw: &str) -> Result<String, String> {
+    let parsed = raw
+        .parse::<f64>()
+        .map_err(|err| format!("invalid number '{raw}': {err}"))?;
+    if !parsed.is_finite() {
+        return Err(format!("non-finite number '{raw}'"));
+    }
+    Ok(raw.to_owned())
+}
+
+fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
+    let validated = parse_finite_f64_str(raw)?;
+    if validated.parse::<f64>().is_ok_and(|v| v < 0.0) {
+        return Err(format!("value must be non-negative ('{raw}')"));
+    }
+    Ok(validated)
+}
+
+/// Top-level declarative `clap` parser for `ef-cli`.
+#[derive(Debug, Parser)]
+#[command(
+    name = "ef-cli",
+    about = "Unified headless developer CLI for Elysian Fields (98 MCP tools)"
+)]
+struct EfCli {
+    /// Emit pretty-printed JSON stdout.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Option<GroupCmd>,
+}
+
+macro_rules! unit_groups {
+    ($($doc:literal, $Enum:ident, $(#[$vmeta:meta])* $Var:ident;)*) => {
+        $(
+            #[derive(Debug, Subcommand)]
+            enum $Enum {
+                #[doc = $doc]
+                $(#[$vmeta])*
+                $Var,
+            }
+        )*
+    };
+}
+
+unit_groups! {
+    "Verify the extended MTG mechanics suite.", MechanicsCmd, Verify;
+    "Simulate a 4-player Commander lobby session.", LobbyCmd, Simulate;
+    "Resolve offline voice cast cues.", VoiceCmd, Resolve;
+    "Compile synchronized VFX choreography timelines.", VfxCmd, Compile;
+    "Evaluate meta-progression state.", MetaCmd, Evaluate;
+    "Simulate a delayed spectator broadcast.", SpectatorCmd, Broadcast;
+    "Run the live 10-screen client loop smoke test.", ClientCmd, Loop;
+    "Run the Stage3D theater player.", TheaterCmd, Play;
+    "Run the 24-pod 4-player Commander AI playtest.", PlaytestCmd, #[command(name = "commander-ai")] CommanderAi;
+    "Run authoritative network session sync verification.", NetCmd, #[command(name = "session-sync")] SessionSync;
+    "Run the Loom async concurrency audit.", LoomCmd, Audit;
+    "Validate all WGSL shaders.", ShaderCmd, Validate;
+    "Plan virtual texture streaming and fence-pinned LRU.", StreamingCmd, #[command(name = "vt-plan")] VtPlan;
+    "Verify static archetype ECS schedule soundness.", EcsCmd, #[command(name = "verify-schedule")] VerifySchedule;
+    "Run the 6-mode playable shell showcase and save recovery check.", ShellCmd, Showcase;
+    "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
+}
+
+#[derive(Debug, Subcommand)]
+enum GroupCmd {
+    /// Comprehensive Rules lookup.
+    #[command(subcommand)]
+    Cr(CrCmd),
+    /// Headless rules engine inspection and stepping.
+    #[command(subcommand)]
+    Engine(EngineCmd),
+    /// Multi-format simulation corpus runner.
+    #[command(subcommand)]
+    Corpus(CorpusCmd),
+    /// Engine performance profiling.
+    #[command(subcommand)]
+    Perf(PerfCmd),
+    /// CI verification gate.
+    #[command(subcommand)]
+    Ci(CiCmd),
+    /// Single asset manifest validation.
+    #[command(subcommand)]
+    Asset(AssetCmd),
+    /// Production asset baking, LFS audit, and staging plans.
+    #[command(subcommand)]
+    Assets(AssetsCmd),
+    /// Scene Studio inspection, editing, scripts, and gizmos.
+    #[command(subcommand)]
+    Scene(SceneCmd),
+    /// Render tier selection, viewport plans, and GPU pass descriptors.
+    #[command(subcommand)]
+    Render(RenderCmd),
+    /// Humanoid skeleton retargeting.
+    #[command(subcommand)]
+    Rig(RigCmd),
+    /// Card set inspection, generation, factory, and planar expansion audits.
+    #[command(subcommand)]
+    Cards(CardsCmd),
+    /// MTG/HSR set importer, worklist planner, and bulk benchmarks.
+    #[command(subcommand)]
+    Import(ImportCmd),
+    /// Cross-genre campaign hub inspection.
+    #[command(subcommand)]
+    Campaign(CampaignCmd),
+    /// Differential rendering, gameplay, GUI, and GPU golden checks.
+    #[command(subcommand)]
+    Diff(DiffCmd),
+    /// Tournament scenarios, multiplayer corpus, threat eval, and Swiss brackets.
+    #[command(subcommand)]
+    Tournament(TournamentCmd),
+    /// Decklist parsing and London Mulligan simulation.
+    #[command(subcommand)]
+    Deck(DeckCmd),
+    /// Arena table UX layout, parity matrix, telemetry HUD, and playable slice.
+    #[command(subcommand)]
+    Arena(ArenaCmd),
+    /// Interactive match controller stepping.
+    #[command(subcommand)]
+    Match(MatchCmd),
+    /// Bevy 3D tabletop runtime stepping.
+    #[command(name = "bevy-3d", subcommand)]
+    Bevy3d(Bevy3dCmd),
+    /// Extended MTG mechanics verification suite.
+    #[command(subcommand)]
+    Mechanics(MechanicsCmd),
+    /// 4-player Commander lobby simulation.
+    #[command(subcommand)]
+    Lobby(LobbyCmd),
+    /// Story tutorial encounters and full campaign audits.
+    #[command(subcommand)]
+    Story(StoryCmd),
+    /// Audio director stepping and commercial license audits.
+    #[command(subcommand)]
+    Audio(AudioCmd),
+    /// Offline voice cast cue resolution.
+    #[command(subcommand)]
+    Voice(VoiceCmd),
+    /// Synchronized VFX choreography compilation.
+    #[command(subcommand)]
+    Vfx(VfxCmd),
+    /// Roguelike run simulation and daily challenge verification.
+    #[command(subcommand)]
+    Roguelike(RoguelikeCmd),
+    /// PvPvE raccoon betrayal simulation.
+    #[command(subcommand)]
+    Pvpve(PvpveCmd),
+    /// Meta-progression evaluation.
+    #[command(subcommand)]
+    Meta(MetaCmd),
+    /// Extended QA soak and milestone readiness gates (G25-G35).
+    #[command(subcommand)]
+    Qa(QaCmd),
+    /// Delayed spectator broadcast simulation.
+    #[command(subcommand)]
+    Spectator(SpectatorCmd),
+    /// Live 10-screen client loop smoke test.
+    #[command(subcommand)]
+    Client(ClientCmd),
+    /// Stage3D theater player simulation.
+    #[command(subcommand)]
+    Theater(TheaterCmd),
+    /// 4-player Commander AI playtest harness.
+    #[command(subcommand)]
+    Playtest(PlaytestCmd),
+    /// Authoritative network session sync simulation.
+    #[command(subcommand)]
+    Net(NetCmd),
+    /// GPU arena lifecycle verification and offscreen capture.
+    #[command(subcommand)]
+    Gpu(GpuCmd),
+    /// Formal invariant suite and proof-ratchet summary.
+    #[command(subcommand)]
+    Formal(FormalCmd),
+    /// Loom async concurrency audit.
+    #[command(subcommand)]
+    Loom(LoomCmd),
+    /// WGSL shader validation.
+    #[command(subcommand)]
+    Shader(ShaderCmd),
+    /// Neural rendering frontier evaluations (G30).
+    #[command(subcommand)]
+    Frontier(FrontierCmd),
+    /// Virtual geometry meshlet DAG and residency pool audits (G31).
+    #[command(subcommand)]
+    Vgeom(VgeomCmd),
+    /// Virtual texture streaming planning (G31).
+    #[command(subcommand)]
+    Streaming(StreamingCmd),
+    /// Solari 0.20 lighting, PSR, and envmap VRPT audits (G32).
+    #[command(subcommand)]
+    Solari(SolariCmd),
+    /// Static archetype ECS schedule verification (G33).
+    #[command(subcommand)]
+    Ecs(EcsCmd),
+    /// GPU-resident sub-ECS swarm soak and FrameStatGpu ring audits (G33).
+    #[command(subcommand)]
+    Swarms(SwarmsCmd),
+    /// Full CR 613/614-616/727 rules parity and exact replacement DAG audits (G34-G35).
+    #[command(subcommand)]
+    Rules(RulesCmd),
+    /// 6-mode playable shell launcher, save recovery, and input routing (G35).
+    #[command(subcommand)]
+    Shell(ShellCmd),
+    /// MCP server inspection.
+    #[command(subcommand)]
+    Mcp(McpCmd),
+}
+
+#[derive(Debug, Subcommand)]
+enum CrCmd {
+    /// Look up a Comprehensive Rules entry by rule ID or query.
+    Lookup {
+        rule_id: String,
+        #[arg(long)]
+        rules: Option<PathBuf>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum EngineCmd {
+    /// Inspect the default headless game state.
+    Inspect,
+    /// Advance the headless simulation.
+    Step {
+        #[arg(long, default_value_t = 1)]
+        steps: u64,
+    },
+    /// Explain CR 613 layer dependency resolution for a preset.
+    Layers {
+        #[arg(long, value_enum, default_value_t = LayerPreset::BloodMoonUrborg)]
+        preset: LayerPreset,
+    },
+    /// Run a recursive subgame depth-guard test.
+    Subgame {
+        #[arg(long, default_value_t = 2)]
+        depth: u64,
+        #[arg(long, default_value_t = 3)]
+        max_depth: u64,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum CorpusCmd {
+    /// Run the multi-format simulation corpus.
+    Run {
+        #[arg(long, default_value_t = 20)]
+        games_per_format: u64,
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum PerfCmd {
+    /// Profile engine performance against an optional baseline.
+    Profile {
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum CiCmd {
+    /// Run the full CI verification gate (77 checks).
+    Verify {
+        #[arg(long)]
+        rules: Option<PathBuf>,
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+        #[arg(long)]
+        games_per_format: Option<u64>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum AssetCmd {
+    /// Validate an asset pipeline manifest JSON file.
+    Validate {
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long, value_enum, default_value_t = DistributionProfile::Commercial)]
+        profile: DistributionProfile,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum AssetsCmd {
+    /// Bake production assets for a set.
+    Bake {
+        #[arg(long, value_enum, default_value_t = BakeSet::PenaconySet2)]
+        set: BakeSet,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, value_enum, default_value_t = BakeScope::Sample)]
+        scope: BakeScope,
+        #[arg(long, value_enum, default_value_t = DistributionProfile::NonCommercial)]
+        profile: DistributionProfile,
+    },
+    /// Audit asset directory for Git-LFS policy compliance.
+    #[command(name = "audit-lfs")]
+    AuditLfs {
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long)]
+        gitattributes: Option<PathBuf>,
+        #[arg(long)]
+        virtual_prefix: Option<String>,
+        #[arg(long, default_value_t = DEFAULT_MAX_NON_LFS_BYTES)]
+        max_non_lfs_bytes: u64,
+    },
+    /// Build a dry-run Git-LFS promotion plan.
+    #[command(name = "lfs-plan")]
+    LfsPlan {
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long)]
+        set: String,
+        #[arg(long)]
+        stage_dir: Option<PathBuf>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum SceneCmd {
+    /// Validate and inspect a Scene Studio document.
+    Inspect {
+        #[arg(long)]
+        scene: PathBuf,
+    },
+    /// Apply or preview a SceneEditCommand against a scene document.
+    Edit {
+        #[arg(long)]
+        scene: PathBuf,
+        #[arg(long)]
+        command: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Validate a Scene Studio script graph DAG.
+    #[command(name = "validate-script")]
+    ValidateScript {
+        #[arg(long)]
+        graph: PathBuf,
+    },
+    /// Apply a transform gizmo edit to a scene node.
+    Gizmo {
+        #[arg(long)]
+        scene: PathBuf,
+        #[arg(long)]
+        node: String,
+        #[arg(long, value_enum)]
+        mode: GizmoMode,
+        #[arg(long, value_enum)]
+        axis: GizmoAxis,
+        #[arg(long, allow_hyphen_values = true, value_parser = parse_finite_f64_str)]
+        delta: String,
+        #[arg(long, allow_hyphen_values = true, value_parser = parse_non_negative_f64_str)]
+        snap_step: Option<String>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum RenderCmd {
+    /// Select and verify a render tier profile.
+    Check {
+        #[arg(long, value_enum, default_value_t = RenderProfile::Desktop120)]
+        profile: RenderProfile,
+    },
+    /// Plan multi-platform viewport render graphs.
+    #[command(name = "viewport-plan")]
+    ViewportPlan {
+        #[arg(long)]
+        target: Option<String>,
+        #[arg(long)]
+        width: Option<u64>,
+        #[arg(long)]
+        height: Option<u64>,
+        #[arg(long)]
+        heroes: Option<u64>,
+    },
+    /// Build wgpu pass-descriptor bridge specs.
+    #[command(name = "wgpu-descriptors")]
+    WgpuDescriptors,
+    /// Inspect Bevy 0.20.1 RenderGraph & RTXDI 3.0 policies.
+    #[command(name = "bevy-graph")]
+    BevyGraph,
+}
+#[derive(Debug, Subcommand)]
+enum RigCmd {
+    /// Retarget a 19-bone humanoid animation clip.
+    Retarget {
+        #[arg(long, allow_hyphen_values = true, value_parser = parse_finite_f64_str)]
+        source_scale: Option<String>,
+        #[arg(long, allow_hyphen_values = true, value_parser = parse_finite_f64_str)]
+        target_scale: Option<String>,
+        #[arg(long)]
+        gesture: Option<String>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum CardsCmd {
+    /// Inspect an HSR card set catalog and optionally simulate a draft.
+    Inspect {
+        #[arg(long, value_enum, default_value_t = CardsInspectSet::Penacony)]
+        set: CardsInspectSet,
+        #[arg(long)]
+        draft_sim: bool,
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+    /// Generate headless card assets for a set.
+    Generate {
+        #[arg(long, value_enum, default_value_t = CardsGenerateSet::Penacony)]
+        set: CardsGenerateSet,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, value_enum, default_value_t = CardsScope::Mythics)]
+        scope: CardsScope,
+        #[arg(long, value_enum, default_value_t = DistributionProfile::NonCommercial)]
+        profile: DistributionProfile,
+    },
+    /// Compile a universal card factory batch.
+    Factory {
+        #[arg(long)]
+        cards: Option<String>,
+    },
+    /// Audit the +60 HSR planar expansion catalog.
+    #[command(name = "expansion-audit")]
+    ExpansionAudit,
+}
+#[derive(Debug, Subcommand)]
+enum ImportCmd {
+    /// Import an offline MTG/HSR set JSON file.
+    Set {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, value_enum, default_value_t = ImportFormat::Auto)]
+        format: ImportFormat,
+        #[arg(long)]
+        out_worklist: Option<PathBuf>,
+        #[arg(long)]
+        out_rust: Option<PathBuf>,
+        #[arg(long, default_value_t = 4)]
+        lanes: u64,
+    },
+    /// Plan a swarm rule worklist for an offline set JSON file.
+    Worklist {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, value_enum, default_value_t = ImportFormat::Auto)]
+        format: ImportFormat,
+        #[arg(long, default_value_t = 4)]
+        lanes: u64,
+    },
+    /// Run a bulk MTGJSON campaign benchmark.
+    #[command(name = "bulk-benchmark")]
+    BulkBenchmark {
+        #[arg(long)]
+        lanes: Option<u64>,
+        #[arg(long)]
+        batch_size: Option<u64>,
+        #[arg(long)]
+        scale: Option<u64>,
+    },
+    /// Build a resumable multi-set ingest plan.
+    #[command(name = "multi-set-plan")]
+    MultiSetPlan,
+}
+#[derive(Debug, Subcommand)]
+enum CampaignCmd {
+    /// Inspect meta-campaign state for one or all worlds.
+    Inspect {
+        #[arg(long, value_enum, default_value_t = CampaignWorld::All)]
+        world: CampaignWorld,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum DiffCmd {
+    /// Run differential rendering suite.
+    Render {
+        #[arg(long)]
+        resolution: Option<u64>,
+        #[arg(long)]
+        out_heatmaps: Option<PathBuf>,
+    },
+    /// Run differential gameplay fuzz suite.
+    Gameplay {
+        #[arg(long)]
+        fuzz_seeds: Option<u64>,
+        #[arg(long)]
+        steps: Option<u64>,
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+    /// Run headless GUI differential suite.
+    Gui,
+    /// Compare a rendered scene frame against its baseline.
+    #[command(name = "compare-frames")]
+    CompareFrames {
+        #[arg(long, value_enum)]
+        scene: CompareScene,
+        #[arg(long, value_enum, default_value_t = CompareRenderMode::Tier3)]
+        mode: CompareRenderMode,
+        #[arg(long)]
+        resolution: Option<u64>,
+        #[arg(long, allow_hyphen_values = true, value_parser = parse_non_negative_f64_str)]
+        perturbation: Option<String>,
+    },
+    /// Ratchet multi-backend GPU golden captures.
+    #[command(name = "gpu-golden")]
+    GpuGolden {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        resolution: Option<u64>,
+        #[arg(long, allow_hyphen_values = true, value_parser = parse_non_negative_f64_str)]
+        perturbation: Option<String>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum TournamentCmd {
+    /// Run tournament rules scenarios.
+    Scenarios {
+        #[arg(long, value_enum, default_value_t = ScenarioCategory::All)]
+        category: ScenarioCategory,
+    },
+    /// Run the multiplayer tournament corpus.
+    Corpus {
+        #[arg(long)]
+        games_per_format: Option<u64>,
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+    /// Evaluate table threat heuristics.
+    Threats {
+        #[arg(long)]
+        seats: Option<u64>,
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+    /// Run a Swiss tournament bracket simulation.
+    Swiss {
+        #[arg(long)]
+        players: Option<u64>,
+        #[arg(long)]
+        rounds: Option<u64>,
+        #[arg(long, value_enum, default_value_t = SwissFormat::Cedh)]
+        format: SwissFormat,
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum DeckCmd {
+    /// Parse a decklist and simulate London Mulligan decisions.
+    #[command(name = "parse-mulligan")]
+    ParseMulligan {
+        #[arg(long, default_value = "standard")]
+        format: String,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long)]
+        mulligans: Option<u64>,
+        #[arg(long)]
+        free_first: bool,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
+}
+#[derive(Debug, Args)]
+struct StressFlags {
+    /// Enable token-swarm stress mode (default).
+    #[arg(long, overrides_with = "no_stress")]
+    stress: bool,
+    /// Disable token-swarm stress mode.
+    #[arg(long = "no-stress", overrides_with = "stress")]
+    no_stress: bool,
+}
+#[derive(Debug, Subcommand)]
+enum ArenaCmd {
+    /// Render an Arena table UX layout plan.
+    Layout {
+        #[arg(long, default_value = "4p-commander")]
+        mode: String,
+        #[arg(long, default_value = "cinematic_3d")]
+        clarity: String,
+        #[command(flatten)]
+        stress_flags: StressFlags,
+        #[arg(long)]
+        tokens: Option<u64>,
+        #[arg(long)]
+        triggers: Option<u64>,
+    },
+    /// Check the 6-axis Arena parity matrix.
+    Parity,
+    /// Run the Arena telemetry HUD accessibility & LOD audit.
+    #[command(name = "telemetry-hud")]
+    TelemetryHud,
+    /// Run the live playable Arena vertical slice.
+    #[command(name = "playable-slice")]
+    PlayableSlice,
+}
+#[derive(Debug, Subcommand)]
+enum MatchCmd {
+    /// Step the interactive match controller.
+    Step {
+        #[arg(long, default_value = "bo3-1v1")]
+        format: String,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long, default_value = "tactical_flat_overlay")]
+        clarity: String,
+        #[arg(long)]
+        split: Option<u64>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum Bevy3dCmd {
+    /// Step the Bevy 3D tabletop runtime scene.
+    Step {
+        #[arg(long)]
+        tokens: Option<u64>,
+        #[arg(long)]
+        max_hero: Option<u64>,
+        #[arg(long)]
+        max_total: Option<u64>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum StoryCmd {
+    /// Run a story tutorial encounter.
+    Run,
+    /// Audit the complete 51-act / 416-card HSR story campaign.
+    #[command(name = "campaign-audit")]
+    CampaignAudit,
+}
+#[derive(Debug, Subcommand)]
+enum AudioCmd {
+    /// Step the audio director.
+    Step,
+    /// Audit commercial audio licensing gates.
+    #[command(name = "license-audit")]
+    LicenseAudit {
+        #[arg(long, value_enum)]
+        profile: Option<DistributionProfile>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum RoguelikeCmd {
+    /// Simulate a roguelike run.
+    Simulate {
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=20))]
+        ascension: Option<u8>,
+    },
+    /// Verify a daily challenge seed and action log.
+    #[command(name = "verify-daily")]
+    VerifyDaily {
+        #[arg(long)]
+        seed_key: Option<String>,
+        #[arg(long)]
+        actions: Option<String>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum PvpveCmd {
+    /// Simulate the PvPvE raccoon betrayal engine.
+    Simulate {
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+}
+#[derive(Debug, Subcommand)]
+enum QaCmd {
+    /// Run the 11-axis extended QA soak.
+    #[command(name = "extended-soak")]
+    ExtendedSoak {
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+    /// Check the release readiness scorecard.
+    Readiness {
+        #[arg(long)]
+        seed: Option<u64>,
+    },
+    /// Check G25 platform readiness.
+    #[command(name = "g25-readiness")]
+    G25Readiness,
+    /// Check G26 playable vertical readiness.
+    #[command(name = "g26-readiness")]
+    G26Readiness,
+    /// Check G27 expansion/sync/HUD readiness.
+    #[command(name = "g27-readiness")]
+    G27Readiness,
+    /// Check G28 formal verification readiness.
+    #[command(name = "g28-readiness")]
+    G28Readiness,
+    /// Check G29 live renderer readiness.
+    #[command(name = "g29-readiness")]
+    G29Readiness,
+    /// Check G30 neural rendering frontier readiness.
+    #[command(name = "g30-readiness")]
+    G30Readiness,
+    /// Check G31 virtual-geometry/streaming readiness.
+    #[command(name = "g31-readiness")]
+    G31Readiness,
+    /// Check G32 Solari lighting readiness.
+    #[command(name = "g32-readiness")]
+    G32Readiness,
+    /// Check G33 formal ECS/swarms readiness.
+    #[command(name = "g33-readiness")]
+    G33Readiness,
+    /// Check G34 full-rules/campaign readiness.
+    #[command(name = "g34-readiness")]
+    G34Readiness,
+    /// Check G35 clap shell, exact DAG, and formal expansion readiness.
+    #[command(name = "g35-readiness")]
+    G35Readiness,
+}
+#[derive(Debug, Subcommand)]
+enum GpuCmd {
+    /// Verify GPU arena lifecycle and zero-leak soak.
+    #[command(name = "arena-verify")]
+    ArenaVerify,
+    /// Run the 4-scene offscreen GPU capture suite.
+    #[command(name = "offscreen-capture")]
+    OffscreenCapture,
+}
+#[derive(Debug, Subcommand)]
+enum FormalCmd {
+    /// Run the formal invariant proof suite.
+    Invariants,
+    /// Check the formal proof-ratchet summary.
+    #[command(name = "proof-ratchet")]
+    ProofRatchet,
+    /// Audit G35 expanded Kani and Loom formal counts.
+    #[command(name = "g35-expansion")]
+    G35Expansion,
+}
+#[derive(Debug, Subcommand)]
+enum RulesCmd {
+    /// Run the full CR 613/614-616/727 rules parity audit.
+    #[command(name = "full-audit")]
+    FullAudit,
+    /// Verify the exact CR 616 replacement DAG solver.
+    #[command(name = "exact-dag")]
+    ExactDag,
+}
+#[derive(Debug, Subcommand)]
+enum FrontierCmd {
+    /// Evaluate TTB-DVSM view synthesis.
+    Dvsm,
+    /// Build DiffusionRenderer relight manifest.
+    #[command(name = "diffusion-relight")]
+    DiffusionRelight,
+    /// Audit LSS hair/hosiery and coop-vec neural BRDFs.
+    #[command(name = "lss-brdf")]
+    LssBrdf,
+}
+#[derive(Debug, Subcommand)]
+enum VgeomCmd {
+    /// Build meshlet DAG and LOD cut.
+    #[command(name = "lod-cut")]
+    LodCut,
+    /// Audit skinned meshlet 64 KB residency pool.
+    #[command(name = "pool-audit")]
+    PoolAudit,
+}
+#[derive(Debug, Subcommand)]
+enum SolariCmd {
+    /// Evaluate Solari 0.20 lighting policy.
+    Policy,
+    /// Audit Solari dual-TLAS ping-pong and PSR routing.
+    #[command(name = "psr-audit")]
+    PsrAudit,
+    /// Plan envmap CDF NEE and VRPT ray budgets.
+    #[command(name = "envmap-vrpt")]
+    EnvmapVrpt,
+}
+#[derive(Debug, Subcommand)]
+enum SwarmsCmd {
+    /// Run the GPU-resident sub-ECS swarm soak.
+    Soak,
+    /// Audit the 48 B FrameStatGpu ring and arena conservation.
+    #[command(name = "framestat-audit")]
+    FramestatAudit,
+}
+
 /// Structured command produced by [`parse_args`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
-    /// Print CLI usage help.
     Help,
-    /// `cr lookup <rule_id> [--rules <path>] [--json]`
     CrLookup {
         query: String,
         rules_path: Option<PathBuf>,
         mode: CliOutputMode,
     },
-    /// `engine inspect [--json]`
-    EngineInspect { mode: CliOutputMode },
-    /// `engine step [--steps <n>] [--json]`
-    EngineStep { steps: u64, mode: CliOutputMode },
-    /// `engine layers [--preset blood-moon|humility] [--json]`
+    EngineInspect {
+        mode: CliOutputMode,
+    },
+    EngineStep {
+        steps: u64,
+        mode: CliOutputMode,
+    },
     EngineLayers {
         preset: LayerPreset,
         mode: CliOutputMode,
     },
-    /// `engine subgame [--depth <n>] [--max-depth <n>] [--json]`
     EngineSubgame {
         depth: u64,
         max_depth: u64,
         mode: CliOutputMode,
     },
-    /// `corpus run [--games-per-format <n>] [--seed <n>] [--json]`
     CorpusRun {
         games_per_format: u64,
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `perf profile [--baseline <path>] [--json]`
     PerfProfile {
         baseline_path: Option<PathBuf>,
         mode: CliOutputMode,
     },
-    /// `ci verify [--rules <path>] [--baseline <path>] [--games-per-format <n>] [--json]`
     CiVerify {
         rules_path: Option<PathBuf>,
         baseline_path: Option<PathBuf>,
         games_per_format: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `asset validate --manifest <path> [--profile commercial|non-commercial] [--json]`
     AssetValidate {
         manifest_path: PathBuf,
         profile: String,
         mode: CliOutputMode,
     },
-    /// `scene inspect --scene <path> [--json]`
     SceneInspect {
         scene_path: PathBuf,
         mode: CliOutputMode,
     },
-    /// `scene edit --scene <path> --command <path> [--dry-run] [--json]`
     SceneEdit {
         scene_path: PathBuf,
         command_path: PathBuf,
         execution: EditExecutionMode,
         mode: CliOutputMode,
     },
-    /// `scene validate-script --graph <path> [--json]`
     SceneValidateScript {
         graph_path: PathBuf,
         mode: CliOutputMode,
     },
-    /// `scene gizmo --scene <path> --node <id> --mode translate|rotate|scale --axis x|y|z|xy|xz|yz|uniform --delta <f> [--snap-step <f>] [--json]`
     SceneGizmo {
         scene_path: PathBuf,
         node_id: String,
@@ -120,26 +1023,22 @@ pub enum CliCommand {
         snap_step: Option<String>,
         mode: CliOutputMode,
     },
-    /// `render check [--profile desktop-120|desktop-60|handheld|mobile] [--json]`
     RenderCheck {
         profile: String,
         mode: CliOutputMode,
     },
-    /// `rig retarget [--source-scale <f>] [--target-scale <f>] [--gesture <g>] [--json]`
     RigRetarget {
         source_scale: Option<String>,
         target_scale: Option<String>,
         gesture: Option<String>,
         mode: CliOutputMode,
     },
-    /// `cards inspect [--set penacony|penacony-set2|xianzhou|amphoreus|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]`
     CardsInspect {
         set: String,
         draft_sim: bool,
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]`
     CardsGenerate {
         set: String,
         out_dir: PathBuf,
@@ -147,7 +1046,6 @@ pub enum CliCommand {
         profile: String,
         mode: CliOutputMode,
     },
-    /// `import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]`
     ImportSet {
         input_path: PathBuf,
         format: String,
@@ -156,14 +1054,12 @@ pub enum CliCommand {
         lanes: u64,
         mode: CliOutputMode,
     },
-    /// `import worklist --input <path> [--format ...] [--lanes <n>] [--json]`
     ImportWorklist {
         input_path: PathBuf,
         format: String,
         lanes: u64,
         mode: CliOutputMode,
     },
-    /// `assets audit-lfs --dir <path> [--gitattributes <path>] [--virtual-prefix <prefix>] [--max-non-lfs-bytes <n>] [--json]`
     AssetsAuditLfs {
         dir: PathBuf,
         gitattributes_path: Option<PathBuf>,
@@ -171,22 +1067,20 @@ pub enum CliCommand {
         max_non_lfs_bytes: u64,
         mode: CliOutputMode,
     },
-    /// `diff render [--resolution <n>] [--out-heatmaps <dir>] [--json]`
     DiffRender {
         resolution: Option<u64>,
         out_heatmaps: Option<PathBuf>,
         mode: CliOutputMode,
     },
-    /// `diff gameplay [--fuzz-seeds <n>] [--steps <n>] [--seed <n>] [--json]`
     DiffGameplay {
         fuzz_seeds: Option<u64>,
         steps: Option<u64>,
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `diff gui [--json]`
-    DiffGui { mode: CliOutputMode },
-    /// `diff compare-frames --scene card|hosiery|fishnet|boss [--mode tier1|tier3|tier4] [--resolution <n>] [--perturbation <f>] [--json]`
+    DiffGui {
+        mode: CliOutputMode,
+    },
     DiffCompareFrames {
         scene: String,
         render_mode: String,
@@ -194,9 +1088,10 @@ pub enum CliCommand {
         perturbation: Option<String>,
         mode: CliOutputMode,
     },
-    /// `campaign inspect [--world <w>] [--json]`
-    CampaignInspect { world: String, mode: CliOutputMode },
-    /// `assets bake --set <set> --out <dir> [--scope sample|mythics|full] [--profile non-commercial|commercial] [--json]`
+    CampaignInspect {
+        world: String,
+        mode: CliOutputMode,
+    },
     AssetsBake {
         set: String,
         out_dir: PathBuf,
@@ -204,45 +1099,38 @@ pub enum CliCommand {
         profile: String,
         mode: CliOutputMode,
     },
-    /// `import bulk-benchmark [--lanes <n>] [--batch-size <n>] [--scale <n>] [--json]`
     ImportBulkBenchmark {
         lanes: Option<u64>,
         batch_size: Option<u64>,
         scale: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `assets lfs-plan --source <dir> --set <slug> [--stage-dir <dir>] [--json]`
     AssetsLfsPlan {
         source_dir: PathBuf,
         set_slug: String,
         stage_dir: Option<PathBuf>,
         mode: CliOutputMode,
     },
-    /// `diff gpu-golden --out <dir> [--resolution <n>] [--perturbation <f>] [--json]`
     DiffGpuGolden {
         out_dir: PathBuf,
         resolution: Option<u64>,
         perturbation: Option<String>,
         mode: CliOutputMode,
     },
-    /// `tournament scenarios [--category all|stack|layers|replacement|loops|commander|multiplayer] [--json]`
     TournamentScenarios {
         category: String,
         mode: CliOutputMode,
     },
-    /// `tournament corpus [--games-per-format <n>] [--seed <n>] [--json]`
     TournamentCorpus {
         games_per_format: Option<u64>,
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `tournament threats [--seats <n>] [--seed <n>] [--json]`
     TournamentThreats {
         seats: Option<u64>,
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `tournament swiss [--players <n>] [--rounds <n>] [--format cedh|commander|duel|bo3] [--seed <n>] [--json]`
     TournamentSwiss {
         players: Option<u64>,
         rounds: Option<u64>,
@@ -250,7 +1138,6 @@ pub enum CliCommand {
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `deck parse-mulligan [--format standard|commander|limited|bo1-wishboard|hsr-story-duel] [--seed <n>] [--mulligans <n>] [--free-first] [--file <path>] [--json]`
     DeckParseMulligan {
         format: String,
         seed: Option<u64>,
@@ -259,7 +1146,6 @@ pub enum CliCommand {
         file: Option<PathBuf>,
         mode: CliOutputMode,
     },
-    /// `arena layout [--mode 1v1|4p-commander] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--stress] [--tokens <n>] [--triggers <n>] [--json]`
     ArenaLayout {
         viewport_mode: String,
         clarity_mode: String,
@@ -268,7 +1154,6 @@ pub enum CliCommand {
         triggers: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `match step [--format bo3-1v1|commander-4p] [--seed <n>] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--split <n>] [--json]`
     MatchStep {
         format: String,
         seed: Option<u64>,
@@ -276,57 +1161,58 @@ pub enum CliCommand {
         split: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `arena parity [--json]`
-    ArenaParity { mode: CliOutputMode },
-    /// `bevy-3d step [--tokens <n>] [--max-hero <n>] [--max-total <n>] [--json]`
+    ArenaParity {
+        mode: CliOutputMode,
+    },
     Bevy3dStep {
         tokens: Option<u64>,
         max_hero: Option<u64>,
         max_total: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `mechanics verify [--json]`
-    MechanicsVerify { mode: CliOutputMode },
-    /// `lobby simulate [--json]`
-    LobbySimulate { mode: CliOutputMode },
-    /// `story run [--json]`
-    StoryRun { mode: CliOutputMode },
-    /// `audio step [--json]`
-    AudioStep { mode: CliOutputMode },
-    /// `audio license-audit [--profile commercial|non-commercial] [--json]`
+    MechanicsVerify {
+        mode: CliOutputMode,
+    },
+    LobbySimulate {
+        mode: CliOutputMode,
+    },
+    StoryRun {
+        mode: CliOutputMode,
+    },
+    AudioStep {
+        mode: CliOutputMode,
+    },
     AudioLicenseAudit {
         profile: Option<String>,
         mode: CliOutputMode,
     },
-    /// `voice resolve [--json]`
-    VoiceResolve { mode: CliOutputMode },
-    /// `vfx compile [--json]`
-    VfxCompile { mode: CliOutputMode },
-    /// `roguelike simulate [--seed <n>] [--ascension <n>] [--json]`
+    VoiceResolve {
+        mode: CliOutputMode,
+    },
+    VfxCompile {
+        mode: CliOutputMode,
+    },
     RoguelikeSimulate {
         seed: Option<u64>,
         ascension: Option<u8>,
         mode: CliOutputMode,
     },
-    /// `roguelike verify-daily [--seed-key <key>] [--actions <json>] [--json]`
     RoguelikeVerifyDaily {
         seed_key: Option<String>,
         actions_json: Option<String>,
         mode: CliOutputMode,
     },
-    /// `pvpve simulate [--seed <n>] [--json]`
     PvpveSimulate {
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `meta evaluate [--json]`
-    MetaEvaluate { mode: CliOutputMode },
-    /// `cards factory [--cards <json>] [--json]`
+    MetaEvaluate {
+        mode: CliOutputMode,
+    },
     CardsFactory {
         cards_json: Option<String>,
         mode: CliOutputMode,
     },
-    /// `render viewport-plan [--target all|desktop|mobile|webgpu] [--width <n>] [--height <n>] [--heroes <n>] [--json]`
     RenderViewportPlan {
         target: Option<String>,
         width: Option<u64>,
@@ -334,100 +1220,152 @@ pub enum CliCommand {
         heroes: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `qa extended-soak [--seed <n>] [--json]`
     QaExtendedSoak {
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `qa readiness [--seed <n>] [--json]`
     QaReadiness {
         seed: Option<u64>,
         mode: CliOutputMode,
     },
-    /// `render wgpu-descriptors [--json]`
-    RenderWgpuDescriptors { mode: CliOutputMode },
-    /// `import multi-set-plan [--json]`
-    ImportMultiSetPlan { mode: CliOutputMode },
-    /// `spectator broadcast [--json]`
-    SpectatorBroadcast { mode: CliOutputMode },
-    /// `qa g25-readiness [--json]`
-    QaG25Readiness { mode: CliOutputMode },
-    /// `client loop [--json]`
-    ClientLoop { mode: CliOutputMode },
-    /// `theater play [--json]`
-    TheaterPlay { mode: CliOutputMode },
-    /// `playtest commander-ai [--json]`
-    PlaytestCommanderAi { mode: CliOutputMode },
-    /// `qa g26-readiness [--json]`
-    QaG26Readiness { mode: CliOutputMode },
-    /// `cards expansion-audit [--json]`
-    CardsExpansionAudit { mode: CliOutputMode },
-    /// `net session-sync [--json]`
-    NetSessionSync { mode: CliOutputMode },
-    /// `arena telemetry-hud [--json]`
-    ArenaTelemetryHud { mode: CliOutputMode },
-    /// `qa g27-readiness [--json]`
-    QaG27Readiness { mode: CliOutputMode },
-    /// `gpu arena-verify [--json]`
-    GpuArenaVerify { mode: CliOutputMode },
-    /// `formal invariants [--json]`
-    FormalInvariants { mode: CliOutputMode },
-    /// `loom audit [--json]`
-    LoomAudit { mode: CliOutputMode },
-    /// `formal proof-ratchet [--json]`
-    FormalProofRatchet { mode: CliOutputMode },
-    /// `qa g28-readiness [--json]`
-    QaG28Readiness { mode: CliOutputMode },
-    /// `shader validate [--json]`
-    ShaderValidate { mode: CliOutputMode },
-    /// `render bevy-graph [--json]`
-    RenderBevyGraph { mode: CliOutputMode },
-    /// `gpu offscreen-capture [--json]`
-    GpuOffscreenCapture { mode: CliOutputMode },
-    /// `qa g29-readiness [--json]`
-    QaG29Readiness { mode: CliOutputMode },
-    /// `frontier dvsm [--json]`
-    FrontierDvsm { mode: CliOutputMode },
-    /// `frontier diffusion-relight [--json]`
-    FrontierDiffusionRelight { mode: CliOutputMode },
-    /// `frontier lss-brdf [--json]`
-    FrontierLssBrdf { mode: CliOutputMode },
-    /// `qa g30-readiness [--json]`
-    QaG30Readiness { mode: CliOutputMode },
-    /// `vgeom lod-cut [--json]`
-    VgeomLodCut { mode: CliOutputMode },
-    /// `vgeom pool-audit [--json]`
-    VgeomPoolAudit { mode: CliOutputMode },
-    /// `streaming vt-plan [--json]`
-    StreamingVtPlan { mode: CliOutputMode },
-    /// `qa g31-readiness [--json]`
-    QaG31Readiness { mode: CliOutputMode },
-    /// `solari policy [--json]`
-    SolariPolicy { mode: CliOutputMode },
-    /// `solari psr-audit [--json]`
-    SolariPsrAudit { mode: CliOutputMode },
-    /// `solari envmap-vrpt [--json]`
-    SolariEnvmapVrpt { mode: CliOutputMode },
-    /// `qa g32-readiness [--json]`
-    QaG32Readiness { mode: CliOutputMode },
-    /// `ecs verify-schedule [--json]`
-    EcsVerifySchedule { mode: CliOutputMode },
-    /// `swarms soak [--json]`
-    SwarmsSoak { mode: CliOutputMode },
-    /// `swarms framestat-audit [--json]`
-    SwarmsFramestatAudit { mode: CliOutputMode },
-    /// `qa g33-readiness [--json]`
-    QaG33Readiness { mode: CliOutputMode },
-    /// `rules full-audit [--json]`
-    RulesFullAudit { mode: CliOutputMode },
-    /// `arena playable-slice [--json]`
-    ArenaPlayableSlice { mode: CliOutputMode },
-    /// `story campaign-audit [--json]`
-    StoryCampaignAudit { mode: CliOutputMode },
-    /// `qa g34-readiness [--json]`
-    QaG34Readiness { mode: CliOutputMode },
-    /// `mcp list-tools [--json]`
-    McpListTools { mode: CliOutputMode },
+    RenderWgpuDescriptors {
+        mode: CliOutputMode,
+    },
+    ImportMultiSetPlan {
+        mode: CliOutputMode,
+    },
+    SpectatorBroadcast {
+        mode: CliOutputMode,
+    },
+    QaG25Readiness {
+        mode: CliOutputMode,
+    },
+    ClientLoop {
+        mode: CliOutputMode,
+    },
+    TheaterPlay {
+        mode: CliOutputMode,
+    },
+    PlaytestCommanderAi {
+        mode: CliOutputMode,
+    },
+    QaG26Readiness {
+        mode: CliOutputMode,
+    },
+    CardsExpansionAudit {
+        mode: CliOutputMode,
+    },
+    NetSessionSync {
+        mode: CliOutputMode,
+    },
+    ArenaTelemetryHud {
+        mode: CliOutputMode,
+    },
+    QaG27Readiness {
+        mode: CliOutputMode,
+    },
+    GpuArenaVerify {
+        mode: CliOutputMode,
+    },
+    FormalInvariants {
+        mode: CliOutputMode,
+    },
+    LoomAudit {
+        mode: CliOutputMode,
+    },
+    FormalProofRatchet {
+        mode: CliOutputMode,
+    },
+    QaG28Readiness {
+        mode: CliOutputMode,
+    },
+    ShaderValidate {
+        mode: CliOutputMode,
+    },
+    RenderBevyGraph {
+        mode: CliOutputMode,
+    },
+    GpuOffscreenCapture {
+        mode: CliOutputMode,
+    },
+    QaG29Readiness {
+        mode: CliOutputMode,
+    },
+    FrontierDvsm {
+        mode: CliOutputMode,
+    },
+    FrontierDiffusionRelight {
+        mode: CliOutputMode,
+    },
+    FrontierLssBrdf {
+        mode: CliOutputMode,
+    },
+    QaG30Readiness {
+        mode: CliOutputMode,
+    },
+    VgeomLodCut {
+        mode: CliOutputMode,
+    },
+    VgeomPoolAudit {
+        mode: CliOutputMode,
+    },
+    StreamingVtPlan {
+        mode: CliOutputMode,
+    },
+    QaG31Readiness {
+        mode: CliOutputMode,
+    },
+    SolariPolicy {
+        mode: CliOutputMode,
+    },
+    SolariPsrAudit {
+        mode: CliOutputMode,
+    },
+    SolariEnvmapVrpt {
+        mode: CliOutputMode,
+    },
+    QaG32Readiness {
+        mode: CliOutputMode,
+    },
+    EcsVerifySchedule {
+        mode: CliOutputMode,
+    },
+    SwarmsSoak {
+        mode: CliOutputMode,
+    },
+    SwarmsFramestatAudit {
+        mode: CliOutputMode,
+    },
+    QaG33Readiness {
+        mode: CliOutputMode,
+    },
+    RulesFullAudit {
+        mode: CliOutputMode,
+    },
+    ArenaPlayableSlice {
+        mode: CliOutputMode,
+    },
+    StoryCampaignAudit {
+        mode: CliOutputMode,
+    },
+    QaG34Readiness {
+        mode: CliOutputMode,
+    },
+    ShellShowcase {
+        mode: CliOutputMode,
+    },
+    RulesExactDag {
+        mode: CliOutputMode,
+    },
+    FormalG35Expansion {
+        mode: CliOutputMode,
+    },
+    QaG35Readiness {
+        mode: CliOutputMode,
+    },
+    McpListTools {
+        mode: CliOutputMode,
+    },
 }
 
 /// Deterministic exit code and rendered output returned by [`run_cli`].
@@ -439,1678 +1377,584 @@ pub struct CliRunResult {
     pub output: String,
 }
 
-const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (94 MCP tools)
-
-USAGE:
-  ef-cli cr lookup <rule_id> [--rules <path>] [--json]
-  ef-cli engine inspect [--json]
-  ef-cli engine step [--steps <n>] [--json]
-  ef-cli engine layers [--preset blood-moon|humility] [--json]
-  ef-cli engine subgame [--depth <n>] [--max-depth <n>] [--json]
-  ef-cli corpus run [--games-per-format <n>] [--seed <n>] [--json]
-  ef-cli perf profile [--baseline <path>] [--json]
-  ef-cli ci verify [--rules <path>] [--baseline <path>] [--games-per-format <n>] [--json]
-  ef-cli campaign inspect [--world herta-space-station|jarilo-vi|xianzhou-luofu|penacony|amphoreus|planarcadia|all] [--json]
-  ef-cli asset validate --manifest <path> [--profile commercial|non-commercial] [--json]
-  ef-cli assets bake --set penacony|penacony-set2|xianzhou|amphoreus --out <dir> [--scope sample|mythics|full] [--profile non-commercial|commercial] [--json]
-  ef-cli assets audit-lfs --dir <path> [--gitattributes <path>] [--virtual-prefix <prefix>] [--max-non-lfs-bytes <n>] [--json]
-  ef-cli assets lfs-plan --source <dir> --set <slug> [--stage-dir <dir>] [--json]
-  ef-cli scene inspect --scene <path> [--json]
-  ef-cli scene edit --scene <path> --command <path> [--dry-run] [--json]
-  ef-cli scene validate-script --graph <path> [--json]
-  ef-cli scene gizmo --scene <path> --node <id> --mode translate|rotate|scale --axis x|y|z|xy|xz|yz|uniform --delta <f> [--snap-step <f>] [--json]
-  ef-cli render check [--profile desktop-120|desktop-60|handheld|mobile] [--json]
-  ef-cli rig retarget [--source-scale <f>] [--target-scale <f>] [--gesture <g>] [--json]
-  ef-cli cards inspect [--set penacony|penacony-set2|xianzhou|amphoreus|hss|jarilo-vi|all] [--draft-sim] [--seed <n>] [--json]
-  ef-cli cards generate [--set penacony|hss|jarilo-vi] --out <dir> [--scope mythics|full] [--profile non-commercial|commercial] [--json]
-  ef-cli import set --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--out-worklist <path>] [--out-rust <path>] [--lanes <n>] [--json]
-  ef-cli import worklist --input <path> [--format auto|mtgjson-set|mtgjson-atomic|scryfall|hsr-custom] [--lanes <n>] [--json]
-  ef-cli import bulk-benchmark [--lanes <n>] [--batch-size <n>] [--scale <n>] [--json]
-  ef-cli diff render [--resolution <n>] [--out-heatmaps <dir>] [--json]
-  ef-cli diff gameplay [--fuzz-seeds <n>] [--steps <n>] [--seed <n>] [--json]
-  ef-cli diff gui [--json]
-  ef-cli diff compare-frames --scene card|hosiery|fishnet|boss [--mode tier1|tier3|tier4] [--resolution <n>] [--perturbation <f>] [--json]
-  ef-cli diff gpu-golden --out <dir> [--resolution <n>] [--perturbation <f>] [--json]
-  ef-cli tournament scenarios [--category all|stack|layers|replacement|loops|commander|multiplayer] [--json]
-  ef-cli tournament corpus [--games-per-format <n>] [--seed <n>] [--json]
-  ef-cli tournament threats [--seats <n>] [--seed <n>] [--json]
-  ef-cli tournament swiss [--players <n>] [--rounds <n>] [--format cedh|commander|duel|bo3] [--seed <n>] [--json]
-  ef-cli deck parse-mulligan [--format standard|commander|limited|bo1-wishboard|hsr-story-duel] [--seed <n>] [--mulligans <n>] [--free-first] [--file <path>] [--json]
-  ef-cli arena layout [--mode 1v1|4p-commander] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--stress] [--tokens <n>] [--triggers <n>] [--json]
-  ef-cli arena parity [--json]
-  ef-cli match step [--format bo3-1v1|commander-4p] [--seed <n>] [--clarity cinematic_3d|combat_focus_3d|tactical_flat_overlay] [--split <n>] [--json]
-  ef-cli bevy-3d step [--tokens <n>] [--max-hero <n>] [--max-total <n>] [--json]
-  ef-cli mechanics verify [--json]
-  ef-cli lobby simulate [--json]
-  ef-cli story run [--json]
-  ef-cli audio step [--json]
-  ef-cli audio license-audit [--profile commercial|non-commercial] [--json]
-  ef-cli voice resolve [--json]
-  ef-cli vfx compile [--json]
-  ef-cli roguelike simulate [--seed <n>] [--ascension <n>] [--json]
-  ef-cli roguelike verify-daily [--seed-key <key>] [--actions <json>] [--json]
-  ef-cli pvpve simulate [--seed <n>] [--json]
-  ef-cli meta evaluate [--json]
-  ef-cli cards factory [--cards <json>] [--json]
-  ef-cli render viewport-plan [--target all|desktop|mobile|webgpu] [--width <n>] [--height <n>] [--heroes <n>] [--json]
-  ef-cli qa extended-soak [--seed <n>] [--json]
-  ef-cli qa readiness [--seed <n>] [--json]
-  ef-cli render wgpu-descriptors [--json]
-  ef-cli import multi-set-plan [--json]
-  ef-cli spectator broadcast [--json]
-  ef-cli qa g25-readiness [--json]
-  ef-cli client loop [--json]
-  ef-cli theater play [--json]
-  ef-cli playtest commander-ai [--json]
-  ef-cli qa g26-readiness [--json]
-  ef-cli cards expansion-audit [--json]
-  ef-cli net session-sync [--json]
-  ef-cli arena telemetry-hud [--json]
-  ef-cli qa g27-readiness [--json]
-  ef-cli gpu arena-verify [--json]
-  ef-cli formal invariants [--json]
-  ef-cli loom audit [--json]
-  ef-cli formal proof-ratchet [--json]
-  ef-cli qa g28-readiness [--json]
-  ef-cli shader validate [--json]
-  ef-cli render bevy-graph [--json]
-  ef-cli gpu offscreen-capture [--json]
-  ef-cli qa g29-readiness [--json]
-  ef-cli frontier dvsm [--json]
-  ef-cli frontier diffusion-relight [--json]
-  ef-cli frontier lss-brdf [--json]
-  ef-cli qa g30-readiness [--json]
-  ef-cli vgeom lod-cut [--json]
-  ef-cli vgeom pool-audit [--json]
-  ef-cli streaming vt-plan [--json]
-  ef-cli qa g31-readiness [--json]
-  ef-cli solari policy [--json]
-  ef-cli solari psr-audit [--json]
-  ef-cli solari envmap-vrpt [--json]
-  ef-cli qa g32-readiness [--json]
-  ef-cli ecs verify-schedule [--json]
-  ef-cli swarms soak [--json]
-  ef-cli swarms framestat-audit [--json]
-  ef-cli qa g33-readiness [--json]
-  ef-cli rules full-audit [--json]
-  ef-cli arena playable-slice [--json]
-  ef-cli story campaign-audit [--json]
-  ef-cli qa g34-readiness [--json]
-  ef-cli mcp list-tools [--json]
-  ef-cli --help | -h
-";
-
-fn take_value(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
-    let next = args
-        .get(*idx + 1)
-        .ok_or_else(|| format!("missing value for flag '{flag}'"))?;
-    *idx += 1;
-    Ok(next.clone())
-}
-
-fn parse_u64_flag(args: &[String], idx: &mut usize, flag: &str) -> Result<u64, String> {
-    let raw = take_value(args, idx, flag)?;
-    raw.parse::<u64>()
-        .map_err(|err| format!("invalid integer for '{flag}' ('{raw}'): {err}"))
-}
-
-fn parse_f64_flag_str(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
-    let raw = take_value(args, idx, flag)?;
-    let parsed = raw
-        .parse::<f64>()
-        .map_err(|err| format!("invalid number for '{flag}' ('{raw}'): {err}"))?;
-    if !parsed.is_finite() {
-        return Err(format!("non-finite number for '{flag}' ('{raw}')"));
+impl GroupCmd {
+    #[allow(clippy::too_many_lines)]
+    fn into_cli_command(self, mode: CliOutputMode) -> CliCommand {
+        match self {
+            Self::Cr(CrCmd::Lookup { rule_id, rules }) => CliCommand::CrLookup {
+                query: rule_id,
+                rules_path: rules,
+                mode,
+            },
+            Self::Engine(EngineCmd::Inspect) => CliCommand::EngineInspect { mode },
+            Self::Engine(EngineCmd::Step { steps }) => CliCommand::EngineStep { steps, mode },
+            Self::Engine(EngineCmd::Layers { preset }) => CliCommand::EngineLayers { preset, mode },
+            Self::Engine(EngineCmd::Subgame { depth, max_depth }) => CliCommand::EngineSubgame {
+                depth,
+                max_depth,
+                mode,
+            },
+            Self::Corpus(CorpusCmd::Run {
+                games_per_format,
+                seed,
+            }) => CliCommand::CorpusRun {
+                games_per_format,
+                seed,
+                mode,
+            },
+            Self::Perf(PerfCmd::Profile { baseline }) => CliCommand::PerfProfile {
+                baseline_path: baseline,
+                mode,
+            },
+            Self::Ci(CiCmd::Verify {
+                rules,
+                baseline,
+                games_per_format,
+            }) => CliCommand::CiVerify {
+                rules_path: rules,
+                baseline_path: baseline,
+                games_per_format,
+                mode,
+            },
+            Self::Asset(AssetCmd::Validate { manifest, profile }) => CliCommand::AssetValidate {
+                manifest_path: manifest,
+                profile: val_str(profile),
+                mode,
+            },
+            Self::Assets(AssetsCmd::Bake {
+                set,
+                out,
+                scope,
+                profile,
+            }) => CliCommand::AssetsBake {
+                set: val_str(set),
+                out_dir: out,
+                scope: val_str(scope),
+                profile: val_str(profile),
+                mode,
+            },
+            Self::Assets(AssetsCmd::AuditLfs {
+                dir,
+                gitattributes,
+                virtual_prefix,
+                max_non_lfs_bytes,
+            }) => CliCommand::AssetsAuditLfs {
+                dir,
+                gitattributes_path: gitattributes,
+                virtual_prefix,
+                max_non_lfs_bytes,
+                mode,
+            },
+            Self::Assets(AssetsCmd::LfsPlan {
+                source,
+                set,
+                stage_dir,
+            }) => CliCommand::AssetsLfsPlan {
+                source_dir: source,
+                set_slug: set,
+                stage_dir,
+                mode,
+            },
+            Self::Scene(SceneCmd::Inspect { scene }) => CliCommand::SceneInspect {
+                scene_path: scene,
+                mode,
+            },
+            Self::Scene(SceneCmd::Edit {
+                scene,
+                command,
+                dry_run,
+            }) => CliCommand::SceneEdit {
+                scene_path: scene,
+                command_path: command,
+                execution: if dry_run {
+                    EditExecutionMode::DryRun
+                } else {
+                    EditExecutionMode::Apply
+                },
+                mode,
+            },
+            Self::Scene(SceneCmd::ValidateScript { graph }) => CliCommand::SceneValidateScript {
+                graph_path: graph,
+                mode,
+            },
+            Self::Scene(SceneCmd::Gizmo {
+                scene,
+                node,
+                mode: gm,
+                axis,
+                delta,
+                snap_step,
+            }) => CliCommand::SceneGizmo {
+                scene_path: scene,
+                node_id: node,
+                gizmo_mode: val_str(gm),
+                axis: val_str(axis),
+                delta,
+                snap_step,
+                mode,
+            },
+            Self::Render(RenderCmd::Check { profile }) => CliCommand::RenderCheck {
+                profile: val_str(profile),
+                mode,
+            },
+            Self::Render(RenderCmd::ViewportPlan {
+                target,
+                width,
+                height,
+                heroes,
+            }) => CliCommand::RenderViewportPlan {
+                target,
+                width,
+                height,
+                heroes,
+                mode,
+            },
+            Self::Render(RenderCmd::WgpuDescriptors) => CliCommand::RenderWgpuDescriptors { mode },
+            Self::Render(RenderCmd::BevyGraph) => CliCommand::RenderBevyGraph { mode },
+            Self::Rig(RigCmd::Retarget {
+                source_scale,
+                target_scale,
+                gesture,
+            }) => CliCommand::RigRetarget {
+                source_scale,
+                target_scale,
+                gesture,
+                mode,
+            },
+            Self::Cards(CardsCmd::Inspect {
+                set,
+                draft_sim,
+                seed,
+            }) => CliCommand::CardsInspect {
+                set: val_str(set),
+                draft_sim,
+                seed,
+                mode,
+            },
+            Self::Cards(CardsCmd::Generate {
+                set,
+                out,
+                scope,
+                profile,
+            }) => CliCommand::CardsGenerate {
+                set: val_str(set),
+                out_dir: out,
+                scope: val_str(scope),
+                profile: val_str(profile),
+                mode,
+            },
+            Self::Cards(CardsCmd::Factory { cards }) => CliCommand::CardsFactory {
+                cards_json: cards,
+                mode,
+            },
+            Self::Cards(CardsCmd::ExpansionAudit) => CliCommand::CardsExpansionAudit { mode },
+            Self::Import(ImportCmd::Set {
+                input,
+                format,
+                out_worklist,
+                out_rust,
+                lanes,
+            }) => CliCommand::ImportSet {
+                input_path: input,
+                format: val_str(format),
+                out_worklist,
+                out_rust,
+                lanes,
+                mode,
+            },
+            Self::Import(ImportCmd::Worklist {
+                input,
+                format,
+                lanes,
+            }) => CliCommand::ImportWorklist {
+                input_path: input,
+                format: val_str(format),
+                lanes,
+                mode,
+            },
+            Self::Import(ImportCmd::BulkBenchmark {
+                lanes,
+                batch_size,
+                scale,
+            }) => CliCommand::ImportBulkBenchmark {
+                lanes,
+                batch_size,
+                scale,
+                mode,
+            },
+            Self::Import(ImportCmd::MultiSetPlan) => CliCommand::ImportMultiSetPlan { mode },
+            Self::Campaign(CampaignCmd::Inspect { world }) => CliCommand::CampaignInspect {
+                world: val_str(world),
+                mode,
+            },
+            Self::Diff(DiffCmd::Render {
+                resolution,
+                out_heatmaps,
+            }) => CliCommand::DiffRender {
+                resolution,
+                out_heatmaps,
+                mode,
+            },
+            Self::Diff(DiffCmd::Gameplay {
+                fuzz_seeds,
+                steps,
+                seed,
+            }) => CliCommand::DiffGameplay {
+                fuzz_seeds,
+                steps,
+                seed,
+                mode,
+            },
+            Self::Diff(DiffCmd::Gui) => CliCommand::DiffGui { mode },
+            Self::Diff(DiffCmd::CompareFrames {
+                scene,
+                mode: rm,
+                resolution,
+                perturbation,
+            }) => CliCommand::DiffCompareFrames {
+                scene: val_str(scene),
+                render_mode: val_str(rm),
+                resolution,
+                perturbation,
+                mode,
+            },
+            Self::Diff(DiffCmd::GpuGolden {
+                out,
+                resolution,
+                perturbation,
+            }) => CliCommand::DiffGpuGolden {
+                out_dir: out,
+                resolution,
+                perturbation,
+                mode,
+            },
+            Self::Tournament(TournamentCmd::Scenarios { category }) => {
+                CliCommand::TournamentScenarios {
+                    category: val_str(category),
+                    mode,
+                }
+            }
+            Self::Tournament(TournamentCmd::Corpus {
+                games_per_format,
+                seed,
+            }) => CliCommand::TournamentCorpus {
+                games_per_format,
+                seed,
+                mode,
+            },
+            Self::Tournament(TournamentCmd::Threats { seats, seed }) => {
+                CliCommand::TournamentThreats { seats, seed, mode }
+            }
+            Self::Tournament(TournamentCmd::Swiss {
+                players,
+                rounds,
+                format,
+                seed,
+            }) => CliCommand::TournamentSwiss {
+                players,
+                rounds,
+                format: val_str(format),
+                seed,
+                mode,
+            },
+            Self::Deck(DeckCmd::ParseMulligan {
+                format,
+                seed,
+                mulligans,
+                free_first,
+                file,
+            }) => CliCommand::DeckParseMulligan {
+                format,
+                seed,
+                mulligans,
+                free_first,
+                file,
+                mode,
+            },
+            Self::Arena(ArenaCmd::Layout {
+                mode: vm,
+                clarity,
+                stress_flags,
+                tokens,
+                triggers,
+            }) => CliCommand::ArenaLayout {
+                viewport_mode: vm,
+                clarity_mode: clarity,
+                stress: !stress_flags.no_stress,
+                tokens,
+                triggers,
+                mode,
+            },
+            Self::Arena(ArenaCmd::Parity) => CliCommand::ArenaParity { mode },
+            Self::Arena(ArenaCmd::TelemetryHud) => CliCommand::ArenaTelemetryHud { mode },
+            Self::Arena(ArenaCmd::PlayableSlice) => CliCommand::ArenaPlayableSlice { mode },
+            Self::Match(MatchCmd::Step {
+                format,
+                seed,
+                clarity,
+                split,
+            }) => CliCommand::MatchStep {
+                format,
+                seed,
+                clarity_mode: clarity,
+                split,
+                mode,
+            },
+            Self::Bevy3d(Bevy3dCmd::Step {
+                tokens,
+                max_hero,
+                max_total,
+            }) => CliCommand::Bevy3dStep {
+                tokens,
+                max_hero,
+                max_total,
+                mode,
+            },
+            Self::Mechanics(MechanicsCmd::Verify) => CliCommand::MechanicsVerify { mode },
+            Self::Lobby(LobbyCmd::Simulate) => CliCommand::LobbySimulate { mode },
+            Self::Story(StoryCmd::Run) => CliCommand::StoryRun { mode },
+            Self::Story(StoryCmd::CampaignAudit) => CliCommand::StoryCampaignAudit { mode },
+            Self::Audio(AudioCmd::Step) => CliCommand::AudioStep { mode },
+            Self::Audio(AudioCmd::LicenseAudit { profile }) => CliCommand::AudioLicenseAudit {
+                profile: profile.map(val_str),
+                mode,
+            },
+            Self::Voice(VoiceCmd::Resolve) => CliCommand::VoiceResolve { mode },
+            Self::Vfx(VfxCmd::Compile) => CliCommand::VfxCompile { mode },
+            Self::Roguelike(RoguelikeCmd::Simulate { seed, ascension }) => {
+                CliCommand::RoguelikeSimulate {
+                    seed,
+                    ascension,
+                    mode,
+                }
+            }
+            Self::Roguelike(RoguelikeCmd::VerifyDaily { seed_key, actions }) => {
+                CliCommand::RoguelikeVerifyDaily {
+                    seed_key,
+                    actions_json: actions,
+                    mode,
+                }
+            }
+            Self::Pvpve(PvpveCmd::Simulate { seed }) => CliCommand::PvpveSimulate { seed, mode },
+            Self::Meta(MetaCmd::Evaluate) => CliCommand::MetaEvaluate { mode },
+            Self::Qa(QaCmd::ExtendedSoak { seed }) => CliCommand::QaExtendedSoak { seed, mode },
+            Self::Qa(QaCmd::Readiness { seed }) => CliCommand::QaReadiness { seed, mode },
+            Self::Qa(QaCmd::G25Readiness) => CliCommand::QaG25Readiness { mode },
+            Self::Qa(QaCmd::G26Readiness) => CliCommand::QaG26Readiness { mode },
+            Self::Qa(QaCmd::G27Readiness) => CliCommand::QaG27Readiness { mode },
+            Self::Qa(QaCmd::G28Readiness) => CliCommand::QaG28Readiness { mode },
+            Self::Qa(QaCmd::G29Readiness) => CliCommand::QaG29Readiness { mode },
+            Self::Qa(QaCmd::G30Readiness) => CliCommand::QaG30Readiness { mode },
+            Self::Qa(QaCmd::G31Readiness) => CliCommand::QaG31Readiness { mode },
+            Self::Qa(QaCmd::G32Readiness) => CliCommand::QaG32Readiness { mode },
+            Self::Qa(QaCmd::G33Readiness) => CliCommand::QaG33Readiness { mode },
+            Self::Qa(QaCmd::G34Readiness) => CliCommand::QaG34Readiness { mode },
+            Self::Qa(QaCmd::G35Readiness) => CliCommand::QaG35Readiness { mode },
+            Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
+            Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
+            Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
+            Self::Playtest(PlaytestCmd::CommanderAi) => CliCommand::PlaytestCommanderAi { mode },
+            Self::Net(NetCmd::SessionSync) => CliCommand::NetSessionSync { mode },
+            Self::Gpu(GpuCmd::ArenaVerify) => CliCommand::GpuArenaVerify { mode },
+            Self::Gpu(GpuCmd::OffscreenCapture) => CliCommand::GpuOffscreenCapture { mode },
+            Self::Formal(FormalCmd::Invariants) => CliCommand::FormalInvariants { mode },
+            Self::Formal(FormalCmd::ProofRatchet) => CliCommand::FormalProofRatchet { mode },
+            Self::Formal(FormalCmd::G35Expansion) => CliCommand::FormalG35Expansion { mode },
+            Self::Loom(LoomCmd::Audit) => CliCommand::LoomAudit { mode },
+            Self::Shader(ShaderCmd::Validate) => CliCommand::ShaderValidate { mode },
+            Self::Frontier(FrontierCmd::Dvsm) => CliCommand::FrontierDvsm { mode },
+            Self::Frontier(FrontierCmd::DiffusionRelight) => {
+                CliCommand::FrontierDiffusionRelight { mode }
+            }
+            Self::Frontier(FrontierCmd::LssBrdf) => CliCommand::FrontierLssBrdf { mode },
+            Self::Vgeom(VgeomCmd::LodCut) => CliCommand::VgeomLodCut { mode },
+            Self::Vgeom(VgeomCmd::PoolAudit) => CliCommand::VgeomPoolAudit { mode },
+            Self::Streaming(StreamingCmd::VtPlan) => CliCommand::StreamingVtPlan { mode },
+            Self::Solari(SolariCmd::Policy) => CliCommand::SolariPolicy { mode },
+            Self::Solari(SolariCmd::PsrAudit) => CliCommand::SolariPsrAudit { mode },
+            Self::Solari(SolariCmd::EnvmapVrpt) => CliCommand::SolariEnvmapVrpt { mode },
+            Self::Ecs(EcsCmd::VerifySchedule) => CliCommand::EcsVerifySchedule { mode },
+            Self::Swarms(SwarmsCmd::Soak) => CliCommand::SwarmsSoak { mode },
+            Self::Swarms(SwarmsCmd::FramestatAudit) => CliCommand::SwarmsFramestatAudit { mode },
+            Self::Rules(RulesCmd::FullAudit) => CliCommand::RulesFullAudit { mode },
+            Self::Rules(RulesCmd::ExactDag) => CliCommand::RulesExactDag { mode },
+            Self::Shell(ShellCmd::Showcase) => CliCommand::ShellShowcase { mode },
+            Self::Mcp(McpCmd::ListTools) => CliCommand::McpListTools { mode },
+        }
     }
-    Ok(raw)
 }
 
-/// Parses CLI arguments (excluding argv[0]) into a typed [`CliCommand`].
+fn parse_ef_cli(args: &[String]) -> Result<EfCli, clap::Error> {
+    EfCli::try_parse_from(std::iter::once("ef-cli").chain(args.iter().map(String::as_str)))
+}
+
+fn render_top_help() -> String {
+    EfCli::command().render_help().to_string()
+}
+
+/// Parses CLI arguments (excluding `argv[0]`) into a typed [`CliCommand`].
 pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
-    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
-        return Ok(CliCommand::Help);
-    }
-
-    let first = args[0].as_str();
-    let second = args.get(1).map(String::as_str);
-
-    match (first, second) {
-        ("cr", Some("lookup")) => parse_cr_lookup(&args[2..]),
-        ("engine", Some("inspect")) => Ok(CliCommand::EngineInspect {
-            mode: parse_mode_only(&args[2..])?,
+    match parse_ef_cli(args) {
+        Ok(cli) => Ok(match cli.command {
+            Some(group) => group.into_cli_command(CliOutputMode::from_json(cli.json)),
+            None => CliCommand::Help,
         }),
-        ("engine", Some("step")) => parse_engine_step(&args[2..]),
-        ("engine", Some("layers")) => parse_engine_layers(&args[2..]),
-        ("engine", Some("subgame")) => parse_engine_subgame(&args[2..]),
-        ("corpus", Some("run")) => parse_corpus_run(&args[2..]),
-        ("perf", Some("profile")) => parse_perf_profile(&args[2..]),
-        ("ci", Some("verify")) => parse_ci_verify(&args[2..]),
-        ("asset", Some("validate")) => parse_asset_validate(&args[2..]),
-        ("scene", Some("inspect")) => parse_scene_inspect(&args[2..]),
-        ("scene", Some("edit")) => parse_scene_edit(&args[2..]),
-        ("scene", Some("validate-script")) => parse_scene_validate_script(&args[2..]),
-        ("scene", Some("gizmo")) => parse_scene_gizmo(&args[2..]),
-        ("render", Some("check")) => parse_render_check(&args[2..]),
-        ("render", Some("viewport-plan")) => parse_render_viewport_plan(&args[2..]),
-        ("render", Some("wgpu-descriptors")) => Ok(CliCommand::RenderWgpuDescriptors {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("rig", Some("retarget")) => parse_rig_retarget(&args[2..]),
-        ("cards", Some("inspect")) => parse_cards_inspect(&args[2..]),
-        ("cards", Some("generate")) => parse_cards_generate(&args[2..]),
-        ("cards", Some("factory")) => parse_cards_factory(&args[2..]),
-        ("import", Some("set")) => parse_import_set(&args[2..]),
-        ("import", Some("worklist")) => parse_import_worklist(&args[2..]),
-        ("import", Some("bulk-benchmark")) => parse_import_bulk_benchmark(&args[2..]),
-        ("import", Some("multi-set-plan")) => Ok(CliCommand::ImportMultiSetPlan {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("spectator", Some("broadcast")) => Ok(CliCommand::SpectatorBroadcast {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("campaign", Some("inspect")) => parse_campaign_inspect(&args[2..]),
-        ("assets", Some("audit-lfs")) => parse_assets_audit_lfs(&args[2..]),
-        ("assets", Some("bake")) => parse_assets_bake(&args[2..]),
-        ("assets", Some("lfs-plan")) => parse_assets_lfs_plan(&args[2..]),
-        ("diff", Some("render")) => parse_diff_render(&args[2..]),
-        ("diff", Some("gameplay")) => parse_diff_gameplay(&args[2..]),
-        ("diff", Some("gui")) => Ok(CliCommand::DiffGui {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("diff", Some("compare-frames")) => parse_diff_compare_frames(&args[2..]),
-        ("diff", Some("gpu-golden")) => parse_diff_gpu_golden(&args[2..]),
-        ("tournament", Some("scenarios")) => parse_tournament_scenarios(&args[2..]),
-        ("tournament", Some("corpus")) => parse_tournament_corpus(&args[2..]),
-        ("tournament", Some("threats")) => parse_tournament_threats(&args[2..]),
-        ("tournament", Some("swiss")) => parse_tournament_swiss(&args[2..]),
-        ("deck", Some("parse-mulligan")) => parse_deck_parse_mulligan(&args[2..]),
-        ("arena", Some("layout")) => parse_arena_layout(&args[2..]),
-        ("arena", Some("parity")) => Ok(CliCommand::ArenaParity {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("match", Some("step")) => parse_match_step(&args[2..]),
-        ("bevy-3d", Some("step")) => parse_bevy_3d_step(&args[2..]),
-        ("mechanics", Some("verify")) => Ok(CliCommand::MechanicsVerify {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("lobby", Some("simulate")) => Ok(CliCommand::LobbySimulate {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("story", Some("run")) => Ok(CliCommand::StoryRun {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("audio", Some("step")) => Ok(CliCommand::AudioStep {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("audio", Some("license-audit")) => parse_audio_license_audit(&args[2..]),
-        ("voice", Some("resolve")) => Ok(CliCommand::VoiceResolve {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("vfx", Some("compile")) => Ok(CliCommand::VfxCompile {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("roguelike", Some("simulate")) => parse_roguelike_simulate(&args[2..]),
-        ("roguelike", Some("verify-daily")) => parse_roguelike_verify_daily(&args[2..]),
-        ("pvpve", Some("simulate")) => parse_pvpve_simulate(&args[2..]),
-        ("meta", Some("evaluate")) => Ok(CliCommand::MetaEvaluate {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("extended-soak")) => parse_qa_extended_soak(&args[2..]),
-        ("qa", Some("readiness")) => parse_qa_readiness(&args[2..]),
-        ("qa", Some("g25-readiness")) => Ok(CliCommand::QaG25Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("client", Some("loop")) => Ok(CliCommand::ClientLoop {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("theater", Some("play")) => Ok(CliCommand::TheaterPlay {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("playtest", Some("commander-ai")) => Ok(CliCommand::PlaytestCommanderAi {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g26-readiness")) => Ok(CliCommand::QaG26Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("cards", Some("expansion-audit")) => Ok(CliCommand::CardsExpansionAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("net", Some("session-sync")) => Ok(CliCommand::NetSessionSync {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("arena", Some("telemetry-hud")) => Ok(CliCommand::ArenaTelemetryHud {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g27-readiness")) => Ok(CliCommand::QaG27Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("gpu", Some("arena-verify")) => Ok(CliCommand::GpuArenaVerify {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("formal", Some("invariants")) => Ok(CliCommand::FormalInvariants {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("loom", Some("audit")) => Ok(CliCommand::LoomAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("formal", Some("proof-ratchet")) => Ok(CliCommand::FormalProofRatchet {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g28-readiness")) => Ok(CliCommand::QaG28Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("shader", Some("validate")) => Ok(CliCommand::ShaderValidate {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("render", Some("bevy-graph")) => Ok(CliCommand::RenderBevyGraph {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("gpu", Some("offscreen-capture")) => Ok(CliCommand::GpuOffscreenCapture {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g29-readiness")) => Ok(CliCommand::QaG29Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("frontier", Some("dvsm")) => Ok(CliCommand::FrontierDvsm {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("frontier", Some("diffusion-relight")) => Ok(CliCommand::FrontierDiffusionRelight {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("frontier", Some("lss-brdf")) => Ok(CliCommand::FrontierLssBrdf {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g30-readiness")) => Ok(CliCommand::QaG30Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("vgeom", Some("lod-cut")) => Ok(CliCommand::VgeomLodCut {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("vgeom", Some("pool-audit")) => Ok(CliCommand::VgeomPoolAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("streaming", Some("vt-plan")) => Ok(CliCommand::StreamingVtPlan {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g31-readiness")) => Ok(CliCommand::QaG31Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("solari", Some("policy")) => Ok(CliCommand::SolariPolicy {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("solari", Some("psr-audit")) => Ok(CliCommand::SolariPsrAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("solari", Some("envmap-vrpt")) => Ok(CliCommand::SolariEnvmapVrpt {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g32-readiness")) => Ok(CliCommand::QaG32Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("ecs", Some("verify-schedule")) => Ok(CliCommand::EcsVerifySchedule {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("swarms", Some("soak")) => Ok(CliCommand::SwarmsSoak {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("swarms", Some("framestat-audit")) => Ok(CliCommand::SwarmsFramestatAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g33-readiness")) => Ok(CliCommand::QaG33Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("rules", Some("full-audit")) => Ok(CliCommand::RulesFullAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("arena", Some("playable-slice")) => Ok(CliCommand::ArenaPlayableSlice {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("story", Some("campaign-audit")) => Ok(CliCommand::StoryCampaignAudit {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("qa", Some("g34-readiness")) => Ok(CliCommand::QaG34Readiness {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
-            mode: parse_mode_only(&args[2..])?,
-        }),
-        _ => Err(format!(
-            "unrecognized command '{}'; run with --help for usage",
-            args.join(" ")
-        )),
+        Err(err) if !err.use_stderr() => Ok(CliCommand::Help),
+        Err(err) => Err(err.to_string()),
     }
 }
 
-fn parse_mode_only(args: &[String]) -> Result<CliOutputMode, String> {
-    let mut mode = CliOutputMode::Human;
-    for arg in args {
-        match arg.as_str() {
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unexpected argument '{other}'")),
-        }
-    }
-    Ok(mode)
-}
-
-fn parse_audio_license_audit(args: &[String]) -> Result<CliCommand, String> {
-    let mut profile: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--profile" => {
-                let raw = take_value(args, &mut i, "--profile")?;
-                match raw.as_str() {
-                    "commercial" | "non-commercial" | "non_commercial" => profile = Some(raw),
-                    other => {
-                        return Err(format!(
-                            "invalid profile '{other}' (expected 'commercial' or 'non-commercial')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'audio license-audit'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::AudioLicenseAudit { profile, mode })
-}
-
-fn parse_roguelike_simulate(args: &[String]) -> Result<CliCommand, String> {
-    let mut seed: Option<u64> = None;
-    let mut ascension: Option<u8> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--ascension" => {
-                let raw = parse_u64_flag(args, &mut i, "--ascension")?;
-                if raw > 20 {
-                    return Err(format!(
-                        "invalid integer for '--ascension' ('{raw}'): must be in 0..=20"
-                    ));
-                }
-                ascension = Some(u8::try_from(raw).unwrap_or(0));
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'roguelike simulate'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::RoguelikeSimulate {
-        seed,
-        ascension,
-        mode,
-    })
-}
-
-fn parse_roguelike_verify_daily(args: &[String]) -> Result<CliCommand, String> {
-    let mut seed_key: Option<String> = None;
-    let mut actions_json: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--seed-key" => seed_key = Some(take_value(args, &mut i, "--seed-key")?),
-            "--actions" => actions_json = Some(take_value(args, &mut i, "--actions")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => {
-                return Err(format!(
-                    "unknown flag '{other}' for 'roguelike verify-daily'"
-                ));
-            }
-        }
-        i += 1;
-    }
-    Ok(CliCommand::RoguelikeVerifyDaily {
-        seed_key,
-        actions_json,
-        mode,
-    })
-}
-
-fn parse_pvpve_simulate(args: &[String]) -> Result<CliCommand, String> {
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'pvpve simulate'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::PvpveSimulate { seed, mode })
-}
-
-fn parse_cards_factory(args: &[String]) -> Result<CliCommand, String> {
-    let mut cards_json: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--cards" => cards_json = Some(take_value(args, &mut i, "--cards")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'cards factory'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::CardsFactory { cards_json, mode })
-}
-
-fn parse_render_viewport_plan(args: &[String]) -> Result<CliCommand, String> {
-    let mut target: Option<String> = None;
-    let mut width: Option<u64> = None;
-    let mut height: Option<u64> = None;
-    let mut heroes: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--target" => target = Some(take_value(args, &mut i, "--target")?),
-            "--width" => width = Some(parse_u64_flag(args, &mut i, "--width")?),
-            "--height" => height = Some(parse_u64_flag(args, &mut i, "--height")?),
-            "--heroes" => heroes = Some(parse_u64_flag(args, &mut i, "--heroes")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'render viewport-plan'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::RenderViewportPlan {
-        target,
-        width,
-        height,
-        heroes,
-        mode,
-    })
-}
-
-fn parse_qa_extended_soak(args: &[String]) -> Result<CliCommand, String> {
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'qa extended-soak'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::QaExtendedSoak { seed, mode })
-}
-
-fn parse_qa_readiness(args: &[String]) -> Result<CliCommand, String> {
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'qa readiness'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::QaReadiness { seed, mode })
-}
-
-fn parse_cr_lookup(args: &[String]) -> Result<CliCommand, String> {
-    let mut query: Option<String> = None;
-    let mut rules_path: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--rules" => rules_path = Some(PathBuf::from(take_value(args, &mut i, "--rules")?)),
-            "--json" => mode = CliOutputMode::Json,
-            other if other.starts_with('-') => {
-                return Err(format!("unknown flag '{other}' for 'cr lookup'"));
-            }
-            pos => {
-                if query.is_some() {
-                    return Err(format!("unexpected extra positional argument '{pos}'"));
-                }
-                query = Some(pos.to_owned());
-            }
-        }
-        i += 1;
-    }
-
-    let query = query.ok_or_else(|| "missing required <rule_id> for 'cr lookup'".to_owned())?;
-    Ok(CliCommand::CrLookup {
-        query,
-        rules_path,
-        mode,
-    })
-}
-
-fn parse_engine_step(args: &[String]) -> Result<CliCommand, String> {
-    let mut steps = 1u64;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--steps" => steps = parse_u64_flag(args, &mut i, "--steps")?,
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'engine step'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::EngineStep { steps, mode })
-}
-
-fn parse_engine_layers(args: &[String]) -> Result<CliCommand, String> {
-    let mut preset = LayerPreset::BloodMoonUrborg;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--preset" => {
-                let raw = take_value(args, &mut i, "--preset")?;
-                preset = match raw.as_str() {
-                    "blood-moon" | "blood_moon" => LayerPreset::BloodMoonUrborg,
-                    "humility" | "humility_opalescence" => LayerPreset::HumilityOpalescence,
-                    other => {
-                        return Err(format!(
-                            "invalid preset '{other}' (expected 'blood-moon' or 'humility')"
-                        ));
-                    }
+/// Parses and executes a CLI invocation, returning a deterministic exit code and output string.
+#[must_use]
+pub fn run_cli(args: &[String]) -> CliRunResult {
+    let cmd = match parse_ef_cli(args) {
+        Ok(cli) => match cli.command {
+            Some(group) => group.into_cli_command(CliOutputMode::from_json(cli.json)),
+            None => {
+                return CliRunResult {
+                    exit_code: 0,
+                    output: render_top_help(),
                 };
             }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'engine layers'")),
+        },
+        Err(err) => {
+            return CliRunResult {
+                exit_code: if err.use_stderr() { 2 } else { 0 },
+                output: err.to_string(),
+            };
         }
-        i += 1;
-    }
-    Ok(CliCommand::EngineLayers { preset, mode })
+    };
+    dispatch_command(cmd)
 }
 
-fn parse_engine_subgame(args: &[String]) -> Result<CliCommand, String> {
-    let mut depth = 2u64;
-    let mut max_depth = 3u64;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--depth" => depth = parse_u64_flag(args, &mut i, "--depth")?,
-            "--max-depth" => max_depth = parse_u64_flag(args, &mut i, "--max-depth")?,
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'engine subgame'")),
-        }
-        i += 1;
+#[derive(Default)]
+struct ArgsBuilder(Map<String, Value>);
+
+impl ArgsBuilder {
+    fn kv<T: Into<Value>>(mut self, key: &str, val: T) -> Self {
+        let _ = self.0.insert(key.to_owned(), val.into());
+        self
     }
-    Ok(CliCommand::EngineSubgame {
-        depth,
-        max_depth,
-        mode,
+    fn opt<T: Into<Value>>(mut self, key: &str, val: Option<T>) -> Self {
+        if let Some(v) = val {
+            let _ = self.0.insert(key.to_owned(), v.into());
+        }
+        self
+    }
+    fn path(self, key: &str, path: &Path) -> Self {
+        self.kv(key, path.display().to_string())
+    }
+    fn opt_path(mut self, key: &str, path: Option<PathBuf>) -> Self {
+        if let Some(p) = path {
+            let _ = self
+                .0
+                .insert(key.to_owned(), json!(p.display().to_string()));
+        }
+        self
+    }
+    fn opt_num(
+        mut self,
+        key: &str,
+        raw: Option<String>,
+        flag: &str,
+        non_neg: bool,
+    ) -> Result<Self, CliRunResult> {
+        if let Some(s) = raw {
+            let v = parse_num(&s, flag, non_neg)?;
+            let _ = self.0.insert(key.to_owned(), json!(v));
+        }
+        Ok(self)
+    }
+    fn opt_json(
+        mut self,
+        key: &str,
+        raw: Option<String>,
+        flag: &str,
+    ) -> Result<Self, CliRunResult> {
+        if let Some(s) = raw {
+            let v: Value = serde_json::from_str(&s)
+                .map_err(|err| usage_err(format!("invalid JSON for '{flag}': {err}")))?;
+            let _ = self.0.insert(key.to_owned(), v);
+        }
+        Ok(self)
+    }
+    fn build(self) -> Value {
+        Value::Object(self.0)
+    }
+}
+
+fn usage_err(msg: impl Into<String>) -> CliRunResult {
+    CliRunResult {
+        exit_code: 2,
+        output: format!("usage error: {}", msg.into()),
+    }
+}
+
+fn read_input(path: &Path, label: &str) -> Result<String, CliRunResult> {
+    fs::read_to_string(path).map_err(|err| {
+        usage_err(format!(
+            "failed to read {label} '{}': {err}",
+            path.display()
+        ))
     })
 }
 
-fn parse_corpus_run(args: &[String]) -> Result<CliCommand, String> {
-    let mut games_per_format = 20u64;
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--games-per-format" => {
-                games_per_format = parse_u64_flag(args, &mut i, "--games-per-format")?;
-            }
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'corpus run'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::CorpusRun {
-        games_per_format,
-        seed,
-        mode,
-    })
-}
-
-fn parse_perf_profile(args: &[String]) -> Result<CliCommand, String> {
-    let mut baseline_path: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--baseline" => {
-                baseline_path = Some(PathBuf::from(take_value(args, &mut i, "--baseline")?));
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'perf profile'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::PerfProfile {
-        baseline_path,
-        mode,
-    })
-}
-
-fn parse_ci_verify(args: &[String]) -> Result<CliCommand, String> {
-    let mut rules_path: Option<PathBuf> = None;
-    let mut baseline_path: Option<PathBuf> = None;
-    let mut games_per_format: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--rules" => rules_path = Some(PathBuf::from(take_value(args, &mut i, "--rules")?)),
-            "--baseline" => {
-                baseline_path = Some(PathBuf::from(take_value(args, &mut i, "--baseline")?));
-            }
-            "--games-per-format" => {
-                games_per_format = Some(parse_u64_flag(args, &mut i, "--games-per-format")?);
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'ci verify'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::CiVerify {
-        rules_path,
-        baseline_path,
-        games_per_format,
-        mode,
-    })
-}
-
-fn parse_asset_validate(args: &[String]) -> Result<CliCommand, String> {
-    let mut manifest_path: Option<PathBuf> = None;
-    let mut profile = "commercial".to_owned();
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--manifest" => {
-                manifest_path = Some(PathBuf::from(take_value(args, &mut i, "--manifest")?));
-            }
-            "--profile" => {
-                profile = take_value(args, &mut i, "--profile")?;
-                match profile.as_str() {
-                    "commercial" | "non-commercial" | "non_commercial" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid profile '{other}' (expected 'commercial' or 'non-commercial')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'asset validate'")),
-        }
-        i += 1;
-    }
-    let manifest_path =
-        manifest_path.ok_or_else(|| "missing required --manifest <path>".to_owned())?;
-    Ok(CliCommand::AssetValidate {
-        manifest_path,
-        profile,
-        mode,
-    })
-}
-
-fn parse_scene_inspect(args: &[String]) -> Result<CliCommand, String> {
-    let mut scene_path: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--scene" => scene_path = Some(PathBuf::from(take_value(args, &mut i, "--scene")?)),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'scene inspect'")),
-        }
-        i += 1;
-    }
-    let scene_path = scene_path.ok_or_else(|| "missing required --scene <path>".to_owned())?;
-    Ok(CliCommand::SceneInspect { scene_path, mode })
-}
-
-fn parse_scene_edit(args: &[String]) -> Result<CliCommand, String> {
-    let mut scene_path: Option<PathBuf> = None;
-    let mut command_path: Option<PathBuf> = None;
-    let mut execution = EditExecutionMode::Apply;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--scene" => scene_path = Some(PathBuf::from(take_value(args, &mut i, "--scene")?)),
-            "--command" => {
-                command_path = Some(PathBuf::from(take_value(args, &mut i, "--command")?));
-            }
-            "--dry-run" => execution = EditExecutionMode::DryRun,
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'scene edit'")),
-        }
-        i += 1;
-    }
-    let scene_path = scene_path.ok_or_else(|| "missing required --scene <path>".to_owned())?;
-    let command_path =
-        command_path.ok_or_else(|| "missing required --command <path>".to_owned())?;
-    Ok(CliCommand::SceneEdit {
-        scene_path,
-        command_path,
-        execution,
-        mode,
-    })
-}
-
-fn parse_scene_validate_script(args: &[String]) -> Result<CliCommand, String> {
-    let mut graph_path: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--graph" => graph_path = Some(PathBuf::from(take_value(args, &mut i, "--graph")?)),
-            "--json" => mode = CliOutputMode::Json,
-            other => {
-                return Err(format!(
-                    "unknown flag '{other}' for 'scene validate-script'"
-                ));
-            }
-        }
-        i += 1;
-    }
-    let graph_path = graph_path.ok_or_else(|| "missing required --graph <path>".to_owned())?;
-    Ok(CliCommand::SceneValidateScript { graph_path, mode })
-}
-
-fn parse_scene_gizmo(args: &[String]) -> Result<CliCommand, String> {
-    let mut scene_path: Option<PathBuf> = None;
-    let mut node_id: Option<String> = None;
-    let mut gizmo_mode: Option<String> = None;
-    let mut axis: Option<String> = None;
-    let mut delta: Option<String> = None;
-    let mut snap_step: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--scene" => scene_path = Some(PathBuf::from(take_value(args, &mut i, "--scene")?)),
-            "--node" => node_id = Some(take_value(args, &mut i, "--node")?),
-            "--mode" => {
-                let raw = take_value(args, &mut i, "--mode")?;
-                match raw.as_str() {
-                    "translate" | "rotate" | "scale" => gizmo_mode = Some(raw),
-                    other => {
-                        return Err(format!(
-                            "invalid mode '{other}' (expected 'translate', 'rotate', or 'scale')"
-                        ));
-                    }
-                }
-            }
-            "--axis" => {
-                let raw = take_value(args, &mut i, "--axis")?;
-                match raw.as_str() {
-                    "x" | "y" | "z" | "xy" | "xz" | "yz" | "uniform" => axis = Some(raw),
-                    other => {
-                        return Err(format!(
-                            "invalid axis '{other}' (expected 'x', 'y', 'z', 'xy', 'xz', 'yz', or 'uniform')"
-                        ));
-                    }
-                }
-            }
-            "--delta" => delta = Some(parse_f64_flag_str(args, &mut i, "--delta")?),
-            "--snap-step" => {
-                let raw = parse_f64_flag_str(args, &mut i, "--snap-step")?;
-                if raw.parse::<f64>().is_ok_and(|v| v < 0.0) {
-                    return Err(format!("'--snap-step' must be non-negative ('{raw}')"));
-                }
-                snap_step = Some(raw);
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'scene gizmo'")),
-        }
-        i += 1;
-    }
-
-    let scene_path = scene_path.ok_or_else(|| "missing required --scene <path>".to_owned())?;
-    let node_id = node_id.ok_or_else(|| "missing required --node <id>".to_owned())?;
-    let gizmo_mode = gizmo_mode.ok_or_else(|| "missing required --mode <mode>".to_owned())?;
-    let axis = axis.ok_or_else(|| "missing required --axis <axis>".to_owned())?;
-    let delta = delta.ok_or_else(|| "missing required --delta <f>".to_owned())?;
-
-    Ok(CliCommand::SceneGizmo {
-        scene_path,
-        node_id,
-        gizmo_mode,
-        axis,
-        delta,
-        snap_step,
-        mode,
-    })
-}
-
-fn parse_render_check(args: &[String]) -> Result<CliCommand, String> {
-    let mut profile = "desktop-120".to_owned();
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--profile" => {
-                profile = take_value(args, &mut i, "--profile")?;
-                match profile.as_str() {
-                    "desktop-120" | "desktop-60" | "handheld" | "mobile" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid profile '{other}' (expected 'desktop-120', 'desktop-60', 'handheld', or 'mobile')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'render check'")),
-        }
-        i += 1;
-    }
-
-    Ok(CliCommand::RenderCheck { profile, mode })
-}
-
-fn parse_rig_retarget(args: &[String]) -> Result<CliCommand, String> {
-    let mut source_scale: Option<String> = None;
-    let mut target_scale: Option<String> = None;
-    let mut gesture: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--source-scale" => {
-                source_scale = Some(parse_f64_flag_str(args, &mut i, "--source-scale")?);
-            }
-            "--target-scale" => {
-                target_scale = Some(parse_f64_flag_str(args, &mut i, "--target-scale")?);
-            }
-            "--gesture" => gesture = Some(take_value(args, &mut i, "--gesture")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'rig retarget'")),
-        }
-        i += 1;
-    }
-
-    Ok(CliCommand::RigRetarget {
-        source_scale,
-        target_scale,
-        gesture,
-        mode,
-    })
-}
-
-fn parse_cards_inspect(args: &[String]) -> Result<CliCommand, String> {
-    let mut set = "penacony".to_owned();
-    let mut draft_sim = false;
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--set" => {
-                set = take_value(args, &mut i, "--set")?;
-                match set.as_str() {
-                    "penacony" | "penacony-set2" | "xianzhou" | "amphoreus" | "hss"
-                    | "jarilo-vi" | "all" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', 'amphoreus', 'hss', 'jarilo-vi', or 'all')"
-                        ));
-                    }
-                }
-            }
-            "--draft-sim" => draft_sim = true,
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'cards inspect'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::CardsInspect {
-        set,
-        draft_sim,
-        seed,
-        mode,
-    })
-}
-
-fn parse_cards_generate(args: &[String]) -> Result<CliCommand, String> {
-    let mut set = "penacony".to_owned();
-    let mut out_dir: Option<PathBuf> = None;
-    let mut scope = "mythics".to_owned();
-    let mut profile = "non-commercial".to_owned();
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--set" => {
-                set = take_value(args, &mut i, "--set")?;
-                match set.as_str() {
-                    "penacony" | "hss" | "jarilo-vi" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid set '{other}' (expected 'penacony', 'hss', or 'jarilo-vi')"
-                        ));
-                    }
-                }
-            }
-            "--out" => out_dir = Some(PathBuf::from(take_value(args, &mut i, "--out")?)),
-            "--scope" => {
-                scope = take_value(args, &mut i, "--scope")?;
-                match scope.as_str() {
-                    "mythics" | "full" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid scope '{other}' (expected 'mythics' or 'full')"
-                        ));
-                    }
-                }
-            }
-            "--profile" => {
-                profile = take_value(args, &mut i, "--profile")?;
-                match profile.as_str() {
-                    "non-commercial" | "non_commercial" | "commercial" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid profile '{other}' (expected 'non-commercial' or 'commercial')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'cards generate'")),
-        }
-        i += 1;
-    }
-    let out_dir = out_dir.ok_or_else(|| "missing required --out <dir>".to_owned())?;
-    Ok(CliCommand::CardsGenerate {
-        set,
-        out_dir,
-        scope,
-        profile,
-        mode,
-    })
-}
-
-fn validate_format_flag(raw: &str) -> Result<(), String> {
-    match raw {
-        "auto" | "mtgjson-set" | "mtgjson-atomic" | "scryfall" | "hsr-custom" => Ok(()),
-        other => Err(format!(
-            "invalid format '{other}' (expected 'auto', 'mtgjson-set', 'mtgjson-atomic', 'scryfall', or 'hsr-custom')"
-        )),
-    }
-}
-
-fn parse_import_set(args: &[String]) -> Result<CliCommand, String> {
-    let mut input_path: Option<PathBuf> = None;
-    let mut format = "auto".to_owned();
-    let mut out_worklist: Option<PathBuf> = None;
-    let mut out_rust: Option<PathBuf> = None;
-    let mut lanes = 4u64;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--input" => input_path = Some(PathBuf::from(take_value(args, &mut i, "--input")?)),
-            "--format" => {
-                format = take_value(args, &mut i, "--format")?;
-                validate_format_flag(&format)?;
-            }
-            "--out-worklist" => {
-                out_worklist = Some(PathBuf::from(take_value(args, &mut i, "--out-worklist")?));
-            }
-            "--out-rust" => {
-                out_rust = Some(PathBuf::from(take_value(args, &mut i, "--out-rust")?));
-            }
-            "--lanes" => lanes = parse_u64_flag(args, &mut i, "--lanes")?,
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'import set'")),
-        }
-        i += 1;
-    }
-
-    let input_path = input_path.ok_or_else(|| "missing required --input <path>".to_owned())?;
-    Ok(CliCommand::ImportSet {
-        input_path,
-        format,
-        out_worklist,
-        out_rust,
-        lanes,
-        mode,
-    })
-}
-
-fn parse_import_worklist(args: &[String]) -> Result<CliCommand, String> {
-    let mut input_path: Option<PathBuf> = None;
-    let mut format = "auto".to_owned();
-    let mut lanes = 4u64;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--input" => input_path = Some(PathBuf::from(take_value(args, &mut i, "--input")?)),
-            "--format" => {
-                format = take_value(args, &mut i, "--format")?;
-                validate_format_flag(&format)?;
-            }
-            "--lanes" => lanes = parse_u64_flag(args, &mut i, "--lanes")?,
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'import worklist'")),
-        }
-        i += 1;
-    }
-
-    let input_path = input_path.ok_or_else(|| "missing required --input <path>".to_owned())?;
-    Ok(CliCommand::ImportWorklist {
-        input_path,
-        format,
-        lanes,
-        mode,
-    })
-}
-
-fn parse_assets_audit_lfs(args: &[String]) -> Result<CliCommand, String> {
-    let mut dir: Option<PathBuf> = None;
-    let mut gitattributes_path: Option<PathBuf> = None;
-    let mut virtual_prefix: Option<String> = None;
-    let mut max_non_lfs_bytes = crate::tools::DEFAULT_MAX_NON_LFS_BYTES;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--dir" => dir = Some(PathBuf::from(take_value(args, &mut i, "--dir")?)),
-            "--gitattributes" => {
-                gitattributes_path =
-                    Some(PathBuf::from(take_value(args, &mut i, "--gitattributes")?));
-            }
-            "--virtual-prefix" => {
-                virtual_prefix = Some(take_value(args, &mut i, "--virtual-prefix")?);
-            }
-            "--max-non-lfs-bytes" => {
-                max_non_lfs_bytes = parse_u64_flag(args, &mut i, "--max-non-lfs-bytes")?;
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'assets audit-lfs'")),
-        }
-        i += 1;
-    }
-
-    let dir = dir.ok_or_else(|| "missing required --dir <path>".to_owned())?;
-    Ok(CliCommand::AssetsAuditLfs {
-        dir,
-        gitattributes_path,
-        virtual_prefix,
-        max_non_lfs_bytes,
-        mode,
-    })
-}
-
-fn parse_diff_render(args: &[String]) -> Result<CliCommand, String> {
-    let mut resolution: Option<u64> = None;
-    let mut out_heatmaps: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--resolution" => resolution = Some(parse_u64_flag(args, &mut i, "--resolution")?),
-            "--out-heatmaps" => {
-                out_heatmaps = Some(PathBuf::from(take_value(args, &mut i, "--out-heatmaps")?));
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'diff render'")),
-        }
-        i += 1;
-    }
-
-    Ok(CliCommand::DiffRender {
-        resolution,
-        out_heatmaps,
-        mode,
-    })
-}
-
-fn parse_diff_gameplay(args: &[String]) -> Result<CliCommand, String> {
-    let mut fuzz_seeds: Option<u64> = None;
-    let mut steps: Option<u64> = None;
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--fuzz-seeds" => fuzz_seeds = Some(parse_u64_flag(args, &mut i, "--fuzz-seeds")?),
-            "--steps" => steps = Some(parse_u64_flag(args, &mut i, "--steps")?),
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'diff gameplay'")),
-        }
-        i += 1;
-    }
-
-    Ok(CliCommand::DiffGameplay {
-        fuzz_seeds,
-        steps,
-        seed,
-        mode,
-    })
-}
-
-fn parse_diff_compare_frames(args: &[String]) -> Result<CliCommand, String> {
-    let mut scene: Option<String> = None;
-    let mut render_mode = "tier3".to_owned();
-    let mut resolution: Option<u64> = None;
-    let mut perturbation: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--scene" => {
-                let raw = take_value(args, &mut i, "--scene")?;
-                match raw.as_str() {
-                    "card" | "hosiery" | "fishnet" | "boss" => scene = Some(raw),
-                    other => {
-                        return Err(format!(
-                            "invalid scene '{other}' (expected 'card', 'hosiery', 'fishnet', or 'boss')"
-                        ));
-                    }
-                }
-            }
-            "--mode" => {
-                let raw = take_value(args, &mut i, "--mode")?;
-                match raw.as_str() {
-                    "tier1" | "tier3" | "tier4" => render_mode = raw,
-                    other => {
-                        return Err(format!(
-                            "invalid mode '{other}' (expected 'tier1', 'tier3', or 'tier4')"
-                        ));
-                    }
-                }
-            }
-            "--resolution" => resolution = Some(parse_u64_flag(args, &mut i, "--resolution")?),
-            "--perturbation" => {
-                let raw = parse_f64_flag_str(args, &mut i, "--perturbation")?;
-                if raw.parse::<f64>().is_ok_and(|v| v < 0.0) {
-                    return Err(format!("'--perturbation' must be non-negative ('{raw}')"));
-                }
-                perturbation = Some(raw);
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'diff compare-frames'")),
-        }
-        i += 1;
-    }
-
-    let scene = scene.ok_or_else(|| "missing required --scene <scene>".to_owned())?;
-    Ok(CliCommand::DiffCompareFrames {
-        scene,
-        render_mode,
-        resolution,
-        perturbation,
-        mode,
-    })
-}
-
-fn parse_campaign_inspect(args: &[String]) -> Result<CliCommand, String> {
-    let mut world = "all".to_owned();
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--world" => {
-                world = take_value(args, &mut i, "--world")?;
-                match world.as_str() {
-                    "herta-space-station"
-                    | "jarilo-vi"
-                    | "xianzhou-luofu"
-                    | "penacony"
-                    | "amphoreus"
-                    | "planarcadia"
-                    | "all" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid world '{other}' (expected 'herta-space-station', 'jarilo-vi', 'xianzhou-luofu', 'penacony', 'amphoreus', 'planarcadia', or 'all')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'campaign inspect'")),
-        }
-        i += 1;
-    }
-
-    Ok(CliCommand::CampaignInspect { world, mode })
-}
-
-fn parse_assets_bake(args: &[String]) -> Result<CliCommand, String> {
-    let mut set = "penacony-set2".to_owned();
-    let mut out_dir: Option<PathBuf> = None;
-    let mut scope = "sample".to_owned();
-    let mut profile = "non-commercial".to_owned();
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--set" => {
-                set = take_value(args, &mut i, "--set")?;
-                match set.as_str() {
-                    "penacony" | "penacony-set2" | "xianzhou" | "amphoreus" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid set '{other}' (expected 'penacony', 'penacony-set2', 'xianzhou', or 'amphoreus')"
-                        ));
-                    }
-                }
-            }
-            "--out" => out_dir = Some(PathBuf::from(take_value(args, &mut i, "--out")?)),
-            "--scope" => {
-                scope = take_value(args, &mut i, "--scope")?;
-                match scope.as_str() {
-                    "sample" | "mythics" | "full" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid scope '{other}' (expected 'sample', 'mythics', or 'full')"
-                        ));
-                    }
-                }
-            }
-            "--profile" => {
-                profile = take_value(args, &mut i, "--profile")?;
-                match profile.as_str() {
-                    "non-commercial" | "non_commercial" | "commercial" => {}
-                    other => {
-                        return Err(format!(
-                            "invalid profile '{other}' (expected 'non-commercial' or 'commercial')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'assets bake'")),
-        }
-        i += 1;
-    }
-
-    let out_dir = out_dir.ok_or_else(|| "missing required --out <dir>".to_owned())?;
-    Ok(CliCommand::AssetsBake {
-        set,
-        out_dir,
-        scope,
-        profile,
-        mode,
-    })
-}
-
-fn parse_import_bulk_benchmark(args: &[String]) -> Result<CliCommand, String> {
-    let mut lanes: Option<u64> = None;
-    let mut batch_size: Option<u64> = None;
-    let mut scale: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--lanes" => lanes = Some(parse_u64_flag(args, &mut i, "--lanes")?),
-            "--batch-size" => batch_size = Some(parse_u64_flag(args, &mut i, "--batch-size")?),
-            "--scale" => scale = Some(parse_u64_flag(args, &mut i, "--scale")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => {
-                return Err(format!(
-                    "unknown flag '{other}' for 'import bulk-benchmark'"
-                ));
-            }
-        }
-        i += 1;
-    }
-
-    Ok(CliCommand::ImportBulkBenchmark {
-        lanes,
-        batch_size,
-        scale,
-        mode,
-    })
-}
-
-fn parse_assets_lfs_plan(args: &[String]) -> Result<CliCommand, String> {
-    let mut source_dir: Option<PathBuf> = None;
-    let mut set_slug: Option<String> = None;
-    let mut stage_dir: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--source" => source_dir = Some(PathBuf::from(take_value(args, &mut i, "--source")?)),
-            "--set" => set_slug = Some(take_value(args, &mut i, "--set")?),
-            "--stage-dir" => {
-                stage_dir = Some(PathBuf::from(take_value(args, &mut i, "--stage-dir")?));
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'assets lfs-plan'")),
-        }
-        i += 1;
-    }
-
-    let source_dir = source_dir.ok_or_else(|| "missing required --source <dir>".to_owned())?;
-    let set_slug = set_slug.ok_or_else(|| "missing required --set <slug>".to_owned())?;
-    Ok(CliCommand::AssetsLfsPlan {
-        source_dir,
-        set_slug,
-        stage_dir,
-        mode,
-    })
-}
-
-fn parse_diff_gpu_golden(args: &[String]) -> Result<CliCommand, String> {
-    let mut out_dir: Option<PathBuf> = None;
-    let mut resolution: Option<u64> = None;
-    let mut perturbation: Option<String> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-
-    while i < args.len() {
-        match args[i].as_str() {
-            "--out" => out_dir = Some(PathBuf::from(take_value(args, &mut i, "--out")?)),
-            "--resolution" => resolution = Some(parse_u64_flag(args, &mut i, "--resolution")?),
-            "--perturbation" => {
-                let raw = parse_f64_flag_str(args, &mut i, "--perturbation")?;
-                if raw.parse::<f64>().is_ok_and(|v| v < 0.0) {
-                    return Err(format!("'--perturbation' must be non-negative ('{raw}')"));
-                }
-                perturbation = Some(raw);
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'diff gpu-golden'")),
-        }
-        i += 1;
-    }
-
-    let out_dir = out_dir.ok_or_else(|| "missing required --out <dir>".to_owned())?;
-    Ok(CliCommand::DiffGpuGolden {
-        out_dir,
-        resolution,
-        perturbation,
-        mode,
-    })
-}
-
-fn parse_tournament_scenarios(args: &[String]) -> Result<CliCommand, String> {
-    let mut category = "all".to_owned();
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--category" => {
-                let raw = take_value(args, &mut i, "--category")?;
-                match raw.as_str() {
-                    "all" | "stack" | "layers" | "replacement" | "loops" | "commander"
-                    | "multiplayer" => category = raw,
-                    other => {
-                        return Err(format!(
-                            "invalid category '{other}' (expected 'all', 'stack', 'layers', 'replacement', 'loops', 'commander', or 'multiplayer')"
-                        ));
-                    }
-                }
-            }
-            "--json" => mode = CliOutputMode::Json,
-            other => {
-                return Err(format!("unknown flag '{other}' for 'tournament scenarios'"));
-            }
-        }
-        i += 1;
-    }
-    Ok(CliCommand::TournamentScenarios { category, mode })
-}
-
-fn parse_tournament_corpus(args: &[String]) -> Result<CliCommand, String> {
-    let mut games_per_format: Option<u64> = None;
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--games-per-format" => {
-                games_per_format = Some(parse_u64_flag(args, &mut i, "--games-per-format")?);
-            }
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'tournament corpus'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::TournamentCorpus {
-        games_per_format,
-        seed,
-        mode,
-    })
-}
-
-fn parse_tournament_threats(args: &[String]) -> Result<CliCommand, String> {
-    let mut seats: Option<u64> = None;
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--seats" => seats = Some(parse_u64_flag(args, &mut i, "--seats")?),
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'tournament threats'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::TournamentThreats { seats, seed, mode })
-}
-
-fn parse_tournament_swiss(args: &[String]) -> Result<CliCommand, String> {
-    let mut players: Option<u64> = None;
-    let mut rounds: Option<u64> = None;
-    let mut format = "cedh".to_owned();
-    let mut seed: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--players" => players = Some(parse_u64_flag(args, &mut i, "--players")?),
-            "--rounds" => rounds = Some(parse_u64_flag(args, &mut i, "--rounds")?),
-            "--format" => {
-                let raw = take_value(args, &mut i, "--format")?;
-                match raw.as_str() {
-                    "cedh" | "commander" | "duel" | "bo3" => format = raw,
-                    other => {
-                        return Err(format!(
-                            "invalid format '{other}' (expected 'cedh', 'commander', 'duel', or 'bo3')"
-                        ));
-                    }
-                }
-            }
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'tournament swiss'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::TournamentSwiss {
-        players,
-        rounds,
-        format,
-        seed,
-        mode,
-    })
-}
-
-fn parse_deck_parse_mulligan(args: &[String]) -> Result<CliCommand, String> {
-    let mut format = "standard".to_owned();
-    let mut seed: Option<u64> = None;
-    let mut mulligans: Option<u64> = None;
-    let mut free_first = false;
-    let mut file: Option<PathBuf> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--format" => format = take_value(args, &mut i, "--format")?,
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--mulligans" => mulligans = Some(parse_u64_flag(args, &mut i, "--mulligans")?),
-            "--free-first" => free_first = true,
-            "--file" => file = Some(PathBuf::from(take_value(args, &mut i, "--file")?)),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'deck parse-mulligan'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::DeckParseMulligan {
-        format,
-        seed,
-        mulligans,
-        free_first,
-        file,
-        mode,
-    })
-}
-
-fn parse_arena_layout(args: &[String]) -> Result<CliCommand, String> {
-    let mut viewport_mode = "4p-commander".to_owned();
-    let mut clarity_mode = "cinematic_3d".to_owned();
-    let mut stress = true;
-    let mut tokens: Option<u64> = None;
-    let mut triggers: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--mode" => viewport_mode = take_value(args, &mut i, "--mode")?,
-            "--clarity" => clarity_mode = take_value(args, &mut i, "--clarity")?,
-            "--stress" => stress = true,
-            "--no-stress" => stress = false,
-            "--tokens" => tokens = Some(parse_u64_flag(args, &mut i, "--tokens")?),
-            "--triggers" => triggers = Some(parse_u64_flag(args, &mut i, "--triggers")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'arena layout'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::ArenaLayout {
-        viewport_mode,
-        clarity_mode,
-        stress,
-        tokens,
-        triggers,
-        mode,
-    })
-}
-
-fn parse_match_step(args: &[String]) -> Result<CliCommand, String> {
-    let mut format = "bo3-1v1".to_owned();
-    let mut seed: Option<u64> = None;
-    let mut clarity_mode = "tactical_flat_overlay".to_owned();
-    let mut split: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--format" => format = take_value(args, &mut i, "--format")?,
-            "--seed" => seed = Some(parse_u64_flag(args, &mut i, "--seed")?),
-            "--clarity" => clarity_mode = take_value(args, &mut i, "--clarity")?,
-            "--split" => split = Some(parse_u64_flag(args, &mut i, "--split")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'match step'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::MatchStep {
-        format,
-        seed,
-        clarity_mode,
-        split,
-        mode,
-    })
-}
-
-fn parse_bevy_3d_step(args: &[String]) -> Result<CliCommand, String> {
-    let mut tokens: Option<u64> = None;
-    let mut max_hero: Option<u64> = None;
-    let mut max_total: Option<u64> = None;
-    let mut mode = CliOutputMode::Human;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--tokens" => tokens = Some(parse_u64_flag(args, &mut i, "--tokens")?),
-            "--max-hero" => max_hero = Some(parse_u64_flag(args, &mut i, "--max-hero")?),
-            "--max-total" => max_total = Some(parse_u64_flag(args, &mut i, "--max-total")?),
-            "--json" => mode = CliOutputMode::Json,
-            other => return Err(format!("unknown flag '{other}' for 'bevy-3d step'")),
-        }
-        i += 1;
-    }
-    Ok(CliCommand::Bevy3dStep {
-        tokens,
-        max_hero,
-        max_total,
-        mode,
+fn parse_num(raw: &str, flag: &str, non_neg: bool) -> Result<f64, CliRunResult> {
+    let ok = |v: &f64| v.is_finite() && (!non_neg || *v >= 0.0);
+    raw.parse::<f64>().ok().filter(ok).ok_or_else(|| {
+        let kind = if non_neg { "non-negative" } else { "finite" };
+        usage_err(format!("invalid {kind} number for {flag} '{raw}'"))
     })
 }
 
 fn render_output(value: &Value, mode: CliOutputMode, label: &str) -> String {
+    let pretty = serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_owned());
     match mode {
-        CliOutputMode::Json => {
-            serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_owned())
-        }
-        CliOutputMode::Human => {
-            let pretty = serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_owned());
-            format!("[{label}]\n{pretty}")
-        }
+        CliOutputMode::Json => pretty,
+        CliOutputMode::Human => format!("[{label}]\n{pretty}"),
     }
 }
 
 fn check_passed_exit(value: &Value, keys: &[&str]) -> i32 {
     for key in keys {
         if let Some(flag) = value.get(*key).and_then(Value::as_bool) {
-            return if flag { 0 } else { 1 };
+            return i32::from(!flag);
         }
     }
     0
 }
 
-/// Parses and executes a CLI invocation, returning a deterministic exit code and output string.
-#[must_use]
-pub fn run_cli(args: &[String]) -> CliRunResult {
-    let cmd = match parse_args(args) {
-        Ok(c) => c,
-        Err(msg) => {
-            return CliRunResult {
-                exit_code: 2,
-                output: format!("usage error: {msg}"),
-            };
-        }
-    };
+fn exec_tool(tool: &str, args: Value, mode: CliOutputMode, pass_keys: &[&str]) -> CliRunResult {
+    match call_tool(tool, args) {
+        Ok(val) => CliRunResult {
+            exit_code: check_passed_exit(&val, pass_keys),
+            output: render_output(&val, mode, tool),
+        },
+        Err(err) => CliRunResult {
+            exit_code: 1,
+            output: match mode {
+                CliOutputMode::Json => json!({ "error": err.to_string() }).to_string(),
+                CliOutputMode::Human => format!("error ({tool}): {err}"),
+            },
+        },
+    }
+}
 
+fn exec_unit(tool: &str, mode: CliOutputMode) -> CliRunResult {
+    exec_tool(tool, json!({}), mode, &["passed"])
+}
+
+#[allow(clippy::too_many_lines)]
+fn dispatch_command(cmd: CliCommand) -> CliRunResult {
+    let b = ArgsBuilder::default;
     match cmd {
         CliCommand::Help => CliRunResult {
             exit_code: 0,
-            output: HELP_TEXT.to_owned(),
+            output: render_top_help(),
         },
         CliCommand::McpListTools { mode } => {
             let defs = list_tool_definitions();
-            let val = json!({
-                "count": defs.len(),
-                "tools": defs,
-            });
+            let val = json!({ "count": defs.len(), "tools": defs });
             CliRunResult {
                 exit_code: 0,
                 output: render_output(&val, mode, "mcp list-tools"),
@@ -2120,21 +1964,21 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             query,
             rules_path,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("query".to_owned(), json!(query));
-            if let Some(p) = rules_path {
-                let _ = payload.insert("rules_path".to_owned(), json!(p.display().to_string()));
-            }
-            exec_tool("lookup_cr_rule", Value::Object(payload), mode, &[])
-        }
+        } => exec_tool(
+            "lookup_cr_rule",
+            b().kv("query", query)
+                .opt_path("rules_path", rules_path)
+                .build(),
+            mode,
+            &[],
+        ),
         CliCommand::EngineInspect { mode } => exec_tool("inspect_game_state", json!({}), mode, &[]),
         CliCommand::EngineStep { steps, mode } => {
             exec_tool("step_simulation", json!({ "steps": steps }), mode, &[])
         }
         CliCommand::EngineLayers { preset, mode } => exec_tool(
             "explain_layers",
-            json!({ "preset": preset.as_tool_str() }),
+            json!({ "preset": val_str(preset) }),
             mode,
             &[],
         ),
@@ -2152,85 +1996,58 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             games_per_format,
             seed,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("games_per_format".to_owned(), json!(games_per_format));
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "run_corpus_suite",
-                Value::Object(payload),
-                mode,
-                &["all_passed"],
-            )
-        }
+        } => exec_tool(
+            "run_corpus_suite",
+            b().kv("games_per_format", games_per_format)
+                .opt("seed", seed)
+                .build(),
+            mode,
+            &["all_passed"],
+        ),
         CliCommand::PerfProfile {
             baseline_path,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(p) = baseline_path {
-                let _ = payload.insert("baseline_path".to_owned(), json!(p.display().to_string()));
-            }
-            exec_tool(
-                "profile_engine_perf",
-                Value::Object(payload),
-                mode,
-                &["within_budget"],
-            )
-        }
+        } => exec_tool(
+            "profile_engine_perf",
+            b().opt_path("baseline_path", baseline_path).build(),
+            mode,
+            &["within_budget"],
+        ),
         CliCommand::CiVerify {
             rules_path,
             baseline_path,
             games_per_format,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(p) = rules_path {
-                let _ = payload.insert("rules_path".to_owned(), json!(p.display().to_string()));
-            }
-            if let Some(p) = baseline_path {
-                let _ = payload.insert("baseline_path".to_owned(), json!(p.display().to_string()));
-            }
-            if let Some(g) = games_per_format {
-                let _ = payload.insert("games_per_format".to_owned(), json!(g));
-            }
-            exec_tool("verify_ci_gate", Value::Object(payload), mode, &["passed"])
-        }
+        } => exec_tool(
+            "verify_ci_gate",
+            b().opt_path("rules_path", rules_path)
+                .opt_path("baseline_path", baseline_path)
+                .opt("games_per_format", games_per_format)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::AssetValidate {
             manifest_path,
             profile,
             mode,
-        } => match fs::read_to_string(&manifest_path) {
+        } => match read_input(&manifest_path, "manifest") {
             Ok(raw) => exec_tool(
                 "validate_asset_manifest",
                 json!({ "manifest_json": raw, "distribution_profile": profile }),
                 mode,
                 &["passed"],
             ),
-            Err(err) => CliRunResult {
-                exit_code: 2,
-                output: format!(
-                    "usage error: failed to read manifest '{}': {err}",
-                    manifest_path.display()
-                ),
-            },
+            Err(res) => res,
         },
-        CliCommand::SceneInspect { scene_path, mode } => match fs::read_to_string(&scene_path) {
+        CliCommand::SceneInspect { scene_path, mode } => match read_input(&scene_path, "scene") {
             Ok(raw) => exec_tool(
                 "inspect_scene",
                 json!({ "scene_json": raw }),
                 mode,
                 &["valid"],
             ),
-            Err(err) => CliRunResult {
-                exit_code: 2,
-                output: format!(
-                    "usage error: failed to read scene '{}': {err}",
-                    scene_path.display()
-                ),
-            },
+            Err(res) => res,
         },
         CliCommand::SceneEdit {
             scene_path,
@@ -2238,56 +2055,30 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             execution,
             mode,
         } => {
-            let scene_raw = match fs::read_to_string(&scene_path) {
-                Ok(s) => s,
-                Err(err) => {
-                    return CliRunResult {
-                        exit_code: 2,
-                        output: format!(
-                            "usage error: failed to read scene '{}': {err}",
-                            scene_path.display()
-                        ),
-                    };
-                }
-            };
-            let cmd_raw = match fs::read_to_string(&command_path) {
-                Ok(s) => s,
-                Err(err) => {
-                    return CliRunResult {
-                        exit_code: 2,
-                        output: format!(
-                            "usage error: failed to read command '{}': {err}",
-                            command_path.display()
-                        ),
-                    };
-                }
+            let (Ok(scene_raw), Ok(cmd_raw)) = (
+                read_input(&scene_path, "scene"),
+                read_input(&command_path, "command"),
+            ) else {
+                return read_input(&scene_path, "scene")
+                    .and_then(|_| read_input(&command_path, "command"))
+                    .unwrap_err();
             };
             exec_tool(
                 "apply_scene_edit",
-                json!({
-                    "scene_json": scene_raw,
-                    "command_json": cmd_raw,
-                    "dry_run": execution == EditExecutionMode::DryRun,
-                }),
+                json!({ "scene_json": scene_raw, "command_json": cmd_raw, "dry_run": execution == EditExecutionMode::DryRun }),
                 mode,
                 &[],
             )
         }
         CliCommand::SceneValidateScript { graph_path, mode } => {
-            match fs::read_to_string(&graph_path) {
+            match read_input(&graph_path, "script graph") {
                 Ok(raw) => exec_tool(
                     "validate_script_graph",
                     json!({ "script_graph_json": raw }),
                     mode,
                     &["valid"],
                 ),
-                Err(err) => CliRunResult {
-                    exit_code: 2,
-                    output: format!(
-                        "usage error: failed to read script graph '{}': {err}",
-                        graph_path.display()
-                    ),
-                },
+                Err(res) => res,
             }
         }
         CliCommand::SceneGizmo {
@@ -2299,39 +2090,22 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             snap_step,
             mode,
         } => {
-            let delta_num = match delta.parse::<f64>() {
-                Ok(v) if v.is_finite() => v,
-                _ => {
-                    return CliRunResult {
-                        exit_code: 2,
-                        output: format!("usage error: invalid finite number for --delta '{delta}'"),
-                    };
-                }
+            let delta_num = match parse_num(&delta, "--delta", false) {
+                Ok(v) => v,
+                Err(r) => return r,
             };
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert(
-                "scene_path".to_owned(),
-                json!(scene_path.display().to_string()),
-            );
-            let _ = payload.insert("node_id".to_owned(), json!(node_id));
-            let _ = payload.insert("mode".to_owned(), json!(gizmo_mode));
-            let _ = payload.insert("axis".to_owned(), json!(axis));
-            let _ = payload.insert("delta".to_owned(), json!(delta_num));
-            if let Some(step_raw) = snap_step {
-                let step_num = match step_raw.parse::<f64>() {
-                    Ok(v) if v.is_finite() && v >= 0.0 => v,
-                    _ => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!(
-                                "usage error: invalid non-negative number for --snap-step '{step_raw}'"
-                            ),
-                        };
-                    }
-                };
-                let _ = payload.insert("snap_step".to_owned(), json!(step_num));
-            }
-            exec_tool("apply_gizmo_edit", Value::Object(payload), mode, &[])
+            let args = match b()
+                .path("scene_path", &scene_path)
+                .kv("node_id", node_id)
+                .kv("mode", gizmo_mode)
+                .kv("axis", axis)
+                .kv("delta", delta_num)
+                .opt_num("snap_step", snap_step, "--snap-step", true)
+            {
+                Ok(ab) => ab.build(),
+                Err(r) => return r,
+            };
+            exec_tool("apply_gizmo_edit", args, mode, &[])
         }
         CliCommand::RenderCheck { profile, mode } => exec_tool(
             "select_render_tier",
@@ -2345,59 +2119,29 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             gesture,
             mode,
         } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(raw) = source_scale {
-                let val = match raw.parse::<f64>() {
-                    Ok(v) if v.is_finite() => v,
-                    _ => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!(
-                                "usage error: invalid finite number for --source-scale '{raw}'"
-                            ),
-                        };
-                    }
-                };
-                let _ = payload.insert("source_scale".to_owned(), json!(val));
-            }
-            if let Some(raw) = target_scale {
-                let val = match raw.parse::<f64>() {
-                    Ok(v) if v.is_finite() => v,
-                    _ => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!(
-                                "usage error: invalid finite number for --target-scale '{raw}'"
-                            ),
-                        };
-                    }
-                };
-                let _ = payload.insert("target_scale".to_owned(), json!(val));
-            }
-            if let Some(g) = gesture {
-                let _ = payload.insert("gesture".to_owned(), json!(g));
-            }
-            exec_tool(
-                "retarget_humanoid_clip",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
+            let args = match b()
+                .opt_num("source_scale", source_scale, "--source-scale", false)
+                .and_then(|ab| ab.opt_num("target_scale", target_scale, "--target-scale", false))
+            {
+                Ok(ab) => ab.opt("gesture", gesture).build(),
+                Err(r) => return r,
+            };
+            exec_tool("retarget_humanoid_clip", args, mode, &["passed"])
         }
         CliCommand::CardsInspect {
             set,
             draft_sim,
             seed,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("set".to_owned(), json!(set));
-            let _ = payload.insert("draft_sim".to_owned(), json!(draft_sim));
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool("inspect_hsr_set", Value::Object(payload), mode, &[])
-        }
+        } => exec_tool(
+            "inspect_hsr_set",
+            b().kv("set", set)
+                .kv("draft_sim", draft_sim)
+                .opt("seed", seed)
+                .build(),
+            mode,
+            &[],
+        ),
         CliCommand::CardsGenerate {
             set,
             out_dir,
@@ -2406,12 +2150,11 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             mode,
         } => exec_tool(
             "generate_card_assets",
-            json!({
-                "set": set,
-                "out_dir": out_dir.display().to_string(),
-                "scope": scope,
-                "profile": profile,
-            }),
+            b().kv("set", set)
+                .path("out_dir", &out_dir)
+                .kv("scope", scope)
+                .kv("profile", profile)
+                .build(),
             mode,
             &["passed"],
         ),
@@ -2422,22 +2165,17 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             out_rust,
             lanes,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert(
-                "input_path".to_owned(),
-                json!(input_path.display().to_string()),
-            );
-            let _ = payload.insert("format".to_owned(), json!(format));
-            let _ = payload.insert("lane_count".to_owned(), json!(lanes));
-            if let Some(p) = out_worklist {
-                let _ = payload.insert("out_worklist".to_owned(), json!(p.display().to_string()));
-            }
-            if let Some(p) = out_rust {
-                let _ = payload.insert("out_rust".to_owned(), json!(p.display().to_string()));
-            }
-            exec_tool("import_mtg_set", Value::Object(payload), mode, &[])
-        }
+        } => exec_tool(
+            "import_mtg_set",
+            b().path("input_path", &input_path)
+                .kv("format", format)
+                .kv("lane_count", lanes)
+                .opt_path("out_worklist", out_worklist)
+                .opt_path("out_rust", out_rust)
+                .build(),
+            mode,
+            &[],
+        ),
         CliCommand::ImportWorklist {
             input_path,
             format,
@@ -2445,11 +2183,10 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             mode,
         } => exec_tool(
             "plan_swarm_rule_worklist",
-            json!({
-                "input_path": input_path.display().to_string(),
-                "format": format,
-                "lanes": lanes,
-            }),
+            b().path("input_path", &input_path)
+                .kv("format", format)
+                .kv("lanes", lanes)
+                .build(),
             mode,
             &[],
         ),
@@ -2459,74 +2196,43 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             virtual_prefix,
             max_non_lfs_bytes,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("dir".to_owned(), json!(dir.display().to_string()));
-            let _ = payload.insert("max_non_lfs_bytes".to_owned(), json!(max_non_lfs_bytes));
-            if let Some(p) = gitattributes_path {
-                let _ = payload.insert(
-                    "gitattributes_path".to_owned(),
-                    json!(p.display().to_string()),
-                );
-            }
-            if let Some(prefix) = virtual_prefix {
-                let _ = payload.insert("virtual_prefix".to_owned(), json!(prefix));
-            }
-            exec_tool(
-                "audit_lfs_assets",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "audit_lfs_assets",
+            b().path("dir", &dir)
+                .kv("max_non_lfs_bytes", max_non_lfs_bytes)
+                .opt_path("gitattributes_path", gitattributes_path)
+                .opt("virtual_prefix", virtual_prefix)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::DiffRender {
             resolution,
             out_heatmaps,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(res) = resolution {
-                let _ = payload.insert("resolution".to_owned(), json!(res));
-            }
-            if let Some(dir) = out_heatmaps {
-                let _ = payload.insert(
-                    "heatmap_out_dir".to_owned(),
-                    json!(dir.display().to_string()),
-                );
-            }
-            exec_tool(
-                "run_render_diff_suite",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "run_render_diff_suite",
+            b().opt("resolution", resolution)
+                .opt_path("heatmap_out_dir", out_heatmaps)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::DiffGameplay {
             fuzz_seeds,
             steps,
             seed,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(n) = fuzz_seeds {
-                let _ = payload.insert("seed_count".to_owned(), json!(n));
-            }
-            if let Some(s) = steps {
-                let _ = payload.insert("steps_per_seed".to_owned(), json!(s));
-            }
-            if let Some(b) = seed {
-                let _ = payload.insert("base_seed".to_owned(), json!(b));
-            }
-            exec_tool(
-                "run_gameplay_diff_suite",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::DiffGui { mode } => {
-            exec_tool("run_gui_diff_suite", json!({}), mode, &["passed"])
-        }
+        } => exec_tool(
+            "run_gameplay_diff_suite",
+            b().opt("seed_count", fuzz_seeds)
+                .opt("steps_per_seed", steps)
+                .opt("base_seed", seed)
+                .build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::DiffGui { mode } => exec_unit("run_gui_diff_suite", mode),
         CliCommand::DiffCompareFrames {
             scene,
             render_mode,
@@ -2534,32 +2240,16 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             perturbation,
             mode,
         } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("scene".to_owned(), json!(scene));
-            let _ = payload.insert("mode".to_owned(), json!(render_mode));
-            if let Some(res) = resolution {
-                let _ = payload.insert("resolution".to_owned(), json!(res));
-            }
-            if let Some(p_raw) = perturbation {
-                let p_num = match p_raw.parse::<f64>() {
-                    Ok(v) if v.is_finite() && v >= 0.0 => v,
-                    _ => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!(
-                                "usage error: invalid non-negative number for --perturbation '{p_raw}'"
-                            ),
-                        };
-                    }
-                };
-                let _ = payload.insert("perturbation".to_owned(), json!(p_num));
-            }
-            exec_tool(
-                "compare_render_frames",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
+            let args = match b()
+                .kv("scene", scene)
+                .kv("mode", render_mode)
+                .opt("resolution", resolution)
+                .opt_num("perturbation", perturbation, "--perturbation", true)
+            {
+                Ok(ab) => ab.build(),
+                Err(r) => return r,
+            };
+            exec_tool("compare_render_frames", args, mode, &["passed"])
         }
         CliCommand::CampaignInspect { world, mode } => exec_tool(
             "inspect_campaign_state",
@@ -2575,12 +2265,11 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             mode,
         } => exec_tool(
             "bake_production_assets",
-            json!({
-                "set": set,
-                "out_dir": out_dir.display().to_string(),
-                "scope": scope,
-                "profile": profile,
-            }),
+            b().kv("set", set)
+                .path("out_dir", &out_dir)
+                .kv("scope", scope)
+                .kv("profile", profile)
+                .build(),
             mode,
             &["passed"],
         ),
@@ -2589,77 +2278,44 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             batch_size,
             scale,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(n) = lanes {
-                let _ = payload.insert("lanes".to_owned(), json!(n));
-            }
-            if let Some(b) = batch_size {
-                let _ = payload.insert("batch_size".to_owned(), json!(b));
-            }
-            if let Some(s) = scale {
-                let _ = payload.insert("scale".to_owned(), json!(s));
-            }
-            exec_tool(
-                "run_bulk_mtg_campaign",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "run_bulk_mtg_campaign",
+            b().opt("lanes", lanes)
+                .opt("batch_size", batch_size)
+                .opt("scale", scale)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::AssetsLfsPlan {
             source_dir,
             set_slug,
             stage_dir,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert(
-                "source_dir".to_owned(),
-                json!(source_dir.display().to_string()),
-            );
-            let _ = payload.insert("set_slug".to_owned(), json!(set_slug));
-            if let Some(sd) = stage_dir {
-                let _ = payload.insert("stage_dir".to_owned(), json!(sd.display().to_string()));
-            }
-            exec_tool(
-                "plan_lfs_publish",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "plan_lfs_publish",
+            b().path("source_dir", &source_dir)
+                .kv("set_slug", set_slug)
+                .opt_path("stage_dir", stage_dir)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::DiffGpuGolden {
             out_dir,
             resolution,
             perturbation,
             mode,
         } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("out_dir".to_owned(), json!(out_dir.display().to_string()));
-            if let Some(res) = resolution {
-                let _ = payload.insert("resolution".to_owned(), json!(res));
-            }
-            if let Some(p_raw) = perturbation {
-                let p_num = match p_raw.parse::<f64>() {
-                    Ok(v) if v.is_finite() && v >= 0.0 => v,
-                    _ => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!(
-                                "usage error: invalid non-negative number for --perturbation '{p_raw}'"
-                            ),
-                        };
-                    }
-                };
-                let _ = payload.insert("perturbation".to_owned(), json!(p_num));
-            }
-            exec_tool(
-                "ratchet_gpu_goldens",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
+            let args = match b()
+                .path("out_dir", &out_dir)
+                .opt("resolution", resolution)
+                .opt_num("perturbation", perturbation, "--perturbation", true)
+            {
+                Ok(ab) => ab.build(),
+                Err(r) => return r,
+            };
+            exec_tool("ratchet_gpu_goldens", args, mode, &["passed"])
         }
         CliCommand::TournamentScenarios { category, mode } => exec_tool(
             "run_tournament_scenarios",
@@ -2671,61 +2327,36 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             games_per_format,
             seed,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(g) = games_per_format {
-                let _ = payload.insert("games_per_format".to_owned(), json!(g));
-            }
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "run_multiplayer_corpus",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::TournamentThreats { seats, seed, mode } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(n) = seats {
-                let _ = payload.insert("seats".to_owned(), json!(n));
-            }
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "evaluate_table_threats",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "run_multiplayer_corpus",
+            b().opt("games_per_format", games_per_format)
+                .opt("seed", seed)
+                .build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::TournamentThreats { seats, seed, mode } => exec_tool(
+            "evaluate_table_threats",
+            b().opt("seats", seats).opt("seed", seed).build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::TournamentSwiss {
             players,
             rounds,
             format,
             seed,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(p) = players {
-                let _ = payload.insert("players".to_owned(), json!(p));
-            }
-            if let Some(r) = rounds {
-                let _ = payload.insert("rounds".to_owned(), json!(r));
-            }
-            let _ = payload.insert("format".to_owned(), json!(format));
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "run_swiss_tournament",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "run_swiss_tournament",
+            b().kv("format", format)
+                .opt("players", players)
+                .opt("rounds", rounds)
+                .opt("seed", seed)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::DeckParseMulligan {
             format,
             seed,
@@ -2734,22 +2365,16 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             file,
             mode,
         } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("format".to_owned(), json!(format));
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            if let Some(m) = mulligans {
-                let _ = payload.insert("mulligans".to_owned(), json!(m));
-            }
+            let mut ab = b()
+                .kv("format", format)
+                .opt("seed", seed)
+                .opt("mulligans", mulligans);
             if free_first {
-                let _ = payload.insert("free_first_mulligan".to_owned(), json!(true));
+                ab = ab.kv("free_first_mulligan", true);
             }
             if let Some(path) = file {
                 match fs::read_to_string(&path) {
-                    Ok(text) => {
-                        let _ = payload.insert("decklist_text".to_owned(), json!(text));
-                    }
+                    Ok(text) => ab = ab.kv("decklist_text", text),
                     Err(err) => {
                         return CliRunResult {
                             exit_code: 1,
@@ -2758,12 +2383,7 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
                     }
                 }
             }
-            exec_tool(
-                "parse_decklist_and_mulligan",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
+            exec_tool("parse_decklist_and_mulligan", ab.build(), mode, &["passed"])
         }
         CliCommand::ArenaLayout {
             viewport_mode,
@@ -2772,188 +2392,98 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             tokens,
             triggers,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("mode".to_owned(), json!(viewport_mode));
-            let _ = payload.insert("clarity_mode".to_owned(), json!(clarity_mode));
-            let _ = payload.insert("token_swarm_stress".to_owned(), json!(stress));
-            if let Some(t) = tokens {
-                let _ = payload.insert("token_count".to_owned(), json!(t));
-            }
-            if let Some(tr) = triggers {
-                let _ = payload.insert("stacked_triggers".to_owned(), json!(tr));
-            }
-            exec_tool(
-                "render_arena_table_layout",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "render_arena_table_layout",
+            b().kv("mode", viewport_mode)
+                .kv("clarity_mode", clarity_mode)
+                .kv("token_swarm_stress", stress)
+                .opt("token_count", tokens)
+                .opt("stacked_triggers", triggers)
+                .build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::MatchStep {
             format,
             seed,
             clarity_mode,
             split,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            let _ = payload.insert("format".to_owned(), json!(format));
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            let _ = payload.insert("clarity_mode".to_owned(), json!(clarity_mode));
-            if let Some(sp) = split {
-                let _ = payload.insert("split_token_count".to_owned(), json!(sp));
-            }
-            exec_tool(
-                "step_interactive_match",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::ArenaParity { mode } => {
-            exec_tool("check_arena_parity_matrix", json!({}), mode, &["passed"])
-        }
+        } => exec_tool(
+            "step_interactive_match",
+            b().kv("format", format)
+                .kv("clarity_mode", clarity_mode)
+                .opt("seed", seed)
+                .opt("split_token_count", split)
+                .build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::ArenaParity { mode } => exec_unit("check_arena_parity_matrix", mode),
         CliCommand::Bevy3dStep {
             tokens,
             max_hero,
             max_total,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(t) = tokens {
-                let _ = payload.insert("token_count".to_owned(), json!(t));
-            }
-            if let Some(h) = max_hero {
-                let _ = payload.insert("max_hero_3d_models".to_owned(), json!(h));
-            }
-            if let Some(tot) = max_total {
-                let _ = payload.insert("max_total_3d_entities".to_owned(), json!(tot));
-            }
-            exec_tool(
-                "step_bevy_table_3d_scene",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::MechanicsVerify { mode } => {
-            exec_tool("verify_rules_mechanics_suite", json!({}), mode, &["passed"])
-        }
-        CliCommand::LobbySimulate { mode } => exec_tool(
-            "simulate_commander_lobby_session",
-            json!({}),
+        } => exec_tool(
+            "step_bevy_table_3d_scene",
+            b().opt("token_count", tokens)
+                .opt("max_hero_3d_models", max_hero)
+                .opt("max_total_3d_entities", max_total)
+                .build(),
             mode,
             &["passed"],
         ),
-        CliCommand::StoryRun { mode } => {
-            exec_tool("run_story_tutorial_encounter", json!({}), mode, &["passed"])
-        }
-        CliCommand::AudioStep { mode } => {
-            exec_tool("step_audio_director", json!({}), mode, &["passed"])
-        }
-        CliCommand::AudioLicenseAudit { profile, mode } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(p) = profile {
-                let _ = payload.insert("distribution_profile".to_owned(), json!(p));
-            }
-            exec_tool(
-                "audit_commercial_audio_gate",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::VoiceResolve { mode } => {
-            exec_tool("resolve_voice_cast_cue", json!({}), mode, &["passed"])
-        }
-        CliCommand::VfxCompile { mode } => {
-            exec_tool("compile_vfx_choreography", json!({}), mode, &["passed"])
-        }
+        CliCommand::MechanicsVerify { mode } => exec_unit("verify_rules_mechanics_suite", mode),
+        CliCommand::LobbySimulate { mode } => exec_unit("simulate_commander_lobby_session", mode),
+        CliCommand::StoryRun { mode } => exec_unit("run_story_tutorial_encounter", mode),
+        CliCommand::AudioStep { mode } => exec_unit("step_audio_director", mode),
+        CliCommand::AudioLicenseAudit { profile, mode } => exec_tool(
+            "audit_commercial_audio_gate",
+            b().opt("distribution_profile", profile).build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::VoiceResolve { mode } => exec_unit("resolve_voice_cast_cue", mode),
+        CliCommand::VfxCompile { mode } => exec_unit("compile_vfx_choreography", mode),
         CliCommand::RoguelikeSimulate {
             seed,
             ascension,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            if let Some(a) = ascension {
-                let _ = payload.insert("ascension".to_owned(), json!(a));
-            }
-            exec_tool(
-                "simulate_roguelike_run",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "simulate_roguelike_run",
+            b().opt("seed", seed).opt("ascension", ascension).build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::RoguelikeVerifyDaily {
             seed_key,
             actions_json,
             mode,
         } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(key) = seed_key {
-                let _ = payload.insert("seed_key".to_owned(), json!(key));
-            }
-            if let Some(raw) = actions_json {
-                let parsed: Value = match serde_json::from_str(&raw) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!("usage error: invalid JSON for '--actions': {err}"),
-                        };
-                    }
+            let args =
+                match b()
+                    .opt("seed_key", seed_key)
+                    .opt_json("actions", actions_json, "--actions")
+                {
+                    Ok(ab) => ab.build(),
+                    Err(r) => return r,
                 };
-                let _ = payload.insert("actions".to_owned(), parsed);
-            }
-            exec_tool(
-                "verify_daily_challenge_seed",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
+            exec_tool("verify_daily_challenge_seed", args, mode, &["passed"])
         }
-        CliCommand::PvpveSimulate { seed, mode } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "simulate_pvpve_raccoon_betrayal",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::MetaEvaluate { mode } => {
-            exec_tool("evaluate_meta_progression", json!({}), mode, &["passed"])
-        }
+        CliCommand::PvpveSimulate { seed, mode } => exec_tool(
+            "simulate_pvpve_raccoon_betrayal",
+            b().opt("seed", seed).build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::MetaEvaluate { mode } => exec_unit("evaluate_meta_progression", mode),
         CliCommand::CardsFactory { cards_json, mode } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(raw) = cards_json {
-                let parsed: Value = match serde_json::from_str(&raw) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        return CliRunResult {
-                            exit_code: 2,
-                            output: format!("usage error: invalid JSON for '--cards': {err}"),
-                        };
-                    }
-                };
-                let _ = payload.insert("cards".to_owned(), parsed);
-            }
-            exec_tool(
-                "compile_universal_card_batch",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
+            let args = match b().opt_json("cards", cards_json, "--cards") {
+                Ok(ab) => ab.build(),
+                Err(r) => return r,
+            };
+            exec_tool("compile_universal_card_batch", args, mode, &["passed"])
         }
         CliCommand::RenderViewportPlan {
             target,
@@ -2961,248 +2491,102 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             height,
             heroes,
             mode,
-        } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(t) = target {
-                let _ = payload.insert("target".to_owned(), json!(t));
-            }
-            if let Some(w) = width {
-                let _ = payload.insert("width".to_owned(), json!(w));
-            }
-            if let Some(h) = height {
-                let _ = payload.insert("height".to_owned(), json!(h));
-            }
-            if let Some(hc) = heroes {
-                let _ = payload.insert("hero_3d_count".to_owned(), json!(hc));
-            }
-            exec_tool(
-                "plan_viewport_render_graph",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::QaExtendedSoak { seed, mode } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "run_extended_qa_soak",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
-        CliCommand::QaReadiness { seed, mode } => {
-            let mut payload = serde_json::Map::new();
-            if let Some(s) = seed {
-                let _ = payload.insert("seed".to_owned(), json!(s));
-            }
-            exec_tool(
-                "check_release_readiness_scorecard",
-                Value::Object(payload),
-                mode,
-                &["passed"],
-            )
-        }
+        } => exec_tool(
+            "plan_viewport_render_graph",
+            b().opt("target", target)
+                .opt("width", width)
+                .opt("height", height)
+                .opt("hero_3d_count", heroes)
+                .build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::QaExtendedSoak { seed, mode } => exec_tool(
+            "run_extended_qa_soak",
+            b().opt("seed", seed).build(),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::QaReadiness { seed, mode } => exec_tool(
+            "check_release_readiness_scorecard",
+            b().opt("seed", seed).build(),
+            mode,
+            &["passed"],
+        ),
         CliCommand::RenderWgpuDescriptors { mode } => {
-            exec_tool("build_wgpu_pass_descriptors", json!({}), mode, &["passed"])
+            exec_unit("build_wgpu_pass_descriptors", mode)
         }
-        CliCommand::ImportMultiSetPlan { mode } => {
-            exec_tool("run_multi_set_ingest_plan", json!({}), mode, &["passed"])
+        CliCommand::ImportMultiSetPlan { mode } => exec_unit("run_multi_set_ingest_plan", mode),
+        CliCommand::SpectatorBroadcast { mode } => exec_unit("simulate_spectator_broadcast", mode),
+        CliCommand::QaG25Readiness { mode } => exec_unit("check_g25_platform_readiness", mode),
+        CliCommand::ClientLoop { mode } => exec_unit("run_live_client_loop", mode),
+        CliCommand::TheaterPlay { mode } => exec_unit("run_stage3d_theater_player", mode),
+        CliCommand::PlaytestCommanderAi { mode } => exec_unit("run_commander_ai_playtest", mode),
+        CliCommand::QaG26Readiness { mode } => {
+            exec_unit("check_g26_playable_vertical_readiness", mode)
         }
-        CliCommand::SpectatorBroadcast { mode } => {
-            exec_tool("simulate_spectator_broadcast", json!({}), mode, &["passed"])
+        CliCommand::CardsExpansionAudit { mode } => exec_unit("audit_hsr_planar_expansion", mode),
+        CliCommand::NetSessionSync { mode } => exec_unit("run_net_session_sync", mode),
+        CliCommand::ArenaTelemetryHud { mode } => exec_unit("run_arena_telemetry_hud", mode),
+        CliCommand::QaG27Readiness { mode } => {
+            exec_unit("check_g27_expansion_sync_hud_readiness", mode)
         }
-        CliCommand::QaG25Readiness { mode } => {
-            exec_tool("check_g25_platform_readiness", json!({}), mode, &["passed"])
+        CliCommand::GpuArenaVerify { mode } => exec_unit("verify_gpu_arena_lifecycle", mode),
+        CliCommand::FormalInvariants { mode } => exec_unit("run_formal_invariant_suite", mode),
+        CliCommand::LoomAudit { mode } => exec_unit("run_loom_concurrency_audit", mode),
+        CliCommand::FormalProofRatchet { mode } => exec_unit("check_proof_ratchet_summary", mode),
+        CliCommand::QaG28Readiness { mode } => {
+            exec_unit("check_g28_formal_verification_readiness", mode)
         }
-        CliCommand::ClientLoop { mode } => {
-            exec_tool("run_live_client_loop", json!({}), mode, &["passed"])
+        CliCommand::ShaderValidate { mode } => exec_unit("validate_all_wgsl_shaders", mode),
+        CliCommand::RenderBevyGraph { mode } => exec_unit("inspect_bevy_render_graph", mode),
+        CliCommand::GpuOffscreenCapture { mode } => exec_unit("run_offscreen_gpu_capture", mode),
+        CliCommand::QaG29Readiness { mode } => exec_unit("check_g29_renderer_readiness", mode),
+        CliCommand::FrontierDvsm { mode } => exec_unit("evaluate_dvsm_view_synthesis", mode),
+        CliCommand::FrontierDiffusionRelight { mode } => {
+            exec_unit("build_diffusion_relight_manifest", mode)
         }
-        CliCommand::TheaterPlay { mode } => {
-            exec_tool("run_stage3d_theater_player", json!({}), mode, &["passed"])
+        CliCommand::FrontierLssBrdf { mode } => exec_unit("audit_lss_and_coop_vec_brdf", mode),
+        CliCommand::QaG30Readiness { mode } => {
+            exec_unit("check_g30_neural_frontier_readiness", mode)
         }
-        CliCommand::PlaytestCommanderAi { mode } => {
-            exec_tool("run_commander_ai_playtest", json!({}), mode, &["passed"])
+        CliCommand::VgeomLodCut { mode } => exec_unit("build_meshlet_dag_and_lod_cut", mode),
+        CliCommand::VgeomPoolAudit { mode } => exec_unit("audit_skinned_meshlet_pool", mode),
+        CliCommand::StreamingVtPlan { mode } => exec_unit("plan_virtual_texture_streaming", mode),
+        CliCommand::QaG31Readiness { mode } => {
+            exec_unit("check_g31_vgeom_streaming_readiness", mode)
         }
-        CliCommand::QaG26Readiness { mode } => exec_tool(
-            "check_g26_playable_vertical_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::CardsExpansionAudit { mode } => {
-            exec_tool("audit_hsr_planar_expansion", json!({}), mode, &["passed"])
+        CliCommand::SolariPolicy { mode } => exec_unit("evaluate_solari_lighting_policy", mode),
+        CliCommand::SolariPsrAudit { mode } => exec_unit("audit_solari_dual_tlas_and_psr", mode),
+        CliCommand::SolariEnvmapVrpt { mode } => {
+            exec_unit("plan_envmap_cdf_and_vrpt_clusters", mode)
         }
-        CliCommand::NetSessionSync { mode } => {
-            exec_tool("run_net_session_sync", json!({}), mode, &["passed"])
+        CliCommand::QaG32Readiness { mode } => {
+            exec_unit("check_g32_solari_lighting_readiness", mode)
         }
-        CliCommand::ArenaTelemetryHud { mode } => {
-            exec_tool("run_arena_telemetry_hud", json!({}), mode, &["passed"])
-        }
-        CliCommand::QaG27Readiness { mode } => exec_tool(
-            "check_g27_expansion_sync_hud_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::GpuArenaVerify { mode } => {
-            exec_tool("verify_gpu_arena_lifecycle", json!({}), mode, &["passed"])
-        }
-        CliCommand::FormalInvariants { mode } => {
-            exec_tool("run_formal_invariant_suite", json!({}), mode, &["passed"])
-        }
-        CliCommand::LoomAudit { mode } => {
-            exec_tool("run_loom_concurrency_audit", json!({}), mode, &["passed"])
-        }
-        CliCommand::FormalProofRatchet { mode } => {
-            exec_tool("check_proof_ratchet_summary", json!({}), mode, &["passed"])
-        }
-        CliCommand::QaG28Readiness { mode } => exec_tool(
-            "check_g28_formal_verification_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::ShaderValidate { mode } => {
-            exec_tool("validate_all_wgsl_shaders", json!({}), mode, &["passed"])
-        }
-        CliCommand::RenderBevyGraph { mode } => {
-            exec_tool("inspect_bevy_render_graph", json!({}), mode, &["passed"])
-        }
-        CliCommand::GpuOffscreenCapture { mode } => {
-            exec_tool("run_offscreen_gpu_capture", json!({}), mode, &["passed"])
-        }
-        CliCommand::QaG29Readiness { mode } => {
-            exec_tool("check_g29_renderer_readiness", json!({}), mode, &["passed"])
-        }
-        CliCommand::FrontierDvsm { mode } => {
-            exec_tool("evaluate_dvsm_view_synthesis", json!({}), mode, &["passed"])
-        }
-        CliCommand::FrontierDiffusionRelight { mode } => exec_tool(
-            "build_diffusion_relight_manifest",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::FrontierLssBrdf { mode } => {
-            exec_tool("audit_lss_and_coop_vec_brdf", json!({}), mode, &["passed"])
-        }
-        CliCommand::QaG30Readiness { mode } => exec_tool(
-            "check_g30_neural_frontier_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::VgeomLodCut { mode } => exec_tool(
-            "build_meshlet_dag_and_lod_cut",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::VgeomPoolAudit { mode } => {
-            exec_tool("audit_skinned_meshlet_pool", json!({}), mode, &["passed"])
-        }
-        CliCommand::StreamingVtPlan { mode } => exec_tool(
-            "plan_virtual_texture_streaming",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::QaG31Readiness { mode } => exec_tool(
-            "check_g31_vgeom_streaming_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::SolariPolicy { mode } => exec_tool(
-            "evaluate_solari_lighting_policy",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::SolariPsrAudit { mode } => exec_tool(
-            "audit_solari_dual_tlas_and_psr",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::SolariEnvmapVrpt { mode } => exec_tool(
-            "plan_envmap_cdf_and_vrpt_clusters",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::QaG32Readiness { mode } => exec_tool(
-            "check_g32_solari_lighting_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::EcsVerifySchedule { mode } => exec_tool(
-            "verify_ecs_schedule_soundness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::SwarmsSoak { mode } => {
-            exec_tool("simulate_gpu_ecs_swarm_soak", json!({}), mode, &["passed"])
-        }
+        CliCommand::EcsVerifySchedule { mode } => exec_unit("verify_ecs_schedule_soundness", mode),
+        CliCommand::SwarmsSoak { mode } => exec_unit("simulate_gpu_ecs_swarm_soak", mode),
         CliCommand::SwarmsFramestatAudit { mode } => {
-            exec_tool("audit_gpu_ecs_framestat_ring", json!({}), mode, &["passed"])
+            exec_unit("audit_gpu_ecs_framestat_ring", mode)
         }
-        CliCommand::QaG33Readiness { mode } => exec_tool(
-            "check_g33_formal_ecs_swarms_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::RulesFullAudit { mode } => {
-            exec_tool("audit_mtg_full_rules_parity", json!({}), mode, &["passed"])
+        CliCommand::QaG33Readiness { mode } => {
+            exec_unit("check_g33_formal_ecs_swarms_readiness", mode)
         }
-        CliCommand::ArenaPlayableSlice { mode } => exec_tool(
-            "run_playable_arena_vertical_slice",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::StoryCampaignAudit { mode } => exec_tool(
-            "audit_hsr_story_campaign_complete",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-        CliCommand::QaG34Readiness { mode } => exec_tool(
-            "check_g34_full_rules_and_campaign_readiness",
-            json!({}),
-            mode,
-            &["passed"],
-        ),
-    }
-}
-
-fn exec_tool(
-    tool_name: &str,
-    args: Value,
-    mode: CliOutputMode,
-    pass_keys: &[&str],
-) -> CliRunResult {
-    match call_tool(tool_name, args) {
-        Ok(val) => {
-            let exit_code = check_passed_exit(&val, pass_keys);
-            CliRunResult {
-                exit_code,
-                output: render_output(&val, mode, tool_name),
-            }
+        CliCommand::RulesFullAudit { mode } => exec_unit("audit_mtg_full_rules_parity", mode),
+        CliCommand::ArenaPlayableSlice { mode } => {
+            exec_unit("run_playable_arena_vertical_slice", mode)
         }
-        Err(err) => CliRunResult {
-            exit_code: 1,
-            output: match mode {
-                CliOutputMode::Json => json!({ "error": err.to_string() }).to_string(),
-                CliOutputMode::Human => format!("error ({tool_name}): {err}"),
-            },
-        },
+        CliCommand::StoryCampaignAudit { mode } => {
+            exec_unit("audit_hsr_story_campaign_complete", mode)
+        }
+        CliCommand::QaG34Readiness { mode } => {
+            exec_unit("check_g34_full_rules_and_campaign_readiness", mode)
+        }
+        CliCommand::ShellShowcase { mode } => exec_unit("run_playable_shell_showcase", mode),
+        CliCommand::RulesExactDag { mode } => exec_unit("verify_exact_replacement_dag", mode),
+        CliCommand::FormalG35Expansion { mode } => exec_unit("audit_g35_formal_expansion", mode),
+        CliCommand::QaG35Readiness { mode } => {
+            exec_unit("check_g35_clap_shell_and_exact_dag_readiness", mode)
+        }
     }
 }

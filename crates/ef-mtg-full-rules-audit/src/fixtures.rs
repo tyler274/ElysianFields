@@ -667,20 +667,17 @@ fn run_replacement_fixtures() -> Vec<FixtureResult> {
             ReplacementChoiceOrder::ByRuleId,
             3,
         ),
-        // Note: `ef-mtg-subgames::resolve_replacement_chain` uses greedy one-step lookahead on
-        // `next_mag`: for `amount=3`, `3*2=6 > 3+1=4`, so MaximizeFirst picks `*2` first (`7`)
-        // and MinimizeFirst picks `+1` first (`8`). Documented explicitly for upstream follow-up.
         (
             "repl_04_ds_hs_3_max",
             3,
             ReplacementChoiceOrder::MaximizeFirst,
-            7,
+            8,
         ),
         (
             "repl_05_ds_hs_3_min",
             3,
             ReplacementChoiceOrder::MinimizeFirst,
-            8,
+            7,
         ),
         (
             "repl_06_ds_hs_0_noop",

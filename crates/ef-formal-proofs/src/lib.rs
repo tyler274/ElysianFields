@@ -3,6 +3,7 @@
 
 pub mod engine_proofs;
 pub mod net_ui_proofs;
+pub mod render_stream_proofs;
 
 use ef_match_controller::fnv1a_64;
 use ef_mtg_rules::LETHAL_COMMANDER_DAMAGE;
@@ -16,9 +17,14 @@ pub use net_ui_proofs::{
     BoundedClientQueue, BoundedUiHistory, ContrastCheckModel, MAX_SCALED_LUMINANCE,
     NetUiProofError, REDACTION_VIEW_BYTES, RedactionViewModel, SpoilerGateModel, UiMode,
 };
+pub use render_stream_proofs::{
+    CLUSTER_PAGE_BYTES, DESKTOP_UPLOAD_BUDGET_BYTES, FencePinnedLruModel,
+    GPU_ECS_WORKGROUP_SIZE_1D, GpuEcsSwarmCounter, MOBILE_UPLOAD_BUDGET_BYTES, MeshletPagePool,
+    RenderProofError, StreamingBudgetLedger, VrptRayBudgetModel, ceil_div_checked,
+};
 
 /// Total number of bounded `#[kani::proof]` harnesses defined in this crate.
-pub const KANI_HARNESS_COUNT: usize = 10;
+pub const KANI_HARNESS_COUNT: usize = 15;
 
 /// Result entry for a single modeled invariant exercised in [`run_formal_proofs_showcase`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

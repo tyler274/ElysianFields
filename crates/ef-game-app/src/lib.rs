@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty-three vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty-four vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -103,6 +103,13 @@
 //!     416 unique cards, Spoiler Firewall, Commercial narrator fallback & 0 ms skip)
 //!     (`ef-mtg-full-rules-audit`, `ef-arena-playable-slice`,
 //!     `ef-hsr-story-campaign-complete`)
+//! 24. Declarative `clap 4.6` playable shell & exact CR 616 replacement DAG solver:
+//!     6-mode launcher, `SaveProfileV1` atomic backup recovery, keyboard parity,
+//!     `0 ms` instant skip, Desktop & Mobile/WebGPU streaming budgets, Spoiler
+//!     Firewall archive block, *Doubling Season* + *Hardened Scales* exact global
+//!     optima (`8`/`7` at `amount=3`, `4`/`3` at `amount=1`), and expanded G35
+//!     Kani/Loom counts (`ef-playable-shell`, `ef-mtg-subgames`, `ef-formal-proofs`,
+//!     `ef-loom-concurrency`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -227,8 +234,9 @@ use ef_mtg_rules::{
     StepOrPhase, SummoningSickness, TapState, TargetRequirement, ZoneKind,
 };
 use ef_mtg_subgames::{
-    DependentEffect, OrderReason, SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession,
-    evaluate_with_dependencies,
+    DependentEffect, OrderReason, ReplacementChoiceOrder, ReplacementEvent, ReplacementEventKind,
+    ReplacementKind, ReplacementPriority, ReplacementRule, SubgameConfig, SubgameError,
+    SubgameLossPenalty, SubgameSession, evaluate_with_dependencies, resolve_replacement_chain,
 };
 use ef_mtg_tutorial::GuidanceLevel;
 use ef_net_commander::{
@@ -243,6 +251,7 @@ use ef_neural_render_frontier::{
     build_lss_from_cloth_hair_budget, build_lss_hosiery_cords, evaluate_dvsm_view,
     intersect_ray_lss, run_neural_frontier_showcase, splat_reservoir_layered,
 };
+use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showcase};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
@@ -501,6 +510,9 @@ pub enum VerticalSliceError {
     /// Pillar 23 (Full Rules Parity, Playable Arena Slice & Complete HSR Story Campaign) invariant failed.
     #[error("pillar 23 (full rules, playable slice and campaign) failed: {0}")]
     FullRulesPlayableAndCampaign(String),
+    /// Pillar 24 (Playable Shell, Exact CR 616 Replacement DAG & G35 Formal Expansion) invariant failed.
+    #[error("pillar 24 (playable shell and exact dag) failed: {0}")]
+    PlayableShellAndExactDag(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -881,7 +893,43 @@ pub struct VerticalSliceReport {
     pub solari_020_lighting: Solari020LightingReport,
     pub formal_ecs_and_gpu_swarms: FormalEcsAndGpuSwarmsReport,
     pub full_rules_playable_and_campaign: FullRulesPlayableAndCampaignReport,
+    pub playable_shell_and_exact_dag: PlayableShellAndExactDagReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 24: Playable Shell, Exact CR 616 Replacement DAG Solver
+/// & G35 Formal Expansion (`ef-playable-shell`, `ef-mtg-subgames`, `ef-formal-proofs`,
+/// `ef-loom-concurrency`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 24 JSON telemetry report."
+)]
+pub struct PlayableShellAndExactDagReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub shell_save_schema_version: u32,
+    pub shell_save_corruption_recovered: bool,
+    pub shell_oversized_payload_rejected: bool,
+    pub shell_schema_mismatch_rejected: bool,
+    pub shell_keyboard_parity_ok: bool,
+    pub shell_instant_skip_zero_ms: bool,
+    pub shell_desktop_budget_ok: bool,
+    pub shell_mobile_webgpu_budget_ok: bool,
+    pub shell_launched_mode_count: usize,
+    pub shell_meta_save_verified: bool,
+    pub shell_theater_spoiler_block_verified: bool,
+    pub shell_deterministic: bool,
+    pub exact_dag_amount_3_max: Option<u32>,
+    pub exact_dag_amount_3_min: Option<u32>,
+    pub exact_dag_amount_1_max: Option<u32>,
+    pub exact_dag_amount_1_min: Option<u32>,
+    pub exact_dag_deterministic: bool,
+    pub formal_kani_harness_count: usize,
+    pub loom_model_count: usize,
+    pub loom_async_future_count: usize,
+    pub shell_report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 23: Full Rules Parity, Playable Arena Slice & Complete
@@ -1380,6 +1428,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let solari_020_lighting = run_pillar_21_solari_020_lighting()?;
     let formal_ecs_and_gpu_swarms = run_pillar_22_formal_ecs_and_gpu_swarms()?;
     let full_rules_playable_and_campaign = run_pillar_23_full_rules_playable_and_campaign()?;
+    let playable_shell_and_exact_dag = run_pillar_24_playable_shell_and_exact_dag()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1421,7 +1470,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && formal_ecs_and_gpu_swarms.status == PillarStatus::Passed
         && formal_ecs_and_gpu_swarms.passed
         && full_rules_playable_and_campaign.status == PillarStatus::Passed
-        && full_rules_playable_and_campaign.passed;
+        && full_rules_playable_and_campaign.passed
+        && playable_shell_and_exact_dag.status == PillarStatus::Passed
+        && playable_shell_and_exact_dag.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1449,6 +1500,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         solari_020_lighting,
         formal_ecs_and_gpu_swarms,
         full_rules_playable_and_campaign,
+        playable_shell_and_exact_dag,
         all_pillars_passed,
     })
 }
@@ -5655,6 +5707,143 @@ fn run_pillar_23_full_rules_playable_and_campaign()
         rules_audit_checksum: rules_a.audit_checksum,
         slice_report_digest: slice_a.report_digest,
         campaign_digest: campaign_a.campaign_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_24_playable_shell_and_exact_dag()
+-> Result<PlayableShellAndExactDagReport, VerticalSliceError> {
+    let shell_a = run_playable_shell_showcase()
+        .map_err(|err| VerticalSliceError::PlayableShellAndExactDag(err.to_string()))?;
+    let shell_b = run_playable_shell_showcase()
+        .map_err(|err| VerticalSliceError::PlayableShellAndExactDag(err.to_string()))?;
+    let shell_deterministic = shell_a == shell_b && shell_a.report_digest == shell_b.report_digest;
+    let shell_desktop_budget_ok = shell_a.desktop_budget.conservation_ok
+        && shell_a.desktop_budget.uploaded_bytes
+            <= RenderBudgetTier::Desktop.max_upload_bytes_per_frame();
+    let shell_mobile_webgpu_budget_ok = shell_a.mobile_webgpu_budget.conservation_ok
+        && shell_a.mobile_webgpu_budget.uploaded_bytes
+            <= RenderBudgetTier::MobileWebGpu.max_upload_bytes_per_frame();
+    let shell_ok = shell_deterministic
+        && shell_a.all_checks_passed
+        && shell_a.save_corruption_recovered
+        && shell_a.oversized_payload_rejected
+        && shell_a.schema_mismatch_rejected
+        && shell_a.keyboard_parity.all_interactions_keyboard_reachable
+        && shell_a.instant_skip.zero_ms_skip_guaranteed
+        && shell_desktop_budget_ok
+        && shell_mobile_webgpu_budget_ok
+        && shell_a.launched_modes.len() == LaunchModeId::ALL.len()
+        && shell_a.meta_save_verified
+        && shell_a.theater_spoiler_block_verified;
+
+    let rules = vec![
+        ReplacementRule {
+            id: 1,
+            name: "Doubling Season".to_owned(),
+            priority: ReplacementPriority::General,
+            applies_to: ReplacementEventKind::AddCounters,
+            kind: ReplacementKind::DoubleCounters,
+        },
+        ReplacementRule {
+            id: 2,
+            name: "Hardened Scales".to_owned(),
+            priority: ReplacementPriority::General,
+            applies_to: ReplacementEventKind::AddCounters,
+            kind: ReplacementKind::PlusOneCounter,
+        },
+    ];
+    let amount = |ev: ReplacementEvent| match ev {
+        ReplacementEvent::AddCounters { amount } => Some(amount),
+        _ => None,
+    };
+    let max_3_a = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 3 },
+        &rules,
+        ReplacementChoiceOrder::MaximizeFirst,
+    );
+    let max_3_b = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 3 },
+        &rules,
+        ReplacementChoiceOrder::MaximizeFirst,
+    );
+    let min_3 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 3 },
+        &rules,
+        ReplacementChoiceOrder::MinimizeFirst,
+    );
+    let max_1 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 1 },
+        &rules,
+        ReplacementChoiceOrder::MaximizeFirst,
+    );
+    let min_1 = resolve_replacement_chain(
+        ReplacementEvent::AddCounters { amount: 1 },
+        &rules,
+        ReplacementChoiceOrder::MinimizeFirst,
+    );
+    let exact_dag_deterministic = max_3_a == max_3_b;
+    let exact_dag_ok = exact_dag_deterministic
+        && amount(max_3_a.final_event) == Some(8)
+        && max_3_a.applied_rule_ids == vec![2, 1]
+        && amount(min_3.final_event) == Some(7)
+        && min_3.applied_rule_ids == vec![1, 2]
+        && amount(max_1.final_event) == Some(4)
+        && max_1.applied_rule_ids == vec![2, 1]
+        && amount(min_1.final_event) == Some(3)
+        && min_1.applied_rule_ids == vec![1, 2];
+
+    let formal_ok =
+        FORMAL_KANI_HARNESS_COUNT == 15 && LOOM_MODEL_COUNT == 12 && LOOM_ASYNC_FUTURE_COUNT == 7;
+
+    let passed = shell_ok && exact_dag_ok && formal_ok;
+    if !passed {
+        return Err(VerticalSliceError::PlayableShellAndExactDag(format!(
+            "pillar 24 failed: shell_ok={shell_ok} (det={shell_deterministic}, modes={}), exact_dag_ok={exact_dag_ok} (a3={:?}/{:?}, a1={:?}/{:?}), formal_ok={formal_ok} (kani={FORMAL_KANI_HARNESS_COUNT}, loom={LOOM_MODEL_COUNT}/{LOOM_ASYNC_FUTURE_COUNT})",
+            shell_a.launched_modes.len(),
+            amount(max_3_a.final_event),
+            amount(min_3.final_event),
+            amount(max_1.final_event),
+            amount(min_1.final_event),
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|a3={:?}/{:?}|a1={:?}/{:?}|kani={FORMAL_KANI_HARNESS_COUNT}|loom={LOOM_MODEL_COUNT}/{LOOM_ASYNC_FUTURE_COUNT}|{passed}",
+            shell_a.report_digest,
+            amount(max_3_a.final_event),
+            amount(min_3.final_event),
+            amount(max_1.final_event),
+            amount(min_1.final_event),
+        )
+        .as_bytes(),
+    );
+
+    Ok(PlayableShellAndExactDagReport {
+        status: PillarStatus::Passed,
+        passed,
+        shell_save_schema_version: shell_a.save_schema_version,
+        shell_save_corruption_recovered: shell_a.save_corruption_recovered,
+        shell_oversized_payload_rejected: shell_a.oversized_payload_rejected,
+        shell_schema_mismatch_rejected: shell_a.schema_mismatch_rejected,
+        shell_keyboard_parity_ok: shell_a.keyboard_parity.all_interactions_keyboard_reachable,
+        shell_instant_skip_zero_ms: shell_a.instant_skip.zero_ms_skip_guaranteed,
+        shell_desktop_budget_ok,
+        shell_mobile_webgpu_budget_ok,
+        shell_launched_mode_count: shell_a.launched_modes.len(),
+        shell_meta_save_verified: shell_a.meta_save_verified,
+        shell_theater_spoiler_block_verified: shell_a.theater_spoiler_block_verified,
+        shell_deterministic,
+        exact_dag_amount_3_max: amount(max_3_a.final_event),
+        exact_dag_amount_3_min: amount(min_3.final_event),
+        exact_dag_amount_1_max: amount(max_1.final_event),
+        exact_dag_amount_1_min: amount(min_1.final_event),
+        exact_dag_deterministic,
+        formal_kani_harness_count: FORMAL_KANI_HARNESS_COUNT,
+        loom_model_count: LOOM_MODEL_COUNT,
+        loom_async_future_count: LOOM_ASYNC_FUTURE_COUNT,
+        shell_report_digest: shell_a.report_digest,
         pillar_digest,
     })
 }

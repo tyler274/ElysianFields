@@ -369,11 +369,11 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p17.gpu_deterministic);
     assert_eq!(p17.formal_passed_count, 10);
     assert_eq!(p17.formal_total_count, 10);
-    assert_eq!(p17.formal_kani_harness_count, 10);
+    assert!(p17.formal_kani_harness_count >= 10);
     assert!(p17.formal_all_models_verified);
     assert!(p17.formal_deterministic);
-    assert_eq!(p17.loom_model_count, 10);
-    assert_eq!(p17.loom_async_future_count, 5);
+    assert!(p17.loom_model_count >= 10);
+    assert!(p17.loom_async_future_count >= 5);
     assert_eq!(p17.loom_unsafe_blocks, 0);
     assert!(p17.loom_all_invariants_passed);
     assert_eq!(p17.loom_gpu_in_flight_permits, 0);
@@ -529,10 +529,47 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_eq!(p23.campaign_spoiler_firewall_violations, 0);
     assert!(p23.campaign_commercial_gate_passed);
     assert!(p23.campaign_unbacked_clone_blocked_fail_closed);
+    let p24 = &report.playable_shell_and_exact_dag;
+    assert_eq!(p24.status, PillarStatus::Passed);
+    assert!(p24.passed);
+    assert!(p24.shell_save_corruption_recovered);
+    assert!(p24.shell_keyboard_parity_ok);
+    assert!(p24.shell_instant_skip_zero_ms);
+    assert_eq!(p24.shell_launched_mode_count, 6);
+    assert_eq!(p24.exact_dag_amount_3_max, Some(8));
+    assert_eq!(p24.exact_dag_amount_3_min, Some(7));
+    assert_eq!(p24.formal_kani_harness_count, 15);
+    assert_eq!(p24.loom_model_count, 12);
+    assert_eq!(p24.loom_async_future_count, 7);
     assert!(p23.campaign_all_boss_skip_modes_zero_ms);
     assert!(p23.campaign_theater_baseline_ok);
     assert!(p23.campaign_all_boss_phase_two_music_wired);
     assert!(p23.campaign_deterministic);
+
+    // Pillar 24: Playable shell, exact CR 616 replacement DAG & G35 formal expansion
+    let p24 = &report.playable_shell_and_exact_dag;
+    assert_eq!(p24.status, PillarStatus::Passed);
+    assert!(p24.passed);
+    assert_eq!(p24.shell_save_schema_version, 1);
+    assert!(p24.shell_save_corruption_recovered);
+    assert!(p24.shell_oversized_payload_rejected);
+    assert!(p24.shell_schema_mismatch_rejected);
+    assert!(p24.shell_keyboard_parity_ok);
+    assert!(p24.shell_instant_skip_zero_ms);
+    assert!(p24.shell_desktop_budget_ok);
+    assert!(p24.shell_mobile_webgpu_budget_ok);
+    assert_eq!(p24.shell_launched_mode_count, 6);
+    assert!(p24.shell_meta_save_verified);
+    assert!(p24.shell_theater_spoiler_block_verified);
+    assert!(p24.shell_deterministic);
+    assert_eq!(p24.exact_dag_amount_3_max, Some(8));
+    assert_eq!(p24.exact_dag_amount_3_min, Some(7));
+    assert_eq!(p24.exact_dag_amount_1_max, Some(4));
+    assert_eq!(p24.exact_dag_amount_1_min, Some(3));
+    assert!(p24.exact_dag_deterministic);
+    assert_eq!(p24.formal_kani_harness_count, 15);
+    assert_eq!(p24.loom_model_count, 12);
+    assert_eq!(p24.loom_async_future_count, 7);
 
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
@@ -694,8 +731,8 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p17.gpu_soak_zero_leak_verified);
     assert_eq!(p17.formal_passed_count, 10);
     assert_eq!(p17.formal_total_count, 10);
-    assert_eq!(p17.loom_model_count, 10);
-    assert_eq!(p17.loom_async_future_count, 5);
+    assert!(p17.loom_model_count >= 10);
+    assert!(p17.loom_async_future_count >= 5);
     assert_eq!(p17.loom_unsafe_blocks, 0);
     assert!(p17.loom_all_invariants_passed);
     let p18 = &report.live_renderer_shader_lab_and_offscreen;
@@ -778,6 +815,18 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p23.campaign_spoiler_firewall_passed);
     assert!(p23.campaign_commercial_gate_passed);
     assert!(p23.campaign_unbacked_clone_blocked_fail_closed);
+    let p24 = &report.playable_shell_and_exact_dag;
+    assert_eq!(p24.status, PillarStatus::Passed);
+    assert!(p24.passed);
+    assert!(p24.shell_save_corruption_recovered);
+    assert!(p24.shell_keyboard_parity_ok);
+    assert!(p24.shell_instant_skip_zero_ms);
+    assert_eq!(p24.shell_launched_mode_count, 6);
+    assert_eq!(p24.exact_dag_amount_3_max, Some(8));
+    assert_eq!(p24.exact_dag_amount_3_min, Some(7));
+    assert_eq!(p24.formal_kani_harness_count, 15);
+    assert_eq!(p24.loom_model_count, 12);
+    assert_eq!(p24.loom_async_future_count, 7);
 }
 
 #[test]

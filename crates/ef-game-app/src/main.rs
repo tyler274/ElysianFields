@@ -1,40 +1,50 @@
 //! CLI runner for the Elysian Fields headless vertical slice.
 
-use std::env;
 use std::process::ExitCode;
 
+use clap::Parser;
+use clap::error::ErrorKind;
 use ef_game_app::run_headless_vertical_slice;
 use ef_gpu_offscreen::run_gpu_offscreen_showcase;
 
-const USAGE: &str = "\
-ef-game-app — Elysian Fields Vertical Slice
+/// Elysian Fields Vertical Slice runner.
+#[derive(Debug, Parser)]
+#[command(
+    name = "ef-game-app",
+    about = "Elysian Fields Vertical Slice",
+    long_about = None
+)]
+struct Cli {
+    /// Run all 24 vertical-slice pillars headlessly and print JSON telemetry (default).
+    #[arg(long, conflicts_with = "render_offscreen")]
+    headless_vertical_slice: bool,
 
-USAGE:
-    ef-game-app [--headless-vertical-slice]
-    ef-game-app --render-offscreen
-    ef-game-app --help | -h
-
-OPTIONS:
-    --headless-vertical-slice    Run all 23 vertical-slice pillars headlessly and print JSON telemetry (default).
-    --render-offscreen           Execute the 4-scene 512x512 offscreen GPU capture suite and print JSON telemetry.
-    -h, --help                   Show this usage message.
-";
+    /// Execute the 4-scene 512x512 offscreen GPU capture suite and print JSON telemetry.
+    #[arg(long)]
+    render_offscreen: bool,
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
-    match args.as_slice() {
-        [] => run_cli(),
-        [flag] if flag == "--headless-vertical-slice" => run_cli(),
-        [flag] if flag == "--render-offscreen" => run_offscreen_cli(),
-        [flag] if flag == "--help" || flag == "-h" => {
-            print!("{USAGE}");
-            ExitCode::SUCCESS
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            if !err.use_stderr() {
+                let _ = err.print();
+                return ExitCode::SUCCESS;
+            }
+            if err.kind() == ErrorKind::UnknownArgument {
+                eprintln!("error: unrecognized arguments: {err}");
+            } else {
+                eprint!("{err}");
+            }
+            return ExitCode::from(2);
         }
-        other => {
-            eprintln!("error: unrecognized arguments: {}\n", other.join(" "));
-            eprint!("{USAGE}");
-            ExitCode::from(2)
-        }
+    };
+
+    if cli.render_offscreen {
+        run_offscreen_cli()
+    } else {
+        run_cli()
     }
 }
 
