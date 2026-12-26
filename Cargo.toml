@@ -168,6 +168,7 @@ members = [
     "crates/ef-hsr-set-herta-belobog",
     "crates/ef-hsr-set-luofu-penacony",
     "crates/ef-hsr-set-amphoreus-cosmos",
+    "crates/ef-card-summon-3d-fx",
 ]
 
 [workspace.package]
@@ -336,6 +337,7 @@ ef-design-workbench = { path = "crates/ef-design-workbench" }
 ef-hsr-set-herta-belobog = { path = "crates/ef-hsr-set-herta-belobog" }
 ef-hsr-set-luofu-penacony = { path = "crates/ef-hsr-set-luofu-penacony" }
 ef-hsr-set-amphoreus-cosmos = { path = "crates/ef-hsr-set-amphoreus-cosmos" }
+ef-card-summon-3d-fx = { path = "crates/ef-card-summon-3d-fx" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
