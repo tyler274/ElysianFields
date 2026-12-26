@@ -38,6 +38,7 @@ ef-arena-telemetry-hud = { workspace = true }
 ef-arena-ux = { workspace = true }
 ef-asset-baker = { workspace = true }
 ef-audio-director = { workspace = true }
+ef-bevy-renderer = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
@@ -49,6 +50,7 @@ ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
 ef-gpu-arena-verifier = { workspace = true }
 ef-gpu-golden = { workspace = true }
+ef-gpu-offscreen = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
@@ -78,6 +80,7 @@ ef-roguelike-pvpve = { workspace = true }
 ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
+ef-shader-lab = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-stage3d-theater-player = { workspace = true }

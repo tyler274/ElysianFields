@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all seventeen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all eighteen vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -68,6 +68,12 @@
 //!     cross-layer formal invariant suite (10 engine/net/UI models), and
 //!     Loom lock-free & async concurrency audit (`ef-gpu-arena-verifier`,
 //!     `ef-formal-proofs`, `ef-loom-concurrency`)
+//! 18. Live WGSL shader lab validation (9 naga-checked shaders, 48 B hosiery
+//!     & 64 B `UnifiedPathReservoir` ABI), Bevy `0.20.1` 6-node `EfRenderGraph`
+//!     with zero-growth double-buffered extraction, 300-frame profiler, RTXDI
+//!     3.0 `ReconnectionMode::Footprint`, and DLSS-RR auto-decorrelation, plus
+//!     4-scene 512×512 offscreen GPU capture with zero leaked bytes
+//!     (`ef-shader-lab`, `ef-bevy-renderer`, `ef-gpu-offscreen`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -95,6 +101,10 @@ use ef_asset_baker::{AssetBakeConfig, BakeScope, bake_set_production_assets};
 use ef_audio_director::{
     CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, MusicCueEvent,
     step_audio_director_showcase,
+};
+use ef_bevy_renderer::{
+    ActiveUpscalerKind, DecorrelationConfig, EfRenderNodeKind, HardwareExecutionLabel,
+    ReconnectionMode, SHOWCASE_MEASURED_FRAMES, SHOWCASE_WARMUP_FRAMES, run_bevy_renderer_showcase,
 };
 use ef_bevy_table_3d::{
     BudgetTelemetryResource, ClarityTransitionState, CommanderCameraRig,
@@ -126,6 +136,7 @@ use ef_game_shell::{
 };
 use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
 use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
+use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, run_gpu_offscreen_showcase};
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -212,6 +223,10 @@ use ef_scene_studio::{
     undo,
 };
 use ef_set_ingest_cli::run_multi_set_ingest_showcase;
+use ef_shader_lab::{
+    ShaderId, UNIFIED_PATH_RESERVOIR_BYTES, run_shader_lab_showcase,
+    verify_unified_path_reservoir_layout,
+};
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
@@ -409,6 +424,9 @@ pub enum VerticalSliceError {
     /// Pillar 17 (GPU Arena Lifecycle, Formal Proofs & Loom Concurrency Audit) invariant failed.
     #[error("pillar 17 (gpu arena lifecycle, formal proofs & loom concurrency) failed: {0}")]
     GpuArenaFormalAndLoom(String),
+    /// Pillar 18 (Shader Lab, Bevy 0.20.1 RenderGraph & Offscreen GPU Capture) invariant failed.
+    #[error("pillar 18 (shader lab, bevy renderer & offscreen gpu capture) failed: {0}")]
+    LiveRendererShaderLabAndOffscreen(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -783,7 +801,51 @@ pub struct VerticalSliceReport {
     pub playable_client_theater_and_playtest: PlayableClientTheaterAndPlaytestReport,
     pub hsr_expansion_sync_and_hud: HsrExpansionSyncAndHudReport,
     pub gpu_arena_formal_and_loom: GpuArenaFormalAndLoomReport,
+    pub live_renderer_shader_lab_and_offscreen: LiveRendererShaderLabAndOffscreenReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 18: WGSL Shader Lab, Bevy 0.20.1 RenderGraph/RTXDI 3.0 & Offscreen GPU Capture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 18 JSON telemetry report."
+)]
+pub struct LiveRendererShaderLabAndOffscreenReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub shader_total_count: usize,
+    pub shader_existing_count: usize,
+    pub shader_lab_count: usize,
+    pub shader_all_valid: bool,
+    pub shader_hosiery_uniform_bytes: Option<u32>,
+    pub shader_hosiery_layout_matches_bridge: bool,
+    pub shader_unified_reservoir_bytes: Option<u32>,
+    pub shader_unified_reservoir_matches_64b: bool,
+    pub shader_deterministic: bool,
+    pub shader_suite_digest: u64,
+    pub renderer_node_count: usize,
+    pub renderer_warmup_frames: usize,
+    pub renderer_measured_frames: usize,
+    pub renderer_zero_capacity_growth: bool,
+    pub renderer_arena_audit_passed: bool,
+    pub renderer_all_passes_passed: bool,
+    pub renderer_reconnection_mode: String,
+    pub renderer_unified_di_gi_reservoir: bool,
+    pub renderer_reciprocal_neighbor_pairing: bool,
+    pub renderer_dlss_rr_auto_decorrelation: bool,
+    pub renderer_hosiery_block_size_bytes: usize,
+    pub renderer_deterministic: bool,
+    pub renderer_report_digest: u64,
+    pub offscreen_backend_kind: String,
+    pub offscreen_adapter_name: String,
+    pub offscreen_width: u32,
+    pub offscreen_height: u32,
+    pub offscreen_scene_count: usize,
+    pub offscreen_total_leaked_bytes: u64,
+    pub offscreen_all_passed: bool,
+    pub offscreen_suite_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 17: GPU Arena Lifecycle, Formal Invariant Suite & Loom Concurrency Audit.
@@ -1023,7 +1085,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all seventeen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all eighteen headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -1052,6 +1114,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_15_playable_client_theater_and_playtest()?;
     let hsr_expansion_sync_and_hud = run_pillar_16_hsr_expansion_sync_and_hud()?;
     let gpu_arena_formal_and_loom = run_pillar_17_gpu_arena_formal_and_loom()?;
+    let live_renderer_shader_lab_and_offscreen =
+        run_pillar_18_live_renderer_shader_lab_and_offscreen()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1081,7 +1145,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && hsr_expansion_sync_and_hud.status == PillarStatus::Passed
         && hsr_expansion_sync_and_hud.passed
         && gpu_arena_formal_and_loom.status == PillarStatus::Passed
-        && gpu_arena_formal_and_loom.passed;
+        && gpu_arena_formal_and_loom.passed
+        && live_renderer_shader_lab_and_offscreen.status == PillarStatus::Passed
+        && live_renderer_shader_lab_and_offscreen.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1103,6 +1169,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         playable_client_theater_and_playtest,
         hsr_expansion_sync_and_hud,
         gpu_arena_formal_and_loom,
+        live_renderer_shader_lab_and_offscreen,
         all_pillars_passed,
     })
 }
@@ -4535,6 +4602,164 @@ fn run_pillar_17_gpu_arena_formal_and_loom()
         loom_ui_transitions_rolled_back: loom_a.ui_arbiter.transitions_rolled_back,
         loom_deterministic,
         loom_digest: loom_a.digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_18_live_renderer_shader_lab_and_offscreen()
+-> Result<LiveRendererShaderLabAndOffscreenReport, VerticalSliceError> {
+    // 1. WGSL shader lab: 9 naga-validated shaders + 48 B hosiery & 64 B UnifiedPathReservoir ABI.
+    let shader_a = run_shader_lab_showcase();
+    let shader_b = run_shader_lab_showcase();
+    let shader_deterministic =
+        shader_a == shader_b && shader_a.suite_digest == shader_b.suite_digest;
+    let shader_unified_reservoir_bytes = verify_unified_path_reservoir_layout().ok();
+    let shader_unified_reservoir_matches_64b =
+        shader_unified_reservoir_bytes == Some(UNIFIED_PATH_RESERVOIR_BYTES);
+    if !shader_deterministic
+        || !shader_a.all_valid
+        || shader_a.total_shaders != ShaderId::ALL.len()
+        || shader_a.existing_count != 4
+        || shader_a.lab_count != 5
+        || shader_a.hosiery_uniform_bytes != Some(48)
+        || !shader_a.hosiery_layout_matches_bridge
+        || !shader_unified_reservoir_matches_64b
+        || shader_a.suite_digest == 0
+    {
+        return Err(VerticalSliceError::LiveRendererShaderLabAndOffscreen(
+            format!(
+                "shader lab failed: det={shader_deterministic}, valid={}, total={}, hosiery={:?}, reservoir={shader_unified_reservoir_bytes:?}",
+                shader_a.all_valid, shader_a.total_shaders, shader_a.hosiery_uniform_bytes,
+            ),
+        ));
+    }
+
+    // 2. Bevy 0.20.1 6-node RenderGraph, zero-growth extraction, 300-frame profiler & RTXDI 3.0.
+    let renderer_a = run_bevy_renderer_showcase();
+    let renderer_b = run_bevy_renderer_showcase();
+    let renderer_deterministic =
+        renderer_a == renderer_b && renderer_a.report_digest == renderer_b.report_digest;
+    let dlss_decorrelation = DecorrelationConfig::for_upscaler(ActiveUpscalerKind::DlssSrRr);
+    let renderer_dlss_rr_auto_decorrelation = dlss_decorrelation.enabled
+        && dlss_decorrelation.duplication_map_enabled
+        && dlss_decorrelation.decorrelation_factor > 0.0;
+    if !renderer_deterministic
+        || renderer_a.graph.nodes.len() != EfRenderNodeKind::ALL.len()
+        || renderer_a.graph.execution_order.len() != EfRenderNodeKind::ALL.len()
+        || !renderer_a.zero_capacity_growth
+        || !renderer_a.arena_audit_passed
+        || renderer_a.profiler.hardware_label != HardwareExecutionLabel::HeadlessCi
+        || renderer_a.profiler.warmup_frames != SHOWCASE_WARMUP_FRAMES
+        || renderer_a.profiler.measured_frames != SHOWCASE_MEASURED_FRAMES
+        || !renderer_a.profiler.all_passes_passed
+        || renderer_a.restir_config.reconnection_mode != ReconnectionMode::Footprint
+        || !renderer_a.restir_config.unified_di_gi_reservoir
+        || !renderer_a.restir_config.reciprocal_neighbor_pairing
+        || !renderer_dlss_rr_auto_decorrelation
+        || renderer_a.hosiery_block_size_bytes != 48
+        || renderer_a.report_digest == 0
+    {
+        return Err(VerticalSliceError::LiveRendererShaderLabAndOffscreen(
+            format!(
+                "bevy renderer failed: det={renderer_deterministic}, nodes={}, zero_growth={}, arena={}, measured={}, recon={}",
+                renderer_a.graph.nodes.len(),
+                renderer_a.zero_capacity_growth,
+                renderer_a.arena_audit_passed,
+                renderer_a.profiler.measured_frames,
+                renderer_a.restir_config.reconnection_mode.label(),
+            ),
+        ));
+    }
+
+    // 3. Offscreen GPU capture: 4 canonical 512x512 scenes with zero leaked staging bytes.
+    let offscreen = run_gpu_offscreen_showcase();
+    let offscreen_scene_count = offscreen.results.len();
+    let offscreen_scenes_clean = offscreen
+        .results
+        .iter()
+        .all(|res| res.golden_passed && res.arena_live_bytes_after_free == 0);
+    if !offscreen.all_passed
+        || offscreen.width != CANONICAL_CAPTURE_SIZE
+        || offscreen.height != CANONICAL_CAPTURE_SIZE
+        || offscreen_scene_count != 4
+        || offscreen.total_arena_live_bytes_after_free != 0
+        || !offscreen_scenes_clean
+        || offscreen.suite_digest == 0
+    {
+        return Err(VerticalSliceError::LiveRendererShaderLabAndOffscreen(
+            format!(
+                "gpu offscreen failed: all_passed={}, backend={}, scenes={offscreen_scene_count}, size={}x{}, leaked={}",
+                offscreen.all_passed,
+                offscreen.backend_kind.label(),
+                offscreen.width,
+                offscreen.height,
+                offscreen.total_arena_live_bytes_after_free,
+            ),
+        ));
+    }
+
+    let passed = shader_deterministic
+        && shader_a.all_valid
+        && shader_unified_reservoir_matches_64b
+        && renderer_deterministic
+        && renderer_a.zero_capacity_growth
+        && renderer_a.arena_audit_passed
+        && renderer_a.profiler.all_passes_passed
+        && renderer_dlss_rr_auto_decorrelation
+        && offscreen.all_passed
+        && offscreen.total_arena_live_bytes_after_free == 0
+        && offscreen_scenes_clean;
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            shader_a.suite_digest, renderer_a.report_digest, offscreen.suite_digest
+        )
+        .as_bytes(),
+    );
+
+    Ok(LiveRendererShaderLabAndOffscreenReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        shader_total_count: shader_a.total_shaders,
+        shader_existing_count: shader_a.existing_count,
+        shader_lab_count: shader_a.lab_count,
+        shader_all_valid: shader_a.all_valid,
+        shader_hosiery_uniform_bytes: shader_a.hosiery_uniform_bytes,
+        shader_hosiery_layout_matches_bridge: shader_a.hosiery_layout_matches_bridge,
+        shader_unified_reservoir_bytes,
+        shader_unified_reservoir_matches_64b,
+        shader_deterministic,
+        shader_suite_digest: shader_a.suite_digest,
+        renderer_node_count: renderer_a.graph.nodes.len(),
+        renderer_warmup_frames: renderer_a.profiler.warmup_frames,
+        renderer_measured_frames: renderer_a.profiler.measured_frames,
+        renderer_zero_capacity_growth: renderer_a.zero_capacity_growth,
+        renderer_arena_audit_passed: renderer_a.arena_audit_passed,
+        renderer_all_passes_passed: renderer_a.profiler.all_passes_passed,
+        renderer_reconnection_mode: renderer_a
+            .restir_config
+            .reconnection_mode
+            .label()
+            .to_owned(),
+        renderer_unified_di_gi_reservoir: renderer_a.restir_config.unified_di_gi_reservoir,
+        renderer_reciprocal_neighbor_pairing: renderer_a.restir_config.reciprocal_neighbor_pairing,
+        renderer_dlss_rr_auto_decorrelation,
+        renderer_hosiery_block_size_bytes: renderer_a.hosiery_block_size_bytes,
+        renderer_deterministic,
+        renderer_report_digest: renderer_a.report_digest,
+        offscreen_backend_kind: offscreen.backend_kind.label().to_owned(),
+        offscreen_adapter_name: offscreen.adapter_name,
+        offscreen_width: offscreen.width,
+        offscreen_height: offscreen.height,
+        offscreen_scene_count,
+        offscreen_total_leaked_bytes: offscreen.total_arena_live_bytes_after_free,
+        offscreen_all_passed: offscreen.all_passed,
+        offscreen_suite_digest: offscreen.suite_digest,
         pillar_digest,
     })
 }

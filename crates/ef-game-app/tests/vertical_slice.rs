@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_seventeen_pillars() {
+fn library_vertical_slice_passes_all_eighteen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -381,6 +381,36 @@ fn library_vertical_slice_passes_all_seventeen_pillars() {
     assert_eq!(p17.loom_ui_transitions_rolled_back, 1);
     assert!(p17.loom_deterministic);
 
+    // Pillar 18: WGSL shader lab, Bevy 0.20.1 RenderGraph/RTXDI 3.0 & offscreen GPU capture
+    let p18 = &report.live_renderer_shader_lab_and_offscreen;
+    assert_eq!(p18.status, PillarStatus::Passed);
+    assert!(p18.passed);
+    assert_eq!(p18.shader_total_count, 9);
+    assert_eq!(p18.shader_existing_count, 4);
+    assert_eq!(p18.shader_lab_count, 5);
+    assert!(p18.shader_all_valid);
+    assert_eq!(p18.shader_hosiery_uniform_bytes, Some(48));
+    assert!(p18.shader_hosiery_layout_matches_bridge);
+    assert_eq!(p18.shader_unified_reservoir_bytes, Some(64));
+    assert!(p18.shader_unified_reservoir_matches_64b);
+    assert!(p18.shader_deterministic);
+    assert_eq!(p18.renderer_node_count, 6);
+    assert_eq!(p18.renderer_measured_frames, 300);
+    assert!(p18.renderer_zero_capacity_growth);
+    assert!(p18.renderer_arena_audit_passed);
+    assert!(p18.renderer_all_passes_passed);
+    assert_eq!(p18.renderer_reconnection_mode, "footprint");
+    assert!(p18.renderer_unified_di_gi_reservoir);
+    assert!(p18.renderer_reciprocal_neighbor_pairing);
+    assert!(p18.renderer_dlss_rr_auto_decorrelation);
+    assert_eq!(p18.renderer_hosiery_block_size_bytes, 48);
+    assert!(p18.renderer_deterministic);
+    assert_eq!(p18.offscreen_width, 512);
+    assert_eq!(p18.offscreen_height, 512);
+    assert_eq!(p18.offscreen_scene_count, 4);
+    assert_eq!(p18.offscreen_total_leaked_bytes, 0);
+    assert!(p18.offscreen_all_passed);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -545,6 +575,40 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p17.loom_async_future_count, 5);
     assert_eq!(p17.loom_unsafe_blocks, 0);
     assert!(p17.loom_all_invariants_passed);
+    let p18 = &report.live_renderer_shader_lab_and_offscreen;
+    assert_eq!(p18.status, PillarStatus::Passed);
+    assert!(p18.passed);
+    assert_eq!(p18.shader_total_count, 9);
+    assert_eq!(p18.shader_unified_reservoir_bytes, Some(64));
+    assert_eq!(p18.renderer_node_count, 6);
+    assert_eq!(p18.renderer_measured_frames, 300);
+    assert!(p18.renderer_dlss_rr_auto_decorrelation);
+    assert_eq!(p18.offscreen_scene_count, 4);
+    assert_eq!(p18.offscreen_total_leaked_bytes, 0);
+    assert!(p18.offscreen_all_passed);
+}
+
+#[test]
+fn cli_render_offscreen_emits_valid_json_report() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ef-game-app"))
+        .arg("--render-offscreen")
+        .output()
+        .expect("ef-game-app --render-offscreen should execute");
+
+    assert!(
+        output.status.success(),
+        "expected exit 0, got {:?}; stderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8(output.stdout).expect("stdout must be UTF-8");
+    let json: serde_json::Value = serde_json::from_str(&stdout).expect("stdout must be valid JSON");
+    assert_eq!(json["all_passed"].as_bool(), Some(true));
+    assert_eq!(json["width"].as_u64(), Some(512));
+    assert_eq!(json["height"].as_u64(), Some(512));
+    assert_eq!(json["results"].as_array().map(Vec::len), Some(4));
+    assert_eq!(json["total_arena_live_bytes_after_free"].as_u64(), Some(0));
 }
 
 #[test]

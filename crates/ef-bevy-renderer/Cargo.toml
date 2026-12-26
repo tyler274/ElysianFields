@@ -1,0 +1,31 @@
+[package]
+name = "ef-bevy-renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_light",
+    "bevy_mesh",
+    "bevy_render",
+    "bevy_state",
+] }
+ef-bevy-table-3d.workspace = true
+ef-gpu-arena-verifier.workspace = true
+ef-render-pathtrace.workspace = true
+ef-render-viewport-plan.workspace = true
+ef-viewport-wgpu-bridge.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
