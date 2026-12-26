@@ -41,6 +41,7 @@ ef-arena-ux = { workspace = true }
 ef-asset-baker = { workspace = true }
 ef-asset-streaming = { workspace = true }
 ef-audio-director = { workspace = true }
+ef-audio-playback-bridge = { workspace = true }
 ef-bevy-renderer = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
@@ -79,6 +80,7 @@ ef-mtg-subgames = { workspace = true }
 ef-mtg-tutorial = { workspace = true }
 ef-net-commander = { workspace = true }
 ef-net-session-sync = { workspace = true }
+ef-net-transport = { workspace = true }
 ef-neural-render-frontier = { workspace = true }
 ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }

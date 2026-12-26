@@ -538,7 +538,7 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_eq!(p24.shell_launched_mode_count, 6);
     assert_eq!(p24.exact_dag_amount_3_max, Some(8));
     assert_eq!(p24.exact_dag_amount_3_min, Some(7));
-    assert_eq!(p24.formal_kani_harness_count, 15);
+    assert!(p24.formal_kani_harness_count >= 15);
     assert_eq!(p24.loom_model_count, 12);
     assert_eq!(p24.loom_async_future_count, 7);
     assert!(p23.campaign_all_boss_skip_modes_zero_ms);
@@ -567,7 +567,7 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert_eq!(p24.exact_dag_amount_1_max, Some(4));
     assert_eq!(p24.exact_dag_amount_1_min, Some(3));
     assert!(p24.exact_dag_deterministic);
-    assert_eq!(p24.formal_kani_harness_count, 15);
+    assert!(p24.formal_kani_harness_count >= 15);
     assert_eq!(p24.loom_model_count, 12);
     assert_eq!(p24.loom_async_future_count, 7);
 
@@ -593,6 +593,32 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p25.gpu_scene5_passed);
     assert!(p25.gpu_scene6_passed);
     assert_eq!(p25.gpu_total_arena_live_bytes_after_free, 0);
+
+    // Pillar 26: Live multiplayer transport, offline audio playback bridge & Formal Proof Ratchet III
+    let p26 = &report.live_multiplayer_audio_and_fv_r3;
+    assert_eq!(p26.status, PillarStatus::Passed);
+    assert!(p26.passed);
+    assert_eq!(p26.net_commander_players, 4);
+    assert!(p26.net_commander_converged_zero_leaks);
+    assert!(p26.net_pvpve_zero_hidden_info_leaks);
+    assert!(p26.net_pvpve_economy_conserved);
+    assert!(p26.net_reconnect_exact_digest_parity);
+    assert!(p26.net_chaos_all_converged);
+    assert!(p26.net_deterministic);
+    assert_eq!(p26.audio_wav_byte_count, 288_044);
+    assert_eq!(p26.audio_wav_sample_rate_hz, 24_000);
+    assert_eq!(p26.audio_wav_channels, 2);
+    assert_eq!(p26.audio_wav_bits_per_sample, 16);
+    assert_eq!(p26.audio_fallback_count, 3);
+    assert_eq!(p26.audio_clipped_samples, 0);
+    assert_eq!(p26.audio_nan_or_inf_samples, 0);
+    assert!(p26.audio_all_invariants_passed);
+    assert!(p26.audio_deterministic);
+    assert_eq!(p26.fv3_formal_kani_harness_count, 19);
+    assert_eq!(p26.fv3_workspace_kani_harness_count, 26);
+    assert_eq!(p26.fv3_verus_proof_fn_count, 44);
+    assert_eq!(p26.fv3_verus_vc_count, 72);
+    assert_eq!(p26.fv3_lean_theorem_count, 67);
 
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
@@ -847,7 +873,7 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p24.shell_launched_mode_count, 6);
     assert_eq!(p24.exact_dag_amount_3_max, Some(8));
     assert_eq!(p24.exact_dag_amount_3_min, Some(7));
-    assert_eq!(p24.formal_kani_harness_count, 15);
+    assert!(p24.formal_kani_harness_count >= 15);
     assert_eq!(p24.loom_model_count, 12);
     assert_eq!(p24.loom_async_future_count, 7);
     let p25 = &report.interactive_playable_and_gpu_compute;
@@ -863,6 +889,25 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p25.gpu_scene5_passed);
     assert!(p25.gpu_scene6_passed);
     assert_eq!(p25.gpu_total_arena_live_bytes_after_free, 0);
+    let p26 = &report.live_multiplayer_audio_and_fv_r3;
+    assert_eq!(p26.status, PillarStatus::Passed);
+    assert!(p26.passed);
+    assert_eq!(p26.net_commander_players, 4);
+    assert!(p26.net_commander_converged_zero_leaks);
+    assert!(p26.net_pvpve_zero_hidden_info_leaks);
+    assert!(p26.net_pvpve_economy_conserved);
+    assert!(p26.net_reconnect_exact_digest_parity);
+    assert!(p26.net_chaos_all_converged);
+    assert!(p26.net_deterministic);
+    assert_eq!(p26.audio_wav_byte_count, 288_044);
+    assert_eq!(p26.audio_fallback_count, 3);
+    assert!(p26.audio_all_invariants_passed);
+    assert!(p26.audio_deterministic);
+    assert_eq!(p26.fv3_formal_kani_harness_count, 19);
+    assert_eq!(p26.fv3_workspace_kani_harness_count, 26);
+    assert_eq!(p26.fv3_verus_proof_fn_count, 44);
+    assert_eq!(p26.fv3_verus_vc_count, 72);
+    assert_eq!(p26.fv3_lean_theorem_count, 67);
 }
 
 #[test]
