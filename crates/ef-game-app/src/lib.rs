@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty-five vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty-nine vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -139,6 +139,13 @@
 //!     draft (`ef-draft-sealed-engine`), and Glicko-2 ladder, 4p zero-sum conservation,
 //!     promotion shields, idempotent rewards, soft reset, checksummed save sync,
 //!     widening matchmaking & offline telemetry rollups (`ef-ranked-season-ops`)
+//! 29. RTX 4090 / CPU fallback cloth & hair compute, Asset Studio CLI bridge & Formal
+//!     Proof Ratchet IV: Scenes 7 & 8 XPBD cloth (`16x16`) and LSS hair (`32x8`) compute
+//!     with strict `naga 30.0.2` validation, zero NaN, and zero arena leaks
+//!     (`ef-gpu-cloth-hair-compute`), declarative `clap 4.6` 7-subcommand workflow bridge
+//!     unifying 7 studio crates with signed manifests and Commercial gate
+//!     (`ef-studio-cli-bridge`), and Formal Proof Ratchet IV (`kani>=30`, `verus>=54`,
+//!     `lean>=84`, `ef-formal-proofs`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -209,6 +216,7 @@ use ef_draft_sealed_engine::{
 };
 use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
+    KANI_FV4_HARNESS_COUNT as FORMAL_KANI_FV4_HARNESS_COUNT,
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
 };
 use ef_game_shell::{
@@ -217,6 +225,10 @@ use ef_game_shell::{
     build_headless_shell_app,
 };
 use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
+use ef_gpu_cloth_hair_compute::{
+    CLOTH_GRID_HEIGHT, CLOTH_GRID_WIDTH, HAIR_NODES_PER_STRAND, HAIR_STRAND_COUNT,
+    SCENE7_FRAME_COUNT, SCENE8_FRAME_COUNT, run_gpu_cloth_hair_showcase,
+};
 use ef_gpu_ecs_swarms::{
     FRAME_STAT_GPU_BYTES, MAX_CPU_OVERHEAD_BPS, SHOWCASE_SOAK_FRAMES, run_gpu_ecs_swarm_showcase,
 };
@@ -354,6 +366,7 @@ use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
+use ef_studio_cli_bridge::{BRIDGED_CRATE_NAMES, run_studio_cli_bridge_showcase};
 use ef_tabletop_3d::{
     CardPoseState, TabletopCard, TutorialHighlightPulse, build_headless_tabletop_app,
     spawn_card_slab,
@@ -582,6 +595,10 @@ pub enum VerticalSliceError {
     /// Pillar 28 (Live AI Director, 8p Draft/Sealed & Ranked Season Ops) invariant failed.
     #[error("pillar 28 (live AI, draft/sealed and ranked season ops) failed: {0}")]
     LiveAiDraftAndRankedOps(String),
+
+    /// Pillar 29 (RTX 4090 Cloth/Hair Compute, Asset Studio CLI Bridge & Formal Proof Ratchet IV) invariant failed.
+    #[error("pillar 29 (gpu cloth/hair compute, studio cli bridge and fv4) failed: {0}")]
+    GpuClothHairStudioAndFv4(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -967,7 +984,57 @@ pub struct VerticalSliceReport {
     pub live_multiplayer_audio_and_fv_r3: LiveMultiplayerAudioAndFvR3Report,
     pub catalog_28k_packaging_and_runner: Catalog28kPackagingAndRunnerReport,
     pub live_ai_draft_and_ranked_ops: LiveAiDraftAndRankedOpsReport,
+    pub gpu_cloth_hair_studio_and_fv4: GpuClothHairStudioAndFv4Report,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 29: RTX 4090 / CPU Fallback Cloth & Hair Compute,
+/// Asset Studio CLI Bridge & Formal Proof Ratchet IV (`ef-gpu-cloth-hair-compute`,
+/// `ef-studio-cli-bridge`, `ef-formal-proofs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 29 JSON telemetry report."
+)]
+pub struct GpuClothHairStudioAndFv4Report {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub gpu_backend_kind: String,
+    pub gpu_adapter_name: String,
+    pub gpu_skipped_no_adapter: bool,
+    pub gpu_shader_count: usize,
+    pub gpu_shaders_all_valid: bool,
+    pub gpu_scene7_passed: bool,
+    pub gpu_scene7_vertices: u32,
+    pub gpu_scene7_frames: u32,
+    pub gpu_scene8_passed: bool,
+    pub gpu_scene8_total_nodes: u32,
+    pub gpu_scene8_frames: u32,
+    pub gpu_total_non_finite_count: u32,
+    pub gpu_total_leaked_bytes: u64,
+    pub gpu_deterministic: bool,
+    pub studio_subcommand_count: usize,
+    pub studio_bridged_crate_count: usize,
+    pub studio_scene_valid: bool,
+    pub studio_rig_valid: bool,
+    pub studio_cards_checked: usize,
+    pub studio_baked_artifact_count: usize,
+    pub studio_total_baked_bytes: u64,
+    pub studio_vfx_all_skip_non_blocking: bool,
+    pub studio_commercial_unbacked_blocked: bool,
+    pub studio_commercial_resolved_passed: bool,
+    pub studio_workflow_stages_completed: usize,
+    pub studio_workflow_verified_pass: bool,
+    pub studio_deterministic: bool,
+    pub fv4_formal_kani_harness_count: usize,
+    pub fv4_ratchet_kani_harnesses: usize,
+    pub fv4_ratchet_verus_proof_fns: usize,
+    pub fv4_ratchet_lean_theorems: usize,
+    pub fv4_all_models_verified: bool,
+    pub gpu_report_digest: u64,
+    pub studio_workflow_manifest_digest: u64,
+    pub formal_report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 28: Live AI Director, 8-Player Booster Draft / 6-Pack Sealed
@@ -1620,7 +1687,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all nineteen headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all twenty-nine headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -1662,6 +1729,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let live_multiplayer_audio_and_fv_r3 = run_pillar_26_live_multiplayer_audio_and_fv_r3()?;
     let catalog_28k_packaging_and_runner = run_pillar_27_catalog_28k_packaging_and_runner()?;
     let live_ai_draft_and_ranked_ops = run_pillar_28_live_ai_draft_and_ranked_ops()?;
+    let gpu_cloth_hair_studio_and_fv4 = run_pillar_29_gpu_cloth_hair_studio_and_fv4()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1713,7 +1781,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && catalog_28k_packaging_and_runner.status == PillarStatus::Passed
         && catalog_28k_packaging_and_runner.passed
         && live_ai_draft_and_ranked_ops.status == PillarStatus::Passed
-        && live_ai_draft_and_ranked_ops.passed;
+        && live_ai_draft_and_ranked_ops.passed
+        && gpu_cloth_hair_studio_and_fv4.status == PillarStatus::Passed
+        && gpu_cloth_hair_studio_and_fv4.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1746,6 +1816,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         live_multiplayer_audio_and_fv_r3,
         catalog_28k_packaging_and_runner,
         live_ai_draft_and_ranked_ops,
+        gpu_cloth_hair_studio_and_fv4,
         all_pillars_passed,
     })
 }
@@ -6511,6 +6582,154 @@ fn run_pillar_28_live_ai_draft_and_ranked_ops()
         ai_report_digest: ai_a.report_digest,
         draft_report_hash: draft_a.report_hash,
         ranked_report_digest: ranked_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_29_gpu_cloth_hair_studio_and_fv4()
+-> Result<GpuClothHairStudioAndFv4Report, VerticalSliceError> {
+    let gpu_a = run_gpu_cloth_hair_showcase();
+    let gpu_b = run_gpu_cloth_hair_showcase();
+    let gpu_deterministic =
+        gpu_a.report_digest == gpu_b.report_digest && gpu_a.all_passed == gpu_b.all_passed;
+    let gpu_shaders_all_valid =
+        gpu_a.shaders.len() == 2 && gpu_a.shaders.iter().all(|s| s.validation_ok);
+    let gpu_ok = gpu_a.all_passed
+        && gpu_shaders_all_valid
+        && gpu_a.scene7_cloth.passed
+        && gpu_a.scene7_cloth.grid_width == CLOTH_GRID_WIDTH
+        && gpu_a.scene7_cloth.grid_height == CLOTH_GRID_HEIGHT
+        && gpu_a.scene7_cloth.frame_count == SCENE7_FRAME_COUNT
+        && gpu_a.scene7_cloth.non_finite_count == 0
+        && gpu_a.scene7_cloth.leaked_bytes == 0
+        && gpu_a.scene8_hair.passed
+        && gpu_a.scene8_hair.strand_count == HAIR_STRAND_COUNT
+        && gpu_a.scene8_hair.nodes_per_strand == HAIR_NODES_PER_STRAND
+        && gpu_a.scene8_hair.frame_count == SCENE8_FRAME_COUNT
+        && gpu_a.scene8_hair.non_finite_count == 0
+        && gpu_a.scene8_hair.leaked_bytes == 0
+        && gpu_a.total_non_finite_count == 0
+        && gpu_a.total_leaked_bytes == 0
+        && gpu_a.report_digest != 0
+        && gpu_deterministic;
+
+    let studio_a = run_studio_cli_bridge_showcase();
+    let studio_b = run_studio_cli_bridge_showcase();
+    let studio_deterministic = studio_a.workflow_manifest_digest
+        == studio_b.workflow_manifest_digest
+        && studio_a.workflow_signature == studio_b.workflow_signature
+        && studio_a.workflow_verified_pass == studio_b.workflow_verified_pass
+        && studio_a.scene == studio_b.scene
+        && studio_a.rig == studio_b.rig
+        && studio_a.cards_checked == studio_b.cards_checked
+        && studio_a.baked_artifact_count == studio_b.baked_artifact_count
+        && studio_a.total_baked_bytes == studio_b.total_baked_bytes
+        && studio_a.vfx_timelines_compiled == studio_b.vfx_timelines_compiled
+        && studio_a.vfx_total_keyframes == studio_b.vfx_total_keyframes
+        && studio_a.audio == studio_b.audio;
+    let studio_ok = studio_a.workflow_verified_pass
+        && studio_a.subcommand_count == 7
+        && studio_a.bridged_crate_count == BRIDGED_CRATE_NAMES.len()
+        && studio_a.scene.valid
+        && studio_a.rig.valid
+        && studio_a.cards_checked > 0
+        && studio_a.baked_artifact_count > 0
+        && studio_a.vfx_timelines_compiled > 0
+        && studio_a.vfx_all_skip_non_blocking
+        && studio_a.audio.commercial_unbacked_blocked
+        && studio_a.audio.commercial_resolved_passed
+        && studio_a.workflow_stages_completed == 6
+        && studio_a.workflow_manifest_digest != 0
+        && !studio_a.workflow_signature.is_empty()
+        && studio_deterministic;
+
+    let formal_a = run_formal_proofs_showcase();
+    let formal_b = run_formal_proofs_showcase();
+    let formal_deterministic =
+        formal_a == formal_b && formal_a.report_digest == formal_b.report_digest;
+    let ratchet_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formal/proof-ratchet.json");
+    let ratchet_raw = fs::read_to_string(&ratchet_path).map_err(|err| {
+        VerticalSliceError::GpuClothHairStudioAndFv4(format!(
+            "failed to read formal/proof-ratchet.json: {err}"
+        ))
+    })?;
+    let ratchet_json: serde_json::Value = serde_json::from_str(&ratchet_raw).map_err(|err| {
+        VerticalSliceError::GpuClothHairStudioAndFv4(format!(
+            "failed to parse formal/proof-ratchet.json: {err}"
+        ))
+    })?;
+    let fv4_ratchet_kani_harnesses = ratchet_json["kani_harnesses"].as_u64().unwrap_or(0) as usize;
+    let fv4_ratchet_verus_proof_fns =
+        ratchet_json["verus_proof_fns"].as_u64().unwrap_or(0) as usize;
+    let fv4_ratchet_lean_theorems = ratchet_json["lean_theorems"].as_u64().unwrap_or(0) as usize;
+    let fv4_formal_kani_harness_count = FORMAL_KANI_HARNESS_COUNT + FORMAL_KANI_FV4_HARNESS_COUNT;
+    let fv4_ok = formal_a.all_models_verified
+        && formal_deterministic
+        && fv4_formal_kani_harness_count >= 23
+        && fv4_ratchet_kani_harnesses >= 30
+        && fv4_ratchet_verus_proof_fns >= 54
+        && fv4_ratchet_lean_theorems >= 84;
+
+    let passed = gpu_ok && studio_ok && fv4_ok;
+    if !passed {
+        return Err(VerticalSliceError::GpuClothHairStudioAndFv4(format!(
+            "pillar 29 failed: gpu_ok={gpu_ok} (s7={}, s8={}, nan={}, leak={}, det={gpu_deterministic}), studio_ok={studio_ok} (stages={}, verified={}, det={studio_deterministic}), fv4_ok={fv4_ok} (kani={fv4_ratchet_kani_harnesses}, verus={fv4_ratchet_verus_proof_fns}, lean={fv4_ratchet_lean_theorems}, det={formal_deterministic})",
+            gpu_a.scene7_cloth.passed,
+            gpu_a.scene8_hair.passed,
+            gpu_a.total_non_finite_count,
+            gpu_a.total_leaked_bytes,
+            studio_a.workflow_stages_completed,
+            studio_a.workflow_verified_pass,
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "gpu={}|studio={}|fv4={}|{passed}",
+            gpu_a.report_digest, studio_a.workflow_manifest_digest, formal_a.report_digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(GpuClothHairStudioAndFv4Report {
+        status: PillarStatus::Passed,
+        passed,
+        gpu_backend_kind: gpu_a.backend_kind.label().to_owned(),
+        gpu_adapter_name: gpu_a.adapter_name,
+        gpu_skipped_no_adapter: gpu_a.skipped_no_adapter,
+        gpu_shader_count: gpu_a.shaders.len(),
+        gpu_shaders_all_valid,
+        gpu_scene7_passed: gpu_a.scene7_cloth.passed,
+        gpu_scene7_vertices: gpu_a.scene7_cloth.vertex_count,
+        gpu_scene7_frames: gpu_a.scene7_cloth.frame_count,
+        gpu_scene8_passed: gpu_a.scene8_hair.passed,
+        gpu_scene8_total_nodes: gpu_a.scene8_hair.total_nodes,
+        gpu_scene8_frames: gpu_a.scene8_hair.frame_count,
+        gpu_total_non_finite_count: gpu_a.total_non_finite_count,
+        gpu_total_leaked_bytes: gpu_a.total_leaked_bytes,
+        gpu_deterministic,
+        studio_subcommand_count: studio_a.subcommand_count,
+        studio_bridged_crate_count: studio_a.bridged_crate_count,
+        studio_scene_valid: studio_a.scene.valid,
+        studio_rig_valid: studio_a.rig.valid,
+        studio_cards_checked: studio_a.cards_checked,
+        studio_baked_artifact_count: studio_a.baked_artifact_count,
+        studio_total_baked_bytes: studio_a.total_baked_bytes,
+        studio_vfx_all_skip_non_blocking: studio_a.vfx_all_skip_non_blocking,
+        studio_commercial_unbacked_blocked: studio_a.audio.commercial_unbacked_blocked,
+        studio_commercial_resolved_passed: studio_a.audio.commercial_resolved_passed,
+        studio_workflow_stages_completed: studio_a.workflow_stages_completed,
+        studio_workflow_verified_pass: studio_a.workflow_verified_pass,
+        studio_deterministic,
+        fv4_formal_kani_harness_count,
+        fv4_ratchet_kani_harnesses,
+        fv4_ratchet_verus_proof_fns,
+        fv4_ratchet_lean_theorems,
+        fv4_all_models_verified: formal_a.all_models_verified,
+        gpu_report_digest: gpu_a.report_digest,
+        studio_workflow_manifest_digest: studio_a.workflow_manifest_digest,
+        formal_report_digest: formal_a.report_digest,
         pillar_digest,
     })
 }

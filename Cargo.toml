@@ -122,6 +122,8 @@ members = [
     "crates/ef-live-ai-director",
     "crates/ef-draft-sealed-engine",
     "crates/ef-ranked-season-ops",
+    "crates/ef-gpu-cloth-hair-compute",
+    "crates/ef-studio-cli-bridge",
 ]
 
 [workspace.package]
@@ -244,6 +246,8 @@ ef-desktop-wasm-runner = { path = "crates/ef-desktop-wasm-runner" }
 ef-live-ai-director = { path = "crates/ef-live-ai-director" }
 ef-draft-sealed-engine = { path = "crates/ef-draft-sealed-engine" }
 ef-ranked-season-ops = { path = "crates/ef-ranked-season-ops" }
+ef-gpu-cloth-hair-compute = { path = "crates/ef-gpu-cloth-hair-compute" }
+ef-studio-cli-bridge = { path = "crates/ef-studio-cli-bridge" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

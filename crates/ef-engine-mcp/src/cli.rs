@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (114 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (118 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -241,6 +241,7 @@ unit_groups! {
     "Run the live AI director showcase across all 5 difficulty tiers with lethal and explainability checks.", AiCmd, #[command(name = "director-showcase")] DirectorShowcase;
     "Run the 8-player Booster Draft, 6-pack Sealed Pool, and HSR Planar Set draft showcase.", DraftCmd, #[command(name = "sealed-showcase")] SealedShowcase;
     "Run the ranked season ops showcase (Glicko-2, 4p zero-sum, rewards, soft reset, matchmaking, telemetry).", RankedCmd, #[command(name = "season-showcase")] SeasonShowcase;
+    "Run the declarative Asset Studio CLI bridge workflow showcase across all 7 studio crates.", StudioCmd, #[command(name = "workflow-showcase")] WorkflowShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -330,7 +331,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G39).
+    /// Extended QA soak and milestone readiness gates (G25-G40).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -408,6 +409,9 @@ enum GroupCmd {
     /// Ranked season ladders, Glicko-2 ratings, matchmaking, and telemetry (G39).
     #[command(subcommand)]
     Ranked(RankedCmd),
+    /// Declarative Asset Studio CLI bridge workflow showcase (G40).
+    #[command(subcommand)]
+    Studio(StudioCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -464,7 +468,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (93 checks).
+    /// Run the full CI verification gate (97 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -583,6 +587,9 @@ enum RenderCmd {
     /// Inspect Bevy 0.20.1 RenderGraph & RTXDI 3.0 policies.
     #[command(name = "bevy-graph")]
     BevyGraph,
+    /// Run the RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute showcase.
+    #[command(name = "cloth-hair-showcase")]
+    ClothHairShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum RigCmd {
@@ -940,6 +947,12 @@ enum QaCmd {
     /// Check G39 live AI director, 8-player draft/sealed engine, and ranked season ops readiness.
     #[command(name = "g39-readiness")]
     G39Readiness,
+    /// Check G40 Formal Proof Ratchet IV summary (Kani 30, Verus 54/88 VCs, Lean 84, 0 escapes).
+    #[command(name = "g40-fv4-summary")]
+    G40Fv4Summary,
+    /// Check G40 RTX 4090 cloth/hair compute, Asset Studio CLI bridge, and Formal Proof Ratchet IV readiness.
+    #[command(name = "g40-readiness")]
+    G40Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1472,6 +1485,18 @@ pub enum CliCommand {
     QaG39Readiness {
         mode: CliOutputMode,
     },
+    RenderClothHairShowcase {
+        mode: CliOutputMode,
+    },
+    StudioWorkflowShowcase {
+        mode: CliOutputMode,
+    },
+    QaG40Fv4Summary {
+        mode: CliOutputMode,
+    },
+    QaG40Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -1874,6 +1899,14 @@ impl GroupCmd {
             Self::Draft(DraftCmd::SealedShowcase) => CliCommand::DraftSealedShowcase { mode },
             Self::Ranked(RankedCmd::SeasonShowcase) => CliCommand::RankedSeasonShowcase { mode },
             Self::Qa(QaCmd::G39Readiness) => CliCommand::QaG39Readiness { mode },
+            Self::Render(RenderCmd::ClothHairShowcase) => {
+                CliCommand::RenderClothHairShowcase { mode }
+            }
+            Self::Studio(StudioCmd::WorkflowShowcase) => {
+                CliCommand::StudioWorkflowShowcase { mode }
+            }
+            Self::Qa(QaCmd::G40Fv4Summary) => CliCommand::QaG40Fv4Summary { mode },
+            Self::Qa(QaCmd::G40Readiness) => CliCommand::QaG40Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2749,6 +2782,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG39Readiness { mode } => {
             exec_unit("check_g39_ai_draft_ranked_readiness", mode)
+        }
+        CliCommand::RenderClothHairShowcase { mode } => {
+            exec_unit("run_gpu_cloth_hair_showcase", mode)
+        }
+        CliCommand::StudioWorkflowShowcase { mode } => {
+            exec_unit("run_studio_cli_bridge_showcase", mode)
+        }
+        CliCommand::QaG40Fv4Summary { mode } => {
+            exec_unit("check_g40_formal_ratchet_iv_summary", mode)
+        }
+        CliCommand::QaG40Readiness { mode } => {
+            exec_unit("check_g40_cloth_studio_fv4_readiness", mode)
         }
     }
 }

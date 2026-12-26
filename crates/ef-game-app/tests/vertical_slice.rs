@@ -676,6 +676,39 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p28.ranked_telemetry_healthy);
     assert!(p28.ranked_deterministic);
 
+    // Pillar 29: RTX 4090 / CPU fallback cloth & hair compute, Asset Studio CLI bridge & FV4
+    let p29 = &report.gpu_cloth_hair_studio_and_fv4;
+    assert_eq!(p29.status, PillarStatus::Passed);
+    assert!(p29.passed);
+    assert_eq!(p29.gpu_shader_count, 2);
+    assert!(p29.gpu_shaders_all_valid);
+    assert!(p29.gpu_scene7_passed);
+    assert_eq!(p29.gpu_scene7_vertices, 256);
+    assert_eq!(p29.gpu_scene7_frames, 30);
+    assert!(p29.gpu_scene8_passed);
+    assert_eq!(p29.gpu_scene8_total_nodes, 256);
+    assert_eq!(p29.gpu_scene8_frames, 30);
+    assert_eq!(p29.gpu_total_non_finite_count, 0);
+    assert_eq!(p29.gpu_total_leaked_bytes, 0);
+    assert!(p29.gpu_deterministic);
+    assert_eq!(p29.studio_subcommand_count, 7);
+    assert_eq!(p29.studio_bridged_crate_count, 7);
+    assert!(p29.studio_scene_valid);
+    assert!(p29.studio_rig_valid);
+    assert!(p29.studio_cards_checked > 0);
+    assert!(p29.studio_baked_artifact_count > 0);
+    assert!(p29.studio_vfx_all_skip_non_blocking);
+    assert!(p29.studio_commercial_unbacked_blocked);
+    assert!(p29.studio_commercial_resolved_passed);
+    assert_eq!(p29.studio_workflow_stages_completed, 6);
+    assert!(p29.studio_workflow_verified_pass);
+    assert!(p29.studio_deterministic);
+    assert!(p29.fv4_formal_kani_harness_count >= 23);
+    assert!(p29.fv4_ratchet_kani_harnesses >= 30);
+    assert!(p29.fv4_ratchet_verus_proof_fns >= 54);
+    assert!(p29.fv4_ratchet_lean_theorems >= 84);
+    assert!(p29.fv4_all_models_verified);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1001,6 +1034,23 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p28.ranked_reward_shards_duplicate_claim, 0);
     assert!(p28.ranked_telemetry_healthy);
     assert!(p28.ranked_deterministic);
+    let p29 = &report.gpu_cloth_hair_studio_and_fv4;
+    assert_eq!(p29.status, PillarStatus::Passed);
+    assert!(p29.passed);
+    assert_eq!(p29.gpu_shader_count, 2);
+    assert!(p29.gpu_scene7_passed);
+    assert!(p29.gpu_scene8_passed);
+    assert_eq!(p29.gpu_total_non_finite_count, 0);
+    assert_eq!(p29.gpu_total_leaked_bytes, 0);
+    assert!(p29.gpu_deterministic);
+    assert_eq!(p29.studio_subcommand_count, 7);
+    assert_eq!(p29.studio_bridged_crate_count, 7);
+    assert!(p29.studio_workflow_verified_pass);
+    assert!(p29.studio_deterministic);
+    assert!(p29.fv4_ratchet_kani_harnesses >= 30);
+    assert!(p29.fv4_ratchet_verus_proof_fns >= 54);
+    assert!(p29.fv4_ratchet_lean_theorems >= 84);
+    assert!(p29.fv4_all_models_verified);
 }
 
 #[test]

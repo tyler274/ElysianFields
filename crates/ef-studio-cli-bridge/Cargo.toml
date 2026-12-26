@@ -1,0 +1,23 @@
+[package]
+name = "ef-studio-cli-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Declarative clap 4.6 Asset Studio workflow bridge unifying scene editing, baking, rigging, VFX, audio, and card assets."
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+ef-scene-studio.workspace = true
+ef-asset-pipeline.workspace = true
+ef-asset-baker.workspace = true
+ef-rig-anim.workspace = true
+ef-vfx-timeline.workspace = true
+ef-audio-director.workspace = true
+ef-card-assets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -6,9 +6,10 @@ pub mod catalog;
 pub mod reflector;
 
 pub use catalog::{
-    BVH_PATHTRACE_INLINE_WGSL, CARD_FOIL_TABLETOP_WGSL, HOSIERY_FISHNET_PBR_WGSL,
-    NRC_ONLINE_CACHE_WGSL, RESTIR_DI_GI_WGSL, ShaderId, ShaderOrigin, ShaderSuiteReport,
-    UNIFIED_PATH_RESERVOIR_BYTES, run_shader_lab_showcase, validate_all_shaders,
+    BVH_PATHTRACE_INLINE_WGSL, CARD_FOIL_TABLETOP_WGSL, CLOTH_HAIR_COMPUTE_SHADERS,
+    HOSIERY_FISHNET_PBR_WGSL, LSS_HAIR_STRAND_STEP_WGSL, NRC_ONLINE_CACHE_WGSL, RESTIR_DI_GI_WGSL,
+    ShaderId, ShaderOrigin, ShaderSuiteReport, UNIFIED_PATH_RESERVOIR_BYTES, XPBD_CLOTH_SOLVE_WGSL,
+    run_shader_lab_showcase, validate_all_shaders, validate_cloth_hair_compute_shaders,
     verify_hosiery_uniform_layout, verify_unified_path_reservoir_layout,
 };
 pub use reflector::{

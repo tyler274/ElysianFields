@@ -58,6 +58,7 @@ ef-ecs-verifier = { workspace = true }
 ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
 ef-gpu-arena-verifier = { workspace = true }
+ef-gpu-cloth-hair-compute = { workspace = true }
 ef-gpu-ecs-swarms = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-gpu-offscreen = { workspace = true }
@@ -108,6 +109,7 @@ ef-stage3d-core = { workspace = true }
 ef-stage3d-theater-player = { workspace = true }
 ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
+ef-studio-cli-bridge = { workspace = true }
 ef-tabletop-3d = { workspace = true }
 ef-vfx-summon = { workspace = true }
 ef-vfx-timeline = { workspace = true }

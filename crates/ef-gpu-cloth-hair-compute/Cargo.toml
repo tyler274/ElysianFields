@@ -1,0 +1,21 @@
+[package]
+name = "ef-gpu-cloth-hair-compute"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Live RTX 4090 / wgpu 30.0.2 XPBD cloth and LSS hair compute pipelines (Scenes 7 and 8) with arena leak verification."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-cloth-hair-sim.workspace = true
+ef-gpu-offscreen.workspace = true
+ef-gpu-arena-verifier.workspace = true
+ef-shader-lab.workspace = true
+ef-diff-render.workspace = true
+wgpu.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
