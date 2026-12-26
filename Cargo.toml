@@ -141,6 +141,9 @@ members = [
     "crates/ef-hsrmd-stage-compiler",
     "crates/ef-audiobook-cast-export",
     "crates/ef-inscryption-genre-bridge",
+    "crates/ef-holo-summon-director",
+    "crates/ef-gpu-holo-summon-render",
+    "crates/ef-board-clarity-governor",
 ]
 
 [workspace.package]
@@ -282,6 +285,9 @@ ef-corpus-ingestor-bridge = { path = "crates/ef-corpus-ingestor-bridge" }
 ef-hsrmd-stage-compiler = { path = "crates/ef-hsrmd-stage-compiler" }
 ef-audiobook-cast-export = { path = "crates/ef-audiobook-cast-export" }
 ef-inscryption-genre-bridge = { path = "crates/ef-inscryption-genre-bridge" }
+ef-holo-summon-director = { path = "crates/ef-holo-summon-director" }
+ef-gpu-holo-summon-render = { path = "crates/ef-gpu-holo-summon-render" }
+ef-board-clarity-governor = { path = "crates/ef-board-clarity-governor" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

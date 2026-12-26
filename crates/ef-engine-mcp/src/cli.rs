@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (142 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (146 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -248,6 +248,7 @@ unit_groups! {
     "Run the tabletop HUD UX showcase (1,024-token grouping, auto-tapper, LIFO stack hints).", UxCmd, #[command(name = "tabletop-hud-showcase")] TabletopHudShowcase;
     "Run the 5-lesson / 20-step tutorial campaign coach showcase.", TutorialCmd, #[command(name = "coach-showcase")] CoachShowcase;
     "Run the Inscryption-style 6-node genre transition bridge showcase.", GenreCmd, #[command(name = "bridge-showcase")] BridgeShowcase;
+    "Run the dynamic board clarity governor showcase (1,024+ tokens, WCAG halos, 4p arrows, combo storm).", UiCmd, #[command(name = "board-clarity-showcase")] BoardClarityShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -337,7 +338,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G46).
+    /// Extended QA soak and milestone readiness gates (G25-G47).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -427,7 +428,7 @@ enum GroupCmd {
     /// Versioned replay theater format showcase (G42).
     #[command(subcommand)]
     Replay(ReplayCmd),
-    /// VRM summon rig and dual-format HSR-MD Stage3D compiler showcases (G43, G46).
+    /// VRM summon rig, HSR-MD Stage3D compiler, and holographic summon director showcases (G43, G46, G47).
     #[command(subcommand)]
     Stage(StageCmd),
     /// Deterministic Oracle text to typed IR rule compiler showcase (G44).
@@ -442,6 +443,9 @@ enum GroupCmd {
     /// Inscryption-style 6-node genre transition bridge showcase (G46).
     #[command(subcommand)]
     Genre(GenreCmd),
+    /// Dynamic board clarity governor showcase (G47).
+    #[command(subcommand)]
+    Ui(UiCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -501,7 +505,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (121 checks).
+    /// Run the full CI verification gate (125 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -629,6 +633,9 @@ enum RenderCmd {
     /// Run the vendor-agnostic upscaler and frame-generation bridge showcase (G43).
     #[command(name = "upscaler-framegen-showcase")]
     UpscalerFramegenShowcase,
+    /// Run the RTX 4090 / CPU fallback Scene 11 volumetric holographic summon showcase (G47).
+    #[command(name = "scene11-holo-showcase")]
+    Scene11HoloShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum RigCmd {
@@ -899,6 +906,7 @@ enum AudioCmd {
     #[command(name = "cast-export-showcase")]
     CastExportShowcase,
 }
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Subcommand)]
 enum StageCmd {
     /// Run the VRM summon rig, spring-bone, and hosiery/foil material bridge showcase (G43).
@@ -907,6 +915,9 @@ enum StageCmd {
     /// Run the dual-format HSR-MD Stage3D compiler and Spoiler Firewall showcase (G46).
     #[command(name = "hsrmd-compile-showcase")]
     HsrmdCompileShowcase,
+    /// Run the holographic summon director choreography and 0 ms skip showcase (G47).
+    #[command(name = "holo-summon-showcase")]
+    HoloSummonShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum NetCmd {
@@ -1028,6 +1039,9 @@ enum QaCmd {
     /// Check G46 HSR-MD Stage3D compiler, audiobook cast export, and Inscryption genre bridge readiness.
     #[command(name = "g46-readiness")]
     G46Readiness,
+    /// Check G47 holographic summon director, GPU Scene 11, and board clarity governor readiness.
+    #[command(name = "g47-readiness")]
+    G47Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1660,6 +1674,18 @@ pub enum CliCommand {
     QaG46Readiness {
         mode: CliOutputMode,
     },
+    StageHoloSummonShowcase {
+        mode: CliOutputMode,
+    },
+    RenderScene11HoloShowcase {
+        mode: CliOutputMode,
+    },
+    UiBoardClarityShowcase {
+        mode: CliOutputMode,
+    },
+    QaG47Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2075,6 +2101,9 @@ impl GroupCmd {
             Self::Render(RenderCmd::UpscalerFramegenShowcase) => {
                 CliCommand::RenderUpscalerFramegenShowcase { mode }
             }
+            Self::Render(RenderCmd::Scene11HoloShowcase) => {
+                CliCommand::RenderScene11HoloShowcase { mode }
+            }
             Self::Studio(StudioCmd::WorkflowShowcase) => {
                 CliCommand::StudioWorkflowShowcase { mode }
             }
@@ -2097,6 +2126,9 @@ impl GroupCmd {
             Self::Stage(StageCmd::HsrmdCompileShowcase) => {
                 CliCommand::StageHsrmdCompileShowcase { mode }
             }
+            Self::Stage(StageCmd::HoloSummonShowcase) => {
+                CliCommand::StageHoloSummonShowcase { mode }
+            }
             Self::Qa(QaCmd::G43Readiness) => CliCommand::QaG43Readiness { mode },
             Self::Oracle(OracleCmd::CompilerShowcase) => {
                 CliCommand::OracleCompilerShowcase { mode }
@@ -2116,6 +2148,8 @@ impl GroupCmd {
             Self::Qa(QaCmd::G45Readiness) => CliCommand::QaG45Readiness { mode },
             Self::Genre(GenreCmd::BridgeShowcase) => CliCommand::GenreBridgeShowcase { mode },
             Self::Qa(QaCmd::G46Readiness) => CliCommand::QaG46Readiness { mode },
+            Self::Ui(UiCmd::BoardClarityShowcase) => CliCommand::UiBoardClarityShowcase { mode },
+            Self::Qa(QaCmd::G47Readiness) => CliCommand::QaG47Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -3075,6 +3109,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG46Readiness { mode } => {
             exec_unit("check_g46_hsrmd_audiobook_genre_readiness", mode)
+        }
+        CliCommand::StageHoloSummonShowcase { mode } => {
+            exec_unit("run_holo_summon_director_showcase", mode)
+        }
+        CliCommand::RenderScene11HoloShowcase { mode } => {
+            exec_unit("run_gpu_holo_summon_showcase", mode)
+        }
+        CliCommand::UiBoardClarityShowcase { mode } => {
+            exec_unit("run_board_clarity_governor_showcase", mode)
+        }
+        CliCommand::QaG47Readiness { mode } => {
+            exec_unit("check_g47_holo_summon_clarity_readiness", mode)
         }
     }
 }

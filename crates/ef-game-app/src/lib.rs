@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty-five vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty-six vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -168,6 +168,9 @@
 //! 35. Dual-format HSR-MD Stage3D compiler, `calibre-studio` audiobook cast export &
 //!     Inscryption-style 6-node genre transition bridge (`ef-hsrmd-stage-compiler`,
 //!     `ef-audiobook-cast-export`, `ef-inscryption-genre-bridge`)
+//! 36. Holographic summon director choreography, RTX 4090 Scene 11 volumetric holographic
+//!     summon compute & dynamic board clarity governor (`ef-holo-summon-director`,
+//!     `ef-gpu-holo-summon-render`, `ef-board-clarity-governor`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -215,6 +218,7 @@ use ef_bevy_table_3d::{
     DEFAULT_CLARITY_TRANSITION_SECS, PendingTableFrame, RuntimeTimeStep, SwarmClusterTransform,
     TabletopSyncEvent, VfxTriggerQueue, build_headless_tabletop_3d_app,
 };
+use ef_board_clarity_governor::run_board_clarity_governor_showcase;
 use ef_campaign_meta::{
     CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
     StationAccess, TrailblazerAspect, WorldArc, advance_chapter, build_parlor_car_hub,
@@ -261,10 +265,12 @@ use ef_gpu_ecs_swarms::{
     FRAME_STAT_GPU_BYTES, MAX_CPU_OVERHEAD_BPS, SHOWCASE_SOAK_FRAMES, run_gpu_ecs_swarm_showcase,
 };
 use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
+use ef_gpu_holo_summon_render::{SCENE11_DEFAULT_SIZE, run_gpu_holo_summon_showcase};
 use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, run_gpu_offscreen_showcase};
 use ef_gpu_pathtrace_tabletop::{
     SCENE9_DEFAULT_SIZE, SCENE10_DEFAULT_SIZE, run_gpu_pathtrace_tabletop_showcase,
 };
+use ef_holo_summon_director::run_holo_summon_director_showcase;
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -667,6 +673,12 @@ pub enum VerticalSliceError {
         "pillar 35 (hsrmd stage3d compiler, audiobook cast export and genre bridge) failed: {0}"
     )]
     HsrmdStage3dAudiobookAndGenreBridge(String),
+
+    /// Pillar 36 (Holographic Summon Director, Scene 11 GPU Render & Board Clarity Governor) invariant failed.
+    #[error(
+        "pillar 36 (holo summon director, scene 11 gpu render and board clarity governor) failed: {0}"
+    )]
+    HoloSummonScene11AndBoardClarity(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1059,7 +1071,65 @@ pub struct VerticalSliceReport {
     pub oracle_compiler_chaos_sim_and_fv5: OracleCompilerChaosSimAndFv5Report,
     pub tabletop_hud_coach_and_corpus_bridge: TabletopHudCoachAndCorpusBridgeReport,
     pub hsrmd_stage3d_audiobook_and_genre_bridge: HsrmdStage3dAudiobookAndGenreBridgeReport,
+    pub holo_summon_scene11_and_board_clarity: HoloSummonScene11AndBoardClarityReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 36: Holographic Summon Director, RTX 4090 Scene 11
+/// Volumetric Holographic Summon Compute & Dynamic Board Clarity Governor
+/// (`ef-holo-summon-director`, `ef-gpu-holo-summon-render`, `ef-board-clarity-governor`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HoloSummonScene11AndBoardClarityReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub director_total_entries: usize,
+    pub director_tier_count: usize,
+    pub director_pace_mode_count: usize,
+    pub director_total_keyframes: usize,
+    pub director_all_skip_modes_zero_ms: bool,
+    pub director_all_safe_zones_clear: bool,
+    pub director_all_budgets_within_cap: bool,
+    pub director_all_final_board_digests_match: bool,
+    pub director_boss_phase2_verified: bool,
+    pub director_aeon_epiphany_verified: bool,
+    pub director_rejected_clipping_verified: bool,
+    pub director_suite_digest: u64,
+    pub director_deterministic: bool,
+    pub gpu_backend_kind: String,
+    pub gpu_adapter_name: String,
+    pub gpu_skipped_no_adapter: bool,
+    pub gpu_scene11_passed: bool,
+    pub gpu_scene11_psnr_db: f32,
+    pub gpu_scene11_ssim: f32,
+    pub gpu_scene11_holo_silhouette_pixel_count: u64,
+    pub gpu_scene11_hosiery_spec_active_pixel_count: u64,
+    pub gpu_scene11_hosiery_spec_masked_pixel_count: u64,
+    pub gpu_scene11_foil_card_pixel_count: u64,
+    pub gpu_total_nan_pixels: u64,
+    pub gpu_total_leaked_bytes: u64,
+    pub gpu_report_digest: u64,
+    pub gpu_deterministic: bool,
+    pub clarity_swarm_token_count: usize,
+    pub clarity_hitbox_cluster_count: usize,
+    pub clarity_hitboxes_ok: bool,
+    pub clarity_color_vision_profiles_audited: usize,
+    pub clarity_worst_contrast_ratio_x100: u32,
+    pub clarity_contrast_halos_ok: bool,
+    pub clarity_arrows_raw_count: usize,
+    pub clarity_arrows_visible_count: usize,
+    pub clarity_arrows_budget_cap: usize,
+    pub clarity_arrows_ok: bool,
+    pub clarity_silhouettes_clamped_count: usize,
+    pub clarity_occlusion_ok: bool,
+    pub clarity_storm_animated_duration_ms: u32,
+    pub clarity_storm_skip_duration_ms: u32,
+    pub clarity_storm_parity_ok: bool,
+    pub clarity_upstream_gpu_swarm_peak_tokens: u32,
+    pub clarity_upstream_gpu_swarm_leaked_bytes: u64,
+    pub clarity_digest: u64,
+    pub clarity_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 35: Dual-Format HSR-MD Stage3D Compiler,
@@ -2101,6 +2171,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_34_tabletop_hud_coach_and_corpus_bridge()?;
     let hsrmd_stage3d_audiobook_and_genre_bridge =
         run_pillar_35_hsrmd_stage3d_audiobook_and_genre_bridge()?;
+    let holo_summon_scene11_and_board_clarity =
+        run_pillar_36_holo_summon_scene11_and_board_clarity()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2166,7 +2238,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && tabletop_hud_coach_and_corpus_bridge.status == PillarStatus::Passed
         && tabletop_hud_coach_and_corpus_bridge.passed
         && hsrmd_stage3d_audiobook_and_genre_bridge.status == PillarStatus::Passed
-        && hsrmd_stage3d_audiobook_and_genre_bridge.passed;
+        && hsrmd_stage3d_audiobook_and_genre_bridge.passed
+        && holo_summon_scene11_and_board_clarity.status == PillarStatus::Passed
+        && holo_summon_scene11_and_board_clarity.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2206,6 +2280,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         oracle_compiler_chaos_sim_and_fv5,
         tabletop_hud_coach_and_corpus_bridge,
         hsrmd_stage3d_audiobook_and_genre_bridge,
+        holo_summon_scene11_and_board_clarity,
         all_pillars_passed,
     })
 }
@@ -7904,6 +7979,163 @@ fn run_pillar_35_hsrmd_stage3d_audiobook_and_genre_bridge()
         genre_pvpve_economy_conserved: genre_a.pvpve_economy_conserved,
         genre_report_digest: genre_a.report_digest,
         genre_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_36_holo_summon_scene11_and_board_clarity()
+-> Result<HoloSummonScene11AndBoardClarityReport, VerticalSliceError> {
+    let dir_a = run_holo_summon_director_showcase();
+    let dir_b = run_holo_summon_director_showcase();
+    let director_deterministic = dir_a == dir_b && dir_a.suite_digest == dir_b.suite_digest;
+    let director_ok = dir_a.all_invariants_passed
+        && dir_a.total_entries == 15
+        && dir_a.tier_count == 5
+        && dir_a.pace_mode_count == 3
+        && dir_a.total_keyframes > 0
+        && dir_a.all_sorted_chronologically
+        && dir_a.all_skip_modes_zero_ms
+        && dir_a.all_safe_zones_clear
+        && dir_a.all_budgets_within_cap
+        && dir_a.all_final_board_digests_match
+        && dir_a.boss_phase2_verified
+        && dir_a.aeon_epiphany_verified
+        && dir_a.rejected_clipping_verified
+        && dir_a.suite_digest != 0
+        && director_deterministic;
+
+    let gpu_a = run_gpu_holo_summon_showcase();
+    let gpu_b = run_gpu_holo_summon_showcase();
+    let gpu_deterministic =
+        gpu_a.report_digest == gpu_b.report_digest && gpu_a.all_passed == gpu_b.all_passed;
+    let s11 = gpu_a.scene11_holo_summon.as_ref();
+    let gpu_ok = gpu_a.all_passed
+        && s11.is_some_and(|r| {
+            r.passed
+                && r.width == SCENE11_DEFAULT_SIZE
+                && r.height == SCENE11_DEFAULT_SIZE
+                && r.nan_pixel_count == 0
+                && r.leaked_bytes == 0
+                && r.holo_silhouette_pixel_count > 0
+                && r.hosiery_spec_active_pixel_count > 0
+                && r.hosiery_spec_masked_pixel_count > 0
+                && r.foil_card_pixel_count > 0
+        })
+        && gpu_a.total_nan_pixels == 0
+        && gpu_a.total_leaked_bytes == 0
+        && gpu_a.error_message.is_none()
+        && gpu_a.report_digest != 0
+        && gpu_deterministic;
+
+    let clarity_a = run_board_clarity_governor_showcase();
+    let clarity_b = run_board_clarity_governor_showcase();
+    let clarity_deterministic = clarity_a == clarity_b && clarity_a.digest == clarity_b.digest;
+    let clarity_ok = clarity_a.all_passed
+        && clarity_a.swarm_token_count >= 1_024
+        && clarity_a.hitboxes_ok
+        && clarity_a.color_vision_profiles_audited == 5
+        && clarity_a.contrast_halos_ok
+        && clarity_a.arrows_visible_count <= clarity_a.arrows_budget_cap
+        && clarity_a.arrows_ok
+        && clarity_a.occlusion_ok
+        && clarity_a.storm_animated_duration_ms <= 600
+        && clarity_a.storm_skip_duration_ms == 0
+        && clarity_a.storm_parity_ok
+        && clarity_a.upstream_tabletop_hud_passed
+        && clarity_a.upstream_telemetry_budget_ok
+        && clarity_a.upstream_gpu_swarm_peak_tokens >= 1_024
+        && clarity_a.upstream_gpu_swarm_leaked_bytes == 0
+        && clarity_a.digest != 0
+        && clarity_deterministic;
+
+    let passed = director_ok && gpu_ok && clarity_ok;
+    if !passed {
+        return Err(VerticalSliceError::HoloSummonScene11AndBoardClarity(
+            format!(
+                "director_ok={director_ok} (entries={}, skip0={}, safe={}, match={}, boss2={}, clip_rej={}), \
+                 gpu_ok={gpu_ok} (backend={}, skipped_no_adapter={}, nan={}, leaked={}), \
+                 clarity_ok={clarity_ok} (tokens={}, hb={}, halos={}, arrows={}/{}, occ={}, storm={}ms/{}ms)",
+                dir_a.total_entries,
+                dir_a.all_skip_modes_zero_ms,
+                dir_a.all_safe_zones_clear,
+                dir_a.all_final_board_digests_match,
+                dir_a.boss_phase2_verified,
+                dir_a.rejected_clipping_verified,
+                gpu_a.adapter.backend_kind.label(),
+                gpu_a.adapter.skipped_no_adapter,
+                gpu_a.total_nan_pixels,
+                gpu_a.total_leaked_bytes,
+                clarity_a.swarm_token_count,
+                clarity_a.hitboxes_ok,
+                clarity_a.contrast_halos_ok,
+                clarity_a.arrows_visible_count,
+                clarity_a.arrows_budget_cap,
+                clarity_a.occlusion_ok,
+                clarity_a.storm_animated_duration_ms,
+                clarity_a.storm_skip_duration_ms,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "dir={}|gpu={}|clarity={}|{passed}",
+            dir_a.suite_digest, gpu_a.report_digest, clarity_a.digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(HoloSummonScene11AndBoardClarityReport {
+        status: PillarStatus::Passed,
+        passed,
+        director_total_entries: dir_a.total_entries,
+        director_tier_count: dir_a.tier_count,
+        director_pace_mode_count: dir_a.pace_mode_count,
+        director_total_keyframes: dir_a.total_keyframes,
+        director_all_skip_modes_zero_ms: dir_a.all_skip_modes_zero_ms,
+        director_all_safe_zones_clear: dir_a.all_safe_zones_clear,
+        director_all_budgets_within_cap: dir_a.all_budgets_within_cap,
+        director_all_final_board_digests_match: dir_a.all_final_board_digests_match,
+        director_boss_phase2_verified: dir_a.boss_phase2_verified,
+        director_aeon_epiphany_verified: dir_a.aeon_epiphany_verified,
+        director_rejected_clipping_verified: dir_a.rejected_clipping_verified,
+        director_suite_digest: dir_a.suite_digest,
+        director_deterministic,
+        gpu_backend_kind: gpu_a.adapter.backend_kind.label().to_owned(),
+        gpu_adapter_name: gpu_a.adapter.adapter_name,
+        gpu_skipped_no_adapter: gpu_a.adapter.skipped_no_adapter,
+        gpu_scene11_passed: s11.is_some_and(|r| r.passed),
+        gpu_scene11_psnr_db: s11.map_or(0.0, |r| r.psnr_db),
+        gpu_scene11_ssim: s11.map_or(0.0, |r| r.ssim),
+        gpu_scene11_holo_silhouette_pixel_count: s11.map_or(0, |r| r.holo_silhouette_pixel_count),
+        gpu_scene11_hosiery_spec_active_pixel_count: s11
+            .map_or(0, |r| r.hosiery_spec_active_pixel_count),
+        gpu_scene11_hosiery_spec_masked_pixel_count: s11
+            .map_or(0, |r| r.hosiery_spec_masked_pixel_count),
+        gpu_scene11_foil_card_pixel_count: s11.map_or(0, |r| r.foil_card_pixel_count),
+        gpu_total_nan_pixels: gpu_a.total_nan_pixels,
+        gpu_total_leaked_bytes: gpu_a.total_leaked_bytes,
+        gpu_report_digest: gpu_a.report_digest,
+        gpu_deterministic,
+        clarity_swarm_token_count: clarity_a.swarm_token_count,
+        clarity_hitbox_cluster_count: clarity_a.hitbox_cluster_count,
+        clarity_hitboxes_ok: clarity_a.hitboxes_ok,
+        clarity_color_vision_profiles_audited: clarity_a.color_vision_profiles_audited,
+        clarity_worst_contrast_ratio_x100: clarity_a.worst_contrast_ratio_x100,
+        clarity_contrast_halos_ok: clarity_a.contrast_halos_ok,
+        clarity_arrows_raw_count: clarity_a.arrows_raw_count,
+        clarity_arrows_visible_count: clarity_a.arrows_visible_count,
+        clarity_arrows_budget_cap: clarity_a.arrows_budget_cap,
+        clarity_arrows_ok: clarity_a.arrows_ok,
+        clarity_silhouettes_clamped_count: clarity_a.silhouettes_clamped_count,
+        clarity_occlusion_ok: clarity_a.occlusion_ok,
+        clarity_storm_animated_duration_ms: clarity_a.storm_animated_duration_ms,
+        clarity_storm_skip_duration_ms: clarity_a.storm_skip_duration_ms,
+        clarity_storm_parity_ok: clarity_a.storm_parity_ok,
+        clarity_upstream_gpu_swarm_peak_tokens: clarity_a.upstream_gpu_swarm_peak_tokens,
+        clarity_upstream_gpu_swarm_leaked_bytes: clarity_a.upstream_gpu_swarm_leaked_bytes,
+        clarity_digest: clarity_a.digest,
+        clarity_deterministic,
         pillar_digest,
     })
 }

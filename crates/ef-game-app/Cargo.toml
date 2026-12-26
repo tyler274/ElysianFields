@@ -47,6 +47,7 @@ ef-audio-playback-bridge = { workspace = true }
 ef-audiobook-cast-export = { workspace = true }
 ef-bevy-renderer = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
+ef-board-clarity-governor = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
@@ -66,8 +67,10 @@ ef-gpu-arena-verifier = { workspace = true }
 ef-gpu-cloth-hair-compute = { workspace = true }
 ef-gpu-ecs-swarms = { workspace = true }
 ef-gpu-golden = { workspace = true }
+ef-gpu-holo-summon-render = { workspace = true }
 ef-gpu-offscreen = { workspace = true }
 ef-gpu-pathtrace-tabletop = { workspace = true }
+ef-holo-summon-director = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-hsr-story-campaign-complete = { workspace = true }

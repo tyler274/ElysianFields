@@ -2471,6 +2471,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-board-clarity-governor"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-arena-telemetry-hud",
+ "ef-gpu-ecs-swarms",
+ "ef-mtg-rules",
+ "ef-tabletop-hud-ux",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-boundaries"
 version = "0.1.0"
 dependencies = [
@@ -2832,6 +2846,7 @@ dependencies = [
  "ef-audiobook-cast-export",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
+ "ef-board-clarity-governor",
  "ef-campaign-meta",
  "ef-card-assets",
  "ef-cloth-hair-sim",
@@ -2853,8 +2868,10 @@ dependencies = [
  "ef-gpu-cloth-hair-compute",
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
+ "ef-gpu-holo-summon-render",
  "ef-gpu-offscreen",
  "ef-gpu-pathtrace-tabletop",
+ "ef-holo-summon-director",
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
@@ -2970,6 +2987,7 @@ dependencies = [
  "ef-audiobook-cast-export",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
+ "ef-board-clarity-governor",
  "ef-campaign-meta",
  "ef-card-assets",
  "ef-cloth-hair-sim",
@@ -2989,8 +3007,10 @@ dependencies = [
  "ef-gpu-cloth-hair-compute",
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
+ "ef-gpu-holo-summon-render",
  "ef-gpu-offscreen",
  "ef-gpu-pathtrace-tabletop",
+ "ef-holo-summon-director",
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
@@ -3132,6 +3152,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-gpu-holo-summon-render"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "ef-diff-render",
+ "ef-gpu-arena-verifier",
+ "ef-gpu-offscreen",
+ "ef-render-pathtrace",
+ "ef-shader-lab",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "ef-gpu-offscreen"
 version = "0.1.0"
 dependencies = [
@@ -3170,6 +3206,15 @@ name = "ef-harness"
 version = "0.1.0"
 dependencies = [
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-holo-summon-director"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",

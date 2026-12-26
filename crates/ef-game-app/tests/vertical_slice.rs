@@ -928,6 +928,48 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p35.genre_deterministic);
     assert_ne!(p35.pillar_digest, 0);
 
+    // Pillar 36: Holographic summon director, Scene 11 GPU render & dynamic board clarity governor
+    let p36 = &report.holo_summon_scene11_and_board_clarity;
+    assert_eq!(p36.status, PillarStatus::Passed);
+    assert!(p36.passed);
+    assert_eq!(p36.director_total_entries, 15);
+    assert_eq!(p36.director_tier_count, 5);
+    assert_eq!(p36.director_pace_mode_count, 3);
+    assert!(p36.director_total_keyframes > 0);
+    assert!(p36.director_all_skip_modes_zero_ms);
+    assert!(p36.director_all_safe_zones_clear);
+    assert!(p36.director_all_budgets_within_cap);
+    assert!(p36.director_all_final_board_digests_match);
+    assert!(p36.director_boss_phase2_verified);
+    assert!(p36.director_aeon_epiphany_verified);
+    assert!(p36.director_rejected_clipping_verified);
+    assert_ne!(p36.director_suite_digest, 0);
+    assert!(p36.director_deterministic);
+    assert!(p36.gpu_scene11_passed);
+    assert_eq!(p36.gpu_total_nan_pixels, 0);
+    assert_eq!(p36.gpu_total_leaked_bytes, 0);
+    assert!(p36.gpu_scene11_holo_silhouette_pixel_count > 0);
+    assert!(p36.gpu_scene11_hosiery_spec_active_pixel_count > 0);
+    assert!(p36.gpu_scene11_hosiery_spec_masked_pixel_count > 0);
+    assert!(p36.gpu_scene11_foil_card_pixel_count > 0);
+    assert_ne!(p36.gpu_report_digest, 0);
+    assert!(p36.gpu_deterministic);
+    assert!(p36.clarity_swarm_token_count >= 1_024);
+    assert!(p36.clarity_hitboxes_ok);
+    assert_eq!(p36.clarity_color_vision_profiles_audited, 5);
+    assert!(p36.clarity_contrast_halos_ok);
+    assert!(p36.clarity_arrows_visible_count <= p36.clarity_arrows_budget_cap);
+    assert!(p36.clarity_arrows_ok);
+    assert!(p36.clarity_occlusion_ok);
+    assert!(p36.clarity_storm_animated_duration_ms <= 600);
+    assert_eq!(p36.clarity_storm_skip_duration_ms, 0);
+    assert!(p36.clarity_storm_parity_ok);
+    assert!(p36.clarity_upstream_gpu_swarm_peak_tokens >= 1_024);
+    assert_eq!(p36.clarity_upstream_gpu_swarm_leaked_bytes, 0);
+    assert_ne!(p36.clarity_digest, 0);
+    assert!(p36.clarity_deterministic);
+    assert_ne!(p36.pillar_digest, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1376,6 +1418,19 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p35.genre_total_nodes, 6);
     assert!(p35.genre_dormant_clinic_isolated);
     assert!(p35.genre_deterministic);
+    let p36 = &report.holo_summon_scene11_and_board_clarity;
+    assert_eq!(p36.status, PillarStatus::Passed);
+    assert!(p36.passed);
+    assert!(p36.director_all_skip_modes_zero_ms);
+    assert!(p36.director_deterministic);
+    assert!(p36.gpu_scene11_passed);
+    assert_eq!(p36.gpu_total_nan_pixels, 0);
+    assert_eq!(p36.gpu_total_leaked_bytes, 0);
+    assert!(p36.gpu_deterministic);
+    assert!(p36.clarity_swarm_token_count >= 1_024);
+    assert!(p36.clarity_storm_parity_ok);
+    assert_eq!(p36.clarity_storm_skip_duration_ms, 0);
+    assert!(p36.clarity_deterministic);
 }
 
 #[test]
