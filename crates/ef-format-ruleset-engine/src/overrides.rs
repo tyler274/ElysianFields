@@ -50,6 +50,7 @@ pub enum RulesetError {
 }
 
 /// Lobby Admin Rule-0 overrides layered on top of a built-in [`FormatRuleset`].
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LobbyRulesetOverride {
     /// Disable the base format's built-in banlist (explicit `house_banned_cards` still apply).
@@ -79,18 +80,27 @@ pub struct LobbyRulesetOverride {
     /// Override for maximum copies of non-basic cards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_limit_override: Option<u32>,
+    /// Explicitly remove the base format's non-basic copy limit (unlimited copies).
+    #[serde(default)]
+    pub unlimited_copies: bool,
     /// Override for minimum deck size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_deck_size_override: Option<u32>,
     /// Override for maximum deck size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_deck_size_override: Option<u32>,
+    /// Explicitly remove the base format's maximum deck size cap.
+    #[serde(default)]
+    pub unlimited_deck_size: bool,
     /// Override for starting life total.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starting_life_override: Option<i32>,
     /// Override for maximum mana value cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_mana_value_override: Option<u32>,
+    /// Explicitly remove the base format's maximum mana value cap.
+    #[serde(default)]
+    pub unlimited_mana_value: bool,
     /// Override disabling accumulating commander tax.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free_commander_tax_override: Option<bool>,
@@ -422,7 +432,15 @@ pub fn apply_ruleset_override(
         ));
     }
 
-    if let Some(limit) = override_cfg.copy_limit_override
+    if override_cfg.unlimited_copies {
+        if let Some(prev) = base.deck_size.copy_limit {
+            ruleset.deck_size.copy_limit = None;
+            rule0_diffs.push(Rule0DiffEntry::rule(
+                Rule0DiffKind::CopyLimitChanged,
+                format!("Copy limit: {prev} → unlimited"),
+            ));
+        }
+    } else if let Some(limit) = override_cfg.copy_limit_override
         && Some(limit) != base.deck_size.copy_limit
     {
         let prev = base
@@ -447,7 +465,15 @@ pub fn apply_ruleset_override(
         ));
     }
 
-    if let Some(max_size) = override_cfg.max_deck_size_override
+    if override_cfg.unlimited_deck_size {
+        if let Some(prev) = base.deck_size.max_deck_size {
+            ruleset.deck_size.max_deck_size = None;
+            rule0_diffs.push(Rule0DiffEntry::rule(
+                Rule0DiffKind::MaxDeckSizeChanged,
+                format!("Max deck size: {prev} → none"),
+            ));
+        }
+    } else if let Some(max_size) = override_cfg.max_deck_size_override
         && Some(max_size) != base.deck_size.max_deck_size
     {
         let prev = base
@@ -481,7 +507,15 @@ pub fn apply_ruleset_override(
         ));
     }
 
-    if let Some(max_mv) = override_cfg.max_mana_value_override
+    if override_cfg.unlimited_mana_value {
+        if let Some(prev) = base.deck_size.max_mana_value {
+            ruleset.deck_size.max_mana_value = None;
+            rule0_diffs.push(Rule0DiffEntry::rule(
+                Rule0DiffKind::MaxManaValueChanged,
+                format!("Max mana value: {prev} → none"),
+            ));
+        }
+    } else if let Some(max_mv) = override_cfg.max_mana_value_override
         && Some(max_mv) != base.deck_size.max_mana_value
     {
         let prev = base

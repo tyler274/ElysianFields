@@ -168,19 +168,31 @@ pub fn apply_config_to_effective_ruleset(
         ov.allow_any_creature_commander = Some(cfg.allow_any_creature_commander);
     }
     if cfg.copy_limit_override != base.deck_size.copy_limit {
-        ov.copy_limit_override = cfg.copy_limit_override;
+        if cfg.copy_limit_override.is_none() {
+            ov.unlimited_copies = true;
+        } else {
+            ov.copy_limit_override = cfg.copy_limit_override;
+        }
     }
     if cfg.min_deck_size != base.deck_size.min_deck_size {
         ov.min_deck_size_override = Some(cfg.min_deck_size);
     }
     if cfg.max_deck_size != base.deck_size.max_deck_size {
-        ov.max_deck_size_override = cfg.max_deck_size;
+        if cfg.max_deck_size.is_none() {
+            ov.unlimited_deck_size = true;
+        } else {
+            ov.max_deck_size_override = cfg.max_deck_size;
+        }
     }
     if cfg.starting_life != base.starting_life {
         ov.starting_life_override = Some(cfg.starting_life);
     }
     if cfg.max_mana_value != base.deck_size.max_mana_value {
-        ov.max_mana_value_override = cfg.max_mana_value;
+        if cfg.max_mana_value.is_none() {
+            ov.unlimited_mana_value = true;
+        } else {
+            ov.max_mana_value_override = cfg.max_mana_value;
+        }
     }
     if cfg.free_commander_tax != base.commander.free_commander_tax {
         ov.free_commander_tax_override = Some(cfg.free_commander_tax);

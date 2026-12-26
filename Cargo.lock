@@ -2332,9 +2332,14 @@ dependencies = [
 name = "ef-arena-gui-e2e"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-arena-bevy-gui",
+ "ef-arena-deckbuilder-ui",
  "ef-arena-gui-state",
  "ef-commander-live-session",
  "ef-commander-tcp-net",
+ "ef-format-ruleset-engine",
+ "ef-mtg-deckbuilder",
  "ef-mtg-rules",
  "serde",
  "serde_json",

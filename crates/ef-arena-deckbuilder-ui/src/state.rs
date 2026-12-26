@@ -1089,8 +1089,8 @@ impl DeckbuilderState {
 
         match &issue.jump_target {
             DiagnosticJumpTarget::Card { card_name, section } => {
+                self.filter.reset();
                 self.filter.search_text = card_name.clone();
-                self.filter.legality = LegalityFilter::All;
                 self.focused_card = Some(card_name.clone());
                 if let Some(sec) = section {
                     self.active_section = *sec;
@@ -1263,9 +1263,12 @@ impl DeckbuilderState {
             return CardLegalityBadge::Banned;
         }
         if ov.enforce_color_identity() && self.format.uses_commander_zone() {
-            let cmd_id = self.combined_commander_identity();
-            if !cmd_id.is_empty() && !card.color_identity.is_subset_of(cmd_id) {
-                return CardLegalityBadge::ColorIdentityViolation;
+            let has_commander = self.commander.is_some() || self.partner_commander.is_some();
+            if has_commander {
+                let cmd_id = self.combined_commander_identity();
+                if !card.color_identity.is_subset_of(cmd_id) {
+                    return CardLegalityBadge::ColorIdentityViolation;
+                }
             }
         }
         if ov.is_house_restricted(&card.name) || self.annotations.is_restricted(&card.name) {
@@ -1561,9 +1564,10 @@ impl DeckbuilderState {
             }
 
             if let Some(card) = meta {
+                let has_commander = self.commander.is_some() || self.partner_commander.is_some();
                 if ov.enforce_color_identity()
                     && self.format.uses_commander_zone()
-                    && !cmd_id.is_empty()
+                    && has_commander
                     && !card.color_identity.is_subset_of(cmd_id)
                 {
                     badge = CardLegalityBadge::ColorIdentityViolation;

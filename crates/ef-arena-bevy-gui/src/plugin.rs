@@ -800,6 +800,7 @@ impl ArenaGuiSessionResource {
                     let view = lobby_snapshot_to_gui_view(&lobby, seat, &self.room_address);
                     self.sync_deckbuilder_role(view.local_is_host());
                     let _ = self.gui.apply(ArenaUiInput::SyncLobby(view));
+                    self.apply_active_ruleset_bracket();
                     self.ui_revision = self.ui_revision.saturating_add(1);
                 }
                 ClientNetEvent::Reconnected {
@@ -814,6 +815,7 @@ impl ArenaGuiSessionResource {
                     let view = lobby_snapshot_to_gui_view(&lobby, seat, &self.room_address);
                     self.sync_deckbuilder_role(view.local_is_host());
                     let _ = self.gui.apply(ArenaUiInput::SyncLobby(view));
+                    self.apply_active_ruleset_bracket();
                     if match_started && let Some(json) = snapshot_json {
                         self.apply_snapshot_json(&json);
                     }
@@ -824,22 +826,27 @@ impl ArenaGuiSessionResource {
                         lobby_snapshot_to_gui_view(&lobby, self.local_seat, &self.room_address);
                     self.sync_deckbuilder_role(view.local_is_host());
                     let _ = self.gui.apply(ArenaUiInput::SyncLobby(view));
+                    self.apply_active_ruleset_bracket();
                     self.ui_revision = self.ui_revision.saturating_add(1);
                 }
                 ClientNetEvent::RulesetUpdated { ruleset_json } => {
                     match serde_json::from_str::<LobbyRulesetConfig>(&ruleset_json) {
                         Ok(cfg) => {
                             let admin_seat = self.gui.lobby.host_seat;
-                            if let Ok(effective) =
-                                apply_config_to_effective_ruleset(admin_seat, admin_seat, &cfg)
-                            {
-                                let badge = effective_ruleset_to_config(&effective).display_badge();
-                                self.sync_ruleset_to_gui_and_deckbuilder(effective);
-                                self.push_toast_notice(
-                                    "RULE0_SYNC",
-                                    format!("Lobby ruleset: {badge}"),
-                                    ToastSeverity::Info,
-                                );
+                            match apply_config_to_effective_ruleset(admin_seat, admin_seat, &cfg) {
+                                Ok(effective) => {
+                                    let badge =
+                                        effective_ruleset_to_config(&effective).display_badge();
+                                    self.sync_ruleset_to_gui_and_deckbuilder(effective);
+                                    self.push_toast_notice(
+                                        "RULE0_SYNC",
+                                        format!("Lobby ruleset: {badge}"),
+                                        ToastSeverity::Info,
+                                    );
+                                }
+                                Err(err) => {
+                                    self.push_rules_error("RULE0_SYNC_ERROR", err);
+                                }
                             }
                         }
                         Err(err) => {
@@ -1161,6 +1168,42 @@ impl ArenaGuiSessionResource {
             .iter()
             .map(|c| c.to_ascii_lowercase())
             .collect();
+        let annotations = annotations_from_effective_ruleset(&effective);
+        self.deckbuilder.rule0_editor.overrides.hybrid_mana_policy = if effective
+            .ruleset
+            .commander
+            .color_identity
+            .hybrid_counts_as_either_color
+        {
+            ef_arena_deckbuilder_ui::HybridManaPolicy::EitherColor
+        } else {
+            ef_arena_deckbuilder_ui::HybridManaPolicy::BothColors
+        };
+        self.deckbuilder
+            .rule0_editor
+            .overrides
+            .planeswalker_commander_policy = if effective.ruleset.commander.allow_planeswalker_commander
+        {
+            ef_arena_deckbuilder_ui::PlaneswalkerCommanderPolicy::Allowed
+        } else {
+            ef_arena_deckbuilder_ui::PlaneswalkerCommanderPolicy::Restricted
+        };
+        self.deckbuilder
+            .rule0_editor
+            .overrides
+            .creature_commander_policy = if effective.ruleset.commander.allow_any_creature_commander {
+            ef_arena_deckbuilder_ui::CreatureCommanderPolicy::AnyCreature
+        } else {
+            ef_arena_deckbuilder_ui::CreatureCommanderPolicy::LegendaryOnly
+        };
+        self.deckbuilder
+            .rule0_editor
+            .overrides
+            .commander_tax_policy = if effective.ruleset.commander.free_commander_tax {
+            ef_arena_deckbuilder_ui::CommanderTaxPolicy::Free
+        } else {
+            ef_arena_deckbuilder_ui::CommanderTaxPolicy::StandardPlusTwo
+        };
         self.deckbuilder.rule0_editor.overrides.copy_limit = effective.ruleset.deck_size.copy_limit;
         self.deckbuilder.rule0_editor.overrides.min_deck_size =
             effective.ruleset.deck_size.min_deck_size;
@@ -1170,12 +1213,23 @@ impl ArenaGuiSessionResource {
             effective.ruleset.starting_life.max(1) as u32;
         self.deckbuilder.rule0_editor.overrides.max_mana_value =
             effective.ruleset.deck_size.max_mana_value;
-        let _ = self.deckbuilder.apply(DeckbuilderInput::SetDeckName {
-            name: self.deckbuilder.deck_name.clone(),
-        });
+        let _ = self
+            .deckbuilder
+            .apply(DeckbuilderInput::SyncFormatAnnotations { annotations });
         self.rule0_draft = cfg;
         self.active_ruleset = effective;
         self.ui_revision = self.ui_revision.saturating_add(1);
+    }
+
+    fn apply_active_ruleset_bracket(&mut self) {
+        let cfg = effective_ruleset_to_config(&self.active_ruleset);
+        let label = self.active_ruleset.ruleset.display_name.clone();
+        let _ = self.gui.apply(ArenaUiInput::SyncLobbyRuleset {
+            format_id: cfg.format_id,
+            label,
+            diff_badges: cfg.diff_badges,
+            ruleset_hash: cfg.effective_ruleset_hash,
+        });
     }
 
     fn sync_deckbuilder_role(&mut self, is_admin: bool) {
