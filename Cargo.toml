@@ -164,6 +164,7 @@ members = [
     "crates/ef-decklist-import",
     "crates/ef-commander-rules-bridge",
     "crates/ef-arena-client-ux",
+    "crates/ef-hsr-set-herta-belobog",
 ]
 
 [workspace.package]
