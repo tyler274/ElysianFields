@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 49,
+  "forbid_unsafe_game_crates": 51,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -15,6 +15,7 @@
     "ef-ecs-verifier",
     "ef-formal-proofs",
     "ef-gpu-arena-verifier",
+    "ef-gpu-cloth-hair-compute",
     "ef-gpu-ecs-swarms",
     "ef-gpu-offscreen",
     "ef-hsr-planar-expansion",
@@ -47,6 +48,7 @@
     "ef-spectator-broadcast-ui",
     "ef-stage3d-theater-player",
     "ef-story-campaign-ux",
+    "ef-studio-cli-bridge",
     "ef-vfx-timeline",
     "ef-viewport-wgpu-bridge",
     "ef-virtual-geometry",

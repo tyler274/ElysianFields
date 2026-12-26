@@ -27,6 +27,28 @@ pub const HOSIERY_FISHNET_PBR_WGSL: &str =
 /// Embedded WGSL source for the iridescent holographic foil tabletop card shader.
 pub const CARD_FOIL_TABLETOP_WGSL: &str = include_str!("../assets/shaders/card_foil_tabletop.wgsl");
 
+/// Embedded WGSL source for the portable XPBD cloth constraint solver compute shader (Scene 7).
+pub const XPBD_CLOTH_SOLVE_WGSL: &str = include_str!("../assets/shaders/xpbd_cloth_solve.wgsl");
+
+/// Embedded WGSL source for the portable LSS hair strand dynamics compute shader (Scene 8).
+pub const LSS_HAIR_STRAND_STEP_WGSL: &str =
+    include_str!("../assets/shaders/lss_hair_strand_step.wgsl");
+
+/// G40 Scene 7 & Scene 8 cloth/hair compute shaders registered separately from [`ShaderId::ALL`].
+pub const CLOTH_HAIR_COMPUTE_SHADERS: [(&str, &str); 2] = [
+    ("xpbd_cloth_solve.wgsl", XPBD_CLOTH_SOLVE_WGSL),
+    ("lss_hair_strand_step.wgsl", LSS_HAIR_STRAND_STEP_WGSL),
+];
+
+/// Validate, reflect, and cross-compile all G40 cloth/hair compute shaders via `naga`.
+pub fn validate_cloth_hair_compute_shaders() -> Result<Vec<ShaderValidationReport>, ShaderLabError>
+{
+    CLOTH_HAIR_COMPUTE_SHADERS
+        .iter()
+        .map(|(name, source)| validate_and_reflect_wgsl(name, source))
+        .collect()
+}
+
 /// Provenance distinguishing existing repository shaders from shader-lab additions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShaderOrigin {

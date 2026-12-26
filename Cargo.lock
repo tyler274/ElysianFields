@@ -2776,6 +2776,7 @@ dependencies = [
  "ef-ecs-verifier",
  "ef-formal-proofs",
  "ef-gpu-arena-verifier",
+ "ef-gpu-cloth-hair-compute",
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-gpu-offscreen",
@@ -2827,6 +2828,7 @@ dependencies = [
  "ef-spectator-broadcast-ui",
  "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
+ "ef-studio-cli-bridge",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
  "ef-virtual-geometry",
@@ -2893,6 +2895,7 @@ dependencies = [
  "ef-formal-proofs",
  "ef-game-shell",
  "ef-gpu-arena-verifier",
+ "ef-gpu-cloth-hair-compute",
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-gpu-offscreen",
@@ -2943,6 +2946,7 @@ dependencies = [
  "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
  "ef-story-duel",
+ "ef-studio-cli-bridge",
  "ef-tabletop-3d",
  "ef-vfx-summon",
  "ef-vfx-timeline",
@@ -2983,6 +2987,21 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-gpu-cloth-hair-compute"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "ef-diff-render",
+ "ef-gpu-arena-verifier",
+ "ef-gpu-offscreen",
+ "ef-shader-lab",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]
@@ -3875,6 +3894,23 @@ version = "0.1.0"
 dependencies = [
  "ef-mtg-rules",
  "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-studio-cli-bridge"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ef-asset-baker",
+ "ef-asset-pipeline",
+ "ef-audio-director",
+ "ef-card-assets",
+ "ef-rig-anim",
+ "ef-scene-studio",
+ "ef-vfx-timeline",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

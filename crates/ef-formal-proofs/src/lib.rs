@@ -2,6 +2,7 @@
 //! Cross-layer formal proofs and deep integration verification for engine, network, and UI layers.
 
 pub mod dag_save_proofs;
+pub mod draft_rating_cloth_proofs;
 pub mod engine_proofs;
 pub mod net_ui_proofs;
 pub mod render_stream_proofs;
@@ -14,6 +15,12 @@ pub use dag_save_proofs::{
     Cr614ChainState, FourSeatHiddenState, FourSeatRedactedView, ReplacementDagChoice,
     SaveRecoveryError, SaveRecoveryModelOutcome, SaveSlotModel, SaveStoreModel, apply_ds_hs_order,
     model_save_checksum,
+};
+pub use draft_rating_cloth_proofs::{
+    DRAFT_CARDS_PER_PACK, DRAFT_PACKS_PER_SEAT, DRAFT_POD_SEATS, DRAFT_POD_TOTAL_CARDS,
+    DraftPodModel, HAIR_MAX_SEG_UM, HAIR_MIN_SEG_UM, KANI_FV4_HARNESS_COUNT, MAX_DAMPING_BPS,
+    RATING_CAP, RATING_FLOOR, apply_clamped_rating_transfer, clamp_damping_bps,
+    clamp_hair_segment_um, clamp_rating, xpbd_step_vertex_mm,
 };
 pub use engine_proofs::{
     CANONICAL_ZONE_COUNT, CheckedManaPool, CommanderDamageLedger, EngineProofError, LoopGuardModel,

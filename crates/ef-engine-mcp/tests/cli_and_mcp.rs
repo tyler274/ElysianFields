@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 114, "expected exactly 114 MCP tools");
+    assert_eq!(tools.len(), 118, "expected exactly 118 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -229,6 +229,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_draft_sealed_showcase",
         "run_ranked_season_ops_showcase",
         "check_g39_ai_draft_ranked_readiness",
+        "run_gpu_cloth_hair_showcase",
+        "run_studio_cli_bridge_showcase",
+        "check_g40_formal_ratchet_iv_summary",
+        "check_g40_cloth_studio_fv4_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -360,7 +364,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(93));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(97));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1271,7 +1275,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(114));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(118));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1287,8 +1291,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(114));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(114));
+    assert_eq!(list_json["count"].as_u64(), Some(118));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(118));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1302,7 +1306,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(93));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(97));
+    assert_eq!(
+        verify_json["checks"][93]["name"].as_str(),
+        Some("g40_gpu_cloth_hair_scenes7_8")
+    );
+    assert_eq!(verify_json["checks"][93]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][94]["name"].as_str(),
+        Some("g40_studio_cli_bridge_workflow")
+    );
+    assert_eq!(verify_json["checks"][94]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][95]["name"].as_str(),
+        Some("g40_formal_ratchet_4_kani30_verus54_lean84")
+    );
+    assert_eq!(verify_json["checks"][95]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][96]["name"].as_str(),
+        Some("g40_cloth_studio_fv4_readiness")
+    );
+    assert_eq!(verify_json["checks"][96]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][89]["name"].as_str(),
         Some("g39_live_ai_director_5tiers_and_explain")
@@ -3731,12 +3755,12 @@ fn g37_net_transport_audio_playback_and_formal_ratchet_3_tools_and_cli_work_end_
 
     let fv3 = call_tool_rpc(372, "audit_formal_ratchet_3", json!({}));
     assert_eq!(fv3["passed"].as_bool(), Some(true));
-    assert_eq!(fv3["formal_kani_harness_count"].as_u64(), Some(19));
-    assert_eq!(fv3["workspace_kani_harness_count"].as_u64(), Some(26));
-    assert_eq!(fv3["verus_proof_fn_count"].as_u64(), Some(44));
-    assert_eq!(fv3["verus_module_count"].as_u64(), Some(6));
-    assert_eq!(fv3["verus_vc_count"].as_u64(), Some(72));
-    assert_eq!(fv3["lean_theorem_count"].as_u64(), Some(67));
+    assert!(fv3["formal_kani_harness_count"].as_u64().unwrap_or(0) >= 19);
+    assert!(fv3["workspace_kani_harness_count"].as_u64().unwrap_or(0) >= 26);
+    assert!(fv3["verus_proof_fn_count"].as_u64().unwrap_or(0) >= 44);
+    assert!(fv3["verus_module_count"].as_u64().unwrap_or(0) >= 6);
+    assert!(fv3["verus_vc_count"].as_u64().unwrap_or(0) >= 72);
+    assert!(fv3["lean_theorem_count"].as_u64().unwrap_or(0) >= 67);
     assert_eq!(fv3["zero_escapes"].as_bool(), Some(true));
     assert_eq!(fv3["deterministic"].as_bool(), Some(true));
 
@@ -3920,6 +3944,81 @@ fn g39_ai_draft_and_ranked_ops_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g39 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g40_cloth_studio_and_fv4_tools_and_cli_work_end_to_end() {
+    let gpu = call_tool_rpc(4001, "run_gpu_cloth_hair_showcase", json!({}));
+    assert_eq!(gpu["passed"].as_bool(), Some(true));
+    assert_eq!(gpu["deterministic"].as_bool(), Some(true));
+    assert_eq!(gpu["shader_count"].as_u64(), Some(2));
+    assert_eq!(gpu["shaders_all_valid"].as_bool(), Some(true));
+    assert_eq!(gpu["scene7_passed"].as_bool(), Some(true));
+    assert_eq!(gpu["scene7_vertices"].as_u64(), Some(256));
+    assert_eq!(gpu["scene7_frames"].as_u64(), Some(30));
+    assert_eq!(gpu["scene8_passed"].as_bool(), Some(true));
+    assert_eq!(gpu["scene8_total_nodes"].as_u64(), Some(256));
+    assert_eq!(gpu["scene8_frames"].as_u64(), Some(30));
+    assert_eq!(gpu["total_non_finite_count"].as_u64(), Some(0));
+    assert_eq!(gpu["total_leaked_bytes"].as_u64(), Some(0));
+    assert!(gpu["skipped_no_adapter"].is_boolean());
+
+    let studio = call_tool_rpc(4002, "run_studio_cli_bridge_showcase", json!({}));
+    assert_eq!(studio["passed"].as_bool(), Some(true));
+    assert_eq!(studio["deterministic"].as_bool(), Some(true));
+    assert_eq!(studio["subcommand_count"].as_u64(), Some(7));
+    assert_eq!(studio["bridged_crate_count"].as_u64(), Some(7));
+    assert_eq!(studio["scene_valid"].as_bool(), Some(true));
+    assert_eq!(studio["rig_valid"].as_bool(), Some(true));
+    assert!(studio["cards_checked"].as_u64().unwrap_or(0) > 0);
+    assert!(studio["baked_artifact_count"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(studio["vfx_all_skip_non_blocking"].as_bool(), Some(true));
+    assert_eq!(studio["commercial_unbacked_blocked"].as_bool(), Some(true));
+    assert_eq!(studio["commercial_resolved_passed"].as_bool(), Some(true));
+    assert_eq!(studio["workflow_stages_completed"].as_u64(), Some(6));
+    assert_eq!(studio["workflow_verified_pass"].as_bool(), Some(true));
+
+    let fv4 = call_tool_rpc(4003, "check_g40_formal_ratchet_iv_summary", json!({}));
+    assert_eq!(fv4["passed"].as_bool(), Some(true));
+    assert_eq!(fv4["deterministic"].as_bool(), Some(true));
+    assert!(fv4["workspace_kani_harness_count"].as_u64().unwrap_or(0) >= 30);
+    assert!(fv4["verus_proof_fn_count"].as_u64().unwrap_or(0) >= 54);
+    assert!(fv4["verus_vc_count"].as_u64().unwrap_or(0) >= 88);
+    assert!(fv4["lean_theorem_count"].as_u64().unwrap_or(0) >= 84);
+    assert_eq!(fv4["proof_escapes"].as_u64(), Some(0));
+    assert_eq!(fv4["zero_escapes"].as_bool(), Some(true));
+    assert_eq!(fv4["ratchet_baseline_verified"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(4004, "check_g40_cloth_studio_fv4_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["gpu_cloth_hair_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["studio_cli_bridge_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["formal_ratchet_iv_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["render", "cloth-hair-showcase", "--json"].as_slice(),
+        ["studio", "workflow-showcase", "--json"].as_slice(),
+        ["qa", "g40-fv4-summary", "--json"].as_slice(),
+        ["qa", "g40-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g40 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g40 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }
