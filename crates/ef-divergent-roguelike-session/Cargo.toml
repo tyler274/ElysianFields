@@ -1,0 +1,17 @@
+[package]
+name = "ef-divergent-roguelike-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Playable solo and 2-4p co-op Divergent Universe roguelike run engine with 3-act star-map DAGs, Path Resonance, Dual-Path Equations, Currency Wars economy, and live Commander duel hooks."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-live-session.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

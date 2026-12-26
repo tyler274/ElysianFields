@@ -3095,6 +3095,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-divergent-roguelike-session"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-live-session",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-divergent-universe-equations"
 version = "0.1.0"
 dependencies = [
@@ -4351,6 +4362,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-pvpve-raccoon-mode"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-qa-corpus-extended"
 version = "0.1.0"
 dependencies = [
@@ -4726,6 +4746,16 @@ dependencies = [
  "ef-rig-anim",
  "ef-scene-studio",
  "ef-vfx-timeline",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-swarm-worktree"
+version = "0.1.0"
+dependencies = [
+ "clap",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

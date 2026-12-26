@@ -1,0 +1,15 @@
+[package]
+name = "ef-pvpve-raccoon-mode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Playable Co-op to PvPvE Trashy Raccoon Betrayal multiplayer raid mode with hidden agendas, anti-griefing guards, dynamic alliance fracture, bounty escrow, and exact integer loot conservation."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
