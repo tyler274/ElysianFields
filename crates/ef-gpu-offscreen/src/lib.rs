@@ -3,6 +3,8 @@
 //! and canonical optical differential capture suite.
 
 pub mod harness;
+pub mod scene5_swarm;
+pub mod scene6_hosiery;
 pub mod shaders;
 
 pub use ef_diff_render::CanonicalDiffScene;
@@ -11,6 +13,16 @@ pub use harness::{
     OffscreenError, OffscreenSuiteReport, STAGING_ALIGNMENT_BYTES, WebGpuContract,
     allocate_staging_arena, run_gpu_offscreen_showcase, run_offscreen_capture_suite,
     try_run_cpu_fallback_suite, try_run_offscreen_capture_suite, validate_dimensions,
+};
+pub use scene5_swarm::{
+    GPU_ECS_PINGPONG_COMPACT_WGSL, GPU_ECS_SWARM_STEP_WGSL, SWARM_COMPACT_ENTRY_POINT,
+    SWARM_ENTITY_COUNT, SWARM_STEP_ENTRY_POINT, SWARM_WORKGROUP_SIZE, SwarmComputeSceneResult,
+    SwarmParticleGpu, execute_swarm_cpu_reference,
+};
+pub use scene6_hosiery::{
+    COOP_VEC_HOSIERY_ENTRY_POINT, COOP_VEC_HOSIERY_MLP_WGSL, HOSIERY_OPTICAL_MIN_PSNR_DB,
+    HOSIERY_PSR_ENTRY_POINT, HOSIERY_TRANSMISSION_PSR_WGSL, HosieryOpticalSceneResult,
+    execute_hosiery_cpu_fallback, render_hosiery_cpu_reference,
 };
 pub use shaders::{
     SHADER_BOSS_SUMMON_VFX_BLOOM, SHADER_CARD_FOIL_TABLETOP, SHADER_ENTRY_POINT,
@@ -58,14 +70,104 @@ mod tests {
         assert_eq!(report.width, CANONICAL_CAPTURE_SIZE);
         assert_eq!(report.height, CANONICAL_CAPTURE_SIZE);
         assert_eq!(report.results.len(), 4);
+        assert_eq!(report.total_scene_count, 6);
         assert_eq!(report.total_arena_live_bytes_after_free, 0);
-        assert!(report.all_passed, "expected all 4 canonical scenes to pass");
+        assert!(report.all_passed, "expected all 6 scenes to pass");
         for res in &report.results {
             assert_eq!(res.arena_live_bytes_after_free, 0);
             assert!(res.golden_passed);
             assert!(res.psnr_db.is_finite());
             assert!(res.ssim.is_finite());
         }
+
+        let s5 = report
+            .swarm_compute_scene
+            .as_ref()
+            .expect("Scene 5 swarm compute result must be present");
+        println!(
+            "  scene={:<22} entities={} live={} reclaimed={} clamps={} groups={} stat={}B leaked={} pass={} digest={:#018x}",
+            s5.scene_name,
+            s5.entity_count,
+            s5.compacted_live_count,
+            s5.reclaimed_count,
+            s5.boundary_clamps,
+            s5.next_dispatch_groups_x,
+            s5.frame_stat_bytes,
+            s5.leaked_bytes,
+            s5.passed,
+            s5.digest
+        );
+        assert_eq!(s5.entity_count, SWARM_ENTITY_COUNT);
+        assert_eq!(s5.frame_stat_bytes, 48);
+        assert_eq!(s5.leaked_bytes, 0);
+        assert!(s5.conservation_ok);
+        assert!(s5.indirection_verified);
+        assert_eq!(s5.non_finite_value_count, 0);
+        assert!(s5.passed);
+        assert!(s5.compacted_live_count > 0 && s5.reclaimed_count > 0);
+        assert_eq!(
+            s5.compacted_live_count + s5.reclaimed_count,
+            s5.initial_live_count
+        );
+
+        let s6 = report
+            .hosiery_optical_scene
+            .as_ref()
+            .expect("Scene 6 hosiery optical result must be present");
+        println!(
+            "  scene={:<22} psnr={:6.2} dB (min {:.2}) ssim={:.5} nan={} nonzero={} hosiery={} foil={} skip={} leaked={} pass={} digest={:#018x}",
+            s6.scene_name,
+            s6.psnr_db,
+            s6.threshold_psnr_db,
+            s6.ssim,
+            s6.nan_pixel_count,
+            s6.non_zero_pixel_count,
+            s6.psr_hosiery_pixels,
+            s6.psr_foil_pixels,
+            s6.psr_alpha_skip_pixels,
+            s6.leaked_bytes,
+            s6.passed,
+            s6.digest
+        );
+        assert_eq!(s6.width, CANONICAL_CAPTURE_SIZE);
+        assert_eq!(s6.height, CANONICAL_CAPTURE_SIZE);
+        assert!(s6.psnr_db >= HOSIERY_OPTICAL_MIN_PSNR_DB);
+        assert_eq!(s6.nan_pixel_count, 0);
+        assert!(s6.non_zero_pixel_count > (u64::from(s6.width) * u64::from(s6.height)) / 2);
+        assert!(s6.psr_hosiery_pixels > 0);
+        assert!(s6.psr_foil_pixels > 0);
+        assert_eq!(s6.leaked_bytes, 0);
+        assert!(s6.passed);
+    }
+
+    #[test]
+    fn scene5_swarm_cpu_reference_is_deterministic_and_conserves_entities() {
+        let r1 = execute_swarm_cpu_reference(SWARM_ENTITY_COUNT).expect("swarm ref 1");
+        let r2 = execute_swarm_cpu_reference(SWARM_ENTITY_COUNT).expect("swarm ref 2");
+        assert_eq!(r1, r2);
+        assert!(r1.passed);
+        assert_eq!(r1.entity_count, 1_024);
+        assert_eq!(r1.frame_stat_bytes, 48);
+        assert_eq!(r1.leaked_bytes, 0);
+        assert_eq!(
+            r1.compacted_live_count + r1.reclaimed_count,
+            r1.initial_live_count
+        );
+        assert_eq!(r1.staged_deletions, r1.reclaimed_count);
+    }
+
+    #[test]
+    fn scene6_hosiery_cpu_reference_is_non_trivial_and_zero_leak() {
+        let r1 = execute_hosiery_cpu_fallback(64, 64).expect("hosiery fallback 1");
+        let r2 = execute_hosiery_cpu_fallback(64, 64).expect("hosiery fallback 2");
+        assert_eq!(r1, r2);
+        assert!(r1.passed);
+        assert!(r1.psnr_db >= HOSIERY_OPTICAL_MIN_PSNR_DB);
+        assert_eq!(r1.nan_pixel_count, 0);
+        assert_eq!(r1.leaked_bytes, 0);
+        assert!(r1.psr_hosiery_pixels > 0);
+        assert!(r1.psr_foil_pixels > 0);
+        assert!(r1.non_zero_pixel_count > 64 * 64 / 2);
     }
 
     #[test]

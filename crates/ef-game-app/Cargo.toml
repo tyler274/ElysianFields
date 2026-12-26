@@ -59,8 +59,10 @@ ef-gpu-offscreen = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-hsr-story-campaign-complete = { workspace = true }
+ef-interactive-duel = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-client-loop = { workspace = true }
+ef-live-window-bridge = { workspace = true }
 ef-loom-concurrency = { workspace = true }
 ef-match-controller = { workspace = true }
 ef-meta-progression = { workspace = true }

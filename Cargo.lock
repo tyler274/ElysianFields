@@ -2696,8 +2696,10 @@ dependencies = [
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
+ "ef-interactive-duel",
  "ef-lfs-publisher",
  "ef-live-client-loop",
+ "ef-live-window-bridge",
  "ef-loom-concurrency",
  "ef-match-controller",
  "ef-meta-progression",
@@ -2803,8 +2805,10 @@ dependencies = [
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
+ "ef-interactive-duel",
  "ef-lfs-publisher",
  "ef-live-client-loop",
+ "ef-live-window-bridge",
  "ef-loom-concurrency",
  "ef-match-controller",
  "ef-meta-progression",
@@ -2912,6 +2916,7 @@ version = "0.1.0"
 dependencies = [
  "ef-diff-render",
  "ef-gpu-arena-verifier",
+ "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-render-viewport-plan",
  "ef-shader-lab",
@@ -2971,6 +2976,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-interactive-duel"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-ux",
+ "ef-match-controller",
+ "ef-mtg-rules",
+ "ef-mtg-tutorial",
+ "ef-playable-shell",
+ "ef-pvpve-betrayal-engine",
+ "ef-roguelike-pvpve",
+ "ef-roguelike-run-engine",
+ "ef-story-duel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-lfs-publisher"
 version = "0.1.0"
 dependencies = [
@@ -2993,6 +3016,22 @@ dependencies = [
  "ef-roguelike-run-engine",
  "ef-spectator-broadcast-ui",
  "ef-story-campaign-ux",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-live-window-bridge"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "bevy",
+ "ef-bevy-renderer",
+ "ef-bevy-table-3d",
+ "ef-interactive-duel",
+ "ef-playable-shell",
+ "ef-render-viewport-plan",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

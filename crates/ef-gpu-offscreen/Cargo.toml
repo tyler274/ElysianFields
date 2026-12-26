@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 ef-diff-render.workspace = true
 ef-gpu-arena-verifier.workspace = true
+ef-gpu-ecs-swarms.workspace = true
 ef-gpu-golden.workspace = true
 ef-render-viewport-plan.workspace = true
 ef-shader-lab.workspace = true

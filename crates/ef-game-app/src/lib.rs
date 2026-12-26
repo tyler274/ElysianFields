@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty-four vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty-five vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -110,6 +110,13 @@
 //!     optima (`8`/`7` at `amount=3`, `4`/`3` at `amount=1`), and expanded G35
 //!     Kani/Loom counts (`ef-playable-shell`, `ef-mtg-subgames`, `ef-formal-proofs`,
 //!     `ef-loom-concurrency`)
+//! 25. Interactive playable build & 6-scene GPU offscreen compute: 6-mode
+//!     `InteractiveSession` showcase with replay determinism & `SaveProfileV1`
+//!     round-trips, `InteractiveSession -> WindowBridge` adapter, live headless
+//!     Bevy `0.20.1` window bridge (AccessKit `0.24.1`, 5 input families, `0 ms`
+//!     skip), and 6-scene `ef-gpu-offscreen` suite (canonical 4 + Scene 5
+//!     1,024-entity GPU-ECS swarm compute + Scene 6 hosiery/foil PSR, zero leaks)
+//!     (`ef-interactive-duel`, `ef-live-window-bridge`, `ef-gpu-offscreen`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -197,11 +204,18 @@ use ef_hsr_story_campaign_complete::{
     MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
     run_story_campaign_complete_showcase,
 };
+use ef_interactive_duel::{
+    DEFAULT_SESSION_SEED, InteractiveSession, PlayMode as DuelPlayMode,
+    run_interactive_duel_showcase,
+};
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
 };
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
+use ef_live_window_bridge::{
+    BridgeMode, bridge_frame_from_session, run_live_window_bridge_showcase,
+};
 use ef_loom_concurrency::{
     LOOM_ASYNC_FUTURE_COUNT, LOOM_MODEL_COUNT, run_loom_concurrency_showcase,
 };
@@ -513,6 +527,9 @@ pub enum VerticalSliceError {
     /// Pillar 24 (Playable Shell, Exact CR 616 Replacement DAG & G35 Formal Expansion) invariant failed.
     #[error("pillar 24 (playable shell and exact dag) failed: {0}")]
     PlayableShellAndExactDag(String),
+    /// Pillar 25 (Interactive Playable Build, Live Window Bridge & 6-Scene GPU Compute) invariant failed.
+    #[error("pillar 25 (interactive playable and gpu compute) failed: {0}")]
+    InteractivePlayableAndGpuCompute(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -894,7 +911,45 @@ pub struct VerticalSliceReport {
     pub formal_ecs_and_gpu_swarms: FormalEcsAndGpuSwarmsReport,
     pub full_rules_playable_and_campaign: FullRulesPlayableAndCampaignReport,
     pub playable_shell_and_exact_dag: PlayableShellAndExactDagReport,
+    pub interactive_playable_and_gpu_compute: InteractivePlayableAndGpuComputeReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 25: Interactive Playable Build, Live Window Bridge
+/// & 6-Scene GPU Offscreen Compute (`ef-interactive-duel`, `ef-live-window-bridge`,
+/// `ef-gpu-offscreen`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 25 JSON telemetry report."
+)]
+pub struct InteractivePlayableAndGpuComputeReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub duel_modes_exercised: usize,
+    pub duel_guidance_toggle_verified: bool,
+    pub duel_all_replays_deterministic: bool,
+    pub duel_all_saves_verified: bool,
+    pub duel_adapter_modes_verified: usize,
+    pub bridge_frames_executed: u64,
+    pub bridge_exercised_device_count: usize,
+    pub bridge_instant_skip_count: u64,
+    pub bridge_max_skip_latency_ms: u64,
+    pub bridge_keyboard_parity_ok: bool,
+    pub bridge_tabletop_plugin_mounted: bool,
+    pub bridge_renderer_plugin_mounted: bool,
+    pub bridge_renderer_swaps: u64,
+    pub bridge_deterministic: bool,
+    pub gpu_backend_kind: String,
+    pub gpu_total_scene_count: usize,
+    pub gpu_scene5_entity_count: u32,
+    pub gpu_scene5_frame_stat_bytes: usize,
+    pub gpu_scene5_passed: bool,
+    pub gpu_scene6_passed: bool,
+    pub gpu_total_arena_live_bytes_after_free: u64,
+    pub bridge_report_digest: u64,
+    pub gpu_suite_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 24: Playable Shell, Exact CR 616 Replacement DAG Solver
@@ -1429,6 +1484,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let formal_ecs_and_gpu_swarms = run_pillar_22_formal_ecs_and_gpu_swarms()?;
     let full_rules_playable_and_campaign = run_pillar_23_full_rules_playable_and_campaign()?;
     let playable_shell_and_exact_dag = run_pillar_24_playable_shell_and_exact_dag()?;
+    let interactive_playable_and_gpu_compute =
+        run_pillar_25_interactive_playable_and_gpu_compute()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1472,7 +1529,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && full_rules_playable_and_campaign.status == PillarStatus::Passed
         && full_rules_playable_and_campaign.passed
         && playable_shell_and_exact_dag.status == PillarStatus::Passed
-        && playable_shell_and_exact_dag.passed;
+        && playable_shell_and_exact_dag.passed
+        && interactive_playable_and_gpu_compute.status == PillarStatus::Passed
+        && interactive_playable_and_gpu_compute.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1501,6 +1560,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         formal_ecs_and_gpu_swarms,
         full_rules_playable_and_campaign,
         playable_shell_and_exact_dag,
+        interactive_playable_and_gpu_compute,
         all_pillars_passed,
     })
 }
@@ -5844,6 +5904,124 @@ fn run_pillar_24_playable_shell_and_exact_dag()
         loom_model_count: LOOM_MODEL_COUNT,
         loom_async_future_count: LOOM_ASYNC_FUTURE_COUNT,
         shell_report_digest: shell_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_25_interactive_playable_and_gpu_compute()
+-> Result<InteractivePlayableAndGpuComputeReport, VerticalSliceError> {
+    let duel = run_interactive_duel_showcase();
+    let duel_ok = duel.all_passed
+        && duel.modes_exercised == DuelPlayMode::ALL.len()
+        && duel.guidance_toggle_verified
+        && duel.all_replays_deterministic
+        && duel.all_saves_verified;
+
+    let mut adapter_modes_verified = 0_usize;
+    for mode in DuelPlayMode::ALL {
+        let session = InteractiveSession::new(mode, DEFAULT_SESSION_SEED).map_err(|err| {
+            VerticalSliceError::InteractivePlayableAndGpuCompute(format!(
+                "adapter session init failed for {mode:?}: {err}"
+            ))
+        })?;
+        let frame = bridge_frame_from_session(&session);
+        if frame.mode.slug() == mode.slug()
+            && frame.legal_actions.len() == session.legal_actions().len()
+        {
+            adapter_modes_verified += 1;
+        }
+    }
+    let adapter_ok = adapter_modes_verified == DuelPlayMode::ALL.len();
+
+    let bridge_a = run_live_window_bridge_showcase();
+    let bridge_b = run_live_window_bridge_showcase();
+    let bridge_deterministic =
+        bridge_a == bridge_b && bridge_a.report_digest == bridge_b.report_digest;
+    let bridge_ok = bridge_a.all_checks_passed
+        && bridge_a.frames_executed == 6
+        && bridge_a.active_mode == BridgeMode::Commander
+        && bridge_a.exercised_devices.len() == 5
+        && bridge_a.max_skip_latency_ms == 0
+        && bridge_a.keyboard_parity_ok
+        && bridge_a.instant_skip_guarantee_ok
+        && bridge_a.tabletop_plugin_mounted
+        && bridge_a.renderer_plugin_mounted
+        && bridge_a.renderer_zero_capacity_growth
+        && bridge_deterministic;
+
+    let gpu = ef_gpu_offscreen::run_gpu_offscreen_showcase();
+    let (s5_entities, s5_stat_bytes, s5_ok) =
+        gpu.swarm_compute_scene.as_ref().map_or((0, 0, false), |s| {
+            (
+                s.entity_count,
+                s.frame_stat_bytes,
+                s.passed
+                    && s.entity_count == ef_gpu_offscreen::SWARM_ENTITY_COUNT
+                    && s.frame_stat_bytes == 48
+                    && s.conservation_ok
+                    && s.indirection_verified
+                    && s.non_finite_value_count == 0
+                    && s.leaked_bytes == 0,
+            )
+        });
+    let s6_ok = gpu.hosiery_optical_scene.as_ref().is_some_and(|h| {
+        h.passed
+            && h.psnr_db >= ef_gpu_offscreen::HOSIERY_OPTICAL_MIN_PSNR_DB
+            && h.nan_pixel_count == 0
+            && h.psr_hosiery_pixels > 0
+            && h.psr_foil_pixels > 0
+            && h.leaked_bytes == 0
+    });
+    let gpu_ok = gpu.all_passed
+        && gpu.total_scene_count == 6
+        && gpu.total_arena_live_bytes_after_free == 0
+        && s5_ok
+        && s6_ok;
+
+    let passed = duel_ok && adapter_ok && bridge_ok && gpu_ok;
+    if !passed {
+        return Err(VerticalSliceError::InteractivePlayableAndGpuCompute(
+            format!(
+                "pillar 25 failed: duel_ok={duel_ok}, adapter_ok={adapter_ok} ({adapter_modes_verified}/6), bridge_ok={bridge_ok} (det={bridge_deterministic}), gpu_ok={gpu_ok} (scenes={}, s5_ok={s5_ok}, s6_ok={s6_ok}, leaked={})",
+                gpu.total_scene_count, gpu.total_arena_live_bytes_after_free
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "duel={}|adapter={adapter_modes_verified}|bridge={}|gpu={}|scenes={}|{passed}",
+            duel.modes_exercised, bridge_a.report_digest, gpu.suite_digest, gpu.total_scene_count,
+        )
+        .as_bytes(),
+    );
+
+    Ok(InteractivePlayableAndGpuComputeReport {
+        status: PillarStatus::Passed,
+        passed,
+        duel_modes_exercised: duel.modes_exercised,
+        duel_guidance_toggle_verified: duel.guidance_toggle_verified,
+        duel_all_replays_deterministic: duel.all_replays_deterministic,
+        duel_all_saves_verified: duel.all_saves_verified,
+        duel_adapter_modes_verified: adapter_modes_verified,
+        bridge_frames_executed: bridge_a.frames_executed,
+        bridge_exercised_device_count: bridge_a.exercised_devices.len(),
+        bridge_instant_skip_count: bridge_a.instant_skip_count,
+        bridge_max_skip_latency_ms: bridge_a.max_skip_latency_ms,
+        bridge_keyboard_parity_ok: bridge_a.keyboard_parity_ok,
+        bridge_tabletop_plugin_mounted: bridge_a.tabletop_plugin_mounted,
+        bridge_renderer_plugin_mounted: bridge_a.renderer_plugin_mounted,
+        bridge_renderer_swaps: bridge_a.renderer_swaps,
+        bridge_deterministic,
+        gpu_backend_kind: gpu.backend_kind.label().to_owned(),
+        gpu_total_scene_count: gpu.total_scene_count,
+        gpu_scene5_entity_count: s5_entities,
+        gpu_scene5_frame_stat_bytes: s5_stat_bytes,
+        gpu_scene5_passed: s5_ok,
+        gpu_scene6_passed: s6_ok,
+        gpu_total_arena_live_bytes_after_free: gpu.total_arena_live_bytes_after_free,
+        bridge_report_digest: bridge_a.report_digest,
+        gpu_suite_digest: gpu.suite_digest,
         pillar_digest,
     })
 }
