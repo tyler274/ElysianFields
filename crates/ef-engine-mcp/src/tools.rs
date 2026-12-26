@@ -1,4 +1,4 @@
-//! Seventy typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Seventy-four typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -29,6 +29,10 @@ use ef_asset_pipeline::{
 use ef_audio_director::{
     AudioAssetLicense, CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, MusicCueEvent,
     VoiceSourceKind, audit_commercial_audio_gate, step_audio_director_showcase,
+};
+use ef_bevy_renderer::{
+    ActiveUpscalerKind, DecorrelationConfig, EfRenderNodeKind, HardwareExecutionLabel,
+    ReconnectionMode, SHOWCASE_MEASURED_FRAMES, SHOWCASE_WARMUP_FRAMES, run_bevy_renderer_showcase,
 };
 use ef_bevy_table_3d::{
     BudgetTelemetryResource, ClarityTransitionState, CommanderCameraRig,
@@ -62,6 +66,7 @@ use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
 use ef_gpu_golden::{
     GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
 };
+use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, run_gpu_offscreen_showcase};
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -165,6 +170,10 @@ use ef_scene_studio::{
     inspect_scene_hierarchy, undo, validate_scene_doc, validate_script_graph,
 };
 use ef_set_ingest_cli::run_multi_set_ingest_showcase;
+use ef_shader_lab::{
+    ShaderId, UNIFIED_PATH_RESERVOIR_BYTES, run_shader_lab_showcase,
+    verify_unified_path_reservoir_layout,
+};
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
@@ -321,7 +330,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 70 registered typed tool definitions with JSON Schemas.
+/// Returns all 74 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -422,7 +431,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 49-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, and proof-ratchet zero-escapes contract gate.",
+            description: "Run full 53-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, and G29 live renderer readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1164,10 +1173,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "validate_all_wgsl_shaders",
+            description: "Drive ef-shader-lab::run_shader_lab_showcase() validating all 9 naga-checked WGSL shaders across WGSL/SPIR-V/MSL backends plus 48 B HosieryUniformBlock and 64 B UnifiedPathReservoir ABI layouts.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "inspect_bevy_render_graph",
+            description: "Drive ef-bevy-renderer::run_bevy_renderer_showcase() verifying the 6-node Bevy 0.20.1 RenderGraph, double-buffer zero-growth extraction, 300-frame profiler, RTXDI 3.0 ReconnectionMode::Footprint, and DLSS-RR auto-decorrelation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_offscreen_gpu_capture",
+            description: "Drive ef-gpu-offscreen::run_gpu_offscreen_showcase() across the 4 canonical 512x512 optical scenes on a live GPU adapter (or clean CPU/WebGPU fallback) with 0 leaked staging arena bytes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g29_renderer_readiness",
+            description: "Aggregate G29 shader lab, Bevy 0.20.1 render-graph/RTXDI 3.0, and offscreen GPU capture invariants into one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 70 typed tools with JSON arguments.
+/// Strictly dispatches one of the 74 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1256,6 +1301,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "check_g28_formal_verification_readiness" => {
             handle_check_g28_formal_verification_readiness(&map)
         }
+        "validate_all_wgsl_shaders" => handle_validate_all_wgsl_shaders(&map),
+        "inspect_bevy_render_graph" => handle_inspect_bevy_render_graph(&map),
+        "run_offscreen_gpu_capture" => handle_run_offscreen_gpu_capture(&map),
+        "check_g29_renderer_readiness" => handle_check_g29_renderer_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2822,6 +2871,66 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": proof_ratchet_detail,
     }));
 
+    // 50. Shader lab 9 WGSL naga validation & 48 B / 64 B ABI checks.
+    let shader_lab_val = handle_validate_all_wgsl_shaders(&serde_json::Map::new());
+    let (shader_lab_ok, shader_lab_detail) = format_shader_lab_ci_result(&shader_lab_val);
+    checks.push(json!({
+        "name": "shader_lab_9_wgsl_naga_and_abi",
+        "passed": shader_lab_ok,
+        "detail": shader_lab_detail,
+    }));
+
+    // 51. Bevy 0.20.1 6-node RenderGraph, zero-growth extraction, 300-frame profiler & RTXDI 3.0.
+    let bevy_renderer_val = handle_inspect_bevy_render_graph(&serde_json::Map::new());
+    let (bevy_renderer_ok, bevy_renderer_detail) =
+        format_bevy_renderer_ci_result(&bevy_renderer_val);
+    checks.push(json!({
+        "name": "bevy_renderer_6node_graph_and_rtxdi3",
+        "passed": bevy_renderer_ok,
+        "detail": bevy_renderer_detail,
+    }));
+
+    // 52. Offscreen GPU capture across 4 canonical 512x512 scenes with zero leaks.
+    let gpu_offscreen_val = handle_run_offscreen_gpu_capture(&serde_json::Map::new());
+    let (gpu_offscreen_ok, gpu_offscreen_detail) =
+        format_gpu_offscreen_ci_result(&gpu_offscreen_val);
+    checks.push(json!({
+        "name": "gpu_offscreen_4_scenes_zero_leaks",
+        "passed": gpu_offscreen_ok,
+        "detail": gpu_offscreen_detail,
+    }));
+
+    // 53. Aggregated G29 live renderer readiness report.
+    let (g29_readiness_ok, g29_readiness_detail) = match (
+        &shader_lab_val,
+        &bevy_renderer_val,
+        &gpu_offscreen_val,
+    ) {
+        (Ok(shader_lab), Ok(bevy_renderer), Ok(gpu_offscreen)) => {
+            let readiness = aggregate_g29_readiness(shader_lab, bevy_renderer, gpu_offscreen);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "shader_lab={}, bevy_renderer={}, gpu_offscreen={}, blocking={}",
+                readiness["shader_lab_ready"].as_bool().unwrap_or(false),
+                readiness["bevy_renderer_ready"].as_bool().unwrap_or(false),
+                readiness["gpu_offscreen_ready"].as_bool().unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g29 prerequisite failed: shader_lab_ok={shader_lab_ok}, bevy_renderer_ok={bevy_renderer_ok}, gpu_offscreen_ok={gpu_offscreen_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g29_live_renderer_readiness",
+        "passed": g29_readiness_ok,
+        "detail": g29_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -2891,6 +3000,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && formal_proofs_ok
         && loom_concurrency_ok
         && proof_ratchet_ok
+        && shader_lab_ok
+        && bevy_renderer_ok
+        && gpu_offscreen_ok
+        && g29_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -9063,6 +9176,273 @@ fn run_proof_ratchet_ci_check() -> (bool, String) {
             (ok, detail)
         }
         Err(err) => (false, format!("proof ratchet summary error: {err}")),
+    }
+}
+
+fn handle_validate_all_wgsl_shaders(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_shader_lab_showcase();
+    let check_report = run_shader_lab_showcase();
+    let deterministic = report == check_report && report.suite_digest == check_report.suite_digest;
+    let unified_reservoir_bytes = verify_unified_path_reservoir_layout().ok();
+    let unified_reservoir_ok = unified_reservoir_bytes == Some(UNIFIED_PATH_RESERVOIR_BYTES);
+    let passed = deterministic
+        && report.all_valid
+        && report.total_shaders == ShaderId::ALL.len()
+        && report.existing_count == 4
+        && report.lab_count == 5
+        && report.hosiery_uniform_bytes == Some(48)
+        && report.hosiery_layout_matches_bridge
+        && unified_reservoir_ok
+        && report.suite_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "total_shaders": report.total_shaders,
+        "existing_count": report.existing_count,
+        "lab_count": report.lab_count,
+        "all_valid": report.all_valid,
+        "hosiery_uniform_bytes": report.hosiery_uniform_bytes,
+        "hosiery_layout_matches_bridge": report.hosiery_layout_matches_bridge,
+        "unified_path_reservoir_bytes": unified_reservoir_bytes,
+        "unified_path_reservoir_matches_64b": unified_reservoir_ok,
+        "suite_digest": report.suite_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_inspect_bevy_render_graph(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_bevy_renderer_showcase();
+    let check_report = run_bevy_renderer_showcase();
+    let deterministic =
+        report == check_report && report.report_digest == check_report.report_digest;
+    let dlss_decorrelation = DecorrelationConfig::for_upscaler(ActiveUpscalerKind::DlssSrRr);
+    let dlss_auto_decorrelation_ok = dlss_decorrelation.enabled
+        && dlss_decorrelation.duplication_map_enabled
+        && dlss_decorrelation.decorrelation_factor > 0.0;
+    let execution_order: Vec<&'static str> = report
+        .graph
+        .execution_order
+        .iter()
+        .map(|node| node.label())
+        .collect();
+    let passed = deterministic
+        && report.graph.nodes.len() == EfRenderNodeKind::ALL.len()
+        && report.graph.execution_order.len() == EfRenderNodeKind::ALL.len()
+        && report.zero_capacity_growth
+        && report.arena_audit_passed
+        && report.profiler.hardware_label == HardwareExecutionLabel::HeadlessCi
+        && report.profiler.warmup_frames == SHOWCASE_WARMUP_FRAMES
+        && report.profiler.measured_frames == SHOWCASE_MEASURED_FRAMES
+        && report.profiler.all_passes_passed
+        && report.restir_config.reconnection_mode == ReconnectionMode::Footprint
+        && report.restir_config.unified_di_gi_reservoir
+        && report.restir_config.reciprocal_neighbor_pairing
+        && dlss_auto_decorrelation_ok
+        && report.hosiery_block_size_bytes == 48
+        && report.report_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "node_count": report.graph.nodes.len(),
+        "execution_order": execution_order,
+        "swap_count": report.swap_count,
+        "zero_capacity_growth": report.zero_capacity_growth,
+        "arena_audit_passed": report.arena_audit_passed,
+        "hardware_label": report.profiler.hardware_label.label(),
+        "warmup_frames": report.profiler.warmup_frames,
+        "measured_frames": report.profiler.measured_frames,
+        "total_p50_ms": report.profiler.total_p50_ms,
+        "total_p95_ms": report.profiler.total_p95_ms,
+        "total_p99_ms": report.profiler.total_p99_ms,
+        "frame_budget_ms": report.profiler.frame_budget_ms,
+        "all_passes_passed": report.profiler.all_passes_passed,
+        "active_upscaler": report.upscaler.active_upscaler.label(),
+        "reconnection_mode": report.restir_config.reconnection_mode.label(),
+        "unified_di_gi_reservoir": report.restir_config.unified_di_gi_reservoir,
+        "reciprocal_neighbor_pairing": report.restir_config.reciprocal_neighbor_pairing,
+        "dlss_rr_auto_decorrelation": dlss_auto_decorrelation_ok,
+        "dlss_rr_duplication_map": dlss_decorrelation.duplication_map_enabled,
+        "dlss_rr_decorrelation_factor": dlss_decorrelation.decorrelation_factor,
+        "hosiery_block_size_bytes": report.hosiery_block_size_bytes,
+        "report_digest": report.report_digest,
+        "deterministic": deterministic,
+        "report": report,
+    }))
+}
+
+fn handle_run_offscreen_gpu_capture(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = run_gpu_offscreen_showcase();
+    let scene_count = report.results.len();
+    let all_scenes_zero_leaks = report
+        .results
+        .iter()
+        .all(|res| res.golden_passed && res.arena_live_bytes_after_free == 0);
+    let passed = report.all_passed
+        && report.width == CANONICAL_CAPTURE_SIZE
+        && report.height == CANONICAL_CAPTURE_SIZE
+        && scene_count == 4
+        && report.total_arena_live_bytes_after_free == 0
+        && all_scenes_zero_leaks
+        && report.suite_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report.all_passed,
+        "backend_kind": report.backend_kind.label(),
+        "adapter_name": report.adapter_name,
+        "driver_key": report.driver_key,
+        "width": report.width,
+        "height": report.height,
+        "scene_count": scene_count,
+        "total_arena_live_bytes_after_free": report.total_arena_live_bytes_after_free,
+        "all_scenes_zero_leaks": all_scenes_zero_leaks,
+        "suite_digest": report.suite_digest,
+        "report": report,
+    }))
+}
+
+fn aggregate_g29_readiness(
+    shader_lab: &Value,
+    bevy_renderer: &Value,
+    gpu_offscreen: &Value,
+) -> Value {
+    let shader_lab_ready = shader_lab["passed"].as_bool() == Some(true);
+    let bevy_renderer_ready = bevy_renderer["passed"].as_bool() == Some(true);
+    let gpu_offscreen_ready = gpu_offscreen["passed"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !shader_lab_ready {
+        blocking_issues.push("shader_lab_failed".to_owned());
+    }
+    if !bevy_renderer_ready {
+        blocking_issues.push("bevy_renderer_failed".to_owned());
+    }
+    if !gpu_offscreen_ready {
+        blocking_issues.push("gpu_offscreen_failed".to_owned());
+    }
+
+    let passed = shader_lab_ready
+        && bevy_renderer_ready
+        && gpu_offscreen_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            shader_lab["suite_digest"].as_u64().unwrap_or(0),
+            bevy_renderer["report_digest"].as_u64().unwrap_or(0),
+            gpu_offscreen["suite_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "shader_lab_ready": shader_lab_ready,
+        "bevy_renderer_ready": bevy_renderer_ready,
+        "gpu_offscreen_ready": gpu_offscreen_ready,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "shader_lab": {
+            "total_shaders": shader_lab["total_shaders"],
+            "hosiery_uniform_bytes": shader_lab["hosiery_uniform_bytes"],
+            "unified_path_reservoir_bytes": shader_lab["unified_path_reservoir_bytes"],
+            "suite_digest": shader_lab["suite_digest"],
+        },
+        "bevy_renderer": {
+            "node_count": bevy_renderer["node_count"],
+            "measured_frames": bevy_renderer["measured_frames"],
+            "zero_capacity_growth": bevy_renderer["zero_capacity_growth"],
+            "reconnection_mode": bevy_renderer["reconnection_mode"],
+            "dlss_rr_auto_decorrelation": bevy_renderer["dlss_rr_auto_decorrelation"],
+            "report_digest": bevy_renderer["report_digest"],
+        },
+        "gpu_offscreen": {
+            "backend_kind": gpu_offscreen["backend_kind"],
+            "adapter_name": gpu_offscreen["adapter_name"],
+            "scene_count": gpu_offscreen["scene_count"],
+            "total_arena_live_bytes_after_free": gpu_offscreen["total_arena_live_bytes_after_free"],
+            "suite_digest": gpu_offscreen["suite_digest"],
+        },
+    })
+}
+
+fn handle_check_g29_renderer_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let shader_lab = handle_validate_all_wgsl_shaders(&empty)?;
+    let bevy_renderer = handle_inspect_bevy_render_graph(&empty)?;
+    let gpu_offscreen = handle_run_offscreen_gpu_capture(&empty)?;
+    Ok(aggregate_g29_readiness(
+        &shader_lab,
+        &bevy_renderer,
+        &gpu_offscreen,
+    ))
+}
+
+fn format_shader_lab_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "shaders={}(existing={}, lab={}), hosiery={}B, reservoir={}B, det={}",
+                v["total_shaders"].as_u64().unwrap_or(0),
+                v["existing_count"].as_u64().unwrap_or(0),
+                v["lab_count"].as_u64().unwrap_or(0),
+                v["hosiery_uniform_bytes"].as_u64().unwrap_or(0),
+                v["unified_path_reservoir_bytes"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("shader lab error: {err}")),
+    }
+}
+
+fn format_bevy_renderer_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "nodes={}, frames={}, zero_growth={}, recon={}, dlss_rr_decorr={}, det={}",
+                v["node_count"].as_u64().unwrap_or(0),
+                v["measured_frames"].as_u64().unwrap_or(0),
+                v["zero_capacity_growth"].as_bool().unwrap_or(false),
+                v["reconnection_mode"].as_str().unwrap_or("unknown"),
+                v["dlss_rr_auto_decorrelation"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("bevy renderer error: {err}")),
+    }
+}
+
+fn format_gpu_offscreen_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "backend={}, adapter={}, scenes={}, size={}x{}, leaked_bytes={}",
+                v["backend_kind"].as_str().unwrap_or("unknown"),
+                v["adapter_name"].as_str().unwrap_or("unknown"),
+                v["scene_count"].as_u64().unwrap_or(0),
+                v["width"].as_u64().unwrap_or(0),
+                v["height"].as_u64().unwrap_or(0),
+                v["total_arena_live_bytes_after_free"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gpu offscreen error: {err}")),
     }
 }
 

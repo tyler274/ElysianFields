@@ -2,7 +2,7 @@
 
 Authoritative technical specification for the tiered cross-platform rendering stack, hardware ray-traced global illumination, pluggable neural upscaling and reconstruction, online radiance caching, hair/stockings/fishnets demodulation contracts, frame-time and VRAM arena budgets, regression ratchets, and formal verification touchpoints in **Elysian Fields**.
 
-Companion specs: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`ASSET_AND_AUDIO_PIPELINE.md`](./ASSET_AND_AUDIO_PIPELINE.md) · [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md) · [`PREPRODUCTION_ROADMAP.md`](./PREPRODUCTION_ROADMAP.md) · [`STAGE3D_VTUBER_BRIDGE.md`](./STAGE3D_VTUBER_BRIDGE.md).
+Companion specs: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`BEVY_LIVE_RENDERER_ARCHITECTURE.md`](./BEVY_LIVE_RENDERER_ARCHITECTURE.md) · [`ASSET_AND_AUDIO_PIPELINE.md`](./ASSET_AND_AUDIO_PIPELINE.md) · [`HAIR_CLOTH_HOSIERY_SPEC.md`](./HAIR_CLOTH_HOSIERY_SPEC.md) · [`PREPRODUCTION_ROADMAP.md`](./PREPRODUCTION_ROADMAP.md) · [`STAGE3D_VTUBER_BRIDGE.md`](./STAGE3D_VTUBER_BRIDGE.md).
 
 ---
 
@@ -57,7 +57,7 @@ flowchart TB
 - **Unified Resampled Path Integrator (ReSTIR DI / GI / PT):**
   - **Direct Illumination (ReSTIR DI):** Spatiotemporal reservoir resampling across tabletop area lamps, holographic summon rings, Weakness Break bursts, and emissive arena panels. Based on **Bitterli et al.**, *"Spatiotemporal Reservoir Resampling for Real-Time Ray Tracing with Dynamic Direct Lighting"*, ACM SIGGRAPH 2020.
   - **Global Illumination (ReSTIR GI):** World-space/screen-space path-suffix resampling capturing soft card-to-felt color bleed, specular bounce under skirts and collars, and multi-bounce stage lighting without pre-baked lightmaps for dynamic summons. Based on **Ouyang et al.**, *"ReSTIR GI: Path Resampling for Real-Time Path Tracing"*, High-Performance Graphics (HPG) 2021.
-  - **Path Tracing (ReSTIR PT):** Generalized path resampling connecting canonical specular/glossy/transmissive chains (glass tokens, foil cards, silk/nylon hosiery micro-sheen, hair dual-scattering lobes) using rigorous Jacobian correction and pairwise MIS weights to preserve unbiased energy conservation. Based on **Lin et al.**, *"Generalized Resampled Importance Sampling: Foundations of ReSTIR"*, ACM SIGGRAPH 2022.
+  - **Path Tracing (ReSTIR PT):** Generalized path resampling connecting canonical specular/glossy/transmissive chains (glass tokens, foil cards, silk/nylon hosiery micro-sheen, hair dual-scattering lobes) using rigorous Jacobian correction and pairwise MIS weights to preserve unbiased energy conservation. Based on **Lin et al.**, *"Generalized Resampled Importance Sampling: Foundations of ReSTIR"*, ACM SIGGRAPH 2022, extended in the live renderer with **NVIDIA RTXDI 3.0** ([`Doc/RestirPT.md`](https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/RestirPT.md)) and **Daqi Lin, Markus Kettunen, and Chris Wyman**, *"ReSTIR PT Enhanced: Algorithmic Advances for Faster and More Robust ReSTIR Path Tracing"*, I3D 2026 ([publication](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/)) — see [`BEVY_LIVE_RENDERER_ARCHITECTURE.md`](./BEVY_LIVE_RENDERER_ARCHITECTURE.md) for the implemented 64-byte `UnifiedPathReservoir`, footprint-based hybrid reconnection, reciprocal neighbor pairing, and DLSS-RR stochastic decorrelation contract.
 - **Dynamic TLAS/BLAS discipline:** Static arena geometry builds compacted BLAS buffers once at scene load; cards, tokens, and VRM rigs share instanced/skinned BLAS pools updated via bounded per-frame refit budgets.
 
 ### 1.3 Tier 2 — Pluggable `UpscalerBackend` Trait
@@ -301,3 +301,22 @@ High-leverage pure-Rust simulation, memory-management, and render-graph subsyste
 | **Miri** (`-Zmiri-tree-borrows -Zmiri-strict-provenance`, **leak detection ON**) | Pure-Rust UB, aliasing & leak checking | Zero undefined behavior, strict pointer provenance, and zero leaked allocations across `ef-cloth-hair-sim`, render-graph lifetime planners, frame-arena allocators, and offline guide-buffer packers |
 
 - **Scope separation:** Formal harnesses target pure-Rust kernels and CPU-side graph/arena/math planners (compilable at Tier 0 with zero GPU driver mocks). GPU shader parity is continuously checked against the verified CPU reference implementations via golden numerical tolerance tests and Tier 1/2/4 demodulation acceptance captures.
+
+---
+
+## 5. Primary References & Next-Milestone Frontier
+
+### 5.1 Implemented Live-Renderer References
+
+Live Bevy `0.20.1` integration details, `naga 30.0.2` shader cross-compile metrics, and RTX 4090 offscreen verification results live in [`BEVY_LIVE_RENDERER_ARCHITECTURE.md`](./BEVY_LIVE_RENDERER_ARCHITECTURE.md).
+
+- **NVIDIA RTXDI 3.0 — ReSTIR PT Technical Documentation:** Unified DI/GI/PT reservoir layout, hybrid shift mapping, and stochastic decorrelation guidance for neural ray reconstruction — [`https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/RestirPT.md`](https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/RestirPT.md).
+- **Daqi Lin, Markus Kettunen, and Chris Wyman (I3D 2026):** *"ReSTIR PT Enhanced: Algorithmic Advances for Faster and More Robust ReSTIR Path Tracing"* — footprint-based reconnection criteria with stochastic jitter, symmetric reciprocal neighbor pairing, and duplication-map decorrelation — [`https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/`](https://research.nvidia.com/labs/rtr/publication/lin2026restirptenhanced/).
+
+### 5.2 Frontier Rendering Research Tracks
+
+Candidate research tracks scoped for upcoming renderer milestones beyond the current `EfRenderGraph` and `ef-shader-lab` baseline:
+
+- **NVIDIA Toronto AI — *DiffusionRenderer*:** Inverse/forward video diffusion models bridging PBR G-buffer decomposition and neural relighting for offline cinematics, card-art look-dev, and synthetic validation references — [`https://research.nvidia.com/labs/toronto-ai/DiffusionRenderer/`](https://research.nvidia.com/labs/toronto-ai/DiffusionRenderer/).
+- **NVlabs — *DVSM* (`TTB-DVSM`):** `O(1)` render-time fast-weight MLP view synthesis enabling rapid dynamic hologram and stage-backdrop novel-view previews without unbounded per-frame Gaussian or ray-march scaling — [`https://github.com/NVlabs/DVSM`](https://github.com/NVlabs/DVSM).
+- **NVIDIA Real-Time Rendering Research Portfolio:** Next-generation primitives and shading tracks covering **Linear Swept Spheres (LSS)** for hardware-accelerated hair/fur strand traversal, **cooperative-vector neural shading / `8DNA`** for compact fused cloth/hosiery BRDF and material MLPs, and **Multi-Layer Reservoir Splatting** for low-noise semi-transparent hair, lace, and holographic VFX compositing — [`https://research.nvidia.com/research-area/real-time-rendering`](https://research.nvidia.com/research-area/real-time-rendering).

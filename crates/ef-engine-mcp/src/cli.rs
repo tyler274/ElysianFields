@@ -378,6 +378,14 @@ pub enum CliCommand {
     FormalProofRatchet { mode: CliOutputMode },
     /// `qa g28-readiness [--json]`
     QaG28Readiness { mode: CliOutputMode },
+    /// `shader validate [--json]`
+    ShaderValidate { mode: CliOutputMode },
+    /// `render bevy-graph [--json]`
+    RenderBevyGraph { mode: CliOutputMode },
+    /// `gpu offscreen-capture [--json]`
+    GpuOffscreenCapture { mode: CliOutputMode },
+    /// `qa g29-readiness [--json]`
+    QaG29Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -392,7 +400,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (70 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (74 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -465,6 +473,10 @@ USAGE:
   ef-cli loom audit [--json]
   ef-cli formal proof-ratchet [--json]
   ef-cli qa g28-readiness [--json]
+  ef-cli shader validate [--json]
+  ef-cli render bevy-graph [--json]
+  ef-cli gpu offscreen-capture [--json]
+  ef-cli qa g29-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -626,6 +638,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g28-readiness")) => Ok(CliCommand::QaG28Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("shader", Some("validate")) => Ok(CliCommand::ShaderValidate {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("render", Some("bevy-graph")) => Ok(CliCommand::RenderBevyGraph {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("gpu", Some("offscreen-capture")) => Ok(CliCommand::GpuOffscreenCapture {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g29-readiness")) => Ok(CliCommand::QaG29Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -2922,6 +2946,18 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
             mode,
             &["passed"],
         ),
+        CliCommand::ShaderValidate { mode } => {
+            exec_tool("validate_all_wgsl_shaders", json!({}), mode, &["passed"])
+        }
+        CliCommand::RenderBevyGraph { mode } => {
+            exec_tool("inspect_bevy_render_graph", json!({}), mode, &["passed"])
+        }
+        CliCommand::GpuOffscreenCapture { mode } => {
+            exec_tool("run_offscreen_gpu_capture", json!({}), mode, &["passed"])
+        }
+        CliCommand::QaG29Readiness { mode } => {
+            exec_tool("check_g29_renderer_readiness", json!({}), mode, &["passed"])
+        }
     }
 }
 

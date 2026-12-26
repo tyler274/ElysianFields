@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 70 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, extended QA soak/readiness, GPU pass-descriptor bridge, resumable multi-set ingest, delayed spectator broadcast, G25 platform readiness, live client loop, Stage3D theater player, 4p Commander AI playtest, G26 playable vertical readiness, HSR planar expansion, authoritative net session sync, Arena telemetry HUD, G27 expansion/sync/HUD readiness, GPU arena lifecycle verifier, formal invariant proofs, Loom concurrency audit, proof-ratchet summary, and G28 formal verification readiness tools."
+description = "Unified headless developer CLI (ef-cli) and pure-Rust stdio JSON-RPC 2.0 MCP server (ef-engine-mcp) exposing 74 typed MTG, CI, perf, asset, scene, importer, LFS, path-trace, rig-anim, differential, campaign, baker, bulk, GPU-golden, tournament, deckbuilder, Arena table UX, interactive match, Bevy 3D tabletop, extended mechanics, Commander lobby, story campaign, audio director, voice cast bridge, VFX choreography, commercial audio licensing, roguelike run engine, PvPvE betrayal engine, meta-progression, universal card factory, multi-platform viewport render planner, extended QA soak/readiness, GPU pass-descriptor bridge, resumable multi-set ingest, delayed spectator broadcast, G25 platform readiness, live client loop, Stage3D theater player, 4p Commander AI playtest, G26 playable vertical readiness, HSR planar expansion, authoritative net session sync, Arena telemetry HUD, G27 expansion/sync/HUD readiness, GPU arena lifecycle verifier, formal invariant proofs, Loom concurrency audit, proof-ratchet summary, G28 formal verification readiness, WGSL shader lab validation, live Bevy 0.20.1 render-graph & RTXDI 3.0 inspection, offscreen GPU capture, and G29 live renderer readiness tools."
 
 [[bin]]
 name = "ef-cli"
@@ -20,6 +20,7 @@ ef-arena-telemetry-hud = { workspace = true }
 ef-asset-pipeline = { workspace = true }
 ef-asset-baker = { workspace = true }
 ef-audio-director = { workspace = true }
+ef-bevy-renderer = { workspace = true }
 ef-bevy-table-3d = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
@@ -32,6 +33,7 @@ ef-diff-render = { workspace = true }
 ef-formal-proofs = { workspace = true }
 ef-gpu-arena-verifier = { workspace = true }
 ef-gpu-golden = { workspace = true }
+ef-gpu-offscreen = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-lfs-publisher = { workspace = true }
@@ -64,6 +66,7 @@ ef-roguelike-pvpve = { workspace = true }
 ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
+ef-shader-lab = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
 ef-stage3d-theater-player = { workspace = true }
 ef-story-campaign-ux = { workspace = true }

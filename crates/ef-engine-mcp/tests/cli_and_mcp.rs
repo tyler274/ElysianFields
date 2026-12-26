@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (70 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (74 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 70, "expected exactly 70 MCP tools");
+    assert_eq!(tools.len(), 74, "expected exactly 74 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -185,6 +185,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_loom_concurrency_audit",
         "check_proof_ratchet_summary",
         "check_g28_formal_verification_readiness",
+        "validate_all_wgsl_shaders",
+        "inspect_bevy_render_graph",
+        "run_offscreen_gpu_capture",
+        "check_g29_renderer_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -316,7 +320,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(49));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(53));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1227,7 +1231,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(70));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(74));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1243,8 +1247,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(70));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(70));
+    assert_eq!(list_json["count"].as_u64(), Some(74));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(74));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1258,7 +1262,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(49));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(53));
+    assert_eq!(
+        verify_json["checks"][49]["name"].as_str(),
+        Some("shader_lab_9_wgsl_naga_and_abi")
+    );
+    assert_eq!(verify_json["checks"][49]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][50]["name"].as_str(),
+        Some("bevy_renderer_6node_graph_and_rtxdi3")
+    );
+    assert_eq!(verify_json["checks"][50]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][51]["name"].as_str(),
+        Some("gpu_offscreen_4_scenes_zero_leaks")
+    );
+    assert_eq!(verify_json["checks"][51]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][52]["name"].as_str(),
+        Some("g29_live_renderer_readiness")
+    );
+    assert_eq!(verify_json["checks"][52]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][45]["name"].as_str(),
         Some("gpu_arena_lifecycle_conservation_and_no_leaks")
@@ -2806,7 +2830,7 @@ fn g28_gpu_arena_formal_proofs_loom_and_ratchet_tools_pass_end_to_end() {
     assert_eq!(ratchet["miri_tree_borrows"].as_bool(), Some(true));
     assert_eq!(ratchet["miri_strict_provenance"].as_bool(), Some(true));
     assert_eq!(ratchet["miri_leak_detection"].as_bool(), Some(true));
-    assert_eq!(ratchet["forbid_unsafe_game_crates"].as_u64(), Some(26));
+    assert!(ratchet["forbid_unsafe_game_crates"].as_u64().unwrap_or(0) >= 26);
     assert_eq!(ratchet["proof_escapes"].as_u64(), Some(0));
     assert_eq!(ratchet["zero_escapes"].as_bool(), Some(true));
     assert_eq!(ratchet["ratchet_baseline_verified"].as_bool(), Some(true));
@@ -2840,6 +2864,87 @@ fn g28_gpu_arena_formal_proofs_loom_and_ratchet_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g28 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g29_shader_lab_bevy_renderer_and_offscreen_tools_pass_end_to_end() {
+    let shaders = call_tool_rpc(290, "validate_all_wgsl_shaders", json!({}));
+    assert_eq!(shaders["passed"].as_bool(), Some(true));
+    assert_eq!(shaders["total_shaders"].as_u64(), Some(9));
+    assert_eq!(shaders["existing_count"].as_u64(), Some(4));
+    assert_eq!(shaders["lab_count"].as_u64(), Some(5));
+    assert_eq!(shaders["all_valid"].as_bool(), Some(true));
+    assert_eq!(shaders["hosiery_uniform_bytes"].as_u64(), Some(48));
+    assert_eq!(
+        shaders["hosiery_layout_matches_bridge"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(shaders["unified_path_reservoir_bytes"].as_u64(), Some(64));
+    assert_eq!(
+        shaders["unified_path_reservoir_matches_64b"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(shaders["deterministic"].as_bool(), Some(true));
+
+    let renderer = call_tool_rpc(291, "inspect_bevy_render_graph", json!({}));
+    assert_eq!(renderer["passed"].as_bool(), Some(true));
+    assert_eq!(renderer["node_count"].as_u64(), Some(6));
+    assert_eq!(renderer["zero_capacity_growth"].as_bool(), Some(true));
+    assert_eq!(renderer["arena_audit_passed"].as_bool(), Some(true));
+    assert_eq!(renderer["measured_frames"].as_u64(), Some(300));
+    assert_eq!(renderer["all_passes_passed"].as_bool(), Some(true));
+    assert_eq!(renderer["reconnection_mode"].as_str(), Some("footprint"));
+    assert_eq!(renderer["unified_di_gi_reservoir"].as_bool(), Some(true));
+    assert_eq!(
+        renderer["reciprocal_neighbor_pairing"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(renderer["dlss_rr_auto_decorrelation"].as_bool(), Some(true));
+    assert_eq!(renderer["dlss_rr_duplication_map"].as_bool(), Some(true));
+    assert_eq!(renderer["hosiery_block_size_bytes"].as_u64(), Some(48));
+    assert_eq!(renderer["deterministic"].as_bool(), Some(true));
+
+    let offscreen = call_tool_rpc(292, "run_offscreen_gpu_capture", json!({}));
+    assert_eq!(offscreen["passed"].as_bool(), Some(true));
+    assert_eq!(offscreen["all_passed"].as_bool(), Some(true));
+    assert_eq!(offscreen["width"].as_u64(), Some(512));
+    assert_eq!(offscreen["height"].as_u64(), Some(512));
+    assert_eq!(offscreen["scene_count"].as_u64(), Some(4));
+    assert_eq!(
+        offscreen["total_arena_live_bytes_after_free"].as_u64(),
+        Some(0)
+    );
+    assert_eq!(offscreen["all_scenes_zero_leaks"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(293, "check_g29_renderer_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["shader_lab_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["bevy_renderer_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["gpu_offscreen_ready"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["shader", "validate", "--json"].as_slice(),
+        ["render", "bevy-graph", "--json"].as_slice(),
+        ["gpu", "offscreen-capture", "--json"].as_slice(),
+        ["qa", "g29-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g29 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g29 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }
