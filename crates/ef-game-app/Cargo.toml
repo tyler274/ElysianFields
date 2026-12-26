@@ -50,6 +50,7 @@ ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
 ef-commander-ai-playtest = { workspace = true }
+ef-commander-chaos-simulator = { workspace = true }
 ef-commander-deck-harvester = { workspace = true }
 ef-commander-full-corpus = { workspace = true }
 ef-commander-lobby = { workspace = true }
@@ -93,6 +94,7 @@ ef-net-commander = { workspace = true }
 ef-net-session-sync = { workspace = true }
 ef-net-transport = { workspace = true }
 ef-neural-render-frontier = { workspace = true }
+ef-oracle-rule-compiler = { workspace = true }
 ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }

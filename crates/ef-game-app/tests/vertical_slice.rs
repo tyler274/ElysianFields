@@ -829,6 +829,29 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p32.vrm_deterministic);
     assert_ne!(p32.pillar_digest, 0);
 
+    // Pillar 33: Oracle rule compiler, 1,000-pod Commander chaos sim & Formal Proof Ratchet V
+    let p33 = &report.oracle_compiler_chaos_sim_and_fv5;
+    assert_eq!(p33.status, PillarStatus::Passed);
+    assert!(p33.passed);
+    assert!(p33.oracle_total_cards > 0);
+    assert!(p33.oracle_total_clauses > 0);
+    assert!(p33.oracle_clause_compiled_bps >= 8_000);
+    assert!(p33.oracle_showcase_clean_count > 0);
+    assert!(!p33.oracle_digest_hex.is_empty());
+    assert!(p33.oracle_deterministic);
+    assert_eq!(p33.chaos_total_pods, 1_000);
+    assert_eq!(p33.chaos_total_violations, 0);
+    assert!(p33.chaos_all_bridges_ok);
+    assert_ne!(p33.chaos_report_digest, 0);
+    assert!(p33.chaos_deterministic);
+    assert!(p33.fv5_all_models_verified);
+    assert!(p33.fv5_formal_kani_harness_count >= 27);
+    assert!(p33.fv5_ratchet_kani_harnesses >= 34);
+    assert!(p33.fv5_ratchet_verus_proof_fns >= 66);
+    assert!(p33.fv5_ratchet_lean_theorems >= 105);
+    assert!(p33.fv5_deterministic);
+    assert_ne!(p33.pillar_digest, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1237,6 +1260,20 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p32.vrm_card_foil_finish_count, 4);
     assert!(p32.vrm_all_skip_modes_zero_ms);
     assert!(p32.vrm_deterministic);
+    let p33 = &report.oracle_compiler_chaos_sim_and_fv5;
+    assert_eq!(p33.status, PillarStatus::Passed);
+    assert!(p33.passed);
+    assert!(p33.oracle_total_cards > 0);
+    assert!(p33.oracle_clause_compiled_bps >= 8_000);
+    assert!(p33.oracle_deterministic);
+    assert_eq!(p33.chaos_total_pods, 1_000);
+    assert_eq!(p33.chaos_total_violations, 0);
+    assert!(p33.chaos_all_bridges_ok);
+    assert!(p33.chaos_deterministic);
+    assert!(p33.fv5_ratchet_kani_harnesses >= 34);
+    assert!(p33.fv5_ratchet_verus_proof_fns >= 66);
+    assert!(p33.fv5_ratchet_lean_theorems >= 105);
+    assert!(p33.fv5_deterministic);
 }
 
 #[test]

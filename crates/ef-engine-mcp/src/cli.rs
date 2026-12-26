@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (130 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (134 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -245,6 +245,7 @@ unit_groups! {
     "Run the authoritative 4-6p Commander pod server showcase (clocks, reconnect, redaction, directory).", MultiplayerCmd, #[command(name = "pod-showcase")] PodShowcase;
     "Run the versioned replay theater format showcase (EFRP, O(log K) seek parity, redaction, commentary).", ReplayCmd, #[command(name = "theater-showcase")] TheaterShowcase;
     "Run the VRM summon rig, spring-bone, and hosiery/foil material bridge showcase.", StageCmd, #[command(name = "vrm-summon-showcase")] VrmSummonShowcase;
+    "Run the deterministic Oracle rule compiler showcase and catalog-scale audit.", OracleCmd, #[command(name = "compiler-showcase")] CompilerShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -334,7 +335,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G43).
+    /// Extended QA soak and milestone readiness gates (G25-G44).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -427,6 +428,9 @@ enum GroupCmd {
     /// VRM summon rig, spring-bone, and hosiery/foil material bridge showcase (G43).
     #[command(subcommand)]
     Stage(StageCmd),
+    /// Deterministic Oracle text to typed IR rule compiler showcase (G44).
+    #[command(subcommand)]
+    Oracle(OracleCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -483,7 +487,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (109 checks).
+    /// Run the full CI verification gate (113 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -986,6 +990,12 @@ enum QaCmd {
     /// Check G43 path-traced tabletop, upscaler/frame-generation bridge, and VRM summon rig readiness.
     #[command(name = "g43-readiness")]
     G43Readiness,
+    /// Check G44 Formal Proof Ratchet V summary (Kani 34, Verus 66, Lean 105, 0 escapes).
+    #[command(name = "g44-fv5-summary")]
+    G44Fv5Summary,
+    /// Check G44 Oracle rule compiler, 1,000-pod Commander chaos simulator, and Formal Proof Ratchet V readiness.
+    #[command(name = "g44-readiness")]
+    G44Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1073,6 +1083,9 @@ enum CommanderCmd {
     /// Run the 28,000+ card greedy Commander set-cover, pairwise t=2 covering array, and ratchet showcase.
     #[command(name = "full-corpus-showcase")]
     FullCorpus,
+    /// Run the 1,000-pod headless multiplayer Commander chaos simulator showcase (G44).
+    #[command(name = "chaos-sim-showcase")]
+    ChaosSimShowcase,
 }
 
 /// Structured command produced by [`parse_args`].
@@ -1579,6 +1592,18 @@ pub enum CliCommand {
     QaG43Readiness {
         mode: CliOutputMode,
     },
+    OracleCompilerShowcase {
+        mode: CliOutputMode,
+    },
+    CommanderChaosSimShowcase {
+        mode: CliOutputMode,
+    },
+    QaG44Fv5Summary {
+        mode: CliOutputMode,
+    },
+    QaG44Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2011,6 +2036,14 @@ impl GroupCmd {
             Self::Qa(QaCmd::G42Readiness) => CliCommand::QaG42Readiness { mode },
             Self::Stage(StageCmd::VrmSummonShowcase) => CliCommand::StageVrmSummonShowcase { mode },
             Self::Qa(QaCmd::G43Readiness) => CliCommand::QaG43Readiness { mode },
+            Self::Oracle(OracleCmd::CompilerShowcase) => {
+                CliCommand::OracleCompilerShowcase { mode }
+            }
+            Self::Commander(CommanderCmd::ChaosSimShowcase) => {
+                CliCommand::CommanderChaosSimShowcase { mode }
+            }
+            Self::Qa(QaCmd::G44Fv5Summary) => CliCommand::QaG44Fv5Summary { mode },
+            Self::Qa(QaCmd::G44Readiness) => CliCommand::QaG44Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2934,6 +2967,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG43Readiness { mode } => {
             exec_unit("check_g43_pathtrace_upscaler_vrm_readiness", mode)
+        }
+        CliCommand::OracleCompilerShowcase { mode } => {
+            exec_unit("run_oracle_rule_compiler_showcase", mode)
+        }
+        CliCommand::CommanderChaosSimShowcase { mode } => {
+            exec_unit("run_commander_chaos_sim_showcase", mode)
+        }
+        CliCommand::QaG44Fv5Summary { mode } => {
+            exec_unit("check_g44_formal_ratchet_v_summary", mode)
+        }
+        CliCommand::QaG44Readiness { mode } => {
+            exec_unit("check_g44_oracle_chaos_fv5_readiness", mode)
         }
     }
 }

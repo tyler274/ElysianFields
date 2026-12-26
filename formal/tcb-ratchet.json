@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 60,
+  "forbid_unsafe_game_crates": 62,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -9,6 +9,7 @@
     "ef-audio-playback-bridge",
     "ef-bevy-renderer",
     "ef-commander-ai-playtest",
+    "ef-commander-chaos-simulator",
     "ef-commander-deck-harvester",
     "ef-commander-full-corpus",
     "ef-commander-lobby",
@@ -39,6 +40,7 @@
     "ef-net-session-sync",
     "ef-net-transport",
     "ef-neural-render-frontier",
+    "ef-oracle-rule-compiler",
     "ef-playable-shell",
     "ef-pvpve-betrayal-engine",
     "ef-qa-corpus-extended",

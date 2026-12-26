@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty-two vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty-three vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -159,6 +159,9 @@
 //!     vendor-agnostic upscaler/frame-generation bridge & VRM summon rig bridge
 //!     (`ef-gpu-pathtrace-tabletop`, `ef-upscaler-framegen-bridge`,
 //!     `ef-vrm-summon-rig-bridge`)
+//! 33. Deterministic Oracle rule compiler, 1,000-pod headless multiplayer Commander chaos
+//!     simulator & Formal Proof Ratchet V (`ef-oracle-rule-compiler`,
+//!     `ef-commander-chaos-simulator`, `ef-formal-proofs`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -217,6 +220,7 @@ use ef_cloth_hair_sim::{
 use ef_commander_ai_playtest::{
     TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
 };
+use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
@@ -232,6 +236,7 @@ use ef_draft_sealed_engine::{
 use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
     KANI_FV4_HARNESS_COUNT as FORMAL_KANI_FV4_HARNESS_COUNT,
+    KANI_FV5_HARNESS_COUNT as FORMAL_KANI_FV5_HARNESS_COUNT,
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
 };
 use ef_game_shell::{
@@ -334,6 +339,7 @@ use ef_neural_render_frontier::{
     build_lss_from_cloth_hair_budget, build_lss_hosiery_cords, evaluate_dvsm_view,
     intersect_ray_lss, run_neural_frontier_showcase, splat_reservoir_layered,
 };
+use ef_oracle_rule_compiler::run_oracle_rule_compiler_showcase;
 use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showcase};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
@@ -635,6 +641,10 @@ pub enum VerticalSliceError {
     /// Pillar 32 (RTX 4090 Path-Traced Tabletop/Hosiery Optics II, Upscaler/Frame-Gen Bridge & VRM Summon Rig Bridge) invariant failed.
     #[error("pillar 32 (pathtrace tabletop, upscaler/framegen and vrm summon rig) failed: {0}")]
     PathtraceTabletopUpscalerAndVrmSummons(String),
+
+    /// Pillar 33 (Oracle Rule Compiler, 1,000-Pod Commander Chaos Simulator & Formal Proof Ratchet V) invariant failed.
+    #[error("pillar 33 (oracle compiler, chaos sim and fv5) failed: {0}")]
+    OracleCompilerChaosSimAndFv5(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1024,7 +1034,43 @@ pub struct VerticalSliceReport {
     pub full_card_commander_corpus_and_oracles: FullCardCommanderCorpusAndOraclesReport,
     pub multiplayer_pod_spatial_audio_and_replay: MultiplayerPodSpatialAudioAndReplayReport,
     pub pathtrace_tabletop_upscaler_and_vrm_summons: PathtraceTabletopUpscalerAndVrmSummonsReport,
+    pub oracle_compiler_chaos_sim_and_fv5: OracleCompilerChaosSimAndFv5Report,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 33: Deterministic Oracle Rule Compiler, 1,000-Pod
+/// Headless Multiplayer Commander Chaos Simulator & Formal Proof Ratchet V
+/// (`ef-oracle-rule-compiler`, `ef-commander-chaos-simulator`, `ef-formal-proofs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 33 JSON telemetry report."
+)]
+pub struct OracleCompilerChaosSimAndFv5Report {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub oracle_total_cards: usize,
+    pub oracle_total_clauses: usize,
+    pub oracle_compiled_bps: u32,
+    pub oracle_clause_compiled_bps: u32,
+    pub oracle_showcase_clean_count: usize,
+    pub oracle_digest_hex: String,
+    pub oracle_deterministic: bool,
+    pub chaos_total_pods: usize,
+    pub chaos_pods_4p: usize,
+    pub chaos_pods_5p: usize,
+    pub chaos_pods_6p: usize,
+    pub chaos_total_violations: usize,
+    pub chaos_all_bridges_ok: bool,
+    pub chaos_report_digest: u64,
+    pub chaos_deterministic: bool,
+    pub fv5_formal_kani_harness_count: usize,
+    pub fv5_ratchet_kani_harnesses: usize,
+    pub fv5_ratchet_verus_proof_fns: usize,
+    pub fv5_ratchet_lean_theorems: usize,
+    pub fv5_all_models_verified: bool,
+    pub fv5_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 32: RTX 4090 / CPU fallback Scenes 9 & 10 Path-Traced
@@ -1936,6 +1982,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_31_multiplayer_pod_spatial_audio_and_replay()?;
     let pathtrace_tabletop_upscaler_and_vrm_summons =
         run_pillar_32_pathtrace_tabletop_upscaler_and_vrm_summons()?;
+    let oracle_compiler_chaos_sim_and_fv5 = run_pillar_33_oracle_compiler_chaos_sim_and_fv5()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1995,7 +2042,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && multiplayer_pod_spatial_audio_and_replay.status == PillarStatus::Passed
         && multiplayer_pod_spatial_audio_and_replay.passed
         && pathtrace_tabletop_upscaler_and_vrm_summons.status == PillarStatus::Passed
-        && pathtrace_tabletop_upscaler_and_vrm_summons.passed;
+        && pathtrace_tabletop_upscaler_and_vrm_summons.passed
+        && oracle_compiler_chaos_sim_and_fv5.status == PillarStatus::Passed
+        && oracle_compiler_chaos_sim_and_fv5.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2032,6 +2081,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         full_card_commander_corpus_and_oracles,
         multiplayer_pod_spatial_audio_and_replay,
         pathtrace_tabletop_upscaler_and_vrm_summons,
+        oracle_compiler_chaos_sim_and_fv5,
         all_pillars_passed,
     })
 }
@@ -7375,6 +7425,119 @@ fn run_pillar_32_pathtrace_tabletop_upscaler_and_vrm_summons()
         vrm_all_skip_modes_zero_ms: vrm_a.all_skip_modes_zero_ms,
         vrm_digest: vrm_a.digest,
         vrm_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_33_oracle_compiler_chaos_sim_and_fv5()
+-> Result<OracleCompilerChaosSimAndFv5Report, VerticalSliceError> {
+    let oracle_a = run_oracle_rule_compiler_showcase();
+    let oracle_b = run_oracle_rule_compiler_showcase();
+    let oracle_deterministic = oracle_a == oracle_b && oracle_a.digest_hex == oracle_b.digest_hex;
+    let audit = &oracle_a.corpus_audit;
+    let oracle_ok = audit.total_cards > 0
+        && audit.total_clauses > 0
+        && audit.clause_compiled_bps >= 8_000
+        && !oracle_a.showcase_cards.is_empty()
+        && oracle_a.showcase_clean_count == oracle_a.showcase_cards.len()
+        && !oracle_a.digest_hex.is_empty()
+        && oracle_deterministic;
+
+    let chaos_a = run_commander_chaos_sim_showcase().map_err(|err| {
+        VerticalSliceError::OracleCompilerChaosSimAndFv5(format!(
+            "commander chaos sim failed: {err}"
+        ))
+    })?;
+    let chaos_b = run_commander_chaos_sim_showcase().map_err(|err| {
+        VerticalSliceError::OracleCompilerChaosSimAndFv5(format!(
+            "commander chaos sim failed: {err}"
+        ))
+    })?;
+    let chaos_deterministic = chaos_a == chaos_b && chaos_a.report_digest == chaos_b.report_digest;
+    let chaos_ok = chaos_a.all_checks_passed
+        && chaos_a.metrics.total_pods == 1_000
+        && chaos_a.metrics.invariants.is_clean()
+        && chaos_a.bridges.all_bridges_ok
+        && chaos_a.report_digest != 0
+        && chaos_deterministic;
+
+    let formal_a = run_formal_proofs_showcase();
+    let formal_b = run_formal_proofs_showcase();
+    let fv5_deterministic =
+        formal_a == formal_b && formal_a.report_digest == formal_b.report_digest;
+    let ratchet_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../formal/proof-ratchet.json");
+    let ratchet_raw = fs::read_to_string(&ratchet_path).map_err(|err| {
+        VerticalSliceError::OracleCompilerChaosSimAndFv5(format!(
+            "failed to read formal/proof-ratchet.json: {err}"
+        ))
+    })?;
+    let ratchet_json: serde_json::Value = serde_json::from_str(&ratchet_raw).map_err(|err| {
+        VerticalSliceError::OracleCompilerChaosSimAndFv5(format!(
+            "failed to parse formal/proof-ratchet.json: {err}"
+        ))
+    })?;
+    let fv5_ratchet_kani_harnesses = ratchet_json["kani_harnesses"].as_u64().unwrap_or(0) as usize;
+    let fv5_ratchet_verus_proof_fns =
+        ratchet_json["verus_proof_fns"].as_u64().unwrap_or(0) as usize;
+    let fv5_ratchet_lean_theorems = ratchet_json["lean_theorems"].as_u64().unwrap_or(0) as usize;
+    let fv5_formal_kani_harness_count =
+        FORMAL_KANI_HARNESS_COUNT + FORMAL_KANI_FV4_HARNESS_COUNT + FORMAL_KANI_FV5_HARNESS_COUNT;
+    let fv5_ok = formal_a.all_models_verified
+        && fv5_deterministic
+        && fv5_formal_kani_harness_count >= 27
+        && fv5_ratchet_kani_harnesses >= 34
+        && fv5_ratchet_verus_proof_fns >= 66
+        && fv5_ratchet_lean_theorems >= 105;
+
+    let passed = oracle_ok && chaos_ok && fv5_ok;
+    if !passed {
+        return Err(VerticalSliceError::OracleCompilerChaosSimAndFv5(format!(
+            "pillar 33 failed: oracle_ok={oracle_ok} (cards={}, clause_bps={}, det={oracle_deterministic}), chaos_ok={chaos_ok} (pods={}, violations={}, bridges={}, det={chaos_deterministic}), fv5_ok={fv5_ok} (kani={fv5_ratchet_kani_harnesses}, verus={fv5_ratchet_verus_proof_fns}, lean={fv5_ratchet_lean_theorems}, det={fv5_deterministic})",
+            audit.total_cards,
+            audit.clause_compiled_bps,
+            chaos_a.metrics.total_pods,
+            chaos_a.metrics.invariants.total_violations,
+            chaos_a.bridges.all_bridges_ok,
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "oracle={}|chaos={}|fv5={}/{}/{}|{passed}",
+            oracle_a.digest_hex,
+            chaos_a.report_digest,
+            fv5_ratchet_kani_harnesses,
+            fv5_ratchet_verus_proof_fns,
+            fv5_ratchet_lean_theorems,
+        )
+        .as_bytes(),
+    );
+
+    Ok(OracleCompilerChaosSimAndFv5Report {
+        status: PillarStatus::Passed,
+        passed,
+        oracle_total_cards: audit.total_cards,
+        oracle_total_clauses: audit.total_clauses,
+        oracle_compiled_bps: audit.compiled_bps,
+        oracle_clause_compiled_bps: audit.clause_compiled_bps,
+        oracle_showcase_clean_count: oracle_a.showcase_clean_count,
+        oracle_digest_hex: oracle_a.digest_hex,
+        oracle_deterministic,
+        chaos_total_pods: chaos_a.metrics.total_pods,
+        chaos_pods_4p: chaos_a.metrics.pods_4p,
+        chaos_pods_5p: chaos_a.metrics.pods_5p,
+        chaos_pods_6p: chaos_a.metrics.pods_6p,
+        chaos_total_violations: chaos_a.metrics.invariants.total_violations,
+        chaos_all_bridges_ok: chaos_a.bridges.all_bridges_ok,
+        chaos_report_digest: chaos_a.report_digest,
+        chaos_deterministic,
+        fv5_formal_kani_harness_count,
+        fv5_ratchet_kani_harnesses,
+        fv5_ratchet_verus_proof_fns,
+        fv5_ratchet_lean_theorems,
+        fv5_all_models_verified: formal_a.all_models_verified,
+        fv5_deterministic,
         pillar_digest,
     })
 }

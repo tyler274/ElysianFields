@@ -5,6 +5,7 @@ pub mod dag_save_proofs;
 pub mod draft_rating_cloth_proofs;
 pub mod engine_proofs;
 pub mod net_ui_proofs;
+pub mod pod_replay_compiler_proofs;
 pub mod render_stream_proofs;
 
 use ef_match_controller::fnv1a_64;
@@ -29,6 +30,11 @@ pub use engine_proofs::{
 pub use net_ui_proofs::{
     BoundedClientQueue, BoundedUiHistory, ContrastCheckModel, MAX_SCALED_LUMINANCE,
     NetUiProofError, REDACTION_VIEW_BYTES, RedactionViewModel, SpoilerGateModel, UiMode,
+};
+pub use pod_replay_compiler_proofs::{
+    ChaosCommanderDamageModel, ChaosLoopGuardModel, KANI_FV5_HARNESS_COUNT, MAX_AUDIO_GAIN_BPS,
+    MAX_POD_CLOCK_MS, POD_SEATS, PodChessClockModel, ReplaySeekModel, apply_spatial_peak_limiter,
+    clamp_audio_gain_bps, clamp_replay_keyframe, scale_and_limit_audio_sample,
 };
 pub use render_stream_proofs::{
     CLUSTER_PAGE_BYTES, DESKTOP_UPLOAD_BUDGET_BYTES, FencePinnedLruModel,
