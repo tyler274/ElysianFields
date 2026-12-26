@@ -202,6 +202,181 @@ class CiTimingsTests(unittest.TestCase):
         self.assertEqual(ev.total_metric, "client_only_merge_secs")
         self.assertFalse(ev.passed)
 
+    def test_runner_queue_wait_excluded_from_budget_while_active_time_enforced(self) -> None:
+        def _ts(offset_secs: int) -> str:
+            mins, secs = divmod(offset_secs, 60)
+            hours, mins = divmod(mins, 60)
+            return f"2026-12-26T{hours:02d}:{mins:02d}:{secs:02d}Z"
+
+        run_payload = {
+            "id": 2002,
+            "run_attempt": 1,
+            "display_title": "Queued PR CI",
+            "head_sha": "fedcba9876543210fedcba9876543210fedcba98",
+            "event": "pull_request",
+            "status": "in_progress",
+            "conclusion": None,
+            "run_started_at": _ts(0),
+        }
+        # Mirrors cross-repo runner queue wait: 1,000s before scope (7s), then 1,000s
+        # before parallel jobs spanning 267s -> active = 274s, wall = 2274s, queue = 2000s.
+        jobs_payload = {
+            "total_count": 5,
+            "jobs": [
+                {
+                    "name": "Select CI scope",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(1000),
+                    "completed_at": _ts(1007),
+                    "steps": [],
+                },
+                {
+                    "name": "Lightweight checks",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(2007),
+                    "completed_at": _ts(2037),
+                    "steps": [],
+                },
+                {
+                    "name": "cargo-deny",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(2007),
+                    "completed_at": _ts(2062),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust Wasm",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(2007),
+                    "completed_at": _ts(2093),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust native",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(2007),
+                    "completed_at": _ts(2274),
+                    "steps": [],
+                },
+            ],
+        }
+
+        def api(endpoint: str) -> dict:
+            if endpoint.endswith("/runs/2002") or endpoint.endswith("/attempts/1"):
+                return run_payload
+            if "/jobs?" in endpoint:
+                return jobs_payload
+            raise KeyError(f"unexpected endpoint: {endpoint}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "report.html"
+            out_md = Path(tmp) / "summary.md"
+            rc = ci_timings.main(
+                [
+                    "run",
+                    "--repo",
+                    "tyler274/ElysianFields",
+                    "--run-id",
+                    "2002",
+                    "--attempt",
+                    "1",
+                    "--budgets",
+                    str(BUDGETS_PATH),
+                    "--check-budgets",
+                    "--output",
+                    str(out_html),
+                    "--summary",
+                    str(out_md),
+                ],
+                api=api,
+            )
+            self.assertEqual(rc, 0)
+            md = out_md.read_text(encoding="utf-8")
+            html = out_html.read_text(encoding="utf-8")
+            self.assertIn("BUDGET PASS", md)
+            self.assertIn("Active execution: **274.0s", md)
+            self.assertIn("Total wall clock: **2274.0s", md)
+            self.assertIn("Runner queue wait: **2000.0s", md)
+            self.assertIn("Runner queue wait:", html)
+
+    def test_active_execution_over_budget_still_fails_even_with_zero_queue_wait(self) -> None:
+        def _ts(offset_secs: int) -> str:
+            mins, secs = divmod(offset_secs, 60)
+            hours, mins = divmod(mins, 60)
+            return f"2026-12-26T{hours:02d}:{mins:02d}:{secs:02d}Z"
+
+        run_payload = {
+            "id": 2003,
+            "run_attempt": 1,
+            "display_title": "Slow Active PR CI",
+            "head_sha": "0123456789abcdef0123456789abcdef01234567",
+            "event": "pull_request",
+            "status": "in_progress",
+            "conclusion": None,
+            "run_started_at": _ts(0),
+        }
+        # Two consecutive jobs within per-job limits (320s + 320s = 640s > 600s pr_feedback_secs).
+        jobs_payload = {
+            "total_count": 2,
+            "jobs": [
+                {
+                    "name": "Rust native",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(0),
+                    "completed_at": _ts(320),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust Wasm",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(320),
+                    "completed_at": _ts(640),
+                    "steps": [],
+                },
+            ],
+        }
+
+        def api(endpoint: str) -> dict:
+            if endpoint.endswith("/runs/2003") or endpoint.endswith("/attempts/1"):
+                return run_payload
+            if "/jobs?" in endpoint:
+                return jobs_payload
+            raise KeyError(f"unexpected endpoint: {endpoint}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "report.html"
+            out_md = Path(tmp) / "summary.md"
+            rc = ci_timings.main(
+                [
+                    "run",
+                    "--repo",
+                    "tyler274/ElysianFields",
+                    "--run-id",
+                    "2003",
+                    "--attempt",
+                    "1",
+                    "--budgets",
+                    str(BUDGETS_PATH),
+                    "--check-budgets",
+                    "--output",
+                    str(out_html),
+                    "--summary",
+                    str(out_md),
+                ],
+                api=api,
+            )
+            self.assertEqual(rc, 1)
+            md = out_md.read_text(encoding="utf-8")
+            self.assertIn("BUDGET BREACH", md)
+            self.assertIn("active critical path (pr_feedback_secs)", md)
+
 
 if __name__ == "__main__":
     unittest.main()

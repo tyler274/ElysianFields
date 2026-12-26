@@ -173,6 +173,8 @@ class BudgetEvaluation:
     total_budget_secs: float
     job_rows: list[tuple[str, float, float | None, bool]]
     breaches: list[BudgetBreach]
+    wall_clock_secs: float | None = None
+    queue_wait_secs: float | None = None
 
     @property
     def passed(self) -> bool:
@@ -195,10 +197,34 @@ class ReportRun:
     omitted: list[str]
     elapsed: float | None
     complete: bool
+    active_elapsed: float | None = None
+    queue_wait_secs: float | None = None
 
     @property
     def label(self) -> str:
         return f"run {self.run_id} (attempt {self.attempt})"
+
+
+def merged_active_seconds(jobs: list[Timing]) -> float | None:
+    """Return total duration covered by the union of running job intervals.
+
+    Excludes inter-job GitHub Actions runner-queue wait while preserving exact
+    critical-path overlap across concurrently running jobs.
+    """
+    intervals = sorted((j.start, j.end) for j in jobs if j.end >= j.start)
+    if not intervals:
+        return None
+    cur_start, cur_end = intervals[0]
+    total = 0.0
+    for start, end in intervals[1:]:
+        if start <= cur_end:
+            if end > cur_end:
+                cur_end = end
+        else:
+            total += (cur_end - cur_start).total_seconds()
+            cur_start, cur_end = start, end
+    total += (cur_end - cur_start).total_seconds()
+    return total
 
 
 def analyze(repo: str, run: dict, jobs: list[dict]) -> ReportRun:
@@ -244,6 +270,12 @@ def analyze(repo: str, run: dict, jobs: list[dict]) -> ReportRun:
     )
     end = max((j.end for j in completed_jobs), default=None)
     elapsed = (end - run_start).total_seconds() if run_start and end and end >= run_start else None
+    active_elapsed = merged_active_seconds(completed_jobs)
+    queue_wait_secs = (
+        max(0.0, elapsed - active_elapsed)
+        if elapsed is not None and active_elapsed is not None
+        else None
+    )
     attempt = int(run.get("run_attempt", 1))
     return ReportRun(
         run_id=int(run["id"]),
@@ -260,6 +292,8 @@ def analyze(repo: str, run: dict, jobs: list[dict]) -> ReportRun:
         omitted=omitted,
         elapsed=elapsed,
         complete=complete,
+        active_elapsed=active_elapsed,
+        queue_wait_secs=queue_wait_secs,
     )
 
 
@@ -315,11 +349,13 @@ def evaluate_budgets(
                 )
             )
 
-    total_actual = (run.elapsed + extra_secs) if run.elapsed is not None else None
+    base_active = run.active_elapsed if run.active_elapsed is not None else run.elapsed
+    total_actual = (base_active + extra_secs) if base_active is not None else None
+    wall_actual = (run.elapsed + extra_secs) if run.elapsed is not None else None
     if total_actual is not None and total_actual > total_budget:
         breaches.append(
             BudgetBreach(
-                target=f"total wall clock ({total_metric})",
+                target=f"active critical path ({total_metric})",
                 actual_secs=total_actual,
                 budget_secs=total_budget,
             )
@@ -331,6 +367,8 @@ def evaluate_budgets(
         total_budget_secs=total_budget,
         job_rows=job_rows,
         breaches=breaches,
+        wall_clock_secs=wall_actual,
+        queue_wait_secs=run.queue_wait_secs,
     )
 
 
@@ -404,11 +442,15 @@ def render_markdown(
         lines.append("")
         if ev is not None:
             lines.append(
-                f"- Wall clock: **{fmt_secs(ev.total_actual_secs)}** "
+                f"- Active execution: **{fmt_secs(ev.total_actual_secs)}** "
                 f"(budget `{ev.total_metric}`: {fmt_secs(ev.total_budget_secs)})"
             )
+            lines.append(f"- Total wall clock: **{fmt_secs(ev.wall_clock_secs)}**")
+            lines.append(f"- Runner queue wait: **{fmt_secs(ev.queue_wait_secs)}**")
         else:
-            lines.append(f"- Wall clock: **{fmt_secs(run.elapsed)}**")
+            lines.append(f"- Active execution: **{fmt_secs(run.active_elapsed)}**")
+            lines.append(f"- Total wall clock: **{fmt_secs(run.elapsed)}**")
+            lines.append(f"- Runner queue wait: **{fmt_secs(run.queue_wait_secs)}**")
         lines.append("")
         lines.append("| Job | Duration | Budget | Status |")
         lines.append("| --- | ---: | ---: | --- |")
@@ -463,8 +505,10 @@ def render_html(
             cls = "pass" if ev.passed else "breach"
             label_text = "PASS" if ev.passed else f"BREACH ({len(ev.breaches)})"
             parts.append(
-                f'<p>Wall clock: <strong>{escape(fmt_secs(ev.total_actual_secs))}</strong> '
-                f'(budget <code>{escape(ev.total_metric)}</code>: {escape(fmt_secs(ev.total_budget_secs))}) — '
+                f'<p>Active execution: <strong>{escape(fmt_secs(ev.total_actual_secs))}</strong> '
+                f'(budget <code>{escape(ev.total_metric)}</code>: {escape(fmt_secs(ev.total_budget_secs))}) · '
+                f'Total wall clock: {escape(fmt_secs(ev.wall_clock_secs))} · '
+                f'Runner queue wait: {escape(fmt_secs(ev.queue_wait_secs))} — '
                 f'<span class="{cls}">{label_text}</span></p>'
             )
         origin = run.start or min((j.start for j in run.jobs), default=None)
