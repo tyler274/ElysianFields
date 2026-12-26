@@ -1,0 +1,15 @@
+[package]
+name = "ef-commander-politics-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Multiplayer Commander politics HUD engine: table deals and Oathbreaker reputation, partner-aware CR 903.10a commander damage matrix, Monarch/Initiative/Undercity/Day-Night/Ring/Poison trackers, and deterministic Threat Radar."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
