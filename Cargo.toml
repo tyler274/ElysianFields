@@ -103,6 +103,8 @@ members = [
     "crates/ef-bevy-renderer",
     "crates/ef-gpu-offscreen",
     "crates/ef-neural-render-frontier",
+    "crates/ef-virtual-geometry",
+    "crates/ef-asset-streaming",
 ]
 
 [workspace.package]
@@ -206,6 +208,8 @@ ef-shader-lab = { path = "crates/ef-shader-lab" }
 ef-bevy-renderer = { path = "crates/ef-bevy-renderer" }
 ef-gpu-offscreen = { path = "crates/ef-gpu-offscreen" }
 ef-neural-render-frontier = { path = "crates/ef-neural-render-frontier" }
+ef-virtual-geometry = { path = "crates/ef-virtual-geometry" }
+ef-asset-streaming = { path = "crates/ef-asset-streaming" }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
 serde = { version = "1", features = ["derive"] }

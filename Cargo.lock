@@ -2317,6 +2317,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-asset-streaming"
+version = "0.1.0"
+dependencies = [
+ "ef-gpu-arena-verifier",
+ "ef-render-viewport-plan",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-audio-director"
 version = "0.1.0"
 dependencies = [
@@ -2616,6 +2627,7 @@ dependencies = [
  "ef-arena-telemetry-hud",
  "ef-asset-baker",
  "ef-asset-pipeline",
+ "ef-asset-streaming",
  "ef-audio-director",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
@@ -2671,6 +2683,7 @@ dependencies = [
  "ef-story-campaign-ux",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
+ "ef-virtual-geometry",
  "ef-voice-cast-bridge",
  "serde",
  "serde_json",
@@ -2715,6 +2728,7 @@ dependencies = [
  "ef-arena-telemetry-hud",
  "ef-arena-ux",
  "ef-asset-baker",
+ "ef-asset-streaming",
  "ef-audio-director",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
@@ -2769,6 +2783,7 @@ dependencies = [
  "ef-vfx-summon",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
+ "ef-virtual-geometry",
  "ef-voice-cast-bridge",
  "ef-vrm-stage",
  "serde",
@@ -3579,6 +3594,19 @@ name = "ef-viewport-wgpu-bridge"
 version = "0.1.0"
 dependencies = [
  "ef-render-viewport-plan",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-virtual-geometry"
+version = "0.1.0"
+dependencies = [
+ "ef-gpu-arena-verifier",
+ "ef-neural-render-frontier",
+ "ef-render-pathtrace",
+ "ef-shader-lab",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

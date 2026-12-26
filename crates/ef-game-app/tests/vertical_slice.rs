@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_nineteen_pillars() {
+fn library_vertical_slice_passes_all_twenty_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -430,6 +430,30 @@ fn library_vertical_slice_passes_all_nineteen_pillars() {
     assert!(p19.reservoir_ok);
     assert!(p19.showcase_deterministic);
 
+    // Pillar 20: Virtual geometry & asset streaming
+    let p20 = &report.virtual_geometry_and_streaming;
+    assert_eq!(p20.status, PillarStatus::Passed);
+    assert!(p20.passed);
+    assert!(p20.dag_cluster_count > 1);
+    assert!(p20.dag_level_count >= 2);
+    assert!(p20.max_selected_sse_px <= 1.0 + 1.0e-5);
+    assert!(p20.skinned_envelopes_sound);
+    assert_eq!(p20.far_field_kv_cache_bytes, 0);
+    assert_eq!(p20.cluster_page_bytes, 65_536);
+    assert!(p20.pool_conservation_ok);
+    assert_eq!(p20.backend_count, 5);
+    assert!(p20.aniso_16x_border_valid);
+    assert_eq!(p20.decoded_feedback_pages, 3);
+    assert_eq!(p20.desktop_upload_cap_bytes, 4 * 1024 * 1024);
+    assert!(p20.desktop_uploaded_bytes <= p20.desktop_upload_cap_bytes);
+    assert_eq!(p20.mobile_webgpu_upload_cap_bytes, 1536 * 1024);
+    assert!(p20.mobile_webgpu_uploaded_bytes <= p20.mobile_webgpu_upload_cap_bytes);
+    assert_eq!(p20.archive_verified_pages, 1);
+    assert!(p20.eviction_safety_verified);
+    assert!(p20.fv_hooks_all_passed);
+    assert!(p20.vgeom_deterministic);
+    assert!(p20.streaming_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -615,6 +639,16 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p19.coop_vec_tile_width, 8);
     assert!(p19.reservoir_ok);
     assert!(p19.showcase_deterministic);
+    let p20 = &report.virtual_geometry_and_streaming;
+    assert_eq!(p20.status, PillarStatus::Passed);
+    assert!(p20.passed);
+    assert_eq!(p20.cluster_page_bytes, 65_536);
+    assert!(p20.pool_conservation_ok);
+    assert_eq!(p20.backend_count, 5);
+    assert!(p20.eviction_safety_verified);
+    assert!(p20.fv_hooks_all_passed);
+    assert!(p20.vgeom_deterministic);
+    assert!(p20.streaming_deterministic);
 }
 
 #[test]

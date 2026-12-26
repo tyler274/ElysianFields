@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (78 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (82 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 78, "expected exactly 78 MCP tools");
+    assert_eq!(tools.len(), 82, "expected exactly 82 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -193,6 +193,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "build_diffusion_relight_manifest",
         "audit_lss_and_coop_vec_brdf",
         "check_g30_neural_frontier_readiness",
+        "build_meshlet_dag_and_lod_cut",
+        "audit_skinned_meshlet_pool",
+        "plan_virtual_texture_streaming",
+        "check_g31_vgeom_streaming_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -324,7 +328,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(57));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(61));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1235,7 +1239,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(78));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(82));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1251,8 +1255,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(78));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(78));
+    assert_eq!(list_json["count"].as_u64(), Some(82));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(82));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1266,7 +1270,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(57));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(61));
+    assert_eq!(
+        verify_json["checks"][57]["name"].as_str(),
+        Some("meshlet_dag_sse_cut_bounds")
+    );
+    assert_eq!(verify_json["checks"][57]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][58]["name"].as_str(),
+        Some("skinned_meshlet_64kb_pool_audit")
+    );
+    assert_eq!(verify_json["checks"][58]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][59]["name"].as_str(),
+        Some("virtual_texture_budget_and_fence_lru")
+    );
+    assert_eq!(verify_json["checks"][59]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][60]["name"].as_str(),
+        Some("g31_vgeom_streaming_readiness")
+    );
+    assert_eq!(verify_json["checks"][60]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][53]["name"].as_str(),
         Some("dvsm_zero_kv_cache_o1_eval")
@@ -3039,6 +3063,90 @@ fn g30_neural_rendering_frontier_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g30 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g31_virtual_geometry_and_streaming_tools_pass_end_to_end() {
+    let lod_cut = call_tool_rpc(310, "build_meshlet_dag_and_lod_cut", json!({}));
+    assert_eq!(lod_cut["passed"].as_bool(), Some(true));
+    assert!(lod_cut["dag_cluster_count"].as_u64().unwrap_or(0) > 1);
+    assert!(lod_cut["dag_level_count"].as_u64().unwrap_or(0) >= 2);
+    assert_eq!(lod_cut["cluster_bounds_ok"].as_bool(), Some(true));
+    assert_eq!(lod_cut["sse_within_budget"].as_bool(), Some(true));
+    assert_eq!(lod_cut["gap_free_cut"].as_bool(), Some(true));
+    assert_eq!(lod_cut["deterministic"].as_bool(), Some(true));
+
+    let pool_audit = call_tool_rpc(311, "audit_skinned_meshlet_pool", json!({}));
+    assert_eq!(pool_audit["passed"].as_bool(), Some(true));
+    assert_eq!(pool_audit["palette_within_limit"].as_bool(), Some(true));
+    assert_eq!(pool_audit["skinned_envelopes_sound"].as_bool(), Some(true));
+    assert_eq!(pool_audit["cluster_page_bytes"].as_u64(), Some(65_536));
+    assert_eq!(pool_audit["pages_aligned_64kb"].as_bool(), Some(true));
+    assert_eq!(pool_audit["slice_bounds_checked"].as_bool(), Some(true));
+    assert_eq!(
+        pool_audit["pool_stats"]["conservation_ok"].as_bool(),
+        Some(true)
+    );
+
+    let vt_plan = call_tool_rpc(312, "plan_virtual_texture_streaming", json!({}));
+    assert_eq!(vt_plan["passed"].as_bool(), Some(true));
+    assert_eq!(vt_plan["backend_count"].as_u64(), Some(5));
+    assert_eq!(vt_plan["aniso_16x_border_valid"].as_bool(), Some(true));
+    assert_eq!(vt_plan["decoded_feedback_pages"].as_u64(), Some(3));
+    assert_eq!(
+        vt_plan["desktop_upload_cap_bytes"].as_u64(),
+        Some(4 * 1024 * 1024)
+    );
+    assert_eq!(vt_plan["desktop_cap_ok"].as_bool(), Some(true));
+    assert_eq!(
+        vt_plan["mobile_webgpu_upload_cap_bytes"].as_u64(),
+        Some(1536 * 1024)
+    );
+    assert_eq!(vt_plan["mobile_cap_ok"].as_bool(), Some(true));
+    assert_eq!(vt_plan["archive_verified_pages"].as_u64(), Some(1));
+    assert_eq!(vt_plan["blocked_while_pinned"].as_bool(), Some(true));
+    assert_eq!(vt_plan["evicted_after_fence"].as_bool(), Some(true));
+    assert_eq!(vt_plan["eviction_safety_verified"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(313, "check_g31_vgeom_streaming_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["vgeom_cut_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["skinned_pool_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["vt_streaming_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["vgeom_deterministic"].as_bool(), Some(true));
+    assert_eq!(readiness["streaming_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        readiness["vgeom_showcase"]["far_field_kv_cache_bytes"].as_u64(),
+        Some(0)
+    );
+    assert_eq!(
+        readiness["streaming_showcase"]["fv_readiness"]["all_passed"].as_bool(),
+        Some(true)
+    );
+
+    for args in [
+        ["vgeom", "lod-cut", "--json"].as_slice(),
+        ["vgeom", "pool-audit", "--json"].as_slice(),
+        ["streaming", "vt-plan", "--json"].as_slice(),
+        ["qa", "g31-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g31 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g31 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

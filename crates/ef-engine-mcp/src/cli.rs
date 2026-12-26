@@ -394,6 +394,14 @@ pub enum CliCommand {
     FrontierLssBrdf { mode: CliOutputMode },
     /// `qa g30-readiness [--json]`
     QaG30Readiness { mode: CliOutputMode },
+    /// `vgeom lod-cut [--json]`
+    VgeomLodCut { mode: CliOutputMode },
+    /// `vgeom pool-audit [--json]`
+    VgeomPoolAudit { mode: CliOutputMode },
+    /// `streaming vt-plan [--json]`
+    StreamingVtPlan { mode: CliOutputMode },
+    /// `qa g31-readiness [--json]`
+    QaG31Readiness { mode: CliOutputMode },
     /// `mcp list-tools [--json]`
     McpListTools { mode: CliOutputMode },
 }
@@ -408,7 +416,7 @@ pub struct CliRunResult {
 }
 
 const HELP_TEXT: &str = "\
-ef-cli - Unified headless developer CLI for Elysian Fields (78 MCP tools)
+ef-cli - Unified headless developer CLI for Elysian Fields (82 MCP tools)
 
 USAGE:
   ef-cli cr lookup <rule_id> [--rules <path>] [--json]
@@ -489,6 +497,10 @@ USAGE:
   ef-cli frontier diffusion-relight [--json]
   ef-cli frontier lss-brdf [--json]
   ef-cli qa g30-readiness [--json]
+  ef-cli vgeom lod-cut [--json]
+  ef-cli vgeom pool-audit [--json]
+  ef-cli streaming vt-plan [--json]
+  ef-cli qa g31-readiness [--json]
   ef-cli mcp list-tools [--json]
   ef-cli --help | -h
 ";
@@ -674,6 +686,18 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("qa", Some("g30-readiness")) => Ok(CliCommand::QaG30Readiness {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("vgeom", Some("lod-cut")) => Ok(CliCommand::VgeomLodCut {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("vgeom", Some("pool-audit")) => Ok(CliCommand::VgeomPoolAudit {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("streaming", Some("vt-plan")) => Ok(CliCommand::StreamingVtPlan {
+            mode: parse_mode_only(&args[2..])?,
+        }),
+        ("qa", Some("g31-readiness")) => Ok(CliCommand::QaG31Readiness {
             mode: parse_mode_only(&args[2..])?,
         }),
         ("mcp", Some("list-tools")) => Ok(CliCommand::McpListTools {
@@ -2996,6 +3020,27 @@ pub fn run_cli(args: &[String]) -> CliRunResult {
         }
         CliCommand::QaG30Readiness { mode } => exec_tool(
             "check_g30_neural_frontier_readiness",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::VgeomLodCut { mode } => exec_tool(
+            "build_meshlet_dag_and_lod_cut",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::VgeomPoolAudit { mode } => {
+            exec_tool("audit_skinned_meshlet_pool", json!({}), mode, &["passed"])
+        }
+        CliCommand::StreamingVtPlan { mode } => exec_tool(
+            "plan_virtual_texture_streaming",
+            json!({}),
+            mode,
+            &["passed"],
+        ),
+        CliCommand::QaG31Readiness { mode } => exec_tool(
+            "check_g31_vgeom_streaming_readiness",
             json!({}),
             mode,
             &["passed"],
