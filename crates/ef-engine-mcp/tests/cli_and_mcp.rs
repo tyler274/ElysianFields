@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 126, "expected exactly 126 MCP tools");
+    assert_eq!(tools.len(), 130, "expected exactly 130 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -241,6 +241,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_spatial_audio_director_showcase",
         "run_replay_theater_showcase",
         "check_g42_pod_audio_replay_readiness",
+        "run_gpu_pathtrace_tabletop_showcase",
+        "run_upscaler_framegen_showcase",
+        "run_vrm_summon_rig_showcase",
+        "check_g43_pathtrace_upscaler_vrm_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -372,7 +376,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(105));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(109));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1283,7 +1287,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(126));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(130));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1299,8 +1303,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(126));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(126));
+    assert_eq!(list_json["count"].as_u64(), Some(130));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(130));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1314,7 +1318,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(105));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(109));
+    assert_eq!(
+        verify_json["checks"][105]["name"].as_str(),
+        Some("g43_gpu_pathtrace_tabletop_scenes9_10")
+    );
+    assert_eq!(verify_json["checks"][105]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][106]["name"].as_str(),
+        Some("g43_upscaler_framegen_bridge")
+    );
+    assert_eq!(verify_json["checks"][106]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][107]["name"].as_str(),
+        Some("g43_vrm_summon_rig_bridge")
+    );
+    assert_eq!(verify_json["checks"][107]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][108]["name"].as_str(),
+        Some("g43_pathtrace_upscaler_vrm_readiness")
+    );
+    assert_eq!(verify_json["checks"][108]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][101]["name"].as_str(),
         Some("g42_multiplayer_pod_server")
@@ -4244,6 +4268,90 @@ fn g42_pod_audio_replay_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g42 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g43_pathtrace_upscaler_vrm_tools_and_cli_work_end_to_end() {
+    let pt = call_tool_rpc(4301, "run_gpu_pathtrace_tabletop_showcase", json!({}));
+    assert_eq!(pt["passed"].as_bool(), Some(true));
+    assert_eq!(pt["all_passed"].as_bool(), Some(true));
+    assert_eq!(pt["scene9_passed"].as_bool(), Some(true));
+    assert_eq!(pt["scene9_solari_foil_psr_routed"].as_bool(), Some(true));
+    assert_eq!(pt["scene10_passed"].as_bool(), Some(true));
+    assert_eq!(
+        pt["scene10_solari_hosiery_psr_routed"].as_bool(),
+        Some(true)
+    );
+    assert!(
+        pt["scene10_spec_masked_out_pixel_count"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    );
+    assert_eq!(pt["total_nan_pixels"].as_u64(), Some(0));
+    assert_eq!(pt["total_leaked_bytes"].as_u64(), Some(0));
+    assert_eq!(pt["deterministic"].as_bool(), Some(true));
+    assert!(pt["report_digest"].as_u64().unwrap_or(0) > 0);
+
+    let up = call_tool_rpc(4302, "run_upscaler_framegen_showcase", json!({}));
+    assert_eq!(up["passed"].as_bool(), Some(true));
+    assert_eq!(up["all_budgets_ok"].as_bool(), Some(true));
+    assert_eq!(up["capability_matrix_count"].as_u64(), Some(7));
+    assert_eq!(up["dlss_rr_restir_enabled"].as_bool(), Some(false));
+    assert_eq!(up["neural_dvsm_kv_cache_bytes"].as_u64(), Some(0));
+    assert_eq!(up["mobile_fallback_applied"].as_bool(), Some(true));
+    assert_eq!(up["webgpu_fallback_applied"].as_bool(), Some(true));
+    assert_eq!(up["deterministic"].as_bool(), Some(true));
+    assert!(up["report_digest"].as_u64().unwrap_or(0) > 0);
+
+    let vrm = call_tool_rpc(4303, "run_vrm_summon_rig_showcase", json!({}));
+    assert_eq!(vrm["passed"].as_bool(), Some(true));
+    assert_eq!(vrm["all_invariants_passed"].as_bool(), Some(true));
+    assert_eq!(vrm["hair_sim_all_finite"].as_bool(), Some(true));
+    assert_eq!(vrm["all_skip_modes_zero_ms"].as_bool(), Some(true));
+    assert_eq!(vrm["binding_count"].as_u64(), Some(2));
+    assert_eq!(vrm["hosiery_preset_count"].as_u64(), Some(7));
+    assert_eq!(vrm["card_foil_finish_count"].as_u64(), Some(4));
+    assert!(vrm["spring_chain_count"].as_u64().unwrap_or(0) > 0);
+    assert!(vrm["collider_capsule_count"].as_u64().unwrap_or(0) > 0);
+    assert!(vrm["choreography_plan_count"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(vrm["deterministic"].as_bool(), Some(true));
+    assert!(vrm["digest"].as_u64().unwrap_or(0) > 0);
+
+    let readiness = call_tool_rpc(
+        4304,
+        "check_g43_pathtrace_upscaler_vrm_readiness",
+        json!({}),
+    );
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["pathtrace_tabletop_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["upscaler_framegen_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["vrm_summon_rig_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["render", "pathtrace-tabletop-showcase", "--json"].as_slice(),
+        ["render", "upscaler-framegen-showcase", "--json"].as_slice(),
+        ["stage", "vrm-summon-showcase", "--json"].as_slice(),
+        ["qa", "g43-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g43 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g43 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

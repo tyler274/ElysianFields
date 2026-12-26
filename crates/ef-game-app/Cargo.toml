@@ -64,6 +64,7 @@ ef-gpu-cloth-hair-compute = { workspace = true }
 ef-gpu-ecs-swarms = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-gpu-offscreen = { workspace = true }
+ef-gpu-pathtrace-tabletop = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-hsr-story-campaign-complete = { workspace = true }
@@ -116,12 +117,14 @@ ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-studio-cli-bridge = { workspace = true }
 ef-tabletop-3d = { workspace = true }
+ef-upscaler-framegen-bridge = { workspace = true }
 ef-vfx-summon = { workspace = true }
 ef-vfx-timeline = { workspace = true }
 ef-viewport-wgpu-bridge = { workspace = true }
 ef-virtual-geometry = { workspace = true }
 ef-voice-cast-bridge = { workspace = true }
 ef-vrm-stage = { workspace = true }
+ef-vrm-summon-rig-bridge = { workspace = true }
 ef-xmage-log-oracle = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

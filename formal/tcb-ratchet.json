@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 57,
+  "forbid_unsafe_game_crates": 60,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -20,6 +20,7 @@
     "ef-gpu-cloth-hair-compute",
     "ef-gpu-ecs-swarms",
     "ef-gpu-offscreen",
+    "ef-gpu-pathtrace-tabletop",
     "ef-hsr-planar-expansion",
     "ef-hsr-story-campaign-complete",
     "ef-interactive-duel",
@@ -54,10 +55,12 @@
     "ef-stage3d-theater-player",
     "ef-story-campaign-ux",
     "ef-studio-cli-bridge",
+    "ef-upscaler-framegen-bridge",
     "ef-vfx-timeline",
     "ef-viewport-wgpu-bridge",
     "ef-virtual-geometry",
     "ef-voice-cast-bridge",
+    "ef-vrm-summon-rig-bridge",
     "ef-xmage-log-oracle"
   ]
 }

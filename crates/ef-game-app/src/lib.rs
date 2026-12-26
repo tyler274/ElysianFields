@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty-two vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -152,6 +152,13 @@
 //!     Cockatrice differential log oracle (`ef-xmage-log-oracle`), and 28,000+ card greedy
 //!     Commander set-cover, pairwise `t=2` covering array & monotonic coverage ratchet
 //!     (`ef-commander-full-corpus`)
+//! 31. Authoritative 4-6p Commander pod server, 3D VBAP/ITD spatial audio director &
+//!     versioned `EFRP` replay theater format (`ef-multiplayer-pod-server`,
+//!     `ef-spatial-audio-director`, `ef-replay-theater-format`)
+//! 32. RTX 4090 / CPU fallback path-traced tabletop & hosiery optics II (Scenes 9 & 10),
+//!     vendor-agnostic upscaler/frame-generation bridge & VRM summon rig bridge
+//!     (`ef-gpu-pathtrace-tabletop`, `ef-upscaler-framegen-bridge`,
+//!     `ef-vrm-summon-rig-bridge`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -242,6 +249,9 @@ use ef_gpu_ecs_swarms::{
 };
 use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
 use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, run_gpu_offscreen_showcase};
+use ef_gpu_pathtrace_tabletop::{
+    SCENE9_DEFAULT_SIZE, SCENE10_DEFAULT_SIZE, run_gpu_pathtrace_tabletop_showcase,
+};
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -382,6 +392,7 @@ use ef_tabletop_3d::{
     CardPoseState, TabletopCard, TutorialHighlightPulse, build_headless_tabletop_app,
     spawn_card_slab,
 };
+use ef_upscaler_framegen_bridge::{UpscalerBackend, run_upscaler_framegen_showcase};
 use ef_vfx_summon::{
     ActiveSummons, BossPhaseAudioDirector, SummonSequence, advance_summons_by,
     build_headless_vfx_app,
@@ -400,6 +411,7 @@ use ef_vrm_stage::{
     SpeakingState, StageActorRig, StageCameraRig, StagePlaybackMode, StageTheaterController,
     VoiceboxEndpoint, build_headless_stage_app,
 };
+use ef_vrm_summon_rig_bridge::run_vrm_summon_rig_showcase;
 use ef_xmage_log_oracle::run_xmage_log_oracle_showcase_result;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -619,6 +631,10 @@ pub enum VerticalSliceError {
     /// Pillar 31 (Multiplayer Pod Server, 3D Spatial Audio Director & Replay Theater Format) invariant failed.
     #[error("pillar 31 (multiplayer pod, spatial audio and replay) failed: {0}")]
     MultiplayerPodSpatialAudioAndReplay(String),
+
+    /// Pillar 32 (RTX 4090 Path-Traced Tabletop/Hosiery Optics II, Upscaler/Frame-Gen Bridge & VRM Summon Rig Bridge) invariant failed.
+    #[error("pillar 32 (pathtrace tabletop, upscaler/framegen and vrm summon rig) failed: {0}")]
+    PathtraceTabletopUpscalerAndVrmSummons(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1007,7 +1023,61 @@ pub struct VerticalSliceReport {
     pub gpu_cloth_hair_studio_and_fv4: GpuClothHairStudioAndFv4Report,
     pub full_card_commander_corpus_and_oracles: FullCardCommanderCorpusAndOraclesReport,
     pub multiplayer_pod_spatial_audio_and_replay: MultiplayerPodSpatialAudioAndReplayReport,
+    pub pathtrace_tabletop_upscaler_and_vrm_summons: PathtraceTabletopUpscalerAndVrmSummonsReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 32: RTX 4090 / CPU fallback Scenes 9 & 10 Path-Traced
+/// Tabletop & Hosiery Optics II, Vendor-Agnostic Upscaler/Frame-Generation Bridge &
+/// VRM Summon Rig Bridge (`ef-gpu-pathtrace-tabletop`, `ef-upscaler-framegen-bridge`,
+/// `ef-vrm-summon-rig-bridge`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 32 JSON telemetry report."
+)]
+pub struct PathtraceTabletopUpscalerAndVrmSummonsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub pathtrace_backend_kind: String,
+    pub pathtrace_adapter_name: String,
+    pub pathtrace_skipped_no_adapter: bool,
+    pub scene9_passed: bool,
+    pub scene9_psnr_db: f32,
+    pub scene9_solari_foil_psr_routed: bool,
+    pub scene10_passed: bool,
+    pub scene10_psnr_db: f32,
+    pub scene10_solari_hosiery_psr_routed: bool,
+    pub scene10_spec_masked_out_pixel_count: u64,
+    pub pathtrace_total_nan_pixels: u64,
+    pub pathtrace_total_leaked_bytes: u64,
+    pub pathtrace_report_digest: u64,
+    pub pathtrace_deterministic: bool,
+    pub upscaler_all_budgets_ok: bool,
+    pub upscaler_capability_matrix_count: usize,
+    pub upscaler_desktop_backend: String,
+    pub upscaler_mobile_fallback_applied: bool,
+    pub upscaler_webgpu_fallback_applied: bool,
+    pub upscaler_desktop_jitter_phases: u32,
+    pub upscaler_dlss_rr_restir_enabled: bool,
+    pub upscaler_neural_dvsm_kv_cache_bytes: usize,
+    pub upscaler_virtual_geometry_page_bytes: u64,
+    pub upscaler_report_digest: u64,
+    pub upscaler_deterministic: bool,
+    pub vrm_all_invariants_passed: bool,
+    pub vrm_binding_count: usize,
+    pub vrm_spring_chain_count: usize,
+    pub vrm_spring_node_count: usize,
+    pub vrm_collider_capsule_count: usize,
+    pub vrm_hair_sim_all_finite: bool,
+    pub vrm_hosiery_preset_count: usize,
+    pub vrm_card_foil_finish_count: usize,
+    pub vrm_choreography_plan_count: usize,
+    pub vrm_total_emitted_events: usize,
+    pub vrm_all_skip_modes_zero_ms: bool,
+    pub vrm_digest: u64,
+    pub vrm_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 31: Authoritative 4-6p Commander Pod Server,
@@ -1864,6 +1934,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_30_full_card_commander_corpus_and_oracles()?;
     let multiplayer_pod_spatial_audio_and_replay =
         run_pillar_31_multiplayer_pod_spatial_audio_and_replay()?;
+    let pathtrace_tabletop_upscaler_and_vrm_summons =
+        run_pillar_32_pathtrace_tabletop_upscaler_and_vrm_summons()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1921,7 +1993,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && full_card_commander_corpus_and_oracles.status == PillarStatus::Passed
         && full_card_commander_corpus_and_oracles.passed
         && multiplayer_pod_spatial_audio_and_replay.status == PillarStatus::Passed
-        && multiplayer_pod_spatial_audio_and_replay.passed;
+        && multiplayer_pod_spatial_audio_and_replay.passed
+        && pathtrace_tabletop_upscaler_and_vrm_summons.status == PillarStatus::Passed
+        && pathtrace_tabletop_upscaler_and_vrm_summons.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1957,6 +2031,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         gpu_cloth_hair_studio_and_fv4,
         full_card_commander_corpus_and_oracles,
         multiplayer_pod_spatial_audio_and_replay,
+        pathtrace_tabletop_upscaler_and_vrm_summons,
         all_pillars_passed,
     })
 }
@@ -7153,6 +7228,153 @@ fn run_pillar_31_multiplayer_pod_spatial_audio_and_replay()
         replay_playback_skip_ms: replay_a.playback_skip_ms,
         replay_deterministic_digest: replay_a.deterministic_digest,
         replay_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_32_pathtrace_tabletop_upscaler_and_vrm_summons()
+-> Result<PathtraceTabletopUpscalerAndVrmSummonsReport, VerticalSliceError> {
+    let pt_a = run_gpu_pathtrace_tabletop_showcase();
+    let pt_b = run_gpu_pathtrace_tabletop_showcase();
+    let pathtrace_deterministic =
+        pt_a.report_digest == pt_b.report_digest && pt_a.all_passed == pt_b.all_passed;
+    let s9 = pt_a.scene9_tabletop.as_ref().ok_or_else(|| {
+        VerticalSliceError::PathtraceTabletopUpscalerAndVrmSummons(
+            "scene9_tabletop missing".to_owned(),
+        )
+    })?;
+    let s10 = pt_a.scene10_hosiery_ii.as_ref().ok_or_else(|| {
+        VerticalSliceError::PathtraceTabletopUpscalerAndVrmSummons(
+            "scene10_hosiery_ii missing".to_owned(),
+        )
+    })?;
+    let pt_ok = pt_a.all_passed
+        && s9.passed
+        && s9.width == SCENE9_DEFAULT_SIZE
+        && s9.height == SCENE9_DEFAULT_SIZE
+        && s9.solari_foil_psr_routed
+        && s9.nan_pixel_count == 0
+        && s9.leaked_bytes == 0
+        && s10.passed
+        && s10.width == SCENE10_DEFAULT_SIZE
+        && s10.height == SCENE10_DEFAULT_SIZE
+        && s10.solari_hosiery_psr_routed
+        && s10.spec_masked_out_pixel_count > 0
+        && s10.nan_pixel_count == 0
+        && s10.leaked_bytes == 0
+        && pt_a.total_nan_pixels == 0
+        && pt_a.total_leaked_bytes == 0
+        && pt_a.error_message.is_none()
+        && pt_a.report_digest != 0
+        && pathtrace_deterministic;
+
+    let up_a = run_upscaler_framegen_showcase();
+    let up_b = run_upscaler_framegen_showcase();
+    let upscaler_deterministic = up_a == up_b && up_a.report_digest == up_b.report_digest;
+    let up_ok = up_a.all_budgets_ok
+        && up_a.capability_matrix_count == 7
+        && up_a.desktop_jitter_phases > 0
+        && up_a.neural_dvsm_kv_cache_bytes == 0
+        && !up_a.dlss_rr_restir_policy.restir_enabled
+        && up_a.desktop_negotiation.selected == UpscalerBackend::DlssRayReconstruction
+        && up_a.mobile_negotiation.fallback_applied
+        && up_a.webgpu_negotiation.fallback_applied
+        && up_a.desktop_framegen.vram_within_budget
+        && up_a.desktop_framegen.latency_within_cap
+        && up_a.mobile_framegen.vram_within_budget
+        && up_a.mobile_framegen.latency_within_cap
+        && up_a.webgpu_framegen.vram_within_budget
+        && up_a.webgpu_framegen.latency_within_cap
+        && up_a.report_digest != 0
+        && upscaler_deterministic;
+
+    let vrm_a = run_vrm_summon_rig_showcase();
+    let vrm_b = run_vrm_summon_rig_showcase();
+    let vrm_deterministic = vrm_a == vrm_b && vrm_a.digest == vrm_b.digest;
+    let vrm_ok = vrm_a.all_invariants_passed
+        && vrm_a.hair_sim_all_finite
+        && vrm_a.all_skip_modes_zero_ms
+        && vrm_a.binding_count == 2
+        && vrm_a.spring_chain_count > 0
+        && vrm_a.spring_node_count > 0
+        && vrm_a.collider_capsule_count > 0
+        && vrm_a.hosiery_preset_count == 7
+        && vrm_a.card_foil_finish_count == 4
+        && vrm_a.choreography_plan_count > 0
+        && vrm_a.total_emitted_events > 0
+        && vrm_a.digest != 0
+        && vrm_deterministic;
+
+    let passed = pt_ok && up_ok && vrm_ok;
+    if !passed {
+        return Err(VerticalSliceError::PathtraceTabletopUpscalerAndVrmSummons(
+            format!(
+                "pillar 32 failed: pt_ok={pt_ok} (s9={}, s10={}, nan={}, leaked={}, det={pathtrace_deterministic}), up_ok={up_ok} (budgets={}, matrix={}, restir={}, kv={}, det={upscaler_deterministic}), vrm_ok={vrm_ok} (bindings={}, hosiery={}, foils={}, skip0={}, det={vrm_deterministic})",
+                s9.passed,
+                s10.passed,
+                pt_a.total_nan_pixels,
+                pt_a.total_leaked_bytes,
+                up_a.all_budgets_ok,
+                up_a.capability_matrix_count,
+                up_a.dlss_rr_restir_policy.restir_enabled,
+                up_a.neural_dvsm_kv_cache_bytes,
+                vrm_a.binding_count,
+                vrm_a.hosiery_preset_count,
+                vrm_a.card_foil_finish_count,
+                vrm_a.all_skip_modes_zero_ms,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "pt={}|up={}|vrm={}|{passed}",
+            pt_a.report_digest, up_a.report_digest, vrm_a.digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(PathtraceTabletopUpscalerAndVrmSummonsReport {
+        status: PillarStatus::Passed,
+        passed,
+        pathtrace_backend_kind: pt_a.adapter.backend_kind.label().to_owned(),
+        pathtrace_adapter_name: pt_a.adapter.adapter_name,
+        pathtrace_skipped_no_adapter: pt_a.adapter.skipped_no_adapter,
+        scene9_passed: s9.passed,
+        scene9_psnr_db: s9.psnr_db,
+        scene9_solari_foil_psr_routed: s9.solari_foil_psr_routed,
+        scene10_passed: s10.passed,
+        scene10_psnr_db: s10.psnr_db,
+        scene10_solari_hosiery_psr_routed: s10.solari_hosiery_psr_routed,
+        scene10_spec_masked_out_pixel_count: s10.spec_masked_out_pixel_count,
+        pathtrace_total_nan_pixels: pt_a.total_nan_pixels,
+        pathtrace_total_leaked_bytes: pt_a.total_leaked_bytes,
+        pathtrace_report_digest: pt_a.report_digest,
+        pathtrace_deterministic,
+        upscaler_all_budgets_ok: up_a.all_budgets_ok,
+        upscaler_capability_matrix_count: up_a.capability_matrix_count,
+        upscaler_desktop_backend: up_a.desktop_negotiation.selected.label().to_owned(),
+        upscaler_mobile_fallback_applied: up_a.mobile_negotiation.fallback_applied,
+        upscaler_webgpu_fallback_applied: up_a.webgpu_negotiation.fallback_applied,
+        upscaler_desktop_jitter_phases: up_a.desktop_jitter_phases,
+        upscaler_dlss_rr_restir_enabled: up_a.dlss_rr_restir_policy.restir_enabled,
+        upscaler_neural_dvsm_kv_cache_bytes: up_a.neural_dvsm_kv_cache_bytes,
+        upscaler_virtual_geometry_page_bytes: up_a.virtual_geometry_page_bytes,
+        upscaler_report_digest: up_a.report_digest,
+        upscaler_deterministic,
+        vrm_all_invariants_passed: vrm_a.all_invariants_passed,
+        vrm_binding_count: vrm_a.binding_count,
+        vrm_spring_chain_count: vrm_a.spring_chain_count,
+        vrm_spring_node_count: vrm_a.spring_node_count,
+        vrm_collider_capsule_count: vrm_a.collider_capsule_count,
+        vrm_hair_sim_all_finite: vrm_a.hair_sim_all_finite,
+        vrm_hosiery_preset_count: vrm_a.hosiery_preset_count,
+        vrm_card_foil_finish_count: vrm_a.card_foil_finish_count,
+        vrm_choreography_plan_count: vrm_a.choreography_plan_count,
+        vrm_total_emitted_events: vrm_a.total_emitted_events,
+        vrm_all_skip_modes_zero_ms: vrm_a.all_skip_modes_zero_ms,
+        vrm_digest: vrm_a.digest,
+        vrm_deterministic,
         pillar_digest,
     })
 }

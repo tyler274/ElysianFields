@@ -109,6 +109,9 @@ use ef_gpu_offscreen::{
     CANONICAL_CAPTURE_SIZE, HOSIERY_OPTICAL_MIN_PSNR_DB, SWARM_ENTITY_COUNT,
     execute_hosiery_cpu_fallback, execute_swarm_cpu_reference, run_gpu_offscreen_showcase,
 };
+use ef_gpu_pathtrace_tabletop::{
+    SCENE9_DEFAULT_SIZE, SCENE10_DEFAULT_SIZE, run_gpu_pathtrace_tabletop_showcase,
+};
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -262,6 +265,7 @@ use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_studio_cli_bridge::{BRIDGED_CRATE_NAMES, run_studio_cli_bridge_showcase};
+use ef_upscaler_framegen_bridge::{UpscalerBackend, run_upscaler_framegen_showcase};
 use ef_vfx_timeline::{
     AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
     validate_choreography,
@@ -276,6 +280,7 @@ use ef_virtual_geometry::{
     MeshletDag, SkinnedMeshletAssembly, run_virtual_geometry_showcase, select_lod_cut,
 };
 use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
+use ef_vrm_summon_rig_bridge::run_vrm_summon_rig_showcase;
 use ef_xmage_log_oracle::run_xmage_log_oracle_showcase_result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -421,7 +426,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 126 registered typed tool definitions with JSON Schemas.
+/// Returns all 130 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -522,7 +527,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 105-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, and G42 multiplayer pod/audio/replay readiness gate.",
+            description: "Run full 109-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, and G43 pathtrace/upscaler/VRM readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1768,10 +1773,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_gpu_pathtrace_tabletop_showcase",
+            description: "Run ef-gpu-pathtrace-tabletop Scenes 9 & 10 (path-traced beveled foil tabletop card & sheer/fishnet hosiery optics II over denier sweep) using a live Vulkan/wgpu adapter when present or graceful skipped_no_adapter CPU fallback, verifying parity, Solari PSR routing, zero NaN, and zero leaked arena bytes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_upscaler_framegen_showcase",
+            description: "Run ef-upscaler-framegen-bridge offline across Desktop RTX, Mobile hybrid, and Browser WebGPU profiles, verifying all 7 upscaler backends, Halton (2, 3) jitter schedules, hosiery reactive-mask protection, G32 Solari ReSTIR-off-by-default under DLSS-RR, zero KV-cache DVSM bridge, UI bypass, and VRAM/latency budgets.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_vrm_summon_rig_showcase",
+            description: "Run ef-vrm-summon-rig-bridge offline across humanoid VRM summon bindings, spring-bone chains, collider capsules, 7 hosiery presets, 4 card-foil finishes, and entry/idle/attack/dismiss choreography, verifying zero NaN and 0 ms InstantTacticalSkip enforcement.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g43_pathtrace_upscaler_vrm_readiness",
+            description: "Run all three G43 checks (RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop & hosiery optics II showcase, vendor-agnostic upscaler/frame-generation bridge showcase, and VRM summon rig/spring-bone/material bridge showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 126 typed tools with JSON arguments.
+/// Strictly dispatches one of the 130 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1930,6 +1971,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_spatial_audio_director_showcase" => handle_run_spatial_audio_director_showcase(&map),
         "run_replay_theater_showcase" => handle_run_replay_theater_showcase(&map),
         "check_g42_pod_audio_replay_readiness" => handle_check_g42_pod_audio_replay_readiness(&map),
+        "run_gpu_pathtrace_tabletop_showcase" => handle_run_gpu_pathtrace_tabletop_showcase(&map),
+        "run_upscaler_framegen_showcase" => handle_run_upscaler_framegen_showcase(&map),
+        "run_vrm_summon_rig_showcase" => handle_run_vrm_summon_rig_showcase(&map),
+        "check_g43_pathtrace_upscaler_vrm_readiness" => {
+            handle_check_g43_pathtrace_upscaler_vrm_readiness(&map)
+        }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -4397,6 +4444,72 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g42_readiness_detail,
     }));
 
+    // 106. G43 RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop & hosiery optics II.
+    let g43_pathtrace_val = handle_run_gpu_pathtrace_tabletop_showcase(&serde_json::Map::new());
+    let (g43_pathtrace_ok, g43_pathtrace_detail) =
+        format_g43_pathtrace_ci_result(&g43_pathtrace_val);
+    checks.push(json!({
+        "name": "g43_gpu_pathtrace_tabletop_scenes9_10",
+        "passed": g43_pathtrace_ok,
+        "detail": g43_pathtrace_detail,
+    }));
+
+    // 107. G43 vendor-agnostic upscaler & frame-generation bridge showcase.
+    let g43_upscaler_val = handle_run_upscaler_framegen_showcase(&serde_json::Map::new());
+    let (g43_upscaler_ok, g43_upscaler_detail) = format_g43_upscaler_ci_result(&g43_upscaler_val);
+    checks.push(json!({
+        "name": "g43_upscaler_framegen_bridge",
+        "passed": g43_upscaler_ok,
+        "detail": g43_upscaler_detail,
+    }));
+
+    // 108. G43 VRM summon rig, spring-bone, and hosiery/foil material bridge showcase.
+    let g43_vrm_val = handle_run_vrm_summon_rig_showcase(&serde_json::Map::new());
+    let (g43_vrm_ok, g43_vrm_detail) = format_g43_vrm_ci_result(&g43_vrm_val);
+    checks.push(json!({
+        "name": "g43_vrm_summon_rig_bridge",
+        "passed": g43_vrm_ok,
+        "detail": g43_vrm_detail,
+    }));
+
+    // 109. Aggregated G43 pathtrace tabletop, upscaler/frame-gen & VRM summon rig readiness.
+    let (g43_readiness_ok, g43_readiness_detail) = match (
+        &g43_pathtrace_val,
+        &g43_upscaler_val,
+        &g43_vrm_val,
+    ) {
+        (Ok(pathtrace), Ok(upscaler), Ok(vrm)) => {
+            let readiness = aggregate_g43_readiness(pathtrace, upscaler, vrm);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "pathtrace={}, upscaler={}, vrm={}, det={}, blocking={}",
+                readiness["pathtrace_tabletop_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["upscaler_framegen_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["vrm_summon_rig_ready"].as_bool().unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g43 prerequisite failed: pathtrace_ok={g43_pathtrace_ok}, upscaler_ok={g43_upscaler_ok}, vrm_ok={g43_vrm_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g43_pathtrace_upscaler_vrm_readiness",
+        "passed": g43_readiness_ok,
+        "detail": g43_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -4506,6 +4619,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && g42_audio_ok
         && g42_replay_ok
         && g42_readiness_ok
+        && g43_pathtrace_ok
+        && g43_upscaler_ok
+        && g43_vrm_ok
+        && g43_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -15162,6 +15279,295 @@ fn format_g42_replay_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, St
             (ok, detail)
         }
         Err(err) => (false, format!("replay theater showcase error: {err}")),
+    }
+}
+
+fn handle_run_gpu_pathtrace_tabletop_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_gpu_pathtrace_tabletop_showcase();
+    let report_b = run_gpu_pathtrace_tabletop_showcase();
+    let deterministic = report_a.report_digest == report_b.report_digest
+        && report_a.all_passed == report_b.all_passed;
+    let scene9_ok = report_a.scene9_tabletop.as_ref().is_some_and(|s9| {
+        s9.passed
+            && s9.width == SCENE9_DEFAULT_SIZE
+            && s9.height == SCENE9_DEFAULT_SIZE
+            && s9.solari_foil_psr_routed
+            && s9.nan_pixel_count == 0
+            && s9.leaked_bytes == 0
+    });
+    let scene10_ok = report_a.scene10_hosiery_ii.as_ref().is_some_and(|s10| {
+        s10.passed
+            && s10.width == SCENE10_DEFAULT_SIZE
+            && s10.height == SCENE10_DEFAULT_SIZE
+            && s10.solari_hosiery_psr_routed
+            && s10.spec_masked_out_pixel_count > 0
+            && s10.nan_pixel_count == 0
+            && s10.leaked_bytes == 0
+    });
+    let passed = report_a.all_passed
+        && scene9_ok
+        && scene10_ok
+        && report_a.total_nan_pixels == 0
+        && report_a.total_leaked_bytes == 0
+        && report_a.error_message.is_none()
+        && report_a.report_digest != 0
+        && deterministic;
+
+    let s9 = report_a.scene9_tabletop.as_ref();
+    let s10 = report_a.scene10_hosiery_ii.as_ref();
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report_a.all_passed,
+        "backend_kind": report_a.adapter.backend_kind.label(),
+        "adapter_name": report_a.adapter.adapter_name,
+        "api_backend": report_a.adapter.api_backend,
+        "driver_info": report_a.adapter.driver_info,
+        "skipped_no_adapter": report_a.adapter.skipped_no_adapter,
+        "scene9_passed": s9.is_some_and(|r| r.passed),
+        "scene9_psnr_db": s9.map(|r| r.psnr_db),
+        "scene9_solari_foil_psr_routed": s9.is_some_and(|r| r.solari_foil_psr_routed),
+        "scene10_passed": s10.is_some_and(|r| r.passed),
+        "scene10_psnr_db": s10.map(|r| r.psnr_db),
+        "scene10_solari_hosiery_psr_routed": s10.is_some_and(|r| r.solari_hosiery_psr_routed),
+        "scene10_spec_masked_out_pixel_count": s10.map(|r| r.spec_masked_out_pixel_count),
+        "total_nan_pixels": report_a.total_nan_pixels,
+        "total_leaked_bytes": report_a.total_leaked_bytes,
+        "report_digest": report_a.report_digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_upscaler_framegen_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_upscaler_framegen_showcase();
+    let report_b = run_upscaler_framegen_showcase();
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_budgets_ok
+        && report_a.capability_matrix_count == 7
+        && report_a.desktop_jitter_phases > 0
+        && report_a.neural_dvsm_kv_cache_bytes == 0
+        && !report_a.dlss_rr_restir_policy.restir_enabled
+        && report_a.desktop_negotiation.selected == UpscalerBackend::DlssRayReconstruction
+        && report_a.mobile_negotiation.fallback_applied
+        && report_a.webgpu_negotiation.fallback_applied
+        && report_a.desktop_framegen.vram_within_budget
+        && report_a.desktop_framegen.latency_within_cap
+        && report_a.mobile_framegen.vram_within_budget
+        && report_a.mobile_framegen.latency_within_cap
+        && report_a.webgpu_framegen.vram_within_budget
+        && report_a.webgpu_framegen.latency_within_cap
+        && report_a.report_digest != 0
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "all_budgets_ok": report_a.all_budgets_ok,
+        "capability_matrix_count": report_a.capability_matrix_count,
+        "desktop_upscaler": report_a.desktop_negotiation.selected.label(),
+        "mobile_upscaler": report_a.mobile_negotiation.selected.label(),
+        "mobile_fallback_applied": report_a.mobile_negotiation.fallback_applied,
+        "webgpu_upscaler": report_a.webgpu_negotiation.selected.label(),
+        "webgpu_fallback_applied": report_a.webgpu_negotiation.fallback_applied,
+        "desktop_jitter_phases": report_a.desktop_jitter_phases,
+        "dlss_rr_restir_enabled": report_a.dlss_rr_restir_policy.restir_enabled,
+        "desktop_framegen_mode": report_a.desktop_framegen.active_mode.label(),
+        "mobile_framegen_mode": report_a.mobile_framegen.active_mode.label(),
+        "webgpu_framegen_mode": report_a.webgpu_framegen.active_mode.label(),
+        "viewport_pass_count_desktop": report_a.viewport_pass_count_desktop,
+        "neural_dvsm_kv_cache_bytes": report_a.neural_dvsm_kv_cache_bytes,
+        "virtual_geometry_page_bytes": report_a.virtual_geometry_page_bytes,
+        "virtual_geometry_visible_clusters": report_a.virtual_geometry_visible_clusters,
+        "report_digest": report_a.report_digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_vrm_summon_rig_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_vrm_summon_rig_showcase();
+    let report_b = run_vrm_summon_rig_showcase();
+    let deterministic = report_a == report_b && report_a.digest == report_b.digest;
+    let passed = report_a.all_invariants_passed
+        && report_a.hair_sim_all_finite
+        && report_a.all_skip_modes_zero_ms
+        && report_a.binding_count == 2
+        && report_a.spring_chain_count > 0
+        && report_a.spring_node_count > 0
+        && report_a.collider_capsule_count > 0
+        && report_a.hosiery_preset_count == 7
+        && report_a.card_foil_finish_count == 4
+        && report_a.choreography_plan_count > 0
+        && report_a.total_emitted_events > 0
+        && report_a.digest != 0
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "all_invariants_passed": report_a.all_invariants_passed,
+        "binding_count": report_a.binding_count,
+        "spring_chain_count": report_a.spring_chain_count,
+        "spring_node_count": report_a.spring_node_count,
+        "collider_capsule_count": report_a.collider_capsule_count,
+        "hair_sim_all_finite": report_a.hair_sim_all_finite,
+        "hosiery_preset_count": report_a.hosiery_preset_count,
+        "card_foil_finish_count": report_a.card_foil_finish_count,
+        "choreography_plan_count": report_a.choreography_plan_count,
+        "total_emitted_events": report_a.total_emitted_events,
+        "all_skip_modes_zero_ms": report_a.all_skip_modes_zero_ms,
+        "digest": report_a.digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn aggregate_g43_readiness(pathtrace: &Value, upscaler: &Value, vrm: &Value) -> Value {
+    let pathtrace_tabletop_ready = pathtrace["passed"].as_bool() == Some(true);
+    let upscaler_framegen_ready = upscaler["passed"].as_bool() == Some(true);
+    let vrm_summon_rig_ready = vrm["passed"].as_bool() == Some(true);
+    let showcase_deterministic = pathtrace["deterministic"].as_bool() == Some(true)
+        && upscaler["deterministic"].as_bool() == Some(true)
+        && vrm["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !pathtrace_tabletop_ready {
+        blocking_issues.push("g43_gpu_pathtrace_tabletop_scenes9_10");
+    }
+    if !upscaler_framegen_ready {
+        blocking_issues.push("g43_upscaler_framegen_bridge");
+    }
+    if !vrm_summon_rig_ready {
+        blocking_issues.push("g43_vrm_summon_rig_bridge");
+    }
+    if !showcase_deterministic {
+        blocking_issues.push("g43_showcase_nondeterministic");
+    }
+
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            pathtrace["report_digest"].as_u64().unwrap_or(0),
+            upscaler["report_digest"].as_u64().unwrap_or(0),
+            vrm["digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "pathtrace_tabletop_ready": pathtrace_tabletop_ready,
+        "upscaler_framegen_ready": upscaler_framegen_ready,
+        "vrm_summon_rig_ready": vrm_summon_rig_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "gpu_pathtrace_tabletop": {
+            "backend_kind": pathtrace["backend_kind"],
+            "adapter_name": pathtrace["adapter_name"],
+            "skipped_no_adapter": pathtrace["skipped_no_adapter"],
+            "scene9_passed": pathtrace["scene9_passed"],
+            "scene9_psnr_db": pathtrace["scene9_psnr_db"],
+            "scene10_passed": pathtrace["scene10_passed"],
+            "scene10_psnr_db": pathtrace["scene10_psnr_db"],
+            "total_nan_pixels": pathtrace["total_nan_pixels"],
+            "total_leaked_bytes": pathtrace["total_leaked_bytes"],
+            "report_digest": pathtrace["report_digest"],
+        },
+        "upscaler_framegen_bridge": {
+            "capability_matrix_count": upscaler["capability_matrix_count"],
+            "desktop_upscaler": upscaler["desktop_upscaler"],
+            "mobile_upscaler": upscaler["mobile_upscaler"],
+            "webgpu_upscaler": upscaler["webgpu_upscaler"],
+            "dlss_rr_restir_enabled": upscaler["dlss_rr_restir_enabled"],
+            "neural_dvsm_kv_cache_bytes": upscaler["neural_dvsm_kv_cache_bytes"],
+            "report_digest": upscaler["report_digest"],
+        },
+        "vrm_summon_rig_bridge": {
+            "binding_count": vrm["binding_count"],
+            "spring_chain_count": vrm["spring_chain_count"],
+            "hosiery_preset_count": vrm["hosiery_preset_count"],
+            "card_foil_finish_count": vrm["card_foil_finish_count"],
+            "all_skip_modes_zero_ms": vrm["all_skip_modes_zero_ms"],
+            "digest": vrm["digest"],
+        },
+    })
+}
+
+fn handle_check_g43_pathtrace_upscaler_vrm_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let pathtrace = handle_run_gpu_pathtrace_tabletop_showcase(&empty)?;
+    let upscaler = handle_run_upscaler_framegen_showcase(&empty)?;
+    let vrm = handle_run_vrm_summon_rig_showcase(&empty)?;
+    Ok(aggregate_g43_readiness(&pathtrace, &upscaler, &vrm))
+}
+
+fn format_g43_pathtrace_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "backend={}, adapter={}, skipped_no_adapter={}, s9={}, s10={}, nan={}, leaked={}, det={}",
+                v["backend_kind"].as_str().unwrap_or("unknown"),
+                v["adapter_name"].as_str().unwrap_or("unknown"),
+                v["skipped_no_adapter"].as_bool().unwrap_or(true),
+                v["scene9_passed"].as_bool().unwrap_or(false),
+                v["scene10_passed"].as_bool().unwrap_or(false),
+                v["total_nan_pixels"].as_u64().unwrap_or(u64::MAX),
+                v["total_leaked_bytes"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("pathtrace tabletop showcase error: {err}")),
+    }
+}
+
+fn format_g43_upscaler_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "backends={}, desktop={}, mobile_fb={}, webgpu_fb={}, restir={}, kv_bytes={}, det={}",
+                v["capability_matrix_count"].as_u64().unwrap_or(0),
+                v["desktop_upscaler"].as_str().unwrap_or("unknown"),
+                v["mobile_fallback_applied"].as_bool().unwrap_or(false),
+                v["webgpu_fallback_applied"].as_bool().unwrap_or(false),
+                v["dlss_rr_restir_enabled"].as_bool().unwrap_or(true),
+                v["neural_dvsm_kv_cache_bytes"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("upscaler framegen showcase error: {err}")),
+    }
+}
+
+fn format_g43_vrm_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "bindings={}, chains={}, hosiery={}, foils={}, plans={}, skip_0ms={}, finite={}, det={}",
+                v["binding_count"].as_u64().unwrap_or(0),
+                v["spring_chain_count"].as_u64().unwrap_or(0),
+                v["hosiery_preset_count"].as_u64().unwrap_or(0),
+                v["card_foil_finish_count"].as_u64().unwrap_or(0),
+                v["choreography_plan_count"].as_u64().unwrap_or(0),
+                v["all_skip_modes_zero_ms"].as_bool().unwrap_or(false),
+                v["hair_sim_all_finite"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("vrm summon rig showcase error: {err}")),
     }
 }
 

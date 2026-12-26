@@ -2811,6 +2811,7 @@ dependencies = [
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-gpu-offscreen",
+ "ef-gpu-pathtrace-tabletop",
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
@@ -2863,10 +2864,12 @@ dependencies = [
  "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
  "ef-studio-cli-bridge",
+ "ef-upscaler-framegen-bridge",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
  "ef-virtual-geometry",
  "ef-voice-cast-bridge",
+ "ef-vrm-summon-rig-bridge",
  "ef-xmage-log-oracle",
  "serde",
  "serde_json",
@@ -2936,6 +2939,7 @@ dependencies = [
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-gpu-offscreen",
+ "ef-gpu-pathtrace-tabletop",
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-hsr-story-campaign-complete",
@@ -2988,12 +2992,14 @@ dependencies = [
  "ef-story-duel",
  "ef-studio-cli-bridge",
  "ef-tabletop-3d",
+ "ef-upscaler-framegen-bridge",
  "ef-vfx-summon",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
  "ef-virtual-geometry",
  "ef-voice-cast-bridge",
  "ef-vrm-stage",
+ "ef-vrm-summon-rig-bridge",
  "ef-xmage-log-oracle",
  "serde",
  "serde_json",
@@ -3080,6 +3086,23 @@ dependencies = [
  "ef-render-viewport-plan",
  "ef-shader-lab",
  "ef-viewport-wgpu-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
+name = "ef-gpu-pathtrace-tabletop"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "ef-diff-render",
+ "ef-gpu-arena-verifier",
+ "ef-gpu-offscreen",
+ "ef-render-pathtrace",
+ "ef-shader-lab",
+ "ef-solari-lighting",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4022,6 +4045,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-upscaler-framegen-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-asset-streaming",
+ "ef-neural-render-frontier",
+ "ef-render-viewport-plan",
+ "ef-virtual-geometry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-vfx-summon"
 version = "0.1.0"
 dependencies = [
@@ -4086,6 +4122,20 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-vrm-summon-rig-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "ef-rig-anim",
+ "ef-vfx-summon",
+ "ef-vfx-timeline",
+ "ef-vrm-stage",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
