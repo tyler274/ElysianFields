@@ -1,4 +1,4 @@
-//! Eighty-two typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Eighty-six typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -191,6 +191,17 @@ use ef_set_ingest_cli::run_multi_set_ingest_showcase;
 use ef_shader_lab::{
     ShaderId, UNIFIED_PATH_RESERVOIR_BYTES, run_shader_lab_showcase,
     verify_unified_path_reservoir_layout,
+};
+use ef_solari_lighting::{
+    DEFAULT_MANY_LIGHT_THRESHOLD, DEFAULT_PRIMARY_VERTEX_ROUGHNESS_MIN, DIELECTRIC_SPECULAR_FLOOR,
+    DualTlasArena, EnvMapCdf2D, PlanetaryArena, PsrMaterialClass, RayRoutingAction, SolariError,
+    SolariRestirPolicy, TLAS_ALIGNMENT_BYTES, UPSTREAM_TLAS_INSTANCE_ENTRY_BYTES,
+    UPSTREAM_UNIFIED_RESERVOIR_BYTES, VrptTileInput, allocate_vrpt_ray_budget,
+    canonical_psr_catalog, map_viewport_plan_to_solari, planetary_lighting_preset,
+    policy_for_platform, primary_vertex_eligible_for_restir, route_dielectric_material,
+    route_holographic_card_foil, route_hosiery_material, route_metal_material,
+    run_solari_lighting_showcase, score_skinned_cluster_priorities,
+    specular_lobe_sampling_probability, validate_guide_buffer, validate_policy,
 };
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
@@ -1304,10 +1315,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "evaluate_solari_lighting_policy",
+            description: "Evaluate Solari 0.20 ReSTIR policy selection (OffWithDlssRr45 default vs UnifiedOptIn / DisabledMobileWebGpu), dielectric specular-lobe boost, primary-vertex roughness gating, viewport-plan mappings, and hard-banned spatial radius halving.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_solari_dual_tlas_and_psr",
+            description: "Run the DualTlasArena 60-frame zero-leak ping-pong audit (with overflow rejection and upstream hook descriptors) and validate extended PSR routing across metal, dielectric, holographic card foil, and all HosieryPreset weaves.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "plan_envmap_cdf_and_vrpt_clusters",
+            description: "Build normalized hierarchical 2D CDF EnvironmentMapLight NEE tables over upstream bevy::light presets for all 4 HSR planetary arenas and allocate an exact-conserved VRPT ray budget coupled to visible skinned meshlet clusters.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g32_solari_lighting_readiness",
+            description: "Drive ef-solari-lighting::run_solari_lighting_showcase() and aggregate policy, dual-TLAS/PSR, and envmap-CDF/VRPT checks into one deterministic G32 Solari lighting readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 82 typed tools with JSON arguments.
+/// Strictly dispatches one of the 86 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1408,6 +1455,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "audit_skinned_meshlet_pool" => handle_audit_skinned_meshlet_pool(&map),
         "plan_virtual_texture_streaming" => handle_plan_virtual_texture_streaming(&map),
         "check_g31_vgeom_streaming_readiness" => handle_check_g31_vgeom_streaming_readiness(&map),
+        "evaluate_solari_lighting_policy" => handle_evaluate_solari_lighting_policy(&map),
+        "audit_solari_dual_tlas_and_psr" => handle_audit_solari_dual_tlas_and_psr(&map),
+        "plan_envmap_cdf_and_vrpt_clusters" => handle_plan_envmap_cdf_and_vrpt_clusters(&map),
+        "check_g32_solari_lighting_readiness" => handle_check_g32_solari_lighting_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -3155,6 +3206,69 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "name": "g31_vgeom_streaming_readiness",
         "passed": g31_readiness_ok,
         "detail": g31_readiness_detail,
+    }));
+
+    // 62. Solari 0.20 DLSS-RR v4.5 ReSTIR policy, banned radius halving & dielectric specular boost.
+    let solari_policy_val = handle_evaluate_solari_lighting_policy(&serde_json::Map::new());
+    let (solari_policy_ok, solari_policy_detail) =
+        format_solari_policy_ci_result(&solari_policy_val);
+    checks.push(json!({
+        "name": "solari_dlss_rr_policy_and_specular_boost",
+        "passed": solari_policy_ok,
+        "detail": solari_policy_detail,
+    }));
+
+    // 63. Solari 0.20 dual-TLAS zero-leak ping-pong audit & extended PSR/hosiery routing.
+    let solari_psr_val = handle_audit_solari_dual_tlas_and_psr(&serde_json::Map::new());
+    let (solari_psr_ok, solari_psr_detail) = format_solari_psr_ci_result(&solari_psr_val);
+    checks.push(json!({
+        "name": "solari_dual_tlas_ping_pong_audit",
+        "passed": solari_psr_ok,
+        "detail": solari_psr_detail,
+    }));
+
+    // 64. Planetary 2D envmap CDF NEE normalization & exact VRPT ray-budget conservation.
+    let solari_vrpt_val = handle_plan_envmap_cdf_and_vrpt_clusters(&serde_json::Map::new());
+    let (solari_vrpt_ok, solari_vrpt_detail) =
+        format_solari_envmap_vrpt_ci_result(&solari_vrpt_val);
+    checks.push(json!({
+        "name": "solari_envmap_cdf_and_vrpt_conservation",
+        "passed": solari_vrpt_ok,
+        "detail": solari_vrpt_detail,
+    }));
+
+    // 65. Aggregated G32 Solari 0.20 lighting readiness report.
+    let (g32_readiness_ok, g32_readiness_detail) = match (
+        &solari_policy_val,
+        &solari_psr_val,
+        &solari_vrpt_val,
+    ) {
+        (Ok(policy), Ok(psr), Ok(vrpt)) => {
+            let readiness = aggregate_g32_readiness(policy, psr, vrpt);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "policy={}, dual_tlas_psr={}, envmap_vrpt={}, det={}, blocking={}",
+                readiness["policy_ready"].as_bool().unwrap_or(false),
+                readiness["dual_tlas_psr_ready"].as_bool().unwrap_or(false),
+                readiness["envmap_vrpt_ready"].as_bool().unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g32 prerequisite failed: policy_ok={solari_policy_ok}, psr_ok={solari_psr_ok}, vrpt_ok={solari_vrpt_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g32_solari_lighting_readiness",
+        "passed": g32_readiness_ok,
+        "detail": g32_readiness_detail,
     }));
 
     let mut perf_ok = true;
@@ -10485,6 +10599,479 @@ fn format_vt_plan_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, Strin
             (ok, detail)
         }
         Err(err) => (false, format!("vt plan error: {err}")),
+    }
+}
+
+fn handle_evaluate_solari_lighting_policy(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let desktop_default = policy_for_platform(PlatformRenderTarget::DesktopHardwareRt, true, 24);
+    let desktop_many_lights = policy_for_platform(
+        PlatformRenderTarget::DesktopHardwareRt,
+        true,
+        DEFAULT_MANY_LIGHT_THRESHOLD,
+    );
+    let desktop_no_dlss = policy_for_platform(PlatformRenderTarget::DesktopHardwareRt, false, 12);
+    let mobile_hybrid = policy_for_platform(PlatformRenderTarget::MobileHybridRt, false, 20);
+    let webgpu = policy_for_platform(PlatformRenderTarget::BrowserWebGpuPbr, false, 128);
+
+    let policies_valid = validate_policy(&desktop_default).is_ok()
+        && validate_policy(&desktop_many_lights).is_ok()
+        && validate_policy(&desktop_no_dlss).is_ok()
+        && validate_policy(&mobile_hybrid).is_ok()
+        && validate_policy(&webgpu).is_ok();
+
+    let mut halved = desktop_many_lights.clone();
+    halved.allow_spatial_radius_halving = true;
+    let spatial_radius_halving_banned = matches!(
+        validate_policy(&halved),
+        Err(SolariError::SpatialRadiusHalvingBanned)
+    );
+
+    let smooth_prob = specular_lobe_sampling_probability(0.1, 0.9, 0.0)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let rough_prob = specular_lobe_sampling_probability(0.1, 0.9, 1.0)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let dielectric_specular_boost_ok = (smooth_prob - DIELECTRIC_SPECULAR_FLOOR).abs() < 1.0e-5
+        && (rough_prob - 0.1).abs() < 1.0e-5;
+
+    let off_ineligible = !primary_vertex_eligible_for_restir(0.5, &desktop_default)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let smooth_ineligible = !primary_vertex_eligible_for_restir(0.02, &desktop_many_lights)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let rough_eligible = primary_vertex_eligible_for_restir(0.15, &desktop_many_lights)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let roughness_gate_ok = off_ineligible && smooth_ineligible && rough_eligible;
+
+    let viewport_mappings = [
+        map_viewport_plan_to_solari(
+            PlatformRenderTarget::DesktopHardwareRt,
+            1920,
+            1080,
+            2,
+            true,
+            24,
+        )
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?,
+        map_viewport_plan_to_solari(
+            PlatformRenderTarget::MobileHybridRt,
+            1280,
+            720,
+            2,
+            false,
+            20,
+        )
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?,
+        map_viewport_plan_to_solari(
+            PlatformRenderTarget::BrowserWebGpuPbr,
+            1280,
+            720,
+            1,
+            false,
+            8,
+        )
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?,
+    ];
+    let all_viewport_budgets_ok = viewport_mappings.iter().all(|m| m.viewport_budgets_ok);
+
+    let desktop_default_off = desktop_default.restir_policy == SolariRestirPolicy::OffWithDlssRr45
+        && desktop_default.unified_reservoir_bytes == 0;
+    let desktop_many_light_opt_in = desktop_many_lights.restir_policy
+        == SolariRestirPolicy::UnifiedOptIn
+        && desktop_many_lights.unified_reservoir_bytes == UPSTREAM_UNIFIED_RESERVOIR_BYTES;
+    let webgpu_disabled = webgpu.restir_policy == SolariRestirPolicy::DisabledMobileWebGpu
+        && !webgpu.hooks.dual_tlas_enabled;
+
+    let passed = policies_valid
+        && desktop_default_off
+        && desktop_many_light_opt_in
+        && webgpu_disabled
+        && spatial_radius_halving_banned
+        && dielectric_specular_boost_ok
+        && roughness_gate_ok
+        && all_viewport_budgets_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "policies_valid": policies_valid,
+        "desktop_default_policy": desktop_default.restir_policy.label(),
+        "desktop_default_reservoir_bytes": desktop_default.unified_reservoir_bytes,
+        "desktop_many_light_policy": desktop_many_lights.restir_policy.label(),
+        "desktop_many_light_reservoir_bytes": desktop_many_lights.unified_reservoir_bytes,
+        "desktop_no_dlss_policy": desktop_no_dlss.restir_policy.label(),
+        "mobile_hybrid_policy": mobile_hybrid.restir_policy.label(),
+        "webgpu_policy": webgpu.restir_policy.label(),
+        "webgpu_dual_tlas_disabled": !webgpu.hooks.dual_tlas_enabled,
+        "many_light_threshold": DEFAULT_MANY_LIGHT_THRESHOLD,
+        "primary_vertex_roughness_min": DEFAULT_PRIMARY_VERTEX_ROUGHNESS_MIN,
+        "spatial_radius_halving_banned": spatial_radius_halving_banned,
+        "dielectric_smooth_prob": smooth_prob,
+        "dielectric_rough_prob": rough_prob,
+        "dielectric_specular_boost_ok": dielectric_specular_boost_ok,
+        "roughness_gate_ok": roughness_gate_ok,
+        "viewport_mapping_count": viewport_mappings.len(),
+        "all_viewport_budgets_ok": all_viewport_budgets_ok,
+    }))
+}
+
+fn handle_audit_solari_dual_tlas_and_psr(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let dual_tlas_audit = DualTlasArena::audit_soak(256, 60, 192)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let mut overflow_arena =
+        DualTlasArena::new(32).map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let overflow_rejected = matches!(
+        overflow_arena.swap_frame(33),
+        Err(SolariError::TlasCapacityExceeded { .. })
+    );
+    overflow_arena
+        .retire_all()
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let overflow_retired_zero_leak = overflow_arena.live_bytes() == 0;
+
+    let catalog =
+        canonical_psr_catalog().map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let hosiery_rule_count = catalog
+        .iter()
+        .filter(|rule| rule.source_hosiery_preset.is_some())
+        .count();
+
+    let metal =
+        route_metal_material(0.12).map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let dielectric = route_dielectric_material(0.18, 1.52)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let foil = route_holographic_card_foil(0.1, 1.65, 420.0)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let sheer = route_hosiery_material(HosieryPreset::Denier5UltraSheer, 0.85, 1.15)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let fishnet = route_hosiery_material(HosieryPreset::FishnetFine, 0.7, 1.1)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let mut bad_mv = metal.guide_buffer.clone();
+    bad_mv.regular_non_specular_motion_vectors = false;
+    let bad_mv_rejected = matches!(
+        validate_guide_buffer(&bad_mv),
+        Err(SolariError::InvalidGuideBuffer(_))
+    );
+
+    let psr_routing_ok = catalog.len() == 3 + HosieryPreset::ALL.len()
+        && hosiery_rule_count == HosieryPreset::ALL.len()
+        && metal.action == RayRoutingAction::PrimarySurfaceReplace
+        && dielectric.action == RayRoutingAction::DualLobeSplitPsr
+        && foil.material_class == PsrMaterialClass::HolographicCardFoil
+        && foil.guide_buffer.thin_film_thickness_nm > 0.0
+        && sheer.material_class == PsrMaterialClass::AlphaMaskedSheerHosiery
+        && fishnet.material_class == PsrMaterialClass::RefractiveFishnetHosiery
+        && fishnet.action == RayRoutingAction::RefractiveContinue
+        && fishnet.requires_any_hit_shader
+        && bad_mv_rejected;
+
+    let dual_tlas_ok = dual_tlas_audit.swapped_cleanly
+        && dual_tlas_audit.zero_leak_verified
+        && dual_tlas_audit.conservation_verified
+        && dual_tlas_audit.high_water_ratio_bps <= 10_000
+        && dual_tlas_audit.hooks.len() == 3
+        && overflow_rejected
+        && overflow_retired_zero_leak;
+
+    let passed = dual_tlas_ok && psr_routing_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "tlas_entry_bytes": UPSTREAM_TLAS_INSTANCE_ENTRY_BYTES,
+        "tlas_alignment_bytes": TLAS_ALIGNMENT_BYTES,
+        "dual_tlas_audit": dual_tlas_audit,
+        "dual_tlas_hook_count": dual_tlas_audit.hooks.len(),
+        "overflow_rejected": overflow_rejected,
+        "overflow_retired_zero_leak": overflow_retired_zero_leak,
+        "psr_rule_count": catalog.len(),
+        "hosiery_psr_rule_count": hosiery_rule_count,
+        "metal_allow_psr": metal.allow_specular_psr,
+        "dielectric_regular_mv": dielectric.guide_buffer.regular_non_specular_motion_vectors,
+        "foil_thin_film_nm": foil.guide_buffer.thin_film_thickness_nm,
+        "fishnet_any_hit": fishnet.requires_any_hit_shader,
+        "bad_mv_rejected": bad_mv_rejected,
+        "psr_routing_ok": psr_routing_ok,
+        "dual_tlas_ok": dual_tlas_ok,
+    }))
+}
+
+fn handle_plan_envmap_cdf_and_vrpt_clusters(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let mut arenas_report = Vec::with_capacity(PlanetaryArena::ALL.len());
+    let mut all_cdfs_valid = true;
+    let mut upstream_bevy_light_reused = true;
+
+    for arena in PlanetaryArena::ALL {
+        let preset = planetary_lighting_preset(arena);
+        let preset_ok = preset.atmosphere.outer_radius > preset.atmosphere.inner_radius
+            && preset.environment_map.intensity > 0.0
+            && preset.key_light.illuminance > 0.0
+            && !preset.accent_points.is_empty()
+            && !preset.area_rects.is_empty();
+        upstream_bevy_light_reused &= preset_ok;
+
+        let cdf = EnvMapCdf2D::build_for_arena(arena, 32, 16)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        let pdf_sum = cdf
+            .verify_normalization(1.0e-4)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        let s1 = cdf
+            .sample(0.37, 0.61)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        let s2 = cdf
+            .sample(0.37, 0.61)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        let dir_len = (s1.direction[0] * s1.direction[0]
+            + s1.direction[1] * s1.direction[1]
+            + s1.direction[2] * s1.direction[2])
+            .sqrt();
+        let arena_ok = preset_ok
+            && (pdf_sum - 1.0).abs() < 1.0e-4
+            && s1 == s2
+            && s1.pdf > 0.0
+            && (dir_len - 1.0).abs() < 1.0e-4;
+        all_cdfs_valid &= arena_ok;
+
+        arenas_report.push(json!({
+            "arena": arena.label(),
+            "pdf_sum": pdf_sum,
+            "total_luminance": cdf.total_luminance,
+            "point_lights": cdf.point_light_count,
+            "rect_lights": cdf.rect_light_count,
+            "spot_lights": cdf.spot_light_count,
+            "sample_deterministic": s1 == s2,
+            "ok": arena_ok,
+        }));
+    }
+
+    let mesh = MeshInput::build_procedural_grid(16, 16, 0.75, 1.0)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let dag = MeshletDag::build("solari_hero_card", &mesh)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let camera = CameraView::default();
+    let cut = select_lod_cut(&dag, &camera, DEFAULT_MAX_SSE_PX)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let envelopes = [BoneEnvelope {
+        bone_index: 0,
+        max_displacement: 0.2,
+        max_scale: 1.05,
+    }];
+    let palettes: Vec<Vec<ClusterBoneWeight>> = dag
+        .clusters
+        .iter()
+        .map(|_| {
+            vec![ClusterBoneWeight {
+                bone_index: 0,
+                max_weight: 0.85,
+            }]
+        })
+        .collect();
+    let skinned =
+        SkinnedMeshletAssembly::from_dag("solari_skinned", &dag, &palettes, &envelopes, 0.1)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let scores = score_skinned_cluster_priorities(&skinned, &camera)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let max_priority = scores.iter().map(|&(_, s)| s).fold(0.0_f32, f32::max);
+
+    let tiles = vec![
+        VrptTileInput {
+            tile_id: 0,
+            variance: 0.02,
+            silhouette_edge: false,
+            material_class: PsrMaterialClass::Dielectric,
+            cluster_light_count: 2,
+            skinned_cluster_priority: 0.0,
+        },
+        VrptTileInput {
+            tile_id: 1,
+            variance: 0.45,
+            silhouette_edge: true,
+            material_class: PsrMaterialClass::HolographicCardFoil,
+            cluster_light_count: 14,
+            skinned_cluster_priority: max_priority,
+        },
+        VrptTileInput {
+            tile_id: 2,
+            variance: 0.62,
+            silhouette_edge: true,
+            material_class: PsrMaterialClass::RefractiveFishnetHosiery,
+            cluster_light_count: 18,
+            skinned_cluster_priority: max_priority * 0.9,
+        },
+        VrptTileInput {
+            tile_id: 3,
+            variance: 0.18,
+            silhouette_edge: false,
+            material_class: PsrMaterialClass::AlphaMaskedSheerHosiery,
+            cluster_light_count: 8,
+            skinned_cluster_priority: max_priority * 0.5,
+        },
+    ];
+    let vrpt_budget =
+        allocate_vrpt_ray_budget(&tiles, 1_024, 32, 512, cut.visible_cluster_ids.len())
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let hero_prioritized = vrpt_budget.allocations[2].allocated_rays
+        > vrpt_budget.allocations[0].allocated_rays
+        && vrpt_budget.allocations[1].allocated_rays > vrpt_budget.allocations[0].allocated_rays;
+    let vrpt_ok = vrpt_budget.exact_conservation_ok
+        && vrpt_budget.total_allocated_rays == 1_024
+        && vrpt_budget.hero_to_smooth_ratio > 1.0
+        && hero_prioritized;
+
+    let passed = all_cdfs_valid && upstream_bevy_light_reused && vrpt_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "upstream_bevy_light_reused": upstream_bevy_light_reused,
+        "arena_cdfs_verified": arenas_report.len(),
+        "all_cdfs_valid": all_cdfs_valid,
+        "arenas": arenas_report,
+        "vrpt_budget": vrpt_budget,
+        "vrpt_exact_conservation_ok": vrpt_budget.exact_conservation_ok,
+        "vrpt_hero_prioritized": hero_prioritized,
+        "vrpt_ok": vrpt_ok,
+    }))
+}
+
+fn aggregate_g32_readiness(policy: &Value, psr: &Value, vrpt: &Value) -> Value {
+    let showcase_a = run_solari_lighting_showcase();
+    let showcase_b = run_solari_lighting_showcase();
+    let showcase_deterministic = showcase_a == showcase_b;
+
+    let policy_ready = policy["passed"].as_bool() == Some(true)
+        && policy["spatial_radius_halving_banned"].as_bool() == Some(true)
+        && showcase_a
+            .viewport_mappings
+            .iter()
+            .all(|m| m.viewport_budgets_ok);
+    let dual_tlas_psr_ready = psr["passed"].as_bool() == Some(true)
+        && showcase_a.dual_tlas_audit.swapped_cleanly
+        && showcase_a.dual_tlas_audit.zero_leak_verified
+        && showcase_a.dual_tlas_audit.conservation_verified
+        && showcase_a.hosiery_psr_rule_count == HosieryPreset::ALL.len();
+    let envmap_vrpt_ready = vrpt["passed"].as_bool() == Some(true)
+        && showcase_a.arena_cdfs_verified == PlanetaryArena::ALL.len()
+        && showcase_a.vrpt_budget.exact_conservation_ok;
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("solari_showcase_nondeterministic".to_owned());
+    }
+    if !showcase_a.all_invariants_ok {
+        blocking_issues.push("solari_showcase_invariants_failed".to_owned());
+    }
+    if !policy_ready {
+        blocking_issues.push("solari_policy_check_failed".to_owned());
+    }
+    if !dual_tlas_psr_ready {
+        blocking_issues.push("solari_dual_tlas_or_psr_failed".to_owned());
+    }
+    if !envmap_vrpt_ready {
+        blocking_issues.push("solari_envmap_cdf_or_vrpt_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && showcase_a.all_invariants_ok
+        && policy_ready
+        && dual_tlas_psr_ready
+        && envmap_vrpt_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            showcase_a.report_digest,
+            showcase_a.psr_rule_count,
+            showcase_a.vrpt_budget.total_allocated_rays,
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "policy_ready": policy_ready,
+        "dual_tlas_psr_ready": dual_tlas_psr_ready,
+        "envmap_vrpt_ready": envmap_vrpt_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "solari_showcase": showcase_a,
+    })
+}
+
+fn handle_check_g32_solari_lighting_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let policy = handle_evaluate_solari_lighting_policy(&empty)?;
+    let psr = handle_audit_solari_dual_tlas_and_psr(&empty)?;
+    let vrpt = handle_plan_envmap_cdf_and_vrpt_clusters(&empty)?;
+    Ok(aggregate_g32_readiness(&policy, &psr, &vrpt))
+}
+
+fn format_solari_policy_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "default={}, many_light={}, webgpu={}, halving_banned={}, spec_boost_ok={}",
+                v["desktop_default_policy"].as_str().unwrap_or("?"),
+                v["desktop_many_light_policy"].as_str().unwrap_or("?"),
+                v["webgpu_policy"].as_str().unwrap_or("?"),
+                v["spatial_radius_halving_banned"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["dielectric_specular_boost_ok"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("solari policy error: {err}")),
+    }
+}
+
+fn format_solari_psr_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "swapped={}, zero_leak={}, hooks={}, psr_rules={}, hosiery_rules={}",
+                v["dual_tlas_audit"]["swapped_cleanly"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["dual_tlas_audit"]["zero_leak_verified"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["dual_tlas_hook_count"].as_u64().unwrap_or(0),
+                v["psr_rule_count"].as_u64().unwrap_or(0),
+                v["hosiery_psr_rule_count"].as_u64().unwrap_or(0),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("solari psr error: {err}")),
+    }
+}
+
+fn format_solari_envmap_vrpt_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "bevy_light={}, arenas={}, vrpt_rays={}, conserved={}, hero_prioritized={}",
+                v["upstream_bevy_light_reused"].as_bool().unwrap_or(false),
+                v["arena_cdfs_verified"].as_u64().unwrap_or(0),
+                v["vrpt_budget"]["total_allocated_rays"]
+                    .as_u64()
+                    .unwrap_or(0),
+                v["vrpt_exact_conservation_ok"].as_bool().unwrap_or(false),
+                v["vrpt_hero_prioritized"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("solari envmap/vrpt error: {err}")),
     }
 }
 

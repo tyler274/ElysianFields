@@ -1,0 +1,21 @@
+[package]
+name = "ef-solari-lighting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = ["bevy_light"] }
+ef-cloth-hair-sim.workspace = true
+ef-gpu-arena-verifier.workspace = true
+ef-neural-render-frontier.workspace = true
+ef-render-viewport-plan.workspace = true
+ef-shader-lab.workspace = true
+ef-virtual-geometry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
