@@ -1,0 +1,20 @@
+[package]
+name = "ef-hsr-story-mode-campaign"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Playable 6-planet HSR single-player story campaign duel engine with 18 story nodes, multi-phase boss encounters, Wildfire cue, VN stage beats, and SaveProfileV1-compatible JSON persistence."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-design-workbench.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-hsr-set-amphoreus-cosmos.workspace = true
+ef-hsr-set-herta-belobog = { path = "../ef-hsr-set-herta-belobog" }
+ef-hsr-set-luofu-penacony.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
