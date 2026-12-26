@@ -1,0 +1,17 @@
+[package]
+name = "ef-commander-live-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Authoritative 2-4p rules-enforced Commander match session wrapping ef-mtg-rules with 4 100-card decks, London Mulligan, redaction, and AI seats."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-bot-ai.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
