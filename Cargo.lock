@@ -3655,6 +3655,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-library-scry-tutor-ux"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-live-ai-director"
 version = "0.1.0"
 dependencies = [
@@ -4328,6 +4337,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-replay-match-theater"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-live-session",
+ "ef-format-ruleset-engine",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-replay-theater-format"
 version = "0.1.0"
 dependencies = [
@@ -4572,6 +4593,24 @@ dependencies = [
  "ef-arena-ux",
  "ef-mtg-rules",
  "ef-mtg-tutorial",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-tabletop-audio-haptics"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-tabletop-hand-layout"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",

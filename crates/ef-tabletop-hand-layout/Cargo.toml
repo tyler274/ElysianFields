@@ -1,0 +1,15 @@
+[package]
+name = "ef-tabletop-hand-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "MTG Arena-grade arc hand-fan layout, hover lift with neighbor push, drag-to-cast trajectory, and pre-cast auto-tap mana preview engine using pure deterministic integer basis-point math."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

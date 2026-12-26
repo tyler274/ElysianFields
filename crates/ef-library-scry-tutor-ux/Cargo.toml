@@ -1,0 +1,15 @@
+[package]
+name = "ef-library-scry-tutor-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "MTG Arena-grade interactive library choice and reveal modal engine covering Scry, Surveil, London Mulligan bottom-N, searchable Tutor with CR 701.19b FailToFind, Cascade reveal strips, and strict seat redaction."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
