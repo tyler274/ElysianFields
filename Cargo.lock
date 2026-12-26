@@ -2516,6 +2516,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-bevy-ecs-tabletop"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "avian3d",
+ "bevy",
+ "ef-commander-live-session",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-bevy-renderer"
 version = "0.1.0"
 dependencies = [
@@ -4543,6 +4557,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-replicon-transport"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_replicon",
+ "ef-commander-tcp-net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-rich-card-text"
 version = "0.1.0"
 dependencies = [
@@ -4833,6 +4859,17 @@ dependencies = [
  "ef-arena-telemetry-hud",
  "ef-interactive-duel",
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-tabletop-shortcuts-a11y"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "bevy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

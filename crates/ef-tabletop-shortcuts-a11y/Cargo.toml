@@ -1,0 +1,30 @@
+[package]
+name = "ef-tabletop-shortcuts-a11y"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Tabletop keyboard shortcuts, live rebinding with conflict detection, 8-wedge gamepad radial menu, pure-integer WCAG AA/AAA contrast calculator, colorblind mana palettes, and bounded aria-live screen-reader queue (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy", "dep:accesskit"]
+
+[dependencies]
+accesskit = { workspace = true, optional = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_input_focus",
+    "bevy_ui",
+    "bevy_window",
+] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[[test]]
+name = "bevy_plugin_tests"
+required-features = ["bevy-plugin"]

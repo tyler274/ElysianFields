@@ -204,6 +204,9 @@ members = [
     "crates/ef-swarm-worktree",
     "crates/ef-deck-upgrade-advisor",
     "crates/ef-hsr-set-dfc-sagas",
+    "crates/ef-bevy-ecs-tabletop",
+    "crates/ef-replicon-transport",
+    "crates/ef-tabletop-shortcuts-a11y",
 ]
 
 [workspace.package]
