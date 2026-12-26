@@ -2840,6 +2840,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-politics-hud"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-rules-bridge"
 version = "0.1.0"
 dependencies = [
@@ -2887,6 +2896,15 @@ dependencies = [
  "ef-mtg-catalog-scale",
  "ef-mtg-corpus",
  "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-cosmetics-playmats"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3049,6 +3067,18 @@ dependencies = [
  "ef-hsr-sets",
  "ef-mtg-cards",
  "ef-mtg-catalog-scale",
+ "ef-mtg-deckbuilder",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-draft-sealed-gui-ux"
+version = "0.1.0"
+dependencies = [
+ "ef-draft-sealed-engine",
+ "ef-hsr-sets",
  "ef-mtg-deckbuilder",
  "serde",
  "serde_json",
@@ -4513,6 +4543,15 @@ dependencies = [
  "ef-arena-table-ux",
  "ef-commander-lobby",
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-stack-trigger-ux"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
