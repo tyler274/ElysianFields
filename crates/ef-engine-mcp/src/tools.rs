@@ -1,4 +1,4 @@
-//! One hundred ten typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred fourteen typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -77,6 +77,10 @@ use ef_diff_render::{
     CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
     render_canonical_scene, run_render_diff_suite,
 };
+use ef_draft_sealed_engine::{
+    DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
+    SEALED_PACK_COUNT, SEALED_POOL_SIZE, run_draft_sealed_showcase,
+};
 use ef_ecs_verifier::{
     ConflictKind, DeferredEventKind, ScheduleSpec, SystemAccessSpec,
     build_ef_render_graph_schedule, build_live_client_loop_schedule, run_ecs_verifier_showcase,
@@ -118,6 +122,7 @@ use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
 };
+use ef_live_ai_director::{DifficultyTier, run_live_ai_director_showcase};
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
 use ef_live_window_bridge::{BridgeMode, run_live_window_bridge_showcase};
 use ef_loom_concurrency::{
@@ -198,6 +203,7 @@ use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
+use ef_ranked_season_ops::run_ranked_season_ops_showcase;
 use ef_release_packager::{
     Platform as ReleasePlatform, WASM_STATIC_MOUNT_PATH, run_release_packager_showcase,
 };
@@ -403,7 +409,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 110 registered typed tool definitions with JSON Schemas.
+/// Returns all 114 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -504,7 +510,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 89-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, and G38 catalog/packaging/runner readiness gate.",
+            description: "Run full 93-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, and G39 live AI/draft/ranked readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1606,10 +1612,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_live_ai_director_showcase",
+            description: "Drive ef-live-ai-director across all 5 difficulty tiers with bounded lookahead budgets, lethal detection, explainable decision traces, a live InteractiveSession Commander loop, and a 4-pod ef-commander-ai-playtest check.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_draft_sealed_showcase",
+            description: "Drive ef-draft-sealed-engine across an 8-player Booster Draft (360 unique cards, L-R-L passing, wheeled cards, hate drafting, legal 40+ card decks), a 6-pack 90-card Sealed Pool, an HSR Planar Expansion draft, and MTG archetype pack collation.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_ranked_season_ops_showcase",
+            description: "Drive ef-ranked-season-ops across Glicko-2 1v1 climbing, inactivity RD decay, 4p Commander zero-sum placements, promotion shields, idempotent rewards, soft season rollover, checksummed shell save sync, widening pod matchmaking, and offline telemetry rollups.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g39_ai_draft_ranked_readiness",
+            description: "Run all three G39 checks (ef-live-ai-director showcase, ef-draft-sealed-engine showcase, and ef-ranked-season-ops showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 110 typed tools with JSON arguments.
+/// Strictly dispatches one of the 114 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1750,6 +1792,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "check_g38_catalog_packaging_runner_readiness" => {
             handle_check_g38_catalog_packaging_runner_readiness(&map)
         }
+        "run_live_ai_director_showcase" => handle_run_live_ai_director_showcase(&map),
+        "run_draft_sealed_showcase" => handle_run_draft_sealed_showcase(&map),
+        "run_ranked_season_ops_showcase" => handle_run_ranked_season_ops_showcase(&map),
+        "check_g39_ai_draft_ranked_readiness" => handle_check_g39_ai_draft_ranked_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -3958,6 +4004,73 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g38_readiness_detail,
     }));
 
+    // 90. G39 live AI director showcase across 5 difficulty tiers with explainability.
+    let live_ai_director_val = handle_run_live_ai_director_showcase(&serde_json::Map::new());
+    let (live_ai_director_ok, live_ai_director_detail) =
+        format_live_ai_director_ci_result(&live_ai_director_val);
+    checks.push(json!({
+        "name": "g39_live_ai_director_5tiers_and_explain",
+        "passed": live_ai_director_ok,
+        "detail": live_ai_director_detail,
+    }));
+
+    // 91. G39 8-player Booster Draft, 6-pack Sealed Pool & HSR Planar Expansion draft.
+    let draft_sealed_val = handle_run_draft_sealed_showcase(&serde_json::Map::new());
+    let (draft_sealed_ok, draft_sealed_detail) = format_draft_sealed_ci_result(&draft_sealed_val);
+    checks.push(json!({
+        "name": "g39_draft_8p_and_sealed_6pack",
+        "passed": draft_sealed_ok,
+        "detail": draft_sealed_detail,
+    }));
+
+    // 92. G39 ranked season ops, Glicko-2, matchmaking & offline telemetry rollup.
+    let ranked_season_ops_val = handle_run_ranked_season_ops_showcase(&serde_json::Map::new());
+    let (ranked_season_ops_ok, ranked_season_ops_detail) =
+        format_ranked_season_ops_ci_result(&ranked_season_ops_val);
+    checks.push(json!({
+        "name": "g39_ranked_season_ops_and_telemetry",
+        "passed": ranked_season_ops_ok,
+        "detail": ranked_season_ops_detail,
+    }));
+
+    // 93. Aggregated G39 live AI director, draft/sealed & ranked season ops readiness.
+    let (g39_readiness_ok, g39_readiness_detail) = match (
+        &live_ai_director_val,
+        &draft_sealed_val,
+        &ranked_season_ops_val,
+    ) {
+        (Ok(ai), Ok(draft), Ok(ranked)) => {
+            let readiness = aggregate_g39_readiness(ai, draft, ranked);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "ai={}, draft={}, ranked={}, det={}, blocking={}",
+                readiness["live_ai_director_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["draft_sealed_ready"].as_bool().unwrap_or(false),
+                readiness["ranked_season_ops_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g39 prerequisite failed: ai_ok={live_ai_director_ok}, draft_ok={draft_sealed_ok}, ranked_ok={ranked_season_ops_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g39_ai_draft_ranked_readiness",
+        "passed": g39_readiness_ok,
+        "detail": g39_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -4051,6 +4164,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && release_packager_ok
         && desktop_wasm_runner_ok
         && g38_readiness_ok
+        && live_ai_director_ok
+        && draft_sealed_ok
+        && ranked_season_ops_ok
+        && g39_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -13459,6 +13576,260 @@ fn format_desktop_wasm_runner_ci_result(res: &Result<Value, EngineMcpError>) -> 
             (ok, detail)
         }
         Err(err) => (false, format!("desktop/wasm runner showcase error: {err}")),
+    }
+}
+
+fn handle_run_live_ai_director_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_live_ai_director_showcase();
+    let report_b = run_live_ai_director_showcase();
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let budgets_respected = report_a
+        .tier_entries
+        .iter()
+        .all(|entry| entry.nodes_expanded <= entry.max_nodes_budget);
+    let passed = report_a.all_checks_passed
+        && report_a.tiers_evaluated == DifficultyTier::ALL.len()
+        && report_a.tier_entries.len() == DifficultyTier::ALL.len()
+        && budgets_respected
+        && report_a.interactive_actions_applied > 0
+        && report_a.playtest_pods_played == 4
+        && !report_a.sample_trace.top_k_lines.is_empty()
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "seed": report_a.seed,
+        "tiers_evaluated": report_a.tiers_evaluated,
+        "budgets_respected": budgets_respected,
+        "total_nodes_expanded": report_a.total_nodes_expanded,
+        "commander_4p_politician_action": report_a.commander_4p_politician_action,
+        "interactive_session_mode": report_a.interactive_session_mode,
+        "interactive_actions_applied": report_a.interactive_actions_applied,
+        "playtest_pods_played": report_a.playtest_pods_played,
+        "sample_trace_top_k_len": report_a.sample_trace.top_k_lines.len(),
+        "report_digest": report_a.report_digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_draft_sealed_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_draft_sealed_showcase();
+    let report_b = run_draft_sealed_showcase();
+    let deterministic = report_a == report_b && report_a.report_hash == report_b.report_hash;
+    let passed = report_a.total_pod_cards == DEFAULT_POD_TOTAL_CARDS
+        && report_a.seat_count == DEFAULT_DRAFT_SEATS
+        && report_a.packs_per_seat == DEFAULT_PACKS_PER_SEAT
+        && report_a.pack_size == DEFAULT_PACK_SIZE
+        && report_a.draft_pick_count == DEFAULT_POD_TOTAL_CARDS
+        && report_a.unique_uid_count == DEFAULT_POD_TOTAL_CARDS
+        && report_a.duplicate_uid_count == 0
+        && report_a.draft_all_seats_legal
+        && report_a.sealed_pack_count == SEALED_PACK_COUNT
+        && report_a.sealed_pool_size == SEALED_POOL_SIZE
+        && report_a.sealed_deck_size >= 40
+        && report_a.sealed_deck_legal
+        && report_a.hsr_planar_draft_cards == DEFAULT_POD_TOTAL_CARDS
+        && report_a.hsr_planar_all_legal
+        && report_a.mtg_archetype_pack_cards == DEFAULT_PACK_SIZE
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "seed": report_a.seed,
+        "total_pod_cards": report_a.total_pod_cards,
+        "seat_count": report_a.seat_count,
+        "packs_per_seat": report_a.packs_per_seat,
+        "pack_size": report_a.pack_size,
+        "draft_pick_count": report_a.draft_pick_count,
+        "wheeled_card_count": report_a.wheeled_card_count,
+        "unique_uid_count": report_a.unique_uid_count,
+        "duplicate_uid_count": report_a.duplicate_uid_count,
+        "draft_all_seats_legal": report_a.draft_all_seats_legal,
+        "sealed_pack_count": report_a.sealed_pack_count,
+        "sealed_pool_size": report_a.sealed_pool_size,
+        "sealed_deck_size": report_a.sealed_deck_size,
+        "sealed_deck_legal": report_a.sealed_deck_legal,
+        "hsr_planar_draft_cards": report_a.hsr_planar_draft_cards,
+        "hsr_planar_all_legal": report_a.hsr_planar_all_legal,
+        "mtg_archetype_pack_cards": report_a.mtg_archetype_pack_cards,
+        "report_hash": report_a.report_hash,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_ranked_season_ops_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_ranked_season_ops_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("ranked season ops failed: {err}")))?;
+    let report_b = run_ranked_season_ops_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("ranked season ops failed: {err}")))?;
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.all_checks_passed
+        && report_a.promotion_shield_verified
+        && report_a.commander_zero_sum_total == 0
+        && report_a.reward_shards_first_claim > 0
+        && report_a.reward_shards_duplicate_claim == 0
+        && report_a.shell_save_checksum != 0
+        && report_a.commander_pod_sync_checksum.is_some()
+        && report_a.queue_matches_formed == 1
+        && report_a.mythic_cohort_size >= 1
+        && report_a.telemetry.healthy
+        && deterministic;
+
+    Ok(json!({
+        "passed": passed,
+        "season": report_a.season,
+        "matches_1v1_simulated": report_a.matches_1v1_simulated,
+        "climber_peak_mmr": report_a.climber_peak_mmr,
+        "climber_peak_tier": report_a.climber_peak_tier,
+        "commander_zero_sum_total": report_a.commander_zero_sum_total,
+        "promotion_shield_verified": report_a.promotion_shield_verified,
+        "reward_shards_first_claim": report_a.reward_shards_first_claim,
+        "reward_shards_duplicate_claim": report_a.reward_shards_duplicate_claim,
+        "post_reset_mmr": report_a.post_reset_mmr,
+        "post_reset_tier": report_a.post_reset_tier,
+        "shell_save_checksum": report_a.shell_save_checksum,
+        "commander_pod_sync_checksum": report_a.commander_pod_sync_checksum,
+        "mythic_cohort_size": report_a.mythic_cohort_size,
+        "queue_matches_formed": report_a.queue_matches_formed,
+        "telemetry_healthy": report_a.telemetry.healthy,
+        "telemetry_total_matches": report_a.telemetry.total_matches,
+        "report_digest": report_a.report_digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn aggregate_g39_readiness(ai: &Value, draft: &Value, ranked: &Value) -> Value {
+    let live_ai_director_ready =
+        ai["passed"].as_bool() == Some(true) && ai["deterministic"].as_bool() == Some(true);
+    let draft_sealed_ready =
+        draft["passed"].as_bool() == Some(true) && draft["deterministic"].as_bool() == Some(true);
+    let ranked_season_ops_ready =
+        ranked["passed"].as_bool() == Some(true) && ranked["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = ai["deterministic"].as_bool() == Some(true)
+        && draft["deterministic"].as_bool() == Some(true)
+        && ranked["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g39_showcase_nondeterministic".to_owned());
+    }
+    if !live_ai_director_ready {
+        blocking_issues.push("live_ai_director_showcase_failed".to_owned());
+    }
+    if !draft_sealed_ready {
+        blocking_issues.push("draft_sealed_showcase_failed".to_owned());
+    }
+    if !ranked_season_ops_ready {
+        blocking_issues.push("ranked_season_ops_showcase_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && live_ai_director_ready
+        && draft_sealed_ready
+        && ranked_season_ops_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            ai["report_digest"].as_u64().unwrap_or(0),
+            draft["report_hash"].as_u64().unwrap_or(0),
+            ranked["report_digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "live_ai_director_ready": live_ai_director_ready,
+        "draft_sealed_ready": draft_sealed_ready,
+        "ranked_season_ops_ready": ranked_season_ops_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "live_ai_director": ai["report"].clone(),
+        "draft_sealed": draft["report"].clone(),
+        "ranked_season_ops": ranked["report"].clone(),
+    })
+}
+
+fn handle_check_g39_ai_draft_ranked_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let ai = handle_run_live_ai_director_showcase(&empty)?;
+    let draft = handle_run_draft_sealed_showcase(&empty)?;
+    let ranked = handle_run_ranked_season_ops_showcase(&empty)?;
+    Ok(aggregate_g39_readiness(&ai, &draft, &ranked))
+}
+
+fn format_live_ai_director_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "tiers={}, budgets_ok={}, nodes={}, interactive_actions={}, pods={}, trace_k={}, det={}",
+                v["tiers_evaluated"].as_u64().unwrap_or(0),
+                v["budgets_respected"].as_bool().unwrap_or(false),
+                v["total_nodes_expanded"].as_u64().unwrap_or(0),
+                v["interactive_actions_applied"].as_u64().unwrap_or(0),
+                v["playtest_pods_played"].as_u64().unwrap_or(0),
+                v["sample_trace_top_k_len"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("live AI director showcase error: {err}")),
+    }
+}
+
+fn format_draft_sealed_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "pod_cards={}, seats={}, unique_uids={}, dups={}, draft_legal={}, sealed_pool={}, sealed_deck={}, planar_cards={}, det={}",
+                v["total_pod_cards"].as_u64().unwrap_or(0),
+                v["seat_count"].as_u64().unwrap_or(0),
+                v["unique_uid_count"].as_u64().unwrap_or(0),
+                v["duplicate_uid_count"].as_u64().unwrap_or(0),
+                v["draft_all_seats_legal"].as_bool().unwrap_or(false),
+                v["sealed_pool_size"].as_u64().unwrap_or(0),
+                v["sealed_deck_size"].as_u64().unwrap_or(0),
+                v["hsr_planar_draft_cards"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("draft/sealed showcase error: {err}")),
+    }
+}
+
+fn format_ranked_season_ops_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "matches={}, zero_sum={}, shield_ok={}, dup_reward={}, matches_formed={}, telemetry_ok={}, det={}",
+                v["matches_1v1_simulated"].as_u64().unwrap_or(0),
+                v["commander_zero_sum_total"].as_i64().unwrap_or(-1),
+                v["promotion_shield_verified"].as_bool().unwrap_or(false),
+                v["reward_shards_duplicate_claim"].as_u64().unwrap_or(999),
+                v["queue_matches_formed"].as_u64().unwrap_or(0),
+                v["telemetry_healthy"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("ranked season ops showcase error: {err}")),
     }
 }
 

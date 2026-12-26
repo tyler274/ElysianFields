@@ -645,6 +645,37 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p27.runner_nonzero_skip_rejected);
     assert!(p27.runner_deterministic);
 
+    // Pillar 28: Live AI director, 8-player Booster Draft / 6-pack Sealed Pool & ranked season ops
+    let p28 = &report.live_ai_draft_and_ranked_ops;
+    assert_eq!(p28.status, PillarStatus::Passed);
+    assert!(p28.passed);
+    assert_eq!(p28.ai_tiers_evaluated, 5);
+    assert!(p28.ai_budgets_respected);
+    assert!(p28.ai_total_nodes_expanded > 0);
+    assert!(p28.ai_interactive_actions_applied > 0);
+    assert_eq!(p28.ai_playtest_pods_played, 4);
+    assert!(p28.ai_deterministic);
+    assert_eq!(p28.draft_total_pod_cards, 360);
+    assert_eq!(p28.draft_seat_count, 8);
+    assert_eq!(p28.draft_unique_uid_count, 360);
+    assert_eq!(p28.draft_duplicate_uid_count, 0);
+    assert!(p28.draft_all_seats_legal);
+    assert_eq!(p28.sealed_pack_count, 6);
+    assert_eq!(p28.sealed_pool_size, 90);
+    assert!(p28.sealed_deck_size >= 40);
+    assert!(p28.sealed_deck_legal);
+    assert_eq!(p28.hsr_planar_draft_cards, 360);
+    assert!(p28.hsr_planar_all_legal);
+    assert!(p28.draft_deterministic);
+    assert!(p28.ranked_matches_1v1_simulated > 0);
+    assert_eq!(p28.ranked_commander_zero_sum_total, 0);
+    assert!(p28.ranked_promotion_shield_verified);
+    assert!(p28.ranked_reward_shards_first_claim > 0);
+    assert_eq!(p28.ranked_reward_shards_duplicate_claim, 0);
+    assert_eq!(p28.ranked_queue_matches_formed, 1);
+    assert!(p28.ranked_telemetry_healthy);
+    assert!(p28.ranked_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -953,6 +984,23 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p27.runner_excessive_frame_budget_rejected);
     assert!(p27.runner_nonzero_skip_rejected);
     assert!(p27.runner_deterministic);
+    let p28 = &report.live_ai_draft_and_ranked_ops;
+    assert_eq!(p28.status, PillarStatus::Passed);
+    assert!(p28.passed);
+    assert_eq!(p28.ai_tiers_evaluated, 5);
+    assert!(p28.ai_budgets_respected);
+    assert!(p28.ai_deterministic);
+    assert_eq!(p28.draft_total_pod_cards, 360);
+    assert_eq!(p28.draft_duplicate_uid_count, 0);
+    assert!(p28.draft_all_seats_legal);
+    assert!(p28.sealed_deck_legal);
+    assert!(p28.hsr_planar_all_legal);
+    assert!(p28.draft_deterministic);
+    assert_eq!(p28.ranked_commander_zero_sum_total, 0);
+    assert!(p28.ranked_promotion_shield_verified);
+    assert_eq!(p28.ranked_reward_shards_duplicate_claim, 0);
+    assert!(p28.ranked_telemetry_healthy);
+    assert!(p28.ranked_deterministic);
 }
 
 #[test]

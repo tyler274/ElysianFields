@@ -1,0 +1,19 @@
+[package]
+name = "ef-live-ai-director"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Tactical AI opponent director with MCTS/beam lookahead, difficulty profiles, and explainable decision traces."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-ai-playtest.workspace = true
+ef-mtg-bot-ai.workspace = true
+ef-mtg-rules.workspace = true
+ef-interactive-duel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

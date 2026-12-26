@@ -53,6 +53,7 @@ ef-commander-ai-playtest = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
+ef-draft-sealed-engine = { workspace = true }
 ef-ecs-verifier = { workspace = true }
 ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
@@ -65,6 +66,7 @@ ef-hsr-sets = { workspace = true }
 ef-hsr-story-campaign-complete = { workspace = true }
 ef-interactive-duel = { workspace = true }
 ef-lfs-publisher = { workspace = true }
+ef-live-ai-director = { workspace = true }
 ef-live-client-loop = { workspace = true }
 ef-live-window-bridge = { workspace = true }
 ef-loom-concurrency = { workspace = true }
@@ -89,6 +91,7 @@ ef-neural-render-frontier = { workspace = true }
 ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
+ef-ranked-season-ops = { workspace = true }
 ef-release-packager = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 ef-render-viewport-plan = { workspace = true }

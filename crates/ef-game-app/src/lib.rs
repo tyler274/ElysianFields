@@ -132,6 +132,13 @@
 //!     verification (`ef-release-packager`), and 5-profile desktop/Wasm
 //!     (`/elysianfields`) launch validation with fail-closed probes
 //!     (`ef-desktop-wasm-runner`)
+//! 28. Live AI director, 8-player Booster Draft / 6-pack Sealed Pool & ranked season
+//!     ops: 5-tier bounded tactical search with explainability, live InteractiveSession
+//!     integration, and 4-pod playtest check (`ef-live-ai-director`), deterministic
+//!     360-card 8-player Booster Draft, 90-card Sealed Pool & HSR Planar Expansion
+//!     draft (`ef-draft-sealed-engine`), and Glicko-2 ladder, 4p zero-sum conservation,
+//!     promotion shields, idempotent rewards, soft reset, checksummed save sync,
+//!     widening matchmaking & offline telemetry rollups (`ef-ranked-season-ops`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -196,6 +203,10 @@ use ef_currency_wars::{
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
 };
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
+use ef_draft_sealed_engine::{
+    DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
+    SEALED_PACK_COUNT, SEALED_POOL_SIZE, run_draft_sealed_showcase,
+};
 use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
@@ -232,6 +243,7 @@ use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
 };
+use ef_live_ai_director::{DifficultyTier, run_live_ai_director_showcase};
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
 use ef_live_window_bridge::{
     BridgeMode, bridge_frame_from_session, run_live_window_bridge_showcase,
@@ -296,6 +308,7 @@ use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
+use ef_ranked_season_ops::run_ranked_season_ops_showcase;
 use ef_release_packager::{
     Platform as ReleasePlatform, WASM_STATIC_MOUNT_PATH, run_release_packager_showcase,
 };
@@ -565,6 +578,10 @@ pub enum VerticalSliceError {
     /// Pillar 27 (28k Catalog Scale Audit, 4-Platform Release Packager & Desktop/Wasm Runner) invariant failed.
     #[error("pillar 27 (catalog 28k packaging and runner) failed: {0}")]
     Catalog28kPackagingAndRunner(String),
+
+    /// Pillar 28 (Live AI Director, 8p Draft/Sealed & Ranked Season Ops) invariant failed.
+    #[error("pillar 28 (live AI, draft/sealed and ranked season ops) failed: {0}")]
+    LiveAiDraftAndRankedOps(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -949,7 +966,51 @@ pub struct VerticalSliceReport {
     pub interactive_playable_and_gpu_compute: InteractivePlayableAndGpuComputeReport,
     pub live_multiplayer_audio_and_fv_r3: LiveMultiplayerAudioAndFvR3Report,
     pub catalog_28k_packaging_and_runner: Catalog28kPackagingAndRunnerReport,
+    pub live_ai_draft_and_ranked_ops: LiveAiDraftAndRankedOpsReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 28: Live AI Director, 8-Player Booster Draft / 6-Pack Sealed
+/// Pool & Ranked Season Ops (`ef-live-ai-director`, `ef-draft-sealed-engine`,
+/// `ef-ranked-season-ops`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 28 JSON telemetry report."
+)]
+pub struct LiveAiDraftAndRankedOpsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub ai_tiers_evaluated: usize,
+    pub ai_budgets_respected: bool,
+    pub ai_total_nodes_expanded: usize,
+    pub ai_interactive_actions_applied: usize,
+    pub ai_playtest_pods_played: usize,
+    pub ai_deterministic: bool,
+    pub draft_total_pod_cards: usize,
+    pub draft_seat_count: usize,
+    pub draft_unique_uid_count: usize,
+    pub draft_duplicate_uid_count: usize,
+    pub draft_all_seats_legal: bool,
+    pub sealed_pack_count: usize,
+    pub sealed_pool_size: usize,
+    pub sealed_deck_size: usize,
+    pub sealed_deck_legal: bool,
+    pub hsr_planar_draft_cards: usize,
+    pub hsr_planar_all_legal: bool,
+    pub draft_deterministic: bool,
+    pub ranked_matches_1v1_simulated: u32,
+    pub ranked_commander_zero_sum_total: i32,
+    pub ranked_promotion_shield_verified: bool,
+    pub ranked_reward_shards_first_claim: u32,
+    pub ranked_reward_shards_duplicate_claim: u32,
+    pub ranked_queue_matches_formed: usize,
+    pub ranked_telemetry_healthy: bool,
+    pub ranked_deterministic: bool,
+    pub ai_report_digest: u64,
+    pub draft_report_hash: u64,
+    pub ranked_report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 27: 28,000-Card Catalog Scale Audit, 4-Platform Release
@@ -1600,6 +1661,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_25_interactive_playable_and_gpu_compute()?;
     let live_multiplayer_audio_and_fv_r3 = run_pillar_26_live_multiplayer_audio_and_fv_r3()?;
     let catalog_28k_packaging_and_runner = run_pillar_27_catalog_28k_packaging_and_runner()?;
+    let live_ai_draft_and_ranked_ops = run_pillar_28_live_ai_draft_and_ranked_ops()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1649,7 +1711,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && live_multiplayer_audio_and_fv_r3.status == PillarStatus::Passed
         && live_multiplayer_audio_and_fv_r3.passed
         && catalog_28k_packaging_and_runner.status == PillarStatus::Passed
-        && catalog_28k_packaging_and_runner.passed;
+        && catalog_28k_packaging_and_runner.passed
+        && live_ai_draft_and_ranked_ops.status == PillarStatus::Passed
+        && live_ai_draft_and_ranked_ops.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1681,6 +1745,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         interactive_playable_and_gpu_compute,
         live_multiplayer_audio_and_fv_r3,
         catalog_28k_packaging_and_runner,
+        live_ai_draft_and_ranked_ops,
         all_pillars_passed,
     })
 }
@@ -6332,6 +6397,120 @@ fn run_pillar_27_catalog_28k_packaging_and_runner()
         catalog_audit_digest_hex: catalog_a.audit_digest_hex,
         packager_report_sha256: packager_a.report_sha256,
         runner_report_digest: runner_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_28_live_ai_draft_and_ranked_ops()
+-> Result<LiveAiDraftAndRankedOpsReport, VerticalSliceError> {
+    let ai_a = run_live_ai_director_showcase();
+    let ai_b = run_live_ai_director_showcase();
+    let ai_deterministic = ai_a == ai_b && ai_a.report_digest == ai_b.report_digest;
+    let ai_budgets_respected = ai_a
+        .tier_entries
+        .iter()
+        .all(|entry| entry.nodes_expanded <= entry.max_nodes_budget);
+    let ai_ok = ai_a.all_checks_passed
+        && ai_a.tiers_evaluated == DifficultyTier::ALL.len()
+        && ai_a.tier_entries.len() == DifficultyTier::ALL.len()
+        && ai_budgets_respected
+        && ai_a.interactive_actions_applied > 0
+        && ai_a.playtest_pods_played == 4
+        && !ai_a.sample_trace.top_k_lines.is_empty()
+        && ai_deterministic;
+
+    let draft_a = run_draft_sealed_showcase();
+    let draft_b = run_draft_sealed_showcase();
+    let draft_deterministic = draft_a == draft_b && draft_a.report_hash == draft_b.report_hash;
+    let draft_ok = draft_a.total_pod_cards == DEFAULT_POD_TOTAL_CARDS
+        && draft_a.seat_count == DEFAULT_DRAFT_SEATS
+        && draft_a.packs_per_seat == DEFAULT_PACKS_PER_SEAT
+        && draft_a.pack_size == DEFAULT_PACK_SIZE
+        && draft_a.draft_pick_count == DEFAULT_POD_TOTAL_CARDS
+        && draft_a.unique_uid_count == DEFAULT_POD_TOTAL_CARDS
+        && draft_a.duplicate_uid_count == 0
+        && draft_a.draft_all_seats_legal
+        && draft_a.sealed_pack_count == SEALED_PACK_COUNT
+        && draft_a.sealed_pool_size == SEALED_POOL_SIZE
+        && draft_a.sealed_deck_size >= 40
+        && draft_a.sealed_deck_legal
+        && draft_a.hsr_planar_draft_cards == DEFAULT_POD_TOTAL_CARDS
+        && draft_a.hsr_planar_all_legal
+        && draft_a.mtg_archetype_pack_cards == DEFAULT_PACK_SIZE
+        && draft_deterministic;
+
+    let ranked_a = run_ranked_season_ops_showcase().map_err(|err| {
+        VerticalSliceError::LiveAiDraftAndRankedOps(format!("ranked season ops failed: {err}"))
+    })?;
+    let ranked_b = run_ranked_season_ops_showcase().map_err(|err| {
+        VerticalSliceError::LiveAiDraftAndRankedOps(format!("ranked season ops failed: {err}"))
+    })?;
+    let ranked_deterministic =
+        ranked_a == ranked_b && ranked_a.report_digest == ranked_b.report_digest;
+    let ranked_ok = ranked_a.all_checks_passed
+        && ranked_a.promotion_shield_verified
+        && ranked_a.commander_zero_sum_total == 0
+        && ranked_a.reward_shards_first_claim > 0
+        && ranked_a.reward_shards_duplicate_claim == 0
+        && ranked_a.shell_save_checksum != 0
+        && ranked_a.commander_pod_sync_checksum.is_some()
+        && ranked_a.queue_matches_formed == 1
+        && ranked_a.mythic_cohort_size >= 1
+        && ranked_a.telemetry.healthy
+        && ranked_deterministic;
+
+    let passed = ai_ok && draft_ok && ranked_ok;
+    if !passed {
+        return Err(VerticalSliceError::LiveAiDraftAndRankedOps(format!(
+            "pillar 28 failed: ai_ok={ai_ok} (tiers={}, det={ai_deterministic}), draft_ok={draft_ok} (pod_cards={}, dups={}, det={draft_deterministic}), ranked_ok={ranked_ok} (zero_sum={}, telemetry={}, det={ranked_deterministic})",
+            ai_a.tiers_evaluated,
+            draft_a.total_pod_cards,
+            draft_a.duplicate_uid_count,
+            ranked_a.commander_zero_sum_total,
+            ranked_a.telemetry.healthy,
+        )));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "ai={}|draft={}|ranked={}|{passed}",
+            ai_a.report_digest, draft_a.report_hash, ranked_a.report_digest,
+        )
+        .as_bytes(),
+    );
+
+    Ok(LiveAiDraftAndRankedOpsReport {
+        status: PillarStatus::Passed,
+        passed,
+        ai_tiers_evaluated: ai_a.tiers_evaluated,
+        ai_budgets_respected,
+        ai_total_nodes_expanded: ai_a.total_nodes_expanded,
+        ai_interactive_actions_applied: ai_a.interactive_actions_applied,
+        ai_playtest_pods_played: ai_a.playtest_pods_played,
+        ai_deterministic,
+        draft_total_pod_cards: draft_a.total_pod_cards,
+        draft_seat_count: draft_a.seat_count,
+        draft_unique_uid_count: draft_a.unique_uid_count,
+        draft_duplicate_uid_count: draft_a.duplicate_uid_count,
+        draft_all_seats_legal: draft_a.draft_all_seats_legal,
+        sealed_pack_count: draft_a.sealed_pack_count,
+        sealed_pool_size: draft_a.sealed_pool_size,
+        sealed_deck_size: draft_a.sealed_deck_size,
+        sealed_deck_legal: draft_a.sealed_deck_legal,
+        hsr_planar_draft_cards: draft_a.hsr_planar_draft_cards,
+        hsr_planar_all_legal: draft_a.hsr_planar_all_legal,
+        draft_deterministic,
+        ranked_matches_1v1_simulated: ranked_a.matches_1v1_simulated,
+        ranked_commander_zero_sum_total: ranked_a.commander_zero_sum_total,
+        ranked_promotion_shield_verified: ranked_a.promotion_shield_verified,
+        ranked_reward_shards_first_claim: ranked_a.reward_shards_first_claim,
+        ranked_reward_shards_duplicate_claim: ranked_a.reward_shards_duplicate_claim,
+        ranked_queue_matches_formed: ranked_a.queue_matches_formed,
+        ranked_telemetry_healthy: ranked_a.telemetry.healthy,
+        ranked_deterministic,
+        ai_report_digest: ai_a.report_digest,
+        draft_report_hash: draft_a.report_hash,
+        ranked_report_digest: ranked_a.report_digest,
         pillar_digest,
     })
 }

@@ -2712,6 +2712,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-draft-sealed-engine"
+version = "0.1.0"
+dependencies = [
+ "ef-hsr-planar-expansion",
+ "ef-hsr-sets",
+ "ef-mtg-cards",
+ "ef-mtg-catalog-scale",
+ "ef-mtg-deckbuilder",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-ecs-verifier"
 version = "0.1.0"
 dependencies = [
@@ -2758,6 +2772,7 @@ dependencies = [
  "ef-diff-gameplay",
  "ef-diff-gui",
  "ef-diff-render",
+ "ef-draft-sealed-engine",
  "ef-ecs-verifier",
  "ef-formal-proofs",
  "ef-gpu-arena-verifier",
@@ -2769,6 +2784,7 @@ dependencies = [
  "ef-hsr-story-campaign-complete",
  "ef-interactive-duel",
  "ef-lfs-publisher",
+ "ef-live-ai-director",
  "ef-live-client-loop",
  "ef-live-window-bridge",
  "ef-loom-concurrency",
@@ -2796,6 +2812,7 @@ dependencies = [
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
+ "ef-ranked-season-ops",
  "ef-release-packager",
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
@@ -2871,6 +2888,7 @@ dependencies = [
  "ef-commander-lobby",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
+ "ef-draft-sealed-engine",
  "ef-ecs-verifier",
  "ef-formal-proofs",
  "ef-game-shell",
@@ -2883,6 +2901,7 @@ dependencies = [
  "ef-hsr-story-campaign-complete",
  "ef-interactive-duel",
  "ef-lfs-publisher",
+ "ef-live-ai-director",
  "ef-live-client-loop",
  "ef-live-window-bridge",
  "ef-loom-concurrency",
@@ -2907,6 +2926,7 @@ dependencies = [
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
+ "ef-ranked-season-ops",
  "ef-release-packager",
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
@@ -3078,6 +3098,19 @@ version = "0.1.0"
 dependencies = [
  "ef-card-assets",
  "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-live-ai-director"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-ai-playtest",
+ "ef-interactive-duel",
+ "ef-mtg-bot-ai",
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3613,6 +3646,19 @@ dependencies = [
  "ef-mtg-rules",
  "ef-roguelike-core",
  "ef-story-duel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-ranked-season-ops"
+version = "0.1.0"
+dependencies = [
+ "ef-campaign-meta",
+ "ef-meta-progression",
+ "ef-net-session-sync",
+ "ef-playable-shell",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
