@@ -476,6 +476,28 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p21.vrpt_hero_to_smooth_ratio > 1.0);
     assert!(p21.showcase_deterministic);
 
+    // Pillar 22: Formal ECS verifier & GPU-resident sub-ECS swarms
+    let p22 = &report.formal_ecs_and_gpu_swarms;
+    assert_eq!(p22.status, PillarStatus::Passed);
+    assert!(p22.passed);
+    assert!(p22.ecs_all_production_audits_sound);
+    assert!(p22.ecs_residual_detector_verified);
+    assert_eq!(p22.ecs_render_graph_systems, 6);
+    assert_eq!(p22.ecs_live_client_loop_systems, 10);
+    assert_eq!(p22.ecs_remaining_dirty_markers, 0);
+    assert!(p22.ecs_deterministic);
+    assert_eq!(p22.swarm_soak_frames, 120);
+    assert!(p22.swarm_peak_tokens >= 1_024);
+    assert!(p22.swarm_peak_vfx_particles >= 2_048);
+    assert_eq!(p22.swarm_compaction_cycles, 120);
+    assert_eq!(p22.swarm_sync_barrier_count, 12);
+    assert!(p22.swarm_cpu_overhead_under_5pct);
+    assert_eq!(p22.swarm_frame_stat_record_bytes, 48);
+    assert_eq!(p22.swarm_bulk_readback_calls, 1);
+    assert!(p22.swarm_arena_conservation_ok);
+    assert_eq!(p22.swarm_arena_leaked_bytes, 0);
+    assert!(p22.swarm_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -685,6 +707,21 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p21.vrpt_exact_conservation_ok);
     assert_eq!(p21.vrpt_total_allocated_rays, 1_024);
     assert!(p21.showcase_deterministic);
+    let p22 = &report.formal_ecs_and_gpu_swarms;
+    assert_eq!(p22.status, PillarStatus::Passed);
+    assert!(p22.passed);
+    assert!(p22.ecs_all_production_audits_sound);
+    assert!(p22.ecs_residual_detector_verified);
+    assert_eq!(p22.ecs_render_graph_systems, 6);
+    assert_eq!(p22.ecs_live_client_loop_systems, 10);
+    assert_eq!(p22.ecs_remaining_dirty_markers, 0);
+    assert_eq!(p22.swarm_soak_frames, 120);
+    assert!(p22.swarm_peak_tokens >= 1_024);
+    assert!(p22.swarm_peak_vfx_particles >= 2_048);
+    assert!(p22.swarm_cpu_overhead_under_5pct);
+    assert_eq!(p22.swarm_frame_stat_record_bytes, 48);
+    assert!(p22.swarm_arena_conservation_ok);
+    assert_eq!(p22.swarm_arena_leaked_bytes, 0);
 }
 
 #[test]

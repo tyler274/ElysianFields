@@ -2610,6 +2610,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-ecs-verifier"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-bevy-renderer",
+ "ef-live-client-loop",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-encoder"
 version = "0.1.0"
 dependencies = [
@@ -2640,8 +2652,10 @@ dependencies = [
  "ef-diff-gameplay",
  "ef-diff-gui",
  "ef-diff-render",
+ "ef-ecs-verifier",
  "ef-formal-proofs",
  "ef-gpu-arena-verifier",
+ "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-gpu-offscreen",
  "ef-hsr-planar-expansion",
@@ -2739,9 +2753,11 @@ dependencies = [
  "ef-commander-ai-playtest",
  "ef-commander-lobby",
  "ef-currency-wars",
+ "ef-ecs-verifier",
  "ef-formal-proofs",
  "ef-game-shell",
  "ef-gpu-arena-verifier",
+ "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
  "ef-gpu-offscreen",
  "ef-hsr-planar-expansion",
@@ -2818,6 +2834,18 @@ dependencies = [
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
  "ef-viewport-wgpu-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-gpu-ecs-swarms"
+version = "0.1.0"
+dependencies = [
+ "ef-cloth-hair-sim",
+ "ef-gpu-arena-verifier",
+ "ef-shader-lab",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 33,
+  "forbid_unsafe_game_crates": 35,
   "protected_crates": [
     "ef-arena-telemetry-hud",
     "ef-asset-streaming",
@@ -8,8 +8,10 @@
     "ef-bevy-renderer",
     "ef-commander-ai-playtest",
     "ef-commander-lobby",
+    "ef-ecs-verifier",
     "ef-formal-proofs",
     "ef-gpu-arena-verifier",
+    "ef-gpu-ecs-swarms",
     "ef-gpu-offscreen",
     "ef-hsr-planar-expansion",
     "ef-live-client-loop",

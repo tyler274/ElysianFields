@@ -1,4 +1,4 @@
-//! Eighty-six typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Ninety typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -69,10 +69,20 @@ use ef_diff_render::{
     CanonicalDiffScene, RenderDiffSuiteConfig, RenderDiffThreshold, RenderMode, compare_frames,
     render_canonical_scene, run_render_diff_suite,
 };
+use ef_ecs_verifier::{
+    ConflictKind, DeferredEventKind, ScheduleSpec, SystemAccessSpec,
+    build_ef_render_graph_schedule, build_live_client_loop_schedule, run_ecs_verifier_showcase,
+    verify_schedule,
+};
 use ef_formal_proofs::{
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
 };
 use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
+use ef_gpu_ecs_swarms::{
+    FRAME_STAT_FLAG_COMPACTED, FRAME_STAT_FLAG_SYNC_BARRIER, FRAME_STAT_GPU_ALIGN,
+    FRAME_STAT_GPU_BYTES, FrameStatGpu, FrameStatRing, MAX_CPU_OVERHEAD_BPS, SHOWCASE_SOAK_FRAMES,
+    audit_swarm_arena_conservation, run_gpu_ecs_swarm_showcase,
+};
 use ef_gpu_golden::{
     GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
 };
@@ -364,7 +374,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 78 registered typed tool definitions with JSON Schemas.
+/// Returns all 90 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -465,7 +475,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 57-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, and G30 neural rendering frontier readiness gate.",
+            description: "Run full 69-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, and G33 formal ECS/swarms readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1351,10 +1361,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "verify_ecs_schedule_soundness",
+            description: "Drive ef-ecs-verifier static concurrent and residual dirty-set conflict detection plus wave partitioning across the 6-stage EfRenderGraph and 10-screen ef-live-client-loop schedules.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "simulate_gpu_ecs_swarm_soak",
+            description: "Drive ef-gpu-ecs-swarms 120-frame 1,024-token + 2,048-VFX SoA ping-pong compaction soak verifying determinism, sync barriers, skipped dispatches, CPU overhead under 5%, and zero arena leaks.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_gpu_ecs_framestat_ring",
+            description: "Audit the 48-byte 16-byte-aligned FrameStatGpu ring buffer (LE round-trip, wrap-around chronological bulk read-back) and ef-gpu-arena-verifier exact byte-conservation zero-leak audit.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g33_formal_ecs_swarms_readiness",
+            description: "Drive ef_ecs_verifier::run_ecs_verifier_showcase() and ef_gpu_ecs_swarms::run_gpu_ecs_swarm_showcase() into one deterministic G33 formal ECS and GPU swarms readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 86 typed tools with JSON arguments.
+/// Strictly dispatches one of the 90 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1459,6 +1505,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "audit_solari_dual_tlas_and_psr" => handle_audit_solari_dual_tlas_and_psr(&map),
         "plan_envmap_cdf_and_vrpt_clusters" => handle_plan_envmap_cdf_and_vrpt_clusters(&map),
         "check_g32_solari_lighting_readiness" => handle_check_g32_solari_lighting_readiness(&map),
+        "verify_ecs_schedule_soundness" => handle_verify_ecs_schedule_soundness(&map),
+        "simulate_gpu_ecs_swarm_soak" => handle_simulate_gpu_ecs_swarm_soak(&map),
+        "audit_gpu_ecs_framestat_ring" => handle_audit_gpu_ecs_framestat_ring(&map),
+        "check_g33_formal_ecs_swarms_readiness" => {
+            handle_check_g33_formal_ecs_swarms_readiness(&map)
+        }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -3271,6 +3323,71 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g32_readiness_detail,
     }));
 
+    // 66. Static archetype ECS schedule soundness and residual conflict freedom.
+    let ecs_schedule_val = handle_verify_ecs_schedule_soundness(&serde_json::Map::new());
+    let (ecs_schedule_ok, ecs_schedule_detail) = format_ecs_schedule_ci_result(&ecs_schedule_val);
+    checks.push(json!({
+        "name": "ecs_schedule_residual_conflict_free",
+        "passed": ecs_schedule_ok,
+        "detail": ecs_schedule_detail,
+    }));
+
+    // 67. GPU-resident sub-ECS 120-frame SoA ping-pong compaction soak.
+    let gpu_swarm_soak_val = handle_simulate_gpu_ecs_swarm_soak(&serde_json::Map::new());
+    let (gpu_swarm_soak_ok, gpu_swarm_soak_detail) =
+        format_gpu_ecs_swarm_soak_ci_result(&gpu_swarm_soak_val);
+    checks.push(json!({
+        "name": "gpu_ecs_swarm_pingpong_compaction",
+        "passed": gpu_swarm_soak_ok,
+        "detail": gpu_swarm_soak_detail,
+    }));
+
+    // 68. Fixed 48 B FrameStatGpu ring and ef-gpu-arena-verifier zero-leak audit.
+    let framestat_audit_val = handle_audit_gpu_ecs_framestat_ring(&serde_json::Map::new());
+    let (framestat_audit_ok, framestat_audit_detail) =
+        format_gpu_ecs_framestat_ci_result(&framestat_audit_val);
+    checks.push(json!({
+        "name": "gpu_ecs_framestat_48b_arena_audit",
+        "passed": framestat_audit_ok,
+        "detail": framestat_audit_detail,
+    }));
+
+    // 69. Aggregated G33 formal ECS and GPU swarms readiness report.
+    let (g33_readiness_ok, g33_readiness_detail) = match (
+        &ecs_schedule_val,
+        &gpu_swarm_soak_val,
+        &framestat_audit_val,
+    ) {
+        (Ok(ecs), Ok(soak), Ok(framestat)) => {
+            let readiness = aggregate_g33_readiness(ecs, soak, framestat);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "ecs={}, swarm_soak={}, framestat_arena={}, det={}, blocking={}",
+                readiness["ecs_verifier_ready"].as_bool().unwrap_or(false),
+                readiness["gpu_swarm_soak_ready"].as_bool().unwrap_or(false),
+                readiness["framestat_arena_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g33 prerequisite failed: ecs_ok={ecs_schedule_ok}, soak_ok={gpu_swarm_soak_ok}, framestat_ok={framestat_audit_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g33_formal_ecs_swarms_readiness",
+        "passed": g33_readiness_ok,
+        "detail": g33_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -3344,6 +3461,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && bevy_renderer_ok
         && gpu_offscreen_ok
         && g29_readiness_ok
+        && ecs_schedule_ok
+        && gpu_swarm_soak_ok
+        && framestat_audit_ok
+        && g33_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -11072,6 +11193,341 @@ fn format_solari_envmap_vrpt_ci_result(res: &Result<Value, EngineMcpError>) -> (
             (ok, detail)
         }
         Err(err) => (false, format!("solari envmap/vrpt error: {err}")),
+    }
+}
+
+fn handle_verify_ecs_schedule_soundness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let render_graph_report = verify_schedule(&build_ef_render_graph_schedule())
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let live_client_report = verify_schedule(&build_live_client_loop_schedule())
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+
+    let residual_probe_spec = ScheduleSpec::new("mcp_synthetic_residual_probe")
+        .with_system(
+            SystemAccessSpec::new("spawn_card_proxies")
+                .with_writes(["command_queue_state"])
+                .with_deferred(DeferredEventKind::Create, "card_proxy_entities"),
+        )
+        .with_system(
+            SystemAccessSpec::new("read_card_proxies_without_sync")
+                .with_reads(["card_proxy_entities"])
+                .with_writes(["frame_snapshot"]),
+        );
+    let residual_probe = verify_schedule(&residual_probe_spec)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let residual_detector_verified = !residual_probe.is_sound
+        && residual_probe
+            .residual_conflicts
+            .iter()
+            .any(|c| c.kind == ConflictKind::ResidualDirtyRead)
+        && residual_probe.wave_plan_verified_sound;
+
+    let concurrent_probe_spec = ScheduleSpec::new("mcp_synthetic_concurrent_probe")
+        .with_system(SystemAccessSpec::new("physics_step").with_writes(["positions"]))
+        .with_system(SystemAccessSpec::new("render_read").with_reads(["positions"]))
+        .with_parallel_group(["physics_step", "render_read"]);
+    let concurrent_probe = verify_schedule(&concurrent_probe_spec)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let concurrent_detector_verified = !concurrent_probe.is_sound
+        && concurrent_probe
+            .concurrent_conflicts
+            .iter()
+            .any(|c| c.kind == ConflictKind::ConcurrentReadWrite)
+        && concurrent_probe.wave_plan.waves.len() == 2
+        && concurrent_probe.wave_plan_verified_sound;
+
+    let render_graph_sound = render_graph_report.is_sound
+        && render_graph_report.concurrent_conflicts.is_empty()
+        && render_graph_report.residual_conflicts.is_empty()
+        && render_graph_report.wave_plan_verified_sound
+        && render_graph_report.bevy_probe.remaining_dirty_markers == 0;
+    let live_client_loop_sound = live_client_report.is_sound
+        && live_client_report.concurrent_conflicts.is_empty()
+        && live_client_report.residual_conflicts.is_empty()
+        && live_client_report.wave_plan_verified_sound
+        && live_client_report.bevy_probe.remaining_dirty_markers == 0;
+
+    let passed = render_graph_sound
+        && live_client_loop_sound
+        && residual_detector_verified
+        && concurrent_detector_verified;
+
+    Ok(json!({
+        "passed": passed,
+        "render_graph_sound": render_graph_sound,
+        "render_graph_system_count": render_graph_report.system_count,
+        "render_graph_barrier_count": render_graph_report.barrier_count,
+        "render_graph_wave_count": render_graph_report.wave_plan.waves.len(),
+        "render_graph_remaining_dirty": render_graph_report.bevy_probe.remaining_dirty_markers,
+        "live_client_loop_sound": live_client_loop_sound,
+        "live_client_loop_system_count": live_client_report.system_count,
+        "live_client_loop_barrier_count": live_client_report.barrier_count,
+        "live_client_loop_wave_count": live_client_report.wave_plan.waves.len(),
+        "live_client_loop_remaining_dirty": live_client_report.bevy_probe.remaining_dirty_markers,
+        "residual_detector_verified": residual_detector_verified,
+        "concurrent_detector_verified": concurrent_detector_verified,
+        "render_graph_digest": render_graph_report.digest,
+        "live_client_loop_digest": live_client_report.digest,
+    }))
+}
+
+fn handle_simulate_gpu_ecs_swarm_soak(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a =
+        run_gpu_ecs_swarm_showcase().map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let report_b =
+        run_gpu_ecs_swarm_showcase().map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let swarm_deterministic = report_a == report_b;
+    let peaks_ok = report_a.peak_tokens >= 1_024
+        && report_a.peak_vfx_particles >= 2_048
+        && report_a.peak_foil_shards >= 256
+        && report_a.peak_strand_proxies >= 128;
+    let cpu_overhead_under_5pct = report_a.max_cpu_overhead_bps < MAX_CPU_OVERHEAD_BPS
+        && report_a.mean_cpu_overhead_bps < MAX_CPU_OVERHEAD_BPS;
+    let zero_leak_verified =
+        report_a.arena_audit.conservation_verified && report_a.arena_audit.leaked_bytes == 0;
+    let schedule_ok = report_a.schedule_stages == 7
+        && report_a.compaction_cycles == SHOWCASE_SOAK_FRAMES
+        && report_a.sync_barrier_count == 12
+        && report_a.bulk_readback_calls == 1;
+
+    let passed = swarm_deterministic
+        && peaks_ok
+        && cpu_overhead_under_5pct
+        && zero_leak_verified
+        && schedule_ok
+        && report_a.total_reclaimed > 0;
+
+    Ok(json!({
+        "passed": passed,
+        "soak_frames": report_a.soak_frames,
+        "peak_tokens": report_a.peak_tokens,
+        "peak_vfx_particles": report_a.peak_vfx_particles,
+        "peak_foil_shards": report_a.peak_foil_shards,
+        "peak_strand_proxies": report_a.peak_strand_proxies,
+        "total_spawns": report_a.total_spawns,
+        "total_reclaimed": report_a.total_reclaimed,
+        "final_live_entities": report_a.final_live_entities,
+        "compaction_cycles": report_a.compaction_cycles,
+        "sync_barrier_count": report_a.sync_barrier_count,
+        "skipped_dispatch_count": report_a.skipped_dispatch_count,
+        "max_cpu_overhead_bps": report_a.max_cpu_overhead_bps,
+        "mean_cpu_overhead_bps": report_a.mean_cpu_overhead_bps,
+        "cpu_overhead_under_5pct": cpu_overhead_under_5pct,
+        "bulk_readback_calls": report_a.bulk_readback_calls,
+        "schedule_stages": report_a.schedule_stages,
+        "swarm_deterministic": swarm_deterministic,
+        "zero_leak_verified": zero_leak_verified,
+        "report_digest": report_a.report_digest,
+    }))
+}
+
+fn handle_audit_gpu_ecs_framestat_ring(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let sample = FrameStatGpu {
+        frame_index: 12,
+        token_live: 1_024,
+        vfx_live: 2_048,
+        foil_live: 256,
+        strand_live: 128,
+        spawned_count: 48,
+        reclaimed_count: 19,
+        dispatched_groups: 218,
+        skipped_dispatches: 1,
+        cpu_overhead_bps: 115,
+        sync_epoch: 2,
+        flags: FRAME_STAT_FLAG_COMPACTED | FRAME_STAT_FLAG_SYNC_BARRIER,
+    };
+    let encoded = sample.to_le_bytes();
+    let roundtrip_ok = encoded.len() == 48
+        && FRAME_STAT_GPU_BYTES == 48
+        && FRAME_STAT_GPU_BYTES.is_multiple_of(16)
+        && FRAME_STAT_GPU_ALIGN == 16
+        && FrameStatGpu::from_le_bytes(encoded) == sample;
+
+    let mut ring =
+        FrameStatRing::new(4).map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    for frame in 0..6_u32 {
+        let _slot = ring.push(FrameStatGpu {
+            frame_index: frame,
+            token_live: frame * 10,
+            vfx_live: frame * 20,
+            foil_live: 0,
+            strand_live: 0,
+            spawned_count: 0,
+            reclaimed_count: 0,
+            dispatched_groups: 0,
+            skipped_dispatches: 0,
+            cpu_overhead_bps: 80,
+            sync_epoch: 0,
+            flags: FRAME_STAT_FLAG_COMPACTED,
+        });
+    }
+    let captured = ring.bulk_readback_at_capture();
+    let captured_frames: Vec<u32> = captured.iter().map(|r| r.frame_index).collect();
+    let wrap_chronological_ok = ring.len() == 4
+        && ring.total_written() == 6
+        && ring.bulk_readback_calls() == 1
+        && captured_frames == vec![2, 3, 4, 5];
+
+    let arena_audit = audit_swarm_arena_conservation(675_840, 131_072, 120, 120)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let arena_ok = arena_audit.conservation_verified
+        && arena_audit.end_live_bytes == 0
+        && arena_audit.leaked_bytes == 0
+        && arena_audit.total_allocs == arena_audit.total_frees
+        && arena_audit.peak_live_bytes <= arena_audit.capacity_bytes;
+
+    let passed = roundtrip_ok && wrap_chronological_ok && arena_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "record_bytes": FRAME_STAT_GPU_BYTES,
+        "record_align_bytes": FRAME_STAT_GPU_ALIGN,
+        "roundtrip_ok": roundtrip_ok,
+        "wrap_chronological_ok": wrap_chronological_ok,
+        "ring_capacity": ring.capacity(),
+        "ring_total_written": ring.total_written(),
+        "captured_frame_indices": captured_frames,
+        "bulk_readback_calls": ring.bulk_readback_calls(),
+        "ring_digest": ring.digest(),
+        "arena_conservation_verified": arena_audit.conservation_verified,
+        "arena_leaked_bytes": arena_audit.leaked_bytes,
+        "arena_peak_live_bytes": arena_audit.peak_live_bytes,
+        "arena_capacity_bytes": arena_audit.capacity_bytes,
+        "arena_audit": arena_audit,
+    }))
+}
+
+fn aggregate_g33_readiness(ecs: &Value, soak: &Value, framestat: &Value) -> Value {
+    let ecs_a = run_ecs_verifier_showcase();
+    let ecs_b = run_ecs_verifier_showcase();
+    let swarm_a = run_gpu_ecs_swarm_showcase();
+    let swarm_b = run_gpu_ecs_swarm_showcase();
+
+    let (swarm_ok, swarm_det, swarm_val, swarm_digest) = match (swarm_a, swarm_b) {
+        (Ok(a), Ok(b)) => (
+            a.arena_audit.conservation_verified && a.arena_audit.leaked_bytes == 0,
+            a == b,
+            serde_json::to_value(&a).unwrap_or(Value::Null),
+            a.report_digest,
+        ),
+        _ => (false, false, json!(null), 0),
+    };
+
+    let ecs_det = ecs_a == ecs_b;
+    let showcase_deterministic = ecs_det && swarm_det;
+
+    let ecs_verifier_ready = ecs["passed"].as_bool() == Some(true)
+        && ecs_a.all_production_audits_sound
+        && ecs_a.residual_detector_verified;
+    let gpu_swarm_soak_ready = soak["passed"].as_bool() == Some(true) && swarm_ok;
+    let framestat_arena_ready = framestat["passed"].as_bool() == Some(true)
+        && framestat["arena_conservation_verified"].as_bool() == Some(true)
+        && framestat["arena_leaked_bytes"].as_u64() == Some(0);
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("g33_showcase_nondeterministic".to_owned());
+    }
+    if !ecs_verifier_ready {
+        blocking_issues.push("ecs_verifier_check_failed".to_owned());
+    }
+    if !gpu_swarm_soak_ready {
+        blocking_issues.push("gpu_ecs_swarm_soak_failed".to_owned());
+    }
+    if !framestat_arena_ready {
+        blocking_issues.push("gpu_ecs_framestat_arena_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && ecs_verifier_ready
+        && gpu_swarm_soak_ready
+        && framestat_arena_ready
+        && blocking_issues.is_empty();
+    let readiness_digest =
+        fnv1a_64(format!("{}|{swarm_digest}|{passed}", ecs_a.report_digest).as_bytes());
+
+    json!({
+        "passed": passed,
+        "ecs_verifier_ready": ecs_verifier_ready,
+        "gpu_swarm_soak_ready": gpu_swarm_soak_ready,
+        "framestat_arena_ready": framestat_arena_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "ecs_showcase": ecs_a,
+        "swarm_showcase": swarm_val,
+    })
+}
+
+fn handle_check_g33_formal_ecs_swarms_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let ecs = handle_verify_ecs_schedule_soundness(&empty)?;
+    let soak = handle_simulate_gpu_ecs_swarm_soak(&empty)?;
+    let framestat = handle_audit_gpu_ecs_framestat_ring(&empty)?;
+    Ok(aggregate_g33_readiness(&ecs, &soak, &framestat))
+}
+
+fn format_ecs_schedule_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "render_graph_sound={}, live_loop_sound={}, residual_det={}, concurrent_det={}",
+                v["render_graph_sound"].as_bool().unwrap_or(false),
+                v["live_client_loop_sound"].as_bool().unwrap_or(false),
+                v["residual_detector_verified"].as_bool().unwrap_or(false),
+                v["concurrent_detector_verified"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("ecs schedule error: {err}")),
+    }
+}
+
+fn format_gpu_ecs_swarm_soak_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "frames={}, tokens={}, vfx={}, compactions={}, syncs={}, max_cpu_bps={}, zero_leak={}",
+                v["soak_frames"].as_u64().unwrap_or(0),
+                v["peak_tokens"].as_u64().unwrap_or(0),
+                v["peak_vfx_particles"].as_u64().unwrap_or(0),
+                v["compaction_cycles"].as_u64().unwrap_or(0),
+                v["sync_barrier_count"].as_u64().unwrap_or(0),
+                v["max_cpu_overhead_bps"].as_u64().unwrap_or(0),
+                v["zero_leak_verified"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gpu ecs swarm soak error: {err}")),
+    }
+}
+
+fn format_gpu_ecs_framestat_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "bytes={}, align={}, roundtrip={}, wrap_ok={}, arena_ok={}, leaked={}",
+                v["record_bytes"].as_u64().unwrap_or(0),
+                v["record_align_bytes"].as_u64().unwrap_or(0),
+                v["roundtrip_ok"].as_bool().unwrap_or(false),
+                v["wrap_chronological_ok"].as_bool().unwrap_or(false),
+                v["arena_conservation_verified"].as_bool().unwrap_or(false),
+                v["arena_leaked_bytes"].as_u64().unwrap_or(u64::MAX),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gpu ecs framestat error: {err}")),
     }
 }
 

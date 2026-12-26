@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (86 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (90 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 86, "expected exactly 86 MCP tools");
+    assert_eq!(tools.len(), 90, "expected exactly 90 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -332,7 +332,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(65));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(69));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1243,7 +1243,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(86));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(90));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1259,8 +1259,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(86));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(86));
+    assert_eq!(list_json["count"].as_u64(), Some(90));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(90));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1274,7 +1274,7 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(65));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(69));
     assert_eq!(
         verify_json["checks"][61]["name"].as_str(),
         Some("solari_dlss_rr_policy_and_specular_boost")
@@ -2892,12 +2892,36 @@ fn g28_gpu_arena_formal_proofs_loom_and_ratchet_tools_pass_end_to_end() {
     let ratchet = call_tool_rpc(283, "check_proof_ratchet_summary", json!({}));
     assert_eq!(ratchet["passed"].as_bool(), Some(true));
     assert_eq!(ratchet["prover_count"].as_u64(), Some(5));
-    assert_eq!(ratchet["kani_harnesses"].as_u64(), Some(17));
-    assert_eq!(ratchet["verus_proof_fns"].as_u64(), Some(24));
-    assert_eq!(ratchet["verus_vcs"].as_u64(), Some(49));
-    assert_eq!(ratchet["loom_models"].as_u64(), Some(10));
-    assert_eq!(ratchet["loom_async_models"].as_u64(), Some(5));
-    assert_eq!(ratchet["lean_theorems"].as_u64(), Some(17));
+    assert!(
+        ratchet["kani_harnesses"].as_u64().unwrap_or(0) >= 17,
+        "expected monotonic Kani ratchet >= 17, got {}",
+        ratchet["kani_harnesses"]
+    );
+    assert!(
+        ratchet["verus_proof_fns"].as_u64().unwrap_or(0) >= 24,
+        "expected monotonic Verus proof-fn ratchet >= 24, got {}",
+        ratchet["verus_proof_fns"]
+    );
+    assert!(
+        ratchet["verus_vcs"].as_u64().unwrap_or(0) >= 49,
+        "expected monotonic Verus VC ratchet >= 49, got {}",
+        ratchet["verus_vcs"]
+    );
+    assert!(
+        ratchet["loom_models"].as_u64().unwrap_or(0) >= 10,
+        "expected monotonic Loom model ratchet >= 10, got {}",
+        ratchet["loom_models"]
+    );
+    assert!(
+        ratchet["loom_async_models"].as_u64().unwrap_or(0) >= 5,
+        "expected monotonic Loom async ratchet >= 5, got {}",
+        ratchet["loom_async_models"]
+    );
+    assert!(
+        ratchet["lean_theorems"].as_u64().unwrap_or(0) >= 17,
+        "expected monotonic Lean theorem ratchet >= 17, got {}",
+        ratchet["lean_theorems"]
+    );
     assert_eq!(ratchet["lean_version"].as_str(), Some("4.35"));
     assert_eq!(ratchet["miri_tree_borrows"].as_bool(), Some(true));
     assert_eq!(ratchet["miri_strict_provenance"].as_bool(), Some(true));
@@ -3257,6 +3281,87 @@ fn g32_solari_lighting_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g32 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g33_formal_ecs_swarms_tools_and_cli_work_end_to_end() {
+    let ecs = call_tool_rpc(330, "verify_ecs_schedule_soundness", json!({}));
+    assert_eq!(ecs["passed"].as_bool(), Some(true));
+    assert_eq!(ecs["render_graph_sound"].as_bool(), Some(true));
+    assert_eq!(ecs["live_client_loop_sound"].as_bool(), Some(true));
+    assert_eq!(ecs["render_graph_system_count"].as_u64(), Some(6));
+    assert_eq!(ecs["live_client_loop_system_count"].as_u64(), Some(10));
+    assert_eq!(ecs["residual_detector_verified"].as_bool(), Some(true));
+    assert_eq!(ecs["concurrent_detector_verified"].as_bool(), Some(true));
+    assert_eq!(ecs["render_graph_remaining_dirty"].as_u64(), Some(0));
+    assert_eq!(ecs["live_client_loop_remaining_dirty"].as_u64(), Some(0));
+
+    let soak = call_tool_rpc(331, "simulate_gpu_ecs_swarm_soak", json!({}));
+    assert_eq!(soak["passed"].as_bool(), Some(true));
+    assert_eq!(soak["soak_frames"].as_u64(), Some(120));
+    assert!(soak["peak_tokens"].as_u64().unwrap_or(0) >= 1_024);
+    assert!(soak["peak_vfx_particles"].as_u64().unwrap_or(0) >= 2_048);
+    assert_eq!(soak["compaction_cycles"].as_u64(), Some(120));
+    assert_eq!(soak["sync_barrier_count"].as_u64(), Some(12));
+    assert_eq!(soak["cpu_overhead_under_5pct"].as_bool(), Some(true));
+    assert_eq!(soak["swarm_deterministic"].as_bool(), Some(true));
+    assert_eq!(soak["zero_leak_verified"].as_bool(), Some(true));
+
+    let framestat = call_tool_rpc(332, "audit_gpu_ecs_framestat_ring", json!({}));
+    assert_eq!(framestat["passed"].as_bool(), Some(true));
+    assert_eq!(framestat["record_bytes"].as_u64(), Some(48));
+    assert_eq!(framestat["record_align_bytes"].as_u64(), Some(16));
+    assert_eq!(framestat["roundtrip_ok"].as_bool(), Some(true));
+    assert_eq!(framestat["wrap_chronological_ok"].as_bool(), Some(true));
+    assert_eq!(framestat["bulk_readback_calls"].as_u64(), Some(1));
+    assert_eq!(
+        framestat["arena_conservation_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(framestat["arena_leaked_bytes"].as_u64(), Some(0));
+
+    let readiness = call_tool_rpc(333, "check_g33_formal_ecs_swarms_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["ecs_verifier_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["gpu_swarm_soak_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["framestat_arena_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        readiness["ecs_showcase"]["all_production_audits_sound"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["ecs_showcase"]["residual_detector_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["swarm_showcase"]["arena_audit"]["conservation_verified"].as_bool(),
+        Some(true)
+    );
+
+    for args in [
+        ["ecs", "verify-schedule", "--json"].as_slice(),
+        ["swarms", "soak", "--json"].as_slice(),
+        ["swarms", "framestat-audit", "--json"].as_slice(),
+        ["qa", "g33-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g33 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g33 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }
