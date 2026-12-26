@@ -1,4 +1,4 @@
-//! One hundred forty-two typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred fifty typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -75,6 +75,7 @@ use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
+use ef_commander_permutation_matrix::run_commander_permutation_matrix_showcase;
 use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
@@ -137,6 +138,7 @@ use ef_hsr_story_campaign_complete::{
 use ef_hsrmd_stage_compiler::run_hsrmd_stage_compiler_showcase;
 use ef_inscryption_genre_bridge::run_inscryption_genre_bridge_showcase;
 use ef_interactive_duel::{PlayMode as DuelPlayMode, run_interactive_duel_showcase};
+use ef_layer_dependency_solver::run_layer_dependency_solver_showcase;
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage, validate_set_slug,
@@ -225,6 +227,7 @@ use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
 use ef_ranked_season_ops::run_ranked_season_ops_showcase;
+use ef_recursive_subgame_engine::run_recursive_subgame_showcase;
 use ef_release_packager::{
     Platform as ReleasePlatform, WASM_STATIC_MOUNT_PATH, run_release_packager_showcase,
 };
@@ -438,7 +441,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 146 registered typed tool definitions with JSON Schemas.
+/// Returns all 150 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -539,7 +542,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 125-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, and G47 holographic summon/Scene 11/board clarity readiness gate.",
+            description: "Run full 129-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, G47 holographic summon/Scene 11/board clarity readiness gate, deep nested CR 727 recursive subgame engine showcase gate, full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase gate, wild-card Commander permutation matrix showcase gate, and G48 recursive subgames/layers/permutations readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1965,10 +1968,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_recursive_subgame_showcase",
+            description: "Run ef-recursive-subgame-engine offline across nested CR 727 depths 0..=4 with independent 4p Commander scopes, verifying fail-closed depth-5 rejection, sideboard wish boundaries, exact parent-state digest restoration, CR 727.4 rounded-up life-halving math, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_layer_dependency_solver_showcase",
+            description: "Run ef-layer-dependency-solver offline across all 15 canonical CR 613.1-613.11 / CR 613.8 judge stress fixture variants (Humility+Opalescence, Blood Moon+Urborg, Dress Down+Magus, Lattice+March, Painter+Grindstone, Dryad+Blood Moon, Yixlid+Humility+Auras, 3-way cycles), verifying cycle breaks, invariants, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_commander_permutation_matrix_showcase",
+            description: "Run ef-commander-permutation-matrix offline across all 12 wild-card axes (66 unordered / 132 ordered t=2 pairs + 24 targeted t=3 triples), XMage/Forge/MTGO differential oracle parity, live full-corpus & log-oracle bridges, monotonic permutation-corpus-ratchet.json enforcement, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g48_recursive_layers_permutations_readiness",
+            description: "Run all three G48 checks (CR 727 recursive subgame engine showcase, CR 613 layer dependency solver showcase, and cross-card wild-card Commander permutation matrix showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 146 typed tools with JSON arguments.
+/// Strictly dispatches one of the 150 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2154,6 +2193,14 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_board_clarity_governor_showcase" => handle_run_board_clarity_governor_showcase(&map),
         "check_g47_holo_summon_clarity_readiness" => {
             handle_check_g47_holo_summon_clarity_readiness(&map)
+        }
+        "run_recursive_subgame_showcase" => handle_run_recursive_subgame_showcase(&map),
+        "run_layer_dependency_solver_showcase" => handle_run_layer_dependency_solver_showcase(&map),
+        "run_commander_permutation_matrix_showcase" => {
+            handle_run_commander_permutation_matrix_showcase(&map)
+        }
+        "check_g48_recursive_layers_permutations_readiness" => {
+            handle_check_g48_recursive_layers_permutations_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -4950,6 +4997,74 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g47_readiness_detail,
     }));
 
+    // 126. G48 deep nested CR 727 recursive subgame engine showcase (depths 0..=4, scope isolation, wish boundary).
+    let g48_subgame_val = handle_run_recursive_subgame_showcase(&serde_json::Map::new());
+    let (g48_subgame_ok, g48_subgame_detail) =
+        format_g48_recursive_subgame_ci_result(&g48_subgame_val);
+    checks.push(json!({
+        "name": "g48_recursive_subgame_showcase",
+        "passed": g48_subgame_ok,
+        "detail": g48_subgame_detail,
+    }));
+
+    // 127. G48 full CR 613.1-613.11 / CR 613.8 layer dependency solver showcase (15 judge fixtures).
+    let g48_layer_val = handle_run_layer_dependency_solver_showcase(&serde_json::Map::new());
+    let (g48_layer_ok, g48_layer_detail) = format_g48_layer_dependency_ci_result(&g48_layer_val);
+    checks.push(json!({
+        "name": "g48_layer_dependency_solver_showcase",
+        "passed": g48_layer_ok,
+        "detail": g48_layer_detail,
+    }));
+
+    // 128. G48 cross-card wild-card Commander permutation matrix showcase (t=2 / t=3, 3 oracles, ratchet).
+    let g48_perm_val = handle_run_commander_permutation_matrix_showcase(&serde_json::Map::new());
+    let (g48_perm_ok, g48_perm_detail) = format_g48_permutation_matrix_ci_result(&g48_perm_val);
+    checks.push(json!({
+        "name": "g48_commander_permutation_matrix_showcase",
+        "passed": g48_perm_ok,
+        "detail": g48_perm_detail,
+    }));
+
+    // 129. Aggregated G48 recursive subgames, layer dependency solver & permutation matrix readiness.
+    let (g48_readiness_ok, g48_readiness_detail) = match (
+        &g48_subgame_val,
+        &g48_layer_val,
+        &g48_perm_val,
+    ) {
+        (Ok(subgame), Ok(layer), Ok(perm)) => {
+            let readiness = aggregate_g48_readiness(subgame, layer, perm);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "subgame={}, layer={}, perm={}, det={}, blocking={}",
+                readiness["recursive_subgame_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["layer_dependency_solver_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["permutation_matrix_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g48 prerequisite failed: subgame_ok={g48_subgame_ok}, layer_ok={g48_layer_ok}, perm_ok={g48_perm_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g48_recursive_layers_permutations_readiness",
+        "passed": g48_readiness_ok,
+        "detail": g48_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -5075,6 +5190,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && g46_audio_ok
         && g46_genre_ok
         && g46_readiness_ok
+        && g48_subgame_ok
+        && g48_layer_ok
+        && g48_perm_ok
+        && g48_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -17227,6 +17346,265 @@ fn format_g47_board_clarity_ci_result(res: &Result<Value, EngineMcpError>) -> (b
         Err(err) => (
             false,
             format!("board clarity governor showcase error: {err}"),
+        ),
+    }
+}
+
+fn handle_run_recursive_subgame_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_recursive_subgame_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("recursive subgame showcase: {err}")))?;
+    let report_b = run_recursive_subgame_showcase()
+        .map_err(|err| EngineMcpError::CheckFailed(format!("recursive subgame showcase: {err}")))?;
+    let deterministic =
+        report_a == report_b && report_a.showcase_digest == report_b.showcase_digest;
+    let passed = report_a.max_depth_cap == 4
+        && report_a.max_depth_reached == 4
+        && report_a.depth_5_rejected_fail_closed
+        && report_a.all_parent_digests_exact
+        && report_a.all_commander_scopes_isolated
+        && report_a.sideboard_boundary_enforced
+        && report_a.unwound_frame_count == 4
+        && report_a.halving_checks.len() == 4
+        && report_a.final_root_lives.len() == 4
+        && report_a.final_root_commander_tax_casts > 0
+        && report_a.final_root_commander_damage == 6
+        && report_a.showcase_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "max_depth_cap": report_a.max_depth_cap,
+        "max_depth_reached": report_a.max_depth_reached,
+        "depth_5_rejected_fail_closed": report_a.depth_5_rejected_fail_closed,
+        "all_parent_digests_exact": report_a.all_parent_digests_exact,
+        "all_commander_scopes_isolated": report_a.all_commander_scopes_isolated,
+        "sideboard_boundary_enforced": report_a.sideboard_boundary_enforced,
+        "halving_check_count": report_a.halving_checks.len(),
+        "final_root_commander_tax_casts": report_a.final_root_commander_tax_casts,
+        "final_root_commander_damage": report_a.final_root_commander_damage,
+        "unwound_frame_count": report_a.unwound_frame_count,
+        "showcase_digest": report_a.showcase_digest,
+    }))
+}
+
+fn handle_run_layer_dependency_solver_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_layer_dependency_solver_showcase();
+    let report_b = run_layer_dependency_solver_showcase();
+    let deterministic = report_a == report_b && report_a.digest_hex == report_b.digest_hex;
+    let passed = report_a.schema_version == 1
+        && report_a.all_invariants_passed
+        && report_a.fixtures_run == 15
+        && report_a.total_dependency_edges > 0
+        && report_a.total_cycles_broken >= 3
+        && !report_a.digest_hex.is_empty()
+        && report_a.digest_hex != "0000000000000000"
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_invariants_passed": report_a.all_invariants_passed,
+        "deterministic": deterministic,
+        "schema_version": report_a.schema_version,
+        "fixtures_run": report_a.fixtures_run,
+        "total_dependency_edges": report_a.total_dependency_edges,
+        "total_cycles_broken": report_a.total_cycles_broken,
+        "digest_hex": report_a.digest_hex,
+    }))
+}
+
+fn handle_run_commander_permutation_matrix_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_commander_permutation_matrix_showcase();
+    let report_b = run_commander_permutation_matrix_showcase();
+    let deterministic =
+        report_a == report_b && report_a.report_digest_hex == report_b.report_digest_hex;
+    let passed = report_a.schema_version == 1
+        && report_a.all_passed
+        && report_a.axes_covered == 12
+        && report_a.t2_verification.complete
+        && report_a.t2_verification.unordered_pairs_covered == 66
+        && report_a.t2_verification.ordered_pairs_covered == 132
+        && report_a.t2_verification.politics_submodes_covered == 4
+        && report_a.t3_verification.complete
+        && report_a.t3_verification.triples_covered == 24
+        && report_a.oracle_parity.engines_verified == 3
+        && report_a.oracle_parity.unverified_mismatches == 0
+        && report_a.divergence_self_test_caught.is_some()
+        && report_a.corpus_bridge.complete
+        && report_a.xmage_oracle_bridge.cross_log_parity_passed
+        && report_a.xmage_oracle_bridge.divergence_detection_verified
+        && report_a.ratchet_result.passed
+        && report_a.report_digest_hex != "0000000000000000"
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report_a.all_passed,
+        "deterministic": deterministic,
+        "schema_version": report_a.schema_version,
+        "axes_covered": report_a.axes_covered,
+        "unordered_t2_pairs_covered": report_a.t2_verification.unordered_pairs_covered,
+        "ordered_t2_pairs_covered": report_a.t2_verification.ordered_pairs_covered,
+        "politics_submodes_covered": report_a.t2_verification.politics_submodes_covered,
+        "targeted_t3_triples_covered": report_a.t3_verification.triples_covered,
+        "oracle_engines_verified": report_a.oracle_parity.engines_verified,
+        "oracle_parity_bps": report_a.oracle_parity.parity_bps,
+        "unverified_mismatches": report_a.oracle_parity.unverified_mismatches,
+        "divergence_self_test_caught": report_a.divergence_self_test_caught,
+        "corpus_bridge_complete": report_a.corpus_bridge.complete,
+        "xmage_cross_log_parity_passed": report_a.xmage_oracle_bridge.cross_log_parity_passed,
+        "xmage_divergence_detection_verified": report_a.xmage_oracle_bridge.divergence_detection_verified,
+        "ratchet_passed": report_a.ratchet_result.passed,
+        "t2_digest_hex": report_a.t2_digest_hex,
+        "t3_digest_hex": report_a.t3_digest_hex,
+        "report_digest_hex": report_a.report_digest_hex,
+    }))
+}
+
+fn aggregate_g48_readiness(subgame: &Value, layer: &Value, perm: &Value) -> Value {
+    let recursive_subgame_ready = subgame["passed"].as_bool() == Some(true)
+        && subgame["deterministic"].as_bool() == Some(true);
+    let layer_dependency_solver_ready =
+        layer["passed"].as_bool() == Some(true) && layer["deterministic"].as_bool() == Some(true);
+    let permutation_matrix_ready =
+        perm["passed"].as_bool() == Some(true) && perm["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = subgame["deterministic"].as_bool() == Some(true)
+        && layer["deterministic"].as_bool() == Some(true)
+        && perm["deterministic"].as_bool() == Some(true);
+    let mut blocking_issues = Vec::new();
+    if !recursive_subgame_ready {
+        blocking_issues.push("recursive_subgame_showcase_failed");
+    }
+    if !layer_dependency_solver_ready {
+        blocking_issues.push("layer_dependency_solver_showcase_failed");
+    }
+    if !permutation_matrix_ready {
+        blocking_issues.push("commander_permutation_matrix_showcase_failed");
+    }
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "g48|subgame={}|layer={}|perm={}|ok={passed}",
+            subgame["showcase_digest"].as_u64().unwrap_or(0),
+            layer["digest_hex"].as_str().unwrap_or(""),
+            perm["report_digest_hex"].as_str().unwrap_or(""),
+        )
+        .as_bytes(),
+    );
+    json!({
+        "passed": passed,
+        "recursive_subgame_ready": recursive_subgame_ready,
+        "layer_dependency_solver_ready": layer_dependency_solver_ready,
+        "permutation_matrix_ready": permutation_matrix_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "recursive_subgame_engine": {
+            "max_depth_reached": subgame["max_depth_reached"],
+            "depth_5_rejected_fail_closed": subgame["depth_5_rejected_fail_closed"],
+            "all_parent_digests_exact": subgame["all_parent_digests_exact"],
+            "all_commander_scopes_isolated": subgame["all_commander_scopes_isolated"],
+            "sideboard_boundary_enforced": subgame["sideboard_boundary_enforced"],
+            "unwound_frame_count": subgame["unwound_frame_count"],
+            "showcase_digest": subgame["showcase_digest"],
+        },
+        "layer_dependency_solver": {
+            "fixtures_run": layer["fixtures_run"],
+            "total_dependency_edges": layer["total_dependency_edges"],
+            "total_cycles_broken": layer["total_cycles_broken"],
+            "all_invariants_passed": layer["all_invariants_passed"],
+            "digest_hex": layer["digest_hex"],
+        },
+        "commander_permutation_matrix": {
+            "axes_covered": perm["axes_covered"],
+            "unordered_t2_pairs_covered": perm["unordered_t2_pairs_covered"],
+            "ordered_t2_pairs_covered": perm["ordered_t2_pairs_covered"],
+            "targeted_t3_triples_covered": perm["targeted_t3_triples_covered"],
+            "oracle_engines_verified": perm["oracle_engines_verified"],
+            "unverified_mismatches": perm["unverified_mismatches"],
+            "ratchet_passed": perm["ratchet_passed"],
+            "report_digest_hex": perm["report_digest_hex"],
+        },
+    })
+}
+
+fn handle_check_g48_recursive_layers_permutations_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let subgame = handle_run_recursive_subgame_showcase(&empty)?;
+    let layer = handle_run_layer_dependency_solver_showcase(&empty)?;
+    let perm = handle_run_commander_permutation_matrix_showcase(&empty)?;
+    Ok(aggregate_g48_readiness(&subgame, &layer, &perm))
+}
+
+fn format_g48_recursive_subgame_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "depth={}/{}, rej5={}, digest_exact={}, scope_iso={}, wish={}, unwound={}, det={}",
+                v["max_depth_reached"].as_u64().unwrap_or(0),
+                v["max_depth_cap"].as_u64().unwrap_or(0),
+                v["depth_5_rejected_fail_closed"].as_bool().unwrap_or(false),
+                v["all_parent_digests_exact"].as_bool().unwrap_or(false),
+                v["all_commander_scopes_isolated"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["sideboard_boundary_enforced"].as_bool().unwrap_or(false),
+                v["unwound_frame_count"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("recursive subgame showcase error: {err}")),
+    }
+}
+
+fn format_g48_layer_dependency_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "fixtures={}, edges={}, cycles={}, inv={}, det={}",
+                v["fixtures_run"].as_u64().unwrap_or(0),
+                v["total_dependency_edges"].as_u64().unwrap_or(0),
+                v["total_cycles_broken"].as_u64().unwrap_or(0),
+                v["all_invariants_passed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("layer dependency solver showcase error: {err}"),
+        ),
+    }
+}
+
+fn format_g48_permutation_matrix_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "axes={}, t2={}/{}, t3={}, oracles={}, mm={}, ratchet={}, det={}",
+                v["axes_covered"].as_u64().unwrap_or(0),
+                v["unordered_t2_pairs_covered"].as_u64().unwrap_or(0),
+                v["ordered_t2_pairs_covered"].as_u64().unwrap_or(0),
+                v["targeted_t3_triples_covered"].as_u64().unwrap_or(0),
+                v["oracle_engines_verified"].as_u64().unwrap_or(0),
+                v["unverified_mismatches"].as_u64().unwrap_or(u64::MAX),
+                v["ratchet_passed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("commander permutation matrix showcase error: {err}"),
         ),
     }
 }

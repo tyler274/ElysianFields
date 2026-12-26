@@ -1,0 +1,15 @@
+[package]
+name = "ef-layer-dependency-solver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Full CR 613.1-613.11 continuous-effect and CR 613.8 dependency-cycle solver with deterministic timestamp tiebreaks."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

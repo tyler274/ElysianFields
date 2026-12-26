@@ -2690,6 +2690,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-commander-permutation-matrix"
+version = "0.1.0"
+dependencies = [
+ "ef-commander-full-corpus",
+ "ef-xmage-log-oracle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-connected-care"
 version = "0.1.0"
 dependencies = [
@@ -2855,6 +2866,7 @@ dependencies = [
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
  "ef-commander-lobby",
+ "ef-commander-permutation-matrix",
  "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
@@ -2878,6 +2890,7 @@ dependencies = [
  "ef-hsrmd-stage-compiler",
  "ef-inscryption-genre-bridge",
  "ef-interactive-duel",
+ "ef-layer-dependency-solver",
  "ef-lfs-publisher",
  "ef-live-ai-director",
  "ef-live-client-loop",
@@ -2910,6 +2923,7 @@ dependencies = [
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
  "ef-ranked-season-ops",
+ "ef-recursive-subgame-engine",
  "ef-release-packager",
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
@@ -2996,6 +3010,7 @@ dependencies = [
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
  "ef-commander-lobby",
+ "ef-commander-permutation-matrix",
  "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
@@ -3017,6 +3032,7 @@ dependencies = [
  "ef-hsrmd-stage-compiler",
  "ef-inscryption-genre-bridge",
  "ef-interactive-duel",
+ "ef-layer-dependency-solver",
  "ef-lfs-publisher",
  "ef-live-ai-director",
  "ef-live-client-loop",
@@ -3046,6 +3062,7 @@ dependencies = [
  "ef-pvpve-betrayal-engine",
  "ef-qa-corpus-extended",
  "ef-ranked-season-ops",
+ "ef-recursive-subgame-engine",
  "ef-release-packager",
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
@@ -3298,6 +3315,15 @@ dependencies = [
  "ef-roguelike-pvpve",
  "ef-roguelike-run-engine",
  "ef-story-duel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-layer-dependency-solver"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3898,6 +3924,15 @@ dependencies = [
  "ef-meta-progression",
  "ef-net-session-sync",
  "ef-playable-shell",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-recursive-subgame-engine"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",

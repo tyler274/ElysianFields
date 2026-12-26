@@ -1431,6 +1431,32 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p36.clarity_storm_parity_ok);
     assert_eq!(p36.clarity_storm_skip_duration_ms, 0);
     assert!(p36.clarity_deterministic);
+    let p37 = &report.recursive_subgames_layers_and_permutations;
+    assert_eq!(p37.status, PillarStatus::Passed);
+    assert!(p37.passed);
+    assert_eq!(p37.subgame_max_depth_cap, 4);
+    assert_eq!(p37.subgame_max_depth_reached, 4);
+    assert!(p37.subgame_depth_5_rejected_fail_closed);
+    assert!(p37.subgame_all_parent_digests_exact);
+    assert!(p37.subgame_all_commander_scopes_isolated);
+    assert!(p37.subgame_sideboard_boundary_enforced);
+    assert_eq!(p37.subgame_unwound_frame_count, 4);
+    assert!(p37.subgame_deterministic);
+    assert_eq!(p37.layer_fixtures_run, 15);
+    assert!(p37.layer_total_cycles_broken >= 3);
+    assert!(p37.layer_all_invariants_passed);
+    assert!(p37.layer_deterministic);
+    assert_eq!(p37.perm_axes_covered, 12);
+    assert_eq!(p37.perm_unordered_t2_pairs_covered, 66);
+    assert_eq!(p37.perm_ordered_t2_pairs_covered, 132);
+    assert_eq!(p37.perm_politics_submodes_covered, 4);
+    assert_eq!(p37.perm_targeted_t3_triples_covered, 24);
+    assert_eq!(p37.perm_oracle_engines_verified, 3);
+    assert_eq!(p37.perm_unverified_mismatches, 0);
+    assert!(p37.perm_corpus_bridge_complete);
+    assert!(p37.perm_xmage_cross_log_parity_passed);
+    assert!(p37.perm_ratchet_passed);
+    assert!(p37.perm_deterministic);
 }
 
 #[test]

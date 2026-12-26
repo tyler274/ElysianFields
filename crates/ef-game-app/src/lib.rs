@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty-six vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all thirty-seven vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -171,6 +171,9 @@
 //! 36. Holographic summon director choreography, RTX 4090 Scene 11 volumetric holographic
 //!     summon compute & dynamic board clarity governor (`ef-holo-summon-director`,
 //!     `ef-gpu-holo-summon-render`, `ef-board-clarity-governor`)
+//! 37. Deep nested CR 727 recursive subgame engine, full CR 613.1-613.11 / CR 613.8 layer
+//!     dependency solver & wild-card Commander permutation matrix (`ef-recursive-subgame-engine`,
+//!     `ef-layer-dependency-solver`, `ef-commander-permutation-matrix`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -235,6 +238,7 @@ use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
+use ef_commander_permutation_matrix::run_commander_permutation_matrix_showcase;
 use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
@@ -290,6 +294,7 @@ use ef_interactive_duel::{
     DEFAULT_SESSION_SEED, InteractiveSession, PlayMode as DuelPlayMode,
     run_interactive_duel_showcase,
 };
+use ef_layer_dependency_solver::run_layer_dependency_solver_showcase;
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
     build_lfs_upload_plan, diff_pack_indices, promote_dist_to_lfs_stage,
@@ -362,6 +367,7 @@ use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
 use ef_ranked_season_ops::run_ranked_season_ops_showcase;
+use ef_recursive_subgame_engine::run_recursive_subgame_showcase;
 use ef_release_packager::{
     Platform as ReleasePlatform, WASM_STATIC_MOUNT_PATH, run_release_packager_showcase,
 };
@@ -679,6 +685,11 @@ pub enum VerticalSliceError {
         "pillar 36 (holo summon director, scene 11 gpu render and board clarity governor) failed: {0}"
     )]
     HoloSummonScene11AndBoardClarity(String),
+    /// Pillar 37 (Recursive Subgame Engine, Layer Dependency Solver & Commander Permutation Matrix) invariant failed.
+    #[error(
+        "pillar 37 (recursive subgames, layer dependency solver and commander permutation matrix) failed: {0}"
+    )]
+    RecursiveSubgamesLayersAndPermutations(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1072,7 +1083,47 @@ pub struct VerticalSliceReport {
     pub tabletop_hud_coach_and_corpus_bridge: TabletopHudCoachAndCorpusBridgeReport,
     pub hsrmd_stage3d_audiobook_and_genre_bridge: HsrmdStage3dAudiobookAndGenreBridgeReport,
     pub holo_summon_scene11_and_board_clarity: HoloSummonScene11AndBoardClarityReport,
+    pub recursive_subgames_layers_and_permutations: RecursiveSubgamesLayersAndPermutationsReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 37: Deep Nested CR 727 Recursive Subgame Engine,
+/// Full CR 613.1-613.11 / CR 613.8 Layer Dependency Solver & Wild-Card Commander Permutation Matrix
+/// (`ef-recursive-subgame-engine`, `ef-layer-dependency-solver`, `ef-commander-permutation-matrix`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecursiveSubgamesLayersAndPermutationsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub subgame_max_depth_cap: usize,
+    pub subgame_max_depth_reached: usize,
+    pub subgame_depth_5_rejected_fail_closed: bool,
+    pub subgame_all_parent_digests_exact: bool,
+    pub subgame_all_commander_scopes_isolated: bool,
+    pub subgame_sideboard_boundary_enforced: bool,
+    pub subgame_unwound_frame_count: usize,
+    pub subgame_showcase_digest: u64,
+    pub subgame_deterministic: bool,
+    pub layer_fixtures_run: usize,
+    pub layer_total_dependency_edges: usize,
+    pub layer_total_cycles_broken: usize,
+    pub layer_all_invariants_passed: bool,
+    pub layer_digest_hex: String,
+    pub layer_deterministic: bool,
+    pub perm_axes_covered: usize,
+    pub perm_unordered_t2_pairs_covered: usize,
+    pub perm_ordered_t2_pairs_covered: usize,
+    pub perm_politics_submodes_covered: usize,
+    pub perm_targeted_t3_triples_covered: usize,
+    pub perm_oracle_engines_verified: usize,
+    pub perm_oracle_parity_bps: u32,
+    pub perm_unverified_mismatches: usize,
+    pub perm_corpus_bridge_complete: bool,
+    pub perm_xmage_cross_log_parity_passed: bool,
+    pub perm_ratchet_passed: bool,
+    pub perm_report_digest_hex: String,
+    pub perm_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 36: Holographic Summon Director, RTX 4090 Scene 11
@@ -2117,7 +2168,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all thirty headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all thirty-seven headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -2173,6 +2224,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_35_hsrmd_stage3d_audiobook_and_genre_bridge()?;
     let holo_summon_scene11_and_board_clarity =
         run_pillar_36_holo_summon_scene11_and_board_clarity()?;
+    let recursive_subgames_layers_and_permutations =
+        run_pillar_37_recursive_subgames_layers_and_permutations()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2240,7 +2293,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && hsrmd_stage3d_audiobook_and_genre_bridge.status == PillarStatus::Passed
         && hsrmd_stage3d_audiobook_and_genre_bridge.passed
         && holo_summon_scene11_and_board_clarity.status == PillarStatus::Passed
-        && holo_summon_scene11_and_board_clarity.passed;
+        && holo_summon_scene11_and_board_clarity.passed
+        && recursive_subgames_layers_and_permutations.status == PillarStatus::Passed
+        && recursive_subgames_layers_and_permutations.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2281,6 +2336,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         tabletop_hud_coach_and_corpus_bridge,
         hsrmd_stage3d_audiobook_and_genre_bridge,
         holo_summon_scene11_and_board_clarity,
+        recursive_subgames_layers_and_permutations,
         all_pillars_passed,
     })
 }
@@ -8136,6 +8192,140 @@ fn run_pillar_36_holo_summon_scene11_and_board_clarity()
         clarity_upstream_gpu_swarm_leaked_bytes: clarity_a.upstream_gpu_swarm_leaked_bytes,
         clarity_digest: clarity_a.digest,
         clarity_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_37_recursive_subgames_layers_and_permutations()
+-> Result<RecursiveSubgamesLayersAndPermutationsReport, VerticalSliceError> {
+    let subgame_a = run_recursive_subgame_showcase().map_err(|err| {
+        VerticalSliceError::RecursiveSubgamesLayersAndPermutations(format!(
+            "recursive subgame showcase failed: {err}"
+        ))
+    })?;
+    let subgame_b = run_recursive_subgame_showcase().map_err(|err| {
+        VerticalSliceError::RecursiveSubgamesLayersAndPermutations(format!(
+            "recursive subgame showcase failed: {err}"
+        ))
+    })?;
+    let subgame_deterministic =
+        subgame_a == subgame_b && subgame_a.showcase_digest == subgame_b.showcase_digest;
+    let subgame_ok = subgame_a.max_depth_cap == 4
+        && subgame_a.max_depth_reached == 4
+        && subgame_a.depth_5_rejected_fail_closed
+        && subgame_a.all_parent_digests_exact
+        && subgame_a.all_commander_scopes_isolated
+        && subgame_a.sideboard_boundary_enforced
+        && subgame_a.unwound_frame_count == 4
+        && subgame_a.halving_checks.len() == 4
+        && subgame_a.final_root_lives.len() == 4
+        && subgame_a.final_root_commander_tax_casts > 0
+        && subgame_a.final_root_commander_damage == 6
+        && subgame_a.showcase_digest != 0
+        && subgame_deterministic;
+
+    let layer_a = run_layer_dependency_solver_showcase();
+    let layer_b = run_layer_dependency_solver_showcase();
+    let layer_deterministic = layer_a == layer_b && layer_a.digest_hex == layer_b.digest_hex;
+    let layer_ok = layer_a.schema_version == 1
+        && layer_a.all_invariants_passed
+        && layer_a.fixtures_run == 15
+        && layer_a.total_dependency_edges > 0
+        && layer_a.total_cycles_broken >= 3
+        && !layer_a.digest_hex.is_empty()
+        && layer_a.digest_hex != "0000000000000000"
+        && layer_deterministic;
+
+    let perm_a = run_commander_permutation_matrix_showcase();
+    let perm_b = run_commander_permutation_matrix_showcase();
+    let perm_deterministic =
+        perm_a == perm_b && perm_a.report_digest_hex == perm_b.report_digest_hex;
+    let perm_ok = perm_a.schema_version == 1
+        && perm_a.all_passed
+        && perm_a.axes_covered == 12
+        && perm_a.t2_verification.complete
+        && perm_a.t2_verification.unordered_pairs_covered == 66
+        && perm_a.t2_verification.ordered_pairs_covered == 132
+        && perm_a.t2_verification.politics_submodes_covered == 4
+        && perm_a.t3_verification.complete
+        && perm_a.t3_verification.triples_covered == 24
+        && perm_a.oracle_parity.engines_verified == 3
+        && perm_a.oracle_parity.unverified_mismatches == 0
+        && perm_a.divergence_self_test_caught.is_some()
+        && perm_a.corpus_bridge.complete
+        && perm_a.xmage_oracle_bridge.cross_log_parity_passed
+        && perm_a.xmage_oracle_bridge.divergence_detection_verified
+        && perm_a.ratchet_result.passed
+        && perm_a.report_digest_hex != "0000000000000000"
+        && perm_deterministic;
+
+    let passed = subgame_ok && layer_ok && perm_ok;
+    if !passed {
+        return Err(VerticalSliceError::RecursiveSubgamesLayersAndPermutations(
+            format!(
+                "subgame_ok={subgame_ok} (depth={}/{}, rej5={}, digest_exact={}, scope_iso={}, wish={}), \
+                 layer_ok={layer_ok} (fixtures={}, edges={}, cycles={}, inv={}), \
+                 perm_ok={perm_ok} (axes={}, t2={}/{}, t3={}, oracles={}, mm={}, ratchet={})",
+                subgame_a.max_depth_reached,
+                subgame_a.max_depth_cap,
+                subgame_a.depth_5_rejected_fail_closed,
+                subgame_a.all_parent_digests_exact,
+                subgame_a.all_commander_scopes_isolated,
+                subgame_a.sideboard_boundary_enforced,
+                layer_a.fixtures_run,
+                layer_a.total_dependency_edges,
+                layer_a.total_cycles_broken,
+                layer_a.all_invariants_passed,
+                perm_a.axes_covered,
+                perm_a.t2_verification.unordered_pairs_covered,
+                perm_a.t2_verification.ordered_pairs_covered,
+                perm_a.t3_verification.triples_covered,
+                perm_a.oracle_parity.engines_verified,
+                perm_a.oracle_parity.unverified_mismatches,
+                perm_a.ratchet_result.passed,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "subgame={}|layer={}|perm={}|{passed}",
+            subgame_a.showcase_digest, layer_a.digest_hex, perm_a.report_digest_hex,
+        )
+        .as_bytes(),
+    );
+
+    Ok(RecursiveSubgamesLayersAndPermutationsReport {
+        status: PillarStatus::Passed,
+        passed,
+        subgame_max_depth_cap: subgame_a.max_depth_cap,
+        subgame_max_depth_reached: subgame_a.max_depth_reached,
+        subgame_depth_5_rejected_fail_closed: subgame_a.depth_5_rejected_fail_closed,
+        subgame_all_parent_digests_exact: subgame_a.all_parent_digests_exact,
+        subgame_all_commander_scopes_isolated: subgame_a.all_commander_scopes_isolated,
+        subgame_sideboard_boundary_enforced: subgame_a.sideboard_boundary_enforced,
+        subgame_unwound_frame_count: subgame_a.unwound_frame_count,
+        subgame_showcase_digest: subgame_a.showcase_digest,
+        subgame_deterministic,
+        layer_fixtures_run: layer_a.fixtures_run,
+        layer_total_dependency_edges: layer_a.total_dependency_edges,
+        layer_total_cycles_broken: layer_a.total_cycles_broken,
+        layer_all_invariants_passed: layer_a.all_invariants_passed,
+        layer_digest_hex: layer_a.digest_hex,
+        layer_deterministic,
+        perm_axes_covered: perm_a.axes_covered,
+        perm_unordered_t2_pairs_covered: perm_a.t2_verification.unordered_pairs_covered,
+        perm_ordered_t2_pairs_covered: perm_a.t2_verification.ordered_pairs_covered,
+        perm_politics_submodes_covered: perm_a.t2_verification.politics_submodes_covered,
+        perm_targeted_t3_triples_covered: perm_a.t3_verification.triples_covered,
+        perm_oracle_engines_verified: perm_a.oracle_parity.engines_verified,
+        perm_oracle_parity_bps: perm_a.oracle_parity.parity_bps,
+        perm_unverified_mismatches: perm_a.oracle_parity.unverified_mismatches,
+        perm_corpus_bridge_complete: perm_a.corpus_bridge.complete,
+        perm_xmage_cross_log_parity_passed: perm_a.xmage_oracle_bridge.cross_log_parity_passed,
+        perm_ratchet_passed: perm_a.ratchet_result.passed,
+        perm_report_digest_hex: perm_a.report_digest_hex,
+        perm_deterministic,
         pillar_digest,
     })
 }
