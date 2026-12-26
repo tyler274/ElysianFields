@@ -90,6 +90,12 @@ pub enum TcpNetError {
         /// Offending seat identifier.
         got: u8,
     },
+    /// Channel ID was not one of the recognized `CHANNEL_*` constants.
+    #[error("invalid channel id: {got}")]
+    InvalidChannelId {
+        /// Offending channel identifier.
+        got: u8,
+    },
     /// Frame payload exceeded the configured maximum byte length.
     #[error("payload too large: {actual} bytes exceeds max {max}")]
     PayloadTooLarge {
@@ -194,6 +200,7 @@ impl FrameHeader {
         validate_seat_id(seat_id)?;
 
         let channel_id = bytes[7];
+        validate_channel_id(channel_id)?;
         let seq = u64::from_le_bytes([
             bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
         ]);
@@ -229,6 +236,15 @@ pub fn validate_seat_id(seat_id: u8) -> Result<(), TcpNetError> {
         Ok(())
     } else {
         Err(TcpNetError::InvalidSeatId { got: seat_id })
+    }
+}
+
+/// Validates that `channel_id` is a recognized logical channel ([`CHANNEL_SYNC`] or [`CHANNEL_CONTROL`]).
+pub fn validate_channel_id(channel_id: u8) -> Result<(), TcpNetError> {
+    if channel_id == CHANNEL_SYNC || channel_id == CHANNEL_CONTROL {
+        Ok(())
+    } else {
+        Err(TcpNetError::InvalidChannelId { got: channel_id })
     }
 }
 
@@ -398,6 +414,7 @@ pub fn encode_raw_frame(
     max_payload_bytes: usize,
 ) -> Result<Vec<u8>, TcpNetError> {
     validate_seat_id(seat_id)?;
+    validate_channel_id(channel_id)?;
     if payload.len() > max_payload_bytes {
         return Err(TcpNetError::PayloadTooLarge {
             actual: payload.len(),
@@ -502,6 +519,9 @@ pub fn try_pop_frame(
     }
     if buf.len() >= 7 {
         validate_seat_id(buf[6])?;
+    }
+    if buf.len() >= 8 {
+        validate_channel_id(buf[7])?;
     }
     if buf.len() >= HEADER_PREFIX_LEN {
         let declared_len = u32::from_le_bytes([buf[24], buf[25], buf[26], buf[27]]) as usize;

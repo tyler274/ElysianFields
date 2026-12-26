@@ -12,10 +12,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::codec::{SERVER_SEAT_ID, TcpNetError, WireMessage, encode_wire_frame, try_pop_frame};
-use crate::types::{LobbySnapshot, PodCommandHandler, ServerConfig};
+use crate::types::{LobbySnapshot, PodCommandHandler, ServerConfig, ServerLimits};
 
 const READ_CHUNK_BYTES: usize = 4096;
 const MAX_FIELD_LEN: usize = 128;
+const MAX_OUTBOUND_BUF_MULTIPLIER: usize = 4;
 
 #[derive(Debug)]
 struct SeatAuth {
@@ -33,11 +34,16 @@ struct ClientConn {
     write_buf: Vec<u8>,
     next_seq: u64,
     last_client_seq: u64,
+    has_seen_client_seq: bool,
+    accepted_at: Instant,
+    last_rx_at: Instant,
     close_after_flush: bool,
+    force_drop: bool,
 }
 
 impl ClientConn {
     fn new(stream: TcpStream) -> Self {
+        let now = Instant::now();
         Self {
             stream,
             seat: None,
@@ -45,11 +51,16 @@ impl ClientConn {
             write_buf: Vec::new(),
             next_seq: 1,
             last_client_seq: 0,
+            has_seen_client_seq: false,
+            accepted_at: now,
+            last_rx_at: now,
             close_after_flush: false,
+            force_drop: false,
         }
     }
 
     fn queue_message(&mut self, msg: &WireMessage, max_payload_bytes: usize) {
+        let max_write_buf = max_payload_bytes.saturating_mul(MAX_OUTBOUND_BUF_MULTIPLIER);
         let seq = self.next_seq;
         match encode_wire_frame(
             SERVER_SEAT_ID,
@@ -59,10 +70,38 @@ impl ClientConn {
             max_payload_bytes,
         ) {
             Ok(bytes) => {
+                if self.write_buf.len().saturating_add(bytes.len()) > max_write_buf {
+                    eprintln!(
+                        "ef-commander-tcp-net: outbound write buffer cap ({max_write_buf} bytes) exceeded for seat {:?}; dropping slow reader",
+                        self.seat
+                    );
+                    self.force_drop = true;
+                    return;
+                }
                 self.next_seq = self.next_seq.saturating_add(1);
                 self.write_buf.extend_from_slice(&bytes);
             }
-            Err(_encode_err) => {
+            Err(encode_err) => {
+                eprintln!(
+                    "ef-commander-tcp-net: failed to encode outbound frame for seat {:?}: {encode_err}; closing connection",
+                    self.seat
+                );
+                if !matches!(msg, WireMessage::Error { .. }) {
+                    let err_msg = WireMessage::Error {
+                        message: format!("outbound frame encoding failed: {encode_err}"),
+                    };
+                    if let Ok(err_bytes) = encode_wire_frame(
+                        SERVER_SEAT_ID,
+                        seq,
+                        self.last_client_seq,
+                        &err_msg,
+                        max_payload_bytes,
+                    ) && self.write_buf.len().saturating_add(err_bytes.len()) <= max_write_buf
+                    {
+                        self.next_seq = self.next_seq.saturating_add(1);
+                        self.write_buf.extend_from_slice(&err_bytes);
+                    }
+                }
                 self.close_after_flush = true;
             }
         }
@@ -101,6 +140,7 @@ struct ServerShared {
 struct ReactorState<H: PodCommandHandler + Send + 'static> {
     listener: TcpListener,
     config: ServerConfig,
+    limits: ServerLimits,
     handler: H,
     shared: Arc<ServerShared>,
     conns: BTreeMap<u64, ClientConn>,
@@ -145,6 +185,10 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
         loop {
             match self.listener.accept() {
                 Ok((stream, _peer)) => {
+                    if self.conns.len() >= self.limits.max_concurrent_connections {
+                        drop(stream);
+                        continue;
+                    }
                     if stream.set_nonblocking(true).is_err() {
                         continue;
                     }
@@ -169,10 +213,24 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
         let mut incoming: Vec<(u64, u8, u64, WireMessage)> = Vec::new();
         let mut reject_msgs: Vec<(u64, String)> = Vec::new();
 
+        let now = Instant::now();
         for id in conn_ids {
             let Some(conn) = self.conns.get_mut(&id) else {
                 continue;
             };
+
+            // Reap idle or slow-drip unauthenticated connections (slowloris protection).
+            if conn.seat.is_none() && !self.limits.unauth_idle_timeout.is_zero() {
+                let idle_expired = now.saturating_duration_since(conn.last_rx_at)
+                    >= self.limits.unauth_idle_timeout;
+                let lifetime_expired = now.saturating_duration_since(conn.accepted_at)
+                    >= self.limits.unauth_idle_timeout.saturating_mul(2);
+                if idle_expired || lifetime_expired {
+                    reject_msgs.push((id, "unauthenticated connection timed out".to_string()));
+                    drop_list.push((id, false));
+                    continue;
+                }
+            }
 
             let mut buf = [0u8; READ_CHUNK_BYTES];
             let mut read_failed = false;
@@ -185,6 +243,7 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                     }
                     Ok(read_n) => {
                         did_work = true;
+                        conn.last_rx_at = Instant::now();
                         conn.read_buf.extend_from_slice(&buf[..read_n]);
                         // Cap buffer accumulation against unframed flooding while permitting coalesced frames.
                         if conn.read_buf.len()
@@ -210,14 +269,32 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 continue;
             }
 
-            // Decode as many complete EFNT frames as are buffered.
+            // Decode and validate all buffered EFNT frames for this connection before
+            // enqueuing any of them, preventing pipelined pre-error frames from executing.
             let mut frame_error: Option<String> = None;
+            let mut conn_incoming: Vec<(u64, u8, u64, WireMessage)> = Vec::new();
+            let mut pending_last_seq = conn.last_client_seq;
+            let mut pending_has_seq = conn.has_seen_client_seq;
             loop {
                 match try_pop_frame(&mut conn.read_buf, self.config.max_payload_bytes) {
                     Ok(Some(frame)) => {
                         did_work = true;
-                        conn.last_client_seq = frame.header.seq;
-                        incoming.push((id, frame.header.seat_id, frame.header.seq, frame.message));
+                        if pending_has_seq && frame.header.seq <= pending_last_seq {
+                            self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                            frame_error = Some(format!(
+                                "non-monotonic sequence number: got {}, expected > {pending_last_seq}",
+                                frame.header.seq
+                            ));
+                            break;
+                        }
+                        pending_has_seq = true;
+                        pending_last_seq = frame.header.seq;
+                        conn_incoming.push((
+                            id,
+                            frame.header.seat_id,
+                            frame.header.seq,
+                            frame.message,
+                        ));
                     }
                     Ok(None) => break,
                     Err(err) => {
@@ -233,6 +310,10 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 drop_list.push((id, true));
                 continue;
             }
+
+            conn.has_seen_client_seq = pending_has_seq;
+            conn.last_client_seq = pending_last_seq;
+            incoming.extend(conn_incoming);
 
             if graceful_eof {
                 drop_list.push((id, true));
@@ -271,6 +352,10 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
         let remaining_ids: Vec<u64> = self.conns.keys().copied().collect();
         for id in remaining_ids {
             if let Some(conn) = self.conns.get_mut(&id) {
+                if conn.force_drop {
+                    drop_list.push((id, true));
+                    continue;
+                }
                 match conn.flush() {
                     Ok(wrote) => {
                         did_work |= wrote;
@@ -524,13 +609,24 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
         };
         if let Some(seat) = conn.seat {
             let seat_idx = usize::from(seat);
+            let match_started = self.handler.is_match_started();
             let mut became_disconnected = false;
-            if let Some(seat_auth) = self.seats[seat_idx].as_mut()
+            if let Some(seat_auth) = self.seats[seat_idx].as_ref()
                 && seat_auth.conn_id == Some(conn_id)
             {
-                seat_auth.conn_id = None;
-                seat_auth.connected = false;
                 became_disconnected = true;
+            }
+            if became_disconnected {
+                if match_started {
+                    if let Some(seat_auth) = self.seats[seat_idx].as_mut() {
+                        seat_auth.conn_id = None;
+                        seat_auth.connected = false;
+                    }
+                } else {
+                    // Pre-start leave/disconnect frees the seat slot and clears its reconnect token.
+                    self.seats[seat_idx] = None;
+                    self.handler.on_leave(seat);
+                }
             }
             self.update_connected_count();
             if notify_peers && became_disconnected {
@@ -568,13 +664,29 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
         if lobby.pod_id.is_empty() {
             lobby.pod_id = self.config.pod_id.clone();
         }
+        let match_started = self.handler.is_match_started();
         for seat_view in &mut lobby.seats {
             let idx = usize::from(seat_view.seat);
-            if idx < self.seats.len()
-                && let Some(auth) = &self.seats[idx]
-            {
-                seat_view.connected = auth.connected;
-                seat_view.ready = auth.ready;
+            if idx < self.seats.len() {
+                if let Some(auth) = &self.seats[idx] {
+                    seat_view.connected = auth.connected;
+                    seat_view.ready = auth.ready;
+                } else if !match_started && !seat_view.is_bot {
+                    seat_view.connected = false;
+                    seat_view.ready = false;
+                }
+            }
+        }
+        if !match_started {
+            let host_is_active = lobby
+                .host_seat
+                .is_some_and(|hs| self.seats.get(usize::from(hs)).is_some_and(Option::is_some));
+            if !host_is_active {
+                lobby.host_seat = self
+                    .seats
+                    .iter()
+                    .enumerate()
+                    .find_map(|(idx, entry)| entry.as_ref().map(|_| idx as u8));
             }
         }
         lobby
@@ -704,10 +816,21 @@ impl LiveTcpPodServer {
         Self::bind_with_config(bind_addr, ServerConfig::default(), handler)
     }
 
-    /// Binds a real `TcpListener` on `bind_addr` with custom [`ServerConfig`].
+    /// Binds a real `TcpListener` on `bind_addr` with custom [`ServerConfig`]
+    /// and default [`ServerLimits`].
     pub fn bind_with_config<H: PodCommandHandler + Send + 'static>(
         bind_addr: SocketAddr,
         config: ServerConfig,
+        handler: H,
+    ) -> Result<Self, TcpNetError> {
+        Self::bind_with_config_and_limits(bind_addr, config, ServerLimits::default(), handler)
+    }
+
+    /// Binds a real `TcpListener` on `bind_addr` with custom [`ServerConfig`] and [`ServerLimits`].
+    pub fn bind_with_config_and_limits<H: PodCommandHandler + Send + 'static>(
+        bind_addr: SocketAddr,
+        config: ServerConfig,
+        limits: ServerLimits,
         handler: H,
     ) -> Result<Self, TcpNetError> {
         if !(1..=4).contains(&config.max_seats) {
@@ -719,6 +842,11 @@ impl LiveTcpPodServer {
         if config.max_payload_bytes == 0 {
             return Err(TcpNetError::Protocol(
                 "max_payload_bytes must be greater than zero".to_string(),
+            ));
+        }
+        if limits.max_concurrent_connections == 0 {
+            return Err(TcpNetError::Protocol(
+                "max_concurrent_connections must be greater than zero".to_string(),
             ));
         }
 
@@ -736,6 +864,7 @@ impl LiveTcpPodServer {
         let reactor = ReactorState {
             listener,
             config,
+            limits,
             handler,
             shared: Arc::clone(&shared),
             conns: BTreeMap::new(),

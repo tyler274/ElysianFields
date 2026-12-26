@@ -57,6 +57,37 @@ pub trait PodCommandHandler: Send + 'static {
     fn step_bots(&mut self) -> bool;
     /// Returns `true` once the match has transitioned out of the lobby phase.
     fn is_match_started(&self) -> bool;
+    /// Notifies the handler that `seat` vacated its slot before the match started.
+    ///
+    /// Default implementation is a no-op so existing handlers remain source-compatible.
+    fn on_leave(&mut self, _seat: u8) {}
+}
+
+/// Default maximum concurrent TCP connections permitted by [`crate::LiveTcpPodServer`].
+pub const DEFAULT_MAX_CONCURRENT_CONNECTIONS: usize = 32;
+
+/// Default idle timeout for unauthenticated TCP connections.
+pub const DEFAULT_UNAUTH_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Connection-rate and idle-timeout safeguards for [`crate::LiveTcpPodServer`].
+///
+/// Kept separate from [`ServerConfig`] so existing exhaustive `ServerConfig { ... }`
+/// initializers remain source-compatible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerLimits {
+    /// Maximum concurrent TCP connections accepted by the server (including unauthenticated).
+    pub max_concurrent_connections: usize,
+    /// Idle timeout before unauthenticated or partial-frame connections are reaped.
+    pub unauth_idle_timeout: Duration,
+}
+
+impl Default for ServerLimits {
+    fn default() -> Self {
+        Self {
+            max_concurrent_connections: DEFAULT_MAX_CONCURRENT_CONNECTIONS,
+            unauth_idle_timeout: DEFAULT_UNAUTH_IDLE_TIMEOUT,
+        }
+    }
 }
 
 /// Configuration for [`crate::LiveTcpPodServer`].
