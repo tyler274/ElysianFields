@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all twenty-one vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all twenty-two vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -91,6 +91,11 @@
 //!     banned spatial radius halving, dielectric specular boost, dual-TLAS zero-leak
 //!     ping-pong audit, extended PSR/hosiery routing, 2D envmap CDF NEE, and exact
 //!     VRPT ray-budget conservation (`ef-solari-lighting`)
+//! 22. Formal archetype ECS verification & GPU-resident sub-ECS swarms: static
+//!     concurrent & residual dirty-set conflict detection on `EfRenderGraph` and
+//!     `ef-live-client-loop`, 120-frame 1,024-token + 2,048-VFX SoA ping-pong
+//!     compaction soak, 48 B 16-byte-aligned `FrameStatGpu` ring, and exact arena
+//!     zero-leak conservation (`ef-ecs-verifier`, `ef-gpu-ecs-swarms`)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -149,6 +154,7 @@ use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
 };
+use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
     KANI_HARNESS_COUNT as FORMAL_KANI_HARNESS_COUNT, run_formal_proofs_showcase,
 };
@@ -158,6 +164,9 @@ use ef_game_shell::{
     build_headless_shell_app,
 };
 use ef_gpu_arena_verifier::run_gpu_arena_verifier_showcase;
+use ef_gpu_ecs_swarms::{
+    FRAME_STAT_GPU_BYTES, MAX_CPU_OVERHEAD_BPS, SHOWCASE_SOAK_FRAMES, run_gpu_ecs_swarm_showcase,
+};
 use ef_gpu_golden::{GpuBackendTarget, capture_golden_baseline, verify_against_goldens};
 use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, run_gpu_offscreen_showcase};
 use ef_hsr_planar_expansion::{
@@ -473,6 +482,9 @@ pub enum VerticalSliceError {
     /// Pillar 21 (Solari 0.20 Lighting & PSR: policy, dual-TLAS audit, PSR/hosiery, 2D CDF NEE & VRPT conservation) invariant failed.
     #[error("pillar 21 (solari 0.20 lighting) failed: {0}")]
     Solari020Lighting(String),
+    /// Pillar 22 (Formal ECS Verifier & GPU-Resident Sub-ECS Swarms) invariant failed.
+    #[error("pillar 22 (formal ecs and gpu swarms) failed: {0}")]
+    FormalEcsAndGpuSwarms(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -851,7 +863,41 @@ pub struct VerticalSliceReport {
     pub neural_rendering_frontier: NeuralRenderingFrontierReport,
     pub virtual_geometry_and_streaming: VirtualGeometryAndStreamingReport,
     pub solari_020_lighting: Solari020LightingReport,
+    pub formal_ecs_and_gpu_swarms: FormalEcsAndGpuSwarmsReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 22: Formal ECS Verification & GPU-Resident Sub-ECS Swarms
+/// (`ef-ecs-verifier`, `ef-gpu-ecs-swarms`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 22 JSON telemetry report."
+)]
+pub struct FormalEcsAndGpuSwarmsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub ecs_all_production_audits_sound: bool,
+    pub ecs_residual_detector_verified: bool,
+    pub ecs_render_graph_systems: usize,
+    pub ecs_live_client_loop_systems: usize,
+    pub ecs_remaining_dirty_markers: usize,
+    pub ecs_deterministic: bool,
+    pub swarm_soak_frames: u32,
+    pub swarm_peak_tokens: u32,
+    pub swarm_peak_vfx_particles: u32,
+    pub swarm_compaction_cycles: u32,
+    pub swarm_sync_barrier_count: u32,
+    pub swarm_max_cpu_overhead_bps: u32,
+    pub swarm_cpu_overhead_under_5pct: bool,
+    pub swarm_frame_stat_record_bytes: usize,
+    pub swarm_bulk_readback_calls: u64,
+    pub swarm_arena_conservation_ok: bool,
+    pub swarm_arena_leaked_bytes: u64,
+    pub swarm_deterministic: bool,
+    pub ecs_report_digest: u64,
+    pub swarm_report_digest: u64,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 21: Solari 0.20 Lighting & PSR (`ef-solari-lighting`).
@@ -1267,6 +1313,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let neural_rendering_frontier = run_pillar_19_neural_rendering_frontier()?;
     let virtual_geometry_and_streaming = run_pillar_20_virtual_geometry_and_streaming()?;
     let solari_020_lighting = run_pillar_21_solari_020_lighting()?;
+    let formal_ecs_and_gpu_swarms = run_pillar_22_formal_ecs_and_gpu_swarms()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -1304,7 +1351,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && virtual_geometry_and_streaming.status == PillarStatus::Passed
         && virtual_geometry_and_streaming.passed
         && solari_020_lighting.status == PillarStatus::Passed
-        && solari_020_lighting.passed;
+        && solari_020_lighting.passed
+        && formal_ecs_and_gpu_swarms.status == PillarStatus::Passed
+        && formal_ecs_and_gpu_swarms.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -1330,6 +1379,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         neural_rendering_frontier,
         virtual_geometry_and_streaming,
         solari_020_lighting,
+        formal_ecs_and_gpu_swarms,
         all_pillars_passed,
     })
 }
@@ -5345,6 +5395,84 @@ fn run_pillar_21_solari_020_lighting() -> Result<Solari020LightingReport, Vertic
         vrpt_visible_skinned_clusters: report_a.vrpt_budget.visible_skinned_clusters,
         showcase_deterministic,
         report_digest: report_a.report_digest,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_22_formal_ecs_and_gpu_swarms()
+-> Result<FormalEcsAndGpuSwarmsReport, VerticalSliceError> {
+    let ecs_a = run_ecs_verifier_showcase();
+    let ecs_b = run_ecs_verifier_showcase();
+    let ecs_deterministic = ecs_a == ecs_b;
+
+    let swarm_a = run_gpu_ecs_swarm_showcase()
+        .map_err(|err| VerticalSliceError::FormalEcsAndGpuSwarms(err.to_string()))?;
+    let swarm_b = run_gpu_ecs_swarm_showcase()
+        .map_err(|err| VerticalSliceError::FormalEcsAndGpuSwarms(err.to_string()))?;
+    let swarm_deterministic = swarm_a == swarm_b;
+
+    let ecs_remaining_dirty_markers = ecs_a.render_graph_audit.bevy_probe.remaining_dirty_markers
+        + ecs_a
+            .live_client_loop_audit
+            .bevy_probe
+            .remaining_dirty_markers;
+    let ecs_ok = ecs_deterministic
+        && ecs_a.all_production_audits_sound
+        && ecs_a.residual_detector_verified
+        && ecs_remaining_dirty_markers == 0;
+
+    let swarm_cpu_overhead_under_5pct = swarm_a.max_cpu_overhead_bps < MAX_CPU_OVERHEAD_BPS
+        && swarm_a.mean_cpu_overhead_bps < MAX_CPU_OVERHEAD_BPS;
+    let swarm_arena_conservation_ok =
+        swarm_a.arena_audit.conservation_verified && swarm_a.arena_audit.leaked_bytes == 0;
+    let swarm_ok = swarm_deterministic
+        && swarm_a.soak_frames == SHOWCASE_SOAK_FRAMES
+        && swarm_a.peak_tokens >= 1_024
+        && swarm_a.peak_vfx_particles >= 2_048
+        && swarm_a.compaction_cycles == SHOWCASE_SOAK_FRAMES
+        && swarm_a.frame_stat_record_bytes == FRAME_STAT_GPU_BYTES
+        && swarm_a.bulk_readback_calls == 1
+        && swarm_cpu_overhead_under_5pct
+        && swarm_arena_conservation_ok;
+
+    let passed = ecs_ok && swarm_ok;
+    if !passed {
+        return Err(VerticalSliceError::FormalEcsAndGpuSwarms(format!(
+            "pillar 22 failed: ecs_ok={ecs_ok} (det={ecs_deterministic}, prod={}, res={}, dirty={ecs_remaining_dirty_markers}), swarm_ok={swarm_ok} (det={swarm_deterministic}, cpu_ok={swarm_cpu_overhead_under_5pct}, arena_ok={swarm_arena_conservation_ok})",
+            ecs_a.all_production_audits_sound, ecs_a.residual_detector_verified
+        )));
+    }
+
+    let pillar_digest =
+        fnv1a_64(format!("{}|{}|{passed}", ecs_a.report_digest, swarm_a.report_digest).as_bytes());
+
+    Ok(FormalEcsAndGpuSwarmsReport {
+        status: if passed {
+            PillarStatus::Passed
+        } else {
+            PillarStatus::Failed
+        },
+        passed,
+        ecs_all_production_audits_sound: ecs_a.all_production_audits_sound,
+        ecs_residual_detector_verified: ecs_a.residual_detector_verified,
+        ecs_render_graph_systems: ecs_a.render_graph_audit.system_count,
+        ecs_live_client_loop_systems: ecs_a.live_client_loop_audit.system_count,
+        ecs_remaining_dirty_markers,
+        ecs_deterministic,
+        swarm_soak_frames: swarm_a.soak_frames,
+        swarm_peak_tokens: swarm_a.peak_tokens,
+        swarm_peak_vfx_particles: swarm_a.peak_vfx_particles,
+        swarm_compaction_cycles: swarm_a.compaction_cycles,
+        swarm_sync_barrier_count: swarm_a.sync_barrier_count,
+        swarm_max_cpu_overhead_bps: swarm_a.max_cpu_overhead_bps,
+        swarm_cpu_overhead_under_5pct,
+        swarm_frame_stat_record_bytes: swarm_a.frame_stat_record_bytes,
+        swarm_bulk_readback_calls: swarm_a.bulk_readback_calls,
+        swarm_arena_conservation_ok,
+        swarm_arena_leaked_bytes: swarm_a.arena_audit.leaked_bytes,
+        swarm_deterministic,
+        ecs_report_digest: ecs_a.report_digest,
+        swarm_report_digest: swarm_a.report_digest,
         pillar_digest,
     })
 }

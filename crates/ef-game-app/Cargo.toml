@@ -47,9 +47,11 @@ ef-cloth-hair-sim = { workspace = true }
 ef-commander-ai-playtest = { workspace = true }
 ef-commander-lobby = { workspace = true }
 ef-currency-wars = { workspace = true }
+ef-ecs-verifier = { workspace = true }
 ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
 ef-gpu-arena-verifier = { workspace = true }
+ef-gpu-ecs-swarms = { workspace = true }
 ef-gpu-golden = { workspace = true }
 ef-gpu-offscreen = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }

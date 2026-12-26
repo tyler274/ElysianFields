@@ -177,4 +177,7 @@ jobs:
           set -euo pipefail
           LEAN_BIN="${HOME}/.cache/ef-lean4/4.35.0/bin/lean"
           "${LEAN_BIN}" --version
-          "${LEAN_BIN}" formal/lean/HosieryAndRestirBounds.lean
+          for f in formal/lean/*.lean; do
+            echo "=== ${f} ==="
+            "${LEAN_BIN}" "${f}"
+          done
