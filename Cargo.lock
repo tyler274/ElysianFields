@@ -2585,6 +2585,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-card-renderer-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-card-summon-3d-fx"
 version = "0.1.0"
 dependencies = [
@@ -2869,6 +2878,15 @@ dependencies = [
  "ef-mtg-catalog-scale",
  "ef-mtg-corpus",
  "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-crossplatform-perf-hud"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3703,6 +3721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-mechanic-explainer"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-meta-progression"
 version = "0.1.0"
 dependencies = [
@@ -4281,6 +4308,16 @@ dependencies = [
  "ef-net-transport",
  "ef-spectator-broadcast-ui",
  "ef-stage3d-theater-player",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-rich-card-text"
+version = "0.1.0"
+dependencies = [
+ "ef-crossplatform-perf-hud",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
