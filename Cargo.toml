@@ -154,6 +154,7 @@ members = [
     "crates/ef-live-release-gate",
     "crates/ef-commander-live-session",
     "crates/ef-commander-tcp-net",
+    "crates/ef-commander-dedicated-server",
     "crates/ef-arena-gui-state",
     "crates/ef-arena-bevy-gui",
     "crates/ef-arena-gui-e2e",
@@ -316,6 +317,7 @@ ef-diff-triad-harness = { path = "crates/ef-diff-triad-harness" }
 ef-live-release-gate = { path = "crates/ef-live-release-gate" }
 ef-commander-live-session = { path = "crates/ef-commander-live-session" }
 ef-commander-tcp-net = { path = "crates/ef-commander-tcp-net" }
+ef-commander-dedicated-server = { path = "crates/ef-commander-dedicated-server" }
 ef-arena-gui-state = { path = "crates/ef-arena-gui-state" }
 ef-arena-bevy-gui = { path = "crates/ef-arena-bevy-gui" }
 ef-arena-gui-e2e = { path = "crates/ef-arena-gui-e2e" }
