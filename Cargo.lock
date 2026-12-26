@@ -2700,6 +2700,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-combat-choreography-ux"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-commander-ai-playtest"
 version = "0.1.0"
 dependencies = [
@@ -2904,6 +2913,15 @@ dependencies = [
 
 [[package]]
 name = "ef-currency-wars-market"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-deck-collection-manager"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -4172,6 +4190,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-procedural-card-art"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-public-site"
 version = "0.1.0"
 dependencies = [
@@ -4558,6 +4585,15 @@ dependencies = [
  "ef-arena-telemetry-hud",
  "ef-interactive-duel",
  "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-turn-phase-cinema-ux"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
