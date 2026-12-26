@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use ef_commander_tcp_net::{
     CHANNEL_CONTROL, ClientNetEvent, CommanderTcpNetShowcaseReport, FRAME_MAGIC, FrameHeader,
     HEADER_LEN, LiveTcpClient, LiveTcpPodServer, LobbySeat, LobbySnapshot, MAX_PAYLOAD_BYTES,
-    PROTOCOL_VERSION, PodCommandHandler, SERVER_SEAT_ID, ServerConfig, TcpNetError, WireMessage,
-    compute_frame_checksum, decode_raw_frame, decode_wire_frame, encode_raw_frame,
+    PROTOCOL_VERSION, PodCommandHandler, SERVER_SEAT_ID, ServerConfig, ServerLimits, TcpNetError,
+    WireMessage, compute_frame_checksum, decode_raw_frame, decode_wire_frame, encode_raw_frame,
     encode_wire_frame, run_commander_tcp_net_showcase, run_commander_tcp_net_showcase_json,
     try_pop_frame,
 };
@@ -879,6 +879,352 @@ fn server_rejects_invalid_config_values() {
         )
         .is_err()
     );
+
+    let bad_limits = ServerLimits {
+        max_concurrent_connections: 0,
+        ..ServerLimits::default()
+    };
+    assert!(
+        LiveTcpPodServer::bind_with_config_and_limits(
+            localhost_ephemeral(),
+            ServerConfig::default(),
+            bad_limits,
+            TestPodHandler::default()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn codec_rejects_invalid_channel_id() {
+    let err = encode_raw_frame(0, 99, 1, 0, b"{}", MAX_PAYLOAD_BYTES).unwrap_err();
+    assert!(matches!(err, TcpNetError::InvalidChannelId { got: 99 }));
+
+    let mut encoded =
+        encode_wire_frame(0, 1, 0, &WireMessage::Ping { nonce: 5 }, MAX_PAYLOAD_BYTES).unwrap();
+    encoded[7] = 42;
+    let err = decode_raw_frame(&encoded, MAX_PAYLOAD_BYTES).unwrap_err();
+    assert!(matches!(err, TcpNetError::InvalidChannelId { got: 42 }));
+
+    let mut stream_buf = encoded;
+    let err = try_pop_frame(&mut stream_buf, MAX_PAYLOAD_BYTES).unwrap_err();
+    assert!(matches!(err, TcpNetError::InvalidChannelId { got: 42 }));
+}
+
+#[derive(Default)]
+struct LeaveAwarePodHandler {
+    seats: Vec<LobbySeat>,
+    match_started: bool,
+    oversized_snapshot: bool,
+}
+
+impl PodCommandHandler for LeaveAwarePodHandler {
+    fn on_join(&mut self, seat: u8, name: String, deck_id: String) -> Result<(), String> {
+        if self.seats.iter().any(|s| s.seat == seat) {
+            return Err(format!("duplicate seat {seat}"));
+        }
+        self.seats.push(LobbySeat {
+            seat,
+            name,
+            deck_id,
+            connected: true,
+            ready: false,
+            is_bot: false,
+        });
+        self.seats.sort_by_key(|s| s.seat);
+        Ok(())
+    }
+
+    fn on_leave(&mut self, seat: u8) {
+        self.seats.retain(|s| s.seat != seat);
+    }
+
+    fn on_start_match(&mut self, requester_seat: u8) -> Result<(), String> {
+        let host = self.seats.first().map(|s| s.seat).unwrap_or(0);
+        if requester_seat != host {
+            return Err(format!("only host seat {host} may start"));
+        }
+        self.match_started = true;
+        Ok(())
+    }
+
+    fn on_command(&mut self, _seat: u8, payload_json: &str) -> Result<(), String> {
+        if payload_json.contains("huge") {
+            self.oversized_snapshot = true;
+        }
+        Ok(())
+    }
+
+    fn snapshot_json_for_seat(&self, seat: u8) -> String {
+        if self.oversized_snapshot {
+            format!("{{\"seat\":{seat},\"blob\":\"{}\"}}", "x".repeat(512))
+        } else {
+            format!("{{\"seat\":{seat}}}")
+        }
+    }
+
+    fn lobby_snapshot(&self) -> LobbySnapshot {
+        LobbySnapshot {
+            pod_id: "leave-pod".to_string(),
+            max_seats: 4,
+            host_seat: self.seats.first().map(|s| s.seat),
+            match_started: self.match_started,
+            seats: self.seats.clone(),
+        }
+    }
+
+    fn step_bots(&mut self) -> bool {
+        false
+    }
+
+    fn is_match_started(&self) -> bool {
+        self.match_started
+    }
+}
+
+#[test]
+fn server_pre_start_join_leave_churn_20_cycles_and_host_promotion() {
+    let mut server = LiveTcpPodServer::bind(localhost_ephemeral(), LeaveAwarePodHandler::default())
+        .expect("bind failed");
+    let addr = server.local_addr();
+
+    // 20 rapid pre-start join/leave cycles must reuse slot 0 cleanly every time.
+    let mut last_token = String::new();
+    for cycle in 0..20 {
+        let (mut c, seat, token) = join_client(addr, &format!("Churn{cycle}"), "deck");
+        assert_eq!(seat, 0);
+        last_token = token;
+        c.send_leave().unwrap();
+        c.disconnect();
+        wait_until(TIMEOUT, || server.connected_seat_count() == 0);
+    }
+
+    // Old pre-start token must be invalidated once the seat was freed.
+    let mut stale = LiveTcpClient::connect_with_timeout(addr, TIMEOUT).unwrap();
+    stale.send_reconnect(0, &last_token).unwrap();
+    let err = wait_for(&mut stale, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::Error { .. })
+    });
+    assert!(matches!(err, ClientNetEvent::Error { message } if message.contains("token")));
+    stale.disconnect();
+
+    // Host leaving pre-start promotes next seated human.
+    let (mut h0, s0, _) = join_client(addr, "Host0", "deck_a");
+    let (mut h1, s1, _) = join_client(addr, "Guest1", "deck_b");
+    assert_eq!((s0, s1), (0, 1));
+    h0.disconnect();
+    let promoted = wait_for(
+        &mut h1,
+        TIMEOUT,
+        |e| matches!(e, ClientNetEvent::LobbyUpdated(l) if l.host_seat == Some(1)),
+    );
+    assert!(matches!(
+        promoted,
+        ClientNetEvent::LobbyUpdated(l) if l.host_seat == Some(1) && l.seats.len() == 1
+    ));
+
+    h1.disconnect();
+    server.shutdown();
+}
+
+#[test]
+fn server_enforces_unauth_connection_cap_and_idle_timeout() {
+    let limits = ServerLimits {
+        max_concurrent_connections: 2,
+        unauth_idle_timeout: Duration::from_millis(120),
+    };
+    let mut server = LiveTcpPodServer::bind_with_config_and_limits(
+        localhost_ephemeral(),
+        ServerConfig::default(),
+        limits,
+        TestPodHandler::default(),
+    )
+    .expect("bind failed");
+    let addr = server.local_addr();
+
+    // Hold 2 partial-frame unauthenticated connections (hits cap = 2).
+    let mut slow1 = TcpStream::connect_timeout(&addr, TIMEOUT).unwrap();
+    let mut slow2 = TcpStream::connect_timeout(&addr, TIMEOUT).unwrap();
+    slow1.set_read_timeout(Some(TIMEOUT)).unwrap();
+    slow2.set_read_timeout(Some(TIMEOUT)).unwrap();
+    slow1.write_all(b"EFNT\x01\x00\xff\x03\x01\x00").unwrap();
+    slow2.write_all(b"EFNT\x01\x00\xff\x03\x01\x00").unwrap();
+
+    // Give reactor a moment to accept both slowloris sockets.
+    std::thread::sleep(Duration::from_millis(30));
+
+    // A 3rd connection while at cap must be dropped promptly.
+    if let Ok(mut excess) = TcpStream::connect_timeout(&addr, TIMEOUT) {
+        excess
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let mut buf = [0u8; 64];
+        let closed = match excess.read(&mut buf) {
+            Ok(0) => true,
+            Err(e) => matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::UnexpectedEof
+            ),
+            Ok(_) => false,
+        };
+        assert!(closed, "excess connection above cap must be rejected");
+    }
+
+    // Wait for unauth_idle_timeout to reap the two partial-frame sockets.
+    std::thread::sleep(Duration::from_millis(220));
+    let (mut legit, seat, _) = join_client(addr, "Legit", "deck");
+    assert_eq!(seat, 0);
+
+    legit.disconnect();
+    server.shutdown();
+}
+
+#[test]
+fn server_rejects_invalid_channel_and_non_monotonic_seq() {
+    let mut server = LiveTcpPodServer::bind(localhost_ephemeral(), TestPodHandler::default())
+        .expect("bind failed");
+    let addr = server.local_addr();
+
+    // 1. Bogus channel ID (99) rejected fail-closed.
+    {
+        let mut raw = TcpStream::connect_timeout(&addr, TIMEOUT).unwrap();
+        raw.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let payload = serde_json::to_vec(&WireMessage::Ping { nonce: 1 }).unwrap();
+        let mut bad = vec![0u8; HEADER_LEN + payload.len()];
+        bad[0..4].copy_from_slice(&FRAME_MAGIC);
+        bad[4..6].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+        bad[6] = SERVER_SEAT_ID;
+        bad[7] = 99;
+        bad[8..16].copy_from_slice(&1u64.to_le_bytes());
+        bad[24..28].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+        bad[HEADER_LEN..].copy_from_slice(&payload);
+        raw.write_all(&bad).unwrap();
+        let mut resp = [0u8; 512];
+        let n = raw.read(&mut resp).unwrap();
+        let frame = decode_wire_frame(&resp[..n], MAX_PAYLOAD_BYTES).unwrap();
+        assert!(
+            matches!(frame.message, WireMessage::Error { message } if message.contains("channel"))
+        );
+    }
+
+    // 2. Replayed seq and decreasing seq rejected fail-closed.
+    for (label, second_seq) in [("replay", 1u64), ("decreasing", 0u64)] {
+        let mut raw = TcpStream::connect_timeout(&addr, TIMEOUT).unwrap();
+        raw.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let f1 = encode_wire_frame(
+            SERVER_SEAT_ID,
+            1,
+            0,
+            &WireMessage::Ping { nonce: 10 },
+            MAX_PAYLOAD_BYTES,
+        )
+        .unwrap();
+        raw.write_all(&f1).unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 512];
+        let n = raw.read(&mut chunk).unwrap();
+        buf.extend_from_slice(&chunk[..n]);
+        let pong = try_pop_frame(&mut buf, MAX_PAYLOAD_BYTES).unwrap().unwrap();
+        assert!(matches!(pong.message, WireMessage::Pong { nonce: 10 }));
+
+        let f2 = encode_wire_frame(
+            SERVER_SEAT_ID,
+            second_seq,
+            0,
+            &WireMessage::Ping { nonce: 11 },
+            MAX_PAYLOAD_BYTES,
+        )
+        .unwrap();
+        raw.write_all(&f2).unwrap();
+        let n2 = raw.read(&mut chunk).unwrap();
+        buf.extend_from_slice(&chunk[..n2]);
+        let err_frame = try_pop_frame(&mut buf, MAX_PAYLOAD_BYTES).unwrap().unwrap();
+        assert!(
+            matches!(err_frame.message, WireMessage::Error { ref message } if message.contains("monotonic")),
+            "{label} expected monotonic error, got {:?}",
+            err_frame.message
+        );
+    }
+
+    server.shutdown();
+}
+
+#[test]
+fn server_discards_pipelined_pre_error_frames_in_batch() {
+    let mut server = LiveTcpPodServer::bind(localhost_ephemeral(), LeaveAwarePodHandler::default())
+        .expect("bind failed");
+    let addr = server.local_addr();
+
+    let mut batch = encode_wire_frame(
+        SERVER_SEAT_ID,
+        1,
+        0,
+        &WireMessage::Join {
+            name: "BatchAttacker".to_string(),
+            deck_id: "deck".to_string(),
+        },
+        MAX_PAYLOAD_BYTES,
+    )
+    .unwrap();
+    batch.extend_from_slice(b"BAD!garbage");
+
+    let mut raw = TcpStream::connect_timeout(&addr, TIMEOUT).unwrap();
+    raw.set_read_timeout(Some(TIMEOUT)).unwrap();
+    raw.write_all(&batch).unwrap();
+    raw.flush().unwrap();
+
+    let mut resp = [0u8; 512];
+    let n = raw.read(&mut resp).unwrap();
+    let frame = decode_wire_frame(&resp[..n], MAX_PAYLOAD_BYTES).unwrap();
+    assert!(matches!(frame.message, WireMessage::Error { .. }));
+
+    // The pipelined Join MUST NOT have executed.
+    assert_eq!(server.connected_seat_count(), 0);
+    assert!(server.rejected_frame_count() >= 1);
+
+    // Seat 0 must still be completely free for a legitimate player.
+    let (mut legit, seat, _) = join_client(addr, "Legit", "deck");
+    assert_eq!(seat, 0);
+    legit.disconnect();
+    server.shutdown();
+}
+
+#[test]
+fn server_emits_error_on_oversized_outbound_frame() {
+    let cfg = ServerConfig {
+        max_payload_bytes: 384,
+        ..ServerConfig::default()
+    };
+    let mut server = LiveTcpPodServer::bind_with_config(
+        localhost_ephemeral(),
+        cfg,
+        LeaveAwarePodHandler::default(),
+    )
+    .expect("bind failed");
+    let addr = server.local_addr();
+
+    let mut c0 = LiveTcpClient::connect_with_max_payload(addr, TIMEOUT, 384).unwrap();
+    c0.send_join("Host", "deck").unwrap();
+    wait_for(&mut c0, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::Connected { seat: 0, .. })
+    });
+    c0.send_start_match().unwrap();
+    wait_for(&mut c0, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::MatchStarted { .. })
+    });
+
+    c0.send_command_json(r#"{"action":"huge"}"#).unwrap();
+    let ev = wait_for(&mut c0, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::Error { .. })
+    });
+    assert!(
+        matches!(ev, ClientNetEvent::Error { ref message } if message.contains("outbound frame encoding failed")),
+        "expected explicit outbound encoding error, got {ev:?}"
+    );
+    wait_until(TIMEOUT, || !c0.is_connected());
+    server.shutdown();
 }
 
 #[test]

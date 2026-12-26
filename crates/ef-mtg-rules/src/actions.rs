@@ -662,6 +662,36 @@ impl GameEngine {
         self.state.continuous_effects.push(effect);
     }
 
+    /// Returns `true` if `object_id` is currently a creature on the battlefield (respecting Layer 4).
+    #[must_use]
+    pub fn is_effective_creature(&self, object_id: ObjectId) -> bool {
+        let Some(perm) = self.state.game.permanents.get(&object_id) else {
+            return false;
+        };
+        let Some(eff) = self.effective_characteristics(object_id) else {
+            return false;
+        };
+        if eff.types.iter().any(|t| t.eq_ignore_ascii_case("Creature")) {
+            return true;
+        }
+        let type_modified = self.state.continuous_effects.iter().any(|ce| {
+            ce.target == object_id
+                && matches!(
+                    ce.effect,
+                    EffectModification::RemoveType(_) | EffectModification::SetTypes(_)
+                )
+        });
+        if type_modified {
+            return false;
+        }
+        perm.is_creature
+            && self
+                .state
+                .objects
+                .get(&object_id)
+                .is_some_and(|m| m.kind == CardKind::Creature)
+    }
+
     /// Evaluates CR 613 effective characteristics for a permanent on the battlefield.
     #[must_use]
     pub fn effective_characteristics(
@@ -1264,6 +1294,7 @@ impl GameEngine {
         let mut outcomes = Vec::new();
         let mut remaining_sbas = Vec::new();
 
+        let mut losing_players = Vec::new();
         for sba in sbas {
             if let SbaAction::DestroyPermanent { object_id, .. } = sba {
                 let Some(outcome) = self.destroy_creature_with_replacements(object_id) else {
@@ -1272,12 +1303,34 @@ impl GameEngine {
                 outcomes.push(outcome);
                 applied_sbas.push(sba);
             } else {
+                if let SbaAction::PlayerLoses { player, reason } = sba {
+                    losing_players.push((player, reason));
+                }
                 applied_sbas.push(sba);
                 remaining_sbas.push(sba);
             }
         }
 
-        if !remaining_sbas.is_empty() {
+        if !losing_players.is_empty() {
+            // Mark all simultaneous SBA losses before CR 800.4a cleanup and turn/priority handoff.
+            let was_active_lost = losing_players
+                .iter()
+                .any(|(player, _)| self.state.game.turn_order.active_player() == *player);
+            let held_priority_lost = losing_players
+                .iter()
+                .find(|(player, _)| self.state.game.priority.holder() == Some(*player))
+                .map(|(player, _)| *player);
+            for &(player, reason) in &losing_players {
+                if let Some(pstate) = self.state.game.players.get_mut(&player) {
+                    pstate.status = PlayerStatus::Lost(reason);
+                }
+                self.state.game.turn_order.mark_eliminated(player);
+            }
+            for &(player, _) in &losing_players {
+                self.cleanup_eliminated_player_objects(player);
+            }
+            self.handoff_after_eliminations(was_active_lost, held_priority_lost);
+        } else if !remaining_sbas.is_empty() {
             self.state.game.apply_sba(&remaining_sbas);
         }
 
@@ -1362,27 +1415,7 @@ impl GameEngine {
     }
 
     fn execute_combat_damage(&mut self) -> CombatResolutionSummary {
-        let mut creatures: BTreeMap<ObjectId, CombatCreature> = BTreeMap::new();
-        for (&obj_id, perm) in &self.state.game.permanents {
-            if let Some(eff) = self.effective_characteristics(obj_id)
-                && let Some(meta) = self.state.objects.get(&obj_id)
-            {
-                let _ = creatures.insert(
-                    obj_id,
-                    CombatCreature {
-                        object_id: obj_id,
-                        controller: eff.controller,
-                        power: eff.power,
-                        toughness: eff.toughness,
-                        marked_damage: perm.marked_damage,
-                        tapped_state: perm.tapped_state,
-                        summoning_sickness: meta.summoning_sickness,
-                        commander_status: meta.commander_status,
-                        keywords: eff.keywords,
-                    },
-                );
-            }
-        }
+        let mut creatures = self.build_combat_creatures();
 
         let summary = resolve_combat_damage(
             &self.state.current_attackers,
@@ -1629,7 +1662,12 @@ impl GameEngine {
             return ActionLegality::Illegal(IllegalityReason::ObjectNotInZone);
         };
         if !meta.mana_production.contains(&color) {
-            return ActionLegality::Illegal(IllegalityReason::InvalidTarget);
+            let mut missing_colored = BTreeMap::new();
+            let _ = missing_colored.insert(color, 1);
+            return ActionLegality::Illegal(IllegalityReason::InsufficientMana {
+                missing_generic: 0,
+                missing_colored,
+            });
         }
         if meta.kind == CardKind::Creature
             && meta.summoning_sickness == SummoningSickness::Sick
@@ -1782,6 +1820,26 @@ impl GameEngine {
         if self.state.game.phase != Phase::Combat(CombatStep::DeclareBlockers) {
             return ActionLegality::Illegal(IllegalityReason::WrongPhaseForSorcerySpeed);
         }
+        if self.state.game.turn_order.active_player() == player {
+            return ActionLegality::Illegal(IllegalityReason::NotYourPriority);
+        }
+        if !self.state.current_attackers.is_empty()
+            && !self
+                .state
+                .current_attackers
+                .iter()
+                .any(|decl| decl.defender == player)
+        {
+            return ActionLegality::Illegal(IllegalityReason::NotYourPriority);
+        }
+        if declarations.iter().any(|decl| {
+            self.state
+                .current_blockers
+                .iter()
+                .any(|existing| existing.blocker == decl.blocker)
+        }) {
+            return ActionLegality::Illegal(IllegalityReason::InvalidTarget);
+        }
         let creatures = self.build_combat_creatures();
         match validate_blockers(
             player,
@@ -1815,6 +1873,9 @@ impl GameEngine {
     fn build_combat_creatures(&self) -> BTreeMap<ObjectId, CombatCreature> {
         let mut creatures = BTreeMap::new();
         for (&obj_id, perm) in &self.state.game.permanents {
+            if !self.is_effective_creature(obj_id) {
+                continue;
+            }
             let Some(eff) = self.effective_characteristics(obj_id) else {
                 continue;
             };
@@ -1997,11 +2058,18 @@ impl GameEngine {
     }
 
     fn execute_concede(&mut self, player: PlayerId) {
+        let was_active = self.state.game.turn_order.active_player() == player;
+        let held_priority = (self.state.game.priority.holder() == Some(player)).then_some(player);
         if let Some(pstate) = self.state.game.players.get_mut(&player) {
             pstate.status = PlayerStatus::Lost(LossReason::Conceded);
         }
         self.state.game.turn_order.mark_eliminated(player);
+        self.cleanup_eliminated_player_objects(player);
+        self.handoff_after_eliminations(was_active, held_priority);
+    }
 
+    /// Applies CR 800.4a cleanup for a player who has left the game (via concede or SBA).
+    fn cleanup_eliminated_player_objects(&mut self, player: PlayerId) {
         // CR 800.4a: All objects owned by the departing player leave the game, and
         // control-changing effects giving that player control of other objects end.
         let mut owned_permanents = Vec::new();
@@ -2089,22 +2157,37 @@ impl GameEngine {
                 && !owned_set.contains(&decl.blocker)
                 && !returned_set.contains(&decl.blocker)
         });
+    }
 
-        // Hand priority/turn cleanly to the next active seat so the game never deadlocks.
-        if self.winner().is_none() {
-            let was_active = self.state.game.turn_order.active_player() == player;
-            let held_priority = self.state.game.priority.holder() == Some(player);
-            if was_active {
-                if let Some(next_active) = self.state.game.turn_order.advance_turn() {
-                    let _ = self.state.land_drops_used.insert(next_active, 0);
-                    self.state.game.priority.grant_to_active(next_active);
+    /// Hands turn/priority cleanly to the next active seat after player elimination(s).
+    fn handoff_after_eliminations(&mut self, was_active: bool, held_priority_by: Option<PlayerId>) {
+        if self.winner().is_some() {
+            return;
+        }
+        if was_active {
+            if let Some(next_active) = self.state.game.turn_order.advance_turn() {
+                self.state.current_attackers.clear();
+                self.state.current_blockers.clear();
+                for pstate in self.state.game.players.values_mut() {
+                    pstate.mana_pool.empty_on_step_end();
                 }
-            } else if held_priority
-                && let Some(next_player) =
-                    next_active_seat_after(&self.state.game.turn_order, player)
-            {
-                self.state.game.priority.grant_to_active(next_player);
+                self.state.game.phase = Phase::Beginning(BeginningStep::Untap);
+                for (obj_id, perm) in &mut self.state.game.permanents {
+                    if perm.controller == next_active {
+                        perm.tapped_state = TapState::Untapped;
+                        if let Some(meta) = self.state.objects.get_mut(obj_id) {
+                            meta.summoning_sickness = SummoningSickness::Ready;
+                        }
+                    }
+                }
+                let _ = self.state.land_drops_used.insert(next_active, 0);
+                self.state.game.priority.grant_to_active(next_active);
             }
+        } else if let Some(lost_holder) = held_priority_by
+            && let Some(next_player) =
+                next_active_seat_after(&self.state.game.turn_order, lost_holder)
+        {
+            self.state.game.priority.grant_to_active(next_player);
         }
     }
 

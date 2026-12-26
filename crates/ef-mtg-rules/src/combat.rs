@@ -62,6 +62,9 @@ pub enum CommanderStatus {
 }
 
 /// Snapshot of a creature participating in combat validation or damage resolution.
+///
+/// Callers must only populate combat maps with creature permanents (non-creatures
+/// such as lands or non-creature artifacts may not attack or block per CR 508.1a / CR 509.1a).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CombatCreature {
     /// Unique object identifier of the creature.
@@ -259,6 +262,9 @@ pub struct CombatResolutionSummary {
 }
 
 /// Validates attacker declarations against CR 508.1, summoning sickness, defender, and tap state.
+///
+/// `creatures` must contain only creature permanents (CR 508.1a); non-creatures are rejected
+/// with [`AttackValidationError::UnknownAttacker`].
 pub fn validate_attackers(
     active_player: PlayerId,
     declarations: &[AttackerDeclaration],
@@ -299,6 +305,9 @@ pub fn validate_attackers(
 }
 
 /// Validates blocker declarations against CR 509.1, flying/reach, menace, controller, and tap state.
+///
+/// `creatures` must contain only creature permanents (CR 509.1a); non-creatures are rejected
+/// with [`BlockValidationError::UnknownBlocker`].
 pub fn validate_blockers(
     defending_player: PlayerId,
     attackers: &[AttackerDeclaration],

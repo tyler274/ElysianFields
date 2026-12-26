@@ -155,6 +155,8 @@ members = [
     "crates/ef-commander-live-session",
     "crates/ef-commander-tcp-net",
     "crates/ef-arena-gui-state",
+    "crates/ef-arena-bevy-gui",
+    "crates/ef-arena-gui-e2e",
 ]
 
 [workspace.package]
@@ -310,6 +312,8 @@ ef-live-release-gate = { path = "crates/ef-live-release-gate" }
 ef-commander-live-session = { path = "crates/ef-commander-live-session" }
 ef-commander-tcp-net = { path = "crates/ef-commander-tcp-net" }
 ef-arena-gui-state = { path = "crates/ef-arena-gui-state" }
+ef-arena-bevy-gui = { path = "crates/ef-arena-bevy-gui" }
+ef-arena-gui-e2e = { path = "crates/ef-arena-gui-e2e" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

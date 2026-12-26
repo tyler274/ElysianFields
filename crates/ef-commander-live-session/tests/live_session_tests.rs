@@ -1264,3 +1264,286 @@ fn showcase_runs_cleanly_and_serializes_valid_json() {
     assert_eq!(parsed["decks_validated"], 4);
     assert_eq!(parsed["redaction_verified"], true);
 }
+
+#[test]
+fn qa_session_rules_fixes_turn1_draw_mana_toast_and_combat_guards() {
+    // 4-player Commander starting player draws on Turn 1 (CR 103.8a / CR 903.11).
+    let mut s4 = CommanderLiveSession::new(SessionConfig::new(4201, four_human_seats())).unwrap();
+    keep_all_seats(&mut s4);
+    let snap4 = s4.snapshot_for(PlayerId(1)).unwrap();
+    assert_eq!(snap4.phase, Phase::PrecombatMain);
+    assert_eq!(snap4.viewer_hand.len(), OPENING_HAND_SIZE + 1);
+
+    // 2-player game starting player still skips Turn 1 draw (7 cards).
+    let two_seats: Vec<SeatConfig> = four_human_seats().into_iter().take(2).collect();
+    let mut s2 = CommanderLiveSession::new(SessionConfig::new(4202, two_seats)).unwrap();
+    for pid in [PlayerId(1), PlayerId(2)] {
+        s2.submit_command(
+            pid,
+            ClientCommand::KeepHand {
+                bottom_card_ids: Vec::new(),
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        s2.snapshot_for(PlayerId(1)).unwrap().viewer_hand.len(),
+        OPENING_HAND_SIZE
+    );
+
+    // Setup combat & wrong-color mana checks on 4p session.
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let plains_p1 = ObjectId(980_001);
+    let plains_p2 = ObjectId(980_002);
+    for (id, owner) in [(plains_p1, p1), (plains_p2, p2)] {
+        s4.engine_mut().register_card_in_zone(
+            ObjectMetadata {
+                object_id: id,
+                card_def_id: ef_mtg_rules::CardDefId::new(format!("qa_plains_{}", id.0)),
+                name: "Plains".to_owned(),
+                owner,
+                controller: owner,
+                kind: CardKind::Land,
+                timing: SpellTiming::Sorcery,
+                mana_cost: ManaCost::default(),
+                mana_production: vec![Color::White],
+                power_toughness: None,
+                keywords: BTreeSet::new(),
+                commander_status: CommanderStatus::Standard,
+                target_requirement: TargetRequirement::None,
+                spell_effect: None,
+                abilities: Vec::new(),
+                summoning_sickness: SummoningSickness::Ready,
+                types: vec!["Basic".to_owned(), "Land".to_owned()],
+                color_identity: ef_mtg_rules::ColorIdentity::EMPTY,
+            },
+            ZoneKind::Battlefield,
+            None,
+        );
+    }
+    let atk1 = add_test_creature_on_battlefield(
+        &mut s4,
+        980_010,
+        p1,
+        "Atk1",
+        (3, 3),
+        &[],
+        CommanderStatus::Standard,
+    );
+    let atk2 = add_test_creature_on_battlefield(
+        &mut s4,
+        980_011,
+        p1,
+        "Atk2",
+        (3, 3),
+        &[],
+        CommanderStatus::Standard,
+    );
+    let blk_p2 = add_test_creature_on_battlefield(
+        &mut s4,
+        980_020,
+        p2,
+        "Blk",
+        (2, 2),
+        &[],
+        CommanderStatus::Standard,
+    );
+
+    // Wrong-color mana tap toast clearly cites CR 605.1a and color mismatch.
+    let mana_err = s4
+        .submit_command(
+            p1,
+            ClientCommand::TapForMana {
+                object_id: plains_p1,
+                color: Color::Blue,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(mana_err.cr_rule_ref(), "CR 605.1a");
+    assert!(mana_err.message().contains("cannot produce U mana"));
+
+    // Advance to DeclareAttackers.
+    pass_round(&mut s4);
+    pass_round(&mut s4);
+    assert_eq!(s4.phase(), Phase::Combat(CombatStep::DeclareAttackers));
+
+    // Land cannot attack (CR 508.1a).
+    let land_atk_err = s4
+        .submit_command(
+            p1,
+            ClientCommand::DeclareAttackers {
+                declarations: vec![AttackerDeclaration {
+                    attacker: plains_p1,
+                    defender: p2,
+                }],
+            },
+        )
+        .unwrap_err();
+    assert_eq!(land_atk_err.cr_rule_ref(), "CR 508.1a");
+
+    // Legal attacker declaration succeeds, repeat DeclareAttackers is rejected.
+    s4.submit_command(
+        p1,
+        ClientCommand::DeclareAttackers {
+            declarations: vec![
+                AttackerDeclaration {
+                    attacker: atk1,
+                    defender: p2,
+                },
+                AttackerDeclaration {
+                    attacker: atk2,
+                    defender: p2,
+                },
+            ],
+        },
+    )
+    .unwrap();
+    let repeat_atk = s4
+        .submit_command(
+            p1,
+            ClientCommand::DeclareAttackers {
+                declarations: Vec::new(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(repeat_atk.cr_rule_ref(), "CR 508.1");
+    assert!(
+        !s4.snapshot_for(p1)
+            .unwrap()
+            .legal_actions
+            .iter()
+            .any(|a| a.action_kind == "declare_attackers")
+    );
+
+    // Advance to DeclareBlockers.
+    pass_round(&mut s4);
+    assert_eq!(s4.phase(), Phase::Combat(CombatStep::DeclareBlockers));
+
+    // Non-defending player P3 cannot submit DeclareBlockers.
+    assert!(
+        s4.submit_command(
+            p3,
+            ClientCommand::DeclareBlockers {
+                declarations: Vec::new(),
+            },
+        )
+        .is_err()
+    );
+
+    // Land cannot block (CR 509.1a).
+    let land_blk_err = s4
+        .submit_command(
+            p2,
+            ClientCommand::DeclareBlockers {
+                declarations: vec![BlockerDeclaration {
+                    blocker: plains_p2,
+                    attacker: atk1,
+                }],
+            },
+        )
+        .unwrap_err();
+    assert_eq!(land_blk_err.cr_rule_ref(), "CR 509.1a");
+
+    // First legal DeclareBlockers succeeds; repeat call reusing same blocker is rejected.
+    s4.submit_command(
+        p2,
+        ClientCommand::DeclareBlockers {
+            declarations: vec![BlockerDeclaration {
+                blocker: blk_p2,
+                attacker: atk1,
+            }],
+        },
+    )
+    .unwrap();
+    assert!(
+        s4.submit_command(
+            p2,
+            ClientCommand::DeclareBlockers {
+                declarations: vec![BlockerDeclaration {
+                    blocker: blk_p2,
+                    attacker: atk2,
+                }],
+            },
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn qa_session_active_player_sba_death_mid_combat_resets_phase_and_clears_attackers() {
+    let mut session =
+        CommanderLiveSession::new(SessionConfig::new(4203, four_human_seats())).unwrap();
+    keep_all_seats(&mut session);
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    if let Some(p1_state) = session.engine_mut().state.game.players.get_mut(&p1) {
+        p1_state.life = 2;
+    }
+    let atk = add_test_creature_on_battlefield(
+        &mut session,
+        981_001,
+        p1,
+        "DoomedAttacker",
+        (3, 3),
+        &[],
+        CommanderStatus::Standard,
+    );
+    let self_burn = ObjectMetadata {
+        object_id: ObjectId(981_002),
+        card_def_id: ef_mtg_rules::CardDefId::new("qa_self_burn"),
+        name: "SelfBurn".to_owned(),
+        owner: p1,
+        controller: p1,
+        kind: CardKind::Instant,
+        timing: SpellTiming::Instant,
+        mana_cost: ManaCost::default(),
+        mana_production: Vec::new(),
+        power_toughness: None,
+        keywords: BTreeSet::new(),
+        commander_status: CommanderStatus::Standard,
+        target_requirement: TargetRequirement::AnyPlayer,
+        spell_effect: Some(AbilityEffectKind::DealDamage(5)),
+        abilities: Vec::new(),
+        summoning_sickness: SummoningSickness::Ready,
+        types: vec!["Instant".to_owned()],
+        color_identity: ef_mtg_rules::ColorIdentity::EMPTY,
+    };
+    session
+        .engine_mut()
+        .register_card_in_zone(self_burn, ZoneKind::Hand, Some(p1));
+
+    pass_round(&mut session);
+    pass_round(&mut session);
+    assert_eq!(session.phase(), Phase::Combat(CombatStep::DeclareAttackers));
+    session
+        .submit_command(
+            p1,
+            ClientCommand::DeclareAttackers {
+                declarations: vec![AttackerDeclaration {
+                    attacker: atk,
+                    defender: p2,
+                }],
+            },
+        )
+        .unwrap();
+    session
+        .submit_command(
+            p1,
+            ClientCommand::CastSpell {
+                object_id: ObjectId(981_002),
+                targets: vec![ActionTarget::Player(p1)],
+            },
+        )
+        .unwrap();
+    pass_round(&mut session);
+
+    assert_eq!(session.active_player(), p2);
+    assert_ne!(session.phase(), Phase::Combat(CombatStep::DeclareAttackers));
+    assert!(session.engine().state.current_attackers.is_empty());
+    assert!(session.engine().state.current_blockers.is_empty());
+    assert!(!session.attackers_declared_this_combat());
+    assert!(session.awaiting_blockers_from().is_empty());
+    assert!(!session.engine().state.game.permanents.contains_key(&atk));
+}

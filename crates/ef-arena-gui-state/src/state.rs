@@ -650,7 +650,10 @@ impl ArenaGuiState {
                 self.action_log_scroll_offset = next;
             }
             ArenaUiInput::ClickConcede => {
-                if matches!(self.screen, ArenaScreen::LiveTabletop) {
+                if matches!(
+                    self.screen,
+                    ArenaScreen::LiveTabletop | ArenaScreen::MulliganModal
+                ) {
                     actions.push(ArenaUiAction::EmitIntent(GuiActionIntent::Concede));
                     actions.push(ArenaUiAction::PlaySfxCue("ui_concede".to_string()));
                     self.push_log("You conceded the match.".to_string());

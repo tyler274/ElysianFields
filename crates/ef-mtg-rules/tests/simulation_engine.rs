@@ -1437,3 +1437,256 @@ fn cr_800_4a_active_player_concede_advances_turn_and_priority() {
         .expect("p2 passes");
     assert_eq!(engine.state.game.priority.holder(), Some(p3));
 }
+
+#[test]
+fn non_creatures_cannot_attack_or_block_and_wrong_color_mana_reports_mana_mismatch() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2, p3]).expect("init");
+    advance_to_phase(&mut engine, Phase::PrecombatMain);
+
+    let plains = make_land(101, p1, "Plains", Color::White);
+    let opp_plains = make_land(102, p2, "Plains", Color::White);
+    let mut beater = make_creature(
+        103,
+        p1,
+        "Giant",
+        ManaCost::default(),
+        10,
+        10,
+        [],
+        CommanderStatus::Standard,
+    );
+    beater.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(plains, ZoneKind::Battlefield, None);
+    engine.register_card_in_zone(opp_plains, ZoneKind::Battlefield, None);
+    engine.register_card_in_zone(beater, ZoneKind::Battlefield, None);
+
+    // Wrong-color mana tap must report InsufficientMana (not InvalidTarget / CR 601.2c).
+    let tap_err = engine
+        .apply_action(
+            p1,
+            GameAction::TapForMana {
+                object_id: ObjectId(101),
+                color: Color::Blue,
+            },
+        )
+        .expect_err("plains cannot tap for blue");
+    assert!(matches!(
+        tap_err,
+        IllegalityReason::InsufficientMana {
+            missing_generic: 0,
+            ref missing_colored,
+        } if missing_colored.get(&Color::Blue) == Some(&1)
+    ));
+
+    advance_to_phase(&mut engine, Phase::Combat(CombatStep::DeclareAttackers));
+    assert!(
+        engine
+            .apply_action(
+                p1,
+                GameAction::DeclareAttackers {
+                    declarations: vec![AttackerDeclaration {
+                        attacker: ObjectId(101),
+                        defender: p2,
+                    }],
+                },
+            )
+            .is_err(),
+        "land must not attack"
+    );
+
+    engine
+        .apply_action(
+            p1,
+            GameAction::DeclareAttackers {
+                declarations: vec![AttackerDeclaration {
+                    attacker: ObjectId(103),
+                    defender: p2,
+                }],
+            },
+        )
+        .expect("creature attacks");
+    advance_to_phase(&mut engine, Phase::Combat(CombatStep::DeclareBlockers));
+
+    // Non-defending player P3 cannot submit DeclareBlockers.
+    assert_eq!(
+        engine.explain_action_legality(
+            p3,
+            &GameAction::DeclareBlockers {
+                declarations: Vec::new(),
+            },
+        ),
+        ActionLegality::Illegal(IllegalityReason::NotYourPriority)
+    );
+
+    // Land cannot block attacking creature.
+    assert!(
+        engine
+            .apply_action(
+                p2,
+                GameAction::DeclareBlockers {
+                    declarations: vec![BlockerDeclaration {
+                        blocker: ObjectId(102),
+                        attacker: ObjectId(103),
+                    }],
+                },
+            )
+            .is_err(),
+        "land must not block"
+    );
+}
+
+#[test]
+fn double_declare_blockers_rejects_already_assigned_blocker() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2, p3]).expect("init");
+    for id in [201, 202] {
+        let mut atk = make_creature(
+            id,
+            p1,
+            "Attacker",
+            ManaCost::default(),
+            3,
+            3,
+            [],
+            CommanderStatus::Standard,
+        );
+        atk.summoning_sickness = SummoningSickness::Ready;
+        engine.register_card_in_zone(atk, ZoneKind::Battlefield, None);
+    }
+    let blk = make_creature(
+        210,
+        p2,
+        "Blocker",
+        ManaCost::default(),
+        2,
+        2,
+        [],
+        CommanderStatus::Standard,
+    );
+    engine.register_card_in_zone(blk, ZoneKind::Battlefield, None);
+
+    advance_to_phase(&mut engine, Phase::Combat(CombatStep::DeclareAttackers));
+    engine
+        .apply_action(
+            p1,
+            GameAction::DeclareAttackers {
+                declarations: vec![
+                    AttackerDeclaration {
+                        attacker: ObjectId(201),
+                        defender: p2,
+                    },
+                    AttackerDeclaration {
+                        attacker: ObjectId(202),
+                        defender: p2,
+                    },
+                ],
+            },
+        )
+        .expect("declare attackers");
+    advance_to_phase(&mut engine, Phase::Combat(CombatStep::DeclareBlockers));
+    engine
+        .apply_action(
+            p2,
+            GameAction::DeclareBlockers {
+                declarations: vec![BlockerDeclaration {
+                    blocker: ObjectId(210),
+                    attacker: ObjectId(201),
+                }],
+            },
+        )
+        .expect("first blocker declaration");
+    assert!(
+        engine
+            .apply_action(
+                p2,
+                GameAction::DeclareBlockers {
+                    declarations: vec![BlockerDeclaration {
+                        blocker: ObjectId(210),
+                        attacker: ObjectId(202),
+                    }],
+                },
+            )
+            .is_err(),
+        "already-assigned blocker cannot be reused"
+    );
+}
+
+#[test]
+fn sba_elimination_runs_cr_800_4a_cleanup_and_resets_mid_combat_turn() {
+    let p1 = PlayerId(1);
+    let p2 = PlayerId(2);
+    let p3 = PlayerId(3);
+    let p4 = PlayerId(4);
+    let mut engine = GameEngine::new(FormatRules::Commander, vec![p1, p2, p3, p4]).expect("init");
+    let mut atk = make_creature(
+        301,
+        p1,
+        "ActiveAttacker",
+        ManaCost::default(),
+        3,
+        3,
+        [],
+        CommanderStatus::Standard,
+    );
+    atk.summoning_sickness = SummoningSickness::Ready;
+    engine.register_card_in_zone(atk, ZoneKind::Battlefield, None);
+    let p2_perm = make_creature(
+        302,
+        p2,
+        "P2Ghost",
+        ManaCost::default(),
+        2,
+        2,
+        [],
+        CommanderStatus::Standard,
+    );
+    engine.register_card_in_zone(p2_perm, ZoneKind::Battlefield, None);
+
+    // Non-active P2 SBA loss cleans up permanents and combat entries.
+    advance_to_phase(&mut engine, Phase::Combat(CombatStep::DeclareAttackers));
+    engine
+        .apply_action(
+            p1,
+            GameAction::DeclareAttackers {
+                declarations: vec![AttackerDeclaration {
+                    attacker: ObjectId(301),
+                    defender: p2,
+                }],
+            },
+        )
+        .expect("p1 attacks p2");
+    engine.state.game.players.get_mut(&p2).expect("p2").life = 0;
+    let _ = engine.run_sba_with_replacements();
+    assert!(!engine.state.game.permanents.contains_key(&ObjectId(302)));
+    assert!(engine.state.current_attackers.is_empty());
+
+    // Active P1 SBA loss mid-combat resets phase, clears attackers/blockers, and empties mana pools.
+    engine
+        .state
+        .game
+        .players
+        .get_mut(&p1)
+        .expect("p1")
+        .mana_pool
+        .add(ManaUnit::Colored(Color::Red), 2);
+    engine.state.current_attackers.push(AttackerDeclaration {
+        attacker: ObjectId(301),
+        defender: p3,
+    });
+    engine.state.game.players.get_mut(&p1).expect("p1").life = 0;
+    let _ = engine.run_sba_with_replacements();
+    assert!(!engine.state.game.permanents.contains_key(&ObjectId(301)));
+    assert!(engine.state.current_attackers.is_empty());
+    assert!(engine.state.current_blockers.is_empty());
+    assert_eq!(engine.state.game.turn_order.active_player(), p3);
+    assert_eq!(
+        engine.state.game.phase,
+        Phase::Beginning(ef_mtg_rules::BeginningStep::Untap)
+    );
+    assert_eq!(engine.state.game.players[&p1].mana_pool.total(), 0);
+}

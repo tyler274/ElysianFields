@@ -1,0 +1,19 @@
+[package]
+name = "ef-arena-gui-e2e"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "End-to-end 4-player loopback TCP Commander rules, hidden-info redaction, reconnect, and GUI interaction verification suite."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-arena-gui-state.workspace = true
+ef-commander-live-session.workspace = true
+ef-commander-tcp-net.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
