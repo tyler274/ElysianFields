@@ -1,4 +1,4 @@
-//! Seventy-four typed headless MCP and CLI tool handlers for Elysian Fields.
+//! Seventy-eight typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -48,6 +48,9 @@ use ef_campaign_meta::{
 use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
     penacony_mythic_asset_inputs,
+};
+use ef_cloth_hair_sim::{
+    HairNode, HairStrand, HairSupportZone, HosieryPreset, SimulationArenaBudget,
 };
 use ef_commander_ai_playtest::{
     TOTAL_BASIS_POINTS as AI_PLAYTEST_TOTAL_BPS, run_commander_ai_playtest_showcase,
@@ -141,14 +144,22 @@ use ef_mtg_tournament::{
     TournamentCorpusConfig, TournamentFormat, run_swiss_tournament, run_tournament_corpus,
 };
 use ef_net_session_sync::run_net_session_sync_showcase;
+use ef_neural_render_frontier::{
+    BakedFastWeightMlp, COOP_VEC_TILE_WIDTH, CoopVecBrdfInput, CoopVecBrdfMlp,
+    DIFFUSION_MANIFEST_SCHEMA_VERSION, DiffusionRelightManifest, DvsmFastWeightConfig,
+    ForwardRelightPreset, GbufferChannelKind, MaterialFibreKind, MultiLayerReservoirSplatConfig,
+    ReservoirLayerKind, build_lss_from_cloth_hair_budget, build_lss_hosiery_cords,
+    evaluate_dvsm_view, intersect_ray_lss, run_neural_frontier_showcase, splat_reservoir_layered,
+};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
 use ef_render_pathtrace::{
-    BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, Ray,
-    RenderTier, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3, VramArenaUsage,
-    audit_frame_budget, evaluate_hosiery_ray_bounce, select_render_tier as pathtrace_select_tier,
+    BvhTree, CapabilityLevel, FrameTimingSample, GraphicsApiKind, HardwareCapabilities, PathSample,
+    Ray, RenderTier, Reservoir, RngState, RtFeatureFlags, TargetProfile, Triangle, Vec3 as PtVec3,
+    VramArenaUsage, audit_frame_budget, evaluate_hosiery_ray_bounce,
+    select_render_tier as pathtrace_select_tier, update_reservoir,
 };
 use ef_render_viewport_plan::{
     HosieryWeaveKind, PlatformRenderTarget, adapt_hosiery_spec_for_target,
@@ -330,7 +341,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 74 registered typed tool definitions with JSON Schemas.
+/// Returns all 78 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -431,7 +442,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 53-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, and G29 live renderer readiness gate.",
+            description: "Run full 57-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, and G30 neural rendering frontier readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1209,10 +1220,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "evaluate_dvsm_view_synthesis",
+            description: "Evaluate TTB-DVSM O(1) fast-weight MLP novel-view synthesis while enforcing the strict zero-KV-cache invariant (kv_cache_bytes == 0), finite bounded radiance, and deterministic per-ray FLOPs.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "build_diffusion_relight_manifest",
+            description: "Build and validate a DiffusionRenderer offline inverse G-buffer (5 channels) and 4-preset forward relighting manifest (BelobogTwilight, PenaconyNeon, XianzhouLantern, BossPhaseEnrage).",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "audit_lss_and_coop_vec_brdf",
+            description: "Audit Linear Swept Sphere (LSS) hair and hosiery-cord ray intersection primitives, 8-wide coop-vec neural BRDF MLP bounds across all 4 fiber archetypes, and multi-layer reservoir splat disocclusion thresholds.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g30_neural_frontier_readiness",
+            description: "Drive ef-neural-render-frontier::run_neural_frontier_showcase() and aggregate G30 DVSM, DiffusionRenderer, LSS, coop-vec BRDF, and multi-layer reservoir splatting invariants into one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 74 typed tools with JSON arguments.
+/// Strictly dispatches one of the 78 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -1305,6 +1352,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "inspect_bevy_render_graph" => handle_inspect_bevy_render_graph(&map),
         "run_offscreen_gpu_capture" => handle_run_offscreen_gpu_capture(&map),
         "check_g29_renderer_readiness" => handle_check_g29_renderer_readiness(&map),
+        "evaluate_dvsm_view_synthesis" => handle_evaluate_dvsm_view_synthesis(&map),
+        "build_diffusion_relight_manifest" => handle_build_diffusion_relight_manifest(&map),
+        "audit_lss_and_coop_vec_brdf" => handle_audit_lss_and_coop_vec_brdf(&map),
+        "check_g30_neural_frontier_readiness" => handle_check_g30_neural_frontier_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -2929,6 +2980,68 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "name": "g29_live_renderer_readiness",
         "passed": g29_readiness_ok,
         "detail": g29_readiness_detail,
+    }));
+
+    // 54. TTB-DVSM zero-KV-cache O(1) fast-weight MLP novel-view evaluation.
+    let dvsm_val = handle_evaluate_dvsm_view_synthesis(&serde_json::Map::new());
+    let (dvsm_ok, dvsm_detail) = format_dvsm_ci_result(&dvsm_val);
+    checks.push(json!({
+        "name": "dvsm_zero_kv_cache_o1_eval",
+        "passed": dvsm_ok,
+        "detail": dvsm_detail,
+    }));
+
+    // 55. DiffusionRenderer 5-channel inverse G-buffer + 4-preset relighting manifest.
+    let diffusion_val = handle_build_diffusion_relight_manifest(&serde_json::Map::new());
+    let (diffusion_ok, diffusion_detail) = format_diffusion_relight_ci_result(&diffusion_val);
+    checks.push(json!({
+        "name": "diffusion_renderer_gbuffer_manifest",
+        "passed": diffusion_ok,
+        "detail": diffusion_detail,
+    }));
+
+    // 56. LSS hair/hosiery primitives, coop-vec neural BRDF & multi-layer reservoir splat bounds.
+    let lss_brdf_val = handle_audit_lss_and_coop_vec_brdf(&serde_json::Map::new());
+    let (lss_brdf_ok, lss_brdf_detail) = format_lss_brdf_ci_result(&lss_brdf_val);
+    checks.push(json!({
+        "name": "lss_and_coop_vec_brdf_bounds",
+        "passed": lss_brdf_ok,
+        "detail": lss_brdf_detail,
+    }));
+
+    // 57. Aggregated G30 neural rendering frontier readiness report.
+    let (g30_readiness_ok, g30_readiness_detail) = match (&dvsm_val, &diffusion_val, &lss_brdf_val)
+    {
+        (Ok(dvsm), Ok(diffusion), Ok(lss_brdf)) => {
+            let readiness = aggregate_g30_readiness(dvsm, diffusion, lss_brdf);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "dvsm={}, diffusion={}, lss_brdf={}, kv_cache={}B, blocking={}",
+                readiness["dvsm_ready"].as_bool().unwrap_or(false),
+                readiness["diffusion_relight_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["lss_and_coop_vec_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase"]["dvsm_kv_cache_bytes"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g30 prerequisite failed: dvsm_ok={dvsm_ok}, diffusion_ok={diffusion_ok}, lss_brdf_ok={lss_brdf_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g30_neural_frontier_readiness",
+        "passed": g30_readiness_ok,
+        "detail": g30_readiness_detail,
     }));
 
     let mut perf_ok = true;
@@ -9443,6 +9556,389 @@ fn format_gpu_offscreen_ci_result(res: &Result<Value, EngineMcpError>) -> (bool,
             (ok, detail)
         }
         Err(err) => (false, format!("gpu offscreen error: {err}")),
+    }
+}
+
+fn handle_evaluate_dvsm_view_synthesis(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let cfg = DvsmFastWeightConfig::default();
+    let mlp = BakedFastWeightMlp::bake_deterministic("penacony_diorama_stage", cfg, 0x5EED_0030)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let sample_a = evaluate_dvsm_view(&mlp, [0.0, 1.2, -3.5], [0.0, -0.1, 1.0])
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let sample_b = evaluate_dvsm_view(&mlp, [0.0, 1.2, -3.5], [0.0, -0.1, 1.0])
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let rejected_nonzero_kv = BakedFastWeightMlp::bake_deterministic(
+        "kv_reject_probe",
+        DvsmFastWeightConfig {
+            kv_cache_bytes: 16,
+            ..cfg
+        },
+        1,
+    )
+    .is_err();
+    let kv_cache_bytes = mlp.kv_cache_bytes();
+    let flops_per_ray = mlp.flops_per_ray();
+    let deterministic = sample_a == sample_b;
+    let radiance_bounded = sample_a
+        .rgb
+        .iter()
+        .all(|c| c.is_finite() && (0.0..=cfg.max_radiance).contains(c))
+        && sample_a.density.is_finite()
+        && (0.0..=1.0).contains(&sample_a.density);
+    let passed = deterministic
+        && kv_cache_bytes == 0
+        && sample_a.kv_cache_bytes == 0
+        && flops_per_ray > 0
+        && radiance_bounded
+        && rejected_nonzero_kv
+        && mlp.parameter_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "scene_id": mlp.scene_id,
+        "kv_cache_bytes": kv_cache_bytes,
+        "flops_per_ray": flops_per_ray,
+        "hidden_dim": cfg.hidden_dim,
+        "layer_count": cfg.layer_count,
+        "layers_evaluated": sample_a.layers_evaluated,
+        "radiance_rgb": sample_a.rgb,
+        "density": sample_a.density,
+        "radiance_bounded": radiance_bounded,
+        "nonzero_kv_rejected": rejected_nonzero_kv,
+        "parameter_digest": mlp.parameter_digest,
+        "deterministic": deterministic,
+    }))
+}
+
+fn handle_build_diffusion_relight_manifest(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let manifest_a = DiffusionRelightManifest::build_manifest(
+        "penacony_key_card_001",
+        512,
+        716,
+        &ForwardRelightPreset::ALL,
+        24,
+        0xD1FF_0030,
+    )
+    .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let manifest_b = DiffusionRelightManifest::build_manifest(
+        "penacony_key_card_001",
+        512,
+        716,
+        &ForwardRelightPreset::ALL,
+        24,
+        0xD1FF_0030,
+    )
+    .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let deterministic = manifest_a == manifest_b;
+    let channel_names: Vec<&'static str> = manifest_a
+        .inverse_plan
+        .channels
+        .iter()
+        .map(|c| c.name())
+        .collect();
+    let preset_labels: Vec<&'static str> = manifest_a
+        .relight_passes
+        .iter()
+        .map(|p| p.preset.label())
+        .collect();
+    let all_channels_present = GbufferChannelKind::ALL
+        .iter()
+        .all(|required| manifest_a.inverse_plan.channels.contains(required));
+    let all_presets_present = ForwardRelightPreset::ALL.iter().all(|required| {
+        manifest_a
+            .relight_passes
+            .iter()
+            .any(|p| p.preset == *required)
+    });
+    let passed = deterministic
+        && manifest_a.schema_version == DIFFUSION_MANIFEST_SCHEMA_VERSION
+        && all_channels_present
+        && all_presets_present
+        && manifest_a.manifest_digest != 0;
+
+    Ok(json!({
+        "passed": passed,
+        "schema_version": manifest_a.schema_version,
+        "asset_id": manifest_a.inverse_plan.asset_id,
+        "channel_count": channel_names.len(),
+        "channels": channel_names,
+        "relight_pass_count": preset_labels.len(),
+        "relight_presets": preset_labels,
+        "all_channels_present": all_channels_present,
+        "all_presets_present": all_presets_present,
+        "manifest_digest": manifest_a.manifest_digest,
+        "deterministic": deterministic,
+    }))
+}
+
+fn handle_audit_lss_and_coop_vec_brdf(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let strand = HairStrand {
+        support: HairSupportZone::Head,
+        segment_length: 0.05,
+        stretch_compliance: 0.0,
+        bend_compliance: 0.001,
+        nodes: vec![
+            HairNode {
+                pos: [0.0, 1.6, 0.0],
+                prev_pos: [0.0, 1.6, 0.0],
+                orientation_quat: [0.0, 0.0, 0.0, 1.0],
+                inv_mass: 0.0,
+            },
+            HairNode {
+                pos: [0.0, 1.5, 0.02],
+                prev_pos: [0.0, 1.5, 0.02],
+                orientation_quat: [0.0, 0.0, 0.0, 1.0],
+                inv_mass: 1.0,
+            },
+            HairNode {
+                pos: [0.0, 1.4, 0.05],
+                prev_pos: [0.0, 1.4, 0.05],
+                orientation_quat: [0.0, 0.0, 0.0, 1.0],
+                inv_mass: 1.0,
+            },
+        ],
+    };
+    let mut segments = build_lss_from_cloth_hair_budget(
+        &SimulationArenaBudget::default(),
+        &[strand],
+        0.015,
+        0.004,
+    )
+    .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let cords = build_lss_hosiery_cords(HosieryPreset::FishnetFine, [0.0, 0.2, 0.0], 0.5, 4, 100)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    segments.extend(cords);
+
+    let ray = Ray::new(
+        PtVec3::new(0.0, 1.55, -1.0),
+        PtVec3::new(0.0, 0.0, 1.0),
+        0.001,
+        10.0,
+    );
+    let mut lss_hit_detected = false;
+    for seg in &segments {
+        if intersect_ray_lss(seg, &ray)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?
+            .is_some()
+        {
+            lss_hit_detected = true;
+            break;
+        }
+    }
+
+    let brdf_input = CoopVecBrdfInput {
+        wo: [0.2, 0.1, 0.97],
+        wi: [-0.3, 0.2, 0.93],
+        stretch_area: 1.15,
+        denier: 15.0,
+    };
+    let mut all_materials_bounded = true;
+    for material in MaterialFibreKind::ALL {
+        let mlp = CoopVecBrdfMlp::for_material(material);
+        let rgb = mlp
+            .evaluate(&brdf_input)
+            .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+        if mlp.tile_width != COOP_VEC_TILE_WIDTH
+            || !rgb.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c))
+        {
+            all_materials_bounded = false;
+        }
+    }
+    let hosiery_mlp = CoopVecBrdfMlp::from_hosiery_preset(HosieryPreset::Denier15SheerSilk);
+    let hosiery_rgb = hosiery_mlp
+        .evaluate(&brdf_input)
+        .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let hosiery_bounded = hosiery_rgb
+        .iter()
+        .all(|c| c.is_finite() && (0.0..=1.0).contains(c));
+
+    let splat_cfg = MultiLayerReservoirSplatConfig::default();
+    let mut rng = RngState::new(0x0030_5741);
+    let mut src = Reservoir::new();
+    update_reservoir(
+        &mut src,
+        PathSample {
+            radiance: [1.2, 0.8, 0.6],
+            target_pdf: 0.7,
+            source_pdf: 0.5,
+            sample_id: 1,
+        },
+        &mut rng,
+    );
+    let mut fg_dst = Reservoir::new();
+    let fg = splat_reservoir_layered(
+        &splat_cfg,
+        &mut fg_dst,
+        &src,
+        2.0,
+        2.02,
+        [0.0, 0.0, 1.0],
+        [0.04, 0.0, 0.999],
+        &mut rng,
+    )
+    .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let mut bg_dst = Reservoir::new();
+    let bg = splat_reservoir_layered(
+        &splat_cfg,
+        &mut bg_dst,
+        &src,
+        10.0,
+        2.0,
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0],
+        &mut rng,
+    )
+    .map_err(|err| EngineMcpError::CheckFailed(err.to_string()))?;
+    let reservoir_ok = fg.layer == ReservoirLayerKind::Foreground
+        && !fg.disoccluded
+        && fg_dst.sample_count == 1
+        && bg.layer == ReservoirLayerKind::Background
+        && bg.disoccluded
+        && bg_dst.sample_count == 0;
+
+    let passed = segments.len() >= 6
+        && lss_hit_detected
+        && all_materials_bounded
+        && hosiery_bounded
+        && hosiery_mlp.tile_width == COOP_VEC_TILE_WIDTH
+        && reservoir_ok;
+
+    Ok(json!({
+        "passed": passed,
+        "lss_segment_count": segments.len(),
+        "lss_hit_detected": lss_hit_detected,
+        "coop_vec_tile_width": hosiery_mlp.tile_width,
+        "material_archetype_count": MaterialFibreKind::ALL.len(),
+        "all_materials_bounded": all_materials_bounded,
+        "hosiery_brdf_rgb": hosiery_rgb,
+        "hosiery_bounded": hosiery_bounded,
+        "reservoir_fg_layer": fg.layer,
+        "reservoir_fg_disoccluded": fg.disoccluded,
+        "reservoir_bg_layer": bg.layer,
+        "reservoir_bg_disoccluded": bg.disoccluded,
+        "reservoir_ok": reservoir_ok,
+    }))
+}
+
+fn aggregate_g30_readiness(dvsm: &Value, diffusion: &Value, lss_brdf: &Value) -> Value {
+    let showcase_a = run_neural_frontier_showcase();
+    let showcase_b = run_neural_frontier_showcase();
+    let showcase_deterministic = showcase_a == showcase_b;
+    let dvsm_ready = dvsm["passed"].as_bool() == Some(true) && showcase_a.dvsm_kv_cache_bytes == 0;
+    let diffusion_relight_ready = diffusion["passed"].as_bool() == Some(true)
+        && showcase_a.diffusion_channel_count == 5
+        && showcase_a.diffusion_relight_pass_count == 4;
+    let lss_and_coop_vec_ready = lss_brdf["passed"].as_bool() == Some(true)
+        && showcase_a.lss_hit_detected
+        && showcase_a.coop_vec_tile_width == COOP_VEC_TILE_WIDTH
+        && !showcase_a.reservoir_disoccluded;
+
+    let mut blocking_issues = Vec::new();
+    if !showcase_deterministic {
+        blocking_issues.push("showcase_nondeterministic".to_owned());
+    }
+    if !dvsm_ready {
+        blocking_issues.push("dvsm_view_synthesis_failed".to_owned());
+    }
+    if !diffusion_relight_ready {
+        blocking_issues.push("diffusion_relight_manifest_failed".to_owned());
+    }
+    if !lss_and_coop_vec_ready {
+        blocking_issues.push("lss_or_coop_vec_brdf_failed".to_owned());
+    }
+
+    let passed = showcase_deterministic
+        && dvsm_ready
+        && diffusion_relight_ready
+        && lss_and_coop_vec_ready
+        && blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            dvsm["parameter_digest"].as_u64().unwrap_or(0),
+            diffusion["manifest_digest"].as_u64().unwrap_or(0),
+            showcase_a.lss_segment_count,
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "dvsm_ready": dvsm_ready,
+        "diffusion_relight_ready": diffusion_relight_ready,
+        "lss_and_coop_vec_ready": lss_and_coop_vec_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "showcase": showcase_a,
+    })
+}
+
+fn handle_check_g30_neural_frontier_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let dvsm = handle_evaluate_dvsm_view_synthesis(&empty)?;
+    let diffusion = handle_build_diffusion_relight_manifest(&empty)?;
+    let lss_brdf = handle_audit_lss_and_coop_vec_brdf(&empty)?;
+    Ok(aggregate_g30_readiness(&dvsm, &diffusion, &lss_brdf))
+}
+
+fn format_dvsm_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "kv_cache={}B, flops={}, layers={}, det={}",
+                v["kv_cache_bytes"].as_u64().unwrap_or(u64::MAX),
+                v["flops_per_ray"].as_u64().unwrap_or(0),
+                v["layers_evaluated"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("dvsm error: {err}")),
+    }
+}
+
+fn format_diffusion_relight_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "channels={}, presets={}, digest={}, det={}",
+                v["channel_count"].as_u64().unwrap_or(0),
+                v["relight_pass_count"].as_u64().unwrap_or(0),
+                v["manifest_digest"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("diffusion relight error: {err}")),
+    }
+}
+
+fn format_lss_brdf_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "lss_segs={}, hit={}, tile_w={}, materials_ok={}, reservoir_ok={}",
+                v["lss_segment_count"].as_u64().unwrap_or(0),
+                v["lss_hit_detected"].as_bool().unwrap_or(false),
+                v["coop_vec_tile_width"].as_u64().unwrap_or(0),
+                v["all_materials_bounded"].as_bool().unwrap_or(false),
+                v["reservoir_ok"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("lss/brdf error: {err}")),
     }
 }
 

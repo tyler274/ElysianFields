@@ -102,6 +102,7 @@ members = [
     "crates/ef-shader-lab",
     "crates/ef-bevy-renderer",
     "crates/ef-gpu-offscreen",
+    "crates/ef-neural-render-frontier",
 ]
 
 [workspace.package]
@@ -204,6 +205,7 @@ loom = { version = "0.7", features = ["futures"] }
 ef-shader-lab = { path = "crates/ef-shader-lab" }
 ef-bevy-renderer = { path = "crates/ef-bevy-renderer" }
 ef-gpu-offscreen = { path = "crates/ef-gpu-offscreen" }
+ef-neural-render-frontier = { path = "crates/ef-neural-render-frontier" }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"
 serde = { version = "1", features = ["derive"] }

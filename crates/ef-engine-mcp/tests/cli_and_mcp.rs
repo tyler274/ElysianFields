@@ -1,4 +1,4 @@
-//! End-to-end integration tests for `ef-engine-mcp` (74 tools, JSON-RPC 2.0, stdio & `ef-cli`).
+//! End-to-end integration tests for `ef-engine-mcp` (78 tools, JSON-RPC 2.0, stdio & `ef-cli`).
 
 use std::fs;
 use std::io::Write;
@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 74, "expected exactly 74 MCP tools");
+    assert_eq!(tools.len(), 78, "expected exactly 78 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -189,6 +189,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "inspect_bevy_render_graph",
         "run_offscreen_gpu_capture",
         "check_g29_renderer_readiness",
+        "evaluate_dvsm_view_synthesis",
+        "build_diffusion_relight_manifest",
+        "audit_lss_and_coop_vec_brdf",
+        "check_g30_neural_frontier_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -320,7 +324,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(53));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(57));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1231,7 +1235,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(74));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(78));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1247,8 +1251,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(74));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(74));
+    assert_eq!(list_json["count"].as_u64(), Some(78));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(78));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1262,7 +1266,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(53));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(57));
+    assert_eq!(
+        verify_json["checks"][53]["name"].as_str(),
+        Some("dvsm_zero_kv_cache_o1_eval")
+    );
+    assert_eq!(verify_json["checks"][53]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][54]["name"].as_str(),
+        Some("diffusion_renderer_gbuffer_manifest")
+    );
+    assert_eq!(verify_json["checks"][54]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][55]["name"].as_str(),
+        Some("lss_and_coop_vec_brdf_bounds")
+    );
+    assert_eq!(verify_json["checks"][55]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][56]["name"].as_str(),
+        Some("g30_neural_frontier_readiness")
+    );
+    assert_eq!(verify_json["checks"][56]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][49]["name"].as_str(),
         Some("shader_lab_9_wgsl_naga_and_abi")
@@ -2830,7 +2854,11 @@ fn g28_gpu_arena_formal_proofs_loom_and_ratchet_tools_pass_end_to_end() {
     assert_eq!(ratchet["miri_tree_borrows"].as_bool(), Some(true));
     assert_eq!(ratchet["miri_strict_provenance"].as_bool(), Some(true));
     assert_eq!(ratchet["miri_leak_detection"].as_bool(), Some(true));
-    assert!(ratchet["forbid_unsafe_game_crates"].as_u64().unwrap_or(0) >= 26);
+    assert!(
+        ratchet["forbid_unsafe_game_crates"].as_u64().unwrap_or(0) >= 26,
+        "expected monotonic TCB ratchet >= 26, got {}",
+        ratchet["forbid_unsafe_game_crates"]
+    );
     assert_eq!(ratchet["proof_escapes"].as_u64(), Some(0));
     assert_eq!(ratchet["zero_escapes"].as_bool(), Some(true));
     assert_eq!(ratchet["ratchet_baseline_verified"].as_bool(), Some(true));
@@ -2945,6 +2973,72 @@ fn g29_shader_lab_bevy_renderer_and_offscreen_tools_pass_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g29 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g30_neural_rendering_frontier_tools_pass_end_to_end() {
+    let dvsm = call_tool_rpc(300, "evaluate_dvsm_view_synthesis", json!({}));
+    assert_eq!(dvsm["passed"].as_bool(), Some(true));
+    assert_eq!(dvsm["kv_cache_bytes"].as_u64(), Some(0));
+    assert!(dvsm["flops_per_ray"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(dvsm["radiance_bounded"].as_bool(), Some(true));
+    assert_eq!(dvsm["nonzero_kv_rejected"].as_bool(), Some(true));
+    assert_eq!(dvsm["deterministic"].as_bool(), Some(true));
+
+    let diffusion = call_tool_rpc(301, "build_diffusion_relight_manifest", json!({}));
+    assert_eq!(diffusion["passed"].as_bool(), Some(true));
+    assert_eq!(diffusion["channel_count"].as_u64(), Some(5));
+    assert_eq!(diffusion["relight_pass_count"].as_u64(), Some(4));
+    assert_eq!(diffusion["all_channels_present"].as_bool(), Some(true));
+    assert_eq!(diffusion["all_presets_present"].as_bool(), Some(true));
+    assert_eq!(diffusion["deterministic"].as_bool(), Some(true));
+
+    let lss_brdf = call_tool_rpc(302, "audit_lss_and_coop_vec_brdf", json!({}));
+    assert_eq!(lss_brdf["passed"].as_bool(), Some(true));
+    assert!(lss_brdf["lss_segment_count"].as_u64().unwrap_or(0) >= 6);
+    assert_eq!(lss_brdf["lss_hit_detected"].as_bool(), Some(true));
+    assert_eq!(lss_brdf["coop_vec_tile_width"].as_u64(), Some(8));
+    assert_eq!(lss_brdf["material_archetype_count"].as_u64(), Some(4));
+    assert_eq!(lss_brdf["all_materials_bounded"].as_bool(), Some(true));
+    assert_eq!(lss_brdf["hosiery_bounded"].as_bool(), Some(true));
+    assert_eq!(lss_brdf["reservoir_ok"].as_bool(), Some(true));
+    assert_eq!(lss_brdf["reservoir_fg_disoccluded"].as_bool(), Some(false));
+    assert_eq!(lss_brdf["reservoir_bg_disoccluded"].as_bool(), Some(true));
+
+    let readiness = call_tool_rpc(303, "check_g30_neural_frontier_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["dvsm_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["diffusion_relight_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["lss_and_coop_vec_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+    assert_eq!(
+        readiness["showcase"]["dvsm_kv_cache_bytes"].as_u64(),
+        Some(0)
+    );
+
+    for args in [
+        ["frontier", "dvsm", "--json"].as_slice(),
+        ["frontier", "diffusion-relight", "--json"].as_slice(),
+        ["frontier", "lss-brdf", "--json"].as_slice(),
+        ["qa", "g30-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g30 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g30 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

@@ -8,7 +8,7 @@ use ef_mtg_tutorial::GuidanceLevel;
 use ef_roguelike_pvpve::BETRAYAL_STINGER_CUE;
 
 #[test]
-fn library_vertical_slice_passes_all_eighteen_pillars() {
+fn library_vertical_slice_passes_all_nineteen_pillars() {
     let report = run_headless_vertical_slice().expect("vertical slice should succeed");
     assert!(report.all_pillars_passed);
     assert_eq!(report.catalog_card_count, 37);
@@ -411,6 +411,25 @@ fn library_vertical_slice_passes_all_eighteen_pillars() {
     assert_eq!(p18.offscreen_total_leaked_bytes, 0);
     assert!(p18.offscreen_all_passed);
 
+    // Pillar 19: Neural rendering frontier (DVSM, DiffusionRenderer, LSS, coop-vec BRDF & reservoir splat)
+    let p19 = &report.neural_rendering_frontier;
+    assert_eq!(p19.status, PillarStatus::Passed);
+    assert!(p19.passed);
+    assert_eq!(p19.dvsm_kv_cache_bytes, 0);
+    assert!(p19.dvsm_flops_per_ray > 0);
+    assert!(p19.dvsm_deterministic);
+    assert_eq!(p19.diffusion_channel_count, 5);
+    assert_eq!(p19.diffusion_relight_pass_count, 4);
+    assert!(p19.diffusion_deterministic);
+    assert!(p19.lss_segment_count >= 6);
+    assert!(p19.lss_hit_detected);
+    assert_eq!(p19.coop_vec_tile_width, 8);
+    assert!(p19.all_materials_bounded);
+    assert!(!p19.reservoir_fg_disoccluded);
+    assert!(p19.reservoir_bg_disoccluded);
+    assert!(p19.reservoir_ok);
+    assert!(p19.showcase_deterministic);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -586,6 +605,16 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert_eq!(p18.offscreen_scene_count, 4);
     assert_eq!(p18.offscreen_total_leaked_bytes, 0);
     assert!(p18.offscreen_all_passed);
+    let p19 = &report.neural_rendering_frontier;
+    assert_eq!(p19.status, PillarStatus::Passed);
+    assert!(p19.passed);
+    assert_eq!(p19.dvsm_kv_cache_bytes, 0);
+    assert_eq!(p19.diffusion_channel_count, 5);
+    assert_eq!(p19.diffusion_relight_pass_count, 4);
+    assert!(p19.lss_hit_detected);
+    assert_eq!(p19.coop_vec_tile_width, 8);
+    assert!(p19.reservoir_ok);
+    assert!(p19.showcase_deterministic);
 }
 
 #[test]
