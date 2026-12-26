@@ -852,6 +852,40 @@ fn library_vertical_slice_passes_all_twenty_pillars() {
     assert!(p33.fv5_deterministic);
     assert_ne!(p33.pillar_digest, 0);
 
+    // Pillar 34: Tabletop HUD UX, tutorial campaign coach & 5-source offline corpus bridge
+    let p34 = &report.tabletop_hud_coach_and_corpus_bridge;
+    assert_eq!(p34.status, PillarStatus::Passed);
+    assert!(p34.passed);
+    assert_eq!(p34.hud_token_count_tested, 1_024);
+    assert_eq!(p34.hud_grouping_stack_count, 1);
+    assert_eq!(p34.hud_grouping_sub_bucket_count, 4);
+    assert!(p34.hud_all_member_ids_preserved);
+    assert_eq!(p34.hud_autotap_life_cost, 0);
+    assert!(p34.hud_autotap_utility_preserved);
+    assert!(p34.hud_autotap_override_and_undo_verified);
+    assert!(p34.hud_stack_top_resolves_first);
+    assert!(p34.hud_priority_holder_marked);
+    assert!(p34.hud_telemetry_budget_ok);
+    assert_ne!(p34.hud_digest, 0);
+    assert!(p34.hud_deterministic);
+    assert_eq!(p34.coach_lessons_completed, 5);
+    assert_eq!(p34.coach_total_steps_completed, 20);
+    assert!(p34.coach_overall_mastery_pct >= 90);
+    assert!(p34.coach_hint_escalation_verified);
+    assert!(p34.coach_undo_parity_verified);
+    assert!(p34.coach_save_profile_verified);
+    assert_ne!(p34.coach_report_digest, 0);
+    assert!(p34.coach_deterministic);
+    assert_eq!(p34.corpus_sources_present, 5);
+    assert_eq!(p34.corpus_passed_checks, p34.corpus_total_checks);
+    assert!(p34.corpus_all_five_sources_verified);
+    assert!(p34.corpus_tamper_and_network_rejected);
+    assert!(p34.corpus_regression_rejected);
+    assert!(p34.corpus_diff_monotonic_passed);
+    assert!(!p34.corpus_bundle_sha256.is_empty());
+    assert!(p34.corpus_deterministic);
+    assert_ne!(p34.pillar_digest, 0);
+
     // Full serde_json round-trip
     let encoded = serde_json::to_string(&report).expect("report should serialize to JSON");
     let decoded: VerticalSliceReport =
@@ -1274,6 +1308,20 @@ fn cli_headless_vertical_slice_emits_valid_json_report() {
     assert!(p33.fv5_ratchet_verus_proof_fns >= 66);
     assert!(p33.fv5_ratchet_lean_theorems >= 105);
     assert!(p33.fv5_deterministic);
+    let p34 = &report.tabletop_hud_coach_and_corpus_bridge;
+    assert_eq!(p34.status, PillarStatus::Passed);
+    assert!(p34.passed);
+    assert_eq!(p34.hud_token_count_tested, 1_024);
+    assert!(p34.hud_all_member_ids_preserved);
+    assert!(p34.hud_deterministic);
+    assert_eq!(p34.coach_lessons_completed, 5);
+    assert_eq!(p34.coach_total_steps_completed, 20);
+    assert!(p34.coach_overall_mastery_pct >= 90);
+    assert!(p34.coach_deterministic);
+    assert_eq!(p34.corpus_sources_present, 5);
+    assert!(p34.corpus_all_five_sources_verified);
+    assert!(p34.corpus_diff_monotonic_passed);
+    assert!(p34.corpus_deterministic);
 }
 
 #[test]

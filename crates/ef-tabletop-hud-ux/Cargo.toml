@@ -1,0 +1,19 @@
+[package]
+name = "ef-tabletop-hud-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Arena-grade tabletop board-clarity HUD, stack/priority visualizer, 1000+ token grouping badges, auto-tapper preview, and contextual hints."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-arena-table-ux.workspace = true
+ef-arena-telemetry-hud.workspace = true
+ef-mtg-rules.workspace = true
+ef-interactive-duel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -135,6 +135,9 @@ members = [
     "crates/ef-vrm-summon-rig-bridge",
     "crates/ef-oracle-rule-compiler",
     "crates/ef-commander-chaos-simulator",
+    "crates/ef-tabletop-hud-ux",
+    "crates/ef-tutorial-campaign-coach",
+    "crates/ef-corpus-ingestor-bridge",
 ]
 
 [workspace.package]
@@ -270,6 +273,9 @@ ef-upscaler-framegen-bridge = { path = "crates/ef-upscaler-framegen-bridge" }
 ef-vrm-summon-rig-bridge = { path = "crates/ef-vrm-summon-rig-bridge" }
 ef-oracle-rule-compiler = { path = "crates/ef-oracle-rule-compiler" }
 ef-commander-chaos-simulator = { path = "crates/ef-commander-chaos-simulator" }
+ef-tabletop-hud-ux = { path = "crates/ef-tabletop-hud-ux" }
+ef-tutorial-campaign-coach = { path = "crates/ef-tutorial-campaign-coach" }
+ef-corpus-ingestor-bridge = { path = "crates/ef-corpus-ingestor-bridge" }
 clap = { version = "4.6", features = ["derive"] }
 naga = { version = "30.0.2", features = ["wgsl-in", "wgsl-out", "spv-out", "msl-out"] }
 wgpu = "30.0.2"

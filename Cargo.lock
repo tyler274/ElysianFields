@@ -2682,6 +2682,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-corpus-ingestor-bridge"
+version = "0.1.0"
+dependencies = [
+ "ef-mtg-bulk",
+ "ef-mtg-catalog-scale",
+ "ef-mtg-corpus",
+ "ef-mtg-importer",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-currency-wars"
 version = "0.1.0"
 dependencies = [
@@ -2813,6 +2826,7 @@ dependencies = [
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
  "ef-commander-lobby",
+ "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
  "ef-diff-gameplay",
@@ -2880,6 +2894,8 @@ dependencies = [
  "ef-stage3d-theater-player",
  "ef-story-campaign-ux",
  "ef-studio-cli-bridge",
+ "ef-tabletop-hud-ux",
+ "ef-tutorial-campaign-coach",
  "ef-upscaler-framegen-bridge",
  "ef-vfx-timeline",
  "ef-viewport-wgpu-bridge",
@@ -2945,6 +2961,7 @@ dependencies = [
  "ef-commander-deck-harvester",
  "ef-commander-full-corpus",
  "ef-commander-lobby",
+ "ef-corpus-ingestor-bridge",
  "ef-currency-wars",
  "ef-desktop-wasm-runner",
  "ef-draft-sealed-engine",
@@ -3010,6 +3027,8 @@ dependencies = [
  "ef-story-duel",
  "ef-studio-cli-bridge",
  "ef-tabletop-3d",
+ "ef-tabletop-hud-ux",
+ "ef-tutorial-campaign-coach",
  "ef-upscaler-framegen-bridge",
  "ef-vfx-summon",
  "ef-vfx-timeline",
@@ -4061,6 +4080,32 @@ dependencies = [
  "ef-arena-ux",
  "ef-mtg-rules",
  "ef-mtg-tutorial",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-tabletop-hud-ux"
+version = "0.1.0"
+dependencies = [
+ "ef-arena-table-ux",
+ "ef-arena-telemetry-hud",
+ "ef-interactive-duel",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-tutorial-campaign-coach"
+version = "0.1.0"
+dependencies = [
+ "ef-interactive-duel",
+ "ef-mtg-tutorial",
+ "ef-playable-shell",
+ "ef-story-campaign-ux",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
