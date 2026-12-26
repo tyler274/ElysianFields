@@ -1,0 +1,24 @@
+[package]
+name = "ef-deck-upgrade-advisor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic Commander decklist revision diff changelog, pillar-ratio audit, color-identity-safe upgrade advisor, and mana-base color balance checker."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-deck-compiler.workspace = true
+ef-decklist-import.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ef-design-workbench.workspace = true
+ef-hsr-set-dfc-sagas.workspace = true

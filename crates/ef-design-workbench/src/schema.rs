@@ -487,13 +487,16 @@ impl PreconBlueprint {
     /// Exports this precon in canonical Moxfield plain-text format.
     #[must_use]
     pub fn export_moxfield(&self) -> String {
-        let mut lines = Vec::with_capacity(self.commanders.len() + self.mainboard.len() + 3);
+        let mut lines = Vec::with_capacity(self.commanders.len() + self.mainboard.len() + 4);
         if !self.commanders.is_empty() {
             lines.push("COMMANDER:".to_owned());
             for cmd in &self.commanders {
                 lines.push(format!("1 {cmd}"));
             }
-            lines.push(String::new());
+            if !self.mainboard.is_empty() {
+                lines.push(String::new());
+                lines.push("DECK:".to_owned());
+            }
         }
         for slot in &self.mainboard {
             let entry = DeckEntry::with_printing(

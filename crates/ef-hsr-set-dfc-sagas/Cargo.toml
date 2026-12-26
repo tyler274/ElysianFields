@@ -1,0 +1,24 @@
+[package]
+name = "ef-hsr-set-dfc-sagas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Elysian Fields Core DFC, Saga & Planeswalker Expansion (EFX) DesignPack with 2 Commander precons, 2 multi-phase boss encounters, and 6 relics/equations."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-design-workbench.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-hsr-sets.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ef-hsr-set-amphoreus-cosmos.workspace = true
+ef-hsr-set-herta-belobog = { path = "../ef-hsr-set-herta-belobog" }
+ef-hsr-set-luofu-penacony.workspace = true
+ef-mtg-deckbuilder.workspace = true

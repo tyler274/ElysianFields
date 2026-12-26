@@ -202,6 +202,8 @@ members = [
     "crates/ef-divergent-roguelike-session",
     "crates/ef-pvpve-raccoon-mode",
     "crates/ef-swarm-worktree",
+    "crates/ef-deck-upgrade-advisor",
+    "crates/ef-hsr-set-dfc-sagas",
 ]
 
 [workspace.package]
@@ -211,6 +213,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+ef-hsr-set-dfc-sagas = { path = "crates/ef-hsr-set-dfc-sagas" }
 # Pinned Bevy + AccessKit + physics + replication versions for clean-room game foundation.
 accesskit = "0.24.1"
 avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32"] }
