@@ -10,6 +10,8 @@ description = "Pure-Rust MTG Arena-style decklist builder ViewModel, analytics, 
 workspace = true
 
 [dependencies]
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-rules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
