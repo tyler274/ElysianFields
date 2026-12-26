@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 68,
+  "forbid_unsafe_game_crates": 71,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -9,6 +9,7 @@
     "ef-audio-playback-bridge",
     "ef-audiobook-cast-export",
     "ef-bevy-renderer",
+    "ef-board-clarity-governor",
     "ef-commander-ai-playtest",
     "ef-commander-chaos-simulator",
     "ef-commander-deck-harvester",
@@ -22,8 +23,10 @@
     "ef-gpu-arena-verifier",
     "ef-gpu-cloth-hair-compute",
     "ef-gpu-ecs-swarms",
+    "ef-gpu-holo-summon-render",
     "ef-gpu-offscreen",
     "ef-gpu-pathtrace-tabletop",
+    "ef-holo-summon-director",
     "ef-hsr-planar-expansion",
     "ef-hsr-story-campaign-complete",
     "ef-hsrmd-stage-compiler",

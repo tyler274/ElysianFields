@@ -1,0 +1,22 @@
+[package]
+name = "ef-gpu-holo-summon-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Live RTX 4090 Scene 11 volumetric holographic summon and dual-layer hosiery/foil compute pipeline (wgpu 30.0.2)."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-shader-lab.workspace = true
+ef-gpu-offscreen.workspace = true
+ef-gpu-arena-verifier.workspace = true
+ef-diff-render.workspace = true
+ef-cloth-hair-sim.workspace = true
+ef-render-pathtrace.workspace = true
+wgpu.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

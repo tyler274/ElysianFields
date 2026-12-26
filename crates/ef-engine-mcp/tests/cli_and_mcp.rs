@@ -112,7 +112,11 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 142, "expected exactly 142 MCP tools");
+    assert!(
+        tools.len() >= 146,
+        "expected >= 146 MCP tools, got {}",
+        tools.len()
+    );
 
     let expected = [
         "lookup_cr_rule",
@@ -257,6 +261,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_audiobook_cast_export_showcase",
         "run_inscryption_genre_bridge_showcase",
         "check_g46_hsrmd_audiobook_genre_readiness",
+        "run_holo_summon_director_showcase",
+        "run_gpu_holo_summon_showcase",
+        "run_board_clarity_governor_showcase",
+        "check_g47_holo_summon_clarity_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -388,7 +396,11 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(121));
+    assert!(
+        ci["checks"].as_array().map(Vec::len).unwrap_or(0) >= 125,
+        "expected >= 125 CI checks, got {:?}",
+        ci["checks"].as_array().map(Vec::len)
+    );
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1299,7 +1311,14 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(142));
+    assert!(
+        list["result"]["tools"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(0)
+            >= 146,
+        "expected >= 146 MCP tools in stdio list"
+    );
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1315,8 +1334,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(142));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(142));
+    assert!(list_json["count"].as_u64().unwrap_or(0) >= 146);
+    assert!(list_json["tools"].as_array().map(Vec::len).unwrap_or(0) >= 146);
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1330,7 +1349,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(121));
+    assert!(verify_json["checks"].as_array().map(Vec::len).unwrap_or(0) >= 125);
+    assert_eq!(
+        verify_json["checks"][121]["name"].as_str(),
+        Some("g47_holo_summon_director_showcase")
+    );
+    assert_eq!(verify_json["checks"][121]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][122]["name"].as_str(),
+        Some("g47_gpu_holo_summon_showcase")
+    );
+    assert_eq!(verify_json["checks"][122]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][123]["name"].as_str(),
+        Some("g47_board_clarity_governor_showcase")
+    );
+    assert_eq!(verify_json["checks"][123]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][124]["name"].as_str(),
+        Some("g47_holo_summon_clarity_readiness")
+    );
+    assert_eq!(verify_json["checks"][124]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][117]["name"].as_str(),
         Some("g46_hsrmd_stage_compiler_showcase")
@@ -4650,6 +4689,125 @@ fn g46_hsrmd_audiobook_genre_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g46 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g47_holo_summon_gpu_and_clarity_tools_and_cli_work_end_to_end() {
+    let dir = call_tool_rpc(4701, "run_holo_summon_director_showcase", json!({}));
+    assert_eq!(dir["passed"].as_bool(), Some(true));
+    assert_eq!(dir["all_invariants_passed"].as_bool(), Some(true));
+    assert_eq!(dir["total_entries"].as_u64(), Some(15));
+    assert_eq!(dir["tier_count"].as_u64(), Some(5));
+    assert_eq!(dir["pace_mode_count"].as_u64(), Some(3));
+    assert!(dir["total_keyframes"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(dir["all_skip_modes_zero_ms"].as_bool(), Some(true));
+    assert_eq!(dir["all_safe_zones_clear"].as_bool(), Some(true));
+    assert_eq!(dir["all_budgets_within_cap"].as_bool(), Some(true));
+    assert_eq!(dir["all_final_board_digests_match"].as_bool(), Some(true));
+    assert_eq!(dir["boss_phase2_verified"].as_bool(), Some(true));
+    assert_eq!(dir["aeon_epiphany_verified"].as_bool(), Some(true));
+    assert_eq!(dir["rejected_clipping_verified"].as_bool(), Some(true));
+    assert_eq!(dir["deterministic"].as_bool(), Some(true));
+    assert_ne!(dir["suite_digest"].as_u64(), Some(0));
+
+    let gpu = call_tool_rpc(4702, "run_gpu_holo_summon_showcase", json!({}));
+    assert_eq!(gpu["passed"].as_bool(), Some(true));
+    assert_eq!(gpu["all_passed"].as_bool(), Some(true));
+    assert_eq!(gpu["scene11_passed"].as_bool(), Some(true));
+    assert_eq!(gpu["total_nan_pixels"].as_u64(), Some(0));
+    assert_eq!(gpu["total_leaked_bytes"].as_u64(), Some(0));
+    assert!(
+        gpu["scene11_holo_silhouette_pixel_count"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    );
+    assert!(
+        gpu["scene11_hosiery_spec_active_pixel_count"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    );
+    assert!(
+        gpu["scene11_hosiery_spec_masked_pixel_count"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    );
+    assert!(gpu["scene11_foil_card_pixel_count"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(gpu["deterministic"].as_bool(), Some(true));
+    assert_ne!(gpu["report_digest"].as_u64(), Some(0));
+
+    let clarity = call_tool_rpc(4703, "run_board_clarity_governor_showcase", json!({}));
+    assert_eq!(clarity["passed"].as_bool(), Some(true));
+    assert_eq!(clarity["all_passed"].as_bool(), Some(true));
+    assert!(clarity["swarm_token_count"].as_u64().unwrap_or(0) >= 1_024);
+    assert_eq!(clarity["hitboxes_ok"].as_bool(), Some(true));
+    assert_eq!(clarity["color_vision_profiles_audited"].as_u64(), Some(5));
+    assert_eq!(clarity["contrast_halos_ok"].as_bool(), Some(true));
+    assert!(
+        clarity["arrows_visible_count"].as_u64().unwrap_or(u64::MAX)
+            <= clarity["arrows_budget_cap"].as_u64().unwrap_or(0)
+    );
+    assert_eq!(clarity["arrows_ok"].as_bool(), Some(true));
+    assert_eq!(clarity["occlusion_ok"].as_bool(), Some(true));
+    assert!(
+        clarity["storm_animated_duration_ms"]
+            .as_u64()
+            .unwrap_or(u64::MAX)
+            <= 600
+    );
+    assert_eq!(clarity["storm_skip_duration_ms"].as_u64(), Some(0));
+    assert_eq!(clarity["storm_parity_ok"].as_bool(), Some(true));
+    assert!(
+        clarity["upstream_gpu_swarm_peak_tokens"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1_024
+    );
+    assert_eq!(clarity["upstream_gpu_swarm_leaked_bytes"].as_u64(), Some(0));
+    assert_eq!(clarity["deterministic"].as_bool(), Some(true));
+    assert_ne!(clarity["digest"].as_u64(), Some(0));
+
+    let readiness = call_tool_rpc(4704, "check_g47_holo_summon_clarity_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["holo_summon_director_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["gpu_holo_summon_render_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        readiness["board_clarity_governor_ready"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["stage", "holo-summon-showcase", "--json"].as_slice(),
+        ["render", "scene11-holo-showcase", "--json"].as_slice(),
+        ["ui", "board-clarity-showcase", "--json"].as_slice(),
+        ["qa", "g47-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g47 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g47 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

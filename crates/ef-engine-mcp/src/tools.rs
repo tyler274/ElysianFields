@@ -54,6 +54,7 @@ use ef_bevy_table_3d::{
     DEFAULT_CLARITY_TRANSITION_SECS, PendingTableFrame, RuntimeTimeStep, SwarmClusterTransform,
     TabletopSyncEvent, VfxTriggerQueue, build_headless_tabletop_3d_app,
 };
+use ef_board_clarity_governor::run_board_clarity_governor_showcase;
 use ef_campaign_meta::{
     CANONICAL_ACT_SLOT_COUNT, CANONICAL_VOLUME_COUNT, CampaignState, ParlorCarStation,
     StationAccess, WorldArc, build_parlor_car_hub, canonical_campaign_chapters, find_station,
@@ -109,6 +110,7 @@ use ef_gpu_ecs_swarms::{
 use ef_gpu_golden::{
     GOLDEN_MANIFEST_FILENAME, GpuBackendTarget, capture_golden_baseline, verify_against_goldens,
 };
+use ef_gpu_holo_summon_render::{SCENE11_DEFAULT_SIZE, run_gpu_holo_summon_showcase};
 use ef_gpu_offscreen::{
     CANONICAL_CAPTURE_SIZE, HOSIERY_OPTICAL_MIN_PSNR_DB, SWARM_ENTITY_COUNT,
     execute_hosiery_cpu_fallback, execute_swarm_cpu_reference, run_gpu_offscreen_showcase,
@@ -116,6 +118,7 @@ use ef_gpu_offscreen::{
 use ef_gpu_pathtrace_tabletop::{
     SCENE9_DEFAULT_SIZE, SCENE10_DEFAULT_SIZE, run_gpu_pathtrace_tabletop_showcase,
 };
+use ef_holo_summon_director::run_holo_summon_director_showcase;
 use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
@@ -435,7 +438,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 142 registered typed tool definitions with JSON Schemas.
+/// Returns all 146 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -536,7 +539,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 121-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, and G46 HSR-MD/audiobook/genre readiness gate.",
+            description: "Run full 125-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, G45 HUD/coach/corpus readiness gate, dual-format HSR-MD Stage3D compiler showcase gate, calibre-studio audiobook cast export showcase gate, Inscryption-style 6-node genre transition bridge showcase gate, G46 HSR-MD/audiobook/genre readiness gate, holographic summon director showcase gate, RTX 4090 Scene 11 volumetric holographic summon & hosiery/foil compute gate, dynamic board clarity governor showcase gate, and G47 holographic summon/Scene 11/board clarity readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1926,10 +1929,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_holo_summon_director_showcase",
+            description: "Run ef-holo-summon-director offline across all 5 summon tiers x 3 pace modes (Standard/Signature/Ultimate/BossPhase2/AeonEpiphany), validating safe-zone Catmull-Rom camera rails, clipping rejection, hitstop/particle budgets, Boss Phase 2 transformation, 0 ms instant tactical skip bit-exact board parity, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_gpu_holo_summon_showcase",
+            description: "Run ef-gpu-holo-summon-render Scene 11 (volumetric holographic summon silhouette, dual-layer sheer/fishnet hosiery anisotropy, and iridescent foil pedestal) over live Vulkan/wgpu 30.0.2 or graceful skipped_no_adapter CPU fallback, verifying CPU parity, zero NaN pixels, zero leaked arena bytes, and determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_board_clarity_governor_showcase",
+            description: "Run ef-board-clarity-governor offline across 1,024+ token swarm hitboxes, WCAG AA/AAA contrast halos over 5 color-vision profiles, 4-player stack/target arrow decluttering (<= 6 visible), summon-silhouette occlusion clamping, <= 600 ms combo-storm compression with 0 ms instant-skip parity, and upstream HUD/telemetry/GPU-swarm bridges.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g47_holo_summon_clarity_readiness",
+            description: "Run all three G47 checks (holographic summon director showcase, GPU Scene 11 volumetric holographic summon showcase, and dynamic board clarity governor showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 142 typed tools with JSON arguments.
+/// Strictly dispatches one of the 146 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2109,6 +2148,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         }
         "check_g46_hsrmd_audiobook_genre_readiness" => {
             handle_check_g46_hsrmd_audiobook_genre_readiness(&map)
+        }
+        "run_holo_summon_director_showcase" => handle_run_holo_summon_director_showcase(&map),
+        "run_gpu_holo_summon_showcase" => handle_run_gpu_holo_summon_showcase(&map),
+        "run_board_clarity_governor_showcase" => handle_run_board_clarity_governor_showcase(&map),
+        "check_g47_holo_summon_clarity_readiness" => {
+            handle_check_g47_holo_summon_clarity_readiness(&map)
         }
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
@@ -4836,6 +4881,73 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "name": "g46_hsrmd_audiobook_genre_readiness",
         "passed": g46_readiness_ok,
         "detail": g46_readiness_detail,
+    }));
+
+    // 122. G47 holographic summon director showcase (5 tiers x 3 modes, safe zones, 0 ms skip parity).
+    let g47_dir_val = handle_run_holo_summon_director_showcase(&serde_json::Map::new());
+    let (g47_dir_ok, g47_dir_detail) = format_g47_holo_director_ci_result(&g47_dir_val);
+    checks.push(json!({
+        "name": "g47_holo_summon_director_showcase",
+        "passed": g47_dir_ok,
+        "detail": g47_dir_detail,
+    }));
+
+    // 123. G47 GPU Scene 11 volumetric holographic summon showcase (live GPU or skipped_no_adapter fallback).
+    let g47_gpu_val = handle_run_gpu_holo_summon_showcase(&serde_json::Map::new());
+    let (g47_gpu_ok, g47_gpu_detail) = format_g47_gpu_holo_ci_result(&g47_gpu_val);
+    checks.push(json!({
+        "name": "g47_gpu_holo_summon_showcase",
+        "passed": g47_gpu_ok,
+        "detail": g47_gpu_detail,
+    }));
+
+    // 124. G47 dynamic board clarity governor showcase (hitboxes, WCAG halos, 4p arrows, occlusion, <= 600 ms storm).
+    let g47_clarity_val = handle_run_board_clarity_governor_showcase(&serde_json::Map::new());
+    let (g47_clarity_ok, g47_clarity_detail) = format_g47_board_clarity_ci_result(&g47_clarity_val);
+    checks.push(json!({
+        "name": "g47_board_clarity_governor_showcase",
+        "passed": g47_clarity_ok,
+        "detail": g47_clarity_detail,
+    }));
+
+    // 125. Aggregated G47 holographic summon director, Scene 11 GPU render & board clarity governor readiness.
+    let (g47_readiness_ok, g47_readiness_detail) = match (
+        &g47_dir_val,
+        &g47_gpu_val,
+        &g47_clarity_val,
+    ) {
+        (Ok(dir), Ok(gpu), Ok(clarity)) => {
+            let readiness = aggregate_g47_readiness(dir, gpu, clarity);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "director={}, scene11={}, clarity={}, det={}, blocking={}",
+                readiness["holo_summon_director_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["gpu_holo_summon_render_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["board_clarity_governor_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g47 prerequisite failed: dir_ok={g47_dir_ok}, gpu_ok={g47_gpu_ok}, clarity_ok={g47_clarity_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g47_holo_summon_clarity_readiness",
+        "passed": g47_readiness_ok,
+        "detail": g47_readiness_detail,
     }));
 
     let mut perf_ok = true;
@@ -16812,6 +16924,309 @@ fn format_g46_genre_bridge_ci_result(res: &Result<Value, EngineMcpError>) -> (bo
         Err(err) => (
             false,
             format!("inscryption genre bridge showcase error: {err}"),
+        ),
+    }
+}
+
+fn handle_run_holo_summon_director_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_holo_summon_director_showcase();
+    let report_b = run_holo_summon_director_showcase();
+    let deterministic = report_a == report_b && report_a.suite_digest == report_b.suite_digest;
+    let passed = report_a.all_invariants_passed
+        && report_a.total_entries == 15
+        && report_a.tier_count == 5
+        && report_a.pace_mode_count == 3
+        && report_a.total_keyframes > 0
+        && report_a.all_sorted_chronologically
+        && report_a.all_skip_modes_zero_ms
+        && report_a.all_safe_zones_clear
+        && report_a.all_budgets_within_cap
+        && report_a.all_final_board_digests_match
+        && report_a.boss_phase2_verified
+        && report_a.aeon_epiphany_verified
+        && report_a.rejected_clipping_verified
+        && report_a.suite_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_invariants_passed": report_a.all_invariants_passed,
+        "deterministic": deterministic,
+        "seed": report_a.seed,
+        "total_entries": report_a.total_entries,
+        "tier_count": report_a.tier_count,
+        "pace_mode_count": report_a.pace_mode_count,
+        "total_keyframes": report_a.total_keyframes,
+        "all_sorted_chronologically": report_a.all_sorted_chronologically,
+        "all_skip_modes_zero_ms": report_a.all_skip_modes_zero_ms,
+        "all_safe_zones_clear": report_a.all_safe_zones_clear,
+        "all_budgets_within_cap": report_a.all_budgets_within_cap,
+        "all_final_board_digests_match": report_a.all_final_board_digests_match,
+        "boss_phase2_verified": report_a.boss_phase2_verified,
+        "aeon_epiphany_verified": report_a.aeon_epiphany_verified,
+        "rejected_clipping_verified": report_a.rejected_clipping_verified,
+        "suite_digest": report_a.suite_digest,
+    }))
+}
+
+fn handle_run_gpu_holo_summon_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_gpu_holo_summon_showcase();
+    let report_b = run_gpu_holo_summon_showcase();
+    let deterministic = report_a.report_digest == report_b.report_digest
+        && report_a.all_passed == report_b.all_passed;
+    let scene11_ok = report_a.scene11_holo_summon.as_ref().is_some_and(|s11| {
+        s11.passed
+            && s11.width == SCENE11_DEFAULT_SIZE
+            && s11.height == SCENE11_DEFAULT_SIZE
+            && s11.nan_pixel_count == 0
+            && s11.leaked_bytes == 0
+            && s11.holo_silhouette_pixel_count > 0
+            && s11.hosiery_spec_active_pixel_count > 0
+            && s11.hosiery_spec_masked_pixel_count > 0
+            && s11.foil_card_pixel_count > 0
+    });
+    let passed = report_a.all_passed
+        && scene11_ok
+        && report_a.total_nan_pixels == 0
+        && report_a.total_leaked_bytes == 0
+        && report_a.error_message.is_none()
+        && report_a.report_digest != 0
+        && deterministic;
+    let s11 = report_a.scene11_holo_summon.as_ref();
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report_a.all_passed,
+        "backend_kind": report_a.adapter.backend_kind.label(),
+        "adapter_name": report_a.adapter.adapter_name,
+        "api_backend": report_a.adapter.api_backend,
+        "driver_info": report_a.adapter.driver_info,
+        "skipped_no_adapter": report_a.adapter.skipped_no_adapter,
+        "scene11_passed": s11.is_some_and(|r| r.passed),
+        "scene11_width": s11.map(|r| r.width),
+        "scene11_height": s11.map(|r| r.height),
+        "scene11_psnr_db": s11.map(|r| r.psnr_db),
+        "scene11_ssim": s11.map(|r| r.ssim),
+        "scene11_uniform_byte_size": s11.map(|r| r.uniform_byte_size),
+        "scene11_holo_silhouette_pixel_count": s11.map(|r| r.holo_silhouette_pixel_count),
+        "scene11_hosiery_spec_active_pixel_count": s11.map(|r| r.hosiery_spec_active_pixel_count),
+        "scene11_hosiery_spec_masked_pixel_count": s11.map(|r| r.hosiery_spec_masked_pixel_count),
+        "scene11_foil_card_pixel_count": s11.map(|r| r.foil_card_pixel_count),
+        "total_nan_pixels": report_a.total_nan_pixels,
+        "total_leaked_bytes": report_a.total_leaked_bytes,
+        "report_digest": report_a.report_digest,
+        "deterministic": deterministic,
+        "report": report_a,
+    }))
+}
+
+fn handle_run_board_clarity_governor_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_board_clarity_governor_showcase();
+    let report_b = run_board_clarity_governor_showcase();
+    let deterministic = report_a == report_b && report_a.digest == report_b.digest;
+    let passed = report_a.all_passed
+        && report_a.swarm_token_count >= 1_024
+        && report_a.hitboxes_ok
+        && report_a.color_vision_profiles_audited == 5
+        && report_a.contrast_halos_ok
+        && report_a.arrows_visible_count <= report_a.arrows_budget_cap
+        && report_a.arrows_ok
+        && report_a.occlusion_ok
+        && report_a.storm_animated_duration_ms <= 600
+        && report_a.storm_skip_duration_ms == 0
+        && report_a.storm_parity_ok
+        && report_a.upstream_tabletop_hud_passed
+        && report_a.upstream_telemetry_budget_ok
+        && report_a.upstream_gpu_swarm_peak_tokens >= 1_024
+        && report_a.upstream_gpu_swarm_leaked_bytes == 0
+        && report_a.digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report_a.all_passed,
+        "deterministic": deterministic,
+        "swarm_token_count": report_a.swarm_token_count,
+        "hitbox_cluster_count": report_a.hitbox_cluster_count,
+        "min_hitbox_width_px": report_a.min_hitbox_width_px,
+        "min_hitbox_height_px": report_a.min_hitbox_height_px,
+        "hitboxes_ok": report_a.hitboxes_ok,
+        "color_vision_profiles_audited": report_a.color_vision_profiles_audited,
+        "contrast_halos_verified": report_a.contrast_halos_verified,
+        "worst_contrast_ratio_x100": report_a.worst_contrast_ratio_x100,
+        "contrast_halos_ok": report_a.contrast_halos_ok,
+        "arrows_raw_count": report_a.arrows_raw_count,
+        "arrows_visible_count": report_a.arrows_visible_count,
+        "arrows_budget_cap": report_a.arrows_budget_cap,
+        "arrows_ok": report_a.arrows_ok,
+        "silhouettes_clamped_count": report_a.silhouettes_clamped_count,
+        "peak_zone_occlusion_fraction": report_a.peak_zone_occlusion_fraction,
+        "occlusion_ok": report_a.occlusion_ok,
+        "storm_animated_duration_ms": report_a.storm_animated_duration_ms,
+        "storm_skip_duration_ms": report_a.storm_skip_duration_ms,
+        "storm_parity_ok": report_a.storm_parity_ok,
+        "upstream_tabletop_hud_passed": report_a.upstream_tabletop_hud_passed,
+        "upstream_telemetry_budget_ok": report_a.upstream_telemetry_budget_ok,
+        "upstream_gpu_swarm_peak_tokens": report_a.upstream_gpu_swarm_peak_tokens,
+        "upstream_gpu_swarm_max_cpu_bps": report_a.upstream_gpu_swarm_max_cpu_bps,
+        "upstream_gpu_swarm_leaked_bytes": report_a.upstream_gpu_swarm_leaked_bytes,
+        "digest": report_a.digest,
+    }))
+}
+
+fn aggregate_g47_readiness(dir: &Value, gpu: &Value, clarity: &Value) -> Value {
+    let holo_summon_director_ready =
+        dir["passed"].as_bool() == Some(true) && dir["deterministic"].as_bool() == Some(true);
+    let gpu_holo_summon_render_ready =
+        gpu["passed"].as_bool() == Some(true) && gpu["deterministic"].as_bool() == Some(true);
+    let board_clarity_governor_ready = clarity["passed"].as_bool() == Some(true)
+        && clarity["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = dir["deterministic"].as_bool() == Some(true)
+        && gpu["deterministic"].as_bool() == Some(true)
+        && clarity["deterministic"].as_bool() == Some(true);
+    let mut blocking_issues = Vec::new();
+    if !holo_summon_director_ready {
+        blocking_issues.push("holo_summon_director_showcase_failed");
+    }
+    if !gpu_holo_summon_render_ready {
+        blocking_issues.push("gpu_holo_summon_showcase_failed");
+    }
+    if !board_clarity_governor_ready {
+        blocking_issues.push("board_clarity_governor_showcase_failed");
+    }
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "g47|dir={}|gpu={}|clarity={}|ok={passed}",
+            dir["suite_digest"].as_u64().unwrap_or(0),
+            gpu["report_digest"].as_u64().unwrap_or(0),
+            clarity["digest"].as_u64().unwrap_or(0),
+        )
+        .as_bytes(),
+    );
+    json!({
+        "passed": passed,
+        "holo_summon_director_ready": holo_summon_director_ready,
+        "gpu_holo_summon_render_ready": gpu_holo_summon_render_ready,
+        "board_clarity_governor_ready": board_clarity_governor_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "holo_summon_director": {
+            "total_entries": dir["total_entries"],
+            "all_skip_modes_zero_ms": dir["all_skip_modes_zero_ms"],
+            "all_safe_zones_clear": dir["all_safe_zones_clear"],
+            "all_final_board_digests_match": dir["all_final_board_digests_match"],
+            "boss_phase2_verified": dir["boss_phase2_verified"],
+            "rejected_clipping_verified": dir["rejected_clipping_verified"],
+            "suite_digest": dir["suite_digest"],
+        },
+        "gpu_holo_summon_render": {
+            "backend_kind": gpu["backend_kind"],
+            "adapter_name": gpu["adapter_name"],
+            "skipped_no_adapter": gpu["skipped_no_adapter"],
+            "scene11_passed": gpu["scene11_passed"],
+            "scene11_psnr_db": gpu["scene11_psnr_db"],
+            "total_nan_pixels": gpu["total_nan_pixels"],
+            "total_leaked_bytes": gpu["total_leaked_bytes"],
+            "report_digest": gpu["report_digest"],
+        },
+        "board_clarity_governor": {
+            "swarm_token_count": clarity["swarm_token_count"],
+            "hitboxes_ok": clarity["hitboxes_ok"],
+            "contrast_halos_ok": clarity["contrast_halos_ok"],
+            "arrows_visible_count": clarity["arrows_visible_count"],
+            "occlusion_ok": clarity["occlusion_ok"],
+            "storm_animated_duration_ms": clarity["storm_animated_duration_ms"],
+            "storm_skip_duration_ms": clarity["storm_skip_duration_ms"],
+            "storm_parity_ok": clarity["storm_parity_ok"],
+            "digest": clarity["digest"],
+        },
+    })
+}
+
+fn handle_check_g47_holo_summon_clarity_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let dir = handle_run_holo_summon_director_showcase(&empty)?;
+    let gpu = handle_run_gpu_holo_summon_showcase(&empty)?;
+    let clarity = handle_run_board_clarity_governor_showcase(&empty)?;
+    Ok(aggregate_g47_readiness(&dir, &gpu, &clarity))
+}
+
+fn format_g47_holo_director_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "entries={}, tiers={}, modes={}, kf={}, skip0={}, safe={}, match={}, boss2={}, clip_rej={}, det={}",
+                v["total_entries"].as_u64().unwrap_or(0),
+                v["tier_count"].as_u64().unwrap_or(0),
+                v["pace_mode_count"].as_u64().unwrap_or(0),
+                v["total_keyframes"].as_u64().unwrap_or(0),
+                v["all_skip_modes_zero_ms"].as_bool().unwrap_or(false),
+                v["all_safe_zones_clear"].as_bool().unwrap_or(false),
+                v["all_final_board_digests_match"]
+                    .as_bool()
+                    .unwrap_or(false),
+                v["boss_phase2_verified"].as_bool().unwrap_or(false),
+                v["rejected_clipping_verified"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("holo summon director showcase error: {err}")),
+    }
+}
+
+fn format_g47_gpu_holo_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "backend={}, adapter={}, skipped_no_adapter={}, s11={}, nan={}, leaked={}, det={}",
+                v["backend_kind"].as_str().unwrap_or("unknown"),
+                v["adapter_name"].as_str().unwrap_or("unknown"),
+                v["skipped_no_adapter"].as_bool().unwrap_or(true),
+                v["scene11_passed"].as_bool().unwrap_or(false),
+                v["total_nan_pixels"].as_u64().unwrap_or(u64::MAX),
+                v["total_leaked_bytes"].as_u64().unwrap_or(u64::MAX),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("gpu holo summon showcase error: {err}")),
+    }
+}
+
+fn format_g47_board_clarity_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "tokens={}, hb={}, halos={}({}), arrows={}/{}, occ={}, storm={}ms/{}ms({}), swarm={}, det={}",
+                v["swarm_token_count"].as_u64().unwrap_or(0),
+                v["hitboxes_ok"].as_bool().unwrap_or(false),
+                v["contrast_halos_ok"].as_bool().unwrap_or(false),
+                v["worst_contrast_ratio_x100"].as_u64().unwrap_or(0),
+                v["arrows_visible_count"].as_u64().unwrap_or(0),
+                v["arrows_budget_cap"].as_u64().unwrap_or(0),
+                v["occlusion_ok"].as_bool().unwrap_or(false),
+                v["storm_animated_duration_ms"].as_u64().unwrap_or(u64::MAX),
+                v["storm_skip_duration_ms"].as_u64().unwrap_or(u64::MAX),
+                v["storm_parity_ok"].as_bool().unwrap_or(false),
+                v["upstream_gpu_swarm_peak_tokens"].as_u64().unwrap_or(0),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("board clarity governor showcase error: {err}"),
         ),
     }
 }
