@@ -1,0 +1,19 @@
+[package]
+name = "ef-tutorial-campaign-coach"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Interactive step-by-step guided tutorial coach for turn structure, stack/priority, combat, Commander, and HSR Path mechanics."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-mtg-tutorial.workspace = true
+ef-story-campaign-ux.workspace = true
+ef-interactive-duel.workspace = true
+ef-playable-shell.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

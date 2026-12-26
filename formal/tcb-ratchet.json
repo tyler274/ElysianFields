@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "forbid_unsafe_game_crates": 62,
+  "forbid_unsafe_game_crates": 65,
   "protected_crates": [
     "ef-arena-playable-slice",
     "ef-arena-telemetry-hud",
@@ -13,6 +13,7 @@
     "ef-commander-deck-harvester",
     "ef-commander-full-corpus",
     "ef-commander-lobby",
+    "ef-corpus-ingestor-bridge",
     "ef-desktop-wasm-runner",
     "ef-draft-sealed-engine",
     "ef-ecs-verifier",
@@ -57,6 +58,8 @@
     "ef-stage3d-theater-player",
     "ef-story-campaign-ux",
     "ef-studio-cli-bridge",
+    "ef-tabletop-hud-ux",
+    "ef-tutorial-campaign-coach",
     "ef-upscaler-framegen-bridge",
     "ef-vfx-timeline",
     "ef-viewport-wgpu-bridge",

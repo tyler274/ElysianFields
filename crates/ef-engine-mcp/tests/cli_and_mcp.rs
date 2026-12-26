@@ -112,7 +112,7 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
     let tools = resp["result"]["tools"]
         .as_array()
         .expect("tools array in tools/list");
-    assert_eq!(tools.len(), 134, "expected exactly 134 MCP tools");
+    assert_eq!(tools.len(), 138, "expected exactly 138 MCP tools");
 
     let expected = [
         "lookup_cr_rule",
@@ -249,6 +249,10 @@ fn tools_list_exposes_exactly_thirty_seven_typed_tools() {
         "run_commander_chaos_sim_showcase",
         "check_g44_formal_ratchet_v_summary",
         "check_g44_oracle_chaos_fv5_readiness",
+        "run_tabletop_hud_ux_showcase",
+        "run_tutorial_campaign_coach_showcase",
+        "run_corpus_ingestor_bridge_showcase",
+        "check_g45_hud_coach_corpus_readiness",
     ];
     for name in expected {
         let entry = tools
@@ -380,7 +384,7 @@ fn all_thirty_three_tools_execute_end_to_end_via_jsonrpc() {
     assert_eq!(ci["cr_sha256"].as_str(), Some(EXPECTED_CR_SHA256));
     assert_eq!(ci["showcase_cards"].as_u64(), Some(26));
     assert_eq!(ci["judge_passed"].as_u64(), Some(20));
-    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(113));
+    assert_eq!(ci["checks"].as_array().map(Vec::len), Some(117));
     assert_eq!(
         ci["checks"][6]["name"].as_str(),
         Some("penacony_set_and_assets")
@@ -1291,7 +1295,7 @@ fn stdio_mcp_server_subprocess_round_trip() {
         Some("2024-11-05")
     );
     let list: Value = serde_json::from_str(lines[1]).unwrap();
-    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(134));
+    assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(138));
     let call: Value = serde_json::from_str(lines[2]).unwrap();
     assert_eq!(call["result"]["isError"].as_bool(), Some(false));
     let payload: Value =
@@ -1307,8 +1311,8 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
         .expect("spawn ef-cli mcp list-tools");
     assert!(list_out.status.success(), "list-tools failed");
     let list_json: Value = serde_json::from_slice(&list_out.stdout).expect("valid JSON");
-    assert_eq!(list_json["count"].as_u64(), Some(134));
-    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(134));
+    assert_eq!(list_json["count"].as_u64(), Some(138));
+    assert_eq!(list_json["tools"].as_array().map(Vec::len), Some(138));
 
     let verify_out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
         .args(["ci", "verify", "--json"])
@@ -1322,7 +1326,27 @@ fn ef_cli_subprocess_ci_verify_and_list_tools() {
     );
     let verify_json: Value = serde_json::from_slice(&verify_out.stdout).expect("valid JSON");
     assert_eq!(verify_json["passed"].as_bool(), Some(true));
-    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(113));
+    assert_eq!(verify_json["checks"].as_array().map(Vec::len), Some(117));
+    assert_eq!(
+        verify_json["checks"][113]["name"].as_str(),
+        Some("g45_tabletop_hud_ux_showcase")
+    );
+    assert_eq!(verify_json["checks"][113]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][114]["name"].as_str(),
+        Some("g45_tutorial_campaign_coach_showcase")
+    );
+    assert_eq!(verify_json["checks"][114]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][115]["name"].as_str(),
+        Some("g45_corpus_ingestor_bridge_showcase")
+    );
+    assert_eq!(verify_json["checks"][115]["passed"].as_bool(), Some(true));
+    assert_eq!(
+        verify_json["checks"][116]["name"].as_str(),
+        Some("g45_hud_coach_corpus_readiness")
+    );
+    assert_eq!(verify_json["checks"][116]["passed"].as_bool(), Some(true));
     assert_eq!(
         verify_json["checks"][105]["name"].as_str(),
         Some("g43_gpu_pathtrace_tabletop_scenes9_10")
@@ -4421,6 +4445,88 @@ fn g44_oracle_compiler_chaos_sim_fv5_tools_and_cli_work_end_to_end() {
             String::from_utf8_lossy(&out.stderr)
         );
         let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g44 CLI JSON");
+        assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
+    }
+}
+
+#[test]
+fn g45_tabletop_hud_coach_corpus_tools_and_cli_work_end_to_end() {
+    let hud = call_tool_rpc(4501, "run_tabletop_hud_ux_showcase", json!({}));
+    assert_eq!(hud["passed"].as_bool(), Some(true));
+    assert_eq!(hud["all_passed"].as_bool(), Some(true));
+    assert_eq!(hud["token_count_tested"].as_u64(), Some(1_024));
+    assert_eq!(hud["grouping_stack_count"].as_u64(), Some(1));
+    assert_eq!(hud["grouping_sub_bucket_count"].as_u64(), Some(4));
+    assert_eq!(hud["all_member_ids_preserved"].as_bool(), Some(true));
+    assert_eq!(hud["autotap_life_cost"].as_u64(), Some(0));
+    assert_eq!(hud["autotap_utility_preserved"].as_bool(), Some(true));
+    assert_eq!(
+        hud["autotap_override_and_undo_verified"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(hud["stack_top_resolves_first"].as_bool(), Some(true));
+    assert_eq!(hud["priority_holder_marked"].as_bool(), Some(true));
+    assert_eq!(hud["telemetry_hud_budget_ok"].as_bool(), Some(true));
+    assert_eq!(hud["deterministic"].as_bool(), Some(true));
+    assert!(hud["digest"].as_u64().unwrap_or(0) > 0);
+
+    let coach = call_tool_rpc(4502, "run_tutorial_campaign_coach_showcase", json!({}));
+    assert_eq!(coach["passed"].as_bool(), Some(true));
+    assert_eq!(coach["lessons_completed"].as_u64(), Some(5));
+    assert_eq!(coach["total_steps_completed"].as_u64(), Some(20));
+    assert_eq!(coach["hint_escalation_verified"].as_bool(), Some(true));
+    assert_eq!(coach["undo_parity_verified"].as_bool(), Some(true));
+    assert_eq!(coach["save_profile_verified"].as_bool(), Some(true));
+    assert_eq!(coach["all_lessons_complete"].as_bool(), Some(true));
+    assert!(coach["overall_mastery_pct"].as_u64().unwrap_or(0) >= 90);
+    assert_eq!(coach["deterministic"].as_bool(), Some(true));
+    assert!(coach["report_digest"].as_u64().unwrap_or(0) > 0);
+
+    let corpus = call_tool_rpc(4503, "run_corpus_ingestor_bridge_showcase", json!({}));
+    assert_eq!(corpus["passed"].as_bool(), Some(true));
+    assert_eq!(corpus["showcase_passed"].as_bool(), Some(true));
+    assert_eq!(corpus["sources_present"].as_u64(), Some(5));
+    assert_eq!(corpus["offline_only"].as_bool(), Some(true));
+    assert_eq!(corpus["all_five_sources_verified"].as_bool(), Some(true));
+    assert_eq!(corpus["tamper_and_network_rejected"].as_bool(), Some(true));
+    assert_eq!(corpus["regression_rejected"].as_bool(), Some(true));
+    assert_eq!(corpus["diff_monotonic_passed"].as_bool(), Some(true));
+    assert_eq!(corpus["bulk_ratchet_passed"].as_bool(), Some(true));
+    assert_eq!(
+        corpus["passed_checks"].as_u64(),
+        corpus["total_checks"].as_u64()
+    );
+    assert_eq!(corpus["deterministic"].as_bool(), Some(true));
+    assert!(!corpus["bundle_sha256"].as_str().unwrap_or("").is_empty());
+
+    let readiness = call_tool_rpc(4504, "check_g45_hud_coach_corpus_readiness", json!({}));
+    assert_eq!(readiness["passed"].as_bool(), Some(true));
+    assert_eq!(readiness["tabletop_hud_ux_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["tutorial_coach_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["corpus_bridge_ready"].as_bool(), Some(true));
+    assert_eq!(readiness["showcase_deterministic"].as_bool(), Some(true));
+    assert_eq!(
+        readiness["blocking_issues"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    for args in [
+        ["ux", "tabletop-hud-showcase", "--json"].as_slice(),
+        ["tutorial", "coach-showcase", "--json"].as_slice(),
+        ["corpus", "ingestor-showcase", "--json"].as_slice(),
+        ["qa", "g45-readiness", "--json"].as_slice(),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ef-cli"))
+            .args(args)
+            .output()
+            .expect("spawn ef-cli g45 command");
+        assert!(
+            out.status.success(),
+            "ef-cli {args:?} failed: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let parsed: Value = serde_json::from_slice(&out.stdout).expect("valid g45 CLI JSON");
         assert_eq!(parsed["passed"].as_bool(), Some(true), "cmd {args:?}");
     }
 }

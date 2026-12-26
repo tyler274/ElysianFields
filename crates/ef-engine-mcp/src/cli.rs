@@ -195,7 +195,7 @@ fn parse_non_negative_f64_str(raw: &str) -> Result<String, String> {
 #[derive(Debug, Parser)]
 #[command(
     name = "ef-cli",
-    about = "Unified headless developer CLI for Elysian Fields (134 MCP tools)"
+    about = "Unified headless developer CLI for Elysian Fields (138 MCP tools)"
 )]
 struct EfCli {
     /// Emit pretty-printed JSON stdout.
@@ -246,6 +246,8 @@ unit_groups! {
     "Run the versioned replay theater format showcase (EFRP, O(log K) seek parity, redaction, commentary).", ReplayCmd, #[command(name = "theater-showcase")] TheaterShowcase;
     "Run the VRM summon rig, spring-bone, and hosiery/foil material bridge showcase.", StageCmd, #[command(name = "vrm-summon-showcase")] VrmSummonShowcase;
     "Run the deterministic Oracle rule compiler showcase and catalog-scale audit.", OracleCmd, #[command(name = "compiler-showcase")] CompilerShowcase;
+    "Run the tabletop HUD UX showcase (1,024-token grouping, auto-tapper, LIFO stack hints).", UxCmd, #[command(name = "tabletop-hud-showcase")] TabletopHudShowcase;
+    "Run the 5-lesson / 20-step tutorial campaign coach showcase.", TutorialCmd, #[command(name = "coach-showcase")] CoachShowcase;
     "List all registered MCP tool definitions.", McpCmd, #[command(name = "list-tools")] ListTools;
 }
 
@@ -335,7 +337,7 @@ enum GroupCmd {
     /// Meta-progression evaluation.
     #[command(subcommand)]
     Meta(MetaCmd),
-    /// Extended QA soak and milestone readiness gates (G25-G44).
+    /// Extended QA soak and milestone readiness gates (G25-G45).
     #[command(subcommand)]
     Qa(QaCmd),
     /// Delayed spectator broadcast simulation.
@@ -431,6 +433,12 @@ enum GroupCmd {
     /// Deterministic Oracle text to typed IR rule compiler showcase (G44).
     #[command(subcommand)]
     Oracle(OracleCmd),
+    /// Tabletop HUD UX showcase (G45).
+    #[command(subcommand)]
+    Ux(UxCmd),
+    /// Progressive tutorial campaign coach showcase (G45).
+    #[command(subcommand)]
+    Tutorial(TutorialCmd),
     /// MCP server inspection.
     #[command(subcommand)]
     Mcp(McpCmd),
@@ -476,6 +484,9 @@ enum CorpusCmd {
         #[arg(long)]
         seed: Option<u64>,
     },
+    /// Run the 5-source offline corpus ingestor bridge showcase (G45).
+    #[command(name = "ingestor-showcase")]
+    IngestorShowcase,
 }
 #[derive(Debug, Subcommand)]
 enum PerfCmd {
@@ -487,7 +498,7 @@ enum PerfCmd {
 }
 #[derive(Debug, Subcommand)]
 enum CiCmd {
-    /// Run the full CI verification gate (113 checks).
+    /// Run the full CI verification gate (117 checks).
     Verify {
         #[arg(long)]
         rules: Option<PathBuf>,
@@ -996,6 +1007,9 @@ enum QaCmd {
     /// Check G44 Oracle rule compiler, 1,000-pod Commander chaos simulator, and Formal Proof Ratchet V readiness.
     #[command(name = "g44-readiness")]
     G44Readiness,
+    /// Check G45 tabletop HUD UX, tutorial campaign coach, and offline corpus ingestor bridge readiness.
+    #[command(name = "g45-readiness")]
+    G45Readiness,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1604,6 +1618,18 @@ pub enum CliCommand {
     QaG44Readiness {
         mode: CliOutputMode,
     },
+    UxTabletopHudShowcase {
+        mode: CliOutputMode,
+    },
+    TutorialCoachShowcase {
+        mode: CliOutputMode,
+    },
+    CorpusIngestorShowcase {
+        mode: CliOutputMode,
+    },
+    QaG45Readiness {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2044,6 +2070,14 @@ impl GroupCmd {
             }
             Self::Qa(QaCmd::G44Fv5Summary) => CliCommand::QaG44Fv5Summary { mode },
             Self::Qa(QaCmd::G44Readiness) => CliCommand::QaG44Readiness { mode },
+            Self::Ux(UxCmd::TabletopHudShowcase) => CliCommand::UxTabletopHudShowcase { mode },
+            Self::Tutorial(TutorialCmd::CoachShowcase) => {
+                CliCommand::TutorialCoachShowcase { mode }
+            }
+            Self::Corpus(CorpusCmd::IngestorShowcase) => {
+                CliCommand::CorpusIngestorShowcase { mode }
+            }
+            Self::Qa(QaCmd::G45Readiness) => CliCommand::QaG45Readiness { mode },
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -2979,6 +3013,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG44Readiness { mode } => {
             exec_unit("check_g44_oracle_chaos_fv5_readiness", mode)
+        }
+        CliCommand::UxTabletopHudShowcase { mode } => {
+            exec_unit("run_tabletop_hud_ux_showcase", mode)
+        }
+        CliCommand::TutorialCoachShowcase { mode } => {
+            exec_unit("run_tutorial_campaign_coach_showcase", mode)
+        }
+        CliCommand::CorpusIngestorShowcase { mode } => {
+            exec_unit("run_corpus_ingestor_bridge_showcase", mode)
+        }
+        CliCommand::QaG45Readiness { mode } => {
+            exec_unit("check_g45_hud_coach_corpus_readiness", mode)
         }
     }
 }

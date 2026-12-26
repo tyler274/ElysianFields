@@ -224,6 +224,7 @@ use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
+use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
@@ -398,6 +399,8 @@ use ef_tabletop_3d::{
     CardPoseState, TabletopCard, TutorialHighlightPulse, build_headless_tabletop_app,
     spawn_card_slab,
 };
+use ef_tabletop_hud_ux::run_tabletop_hud_ux_showcase;
+use ef_tutorial_campaign_coach::run_tutorial_campaign_coach_showcase;
 use ef_upscaler_framegen_bridge::{UpscalerBackend, run_upscaler_framegen_showcase};
 use ef_vfx_summon::{
     ActiveSummons, BossPhaseAudioDirector, SummonSequence, advance_summons_by,
@@ -645,6 +648,10 @@ pub enum VerticalSliceError {
     /// Pillar 33 (Oracle Rule Compiler, 1,000-Pod Commander Chaos Simulator & Formal Proof Ratchet V) invariant failed.
     #[error("pillar 33 (oracle compiler, chaos sim and fv5) failed: {0}")]
     OracleCompilerChaosSimAndFv5(String),
+
+    /// Pillar 34 (Tabletop HUD UX, Tutorial Campaign Coach & Offline Corpus Ingestor Bridge) invariant failed.
+    #[error("pillar 34 (tabletop hud ux, tutorial coach and corpus bridge) failed: {0}")]
+    TabletopHudCoachAndCorpusBridge(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1035,7 +1042,51 @@ pub struct VerticalSliceReport {
     pub multiplayer_pod_spatial_audio_and_replay: MultiplayerPodSpatialAudioAndReplayReport,
     pub pathtrace_tabletop_upscaler_and_vrm_summons: PathtraceTabletopUpscalerAndVrmSummonsReport,
     pub oracle_compiler_chaos_sim_and_fv5: OracleCompilerChaosSimAndFv5Report,
+    pub tabletop_hud_coach_and_corpus_bridge: TabletopHudCoachAndCorpusBridgeReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 34: Tabletop HUD UX, Progressive Tutorial Campaign
+/// Coach & 5-Source Offline Corpus Ingestor Bridge
+/// (`ef-tabletop-hud-ux`, `ef-tutorial-campaign-coach`, `ef-corpus-ingestor-bridge`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent verification flags serialized in the Pillar 34 JSON telemetry report."
+)]
+pub struct TabletopHudCoachAndCorpusBridgeReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub hud_token_count_tested: usize,
+    pub hud_grouping_stack_count: usize,
+    pub hud_grouping_sub_bucket_count: usize,
+    pub hud_all_member_ids_preserved: bool,
+    pub hud_autotap_life_cost: u32,
+    pub hud_autotap_utility_preserved: bool,
+    pub hud_autotap_override_and_undo_verified: bool,
+    pub hud_stack_top_resolves_first: bool,
+    pub hud_priority_holder_marked: bool,
+    pub hud_telemetry_budget_ok: bool,
+    pub hud_digest: u64,
+    pub hud_deterministic: bool,
+    pub coach_lessons_completed: usize,
+    pub coach_total_steps_completed: usize,
+    pub coach_overall_mastery_pct: u8,
+    pub coach_hint_escalation_verified: bool,
+    pub coach_undo_parity_verified: bool,
+    pub coach_save_profile_verified: bool,
+    pub coach_report_digest: u64,
+    pub coach_deterministic: bool,
+    pub corpus_sources_present: usize,
+    pub corpus_passed_checks: usize,
+    pub corpus_total_checks: usize,
+    pub corpus_all_five_sources_verified: bool,
+    pub corpus_tamper_and_network_rejected: bool,
+    pub corpus_regression_rejected: bool,
+    pub corpus_diff_monotonic_passed: bool,
+    pub corpus_bundle_sha256: String,
+    pub corpus_deterministic: bool,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 33: Deterministic Oracle Rule Compiler, 1,000-Pod
@@ -1983,6 +2034,8 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
     let pathtrace_tabletop_upscaler_and_vrm_summons =
         run_pillar_32_pathtrace_tabletop_upscaler_and_vrm_summons()?;
     let oracle_compiler_chaos_sim_and_fv5 = run_pillar_33_oracle_compiler_chaos_sim_and_fv5()?;
+    let tabletop_hud_coach_and_corpus_bridge =
+        run_pillar_34_tabletop_hud_coach_and_corpus_bridge()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2044,7 +2097,9 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && pathtrace_tabletop_upscaler_and_vrm_summons.status == PillarStatus::Passed
         && pathtrace_tabletop_upscaler_and_vrm_summons.passed
         && oracle_compiler_chaos_sim_and_fv5.status == PillarStatus::Passed
-        && oracle_compiler_chaos_sim_and_fv5.passed;
+        && oracle_compiler_chaos_sim_and_fv5.passed
+        && tabletop_hud_coach_and_corpus_bridge.status == PillarStatus::Passed
+        && tabletop_hud_coach_and_corpus_bridge.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2082,6 +2137,7 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         multiplayer_pod_spatial_audio_and_replay,
         pathtrace_tabletop_upscaler_and_vrm_summons,
         oracle_compiler_chaos_sim_and_fv5,
+        tabletop_hud_coach_and_corpus_bridge,
         all_pillars_passed,
     })
 }
@@ -7538,6 +7594,112 @@ fn run_pillar_33_oracle_compiler_chaos_sim_and_fv5()
         fv5_ratchet_lean_theorems,
         fv5_all_models_verified: formal_a.all_models_verified,
         fv5_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_34_tabletop_hud_coach_and_corpus_bridge()
+-> Result<TabletopHudCoachAndCorpusBridgeReport, VerticalSliceError> {
+    let hud_a = run_tabletop_hud_ux_showcase();
+    let hud_b = run_tabletop_hud_ux_showcase();
+    let hud_deterministic = hud_a == hud_b && hud_a.digest == hud_b.digest;
+    let hud_ok = hud_a.all_passed
+        && hud_a.all_member_ids_preserved
+        && hud_a.token_count_tested == 1_024
+        && hud_a.autotap_life_cost == 0
+        && hud_a.autotap_utility_preserved
+        && hud_a.autotap_override_and_undo_verified
+        && hud_a.stack_top_resolves_first
+        && hud_a.priority_holder_marked
+        && hud_a.telemetry_hud_budget_ok
+        && hud_a.digest != 0
+        && hud_deterministic;
+
+    let coach_a = run_tutorial_campaign_coach_showcase();
+    let coach_b = run_tutorial_campaign_coach_showcase();
+    let coach_deterministic = coach_a == coach_b && coach_a.report_digest == coach_b.report_digest;
+    let coach_ok = coach_a.lessons_completed == 5
+        && coach_a.total_steps_completed == 20
+        && coach_a.hint_escalation_verified
+        && coach_a.undo_parity_verified
+        && coach_a.save_profile_verified
+        && coach_a.mastery.all_lessons_complete
+        && coach_a.mastery.overall_mastery_pct >= 90
+        && coach_a.report_digest != 0
+        && coach_deterministic;
+
+    let corpus_a = run_corpus_ingestor_bridge_showcase();
+    let corpus_b = run_corpus_ingestor_bridge_showcase();
+    let corpus_deterministic =
+        corpus_a == corpus_b && corpus_a.bundle.bundle_sha256 == corpus_b.bundle.bundle_sha256;
+    let corpus_ok = corpus_a.showcase_passed
+        && corpus_a.gates.all_five_sources_verified
+        && corpus_a.gates.tamper_and_network_rejected
+        && corpus_a.gates.regression_rejected
+        && corpus_a.gates.passed_checks == corpus_a.gates.total_checks
+        && corpus_a.bundle.sources_present == 5
+        && corpus_a.bundle.offline_only
+        && !corpus_a.bundle.bundle_sha256.is_empty()
+        && corpus_a.diff_summary.monotonic_passed
+        && corpus_a.bridged_metrics.bulk_ratchet_passed
+        && corpus_deterministic;
+
+    let passed = hud_ok && coach_ok && corpus_ok;
+    if !passed {
+        return Err(VerticalSliceError::TabletopHudCoachAndCorpusBridge(
+            format!(
+                "pillar 34 failed: hud_ok={hud_ok} (tokens={}, det={hud_deterministic}), coach_ok={coach_ok} (lessons={}, steps={}, mastery={}%, det={coach_deterministic}), corpus_ok={corpus_ok} (sources={}, checks={}/{}, det={corpus_deterministic})",
+                hud_a.token_count_tested,
+                coach_a.lessons_completed,
+                coach_a.total_steps_completed,
+                coach_a.mastery.overall_mastery_pct,
+                corpus_a.bundle.sources_present,
+                corpus_a.gates.passed_checks,
+                corpus_a.gates.total_checks,
+            ),
+        ));
+    }
+
+    let pillar_digest = fnv1a_64(
+        format!(
+            "hud={}|coach={}|corpus={}|{passed}",
+            hud_a.digest, coach_a.report_digest, corpus_a.bundle.bundle_sha256,
+        )
+        .as_bytes(),
+    );
+
+    Ok(TabletopHudCoachAndCorpusBridgeReport {
+        status: PillarStatus::Passed,
+        passed,
+        hud_token_count_tested: hud_a.token_count_tested,
+        hud_grouping_stack_count: hud_a.grouping_stack_count,
+        hud_grouping_sub_bucket_count: hud_a.grouping_sub_bucket_count,
+        hud_all_member_ids_preserved: hud_a.all_member_ids_preserved,
+        hud_autotap_life_cost: hud_a.autotap_life_cost,
+        hud_autotap_utility_preserved: hud_a.autotap_utility_preserved,
+        hud_autotap_override_and_undo_verified: hud_a.autotap_override_and_undo_verified,
+        hud_stack_top_resolves_first: hud_a.stack_top_resolves_first,
+        hud_priority_holder_marked: hud_a.priority_holder_marked,
+        hud_telemetry_budget_ok: hud_a.telemetry_hud_budget_ok,
+        hud_digest: hud_a.digest,
+        hud_deterministic,
+        coach_lessons_completed: coach_a.lessons_completed,
+        coach_total_steps_completed: coach_a.total_steps_completed,
+        coach_overall_mastery_pct: coach_a.mastery.overall_mastery_pct,
+        coach_hint_escalation_verified: coach_a.hint_escalation_verified,
+        coach_undo_parity_verified: coach_a.undo_parity_verified,
+        coach_save_profile_verified: coach_a.save_profile_verified,
+        coach_report_digest: coach_a.report_digest,
+        coach_deterministic,
+        corpus_sources_present: corpus_a.bundle.sources_present,
+        corpus_passed_checks: corpus_a.gates.passed_checks,
+        corpus_total_checks: corpus_a.gates.total_checks,
+        corpus_all_five_sources_verified: corpus_a.gates.all_five_sources_verified,
+        corpus_tamper_and_network_rejected: corpus_a.gates.tamper_and_network_rejected,
+        corpus_regression_rejected: corpus_a.gates.regression_rejected,
+        corpus_diff_monotonic_passed: corpus_a.diff_summary.monotonic_passed,
+        corpus_bundle_sha256: corpus_a.bundle.bundle_sha256,
+        corpus_deterministic,
         pillar_digest,
     })
 }

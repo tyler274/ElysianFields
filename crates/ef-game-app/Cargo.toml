@@ -54,6 +54,7 @@ ef-commander-chaos-simulator = { workspace = true }
 ef-commander-deck-harvester = { workspace = true }
 ef-commander-full-corpus = { workspace = true }
 ef-commander-lobby = { workspace = true }
+ef-corpus-ingestor-bridge = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
 ef-draft-sealed-engine = { workspace = true }
@@ -119,6 +120,8 @@ ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-studio-cli-bridge = { workspace = true }
 ef-tabletop-3d = { workspace = true }
+ef-tabletop-hud-ux = { workspace = true }
+ef-tutorial-campaign-coach = { workspace = true }
 ef-upscaler-framegen-bridge = { workspace = true }
 ef-vfx-summon = { workspace = true }
 ef-vfx-timeline = { workspace = true }

@@ -1,4 +1,4 @@
-//! One hundred thirty-four typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred thirty-eight typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -73,6 +73,7 @@ use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
+use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
 use ef_diff_gui::run_gui_diff_suite;
@@ -268,6 +269,8 @@ use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_studio_cli_bridge::{BRIDGED_CRATE_NAMES, run_studio_cli_bridge_showcase};
+use ef_tabletop_hud_ux::run_tabletop_hud_ux_showcase;
+use ef_tutorial_campaign_coach::run_tutorial_campaign_coach_showcase;
 use ef_upscaler_framegen_bridge::{UpscalerBackend, run_upscaler_framegen_showcase};
 use ef_vfx_timeline::{
     AnimationPaceMode, ChoreographyKind, compile_choreography, compile_vfx_choreography_showcase,
@@ -429,7 +432,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 134 registered typed tool definitions with JSON Schemas.
+/// Returns all 138 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -530,7 +533,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "verify_ci_gate",
-            description: "Run full 113-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, and G44 Oracle compiler/chaos sim/FV5 readiness gate.",
+            description: "Run full 117-check headless CI verification: CR SHA-256 mirror integrity, 26 wild showcase Oracle cards >= 80% coverage, 20/20 Judge Scenarios, deterministic corpus with 0 violations, sample asset manifest validation, sample Scene Studio validation, Penacony 246-card set + Mythic asset smoke pass, offline importer + Git-LFS hygiene gate, path-trace + hosiery ray gate, rig retarget + gizmo edit gate, render diff gate, gameplay diff gate, GUI interaction diff gate, campaign meta gate, production baker gate, bulk MTG ratchet gate, LFS + GPU golden gate, 40/40 tournament scenarios gate, multiplayer bot threat & Goad gate, 14-format tournament corpus + Swiss gate, deckbuilder/mulligan/sideboard gate, Arena table UX 3D/swarm/clarity gate, interactive match replay parity gate, Bevy 3D tabletop runtime gate, extended MTG mechanics suite gate, Commander lobby redaction/reconnect gate, 5-world / 356-card story campaign gate, audio director ducking & commercial licensing gate, voice cast bridge tags & subtitles gate, VFX choreography turbo/skip modes gate, roguelike run engine & daily seed gate, PvPvE Trashy Raccoon betrayal conservation gate, meta-progression ladder/ascension/save gate, universal card factory 12-family compilation gate, multi-platform render viewport budget & hosiery pass plan gate, 11-axis extended QA soak + release readiness scorecard gate, cross-platform pass-descriptor IR & 48 B hosiery uniform alignment gate, resumable multi-set ingest & LFS OID dedup gate, delayed spectator broadcast + integer win-prob + clip bookmark gate, live client loop 10-screen FSM + pause/resume/reconnect lifecycle gate, Stage3D theater player visemes + Spoiler Firewall + commercial gate + 0 ms skip gate, 24-pod seeded 4p Commander AI fairness + 10_000 bps conservation + replay parity gate, HSR +60 planar expansion + 416 unique IDs + Spoiler Firewall gate, authoritative net session sync redaction + reconnect + desync recovery gate, Arena telemetry HUD 5-profile WCAG a11y + shape-glyph uniqueness + 1,000-token LOD budget gate, GPU arena lifecycle conservation & zero-leak soak gate, formal engine/net/UI invariant proof suite gate, Loom async concurrency audit gate, proof-ratchet zero-escapes contract gate, shader lab 9 WGSL naga & ABI gate, Bevy renderer 6-node graph & RTXDI 3.0 gate, offscreen GPU 4-scene zero-leak capture gate, G29 live renderer readiness gate, TTB-DVSM zero-KV-cache O(1) view synthesis gate, DiffusionRenderer 5-channel G-buffer & 4-preset relight manifest gate, LSS hair/hosiery + coop-vec BRDF & multi-layer reservoir splat gate, G30 neural rendering frontier readiness gate, virtual-geometry meshlet DAG & LOD cut gate, skinned meshlet 64 KB residency pool audit gate, virtual texture streaming & fence-pinned LRU gate, G31 virtual-geometry/streaming readiness gate, Solari 0.20 DLSS-RR policy & specular boost gate, dual-TLAS ping-pong & PSR/hosiery routing gate, planetary 2D envmap CDF NEE & VRPT ray conservation gate, G32 Solari lighting readiness gate, static archetype ECS schedule conflict & wave-plan gate, GPU-resident sub-ECS 120-frame swarm soak gate, 48 B FrameStatGpu ring & arena conservation audit gate, G33 formal ECS/swarms readiness gate, full CR 613/614-616/727 rules parity 112-fixture gate, playable arena slice & 1,000-token swarm clarity gate, complete 51-act / 416-card HSR story campaign Spoiler Firewall & Commercial voice gate, G34 full-rules/playable/campaign readiness gate, 6-mode playable shell & SaveProfileV1 recovery gate, exact CR 616 replacement DAG solver gate, G35 formal expansion (15 Kani / 12 Loom / 7 async) gate, G35 clap/shell/exact-DAG readiness gate, interactive 6-mode duel showcase gate, live Bevy 0.20.1 window bridge showcase gate, 6-scene GPU offscreen compute & hosiery PSR audit gate, G36 interactive playable & GPU compute readiness gate, framed 4p Commander/PvPvE net transport & chaos soak gate, offline HOYO-MiX & Voicebox audio playback bridge gate, Formal Proof Ratchet III (26 Kani / 44 Verus / 67 Lean) gate, G37 multiplayer/audio/FV3 readiness gate, 28,000-card 23-layout catalog scale audit & ratchet gate, 4-platform release packager & SPDX SBOM gate, 5-profile desktop/Wasm runner gate, G38 catalog/packaging/runner readiness gate, live AI director 5-tier & explainability gate, 8-player Booster Draft & 6-pack Sealed Pool gate, ranked season ops & telemetry gate, G39 live AI/draft/ranked readiness gate, RTX 4090 / CPU fallback Scenes 7 & 8 XPBD cloth and LSS hair compute gate, declarative Asset Studio CLI bridge workflow gate, Formal Proof Ratchet IV (30 Kani / 54 Verus / 88 VCs / 84 Lean) gate, G40 cloth/studio/FV4 readiness gate, offline Commander deck harvester gate, XMage Java DSL & multi-log differential oracle gate, 28k+ full-card Commander set-cover & pairwise t=2 corpus gate, G41 Commander corpus readiness gate, authoritative 4-6p Commander pod server gate, 3D VBAP/ITD spatial audio director gate, versioned replay theater format gate, G42 multiplayer pod/audio/replay readiness gate, RTX 4090 / CPU fallback Scenes 9 & 10 path-traced tabletop and hosiery optics II gate, vendor-agnostic upscaler/frame-generation bridge gate, VRM summon rig/spring-bone/material bridge gate, G43 pathtrace/upscaler/VRM readiness gate, deterministic Oracle rule compiler showcase gate, 1,000-pod headless Commander chaos simulator showcase gate, Formal Proof Ratchet V (34 Kani / 66 Verus / 105 Lean) gate, G44 Oracle compiler/chaos sim/FV5 readiness gate, tabletop HUD UX showcase gate, 5-lesson tutorial campaign coach showcase gate, 5-source offline corpus ingestor bridge showcase gate, and G45 HUD/coach/corpus readiness gate.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1848,10 +1851,46 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "run_tabletop_hud_ux_showcase",
+            description: "Run ef-tabletop-hud-ux offline across 1,024-token lossless grouping, auto-tapper preview/override/undo, LIFO stack/priority hints, ef-arena-telemetry-hud WCAG contrast, and ef-interactive-duel, verifying determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_tutorial_campaign_coach_showcase",
+            description: "Run ef-tutorial-campaign-coach offline across all 5 progressive lessons (20 steps), verifying 4-tier adaptive hint escalation, unlimited zero-punishment undo digest parity, mastery tracking, and SaveProfileV1 checksum sync.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "run_corpus_ingestor_bridge_showcase",
+            description: "Run ef-corpus-ingestor-bridge offline across the 5-source SHA-256 bundle (MTGJSON, Moxfield, Archidekt, EDHREC, XMage), tamper/network rejection, monotonic snapshot diff guard, and bridged corpus metrics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "check_g45_hud_coach_corpus_readiness",
+            description: "Run all three G45 checks (tabletop HUD UX showcase, tutorial campaign coach showcase, and offline corpus ingestor bridge showcase) and return one deterministic readiness JSON report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 134 typed tools with JSON arguments.
+/// Strictly dispatches one of the 138 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2020,6 +2059,10 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "run_commander_chaos_sim_showcase" => handle_run_commander_chaos_sim_showcase(&map),
         "check_g44_formal_ratchet_v_summary" => handle_check_g44_formal_ratchet_v_summary(&map),
         "check_g44_oracle_chaos_fv5_readiness" => handle_check_g44_oracle_chaos_fv5_readiness(&map),
+        "run_tabletop_hud_ux_showcase" => handle_run_tabletop_hud_ux_showcase(&map),
+        "run_tutorial_campaign_coach_showcase" => handle_run_tutorial_campaign_coach_showcase(&map),
+        "run_corpus_ingestor_bridge_showcase" => handle_run_corpus_ingestor_bridge_showcase(&map),
+        "check_g45_hud_coach_corpus_readiness" => handle_check_g45_hud_coach_corpus_readiness(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -4620,6 +4663,69 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         "detail": g44_readiness_detail,
     }));
 
+    // 114. G45 tabletop HUD UX showcase (1,024-token lossless grouping, auto-tapper, LIFO stack hints).
+    let g45_hud_val = handle_run_tabletop_hud_ux_showcase(&serde_json::Map::new());
+    let (g45_hud_ok, g45_hud_detail) = format_g45_tabletop_hud_ci_result(&g45_hud_val);
+    checks.push(json!({
+        "name": "g45_tabletop_hud_ux_showcase",
+        "passed": g45_hud_ok,
+        "detail": g45_hud_detail,
+    }));
+
+    // 115. G45 tutorial campaign coach showcase (5 lessons / 20 steps, hints, undo, save).
+    let g45_coach_val = handle_run_tutorial_campaign_coach_showcase(&serde_json::Map::new());
+    let (g45_coach_ok, g45_coach_detail) = format_g45_tutorial_coach_ci_result(&g45_coach_val);
+    checks.push(json!({
+        "name": "g45_tutorial_campaign_coach_showcase",
+        "passed": g45_coach_ok,
+        "detail": g45_coach_detail,
+    }));
+
+    // 116. G45 offline 5-source corpus ingestor bridge showcase (SHA-256 bundle & diff guard).
+    let g45_corpus_val = handle_run_corpus_ingestor_bridge_showcase(&serde_json::Map::new());
+    let (g45_corpus_ok, g45_corpus_detail) = format_g45_corpus_ingestor_ci_result(&g45_corpus_val);
+    checks.push(json!({
+        "name": "g45_corpus_ingestor_bridge_showcase",
+        "passed": g45_corpus_ok,
+        "detail": g45_corpus_detail,
+    }));
+
+    // 117. Aggregated G45 tabletop HUD UX, tutorial coach & corpus ingestor bridge readiness.
+    let (g45_readiness_ok, g45_readiness_detail) = match (
+        &g45_hud_val,
+        &g45_coach_val,
+        &g45_corpus_val,
+    ) {
+        (Ok(hud), Ok(coach), Ok(corpus)) => {
+            let readiness = aggregate_g45_readiness(hud, coach, corpus);
+            let ok = readiness["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "hud={}, coach={}, corpus={}, det={}, blocking={}",
+                readiness["tabletop_hud_ux_ready"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["tutorial_coach_ready"].as_bool().unwrap_or(false),
+                readiness["corpus_bridge_ready"].as_bool().unwrap_or(false),
+                readiness["showcase_deterministic"]
+                    .as_bool()
+                    .unwrap_or(false),
+                readiness["blocking_issues"].as_array().map_or(0, Vec::len),
+            );
+            (ok, detail)
+        }
+        _ => (
+            false,
+            format!(
+                "g45 prerequisite failed: hud_ok={g45_hud_ok}, coach_ok={g45_coach_ok}, corpus_ok={g45_corpus_ok}"
+            ),
+        ),
+    };
+    checks.push(json!({
+        "name": "g45_hud_coach_corpus_readiness",
+        "passed": g45_readiness_ok,
+        "detail": g45_readiness_detail,
+    }));
+
     let mut perf_ok = true;
     if let Some(bp) = baseline_path.as_deref() {
         let mut metrics = BTreeMap::new();
@@ -4737,6 +4843,10 @@ fn handle_verify_ci_gate(map: &serde_json::Map<String, Value>) -> Result<Value, 
         && g44_chaos_ok
         && g44_fv5_ok
         && g44_readiness_ok
+        && g45_hud_ok
+        && g45_coach_ok
+        && g45_corpus_ok
+        && g45_readiness_ok
         && perf_ok;
     let exit_code = if passed {
         0
@@ -16021,6 +16131,269 @@ fn format_g44_fv5_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, Strin
             (ok, detail)
         }
         Err(err) => (false, format!("g44 formal ratchet v error: {err}")),
+    }
+}
+
+fn handle_run_tabletop_hud_ux_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_tabletop_hud_ux_showcase();
+    let report_b = run_tabletop_hud_ux_showcase();
+    let deterministic = report_a == report_b && report_a.digest == report_b.digest;
+    let passed = report_a.all_passed
+        && report_a.all_member_ids_preserved
+        && report_a.token_count_tested == 1_024
+        && report_a.autotap_life_cost == 0
+        && report_a.autotap_utility_preserved
+        && report_a.autotap_override_and_undo_verified
+        && report_a.stack_top_resolves_first
+        && report_a.priority_holder_marked
+        && report_a.telemetry_hud_budget_ok
+        && report_a.digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "all_passed": report_a.all_passed,
+        "deterministic": deterministic,
+        "token_count_tested": report_a.token_count_tested,
+        "grouping_stack_count": report_a.grouping_stack_count,
+        "grouping_sub_bucket_count": report_a.grouping_sub_bucket_count,
+        "grouping_compression_ratio_x100": report_a.grouping_compression_ratio_x100,
+        "all_member_ids_preserved": report_a.all_member_ids_preserved,
+        "autotap_tapped_count": report_a.autotap_tapped_count,
+        "autotap_life_cost": report_a.autotap_life_cost,
+        "autotap_utility_preserved": report_a.autotap_utility_preserved,
+        "autotap_override_and_undo_verified": report_a.autotap_override_and_undo_verified,
+        "stack_raw_entries": report_a.stack_raw_entries,
+        "stack_cluster_count": report_a.stack_cluster_count,
+        "stack_top_resolves_first": report_a.stack_top_resolves_first,
+        "priority_holder_marked": report_a.priority_holder_marked,
+        "contextual_hint_count": report_a.contextual_hint_count,
+        "telemetry_hud_min_contrast_x100": report_a.telemetry_hud_min_contrast_x100,
+        "telemetry_hud_budget_ok": report_a.telemetry_hud_budget_ok,
+        "telemetry_hud_digest": report_a.telemetry_hud_digest,
+        "digest": report_a.digest,
+    }))
+}
+
+fn handle_run_tutorial_campaign_coach_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_tutorial_campaign_coach_showcase();
+    let report_b = run_tutorial_campaign_coach_showcase();
+    let deterministic = report_a == report_b && report_a.report_digest == report_b.report_digest;
+    let passed = report_a.lessons_completed == 5
+        && report_a.total_steps_completed == 20
+        && report_a.hint_escalation_verified
+        && report_a.undo_parity_verified
+        && report_a.save_profile_verified
+        && report_a.mastery.all_lessons_complete
+        && report_a.mastery.overall_mastery_pct >= 90
+        && report_a.save_checksum_fnv1a64 != 0
+        && report_a.report_digest != 0
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "deterministic": deterministic,
+        "seed": report_a.seed,
+        "lessons_completed": report_a.lessons_completed,
+        "total_steps_completed": report_a.total_steps_completed,
+        "hint_escalation_verified": report_a.hint_escalation_verified,
+        "undo_parity_verified": report_a.undo_parity_verified,
+        "save_profile_verified": report_a.save_profile_verified,
+        "all_lessons_complete": report_a.mastery.all_lessons_complete,
+        "overall_mastery_pct": report_a.mastery.overall_mastery_pct,
+        "total_undos_performed": report_a.mastery.total_undos_performed,
+        "save_checksum_fnv1a64": report_a.save_checksum_fnv1a64,
+        "report_digest": report_a.report_digest,
+    }))
+}
+
+fn handle_run_corpus_ingestor_bridge_showcase(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report_a = run_corpus_ingestor_bridge_showcase();
+    let report_b = run_corpus_ingestor_bridge_showcase();
+    let deterministic =
+        report_a == report_b && report_a.bundle.bundle_sha256 == report_b.bundle.bundle_sha256;
+    let passed = report_a.showcase_passed
+        && report_a.gates.all_five_sources_verified
+        && report_a.gates.tamper_and_network_rejected
+        && report_a.gates.regression_rejected
+        && report_a.gates.passed_checks == report_a.gates.total_checks
+        && report_a.bundle.sources_present == 5
+        && report_a.bundle.offline_only
+        && !report_a.bundle.bundle_sha256.is_empty()
+        && report_a.diff_summary.monotonic_passed
+        && report_a.bridged_metrics.bulk_ratchet_passed
+        && deterministic;
+    Ok(json!({
+        "passed": passed,
+        "showcase_passed": report_a.showcase_passed,
+        "deterministic": deterministic,
+        "bundle_id": report_a.bundle.bundle_id,
+        "sources_present": report_a.bundle.sources_present,
+        "bundle_sha256": report_a.bundle.bundle_sha256,
+        "offline_only": report_a.bundle.offline_only,
+        "total_checks": report_a.gates.total_checks,
+        "passed_checks": report_a.gates.passed_checks,
+        "all_five_sources_verified": report_a.gates.all_five_sources_verified,
+        "tamper_and_network_rejected": report_a.gates.tamper_and_network_rejected,
+        "regression_rejected": report_a.gates.regression_rejected,
+        "diff_monotonic_passed": report_a.diff_summary.monotonic_passed,
+        "mtgjson_stream_cards": report_a.bridged_metrics.mtgjson_stream_cards,
+        "committed_ratchet_target_cards": report_a.bridged_metrics.committed_ratchet_target_cards,
+        "bulk_campaign_cards": report_a.bridged_metrics.bulk_campaign_cards,
+        "bulk_auto_complete_cards": report_a.bridged_metrics.bulk_auto_complete_cards,
+        "bulk_ratchet_passed": report_a.bridged_metrics.bulk_ratchet_passed,
+        "judge_scenarios_available": report_a.bridged_metrics.judge_scenarios_available,
+        "corpus_bridge_hash": report_a.bridged_metrics.corpus_bridge_hash,
+    }))
+}
+
+fn aggregate_g45_readiness(hud: &Value, coach: &Value, corpus: &Value) -> Value {
+    let tabletop_hud_ux_ready =
+        hud["passed"].as_bool() == Some(true) && hud["deterministic"].as_bool() == Some(true);
+    let tutorial_coach_ready =
+        coach["passed"].as_bool() == Some(true) && coach["deterministic"].as_bool() == Some(true);
+    let corpus_bridge_ready =
+        corpus["passed"].as_bool() == Some(true) && corpus["deterministic"].as_bool() == Some(true);
+    let showcase_deterministic = hud["deterministic"].as_bool() == Some(true)
+        && coach["deterministic"].as_bool() == Some(true)
+        && corpus["deterministic"].as_bool() == Some(true);
+
+    let mut blocking_issues = Vec::new();
+    if !tabletop_hud_ux_ready {
+        blocking_issues.push("g45_tabletop_hud_ux_showcase");
+    }
+    if !tutorial_coach_ready {
+        blocking_issues.push("g45_tutorial_campaign_coach_showcase");
+    }
+    if !corpus_bridge_ready {
+        blocking_issues.push("g45_corpus_ingestor_bridge_showcase");
+    }
+    if !showcase_deterministic {
+        blocking_issues.push("g45_showcase_nondeterministic");
+    }
+
+    let passed = blocking_issues.is_empty();
+    let readiness_digest = fnv1a_64(
+        format!(
+            "{}|{}|{}|{passed}",
+            hud["digest"].as_u64().unwrap_or(0),
+            coach["report_digest"].as_u64().unwrap_or(0),
+            corpus["bundle_sha256"].as_str().unwrap_or(""),
+        )
+        .as_bytes(),
+    );
+
+    json!({
+        "passed": passed,
+        "tabletop_hud_ux_ready": tabletop_hud_ux_ready,
+        "tutorial_coach_ready": tutorial_coach_ready,
+        "corpus_bridge_ready": corpus_bridge_ready,
+        "showcase_deterministic": showcase_deterministic,
+        "blocking_issues": blocking_issues,
+        "readiness_digest": readiness_digest,
+        "tabletop_hud_ux": {
+            "token_count_tested": hud["token_count_tested"],
+            "grouping_sub_bucket_count": hud["grouping_sub_bucket_count"],
+            "all_member_ids_preserved": hud["all_member_ids_preserved"],
+            "autotap_life_cost": hud["autotap_life_cost"],
+            "digest": hud["digest"],
+        },
+        "tutorial_campaign_coach": {
+            "lessons_completed": coach["lessons_completed"],
+            "total_steps_completed": coach["total_steps_completed"],
+            "overall_mastery_pct": coach["overall_mastery_pct"],
+            "save_profile_verified": coach["save_profile_verified"],
+            "report_digest": coach["report_digest"],
+        },
+        "corpus_ingestor_bridge": {
+            "sources_present": corpus["sources_present"],
+            "passed_checks": corpus["passed_checks"],
+            "total_checks": corpus["total_checks"],
+            "bundle_sha256": corpus["bundle_sha256"],
+            "diff_monotonic_passed": corpus["diff_monotonic_passed"],
+        },
+    })
+}
+
+fn handle_check_g45_hud_coach_corpus_readiness(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let empty = serde_json::Map::new();
+    let hud = handle_run_tabletop_hud_ux_showcase(&empty)?;
+    let coach = handle_run_tutorial_campaign_coach_showcase(&empty)?;
+    let corpus = handle_run_corpus_ingestor_bridge_showcase(&empty)?;
+    Ok(aggregate_g45_readiness(&hud, &coach, &corpus))
+}
+
+fn format_g45_tabletop_hud_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "tokens={}, stacks={}, sub_buckets={}, ids_ok={}, tap_life={}, stack_top={}, prio={}, det={}",
+                v["token_count_tested"].as_u64().unwrap_or(0),
+                v["grouping_stack_count"].as_u64().unwrap_or(0),
+                v["grouping_sub_bucket_count"].as_u64().unwrap_or(0),
+                v["all_member_ids_preserved"].as_bool().unwrap_or(false),
+                v["autotap_life_cost"].as_u64().unwrap_or(u64::MAX),
+                v["stack_top_resolves_first"].as_bool().unwrap_or(false),
+                v["priority_holder_marked"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (false, format!("tabletop hud ux showcase error: {err}")),
+    }
+}
+
+fn format_g45_tutorial_coach_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "lessons={}, steps={}, mastery={}%, hints={}, undo={}, save={}, det={}",
+                v["lessons_completed"].as_u64().unwrap_or(0),
+                v["total_steps_completed"].as_u64().unwrap_or(0),
+                v["overall_mastery_pct"].as_u64().unwrap_or(0),
+                v["hint_escalation_verified"].as_bool().unwrap_or(false),
+                v["undo_parity_verified"].as_bool().unwrap_or(false),
+                v["save_profile_verified"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("tutorial campaign coach showcase error: {err}"),
+        ),
+    }
+}
+
+fn format_g45_corpus_ingestor_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
+    match res {
+        Ok(v) => {
+            let ok = v["passed"].as_bool() == Some(true);
+            let detail = format!(
+                "sources={}, checks={}/{}, tamper_net_rej={}, reg_rej={}, diff_ok={}, bulk_ok={}, det={}",
+                v["sources_present"].as_u64().unwrap_or(0),
+                v["passed_checks"].as_u64().unwrap_or(0),
+                v["total_checks"].as_u64().unwrap_or(0),
+                v["tamper_and_network_rejected"].as_bool().unwrap_or(false),
+                v["regression_rejected"].as_bool().unwrap_or(false),
+                v["diff_monotonic_passed"].as_bool().unwrap_or(false),
+                v["bulk_ratchet_passed"].as_bool().unwrap_or(false),
+                v["deterministic"].as_bool().unwrap_or(false),
+            );
+            (ok, detail)
+        }
+        Err(err) => (
+            false,
+            format!("corpus ingestor bridge showcase error: {err}"),
+        ),
     }
 }
 
