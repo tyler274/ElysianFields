@@ -172,6 +172,10 @@ members = [
     "crates/ef-hsr-story-mode-campaign",
     "crates/ef-card-renderer-core",
     "crates/ef-rich-card-text",
+    "crates/ef-procedural-card-art",
+    "crates/ef-combat-choreography-ux",
+    "crates/ef-turn-phase-cinema-ux",
+    "crates/ef-deck-collection-manager",
     "crates/ef-mechanic-explainer",
     "crates/ef-crossplatform-perf-hud",
 ]
@@ -345,6 +349,8 @@ ef-hsr-set-amphoreus-cosmos = { path = "crates/ef-hsr-set-amphoreus-cosmos" }
 ef-card-summon-3d-fx = { path = "crates/ef-card-summon-3d-fx" }
 ef-card-renderer-core = { path = "crates/ef-card-renderer-core" }
 ef-rich-card-text = { path = "crates/ef-rich-card-text" }
+ef-procedural-card-art = { path = "crates/ef-procedural-card-art" }
+ef-deck-collection-manager = { path = "crates/ef-deck-collection-manager" }
 ef-mechanic-explainer = { path = "crates/ef-mechanic-explainer" }
 ef-crossplatform-perf-hud = { path = "crates/ef-crossplatform-perf-hud" }
 clap = { version = "4.6", features = ["derive"] }

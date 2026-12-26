@@ -1,0 +1,15 @@
+[package]
+name = "ef-procedural-card-art"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic, pure-Rust procedural SVG card artwork generator with MTG land/spell motifs, 9 HSR Path emblems, and 6 planetary backdrops for desktop and WASM."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
