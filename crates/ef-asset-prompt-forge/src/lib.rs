@@ -9,6 +9,7 @@
 pub mod catalog;
 pub mod generator;
 pub mod lifecycle;
+pub mod pack_v1;
 pub mod style_fusion;
 
 pub use catalog::{
@@ -26,6 +27,11 @@ pub use lifecycle::{
     AssetDomain, AssetLifecycleRecord, AssetLifecycleRegistry, AssetOriginState,
     BlockingAssetEntry, BuildDistributionMode, DomainReadinessCount, LifecycleError,
     ReleaseGateEvaluation, SwapReadinessReport, is_valid_sha256_hex,
+};
+pub use pack_v1::{
+    WAVE1_DOMAIN_COUNTS, WAVE1_PACK_BRIEF_COUNT, WAVE1_PACK_ID, build_wave1_pack_markdown,
+    compute_wave1_pack_digest, generate_wave1_prompt_packs, render_wave1_pack_markdown,
+    wave1_briefs_by_domain, wave1_lifecycle_registry, wave1_replacement_briefs,
 };
 pub use style_fusion::{
     BlendedStyleProfile, NormalizedStyleWeights, PillarContribution, StyleFusionEngine,

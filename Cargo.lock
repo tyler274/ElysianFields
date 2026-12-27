@@ -486,6 +486,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy-gemcut-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bevy_a11y"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3824,6 +3833,15 @@ dependencies = [
  "ef-roguelike-pvpve",
  "ef-roguelike-run-engine",
  "ef-story-duel",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-lapidary-extraction"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -8,6 +8,7 @@
 //! and `wasm32-unknown-unknown` compatible.
 
 pub mod catalog;
+pub mod hsr_manifest_bridge;
 pub mod normalizer;
 pub mod sources;
 
@@ -20,6 +21,14 @@ pub use catalog::{
     VoiceCastEntry, VoiceCatalogManifest, VoiceClipRecord, VoiceSourceKind, audit_catalog,
     deduplicate_byte_payloads, deduplicate_clips_by_sha256, format_audit_text, is_valid_sha256_hex,
     resolve_voice_for_profile, resolve_voice_with_commercial_fallback, sha256_bytes, sha256_hex,
+};
+pub use hsr_manifest_bridge::{
+    CommercialOnboardingStub, HsrCastEntry, HsrCastManifest, HsrManifestAuditReport,
+    HsrManifestParseError, HsrVoiceType, audit_hsr_cast_manifest, audit_hsr_cast_manifest_yaml,
+    contains_spoiler_token, find_missing_onboarding_speakers, format_hsr_manifest_audit_text,
+    generate_hydrated_onboarding_stubs, onboarding_stub_to_voice_entry,
+    parse_hsr_cast_manifest_yaml, render_onboarding_stubs_yaml, sanitize_text,
+    to_voice_catalog_manifest,
 };
 pub use normalizer::{
     ClipMetrics, CloneClipQuality, DEFAULT_MAX_CLIPPED_RATIO, DEFAULT_MAX_SILENCE_RATIO,

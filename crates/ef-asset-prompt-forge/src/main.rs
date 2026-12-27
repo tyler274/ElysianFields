@@ -14,9 +14,11 @@ mod cli {
     use serde::Serialize;
 
     use ef_asset_prompt_forge::{
-        AssetDomain, BuildDistributionMode, EmittedPromptPack, StyleFusionEngine,
-        generate_prompt_pack, lint_prompt_pack, render_prompt_pack_json,
-        render_prompt_pack_markdown, starter_lifecycle_registry, starter_replacement_briefs,
+        AssetDomain, AssetLifecycleRegistry, BuildDistributionMode, EmittedPromptPack,
+        ReplacementBrief, StyleFusionEngine, compute_wave1_pack_digest, generate_prompt_pack,
+        lint_prompt_pack, render_prompt_pack_json, render_prompt_pack_markdown,
+        render_wave1_pack_markdown, starter_lifecycle_registry, starter_replacement_briefs,
+        wave1_lifecycle_registry, wave1_replacement_briefs,
     };
 
     #[derive(Debug, Parser)]
@@ -31,11 +33,14 @@ mod cli {
 
     #[derive(Debug, Subcommand)]
     enum Command {
-        /// List starter clean-room replacement asset briefs.
+        /// List clean-room replacement asset briefs.
         List {
             /// Filter output to a single asset domain.
             #[arg(long)]
             domain: Option<CliDomain>,
+            /// Select prompt pack catalog (`starter` or `v1`).
+            #[arg(long, value_enum, default_value_t = PackSelect::Starter)]
+            pack: PackSelect,
         },
         /// Emit deterministic JSON or Markdown prompt packs to an output directory.
         Emit {
@@ -45,19 +50,34 @@ mod cli {
             /// Output document format.
             #[arg(long, value_enum, default_value_t = EmitFormat::Json)]
             format: EmitFormat,
+            /// Select prompt pack catalog (`starter` or `v1`).
+            #[arg(long, value_enum, default_value_t = PackSelect::Starter)]
+            pack: PackSelect,
         },
-        /// Audit the starter lifecycle registry against Dev or Commercial release rules.
+        /// Audit a lifecycle registry against Dev or Commercial release rules.
         AuditCommercial {
             /// Build mode to evaluate (commercial fails closed on non-final assets).
             #[arg(long, value_enum, default_value_t = CliBuildMode::Commercial)]
             mode: CliBuildMode,
+            /// Select prompt pack catalog (`starter` or `v1`).
+            #[arg(long, value_enum, default_value_t = PackSelect::Starter)]
+            pack: PackSelect,
         },
-        /// Run the trademark-free clean-room linter against starter packs or a JSON file.
+        /// Run the trademark-free clean-room linter against prompt packs or a JSON file.
         LintPrompts {
             /// Optional path to a serialized EmittedPromptPack JSON file.
             #[arg(long)]
             input: Option<PathBuf>,
+            /// Select prompt pack catalog (`starter` or `v1`).
+            #[arg(long, value_enum, default_value_t = PackSelect::Starter)]
+            pack: PackSelect,
         },
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+    enum PackSelect {
+        Starter,
+        V1,
     }
 
     #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -126,15 +146,30 @@ mod cli {
 
     fn dispatch(command: Command) -> Result<(), String> {
         match command {
-            Command::List { domain } => cmd_list(domain.map(Into::into)),
-            Command::Emit { out, format } => cmd_emit(&out, format),
-            Command::AuditCommercial { mode } => cmd_audit(mode.into()),
-            Command::LintPrompts { input } => cmd_lint(input.as_deref()),
+            Command::List { domain, pack } => cmd_list(domain.map(Into::into), pack),
+            Command::Emit { out, format, pack } => cmd_emit(&out, format, pack),
+            Command::AuditCommercial { mode, pack } => cmd_audit(mode.into(), pack),
+            Command::LintPrompts { input, pack } => cmd_lint(input.as_deref(), pack),
         }
     }
 
-    fn cmd_list(filter: Option<AssetDomain>) -> Result<(), String> {
-        let briefs = starter_replacement_briefs();
+    fn select_briefs(pack: PackSelect) -> Vec<ReplacementBrief> {
+        match pack {
+            PackSelect::Starter => starter_replacement_briefs(),
+            PackSelect::V1 => wave1_replacement_briefs(),
+        }
+    }
+
+    fn select_registry(pack: PackSelect) -> Result<AssetLifecycleRegistry, String> {
+        match pack {
+            PackSelect::Starter => starter_lifecycle_registry(),
+            PackSelect::V1 => wave1_lifecycle_registry(),
+        }
+        .map_err(|err| format!("failed to seed registry: {err}"))
+    }
+
+    fn cmd_list(filter: Option<AssetDomain>, pack: PackSelect) -> Result<(), String> {
+        let briefs = select_briefs(pack);
         for brief in briefs {
             if let Some(domain) = filter
                 && brief.domain != domain
@@ -149,13 +184,14 @@ mod cli {
         Ok(())
     }
 
-    fn cmd_emit(out_dir: &Path, format: EmitFormat) -> Result<(), String> {
+    fn cmd_emit(out_dir: &Path, format: EmitFormat, pack_select: PackSelect) -> Result<(), String> {
         fs::create_dir_all(out_dir)
             .map_err(|err| format!("failed to create '{}': {err}", out_dir.display()))?;
 
         let engine = StyleFusionEngine::default();
-        let briefs = starter_replacement_briefs();
+        let briefs = select_briefs(pack_select);
         let mut manifest = Vec::with_capacity(briefs.len());
+        let mut emitted_packs = Vec::with_capacity(briefs.len());
 
         for brief in &briefs {
             let pack = generate_prompt_pack(brief, &engine)
@@ -174,12 +210,21 @@ mod cli {
             fs::write(&target, body)
                 .map_err(|err| format!("failed to write '{}': {err}", target.display()))?;
             manifest.push(ManifestEntry {
-                asset_id: pack.asset_id,
-                prompt_pack_id: pack.prompt_pack_id,
+                asset_id: pack.asset_id.clone(),
+                prompt_pack_id: pack.prompt_pack_id.clone(),
                 domain: pack.domain,
                 file_name,
-                determinism_digest: pack.determinism_digest,
+                determinism_digest: pack.determinism_digest.clone(),
             });
+            emitted_packs.push(pack);
+        }
+
+        if pack_select == PackSelect::V1 && matches!(format, EmitFormat::Md) {
+            let bundle_path = out_dir.join("REPLACEMENT_ASSET_PROMPT_PACK_V1.md");
+            let bundle_md = render_wave1_pack_markdown(&emitted_packs)
+                .map_err(|err| format!("bundle markdown render error: {err}"))?;
+            fs::write(&bundle_path, bundle_md)
+                .map_err(|err| format!("failed to write '{}': {err}", bundle_path.display()))?;
         }
 
         let manifest_path = out_dir.join("manifest.json");
@@ -187,17 +232,26 @@ mod cli {
             .map_err(|err| format!("manifest JSON error: {err}"))?;
         fs::write(&manifest_path, manifest_json)
             .map_err(|err| format!("failed to write '{}': {err}", manifest_path.display()))?;
-        println!(
-            "emitted {} prompt packs to {}",
-            manifest.len(),
-            out_dir.display()
-        );
+        if pack_select == PackSelect::V1 {
+            let digest = compute_wave1_pack_digest(&emitted_packs)
+                .map_err(|err| format!("pack digest error: {err}"))?;
+            println!(
+                "emitted {} prompt packs to {} (pack_sha256={digest})",
+                manifest.len(),
+                out_dir.display()
+            );
+        } else {
+            println!(
+                "emitted {} prompt packs to {}",
+                manifest.len(),
+                out_dir.display()
+            );
+        }
         Ok(())
     }
 
-    fn cmd_audit(mode: BuildDistributionMode) -> Result<(), String> {
-        let registry = starter_lifecycle_registry()
-            .map_err(|err| format!("failed to seed registry: {err}"))?;
+    fn cmd_audit(mode: BuildDistributionMode, pack: PackSelect) -> Result<(), String> {
+        let registry = select_registry(pack)?;
         let evaluation = registry.evaluate_release_gate(mode);
         let rendered = serde_json::to_string_pretty(&evaluation)
             .map_err(|err| format!("failed to serialize evaluation: {err}"))?;
@@ -212,7 +266,7 @@ mod cli {
         }
     }
 
-    fn cmd_lint(input: Option<&Path>) -> Result<(), String> {
+    fn cmd_lint(input: Option<&Path>, pack: PackSelect) -> Result<(), String> {
         if let Some(path) = input {
             let raw = fs::read_to_string(path)
                 .map_err(|err| format!("failed to read '{}': {err}", path.display()))?;
@@ -231,20 +285,20 @@ mod cli {
         }
 
         let engine = StyleFusionEngine::default();
-        let briefs = starter_replacement_briefs();
+        let briefs = select_briefs(pack);
         for brief in &briefs {
-            let pack = generate_prompt_pack(brief, &engine)
+            let emitted = generate_prompt_pack(brief, &engine)
                 .map_err(|err| format!("lint failed for '{}': {err}", brief.asset_id))?;
-            let report = lint_prompt_pack(&pack);
+            let report = lint_prompt_pack(&emitted);
             if !report.passed {
                 return Err(format!(
                     "lint failed for '{}' with {} violation(s)",
-                    pack.asset_id,
+                    emitted.asset_id,
                     report.violations.len()
                 ));
             }
         }
-        println!("PASS: {} starter prompt packs verified clean", briefs.len());
+        println!("PASS: {} prompt packs verified clean", briefs.len());
         Ok(())
     }
 }

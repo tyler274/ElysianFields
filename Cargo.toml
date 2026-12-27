@@ -94,6 +94,7 @@ members = [
     "crates/ef-hsrmd-stage-compiler",
     "crates/ef-inscryption-genre-bridge",
     "crates/ef-interactive-duel",
+    "crates/ef-lapidary-extraction",
     "crates/ef-layer-dependency-solver",
     "crates/ef-lfs-publisher",
     "crates/ef-library-scry-tutor-ux",
@@ -214,6 +215,7 @@ members = [
     "crates/ef-wiki-voice-catalog",
     "crates/avian-avbd-cloth",
     "crates/avian-fluid-sim",
+    "crates/bevy-gemcut-core",
     "crates/ef-asset-swap-orchestrator",
     "crates/ef-oracle-ability-synthesizer",
 ]
@@ -362,6 +364,7 @@ ef-holo-summon-director = { path = "crates/ef-holo-summon-director" }
 ef-gpu-holo-summon-render = { path = "crates/ef-gpu-holo-summon-render" }
 ef-board-clarity-governor = { path = "crates/ef-board-clarity-governor" }
 ef-recursive-subgame-engine = { path = "crates/ef-recursive-subgame-engine" }
+ef-lapidary-extraction = { path = "crates/ef-lapidary-extraction" }
 ef-layer-dependency-solver = { path = "crates/ef-layer-dependency-solver" }
 ef-commander-permutation-matrix = { path = "crates/ef-commander-permutation-matrix" }
 ef-divergent-universe-equations = { path = "crates/ef-divergent-universe-equations" }
@@ -404,6 +407,7 @@ ef-asset-prompt-forge = { path = "crates/ef-asset-prompt-forge" }
 ef-wiki-voice-catalog = { path = "crates/ef-wiki-voice-catalog" }
 avian-avbd-cloth = { path = "crates/avian-avbd-cloth" }
 avian-fluid-sim = { path = "crates/avian-fluid-sim" }
+bevy-gemcut-core = { path = "crates/bevy-gemcut-core" }
 ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
 ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
 
