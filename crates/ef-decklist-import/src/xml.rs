@@ -107,9 +107,82 @@ pub fn strip_xml_comments_and_pi(xml: &str) -> String {
     out
 }
 
+/// Replaces XML comments (`<!-- ... -->`) and processing instructions (`<? ... ?>`)
+/// with ASCII spaces while preserving newlines so byte offsets map to exact 1-based lines.
+#[must_use]
+pub fn blank_xml_comments_and_pi(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut idx = 0;
+    let bytes = xml.as_bytes();
+    while idx < bytes.len() {
+        if xml[idx..].starts_with("<!--") {
+            let end = xml[idx + 4..]
+                .find("-->")
+                .map_or(bytes.len(), |rel| idx + 4 + rel + 3);
+            for ch in xml[idx..end].chars() {
+                if ch == '\n' {
+                    out.push('\n');
+                } else {
+                    for _ in 0..ch.len_utf8() {
+                        out.push(' ');
+                    }
+                }
+            }
+            idx = end;
+            continue;
+        }
+        if xml[idx..].starts_with("<?") {
+            let end = xml[idx + 2..]
+                .find("?>")
+                .map_or(bytes.len(), |rel| idx + 2 + rel + 2);
+            for ch in xml[idx..end].chars() {
+                if ch == '\n' {
+                    out.push('\n');
+                } else {
+                    for _ in 0..ch.len_utf8() {
+                        out.push(' ');
+                    }
+                }
+            }
+            idx = end;
+            continue;
+        }
+        let Some(ch) = xml[idx..].chars().next() else {
+            break;
+        };
+        out.push(ch);
+        idx += ch.len_utf8();
+    }
+    out
+}
+
+/// Computes the 1-based line number for a UTF-8 byte offset within `src`.
+#[must_use]
+pub fn line_number_at_offset(src: &str, byte_offset: usize) -> usize {
+    let clamped = byte_offset.min(src.len());
+    let safe_end = if src.is_char_boundary(clamped) {
+        clamped
+    } else {
+        (0..=clamped)
+            .rev()
+            .find(|&i| src.is_char_boundary(i))
+            .unwrap_or(0)
+    };
+    src[..safe_end].bytes().filter(|&b| b == b'\n').count() + 1
+}
+
 /// Parses all start/self-closing tags matching `target_name` (case-insensitive) in `xml`.
 #[must_use]
 pub fn find_start_tags(xml: &str, target_name: &str) -> Vec<XmlStartTag> {
+    find_start_tags_with_offsets(xml, target_name)
+        .into_iter()
+        .map(|(_, tag)| tag)
+        .collect()
+}
+
+/// Parses all start/self-closing tags matching `target_name` together with their start byte offsets.
+#[must_use]
+pub fn find_start_tags_with_offsets(xml: &str, target_name: &str) -> Vec<(usize, XmlStartTag)> {
     let mut tags = Vec::new();
     let mut cursor = 0;
     while let Some(rel_lt) = xml[cursor..].find('<') {
@@ -136,13 +209,16 @@ pub fn find_start_tags(xml: &str, target_name: &str) -> Vec<XmlStartTag> {
         if name.eq_ignore_ascii_case(target_name) {
             let attr_part = content[name_end..].trim();
             let attributes = parse_attributes(attr_part);
-            tags.push(XmlStartTag {
-                name: name.to_string(),
-                attributes,
-                self_closing,
-                body_start: tag_end,
-                tag_end,
-            });
+            tags.push((
+                lt,
+                XmlStartTag {
+                    name: name.to_string(),
+                    attributes,
+                    self_closing,
+                    body_start: tag_end,
+                    tag_end,
+                },
+            ));
         }
         cursor = tag_end;
     }

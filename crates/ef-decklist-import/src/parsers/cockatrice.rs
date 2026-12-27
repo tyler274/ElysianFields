@@ -2,11 +2,15 @@ use crate::normalize::{normalize_card_name, strip_bom};
 use crate::types::{
     DeckEntry, DeckSection, DecklistFormat, ImportError, ImportWarning, ImportedDecklist,
 };
-use crate::xml::{extract_element_text, find_elements, find_start_tags, strip_xml_comments_and_pi};
+use crate::xml::{
+    blank_xml_comments_and_pi, extract_element_text, find_elements, find_start_tags,
+    find_start_tags_with_offsets, line_number_at_offset,
+};
 
 /// Parses a Cockatrice `.cod` XML deck file.
 pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError> {
-    let cleaned = strip_xml_comments_and_pi(strip_bom(input));
+    let raw = strip_bom(input);
+    let cleaned = blank_xml_comments_and_pi(raw);
     let zones = find_elements(&cleaned, "zone");
     if zones.is_empty() && find_start_tags(&cleaned, "cockatrice_deck").is_empty() {
         return Err(ImportError::XmlParse(
@@ -22,6 +26,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
     }
 
     for (zone_tag, inner_xml) in zones {
+        let zone_line = line_number_at_offset(raw, zone_tag.body_start.saturating_sub(1));
         let zone_name = zone_tag
             .attr("name")
             .unwrap_or("main")
@@ -36,7 +41,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
             "tokens" | "token" => continue,
             other => {
                 deck.warnings.push(ImportWarning::new(
-                    None,
+                    Some(zone_line),
                     format!("unknown Cockatrice zone '{other}' mapped to mainboard"),
                     Option::<&str>::None,
                 ));
@@ -44,14 +49,16 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
             }
         };
 
-        for card_tag in find_start_tags(&inner_xml, "card") {
+        for (rel_offset, card_tag) in find_start_tags_with_offsets(&inner_xml, "card") {
+            let line_no =
+                line_number_at_offset(raw, zone_tag.body_start.saturating_add(rel_offset));
             let Some(raw_name) = card_tag
                 .attr("name")
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             else {
                 deck.warnings.push(ImportWarning::new(
-                    None,
+                    Some(line_no),
                     "Cockatrice <card> element missing name attribute",
                     Option::<&str>::None,
                 ));
@@ -62,7 +69,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
                 Ok(q) if q > 0 => q,
                 _ => {
                     deck.warnings.push(ImportWarning::new(
-                        None,
+                        Some(line_no),
                         format!("invalid Cockatrice card number '{qty_str}'"),
                         Some(raw_name),
                     ));
@@ -90,7 +97,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
                     foil: false,
                     etched: false,
                     categories: Vec::new(),
-                    line_number: None,
+                    line_number: Some(line_no),
                 },
             );
         }

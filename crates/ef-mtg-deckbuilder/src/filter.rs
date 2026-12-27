@@ -221,7 +221,7 @@ pub fn compute_deck_analytics(deck: &DeckList, catalog: &CardCatalogSnapshot) ->
 }
 
 fn extract_primary_type(type_line: &str) -> String {
-    let left = type_line.split('—').next().unwrap_or(type_line);
+    let left = type_line.split('\u{2014}').next().unwrap_or(type_line);
     let left = left.split('-').next().unwrap_or(left);
     for candidate in [
         "Creature",

@@ -1,14 +1,21 @@
 use crate::normalize::{normalize_card_name, strip_bom, zone_from_label};
-use crate::parsers::text_common::parse_rich_card_line;
+use crate::parsers::text_common::{
+    diagnose_unparseable_line, parse_commander_family_header, parse_rich_card_line,
+    push_category_unique,
+};
 use crate::types::{
     DeckEntry, DeckSection, DecklistFormat, ImportError, ImportWarning, ImportedDecklist,
 };
-use crate::xml::{extract_element_text, find_start_tags, strip_xml_comments_and_pi};
+use crate::xml::{
+    blank_xml_comments_and_pi, extract_element_text, find_start_tags_with_offsets,
+    line_number_at_offset,
+};
 
 /// Parses an MTGO `.dek` XML decklist.
 pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
-    let cleaned = strip_xml_comments_and_pi(strip_bom(input));
-    let deck_tags = find_start_tags(&cleaned, "Deck");
+    let raw = strip_bom(input);
+    let cleaned = blank_xml_comments_and_pi(raw);
+    let deck_tags = find_start_tags_with_offsets(&cleaned, "Deck");
     if deck_tags.is_empty() {
         return Err(ImportError::XmlParse(
             "MTGO .dek XML missing <Deck> root element".to_string(),
@@ -16,7 +23,7 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
     }
 
     let mut deck = ImportedDecklist::new(DecklistFormat::MtgoDek, 0);
-    if let Some(name) = deck_tags[0].attr("Name") {
+    if let Some(name) = deck_tags[0].1.attr("Name") {
         let trimmed = name.trim();
         if !trimmed.is_empty() {
             deck.deck_name = Some(trimmed.to_string());
@@ -27,14 +34,15 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
         deck.deck_name = Some(name);
     }
 
-    for card_tag in find_start_tags(&cleaned, "Cards") {
+    for (byte_offset, card_tag) in find_start_tags_with_offsets(&cleaned, "Cards") {
+        let line_no = line_number_at_offset(raw, byte_offset);
         let Some(raw_name) = card_tag
             .attr("Name")
             .map(str::trim)
             .filter(|s| !s.is_empty())
         else {
             deck.warnings.push(ImportWarning::new(
-                None,
+                Some(line_no),
                 "MTGO .dek <Cards> element missing Name attribute",
                 Option::<&str>::None,
             ));
@@ -45,7 +53,7 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
             Ok(q) if q > 0 => q,
             _ => {
                 deck.warnings.push(ImportWarning::new(
-                    None,
+                    Some(line_no),
                     format!("invalid MTGO .dek Quantity '{qty_str}'"),
                     Some(raw_name),
                 ));
@@ -94,7 +102,7 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
             foil: false,
             etched: false,
             categories: Vec::new(),
-            line_number: None,
+            line_number: Some(line_no),
         };
         deck.push_entry(section, entry);
     }
@@ -106,6 +114,7 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
 pub fn parse_mtgo_text(input: &str) -> Result<ImportedDecklist, ImportError> {
     let mut deck = ImportedDecklist::new(DecklistFormat::MtgoText, 0);
     let mut current_section = DeckSection::Mainboard;
+    let mut current_slot_tag: Option<&'static str> = None;
     let mut saw_card = false;
     let mut saw_explicit_header = false;
     let mut blank_after_cards = false;
@@ -119,10 +128,18 @@ pub fn parse_mtgo_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             }
             continue;
         }
+        if let Some((sec, slot_tag)) = parse_commander_family_header(line) {
+            current_section = sec;
+            current_slot_tag = slot_tag;
+            saw_explicit_header = true;
+            blank_after_cards = false;
+            continue;
+        }
         if let Some(zone) = zone_from_label(line.trim_end_matches(':'))
             && !line.contains(' ')
         {
             current_section = zone;
+            current_slot_tag = None;
             saw_explicit_header = true;
             blank_after_cards = false;
             continue;
@@ -131,18 +148,23 @@ pub fn parse_mtgo_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             continue;
         }
 
-        if let Some(parsed) = parse_rich_card_line(line, line_no) {
+        if let Some(mut parsed) = parse_rich_card_line(line, line_no) {
             if blank_after_cards && current_section == DeckSection::Mainboard {
                 current_section = DeckSection::Sideboard;
                 blank_after_cards = false;
             }
             saw_card = true;
             let target = parsed.section_override.unwrap_or(current_section);
+            if let Some(tag) = current_slot_tag
+                && matches!(target, DeckSection::Commander | DeckSection::Companion)
+            {
+                push_category_unique(&mut parsed.entry, tag);
+            }
             deck.push_entry(target, parsed.entry);
         } else {
             deck.warnings.push(ImportWarning::new(
                 Some(line_no),
-                "unrecognized MTGO text line skipped",
+                format!("MTGO text: {}", diagnose_unparseable_line(line)),
                 Some(line),
             ));
         }

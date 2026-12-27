@@ -1,7 +1,10 @@
 use serde_json::Value;
 
 use crate::normalize::{normalize_card_name, strip_bom};
-use crate::parsers::text_common::parse_rich_card_line;
+use crate::parsers::text_common::{
+    diagnose_unparseable_line, parse_commander_family_header, parse_rich_card_line,
+    push_category_unique,
+};
 use crate::types::{
     DeckEntry, DeckSection, DecklistFormat, ImportError, ImportWarning, ImportedDecklist,
 };
@@ -10,6 +13,7 @@ use crate::types::{
 pub fn parse_moxfield_text(input: &str) -> Result<ImportedDecklist, ImportError> {
     let mut deck = ImportedDecklist::new(DecklistFormat::MoxfieldText, 0);
     let mut current_section = DeckSection::Mainboard;
+    let mut current_slot_tag: Option<&'static str> = None;
 
     for (idx, raw_line) in strip_bom(input).lines().enumerate() {
         let line_no = idx + 1;
@@ -30,21 +34,32 @@ pub fn parse_moxfield_text(input: &str) -> Result<ImportedDecklist, ImportError>
         if line.eq_ignore_ascii_case("ABOUT") || line.eq_ignore_ascii_case("ABOUT:") {
             continue;
         }
+        if let Some((sec, slot_tag)) = parse_commander_family_header(line) {
+            current_section = sec;
+            current_slot_tag = slot_tag;
+            continue;
+        }
         if let Some(section) = moxfield_header(line) {
             current_section = section;
+            current_slot_tag = None;
             continue;
         }
         if line.starts_with("//") {
             continue;
         }
 
-        if let Some(parsed) = parse_rich_card_line(line, line_no) {
+        if let Some(mut parsed) = parse_rich_card_line(line, line_no) {
             let target = parsed.section_override.unwrap_or(current_section);
+            if let Some(tag) = current_slot_tag
+                && matches!(target, DeckSection::Commander | DeckSection::Companion)
+            {
+                push_category_unique(&mut parsed.entry, tag);
+            }
             deck.push_entry(target, parsed.entry);
         } else {
             deck.warnings.push(ImportWarning::new(
                 Some(line_no),
-                "unrecognized Moxfield line skipped",
+                format!("Moxfield: {}", diagnose_unparseable_line(line)),
                 Some(line),
             ));
         }

@@ -1,5 +1,6 @@
 //! MTGA and Commander plain-text decklist parser, exporter, and legality validator.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -393,7 +394,7 @@ pub fn export_decklist(deck: &DeckList) -> String {
 pub enum DeckFormat {
     /// 60+ card mainboard, up to 15 sideboard, 4-copy limit.
     Standard60,
-    /// Exact 100-card singleton deck with 1–2 commanders and strict color identity.
+    /// Exact 100-card singleton deck with 1-2 commanders and strict color identity.
     Commander100,
     /// 40+ card limited deck with no 4-copy limit or sideboard cap.
     Limited40,
@@ -438,7 +439,7 @@ pub struct CatalogCardEntry {
     pub color_pips: BTreeMap<Color, u32>,
     /// Print rarity tier.
     pub rarity: Rarity,
-    /// Full type line (e.g., `Legendary Creature — Human Soldier`).
+    /// Full type line (e.g., `Legendary Creature - Human Soldier`).
     pub type_line: String,
     /// Rules / oracle text.
     pub oracle_text: String,
@@ -479,6 +480,24 @@ impl CatalogCardEntry {
         self.commander_legality != CommanderLegality::NotEligible
     }
 
+    /// Returns the ASCII-safe display name for Bevy UI while leaving canonical `name` untouched.
+    #[must_use]
+    pub fn display_name(&self) -> Cow<'_, str> {
+        ef_hsr_sets::ascii_safe_display_text(&self.name)
+    }
+
+    /// Returns the ASCII-safe display type line for Bevy UI.
+    #[must_use]
+    pub fn display_type_line(&self) -> Cow<'_, str> {
+        ef_hsr_sets::ascii_safe_display_text(&self.type_line)
+    }
+
+    /// Returns the ASCII-safe display oracle text for Bevy UI.
+    #[must_use]
+    pub fn display_oracle_text(&self) -> Cow<'_, str> {
+        ef_hsr_sets::ascii_safe_display_text(&self.oracle_text)
+    }
+
     /// Builds a catalog entry from an `ef-hsr-sets` card specification.
     #[must_use]
     pub fn from_hsr_card_spec(spec: &ef_hsr_sets::HsrCardSpec) -> Self {
@@ -490,13 +509,13 @@ impl CatalogCardEntry {
         };
         let type_prefix = if spec.is_legendary { "Legendary " } else { "" };
         let role_type = match spec.role {
-            ef_hsr_sets::CardRole::Trailblazer => "Creature — Trailblazer",
-            ef_hsr_sets::CardRole::Companion => "Creature — Companion",
-            ef_hsr_sets::CardRole::Boss => "Creature — Boss",
-            ef_hsr_sets::CardRole::Support => "Creature — Support",
-            ef_hsr_sets::CardRole::Location => "Land — Location",
-            ef_hsr_sets::CardRole::Relic => "Artifact — Relic",
-            ef_hsr_sets::CardRole::Event => "Sorcery — Event",
+            ef_hsr_sets::CardRole::Trailblazer => "Creature - Trailblazer",
+            ef_hsr_sets::CardRole::Companion => "Creature - Companion",
+            ef_hsr_sets::CardRole::Boss => "Creature - Boss",
+            ef_hsr_sets::CardRole::Support => "Creature - Support",
+            ef_hsr_sets::CardRole::Location => "Land - Location",
+            ef_hsr_sets::CardRole::Relic => "Artifact - Relic",
+            ef_hsr_sets::CardRole::Event => "Sorcery - Event",
         };
         let card_def = spec.to_card_def();
         let mut color_pips = BTreeMap::new();
@@ -511,7 +530,7 @@ impl CatalogCardEntry {
             collector_number: None,
             color_identity: spec.color_identity,
             colors: spec.color_identity,
-            mana_value: 0,
+            mana_value: derive_hsr_mana_value(spec),
             color_pips,
             rarity: spec.rarity,
             type_line: format!("{type_prefix}{role_type}"),
@@ -530,6 +549,70 @@ impl CatalogCardEntry {
         entry.collector_number = Some(record.assets.collector_number.clone());
         entry
     }
+}
+
+/// Returns the canonical printed mana value for known MTG reprints embedded in `ef-hsr-sets`.
+fn known_mtg_reprint_mv(name: &str) -> Option<u32> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "aether vial" | "brainstorm" | "swords to plowshares" => Some(1),
+        "abrade" | "anticipate" | "cathartic reunion" | "disenchant" | "raise the alarm"
+        | "rampant growth" | "swiftfoot boots" => Some(2),
+        "aetherflux reservoir" | "sanctum gargoyle" => Some(4),
+        _ => None,
+    }
+}
+
+/// Derives a deterministic, MTG-consistent mana value for an [`ef_hsr_sets::HsrCardSpec`].
+///
+/// `ef-hsr-sets::HsrCardSpec` does not carry a printed mana cost field, so this function:
+/// 1. Returns `0` for [`ef_hsr_sets::CardRole::Location`] lands (CR 202.3a).
+/// 2. Preserves exact printed mana values for known MTG reprints embedded in the HSR sets.
+/// 3. Computes a realistic non-zero mana value from role, power/toughness, color count, rarity,
+///    and boss-saga status for original HSR cards.
+fn derive_hsr_mana_value(spec: &ef_hsr_sets::HsrCardSpec) -> u32 {
+    if spec.role == ef_hsr_sets::CardRole::Location {
+        return 0;
+    }
+    if let Some(mv) = known_mtg_reprint_mv(&spec.name) {
+        return mv;
+    }
+
+    let color_count = u32::try_from(spec.color_identity.colors().count()).unwrap_or(0);
+    let rarity_mv = match spec.rarity {
+        Rarity::Common | Rarity::Uncommon => 2,
+        Rarity::Rare => 3,
+        Rarity::Mythic => 4,
+    };
+
+    let base_mv = if let Some((power, toughness)) = spec.power_toughness {
+        let stat_sum = u32::try_from(power.max(0).saturating_add(toughness.max(0))).unwrap_or(0);
+        let mut mv = stat_sum.saturating_add(1) / 2;
+        if spec.role == ef_hsr_sets::CardRole::Boss && spec.boss_saga.is_some() {
+            mv = mv.max(5);
+        }
+        mv
+    } else {
+        match spec.role {
+            ef_hsr_sets::CardRole::Location => 0,
+            ef_hsr_sets::CardRole::Relic => rarity_mv,
+            ef_hsr_sets::CardRole::Event => match spec.rarity {
+                Rarity::Common | Rarity::Uncommon => 2,
+                Rarity::Rare => 3,
+                Rarity::Mythic => 5,
+            },
+            ef_hsr_sets::CardRole::Trailblazer
+            | ef_hsr_sets::CardRole::Companion
+            | ef_hsr_sets::CardRole::Boss
+            | ef_hsr_sets::CardRole::Support => match spec.rarity {
+                Rarity::Common => 2,
+                Rarity::Uncommon => 3,
+                Rarity::Rare => 4,
+                Rarity::Mythic => 5,
+            },
+        }
+    };
+
+    base_mv.max(color_count).clamp(1, 10)
 }
 
 /// Immutable snapshot of catalog cards for offline deck legality, filtering, and analytics.
@@ -569,13 +652,21 @@ impl CardCatalogSnapshot {
         &self.cards
     }
 
-    /// Finds a card by name (case-insensitive).
+    /// Finds a card by canonical name or ASCII-normalized display equivalent (case-insensitive).
     #[must_use]
     pub fn find_by_name(&self, name: &str) -> Option<&CatalogCardEntry> {
         let needle = name.trim();
-        self.cards
+        if let Some(exact) = self
+            .cards
             .iter()
             .find(|c| c.name.eq_ignore_ascii_case(needle))
+        {
+            return Some(exact);
+        }
+        let normalized_needle = ef_hsr_sets::ascii_safe_display_text(needle);
+        self.cards.iter().find(|c| {
+            ef_hsr_sets::ascii_safe_display_text(&c.name).eq_ignore_ascii_case(&normalized_needle)
+        })
     }
 
     /// Finds a card by stable [`CardDefId`].

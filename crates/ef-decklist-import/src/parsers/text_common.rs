@@ -125,7 +125,8 @@ pub fn is_set_code_token(token: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
-/// Strips inline foil/etched/commander markers (`*F*`, `*E*`, `*CMDR*`, `*C*`).
+/// Strips inline foil/etched/commander markers (`*F*`, `*E*`, `*CMDR*`, `*C*`,
+/// and TappedOut extended finish/annotation markers like `*f-etch*`, `*f-pre*`, `*a*`, `*s*`).
 /// Returns `(cleaned_line, foil, etched, is_commander)`.
 #[must_use]
 pub fn strip_star_markers(input: &str) -> (String, bool, bool, bool) {
@@ -137,18 +138,126 @@ pub fn strip_star_markers(input: &str) -> (String, bool, bool, bool) {
     for tok in input.split_whitespace() {
         let upper = tok.to_ascii_uppercase();
         match upper.as_str() {
-            "*F*" | "*FOIL*" => foil = true,
-            "*E*" | "*ETCHED*" => etched = true,
+            "*F*" | "*FOIL*" | "*F-PRE*" | "*F-GLOSS*" | "*F-SURGE*" | "*F-HALO*" | "*F-CONF*" => {
+                foil = true;
+            }
+            "*E*" | "*ETCHED*" | "*F-ETCH*" | "*F-ETCHED*" => etched = true,
             "*FE*" | "*EF*" => {
                 foil = true;
                 etched = true;
             }
             "*CMDR*" | "*COMMANDER*" | "*C*" => is_cmdr = true,
+            // TappedOut non-finish annotations: alter, signed, proxy, token.
+            "*A*" | "*S*" | "*P*" | "*T*" => {}
             _ => kept.push(tok),
         }
     }
 
     (kept.join(" "), foil, etched, is_cmdr)
+}
+
+/// Strips MTGGoldfish inline finish markers `(F)` / `(E)` / `(FOIL)` / `(ETCHED)`
+/// and angle-bracket collector numbers `<263>` / `<278a>` / `<C21-263>`.
+/// Returns `(cleaned_line, collector_number, foil, etched)`.
+#[must_use]
+pub fn strip_mtggoldfish_markers(input: &str) -> (String, Option<String>, bool, bool) {
+    let mut foil = false;
+    let mut etched = false;
+    let mut collector_number = None;
+    let mut kept = Vec::new();
+
+    for tok in input.split_whitespace() {
+        let upper = tok.to_ascii_uppercase();
+        match upper.as_str() {
+            "(F)" | "(FOIL)" => {
+                foil = true;
+                continue;
+            }
+            "(E)" | "(ETCHED)" => {
+                etched = true;
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(inner) = tok.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
+            let trimmed = inner.trim();
+            if !trimmed.is_empty() && looks_like_collector_number(trimmed) {
+                collector_number = Some(trimmed.to_string());
+                continue;
+            }
+        }
+        kept.push(tok);
+    }
+
+    (kept.join(" "), collector_number, foil, etched)
+}
+
+/// Returns a structured diagnostic message explaining why a text decklist line could not be parsed.
+#[must_use]
+pub fn diagnose_unparseable_line(raw_line: &str) -> String {
+    let line = raw_line.trim();
+    if line.is_empty() {
+        return "empty line skipped".to_string();
+    }
+    if line.starts_with('-') {
+        return "negative quantity is not allowed".to_string();
+    }
+    let bytes = line.as_bytes();
+    let mut digits = 0usize;
+    while digits < bytes.len() && bytes[digits].is_ascii_digit() {
+        digits += 1;
+    }
+    if digits > 0 {
+        let qty_str = &line[..digits];
+        let after = &line[digits..];
+        let stripped_x = after
+            .strip_prefix('x')
+            .or_else(|| after.strip_prefix('X'))
+            .unwrap_or(after);
+        if qty_str.bytes().all(|b| b == b'0') {
+            return "zero quantity is not allowed".to_string();
+        }
+        if qty_str.parse::<u32>().is_err() {
+            return format!("quantity '{qty_str}' overflows u32");
+        }
+        if stripped_x.trim().is_empty() {
+            return "missing card name after quantity".to_string();
+        }
+    }
+    if line
+        .split_whitespace()
+        .next()
+        .is_some_and(|tok| tok.chars().all(|c| !c.is_ascii_alphanumeric()))
+    {
+        return "malformed line without quantity prefix".to_string();
+    }
+    "unrecognized card line (expected positive quantity followed by card name)".to_string()
+}
+
+/// Recognizes standalone Commander-family section headers including Partner, Background,
+/// and Doctor's Companion headings.
+#[must_use]
+pub fn parse_commander_family_header(line: &str) -> Option<(DeckSection, Option<&'static str>)> {
+    let cleaned = line
+        .trim()
+        .trim_end_matches(':')
+        .trim()
+        .to_ascii_lowercase()
+        .replace('\u{2019}', "'");
+    match cleaned.as_str() {
+        "commander" | "commanders" => Some((DeckSection::Commander, None)),
+        "partner" | "partners" => Some((DeckSection::Commander, Some("Partner"))),
+        "partner with" => Some((DeckSection::Commander, Some("Partner with"))),
+        "background" | "backgrounds" | "choose a background" => {
+            Some((DeckSection::Commander, Some("Background")))
+        }
+        "doctor's companion" | "doctors companion" => {
+            Some((DeckSection::Commander, Some("Doctor's Companion")))
+        }
+        "time lord doctor" | "doctor" => Some((DeckSection::Commander, Some("Time Lord Doctor"))),
+        "companion" | "companions" => Some((DeckSection::Companion, Some("Companion"))),
+        _ => None,
+    }
 }
 
 /// Extracts trailing `(SET) 123` or `(SET)` or `[SET]` from a card string.
@@ -249,8 +358,12 @@ pub fn parse_rich_card_line(raw_line: &str, line_number: usize) -> Option<Parsed
     let no_carets = strip_caret_tags(after_qty);
     let (no_hash, hash_tags) = extract_hash_tags(&no_carets);
     let (no_cats, bracket_cats) = extract_category_brackets(&no_hash);
-    let (no_stars, foil, etched, is_cmdr) = strip_star_markers(&no_cats);
-    let (name_part, set_code, collector_number) = extract_set_and_collector(&no_stars);
+    let (no_stars, star_foil, star_etched, is_cmdr) = strip_star_markers(&no_cats);
+    let (no_goldfish, gf_cn, gf_foil, gf_etched) = strip_mtggoldfish_markers(&no_stars);
+    let (name_part, set_code, parsed_cn) = extract_set_and_collector(&no_goldfish);
+    let collector_number = gf_cn.or(parsed_cn);
+    let foil = star_foil || gf_foil;
+    let etched = star_etched || gf_etched;
 
     let raw_name = name_part.trim().to_string();
     if raw_name.is_empty() {
