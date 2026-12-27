@@ -6,6 +6,7 @@
 //! zero clocks, zero randomness, zero local hash helpers, and `wasm32`-clean.
 //! Reuses `crate::driver::DEFAULT_FRAME_DELTA_TICKS`.
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::driver::DEFAULT_FRAME_DELTA_TICKS;
@@ -58,7 +59,7 @@ pub struct FixedTimestepOutcome {
 }
 
 /// Stateful fixed-timestep loop tracker with monotonic tick sequence accounting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixedTimestepState {
     pub accumulator_ticks: u64,
     pub tick_sequence: u64,
@@ -108,12 +109,18 @@ impl FixedTimestepState {
 }
 
 /// Pure index/accounting state for a bounded ring input queue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputQueueRingState {
     head: usize,
     len: usize,
     capacity: usize,
     dropped_events: u64,
+}
+
+impl Default for InputQueueRingState {
+    fn default() -> Self {
+        Self::with_clamped_capacity(DEFAULT_INPUT_QUEUE_CAP)
+    }
 }
 
 impl InputQueueRingState {

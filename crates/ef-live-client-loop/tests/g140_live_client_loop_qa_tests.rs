@@ -303,3 +303,91 @@ fn replay_digest_is_deterministic_and_sensitive_to_config_and_step_splitting() {
     assert_eq!(driver.final_digest(), restored.final_digest());
     assert_eq!(driver.screens_visited(), restored.screens_visited());
 }
+
+#[test]
+fn driver_wires_bounded_timestep_and_input_queue_ring_atomically() {
+    let mut driver = LiveClientDriver::new(PlayableSessionConfig::default());
+    driver.set_input_queue_capacity(2);
+    assert_eq!(driver.input_ring().capacity(), 2);
+    assert_eq!(driver.timestep().tick_sequence, 0);
+
+    // Sub-step delta accumulates without executing a frame; completing the step executes 1 frame.
+    let (partial, r_partial) = driver.step_frame_bounded(10).expect("partial accumulate");
+    assert_eq!(partial.steps_executed, 0);
+    assert_eq!(partial.accumulator_ticks, 10);
+    assert!(r_partial.is_empty());
+    assert_eq!(driver.state().frame_index(), 0);
+
+    let (complete, r_complete) = driver.step_frame_bounded(6).expect("complete step");
+    assert_eq!(complete.steps_executed, 1);
+    assert_eq!(complete.accumulator_ticks, 0);
+    assert_eq!(r_complete.len(), 1);
+    assert_eq!(driver.timestep().tick_sequence, 1);
+    assert_eq!(driver.state().frame_index(), 1);
+
+    // Spiral-of-death spike clamps to MAX_ACCUMULATOR_TICKS and conserves ticks.
+    let (spike, r_spike) = driver.step_frame_bounded(u64::MAX).expect("clamped spike");
+    assert_eq!(spike.clamped_total_ticks, MAX_ACCUMULATOR_TICKS);
+    assert_eq!(r_spike.len(), spike.steps_executed as usize);
+    assert_eq!(
+        u64::from(spike.steps_executed) * u64::from(driver.timestep().fixed_step_ticks)
+            + spike.accumulator_ticks,
+        spike.clamped_total_ticks
+    );
+    assert!(driver.timestep().dropped_delta_ticks > 0);
+
+    // Paused driver rejects step_frame_bounded without mutating timestep accumulator.
+    let pre_pause_ts = *driver.timestep();
+    driver.dispatch(ClientEvent::Pause).expect("pause");
+    assert_eq!(
+        driver.step_frame_bounded(16),
+        Err(ClientError::StepWhilePaused {
+            frame_index: driver.state().frame_index(),
+        })
+    );
+    assert_eq!(*driver.timestep(), pre_pause_ts);
+    driver
+        .dispatch(ClientEvent::ResumeFromPause)
+        .expect("resume");
+
+    // Input queue ring enforces capacity, preserves state on failed dispatch, and drains cleanly.
+    let (s0, _) = driver
+        .enqueue_bounded_input(ClientEvent::NavigateTo {
+            screen: ClientScreen::Deckbuilder,
+        })
+        .expect("enqueue 0");
+    assert_eq!(s0, 0);
+    assert!(
+        driver
+            .enqueue_bounded_input(ClientEvent::NavigateTo {
+                screen: ClientScreen::MatchTable,
+            })
+            .is_err()
+    );
+    assert_eq!(driver.input_ring().len(), 1);
+    let (s1, _) = driver
+        .enqueue_bounded_input(ClientEvent::NavigateTo {
+            screen: ClientScreen::MetaProgress,
+        })
+        .expect("enqueue 1");
+    assert_eq!(s1, 1);
+    assert!(driver.input_ring().is_full());
+    assert!(driver.enqueue_bounded_input(ClientEvent::PopBack).is_err());
+    assert_eq!(driver.pop_bounded_input().expect("pop 0"), 0);
+    assert_eq!(driver.pop_bounded_input().expect("pop 1"), 1);
+    assert!(driver.pop_bounded_input().is_err());
+
+    // Round-trip preserves timestep and input_ring; legacy JSON without them defaults cleanly.
+    let json = driver.to_json().expect("serialize");
+    let restored: LiveClientDriver = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(restored.timestep(), driver.timestep());
+    assert_eq!(restored.input_ring(), driver.input_ring());
+
+    let mut value: serde_json::Value = serde_json::from_str(&json).expect("json value");
+    let obj = value.as_object_mut().expect("object");
+    let _ = obj.remove("timestep");
+    let _ = obj.remove("input_ring");
+    let legacy: LiveClientDriver = serde_json::from_value(value).expect("legacy restore");
+    assert_eq!(*legacy.timestep(), FixedTimestepState::default());
+    assert_eq!(*legacy.input_ring(), InputQueueRingState::default());
+}

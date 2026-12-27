@@ -19,6 +19,9 @@ use ef_story_campaign_ux::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::client_tick_and_input_queue_bounds::{
+    ClientLoopBoundsError, FixedTimestepOutcome, FixedTimestepState, InputQueueRingState,
+};
 use crate::screen_fsm::{
     ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState,
 };
@@ -236,6 +239,10 @@ pub struct LiveClientDriver {
     frame_log: Vec<ClientFrameReport>,
     screens_visited: Vec<ClientScreen>,
     smoke: ModeSmokeSummary,
+    #[serde(default)]
+    timestep: FixedTimestepState,
+    #[serde(default)]
+    input_ring: InputQueueRingState,
 }
 
 impl LiveClientDriver {
@@ -250,6 +257,8 @@ impl LiveClientDriver {
             frame_log: Vec::new(),
             screens_visited,
             smoke: ModeSmokeSummary::default(),
+            timestep: FixedTimestepState::default(),
+            input_ring: InputQueueRingState::default(),
         }
     }
 
@@ -281,6 +290,81 @@ impl LiveClientDriver {
     #[must_use]
     pub const fn smoke_summary(&self) -> &ModeSmokeSummary {
         &self.smoke
+    }
+
+    /// Read-only access to the driver's bounded fixed-timestep accumulator state.
+    #[must_use]
+    pub const fn timestep(&self) -> &FixedTimestepState {
+        &self.timestep
+    }
+
+    /// Read-only access to the driver's bounded input queue ring state.
+    #[must_use]
+    pub const fn input_ring(&self) -> &InputQueueRingState {
+        &self.input_ring
+    }
+
+    /// Replaces the bounded input queue ring capacity (clamped into `1..=MAX_INPUT_QUEUE_CAP`).
+    pub fn set_input_queue_capacity(&mut self, capacity: usize) {
+        self.input_ring = InputQueueRingState::with_clamped_capacity(capacity);
+    }
+
+    /// Advances the driver's bounded fixed-timestep accumulator by `raw_delta_ticks` and
+    /// executes each resulting fixed-size frame step.
+    ///
+    /// Fails closed without mutating `timestep` when paused, disconnected, or exhausted.
+    pub fn step_frame_bounded(
+        &mut self,
+        raw_delta_ticks: u64,
+    ) -> Result<(FixedTimestepOutcome, Vec<ClientFrameReport>), ClientError> {
+        if self.state.is_disconnected() {
+            return Err(ClientError::StepWhileDisconnected {
+                frame_index: self.state.frame_index(),
+            });
+        }
+        if self.state.is_paused() {
+            return Err(ClientError::StepWhilePaused {
+                frame_index: self.state.frame_index(),
+            });
+        }
+        let outcome = self
+            .timestep
+            .advance_frame(raw_delta_ticks)
+            .map_err(|err| ClientError::Serialization(err.to_string()))?;
+        let mut reports = Vec::with_capacity(outcome.steps_executed as usize);
+        for _ in 0..outcome.steps_executed {
+            reports.push(self.step_frame(self.timestep.fixed_step_ticks)?);
+        }
+        Ok((outcome, reports))
+    }
+
+    /// Dispatches `event` through the driver while enforcing bounded input-queue ring capacity.
+    ///
+    /// Fails closed without mutating the ring if the queue is full or if `dispatch` rejects `event`.
+    pub fn enqueue_bounded_input(
+        &mut self,
+        event: ClientEvent,
+    ) -> Result<(usize, ClientFrameReport), ClientError> {
+        if self.input_ring.is_full() {
+            let err = ClientLoopBoundsError::InputQueueFull {
+                len: self.input_ring.len(),
+                capacity: self.input_ring.capacity(),
+            };
+            return Err(ClientError::Serialization(err.to_string()));
+        }
+        let report = self.dispatch(event)?;
+        let slot = self
+            .input_ring
+            .push_back()
+            .map_err(|err| ClientError::Serialization(err.to_string()))?;
+        Ok((slot, report))
+    }
+
+    /// Releases the oldest occupied input queue ring slot, failing closed when empty.
+    pub fn pop_bounded_input(&mut self) -> Result<usize, ClientError> {
+        self.input_ring
+            .pop_front()
+            .map_err(|err| ClientError::Serialization(err.to_string()))
     }
 
     /// Builds a [`ClientFrameReport`] reflecting the current state without mutating history.
