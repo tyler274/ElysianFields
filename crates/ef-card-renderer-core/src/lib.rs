@@ -2,6 +2,7 @@
 //! Reusable multi-LOD MTG/HSR card renderer and frame composer shared across
 //! desktop Bevy UI, 3D card quads, and browser WASM targets.
 
+pub mod card_frame_layout_and_text_fit_bounds;
 pub mod layout;
 pub mod model;
 pub mod svg;
@@ -9,6 +10,12 @@ pub mod svg;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use card_frame_layout_and_text_fit_bounds::{
+    CardFrameBoundsError, CardFrameBoxSet, CardFrameLayoutReport, ORACLE_FONT_MAX_TENTHS_PT,
+    ORACLE_FONT_MIN_TENTHS_PT, ORACLE_FONT_STEP_TENTHS_PT, canonical_card_frame_boxes,
+    compute_frame_layout_report, estimate_oracle_capacity_chars_pure, rects_overlap_pure,
+    select_oracle_font_tenths_pt_pure, validate_frame_boxes_non_overlapping,
+};
 pub use layout::{
     BPS_SCALE, CardLayoutScene, CardRenderLod, IconKind, LayerRole, RectBps, SceneIconCall,
     SceneRectLayer, SceneTextCall, TextAlign, TextRole, compose_card_layout, compute_scene_digest,
