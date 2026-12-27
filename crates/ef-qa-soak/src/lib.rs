@@ -1,10 +1,19 @@
 //! Deterministic Commander and roguelike QA soak harness.
 
+#![forbid(unsafe_code)]
+
 pub mod commander_soak;
 pub mod roguelike_soak;
+pub mod soak_duration_and_conservation_bounds;
 
 pub use commander_soak::{CommanderSoakConfig, CommanderSoakReport, run_commander_soak};
 pub use roguelike_soak::{RoguelikeSoakConfig, RoguelikeSoakReport, run_roguelike_soak};
+pub use soak_duration_and_conservation_bounds::{
+    DEFAULT_SOAK_TICKS, MAX_SOAK_TICKS, MIN_SOAK_TICKS, QA_SOAK_BOUNDS_KANI_HARNESS_COUNT,
+    SOAK_BPS_SCALE, SoakBoundsError, SoakOutcomeAccounting, check_soak_outcome_conservation_pure,
+    clamp_soak_ticks_pure, pass_rate_bps_pure, validate_soak_release_gate_pure,
+    validate_soak_ticks_pure,
+};
 
 use ef_hsr_sets::full_catalog;
 use ef_mtg_cards::evergreen_staples;
