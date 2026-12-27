@@ -1,6 +1,7 @@
 //! Headless Currency Wars economy, shop, star-merge, bond, equipment synthesis, and co-op raid ledger engine.
 
 pub mod coop;
+pub mod currency_conversion_and_sink_bounds;
 pub mod economy;
 pub mod equipment;
 pub mod error;
@@ -9,6 +10,12 @@ pub mod roster;
 pub use coop::{
     ArchenemyBossPlan, CoOpRaidLedger, CoOpSeatState, GoldTransferSummary, MAX_COOP_SEATS,
     MIN_COOP_SEATS,
+};
+pub use currency_conversion_and_sink_bounds::{
+    CONVERSION_BPS_SCALE, CURRENCY_BOUNDS_KANI_HARNESS_COUNT, CurrencyBoundsError,
+    CurrencyConversionOutcome, FaucetAllowanceState, MAX_CURRENCY_BALANCE, MAX_DAILY_FAUCET_CAP,
+    MAX_SEASON_FAUCET_CAP, clamp_fee_bps_pure, convert_currency_exact_pure,
+    grant_faucet_reward_pure, spend_sink_pure,
 };
 pub use economy::{
     BASE_ROUND_INCOME, DEFAULT_INTEREST_CAP, EconomyWallet, IncomeBreakdown, InvestmentStrategy,
