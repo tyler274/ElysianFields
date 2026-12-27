@@ -175,7 +175,10 @@ pub fn run_tutorial_campaign_coach_showcase() -> TutorialCampaignCoachReport {
             mastery_tier: m.tier,
         })
         .collect();
-    let total_steps_completed = lesson_outcomes.iter().map(|o| o.steps_completed).sum();
+    let total_steps_completed = lesson_outcomes
+        .iter()
+        .map(|o| o.steps_completed)
+        .fold(0_usize, usize::saturating_add);
     let hint_escalation_verified = highest_hint_seen == HintTier::AutoDemonstrate;
 
     let mut report = TutorialCampaignCoachReport {
