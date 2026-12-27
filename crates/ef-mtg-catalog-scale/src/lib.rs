@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audit;
+pub mod catalog_shard_and_lookup_bounds;
 pub mod generator;
 pub mod outliers;
 pub mod ratchet;
@@ -17,6 +18,14 @@ use thiserror::Error;
 pub use audit::{
     CatalogScaleReport, ChunkDigest, FamilyCoverageStats, LayoutCoverageStats,
     run_28k_catalog_audit_showcase, run_28k_catalog_audit_showcase_json, run_catalog_scale_audit,
+};
+pub use catalog_shard_and_lookup_bounds::{
+    CANONICAL_TOTAL_CARDS, CATALOG_SCALE_BOUNDS_KANI_HARNESS_COUNT, CatalogBoundsError,
+    DEFAULT_CACHE_CAPACITY, DEFAULT_CATALOG_SHARDS, MAX_CACHE_CAPACITY, MAX_CATALOG_SHARDS,
+    MAX_LOOKUP_PAGE_LEN, MIN_CACHE_CAPACITY, PageRange, clamp_cache_capacity_pure,
+    clamp_default_cache_capacity_pure, clamp_shard_count_pure, route_shard_index_clamped_pure,
+    route_shard_index_pure, shard_load_share_bps_pure, slice_lookup_page_clamped_pure,
+    validate_lookup_page_pure,
 };
 pub use generator::{
     CANONICAL_AUDIT_CARD_COUNT, CANONICAL_CHUNK_SIZE, all_layouts_sample, generate_catalog_chunk,
