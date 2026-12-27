@@ -5,6 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use ef_mtg_importer::LfsAuditReport;
 use serde::{Deserialize, Serialize};
 
+use crate::LfsPublishError;
+use crate::lfs_pointer_oid_and_size_bounds::{
+    LFS_OID_HEX_LEN, LfsPointerBoundError, validate_lfs_oid_hex_pure,
+};
+
 /// Current schema version emitted for [`CdnPackIndex`] documents.
 pub const CDN_PACK_SCHEMA_VERSION: u32 = 1;
 
@@ -92,6 +97,37 @@ pub fn build_cdn_pack_index(audit: &LfsAuditReport, set_slug: &str) -> CdnPackIn
         total_lfs_bytes,
         index_hash,
     }
+}
+
+/// Fail-closed wrapper around [`build_cdn_pack_index`] that validates every entry's
+/// `sha256_hex` as a strict 64-character lowercase hexadecimal OID before indexing.
+///
+/// # Errors
+///
+/// Returns [`LfsPublishError::InvalidOid`] if any entry carries a wrong-length,
+/// uppercase, or non-hexadecimal `sha256_hex` digest.
+pub fn try_build_cdn_pack_index(
+    audit: &LfsAuditReport,
+    set_slug: &str,
+) -> Result<CdnPackIndex, LfsPublishError> {
+    for entry in &audit.entries {
+        if let Err(err) = validate_lfs_oid_hex_pure(&entry.sha256_hex) {
+            let reason = match err {
+                LfsPointerBoundError::InvalidOidLength { actual_len } => {
+                    format!("expected {LFS_OID_HEX_LEN} lowercase hex chars, got {actual_len}")
+                }
+                LfsPointerBoundError::InvalidOidCharacter { index, byte } => {
+                    format!("invalid hex byte 0x{byte:02x} at index {index}")
+                }
+                other => format!("OID validation failed: {other:?}"),
+            };
+            return Err(LfsPublishError::InvalidOid {
+                path: entry.relative_path.clone(),
+                reason,
+            });
+        }
+    }
+    Ok(build_cdn_pack_index(audit, set_slug))
 }
 
 /// Computes a zero-duplicate-upload [`LfsDeltaPlan`] advancing from `prev` to `next`.

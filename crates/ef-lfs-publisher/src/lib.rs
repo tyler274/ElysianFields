@@ -20,7 +20,7 @@ pub use lfs_pointer_oid_and_size_bounds::{
 
 pub use pack_index::{
     CDN_PACK_SCHEMA_VERSION, CdnPackEntry, CdnPackIndex, LfsDeltaPlan, build_cdn_pack_index,
-    diff_pack_indices,
+    diff_pack_indices, try_build_cdn_pack_index,
 };
 pub use promoter::{PromoteConfig, PromotionReport, promote_dist_to_lfs_stage, validate_set_slug};
 pub use upload_plan::{GitLfsStep, LfsUploadPlan, build_lfs_upload_plan};
@@ -54,6 +54,15 @@ pub enum LfsPublishError {
         /// Rejected argument value.
         value: String,
         /// Explanation of the violated rule.
+        reason: String,
+    },
+
+    /// An asset entry carried a malformed or non-canonical lowercase 64-hex SHA-256 OID.
+    #[error("invalid OID at `{path}`: {reason}")]
+    InvalidOid {
+        /// Asset relative path carrying the rejected OID.
+        path: String,
+        /// Explanation of the violated OID rule.
         reason: String,
     },
 

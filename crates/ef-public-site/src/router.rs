@@ -89,6 +89,27 @@ pub struct PublicResponse {
     pub body: String,
 }
 
+/// Strict default Content Security Policy for pure semantic HTML/JSON/text responses.
+pub(crate) const PUBLIC_CSP: &str = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'";
+/// Prevents framing/clickjacking across all public site responses.
+pub(crate) const PUBLIC_FRAME_OPTIONS: &str = "DENY";
+/// Limits referrer leakage on cross-origin navigations.
+pub(crate) const PUBLIC_REFERRER_POLICY: &str = "strict-origin-when-cross-origin";
+
+/// Inserts standard baseline security headers on a public HTTP response map.
+pub(crate) fn insert_security_headers(headers: &mut BTreeMap<String, String>) {
+    headers.insert("X-Content-Type-Options".to_owned(), "nosniff".to_owned());
+    headers.insert("Content-Security-Policy".to_owned(), PUBLIC_CSP.to_owned());
+    headers.insert(
+        "X-Frame-Options".to_owned(),
+        PUBLIC_FRAME_OPTIONS.to_owned(),
+    );
+    headers.insert(
+        "Referrer-Policy".to_owned(),
+        PUBLIC_REFERRER_POLICY.to_owned(),
+    );
+}
+
 impl PublicResponse {
     fn html(status: u16, cache_control: &str, body: String) -> Self {
         let mut headers = BTreeMap::new();
@@ -96,7 +117,7 @@ impl PublicResponse {
         if cache_control.contains("no-store") {
             headers.insert("CDN-Cache-Control".to_owned(), "no-store".to_owned());
         }
-        headers.insert("X-Content-Type-Options".to_owned(), "nosniff".to_owned());
+        insert_security_headers(&mut headers);
         Self {
             status,
             content_type: "text/html; charset=utf-8",
@@ -111,7 +132,7 @@ impl PublicResponse {
         if cache_control.contains("no-store") {
             headers.insert("CDN-Cache-Control".to_owned(), "no-store".to_owned());
         }
-        headers.insert("X-Content-Type-Options".to_owned(), "nosniff".to_owned());
+        insert_security_headers(&mut headers);
         Self {
             status,
             content_type,
@@ -403,7 +424,7 @@ impl PublicSiteRouter {
                 200,
                 "public, max-age=300",
                 render_semantic_page(
-                    "Elysian Fields — Clinical Workspace & Patient Health",
+                    "Elysian Fields - Clinical Workspace & Patient Health",
                     "Curie Clinic for physicians, Curie Mobile for patients, and Dei recovery finder.",
                     "/",
                     RobotsPolicy::IndexFollow,
@@ -422,7 +443,7 @@ impl PublicSiteRouter {
                 200,
                 "public, max-age=300",
                 render_semantic_page(
-                    "Curie Mobile — Patient-Owned Health Records",
+                    "Curie Mobile - Patient-Owned Health Records",
                     "Keep your records in a standalone account and choose what to share with your doctor.",
                     "/mobile",
                     RobotsPolicy::IndexFollow,
@@ -436,7 +457,7 @@ impl PublicSiteRouter {
                     200,
                     "no-store",
                     render_semantic_page(
-                        "Practice Invitation — Curie Mobile",
+                        "Practice Invitation - Curie Mobile",
                         "Open your practice invitation in Curie Mobile.",
                         "/invite",
                         RobotsPolicy::NoIndexNoFollow,
@@ -568,7 +589,7 @@ impl PublicSiteRouter {
         }
         let aggregate = DeiStateShard {
             state_code: "ALL".to_owned(),
-            state_name: "All States — Search Results".to_owned(),
+            state_name: "All States - Search Results".to_owned(),
             facilities: all_facilities,
         };
         PublicResponse::html(
@@ -621,12 +642,12 @@ impl PublicSiteRouter {
             404,
             "no-store",
             render_semantic_page(
-                "Page Not Found — Elysian Fields",
+                "Page Not Found - Elysian Fields",
                 "The requested page could not be found.",
                 "/404",
                 RobotsPolicy::NoIndexNoFollow,
                 &format!(
-                    "    <h1>404 — Page Not Found</h1>\n    <p>No page exists at <code>{}</code>.</p>",
+                    "    <h1>404 - Page Not Found</h1>\n    <p>No page exists at <code>{}</code>.</p>",
                     escape_html(path)
                 ),
             ),

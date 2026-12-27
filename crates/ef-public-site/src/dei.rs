@@ -669,7 +669,7 @@ Try broadening your search, <a href=\"/dei\">resetting all filters</a>, or calli
         for facility in &matching_facilities {
             let services_joined = facility.services.join(", ");
             main.push_str(&format!(
-                "        <li data-facility-id=\"{}\"><h3>{}</h3><p>{}, {} — <a href=\"tel:{}\">{}</a></p><p>Services: {}</p></li>\n",
+                "        <li data-facility-id=\"{}\"><h3>{}</h3><p>{}, {} - <a href=\"tel:{}\">{}</a></p><p>Services: {}</p></li>\n",
                 escape_html(&facility.id),
                 escape_html(&facility.name),
                 escape_html(&facility.city),
@@ -688,7 +688,7 @@ Try broadening your search, <a href=\"/dei\">resetting all filters</a>, or calli
     for shard in shards {
         let code_lower = shard.state_code.to_ascii_lowercase();
         main.push_str(&format!(
-            "        <li><a href=\"/recovery/{}\">{} ({})</a> — {} listed facilities</li>\n",
+            "        <li><a href=\"/recovery/{}\">{} ({})</a> - {} listed facilities</li>\n",
             escape_html(&code_lower),
             escape_html(&shard.state_name),
             escape_html(&shard.state_code),
@@ -764,7 +764,7 @@ pub fn render_dei_state_html(shard: &DeiStateShard, query: &DeiSearchQuery) -> S
     for facility in &filtered {
         let services_joined = facility.services.join(", ");
         main.push_str(&format!(
-            "        <li data-facility-id=\"{}\"><h3>{}</h3><p>{}, {} — <a href=\"tel:{}\">{}</a></p><p>Services: {}</p></li>\n",
+            "        <li data-facility-id=\"{}\"><h3>{}</h3><p>{}, {} - <a href=\"tel:{}\">{}</a></p><p>Services: {}</p></li>\n",
             escape_html(&facility.id),
             escape_html(&facility.name),
             escape_html(&facility.city),
@@ -777,7 +777,7 @@ pub fn render_dei_state_html(shard: &DeiStateShard, query: &DeiSearchQuery) -> S
     main.push_str("      </ul>\n    </section>");
 
     render_semantic_page(
-        &format!("{} Recovery Facilities — Dei", shard.state_name),
+        &format!("{} Recovery Facilities - Dei", shard.state_name),
         &format!(
             "Substance-use and mental-health recovery facilities in {} with 988, 911, and SAMHSA Helpline resources.",
             shard.state_name

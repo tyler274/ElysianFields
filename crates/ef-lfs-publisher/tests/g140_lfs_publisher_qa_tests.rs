@@ -10,8 +10,8 @@ use ef_lfs_publisher::{
     MIN_LFS_OBJECT_SIZE_BYTES, PUBLISHER_CDN_PACK_SCHEMA_VERSION, PromoteConfig,
     build_cdn_pack_index, build_lfs_upload_plan, checked_accumulate_lfs_batch_bytes_pure,
     clamp_lfs_object_size_ceiling_pure, diff_pack_indices, is_lower_hex_byte_pure,
-    promote_dist_to_lfs_stage, validate_lfs_object_size_pure, validate_lfs_oid_bytes_pure,
-    validate_lfs_oid_hex_pure, validate_set_slug,
+    promote_dist_to_lfs_stage, try_build_cdn_pack_index, validate_lfs_object_size_pure,
+    validate_lfs_oid_bytes_pure, validate_lfs_oid_hex_pure, validate_set_slug,
 };
 use ef_mtg_importer::{LfsAssetEntry, LfsAuditReport, sha256_hex};
 
@@ -179,10 +179,35 @@ fn pack_index_sha256_determinism_and_zero_duplicate_delta() {
     let idx_1 = build_cdn_pack_index(&audit_1, "set_alpha");
     let idx_2 = build_cdn_pack_index(&audit_2, "set_alpha");
     let idx_other_slug = build_cdn_pack_index(&audit_1, "set_beta");
+    let checked_idx =
+        try_build_cdn_pack_index(&audit_1, "set_alpha").expect("valid OIDs pass checked build");
+    assert_eq!(checked_idx, idx_1);
     assert_eq!(idx_1, idx_2);
     assert_eq!(idx_1.total_bytes, 300);
     assert_eq!(idx_1.total_lfs_bytes, 300);
     assert_ne!(idx_1.index_hash, idx_other_slug.index_hash);
+
+    // Checked pack-index builder rejects malformed, uppercase, and wrong-length OIDs.
+    for bad_oid in [
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        format!("{}g", "0".repeat(63)),
+        format!(" {} ", "0".repeat(62)),
+    ] {
+        let bad_audit = mk_audit(vec![LfsAssetEntry {
+            relative_path: "bad.png".to_owned(),
+            size_bytes: 100,
+            sha256_hex: bad_oid,
+            lfs_pointer_text: None,
+            tracked_by_lfs: true,
+            requires_lfs: true,
+        }]);
+        assert!(matches!(
+            try_build_cdn_pack_index(&bad_audit, "set_alpha"),
+            Err(LfsPublishError::InvalidOid { path, .. }) if path == "bad.png"
+        ));
+    }
 
     // OID appearing in BOTH a modified path and a newly added path counts once under changed_oids.
     let next = CdnPackIndex {

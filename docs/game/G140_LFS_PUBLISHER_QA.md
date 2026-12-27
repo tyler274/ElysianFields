@@ -19,7 +19,7 @@
 
 ## Observed Scope Notes (No `src/` Edits)
 
-- `build_cdn_pack_index` copies `entry.sha256_hex` verbatim from `LfsAuditReport` without calling `validate_lfs_oid_hex_pure`; strict OID validation lives in `lfs_pointer_oid_and_size_bounds`.
+- `build_cdn_pack_index` retains its infallible signature for downstream callers while `try_build_cdn_pack_index` provides fail-closed lowercase 64-hex OID validation via `validate_lfs_oid_hex_pure` (see `docs/game/G140_LFS_PUBLISHER_OID_VALIDATION.md`).
 - `diff_pack_indices` restricts OID sets (`added_oids`/`changed_oids`/`unchanged_oids`/`bytes_to_upload`) to `is_lfs == true` entries, while `removed_paths` lists all removed entries regardless of `is_lfs`.
 
 ## Offline Gate Results
