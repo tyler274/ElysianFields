@@ -380,7 +380,7 @@ pub fn synthesize_unknown_card(raw_name: &str, is_commander_slot: bool) -> Stapl
         if is_commander_slot {
             (
                 CardKind::Creature,
-                "Legendary Creature — Custom Avatar".to_owned(),
+                "Legendary Creature - Custom Avatar".to_owned(),
                 Some((3, 3)),
                 true,
                 CommanderLegality::Single,
@@ -390,7 +390,7 @@ pub fn synthesize_unknown_card(raw_name: &str, is_commander_slot: bool) -> Stapl
         } else {
             (
                 CardKind::Creature,
-                "Artifact Creature — Custom Construct".to_owned(),
+                "Artifact Creature - Custom Construct".to_owned(),
                 Some((2, 2)),
                 false,
                 CommanderLegality::NotEligible,

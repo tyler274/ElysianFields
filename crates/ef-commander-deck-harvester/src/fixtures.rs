@@ -18,7 +18,7 @@ pub const MOXFIELD_V2_FIXTURE: &str = r#"{
             "set": "IKO",
             "cn": "192",
             "scryfall_id": "63cda4a0-0dff-4edb-ae67-a2b7e2971350",
-            "type_line": "Legendary Creature — Human Druid"
+            "type_line": "Legendary Creature - Human Druid"
           }
         }
       }
@@ -26,8 +26,8 @@ pub const MOXFIELD_V2_FIXTURE: &str = r#"{
     "mainboard": {
       "cards": {
         "Basalt Monolith": { "quantity": 1, "card": { "name": "Basalt Monolith", "color_identity": [], "set": "2XM", "cn": "232", "type_line": "Artifact" } },
-        "Freed from the Real": { "quantity": 1, "card": { "name": "Freed from the Real", "color_identity": ["U"], "set": "A25", "cn": "58", "type_line": "Enchantment — Aura" } },
-        "Birds of Paradise": { "quantity": 1, "card": { "name": "Birds of Paradise", "color_identity": ["G"], "set": "RVR", "cn": "133", "type_line": "Creature — Bird" } },
+        "Freed from the Real": { "quantity": 1, "card": { "name": "Freed from the Real", "color_identity": ["U"], "set": "A25", "cn": "58", "type_line": "Enchantment - Aura" } },
+        "Birds of Paradise": { "quantity": 1, "card": { "name": "Birds of Paradise", "color_identity": ["G"], "set": "RVR", "cn": "133", "type_line": "Creature - Bird" } },
         "Command Tower": { "quantity": 1, "card": { "name": "Command Tower", "color_identity": [], "set": "CMM", "cn": "400", "type_line": "Land" } },
         "Sol Ring": { "quantity": 1, "card": { "name": "Sol Ring", "color_identity": [], "set": "CMM", "cn": "410", "type_line": "Artifact" } },
         "Arcane Signet": { "quantity": 1, "card": { "name": "Arcane Signet", "color_identity": [], "set": "CMM", "cn": "365", "type_line": "Artifact" } },
@@ -35,21 +35,21 @@ pub const MOXFIELD_V2_FIXTURE: &str = r#"{
         "Beast Within": { "quantity": 1, "card": { "name": "Beast Within", "color_identity": ["G"], "set": "CMM", "cn": "276", "type_line": "Instant" } },
         "Cultivate": { "quantity": 1, "card": { "name": "Cultivate", "color_identity": ["G"], "set": "CMM", "cn": "282", "type_line": "Sorcery" } },
         "Rhystic Study": { "quantity": 1, "card": { "name": "Rhystic Study", "color_identity": ["U"], "set": "WOT", "cn": "25", "type_line": "Enchantment" } },
-        "Llanowar Elves": { "quantity": 1, "card": { "name": "Llanowar Elves", "color_identity": ["G"], "set": "FDN", "cn": "227", "type_line": "Creature — Elf Druid" } },
+        "Llanowar Elves": { "quantity": 1, "card": { "name": "Llanowar Elves", "color_identity": ["G"], "set": "FDN", "cn": "227", "type_line": "Creature - Elf Druid" } },
         "Fellwar Stone": { "quantity": 1, "card": { "name": "Fellwar Stone", "color_identity": [], "set": "CMM", "cn": "382", "type_line": "Artifact" } },
         "Talisman of Curiosity": { "quantity": 1, "card": { "name": "Talisman of Curiosity", "color_identity": ["U", "G"], "set": "MH1", "cn": "232", "type_line": "Artifact" } },
         "Simic Signet": { "quantity": 1, "card": { "name": "Simic Signet", "color_identity": ["U", "G"], "set": "MKC", "cn": "238", "type_line": "Artifact" } },
         "Mystical Tutor": { "quantity": 1, "card": { "name": "Mystical Tutor", "color_identity": ["U"], "set": "DMR", "cn": "60", "type_line": "Instant" } },
         "Worldly Tutor": { "quantity": 1, "card": { "name": "Worldly Tutor", "color_identity": ["G"], "set": "DMR", "cn": "185", "type_line": "Instant" } },
         "Sylvan Library": { "quantity": 1, "card": { "name": "Sylvan Library", "color_identity": ["G"], "set": "DMR", "cn": "179", "type_line": "Enchantment" } },
-        "Elvish Mystic": { "quantity": 1, "card": { "name": "Elvish Mystic", "color_identity": ["G"], "set": "CMM", "cn": "284", "type_line": "Creature — Elf Druid" } },
-        "Fyndhorn Elves": { "quantity": 1, "card": { "name": "Fyndhorn Elves", "color_identity": ["G"], "set": "CMR", "cn": "228", "type_line": "Creature — Elf Druid" } },
+        "Elvish Mystic": { "quantity": 1, "card": { "name": "Elvish Mystic", "color_identity": ["G"], "set": "CMM", "cn": "284", "type_line": "Creature - Elf Druid" } },
+        "Fyndhorn Elves": { "quantity": 1, "card": { "name": "Fyndhorn Elves", "color_identity": ["G"], "set": "CMR", "cn": "228", "type_line": "Creature - Elf Druid" } },
         "Crop Rotation": { "quantity": 1, "card": { "name": "Crop Rotation", "color_identity": ["G"], "set": "DMR", "cn": "154", "type_line": "Instant" } },
         "Swan Song": { "quantity": 1, "card": { "name": "Swan Song", "color_identity": ["U"], "set": "CMM", "cn": "124", "type_line": "Instant" } },
         "Cyclonic Rift": { "quantity": 1, "card": { "name": "Cyclonic Rift", "color_identity": ["U"], "set": "RVR", "cn": "40", "type_line": "Instant" } },
-        "Seedborn Muse": { "quantity": 1, "card": { "name": "Seedborn Muse", "color_identity": ["G"], "set": "MKC", "cn": "183", "type_line": "Creature — Spirit" } },
-        "Island": { "quantity": 38, "card": { "name": "Island", "color_identity": ["U"], "set": "FDN", "cn": "274", "type_line": "Basic Land — Island" } },
-        "Forest": { "quantity": 38, "card": { "name": "Forest", "color_identity": ["G"], "set": "FDN", "cn": "280", "type_line": "Basic Land — Forest" } }
+        "Seedborn Muse": { "quantity": 1, "card": { "name": "Seedborn Muse", "color_identity": ["G"], "set": "MKC", "cn": "183", "type_line": "Creature - Spirit" } },
+        "Island": { "quantity": 38, "card": { "name": "Island", "color_identity": ["U"], "set": "FDN", "cn": "274", "type_line": "Basic Land - Island" } },
+        "Forest": { "quantity": 38, "card": { "name": "Forest", "color_identity": ["G"], "set": "FDN", "cn": "280", "type_line": "Basic Land - Forest" } }
       }
     }
   }
@@ -71,7 +71,7 @@ pub const MOXFIELD_V3_PARTNER_FIXTURE: &str = r#"{
           "colorIdentity": ["W", "B"],
           "set": "C16",
           "collector_number": "48",
-          "type_line": "Legendary Creature — Human Cleric"
+          "type_line": "Legendary Creature - Human Cleric"
         }
       },
       "Thrasios, Triton Hero": {
@@ -81,12 +81,12 @@ pub const MOXFIELD_V3_PARTNER_FIXTURE: &str = r#"{
           "colorIdentity": ["U", "G"],
           "set": "C16",
           "collector_number": "46",
-          "type_line": "Legendary Creature — Merfolk Wizard"
+          "type_line": "Legendary Creature - Merfolk Wizard"
         }
       }
     },
     "mainboard": {
-      "Thassa's Oracle": { "quantity": 1, "card": { "name": "Thassa's Oracle", "colorIdentity": ["U"], "type_line": "Creature — Merfolk Wizard" } },
+      "Thassa's Oracle": { "quantity": 1, "card": { "name": "Thassa's Oracle", "colorIdentity": ["U"], "type_line": "Creature - Merfolk Wizard" } },
       "Demonic Consultation": { "quantity": 1, "card": { "name": "Demonic Consultation", "colorIdentity": ["B"], "type_line": "Instant" } },
       "Sol Ring": { "quantity": 1, "card": { "name": "Sol Ring", "colorIdentity": [], "type_line": "Artifact" } },
       "Arcane Signet": { "quantity": 1, "card": { "name": "Arcane Signet", "colorIdentity": [], "type_line": "Artifact" } },
@@ -95,7 +95,7 @@ pub const MOXFIELD_V3_PARTNER_FIXTURE: &str = r#"{
       "Counterspell": { "quantity": 1, "card": { "name": "Counterspell", "colorIdentity": ["U"], "type_line": "Instant" } },
       "Rhystic Study": { "quantity": 1, "card": { "name": "Rhystic Study", "colorIdentity": ["U"], "type_line": "Enchantment" } },
       "Beast Within": { "quantity": 1, "card": { "name": "Beast Within", "colorIdentity": ["G"], "type_line": "Instant" } },
-      "Llanowar Elves": { "quantity": 1, "card": { "name": "Llanowar Elves", "colorIdentity": ["G"], "type_line": "Creature — Elf Druid" } },
+      "Llanowar Elves": { "quantity": 1, "card": { "name": "Llanowar Elves", "colorIdentity": ["G"], "type_line": "Creature - Elf Druid" } },
       "Demonic Tutor": { "quantity": 1, "card": { "name": "Demonic Tutor", "colorIdentity": ["B"], "type_line": "Sorcery" } },
       "Vampiric Tutor": { "quantity": 1, "card": { "name": "Vampiric Tutor", "colorIdentity": ["B"], "type_line": "Instant" } },
       "Enlightened Tutor": { "quantity": 1, "card": { "name": "Enlightened Tutor", "colorIdentity": ["W"], "type_line": "Instant" } },
@@ -103,11 +103,11 @@ pub const MOXFIELD_V3_PARTNER_FIXTURE: &str = r#"{
       "Swan Song": { "quantity": 1, "card": { "name": "Swan Song", "colorIdentity": ["U"], "type_line": "Instant" } },
       "Cyclonic Rift": { "quantity": 1, "card": { "name": "Cyclonic Rift", "colorIdentity": ["U"], "type_line": "Instant" } },
       "Assassin's Trophy": { "quantity": 1, "card": { "name": "Assassin's Trophy", "colorIdentity": ["B", "G"], "type_line": "Instant" } },
-      "Noble Hierarch": { "quantity": 1, "card": { "name": "Noble Hierarch", "colorIdentity": ["W", "U", "G"], "type_line": "Creature — Human Druid" } },
-      "Plains": { "quantity": 20, "card": { "name": "Plains", "colorIdentity": ["W"], "type_line": "Basic Land — Plains" } },
-      "Island": { "quantity": 20, "card": { "name": "Island", "colorIdentity": ["U"], "type_line": "Basic Land — Island" } },
-      "Swamp": { "quantity": 20, "card": { "name": "Swamp", "colorIdentity": ["B"], "type_line": "Basic Land — Swamp" } },
-      "Forest": { "quantity": 20, "card": { "name": "Forest", "colorIdentity": ["G"], "type_line": "Basic Land — Forest" } }
+      "Noble Hierarch": { "quantity": 1, "card": { "name": "Noble Hierarch", "colorIdentity": ["W", "U", "G"], "type_line": "Creature - Human Druid" } },
+      "Plains": { "quantity": 20, "card": { "name": "Plains", "colorIdentity": ["W"], "type_line": "Basic Land - Plains" } },
+      "Island": { "quantity": 20, "card": { "name": "Island", "colorIdentity": ["U"], "type_line": "Basic Land - Island" } },
+      "Swamp": { "quantity": 20, "card": { "name": "Swamp", "colorIdentity": ["B"], "type_line": "Basic Land - Swamp" } },
+      "Forest": { "quantity": 20, "card": { "name": "Forest", "colorIdentity": ["G"], "type_line": "Basic Land - Forest" } }
     }
   }
 }"#;

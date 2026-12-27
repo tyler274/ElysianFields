@@ -1,10 +1,13 @@
 //! Normalized Commander decklist schema, color-identity helpers, and legality validation.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ef_mtg_cards::CardRegistry;
 use ef_mtg_catalog_scale::CANONICAL_AUDIT_CARD_COUNT;
-use ef_mtg_deckbuilder::{COMMANDER_EXACT_TOTAL, DeckEntry, DeckList, is_basic_land_name};
+use ef_mtg_deckbuilder::{
+    COMMANDER_EXACT_TOTAL, DeckEntry, DeckList, ascii_safe_display_text, is_basic_land_name,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::HarvesterError;
@@ -96,6 +99,20 @@ pub struct HarvestedCardEntry {
     pub type_hint: Option<String>,
 }
 
+impl HarvestedCardEntry {
+    /// Returns an ASCII-safe display card name while preserving canonical `name` for lookup.
+    #[must_use]
+    pub fn display_name(&self) -> Cow<'_, str> {
+        ascii_safe_display_text(&self.name)
+    }
+
+    /// Returns an ASCII-safe display type line hint, if present.
+    #[must_use]
+    pub fn display_type_hint(&self) -> Option<Cow<'_, str>> {
+        self.type_hint.as_deref().map(ascii_safe_display_text)
+    }
+}
+
 /// Normalized, provenance-stamped Commander deck produced by all harvesters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarvestedCommanderDeck {
@@ -150,7 +167,13 @@ impl HarvestedCommanderDeck {
             })
     }
 
-    /// Validates that this deck has 1–2 commanders, sums to 100, obeys singleton rules
+    /// Returns an ASCII-safe display deck title while preserving canonical `deck_name`.
+    #[must_use]
+    pub fn display_deck_name(&self) -> Option<Cow<'_, str>> {
+        self.deck_name.as_deref().map(ascii_safe_display_text)
+    }
+
+    /// Validates that this deck has 1-2 commanders, sums to 100, obeys singleton rules
     /// (except basic and unlimited-copy cards), and respects commander color identity.
     ///
     /// # Errors
@@ -330,13 +353,21 @@ impl HarvestedCommanderDeck {
             .len()
     }
 
-    /// Checks whether a normalized card name is present in any slot of this deck.
+    /// Checks whether a normalized or ASCII-display card name is present in any slot of this deck.
     #[must_use]
     pub fn contains_card(&self, card_name: &str) -> bool {
         let needle = card_name.trim().to_ascii_lowercase();
-        self.cards
+        if self
+            .cards
             .iter()
             .any(|entry| entry.name.trim().to_ascii_lowercase() == needle)
+        {
+            return true;
+        }
+        let normalized_needle = ascii_safe_display_text(card_name.trim());
+        self.cards.iter().any(|entry| {
+            ascii_safe_display_text(entry.name.trim()).eq_ignore_ascii_case(&normalized_needle)
+        })
     }
 
     /// Canonical full-catalog scale target bridged from `ef-mtg-catalog-scale`.
