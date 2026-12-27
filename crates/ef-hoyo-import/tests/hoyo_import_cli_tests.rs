@@ -788,6 +788,7 @@ fn mcp_stdio_roundtrip_all_four_tools() {
             "hoyo_inspect_model",
             "hoyo_export_bevy_blueprint",
             "hoyo_verify_mirror",
+            "hoyo_groom_hair",
         ]
     );
 

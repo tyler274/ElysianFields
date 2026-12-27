@@ -1,0 +1,15 @@
+[package]
+name = "bevy-any-hair"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room pure-Rust hair geometry-to-groom converter: scalp clearance BVH proxy, continuous 3D flow field, C2 master guide strands, child clumps and flyaways, XPBD/AVBD bindings, multi-LOD hair cards, procedural RGBA8 multi-plane atlases, and OBJ/JSON export."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

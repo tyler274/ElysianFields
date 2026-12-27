@@ -12,6 +12,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use bevy_any_hair::{
+    AnyHairConfig, AnyHairError, DEFAULT_MASTER_GUIDE_COUNT, GroomManifest, GuideConfig,
+    HairFlowField, LodTier, ScalpEllipsoid, ScalpProxy, SolidHairMesh, build_groom_manifest,
+    build_hair_groom, export_cards_obj, export_groom_manifest_json,
+};
 use clap::ValueEnum;
 use ef_hoyo_model_catalog::{
     BevyRigBlueprint, BlueprintError, BlueprintOptions, CatalogEntry, CatalogError,
@@ -94,6 +99,12 @@ pub enum ImportError {
         path: String,
         source: BlueprintError,
     },
+
+    #[error("hair groom error: {0}")]
+    AnyHair(String),
+
+    #[error("invalid groom parameter '{field}': {detail}")]
+    InvalidGroomParam { field: &'static str, detail: String },
 
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
@@ -1150,6 +1161,232 @@ pub fn format_verify_text(report: &VerifyMirrorReport) -> String {
             ));
         }
     }
+    out
+}
+
+/// Preset hair flow configuration accepted by `groom-hair`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ValueEnum)]
+pub enum GroomPreset {
+    #[default]
+    #[value(name = "center-part")]
+    #[serde(rename = "center-part")]
+    CenterPart,
+    #[value(name = "twin-tails")]
+    #[serde(rename = "twin-tails")]
+    TwinTails,
+    #[value(name = "braided")]
+    #[serde(rename = "braided")]
+    Braided,
+}
+
+impl GroomPreset {
+    /// Parses a preset string (`center-part`, `twin-tails`, `braided`).
+    #[must_use]
+    pub fn parse_label(label: &str) -> Option<Self> {
+        match label.trim().to_ascii_lowercase().as_str() {
+            "center-part" | "center_part" => Some(Self::CenterPart),
+            "twin-tails" | "twin_tails" => Some(Self::TwinTails),
+            "braided" => Some(Self::Braided),
+            _ => None,
+        }
+    }
+
+    /// Canonical CLI/JSON string name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CenterPart => "center-part",
+            Self::TwinTails => "twin-tails",
+            Self::Braided => "braided",
+        }
+    }
+
+    fn build_flow_field(self) -> HairFlowField {
+        match self {
+            Self::CenterPart => HairFlowField::center_part_layered(),
+            Self::TwinTails => HairFlowField::twin_tails_with_bangs(),
+            Self::Braided => HairFlowField::braided_side_part(),
+        }
+    }
+}
+
+/// Parameters controlling offline `bevy-any-hair` groom generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroomHairRequest {
+    /// Destination path for deterministic ASCII Wavefront `.obj` hair cards.
+    pub out_obj: PathBuf,
+    /// Destination path for deterministic pretty-printed JSON groom manifest.
+    pub out_json: PathBuf,
+    /// Master guide strand count (`580..=605`, default `592`).
+    pub guide_count: usize,
+    /// Hair-card LOD tier (`0`, `1`, or `2`).
+    pub lod: u8,
+    /// Built-in flow field preset.
+    pub preset: GroomPreset,
+}
+
+impl GroomHairRequest {
+    /// Builds a request with the default guide count (`592`), LOD `0`, and preset.
+    #[must_use]
+    pub fn new(out_obj: PathBuf, out_json: PathBuf) -> Self {
+        Self {
+            out_obj,
+            out_json,
+            guide_count: DEFAULT_MASTER_GUIDE_COUNT,
+            lod: 0,
+            preset: GroomPreset::CenterPart,
+        }
+    }
+}
+
+/// Report returned by [`groom_hair`] and emitted by `groom-hair` / `hoyo_groom_hair`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroomHairReport {
+    pub out_obj_path: String,
+    pub out_json_path: String,
+    pub obj_sha256: String,
+    pub json_sha256: String,
+    pub obj_bytes: usize,
+    pub json_bytes: usize,
+    pub preset: String,
+    pub lod: String,
+    pub guide_count: usize,
+    pub child_strand_count: usize,
+    pub card_count: usize,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    pub min_recorded_clearance: f32,
+    pub tie_group_count: usize,
+    pub manifest: GroomManifest,
+}
+
+fn ensure_parent_dir(path: &Path) -> Result<(), ImportError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|source| ImportError::Io {
+            path: parent.display().to_string(),
+            source,
+        })?;
+    }
+    Ok(())
+}
+
+/// Runs the deterministic offline `bevy-any-hair` pipeline and writes an ASCII
+/// Wavefront `.obj` hair-card mesh plus pretty-printed JSON groom manifest.
+pub fn groom_hair(request: &GroomHairRequest) -> Result<GroomHairReport, ImportError> {
+    if request.out_obj.as_os_str().is_empty() {
+        return Err(ImportError::InvalidGroomParam {
+            field: "out_obj",
+            detail: "path must not be empty".to_owned(),
+        });
+    }
+    if request.out_json.as_os_str().is_empty() {
+        return Err(ImportError::InvalidGroomParam {
+            field: "out_json",
+            detail: "path must not be empty".to_owned(),
+        });
+    }
+    let lod_tier = match request.lod {
+        0 => LodTier::Lod0,
+        1 => LodTier::Lod1,
+        2 => LodTier::Lod2,
+        other => {
+            return Err(ImportError::InvalidGroomParam {
+                field: "lod",
+                detail: format!("expected 0, 1, or 2, got {other}"),
+            });
+        }
+    };
+
+    let config = AnyHairConfig {
+        guides: GuideConfig {
+            master_guide_count: request.guide_count,
+            ..GuideConfig::default()
+        },
+        ..AnyHairConfig::default()
+    };
+    config
+        .guides
+        .validate()
+        .map_err(|err| ImportError::AnyHair(AnyHairError::from(err).to_string()))?;
+
+    let scalp = ScalpProxy::uv_sphere(ScalpEllipsoid::default(), 10, 16);
+    let solid = SolidHairMesh::synthetic_shell(&scalp, 0.025, config.guides.base_length);
+    let flow = request.preset.build_flow_field();
+    let groom = build_hair_groom(scalp, flow, Some(&solid), config)
+        .map_err(|err| ImportError::AnyHair(err.to_string()))?;
+
+    let selected_mesh = match lod_tier {
+        LodTier::Lod0 => &groom.cards.lod0,
+        LodTier::Lod1 => &groom.cards.lod1,
+        LodTier::Lod2 => &groom.cards.lod2,
+    };
+
+    let obj_name = format!("any_hair_{}_{}", request.preset.as_str(), lod_tier.as_str());
+    let obj_text = export_cards_obj(selected_mesh, &obj_name);
+    let mut json_text =
+        export_groom_manifest_json(&groom).map_err(|err| ImportError::AnyHair(err.to_string()))?;
+    json_text.push('\n');
+
+    ensure_parent_dir(&request.out_obj)?;
+    ensure_parent_dir(&request.out_json)?;
+    write_bytes_file(&request.out_obj, obj_text.as_bytes())?;
+    write_bytes_file(&request.out_json, json_text.as_bytes())?;
+
+    let obj_sha256 = sha256_bytes(obj_text.as_bytes());
+    let json_sha256 = sha256_bytes(json_text.as_bytes());
+    let manifest = build_groom_manifest(&groom);
+
+    Ok(GroomHairReport {
+        out_obj_path: request.out_obj.display().to_string(),
+        out_json_path: request.out_json.display().to_string(),
+        obj_sha256,
+        json_sha256,
+        obj_bytes: obj_text.len(),
+        json_bytes: json_text.len(),
+        preset: request.preset.as_str().to_owned(),
+        lod: lod_tier.as_str().to_owned(),
+        guide_count: manifest.master_guide_count,
+        child_strand_count: manifest.child_strand_count,
+        card_count: selected_mesh.card_count,
+        vertex_count: selected_mesh.vertex_count(),
+        triangle_count: selected_mesh.triangle_count(),
+        min_recorded_clearance: manifest.min_recorded_clearance,
+        tie_group_count: manifest.tie_group_count,
+        manifest,
+    })
+}
+
+/// Formats a [`GroomHairReport`] as pure-ASCII text.
+#[must_use]
+pub fn format_groom_hair_text(report: &GroomHairReport) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("preset: {}\n", report.preset));
+    out.push_str(&format!("lod: {}\n", report.lod));
+    out.push_str(&format!(
+        "guides: master={} children={} tie_groups={} min_clearance_m={:.6}\n",
+        report.guide_count,
+        report.child_strand_count,
+        report.tie_group_count,
+        report.min_recorded_clearance
+    ));
+    out.push_str(&format!(
+        "cards: count={} vertices={} triangles={}\n",
+        report.card_count, report.vertex_count, report.triangle_count
+    ));
+    out.push_str(&format!(
+        "wrote: {} bytes={} sha256={}\n",
+        to_ascii_display(&report.out_obj_path),
+        report.obj_bytes,
+        report.obj_sha256
+    ));
+    out.push_str(&format!(
+        "wrote: {} bytes={} sha256={}\n",
+        to_ascii_display(&report.out_json_path),
+        report.json_bytes,
+        report.json_sha256
+    ));
     out
 }
 

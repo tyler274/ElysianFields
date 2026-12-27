@@ -5,11 +5,12 @@
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
+use bevy_any_hair::DEFAULT_MASTER_GUIDE_COUNT;
 use serde_json::{Value, json};
 
 use crate::{
-    GameFilter, Handedness, ImportError, default_mirror_root, export_bevy_blueprint, inspect_model,
-    scan_catalog, verify_mirror,
+    GameFilter, GroomHairRequest, GroomPreset, Handedness, ImportError, default_mirror_root,
+    export_bevy_blueprint, groom_hair, inspect_model, scan_catalog, verify_mirror,
 };
 
 /// Supported MCP protocol version advertised on `initialize`.
@@ -144,6 +145,44 @@ pub fn list_tool_definitions() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": "hoyo_groom_hair",
+            "description": "Run the deterministic offline bevy-any-hair groom pipeline and emit Wavefront OBJ hair cards plus a JSON groom manifest.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "out_obj": {
+                        "type": "string",
+                        "description": "Destination path for the ASCII Wavefront .obj hair-card mesh."
+                    },
+                    "out_json": {
+                        "type": "string",
+                        "description": "Destination path for the deterministic JSON groom manifest."
+                    },
+                    "guide_count": {
+                        "type": "integer",
+                        "minimum": 580,
+                        "maximum": 605,
+                        "default": DEFAULT_MASTER_GUIDE_COUNT,
+                        "description": "Master guide strand count (580..=605, default 592)."
+                    },
+                    "lod": {
+                        "type": "integer",
+                        "enum": [0, 1, 2],
+                        "default": 0,
+                        "description": "Hair-card LOD tier to export (0, 1, or 2)."
+                    },
+                    "preset": {
+                        "type": "string",
+                        "enum": ["center-part", "twin-tails", "braided"],
+                        "default": "center-part",
+                        "description": "Built-in hair flow preset."
+                    }
+                },
+                "required": ["out_obj", "out_json"],
+                "additionalProperties": false
+            }
+        }),
     ]
 }
 
@@ -250,6 +289,71 @@ fn call_tool(name: &str, args: &serde_json::Map<String, Value>) -> Result<Value,
             };
             let report = verify_mirror(&mirror_root, limit, parse_pmx_enabled)
                 .map_err(ToolCallError::Domain)?;
+            serde_json::to_value(report)
+                .map_err(|err| ToolCallError::Domain(ImportError::Json(err)))
+        }
+        "hoyo_groom_hair" => {
+            let out_obj = req_nonempty_str(args, "out_obj")?;
+            let out_json = req_nonempty_str(args, "out_json")?;
+            let guide_count = match args.get("guide_count") {
+                None | Some(Value::Null) => DEFAULT_MASTER_GUIDE_COUNT,
+                Some(Value::Number(n)) => {
+                    let raw = n.as_u64().ok_or_else(|| {
+                        ToolCallError::InvalidParams(
+                            "parameter 'guide_count' must be a positive integer".to_owned(),
+                        )
+                    })?;
+                    usize::try_from(raw).map_err(|err| {
+                        ToolCallError::InvalidParams(format!(
+                            "parameter 'guide_count' overflows usize: {err}"
+                        ))
+                    })?
+                }
+                Some(_) => {
+                    return Err(ToolCallError::InvalidParams(
+                        "parameter 'guide_count' must be an integer".to_owned(),
+                    ));
+                }
+            };
+            let lod = match args.get("lod") {
+                None | Some(Value::Null) => 0u8,
+                Some(Value::Number(n)) => {
+                    let raw = n.as_u64().ok_or_else(|| {
+                        ToolCallError::InvalidParams(
+                            "parameter 'lod' must be an integer in [0, 2]".to_owned(),
+                        )
+                    })?;
+                    u8::try_from(raw).map_err(|err| {
+                        ToolCallError::InvalidParams(format!(
+                            "parameter 'lod' must be 0, 1, or 2, got {raw} ({err})"
+                        ))
+                    })?
+                }
+                Some(_) => {
+                    return Err(ToolCallError::InvalidParams(
+                        "parameter 'lod' must be an integer in [0, 2]".to_owned(),
+                    ));
+                }
+            };
+            let preset = match args.get("preset") {
+                None | Some(Value::Null) => GroomPreset::CenterPart,
+                Some(Value::String(s)) => GroomPreset::parse_label(s).ok_or_else(|| {
+                    ToolCallError::InvalidParams(format!("invalid 'preset': {s}"))
+                })?,
+                Some(_) => {
+                    return Err(ToolCallError::InvalidParams(
+                        "parameter 'preset' must be a string".to_owned(),
+                    ));
+                }
+            };
+            let report = groom_hair(&GroomHairRequest {
+                out_obj: PathBuf::from(out_obj),
+                out_json: PathBuf::from(out_json),
+                guide_count,
+                lod,
+                preset,
+            })
+            .map_err(ToolCallError::Domain)?;
             serde_json::to_value(report)
                 .map_err(|err| ToolCallError::Domain(ImportError::Json(err)))
         }

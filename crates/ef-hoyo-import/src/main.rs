@@ -5,11 +5,13 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use bevy_any_hair::DEFAULT_MASTER_GUIDE_COUNT;
 use clap::{Parser, Subcommand};
 use ef_hoyo_import::{
-    GameFilter, Handedness, ImportError, OutputFormat, default_mirror_root, export_bevy_blueprint,
-    format_export_text, format_inspect_text, format_scan_text, format_verify_text, inspect_model,
-    mcp, scan_catalog, to_ascii_display, verify_mirror,
+    GameFilter, GroomHairRequest, GroomPreset, Handedness, ImportError, OutputFormat,
+    default_mirror_root, export_bevy_blueprint, format_export_text, format_groom_hair_text,
+    format_inspect_text, format_scan_text, format_verify_text, groom_hair, inspect_model, mcp,
+    scan_catalog, to_ascii_display, verify_mirror,
 };
 
 #[derive(Debug, Parser)]
@@ -84,6 +86,28 @@ enum Commands {
         format: OutputFormat,
     },
 
+    /// Run the deterministic offline bevy-any-hair groom pipeline and emit OBJ + JSON manifest.
+    GroomHair {
+        /// Output path for the deterministic ASCII Wavefront .obj hair-card mesh.
+        #[arg(long)]
+        out_obj: PathBuf,
+        /// Output path for the deterministic JSON groom manifest.
+        #[arg(long)]
+        out_json: PathBuf,
+        /// Target master guide strand count (580..=605, default 592).
+        #[arg(long, default_value_t = DEFAULT_MASTER_GUIDE_COUNT)]
+        guide_count: usize,
+        /// Hair-card LOD tier to export (0, 1, or 2).
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2))]
+        lod: u8,
+        /// Built-in hair flow preset.
+        #[arg(long, value_enum, default_value_t = GroomPreset::CenterPart)]
+        preset: GroomPreset,
+        /// Output format (pure-ASCII text or JSON).
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+
     /// Serve newline-delimited JSON-RPC 2.0 MCP tools over stdin/stdout.
     McpStdio,
 }
@@ -148,6 +172,27 @@ fn run() -> Result<bool, ImportError> {
                 OutputFormat::Json => emit_json(&report)?,
             }
             Ok(ok)
+        }
+        Commands::GroomHair {
+            out_obj,
+            out_json,
+            guide_count,
+            lod,
+            preset,
+            format,
+        } => {
+            let report = groom_hair(&GroomHairRequest {
+                out_obj,
+                out_json,
+                guide_count,
+                lod,
+                preset,
+            })?;
+            match format {
+                OutputFormat::Text => print!("{}", format_groom_hair_text(&report)),
+                OutputFormat::Json => emit_json(&report)?,
+            }
+            Ok(true)
         }
         Commands::McpStdio => {
             mcp::run_stdio_server().map_err(|source| ImportError::Io {
