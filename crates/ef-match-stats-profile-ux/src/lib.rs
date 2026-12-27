@@ -12,6 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod commander_ratings_and_trophies;
+pub use commander_ratings_and_trophies::{
+    ArchetypeAnalyticsRow, ArchetypeMatchEntry, CommanderArchetype, CommanderArchetypeRow,
+    DEFAULT_POD_K_FACTOR, DEFAULT_POD_RATING, LapidaryTrophyCase, MAX_POD_K_FACTOR, MAX_POD_RATING,
+    MIN_POD_RATING, PodRatingUpdate, TROPHY_BPS_FULL, TrophyEvent, apply_pod_rating_update,
+    clamp_pod_rating, compute_archetype_analytics, compute_commander_archetype_rows,
+    pairwise_expected_bps,
+};
+
 const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
 const BPS_SCALE: u64 = 10_000;
