@@ -300,6 +300,7 @@ impl RateLimitBucket {
 pub fn canonical_deck_key(source: HarvestSource, source_id: &str) -> Option<String> {
     let trimmed = source_id.trim();
     if trimmed.is_empty()
+        || trimmed.contains("..")
         || !trimmed
             .bytes()
             .all(|b| b.is_ascii_graphic() && b != b':' && b != b'\\')

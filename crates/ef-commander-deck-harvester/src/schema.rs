@@ -12,6 +12,25 @@ use crate::error::HarvesterError;
 /// Canonical WUBRG color ordering used across normalized color identities.
 pub const WUBRG_ORDER: [char; 5] = ['W', 'U', 'B', 'R', 'G'];
 
+/// Maximum offline JSON payload byte size accepted by harvester parsers (16 MiB).
+pub const MAX_HARVESTER_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+
+pub(crate) fn check_payload_size(
+    source_site: &'static str,
+    raw_json: &str,
+) -> Result<(), HarvesterError> {
+    if raw_json.len() > MAX_HARVESTER_PAYLOAD_BYTES {
+        return Err(HarvesterError::MalformedPayload {
+            source_site,
+            reason: format!(
+                "payload byte length {} exceeds max cap of {MAX_HARVESTER_PAYLOAD_BYTES} bytes",
+                raw_json.len()
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Upstream source site for a harvested Commander decklist or combo catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,7 +158,10 @@ impl HarvestedCommanderDeck {
     /// Returns the first failing [`HarvesterError`] when any Commander legality invariant fails.
     pub fn validate(&self) -> Result<(), HarvesterError> {
         let site = self.source_site.as_str();
-        let command_zone_count = self.commander_names.len() + self.partner_names.len();
+        let command_zone_count = self
+            .commander_names
+            .len()
+            .saturating_add(self.partner_names.len());
         if command_zone_count == 0 {
             return Err(HarvesterError::MissingCommander {
                 source_site: site.to_owned(),
@@ -224,6 +246,9 @@ impl HarvestedCommanderDeck {
             if !entry.color_identity.is_empty() {
                 for color in &entry.color_identity {
                     let upper = color.to_ascii_uppercase();
+                    if upper == "C" {
+                        continue;
+                    }
                     if !commander_set.contains(&upper) {
                         return Err(HarvesterError::ColorIdentityViolation {
                             source_id: self.source_id.clone(),
