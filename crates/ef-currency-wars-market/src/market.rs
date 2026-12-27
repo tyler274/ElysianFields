@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::auction::{AuctionLot, AuctionSettlement, BlindAuction, POD_SEAT_COUNT};
+use crate::auction::{
+    AuctionLot, AuctionSettlement, BPS_DENOMINATOR, BlindAuction, POD_SEAT_COUNT,
+};
 use crate::economy::{IncomeBreakdown, PlayerEconomy, ROLL_COST_GOLD, RoundOutcome, XP_COST_GOLD};
 use crate::error::MarketError;
 use crate::ledger::{ConservationSnapshot, Fnv1aHasher, GoldLedger, MarketRng, SeatId};
@@ -219,6 +221,9 @@ impl CurrencyWarsMarket {
         if locked {
             return Ok(RefreshOutcome::SkippedLocked);
         }
+        if self.pool.is_empty() {
+            return Err(MarketError::EmptyUnitPool);
+        }
 
         let outcome = if free_rolls > 0 {
             self.seat_mut(seat)?.economy.free_rolls -= 1;
@@ -248,7 +253,7 @@ impl CurrencyWarsMarket {
     }
 
     /// Purchases a shop offer slot, takes a copy from the shared pool, transfers gold
-    /// wallet -> bank, and executes full cascade `1★->2★->3★` Star-Merge.
+    /// wallet -> bank, and executes full cascade `1*->2*->3*` Star-Merge.
     pub fn buy_shop_offer(
         &mut self,
         seat: SeatId,
@@ -305,7 +310,7 @@ impl CurrencyWarsMarket {
         state.board.grant_unit_and_merge(taken, bench_cap, cost)
     }
 
-    /// Liquidates an owned unit, returning its `1★`-equivalent copies to the shared pool
+    /// Liquidates an owned unit, returning its `1*`-equivalent copies to the shared pool
     /// and paying sell value from the bank into `seat`'s wallet.
     pub fn sell_unit(&mut self, seat: SeatId, instance_id: u64) -> Result<u64, MarketError> {
         let (unit_id, copies, value) = {
@@ -431,6 +436,15 @@ impl CurrencyWarsMarket {
     /// Settles the active blind auction, refunds non-winners, awards units/components,
     /// and triggers Star-Merges where applicable.
     pub fn settle_auction(&mut self) -> Result<AuctionSettlement, MarketError> {
+        let Some(active) = self.active_auction.as_ref() else {
+            return Err(MarketError::AuctionNotOpen);
+        };
+        if u64::from(active.burn_bps()) > BPS_DENOMINATOR {
+            return Err(MarketError::InvalidConfig(format!(
+                "burn_bps {} exceeds {BPS_DENOMINATOR}",
+                active.burn_bps()
+            )));
+        }
         let Some(auction) = self.active_auction.take() else {
             return Err(MarketError::AuctionNotOpen);
         };

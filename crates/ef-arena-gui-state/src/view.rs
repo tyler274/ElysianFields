@@ -716,14 +716,21 @@ impl Default for MulliganView {
 }
 
 impl MulliganView {
-    /// Returns true when the exact required bottom-N selection is complete and valid.
+    /// Returns true when the exact required distinct bottom-N selection is complete and valid.
     #[must_use]
     pub fn can_confirm_keep(&self) -> bool {
-        self.selected_bottom_ids.len() == self.bottom_required as usize
-            && self
-                .selected_bottom_ids
-                .iter()
-                .all(|id| self.hand.iter().any(|card| card.object_id == *id))
+        if self.selected_bottom_ids.len() != self.bottom_required as usize {
+            return false;
+        }
+        for (i, id) in self.selected_bottom_ids.iter().enumerate() {
+            if !self.hand.iter().any(|card| card.object_id == *id) {
+                return false;
+            }
+            if self.selected_bottom_ids[..i].contains(id) {
+                return false;
+            }
+        }
+        true
     }
 }
 

@@ -159,6 +159,11 @@ impl EarlyTapProcessor {
         let tilt_db = 20.0 * ratio.log10();
         self.tilt_coeffs = BiquadCoeffs::high_shelf(sample_rate_hz, 2400.0, BUTTERWORTH_Q, tilt_db);
 
+        let safe_max_delay = if max_delay_samples.is_finite() {
+            max_delay_samples.max(0.0)
+        } else {
+            0.0
+        };
         let base_samples = base_delay_s * sample_rate_hz;
         match mode {
             ListeningMode::HeadphonesBinaural => {
@@ -166,9 +171,9 @@ impl EarlyTapProcessor {
                 let (itd_l_s, itd_r_s) =
                     woodworth_itd_pair(tap.direction_local, DEFAULT_HEAD_RADIUS_M);
                 self.delay_l_samples =
-                    (base_samples + itd_l_s * sample_rate_hz).clamp(0.0, max_delay_samples);
+                    (base_samples + itd_l_s * sample_rate_hz).clamp(0.0, safe_max_delay);
                 self.delay_r_samples =
-                    (base_samples + itd_r_s * sample_rate_hz).clamp(0.0, max_delay_samples);
+                    (base_samples + itd_r_s * sample_rate_hz).clamp(0.0, safe_max_delay);
 
                 let lateral_amt = angles.lateral_rad.sin().clamp(0.0, 1.0);
                 let right_side = angles.pan >= 0.0;
@@ -183,7 +188,7 @@ impl EarlyTapProcessor {
                 let angles = HrtfAngles::from_direction(tap.direction_local);
                 let (gl, gr) = crate::hrtf::constant_power_gains(angles.pan);
                 let norm = std::f32::consts::SQRT_2;
-                self.delay_l_samples = base_samples.clamp(0.0, max_delay_samples);
+                self.delay_l_samples = base_samples.clamp(0.0, safe_max_delay);
                 self.delay_r_samples = self.delay_l_samples;
                 self.shadow_coeffs_l = BiquadCoeffs::identity();
                 self.shadow_coeffs_r = BiquadCoeffs::identity();

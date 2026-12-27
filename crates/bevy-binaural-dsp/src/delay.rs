@@ -2,6 +2,9 @@
 
 use crate::sanitize_sample;
 
+/// Hard ceiling on pre-allocated delay line length (1,048,576 samples = 4 MiB).
+pub const MAX_DELAY_SAMPLES: usize = 1 << 20;
+
 /// Power-of-two ring buffer supporting zero-allocation linear and 4-point cubic Hermite reads.
 #[derive(Debug, Clone)]
 pub struct FractionalDelayLine {
@@ -12,16 +15,18 @@ pub struct FractionalDelayLine {
 }
 
 impl FractionalDelayLine {
-    /// Allocates a circular buffer capable of holding at least `max_delay_samples`.
+    /// Allocates a circular buffer capable of holding at least `max_delay_samples`,
+    /// capped at [`MAX_DELAY_SAMPLES`] to prevent allocation overflow panics.
     #[must_use]
     pub fn new(max_delay_samples: usize) -> Self {
-        let min_len = max_delay_samples.saturating_add(4).max(8);
+        let capped = max_delay_samples.min(MAX_DELAY_SAMPLES);
+        let min_len = capped.saturating_add(4).max(8);
         let capacity = min_len.next_power_of_two();
         Self {
             buffer: vec![0.0; capacity],
             mask: capacity - 1,
             write_idx: 0,
-            max_delay_samples: max_delay_samples as f32,
+            max_delay_samples: capped as f32,
         }
     }
 
@@ -58,7 +63,7 @@ impl FractionalDelayLine {
         if d < 1.0 {
             let y0 = self.buffer[self.write_idx];
             let y1 = self.buffer[self.write_idx.wrapping_sub(1) & self.mask];
-            return y0 + (y1 - y0) * d;
+            return sanitize_sample(y0 + (y1 - y0) * d);
         }
 
         let int_delay = d.floor() as usize;

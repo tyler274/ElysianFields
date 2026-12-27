@@ -87,9 +87,16 @@ impl BiquadCoeffs {
         }
     }
 
+    fn valid_sample_rate(sample_rate_hz: f32) -> bool {
+        sample_rate_hz.is_finite() && sample_rate_hz > 0.0
+    }
+
     /// Second-order low-pass filter (RBJ Audio EQ Cookbook).
     #[must_use]
     pub fn low_pass(sample_rate_hz: f32, freq_hz: f32, q: f32) -> Self {
+        if !Self::valid_sample_rate(sample_rate_hz) {
+            return Self::identity();
+        }
         let f = Self::clamp_freq(freq_hz, sample_rate_hz);
         let q = Self::clamp_q(q);
         let w0 = 2.0 * PI * f / sample_rate_hz;
@@ -109,6 +116,9 @@ impl BiquadCoeffs {
     /// Second-order high-shelf filter (RBJ Audio EQ Cookbook).
     #[must_use]
     pub fn high_shelf(sample_rate_hz: f32, freq_hz: f32, q: f32, gain_db: f32) -> Self {
+        if !Self::valid_sample_rate(sample_rate_hz) {
+            return Self::identity();
+        }
         let db = Self::clamp_db(gain_db);
         if db.abs() < 1.0e-4 {
             return Self::identity();
@@ -133,6 +143,9 @@ impl BiquadCoeffs {
     /// Second-order low-shelf filter (RBJ Audio EQ Cookbook).
     #[must_use]
     pub fn low_shelf(sample_rate_hz: f32, freq_hz: f32, q: f32, gain_db: f32) -> Self {
+        if !Self::valid_sample_rate(sample_rate_hz) {
+            return Self::identity();
+        }
         let db = Self::clamp_db(gain_db);
         if db.abs() < 1.0e-4 {
             return Self::identity();
@@ -157,6 +170,9 @@ impl BiquadCoeffs {
     /// Second-order peaking EQ filter (RBJ Audio EQ Cookbook).
     #[must_use]
     pub fn peaking(sample_rate_hz: f32, freq_hz: f32, q: f32, gain_db: f32) -> Self {
+        if !Self::valid_sample_rate(sample_rate_hz) {
+            return Self::identity();
+        }
         let db = Self::clamp_db(gain_db);
         if db.abs() < 1.0e-4 {
             return Self::identity();
@@ -212,6 +228,9 @@ impl BiquadCoeffs {
     /// Evaluates the complex magnitude response `|H(e^{j w})|` at `freq_hz`.
     #[must_use]
     pub fn magnitude_at(&self, freq_hz: f32, sample_rate_hz: f32) -> f32 {
+        if !freq_hz.is_finite() || !Self::valid_sample_rate(sample_rate_hz) {
+            return 0.0;
+        }
         let w = 2.0 * PI * freq_hz / sample_rate_hz;
         let (s1, c1) = w.sin_cos();
         let (s2, c2) = (2.0 * w).sin_cos();
@@ -221,7 +240,8 @@ impl BiquadCoeffs {
         let den_im = -(self.a1 * s1 + self.a2 * s2);
         let num_mag = (num_re * num_re + num_im * num_im).sqrt();
         let den_mag = (den_re * den_re + den_im * den_im).sqrt().max(1.0e-12);
-        num_mag / den_mag
+        let mag = num_mag / den_mag;
+        if mag.is_finite() { mag } else { 0.0 }
     }
 }
 
@@ -285,6 +305,10 @@ impl TptOnePole {
 
     /// Updates the cutoff frequency in Hz.
     pub fn set_cutoff(&mut self, sample_rate_hz: f32, cutoff_hz: f32) {
+        if !sample_rate_hz.is_finite() || sample_rate_hz <= 0.0 {
+            self.g = 1.0e-5;
+            return;
+        }
         let max_hz = (sample_rate_hz * MAX_NYQUIST_RATIO).max(MIN_FREQ_HZ + 1.0);
         let f = if cutoff_hz.is_finite() {
             cutoff_hz.clamp(MIN_FREQ_HZ, max_hz)
@@ -292,7 +316,18 @@ impl TptOnePole {
             max_hz
         };
         let t = (PI * f / sample_rate_hz).tan();
-        self.g = (t / (1.0 + t)).clamp(1.0e-5, 0.9999);
+        let raw_g = if t.is_finite() && t > 0.0 {
+            t / (1.0 + t)
+        } else if t.is_infinite() && t.is_sign_positive() {
+            0.9999
+        } else {
+            1.0e-5
+        };
+        self.g = if raw_g.is_finite() {
+            raw_g.clamp(1.0e-5, 0.9999)
+        } else {
+            1.0e-5
+        };
     }
 
     /// Clears internal filter state.

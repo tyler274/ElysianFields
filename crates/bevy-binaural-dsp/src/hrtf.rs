@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::biquad::{BiquadCoeffs, BiquadState};
 use crate::delay::FractionalDelayLine;
-use crate::{DEFAULT_HEAD_RADIUS_M, SPEED_OF_SOUND_M_S, sanitize_sample};
+use crate::{
+    DEFAULT_HEAD_RADIUS_M, MAX_SAMPLE_RATE_HZ, MIN_SAMPLE_RATE_HZ, SPEED_OF_SOUND_M_S,
+    sanitize_sample,
+};
 
 /// Base common sample offset applied to both ears so 4-point Hermite reads stay causal.
 const BASE_DELAY_SAMPLES: f32 = 2.0;
@@ -131,7 +134,11 @@ pub fn head_shadow_filter(
     lateral_amount: f32,
     is_contralateral: bool,
 ) -> (BiquadCoeffs, f32) {
-    let amt = lateral_amount.clamp(0.0, 1.0);
+    let amt = if lateral_amount.is_finite() {
+        lateral_amount.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if amt < 1.0e-4 {
         return (BiquadCoeffs::identity(), 1.0);
     }
@@ -152,7 +159,11 @@ pub fn head_shadow_filter(
 /// Shifts smoothly from ~5.0 kHz below the listener to ~10.5 kHz overhead.
 #[must_use]
 pub fn pinna_notch_freq_hz(elevation_rad: f32) -> f32 {
-    let elev_norm = (elevation_rad / FRAC_PI_2).clamp(-1.0, 1.0);
+    let elev_norm = if elevation_rad.is_finite() {
+        (elevation_rad / FRAC_PI_2).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
     5000.0 + (elev_norm * 0.5 + 0.5) * 5500.0
 }
 
@@ -195,13 +206,21 @@ pub struct HrtfProcessor {
 
 impl HrtfProcessor {
     /// Creates a new HRTF processor initialized for straight-ahead headphone rendering.
+    ///
+    /// Non-finite or non-positive sample rates fall back to `48_000.0` Hz; finite
+    /// positive rates are clamped to `[MIN_SAMPLE_RATE_HZ, MAX_SAMPLE_RATE_HZ]`.
     #[must_use]
     pub fn new(sample_rate_hz: f32) -> Self {
-        let max_itd_samples = (MAX_ITD_BUFFER_S * sample_rate_hz).ceil() as usize + 8;
-        let delay_smooth_alpha = 1.0 - (-1.0 / (DELAY_SMOOTH_TIME_S * sample_rate_hz)).exp();
+        let sr = if sample_rate_hz.is_finite() && sample_rate_hz > 0.0 {
+            sample_rate_hz.clamp(MIN_SAMPLE_RATE_HZ as f32, MAX_SAMPLE_RATE_HZ as f32)
+        } else {
+            48_000.0
+        };
+        let max_itd_samples = (MAX_ITD_BUFFER_S * sr).ceil() as usize + 8;
+        let delay_smooth_alpha = 1.0 - (-1.0 / (DELAY_SMOOTH_TIME_S * sr)).exp();
         let gain_smooth_alpha = delay_smooth_alpha;
         let mut proc = Self {
-            sample_rate_hz,
+            sample_rate_hz: sr,
             head_radius_m: DEFAULT_HEAD_RADIUS_M,
             mode: ListeningMode::HeadphonesBinaural,
             delay_line: FractionalDelayLine::new(max_itd_samples),
@@ -273,7 +292,8 @@ impl HrtfProcessor {
         match self.mode {
             ListeningMode::HeadphonesBinaural => {
                 let (itd_l_s, itd_r_s) = woodworth_itd_pair(direction_local, self.head_radius_m);
-                let max_extra = self.delay_line.max_delay_samples() - BASE_DELAY_SAMPLES - 2.0;
+                let max_extra =
+                    (self.delay_line.max_delay_samples() - BASE_DELAY_SAMPLES - 2.0).max(0.0);
                 self.target_delay_l =
                     BASE_DELAY_SAMPLES + (itd_l_s * self.sample_rate_hz).clamp(0.0, max_extra);
                 self.target_delay_r =

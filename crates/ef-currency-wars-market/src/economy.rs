@@ -1,6 +1,6 @@
 //! Economy progression, gold interest tiers, win/loss streaks, XP leveling, and shop odds.
 //!
-//! Pure integer arithmetic — zero floating-point values anywhere.
+//! Pure integer arithmetic - zero floating-point values anywhere.
 
 use serde::{Deserialize, Serialize};
 
@@ -194,13 +194,19 @@ pub const fn interest_for_gold(gold: u64, cap: u64) -> u64 {
     if raw < cap { raw } else { cap }
 }
 
+/// Upper bound guarding [`interest_tier_table`] against unbounded allocation on extreme caps.
+const MAX_INTEREST_TIER_TABLE_CAP: u64 = 10_000;
+
 /// Returns the explicit interest tier ladder from `0` up to `cap`.
+///
+/// Caps above `10_000` are clamped to keep memory allocation bounded.
 #[must_use]
 pub fn interest_tier_table(cap: u64) -> Vec<InterestTier> {
-    let mut tiers = Vec::with_capacity((cap as usize).saturating_add(1));
-    for tier in 0..=cap {
+    let effective_cap = cap.min(MAX_INTEREST_TIER_TABLE_CAP);
+    let mut tiers = Vec::with_capacity((effective_cap as usize).saturating_add(1));
+    for tier in 0..=effective_cap {
         let min_gold = tier.saturating_mul(INTEREST_DIVISOR);
-        let max_gold_inclusive = if tier == cap {
+        let max_gold_inclusive = if tier == effective_cap {
             None
         } else {
             Some(min_gold.saturating_add(INTEREST_DIVISOR - 1))

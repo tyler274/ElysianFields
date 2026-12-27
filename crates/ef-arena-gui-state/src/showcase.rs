@@ -67,10 +67,10 @@ fn sample_card(
             3
         },
         type_line: match kind_flag {
-            CardKindFlag::Land => "Basic Land — Plains".to_string(),
-            CardKindFlag::Commander => "Legendary Creature — Commander".to_string(),
-            CardKindFlag::Token => "Token Creature — Soldier".to_string(),
-            CardKindFlag::Standard => "Creature — Soldier".to_string(),
+            CardKindFlag::Land => "Basic Land - Plains".to_string(),
+            CardKindFlag::Commander => "Legendary Creature - Commander".to_string(),
+            CardKindFlag::Token => "Token Creature - Soldier".to_string(),
+            CardKindFlag::Standard => "Creature - Soldier".to_string(),
         },
         oracle_text: "Showcase oracle text.".to_string(),
         power: if matches!(kind_flag, CardKindFlag::Land) {
@@ -234,7 +234,7 @@ fn build_showcase_table() -> GuiTableView {
         legal_blocker_ids: Vec::new(),
         legal_target_ids: vec![401, 402, 403],
         auto_tap_preview_ids: vec![201, 202],
-        action_log_entries: vec!["Turn 4 began — Declare Attackers.".to_string()],
+        action_log_entries: vec!["Turn 4 began - Declare Attackers.".to_string()],
         winner_seat: None,
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::biquad::PassiveThreeBandFilter;
 use crate::delay::FractionalDelayLine;
-use crate::sanitize_sample;
+use crate::{MAX_SAMPLE_RATE_HZ, MIN_SAMPLE_RATE_HZ, sanitize_sample};
 
 /// Number of feedback delay network channels.
 pub const FDN_CHANNELS: usize = 8;
@@ -97,9 +97,17 @@ pub struct Fdn8Reverb {
 
 impl Fdn8Reverb {
     /// Allocates all eight mutually prime delay lines for `sample_rate_hz`.
+    ///
+    /// Non-finite or non-positive sample rates fall back to `48_000.0` Hz; finite
+    /// positive rates are clamped to `[MIN_SAMPLE_RATE_HZ, MAX_SAMPLE_RATE_HZ]`.
     #[must_use]
     pub fn new(sample_rate_hz: f32) -> Self {
-        let sr_scale = sample_rate_hz / REF_SAMPLE_RATE_HZ;
+        let sr = if sample_rate_hz.is_finite() && sample_rate_hz > 0.0 {
+            sample_rate_hz.clamp(MIN_SAMPLE_RATE_HZ as f32, MAX_SAMPLE_RATE_HZ as f32)
+        } else {
+            REF_SAMPLE_RATE_HZ
+        };
+        let sr_scale = sr / REF_SAMPLE_RATE_HZ;
         let mut lines = Vec::with_capacity(FDN_CHANNELS);
         let mut current_delays = [0.0; FDN_CHANNELS];
         for (i, &base) in BASE_DELAYS_48K.iter().enumerate() {
@@ -108,13 +116,13 @@ impl Fdn8Reverb {
             current_delays[i] = ((base as f32) * sr_scale).max(4.0);
         }
         let delay_smooth_alpha =
-            (1.0 - (-1.0 / (DELAY_SMOOTH_TIME_S * sample_rate_hz)).exp()).clamp(0.0001, 1.0);
-        let wet_smooth_alpha = (1.0 - (-1.0 / (0.01 * sample_rate_hz)).exp()).clamp(0.0005, 1.0);
+            (1.0 - (-1.0 / (DELAY_SMOOTH_TIME_S * sr)).exp()).clamp(0.0001, 1.0);
+        let wet_smooth_alpha = (1.0 - (-1.0 / (0.01 * sr)).exp()).clamp(0.0005, 1.0);
 
         let mut reverb = Self {
-            sample_rate_hz,
+            sample_rate_hz: sr,
             lines,
-            damping: [PassiveThreeBandFilter::new(sample_rate_hz); FDN_CHANNELS],
+            damping: [PassiveThreeBandFilter::new(sr); FDN_CHANNELS],
             current_delays,
             target_delays: current_delays,
             delay_smooth_alpha,
@@ -163,7 +171,7 @@ impl Fdn8Reverb {
         self.target_wet_gain = indoor_mix * indoor_mix.sqrt() * BASE_WET_GAIN;
 
         for (i, &base) in BASE_DELAYS_48K.iter().enumerate() {
-            let max_d = self.lines[i].max_delay_samples() - 2.0;
+            let max_d = (self.lines[i].max_delay_samples() - 2.0).max(4.0);
             let len = ((base as f32) * sr_scale * room_scale).clamp(4.0, max_d);
             self.target_delays[i] = len;
         }

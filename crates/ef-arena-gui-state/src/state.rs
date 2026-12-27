@@ -14,6 +14,8 @@ use crate::view::{
 pub const MAX_TOASTS: usize = 8;
 /// Maximum scrolling action log entries retained (oldest entries evicted first).
 pub const MAX_ACTION_LOG_ENTRIES: usize = 200;
+/// Hard ceiling on individual badges emitted when expanding a token stack cluster.
+pub const MAX_EXPANDED_TOKEN_BADGES: u32 = 4_096;
 /// Default toast lifetime in deterministic UI ticks (3 seconds at 60 Hz).
 pub const DEFAULT_TOAST_TTL_TICKS: u64 = 180;
 /// Canonical Commander mulligan hand size.
@@ -565,7 +567,12 @@ impl ArenaGuiState {
                 required_targets,
                 origin,
             } => {
-                if valid_target_ids.len() < required_targets as usize {
+                let mut seen = BTreeSet::new();
+                let unique_targets: Vec<u64> = valid_target_ids
+                    .into_iter()
+                    .filter(|id| seen.insert(*id))
+                    .collect();
+                if unique_targets.len() < required_targets as usize {
                     self.push_toast_internal(
                         "NO_LEGAL_TARGETS",
                         "Not enough legal targets available.",
@@ -578,7 +585,7 @@ impl ArenaGuiState {
                         source_object_id,
                         source_name,
                         prompt,
-                        valid_target_ids,
+                        valid_target_ids: unique_targets,
                         required_targets,
                         selected_target_ids: Vec::new(),
                         origin,
@@ -707,8 +714,12 @@ impl ArenaGuiState {
                 actions.push(ArenaUiAction::PlaySfxCue("ui_match_summary".to_string()));
             }
             ArenaUiInput::ClickRematch => {
+                self.table = None;
+                self.mulligan = MulliganView::default();
+                self.inspector = InspectorState::default();
                 self.attacker_assignments.clear();
                 self.blocker_assignments.clear();
+                self.expanded_token_clusters.clear();
                 self.target_mode = TargetMode::Inactive;
                 self.summary = None;
                 self.screen = ArenaScreen::MultiplayerLobby;
@@ -970,7 +981,8 @@ impl ArenaGuiState {
             .copied()
             .unwrap_or(1_000_000)
             .saturating_mul(1_000);
-        (0..cluster.count)
+        let badge_count = cluster.count.min(MAX_EXPANDED_TOKEN_BADGES);
+        (0..badge_count)
             .map(|idx| {
                 let obj_id = cluster
                     .sample_object_ids
@@ -1075,12 +1087,18 @@ impl ArenaGuiState {
             is_host: true,
         });
         for seat_idx in 1_u8..4 {
-            let bot_deck = &self.deck_catalog[seat_idx as usize % self.deck_catalog.len()];
+            let bot_deck_id = if self.deck_catalog.is_empty() {
+                deck_id.clone()
+            } else {
+                self.deck_catalog[seat_idx as usize % self.deck_catalog.len()]
+                    .id
+                    .clone()
+            };
             seats.push(LobbySeatView {
                 seat: seat_idx,
                 kind: SeatKind::Bot,
                 player_name: format!("Bot {}", seat_idx),
-                deck_id: bot_deck.id.clone(),
+                deck_id: bot_deck_id,
                 status: LobbySeatStatus::Ready,
                 is_host: false,
             });
@@ -1214,10 +1232,15 @@ impl ArenaGuiState {
             return;
         };
         let seat_idx = empty_seat.seat;
-        let deck_idx = seat_idx as usize % self.deck_catalog.len();
+        let deck_id = if self.deck_catalog.is_empty() {
+            self.join_form.selected_deck_id.clone()
+        } else {
+            let deck_idx = seat_idx as usize % self.deck_catalog.len();
+            self.deck_catalog[deck_idx].id.clone()
+        };
         empty_seat.kind = SeatKind::Bot;
         empty_seat.player_name = format!("Bot {seat_idx}");
-        empty_seat.deck_id = self.deck_catalog[deck_idx].id.clone();
+        empty_seat.deck_id = deck_id;
         empty_seat.status = LobbySeatStatus::Ready;
         empty_seat.is_host = false;
         self.push_log(format!("Added AI bot to Seat {}.", seat_idx + 1));
@@ -1470,11 +1493,16 @@ impl ArenaGuiState {
             .map_or_else(|| format!("Card #{card_id}"), |c| c.name.clone());
 
         if required_targets > 0 {
-            let candidates = if valid_target_ids.is_empty() {
+            let raw_candidates = if valid_target_ids.is_empty() {
                 table.legal_target_ids.clone()
             } else {
                 valid_target_ids
             };
+            let mut seen = BTreeSet::new();
+            let candidates: Vec<u64> = raw_candidates
+                .into_iter()
+                .filter(|id| seen.insert(*id))
+                .collect();
             if candidates.len() < required_targets as usize {
                 self.push_toast_internal(
                     "NO_LEGAL_TARGETS",

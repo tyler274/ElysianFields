@@ -1,7 +1,7 @@
-//! Unit pool, shop offers, equipment synthesis, `1★ -> 2★ -> 3★` cascade Star-Merge,
+//! Unit pool, shop offers, equipment synthesis, `1* -> 2* -> 3*` cascade Star-Merge,
 //! and faction Bond synergies (Bronze / Silver / Gold).
 //!
-//! Pure integer arithmetic — zero floating-point values anywhere.
+//! Pure integer arithmetic - zero floating-point values anywhere.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,19 +101,19 @@ pub fn synthesize_components(a: EquipmentComponent, b: EquipmentComponent) -> Sy
     }
 }
 
-/// Merge rank of a roster unit (`1★`, `2★`, or `3★`).
+/// Merge rank of a roster unit (`1*`, `2*`, or `3*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum StarRank {
     /// Base recruited copy.
     One,
-    /// Merged from three `1★` copies.
+    /// Merged from three `1*` copies.
     Two,
-    /// Merged from three `2★` copies (`9` base copies total).
+    /// Merged from three `2*` copies (`9` base copies total).
     Three,
 }
 
 impl StarRank {
-    /// Returns the next higher rank, or `None` for `3★`.
+    /// Returns the next higher rank, or `None` for `3*`.
     #[must_use]
     pub const fn next_rank(self) -> Option<Self> {
         match self {
@@ -123,7 +123,7 @@ impl StarRank {
         }
     }
 
-    /// Number of base `1★` copies represented by this star rank.
+    /// Number of base `1*` copies represented by this star rank.
     #[must_use]
     pub const fn copies_equivalent(self) -> u32 {
         match self {
@@ -300,9 +300,9 @@ pub struct UnitTemplate {
     pub cost: u8,
     /// Faction bonds granted when deployed.
     pub traits: Vec<BondTrait>,
-    /// Base `1★` integer attack stat.
+    /// Base `1*` integer attack stat.
     pub base_attack: u32,
-    /// Base `1★` integer HP stat.
+    /// Base `1*` integer HP stat.
     pub base_hp: u32,
 }
 
@@ -317,15 +317,15 @@ pub struct RosterUnit {
     pub name: String,
     /// Cost tier (`1..=5`).
     pub cost: u8,
-    /// Current merge rank (`1★`, `2★`, or `3★`).
+    /// Current merge rank (`1*`, `2*`, or `3*`).
     pub star: StarRank,
     /// Current placement (`OnField`, `OffField`, or `Bench`).
     pub position: UnitPosition,
     /// Faction traits.
     pub traits: Vec<BondTrait>,
-    /// Base `1★` attack retained for deterministic recomputation on merge.
+    /// Base `1*` attack retained for deterministic recomputation on merge.
     pub base_attack: u32,
-    /// Base `1★` HP retained for deterministic recomputation on merge.
+    /// Base `1*` HP retained for deterministic recomputation on merge.
     pub base_hp: u32,
     /// Scaled integer attack incorporating star rank and equipped items.
     pub effective_attack: u32,
@@ -339,8 +339,14 @@ impl RosterUnit {
     /// Recomputes `effective_attack` and `effective_hp` using pure integer arithmetic.
     pub fn recompute_stats(&mut self) {
         let mult = self.star.stat_multiplier_pct();
-        let item_atk: u32 = self.equipment.iter().map(|i| i.attack_bonus).sum();
-        let item_hp: u32 = self.equipment.iter().map(|i| i.hp_bonus).sum();
+        let item_atk = self
+            .equipment
+            .iter()
+            .fold(0u32, |acc, i| acc.saturating_add(i.attack_bonus));
+        let item_hp = self
+            .equipment
+            .iter()
+            .fold(0u32, |acc, i| acc.saturating_add(i.hp_bonus));
         self.effective_attack = self
             .base_attack
             .saturating_mul(mult)
@@ -378,7 +384,7 @@ pub struct MergeEvent {
     pub survivor_id: u64,
     /// Two consumed instance IDs.
     pub consumed_ids: [u64; 2],
-    /// Cascade depth (`1` for initial merge, `2` for chained `2★->3★` merge).
+    /// Cascade depth (`1` for initial merge, `2` for chained `2*->3*` merge).
     pub cascade_depth: u8,
     /// Any synthesized items moved to the board stash because slots exceeded [`MAX_EQUIPMENT_SLOTS`].
     pub overflowed_items: usize,
@@ -438,6 +444,12 @@ impl SharedUnitPool {
     #[must_use]
     pub fn default_pod_pool() -> Self {
         Self::from_templates(default_unit_pool())
+    }
+
+    /// Returns `true` when the pool has no registered unit templates.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.templates.is_empty()
     }
 
     /// Number of remaining copies of `unit_id`.
@@ -606,7 +618,7 @@ impl PlayerBoard {
         one_star_count >= 2
     }
 
-    /// Adds a `1★` copy of `template` to the bench and runs full cascade `1★->2★->3★` merging.
+    /// Adds a `1*` copy of `template` to the bench and runs full cascade `1*->2*->3*` merging.
     pub fn grant_unit_and_merge(
         &mut self,
         template: UnitTemplate,

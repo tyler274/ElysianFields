@@ -1,7 +1,7 @@
 //! 4-player pod blind auction and draft bidding with exact escrow locking, tie-breaking,
 //! burn splits, and full refunds for non-winning bids.
 //!
-//! Pure integer arithmetic — zero floating-point values anywhere.
+//! Pure integer arithmetic - zero floating-point values anywhere.
 
 use std::collections::BTreeMap;
 
@@ -221,6 +221,12 @@ impl BlindAuction {
         seed: u64,
         seat_hp: &BTreeMap<SeatId, u32>,
     ) -> Result<AuctionSettlement, MarketError> {
+        if u64::from(self.burn_bps) > BPS_DENOMINATOR {
+            return Err(MarketError::InvalidConfig(format!(
+                "burn_bps {} exceeds {BPS_DENOMINATOR}",
+                self.burn_bps
+            )));
+        }
         let mut outcomes = Vec::with_capacity(self.lots.len());
         let mut total_settled_to_bank = 0u64;
         let mut total_burned = 0u64;
@@ -265,7 +271,7 @@ impl BlindAuction {
 
             // Integer split: burn_amount = floor(highest_bid * burn_bps / 10_000), remainder to bank.
             let burned_amount = split_burn_amount(highest_bid, self.burn_bps);
-            let settled_to_bank = highest_bid - burned_amount;
+            let settled_to_bank = highest_bid.saturating_sub(burned_amount);
 
             if burned_amount > 0 {
                 ledger.settle_escrow_to_burn(
@@ -359,9 +365,17 @@ impl BlindAuction {
 }
 
 /// Computes the exact integer burn portion of a winning bid using `u128` widening math.
+///
+/// Out-of-range `burn_bps` values clamp to [`BPS_DENOMINATOR`] so the result never exceeds `winning_bid`.
 #[must_use]
 pub const fn split_burn_amount(winning_bid: u64, burn_bps: u32) -> u64 {
-    let numerator = (winning_bid as u128) * (burn_bps as u128);
+    let bps = burn_bps as u64;
+    let clamped_bps = if bps <= BPS_DENOMINATOR {
+        bps
+    } else {
+        BPS_DENOMINATOR
+    };
+    let numerator = (winning_bid as u128) * (clamped_bps as u128);
     (numerator / (BPS_DENOMINATOR as u128)) as u64
 }
 

@@ -1,4 +1,4 @@
-//! Currency Wars shop, synthesis, `1★ -> 2★ -> 3★` Star-Merge, faction Bonds, and
+//! Currency Wars shop, synthesis, `1* -> 2* -> 3*` Star-Merge, faction Bonds, and
 //! 4-player blind auction market backed by a strictly conserved integer ledger.
 //!
 //! Pure-Rust, `#![forbid(unsafe_code)]`, zero floating-point arithmetic, deterministic,
