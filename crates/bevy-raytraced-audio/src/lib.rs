@@ -18,6 +18,7 @@ pub mod kani_proofs;
 pub mod material;
 pub mod math;
 pub mod scene;
+pub mod spatial_binaural_room_bounds;
 pub mod tracer;
 
 pub use bvh::{AcousticBvh, AcousticMesh, AcousticTriangle, BvhHit};
@@ -33,6 +34,14 @@ pub use math::{
 pub use scene::{
     AcousticScene, HallwayAxis, PortalWallSpec, build_box_room, build_box_room_materials,
     build_ground_plane, build_hallway, build_slab_wall, build_wall_with_portal,
+};
+pub use spatial_binaural_room_bounds::{
+    AUDIO_BPS_SCALE, AcousticEnergySplit, MAX_AZIMUTH_MDEG, MAX_HEADPHONE_ITD_US,
+    MAX_ROOM_REFLECTION_BOUNCES, SpatialAudioBoundsError, SpatialBinauralParams,
+    compute_acoustic_energy_split_pure, compute_clamped_itd_us_pure,
+    is_acoustic_energy_conserved_bps, is_valid_headphone_ild_bps, is_valid_headphone_itd_us,
+    is_valid_reflection_bounces, is_valid_room_absorption_bps,
+    validate_spatial_binaural_room_params,
 };
 pub use tracer::{
     AcousticConfig, AcousticError, AcousticFrameResult, AcousticRaytracer, AcousticSurfaceHit,

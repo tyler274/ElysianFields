@@ -4,11 +4,22 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cloud_distribution_manifest;
 pub mod error;
 pub mod manifest;
 pub mod report;
 pub mod sbom;
 pub mod sha256;
+
+pub use cloud_distribution_manifest::{
+    ALL_CLOUD_PLATFORMS_MASK, CLOUD_MANIFEST_SCHEMA_VERSION, CloudArtifactEntry,
+    CloudDistributionManifest, CloudManifestError, CloudTargetPlatform, MAX_CLOUD_ARTIFACTS,
+    MAX_SINGLE_CLOUD_ARTIFACT_BYTES, MAX_TOTAL_CLOUD_ARTIFACT_BYTES,
+    build_cloud_distribution_manifest, check_cloud_size_caps_pure,
+    compute_canonical_manifest_sha256, is_platform_mask_complete,
+    render_canonical_cloud_manifest_json, validate_download_base_url, verify_cloud_artifact_bytes,
+    verify_cloud_distribution_manifest,
+};
 
 pub use error::PackagerError;
 pub use manifest::{
