@@ -15,12 +15,22 @@
 pub mod coach;
 pub mod digest;
 pub mod error;
+pub mod opening_hand_keep_score_bounds;
 pub mod showcase;
 pub mod types;
 
 pub use coach::{MAX_HAND_SIZE, MAX_SCORE_BPS, MIN_HAND_SIZE, MulliganKeepCoach};
 pub use digest::{fnv1a_64, json_digest};
 pub use error::CoachError;
+pub use opening_hand_keep_score_bounds::{
+    ALL_LAND_SCORE_CAP_BPS, AUTO_KEEP_FLOOR_BPS, KeepOrMulligan, LONDON_MULLIGAN_CARD_VALUE_BPS,
+    MAX_COLOR_FIXING_COMPONENT_BPS, MAX_LAND_RATIO_COMPONENT_BPS, MAX_MANA_CURVE_COMPONENT_BPS,
+    OPENING_HAND_KEEP_BOUNDS_KANI_HARNESS_COUNT, OpeningHandProfile, OpeningHandScoreBreakdown,
+    UNCASTABLE_COLOR_SCORE_CAP_BPS, ZERO_LAND_SCORE_CAP_BPS, evaluate_opening_hand_keep_score_pure,
+    london_mulligan_ev_delta_bps_pure, london_mulligan_expected_next_score_bps_pure,
+    opening_hand_score_digest, recommend_mulligan_action_pure, score_color_fixing_bps_pure,
+    score_land_ratio_bps_pure, score_mana_curve_bps_pure,
+};
 pub use showcase::{
     MulliganKeepCoachShowcase, showcase_mulligan_keep_coach, showcase_mulligan_keep_coach_json,
 };
