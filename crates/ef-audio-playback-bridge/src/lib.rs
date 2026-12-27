@@ -10,6 +10,7 @@ pub mod kinetic_sfx;
 pub mod manifest;
 pub mod mixer;
 pub mod report;
+pub mod weather_audio;
 
 pub use ef_audio_director::{
     CANONICAL_NARRATOR_FALLBACK_ID, DEFAULT_DUCK_ATTENUATION_DB, DistributionProfile,
@@ -45,4 +46,12 @@ pub use mixer::{
 pub use report::{
     AudioPlaybackReport, InvariantCheck, StemTimelineEntry, build_audio_playback_report,
     run_audio_playback_bridge_showcase, run_audio_playback_bridge_showcase_json,
+};
+pub use weather_audio::{
+    DripSurfaceKind, MAX_THUNDER_DISTANCE_M, MAX_WEATHER_DURATION_MS, MIN_THUNDER_DISTANCE_M,
+    MIN_WEATHER_DURATION_MS, REDUCED_MOTION_DROPLET_ATTENUATION_DB,
+    REDUCED_MOTION_THUNDER_CRACK_ATTENUATION_DB, REDUCED_MOTION_THUNDER_RUMBLE_ATTENUATION_DB,
+    REDUCED_MOTION_WIND_ATTENUATION_DB, RenderedWeatherAudio, SPEED_OF_SOUND_MPS,
+    THUNDER_DELAY_TOLERANCE_S, ThunderAudioEvent, WeatherAudioParams, synthesize_drip_foley_pcm,
+    synthesize_rain_bed_pcm, synthesize_thunder_pcm, synthesize_wind_gust_pcm,
 };
