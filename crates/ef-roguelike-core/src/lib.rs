@@ -7,6 +7,7 @@
 
 pub mod divergent;
 pub mod map;
+pub mod map_dag_and_relic_synergy_bounds;
 pub mod party;
 pub mod rng;
 pub mod run;
@@ -19,6 +20,12 @@ pub use divergent::{
 };
 pub use map::{
     DomainKind, DomainNode, NodeId, PLANE_COUNT, PlaneIndex, PlaneMap, VisitState, select_next_node,
+};
+pub use map_dag_and_relic_synergy_bounds::{
+    BoundedRelicInventory, DagAuditReport, DagNodeKind, DagNodeSpec, MAP_DAG_KANI_HARNESS_COUNT,
+    MAX_DAG_NODES, MAX_RELIC_STACKS_PER_TYPE, MAX_RELIC_SYNERGY_BONUS_BPS, MAX_TOTAL_RELIC_SLOTS,
+    MapDagBoundsError, RunHpState, apply_hp_delta_pure, can_add_relic_stack_pure,
+    can_enter_boss_gate_pure, check_boss_gate, validate_roguelike_map_dag,
 };
 pub use party::{
     ExpeditionMode, MAX_COOP_SEATS, MIN_COOP_SEATS, MapVoteTally, SquadHp, pooled_path_counts,

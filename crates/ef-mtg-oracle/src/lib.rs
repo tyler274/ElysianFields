@@ -2,6 +2,8 @@
 
 pub mod compiler;
 pub mod layouts;
+pub mod oracle_cost_and_trigger_parser_bounds;
+pub mod oracle_text_bounds_and_keywords;
 pub mod showcase_cards;
 
 pub use compiler::{
@@ -11,5 +13,18 @@ pub use compiler::{
 pub use layouts::{
     CardFace, CardLayout, CopyOverlay, DayNightGlobal, FaceDownCharacteristics, FaceDownState,
     MutateStack, PhasingState, UniversalCardDef,
+};
+pub use oracle_cost_and_trigger_parser_bounds::{
+    MAX_GENERIC_PIP_VALUE, MAX_HYBRID_PIPS, MAX_MANA_COST_BYTES, MAX_MANA_COST_TOKENS,
+    MAX_PHYREXIAN_PIPS, MAX_X_PIPS, ManaCostBoundsError, ManaPipToken,
+    ORACLE_COST_TRIGGER_KANI_HARNESS_COUNT, OracleTriggerClassification, OracleTriggerKind,
+    ParsedManaCostSummary, classify_oracle_triggers_bounded, cost_envelope_valid_pure,
+    mana_pip_value_pure, parse_mana_cost_bounded, trigger_mask_from_kind_pure,
+};
+pub use oracle_text_bounds_and_keywords::{
+    ExtractedKeywordKind, MAX_KEYWORD_PARAM, MAX_ORACLE_BYTES, MAX_ORACLE_KEYWORDS,
+    MAX_ORACLE_LINES, ORACLE_AUDIT_KANI_HARNESS_COUNT, OracleBoundsSummary,
+    OracleKeywordAuditReport, OracleTextBoundsError, check_oracle_text_limits_pure,
+    extract_keywords_bounded, is_valid_keyword_param_pure, validate_oracle_text_bounds,
 };
 pub use showcase_cards::wild_showcase_catalog;
