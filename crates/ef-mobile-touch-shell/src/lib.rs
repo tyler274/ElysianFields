@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod arena_touch_controls;
 pub mod digest;
 pub mod error;
 pub mod frame_pacer;
@@ -20,6 +21,15 @@ pub mod shell;
 pub mod showcase;
 pub mod trig;
 
+pub use arena_touch_controls::{
+    ArenaAutoPassToggleState, ArenaThumbRingHit, ArenaThumbRingLayout, AutoPassTogglePill,
+    CastDragConfig, CastDragController, CastDragState, DEFAULT_FULL_CONTROL_LONG_PRESS_MS,
+    ExplainerDrawerController, ExplainerDrawerInput, ExplainerDrawerLayout, ExplainerDrawerState,
+    MAX_DRAWER_ZOOM_BPS, MAX_NESTED_EXPLAINER_DEPTH, MIN_DRAWER_ZOOM_BPS,
+    MOBILE_4GB_CRITICAL_VRAM_MIB, MOBILE_4GB_MAX_VRAM_MIB, MOBILE_4GB_THROTTLED_VRAM_MIB,
+    MobileSocBudgetProfile, SocPowerSample, TargetAnchor, TouchAutoPassMode,
+    compute_explainer_drawer_layout, compute_mobile_4gb_soc_budget, compute_safe_rect,
+};
 pub use digest::{fnv1a_64, json_digest};
 pub use error::MobileShellError;
 pub use frame_pacer::{

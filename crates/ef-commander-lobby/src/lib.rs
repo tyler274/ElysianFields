@@ -1,6 +1,7 @@
 //! 2-6 player Commander rooms, Rule 0 negotiation, turn ropes, redaction, spectator feed, reconnect, and emotes.
 #![forbid(unsafe_code)]
 
+pub mod auto_pass_and_visibility;
 pub mod emotes;
 pub mod reconnect;
 pub mod redaction;
@@ -10,6 +11,13 @@ pub mod timers;
 use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 
+pub use auto_pass_and_visibility::{
+    AutoPassPolicy, DecklistPrivacyMode, DecklistProjectionMask, HostDeckValidationResult,
+    LobbyAdminPrivacyConfig, LobbyPrivacyError, PriorityDecision, PriorityHoldReason,
+    PriorityPassReason, PriorityPassResolver, PriorityResolutionTrace, PriorityRoundOutcome,
+    ProjectedDecklistView, SeatLegalActionSummary, decklist_projection_mask,
+    evaluate_priority_decision,
+};
 pub use emotes::{
     DEFAULT_EMOTE_COOLDOWN_MS, EmoteDelivery, EmoteError, EmoteId, EmoteWheel, MAX_CUSTOM_EMOTE_LEN,
 };

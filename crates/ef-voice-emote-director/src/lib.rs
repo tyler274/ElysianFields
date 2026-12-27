@@ -14,6 +14,7 @@ pub mod catalog;
 pub mod director;
 pub mod dynamic_narrator;
 pub mod error;
+pub mod local_llm_persona;
 pub mod narrator_events;
 pub mod showcase;
 pub mod types;
@@ -27,6 +28,20 @@ pub use dynamic_narrator::{
 };
 pub use ef_stage3d_core::DistributionProfile;
 pub use error::VoiceDirectorError;
+pub use local_llm_persona::{
+    BANTER_SCHEMA_VERSION, BanterCueOutput, BanterRequestContext, BanterTriggerEvent,
+    COMMERCIAL_NARRATOR_FALLBACK_UUID, ChatChoice, ChatMessage, ChatResponseFormat, ChatRole,
+    ChatUsage, DEFAULT_BANTER_MAX_TOKENS, DEFAULT_LOCAL_LLM_ENDPOINT, DEFAULT_LOCAL_LLM_MODEL,
+    DEFAULT_MAX_LATENCY_MS, FRAME_TRUE_NAME_MIN_CHAPTER, LocalLlmBackend, LocalLlmChatRequest,
+    LocalLlmChatResponse, LocalLlmError, MAX_AUDIO_DUCK_DB, MAX_BANTER_DIALOGUE_LEN,
+    MAX_MUSIC_INTENSITY_DELTA_BPS, MIN_AUDIO_DUCK_DB, MIN_MUSIC_INTENSITY_DELTA_BPS,
+    OfflinePersonaFallbackBackend, PersonaId, SPOILER_GATE_RULES, SpoilerFilterMode,
+    SpoilerGateRule, SpoilerScanResult, VoiceCardPersona, WeatherCondition,
+    apply_music_intensity_delta, canonical_voice_card_personas, clamp_audio_duck_db,
+    clamp_music_intensity_delta, detect_chapter_spoilers, generate_banter_cue,
+    is_loopback_endpoint_url, is_within_latency_budget, redact_chapter_spoilers,
+    resolve_voice_binding,
+};
 pub use narrator_events::{
     AnteEnforcementMode, AnteSettledEvent, AnteSettlementOutcome, AnteWagerLockedEvent,
     DecklistVisibilityMode, DecklistVisibilityRevealEvent, ESSEX_MAX_WINDOWING_PENALTY_BPS,
