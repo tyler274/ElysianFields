@@ -6,8 +6,11 @@
 //! Aligns with the desktop opt-in `bevy_solari 0.20.1` bridge contract while
 //! remaining completely free of GPU rendering backends.
 
+#![forbid(unsafe_code)]
+
 pub mod budgets;
 pub mod bvh;
+pub mod neural_pt_style_lock;
 pub mod restir;
 pub mod tiers;
 pub mod upscaler;
@@ -20,6 +23,13 @@ pub use budgets::{
 pub use bvh::{
     Aabb, BvhNode, BvhNodeKind, BvhTree, HosieryBounceResult, Ray, RayHit, Triangle, Vec3,
     evaluate_hosiery_ray_bounce,
+};
+pub use neural_pt_style_lock::{
+    CompactDualTlasReservoir, NEURAL_PT_BPS_SCALE, NEURAL_PT_KANI_HARNESS_COUNT,
+    NeuralPtBackendPolicy, NeuralPtPolicyError, RESTIR_COMPACT_RESERVOIR_STRIDE_BYTES,
+    RESTIR_SPATIAL_RADIUS_HALVING_ALLOWED, SemanticMaterialGuideClass,
+    blend_radiance_style_lock_bps_pure, blend_semantic_material_radiance,
+    resolve_neural_pt_backend, validate_dual_tlas_reservoir,
 };
 pub use restir::{
     NRC_ENTRY_VRAM_BYTES, NeuralRadianceCacheSim, NrcVoxelKey, PathSample, Reservoir, RngState,

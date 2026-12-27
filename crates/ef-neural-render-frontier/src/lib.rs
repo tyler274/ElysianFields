@@ -6,6 +6,7 @@
 
 pub mod coop_vec_mlp;
 pub mod diffusion_renderer;
+pub mod dlss5_semantic_adapter;
 pub mod dvsm;
 pub mod lss;
 
@@ -24,6 +25,12 @@ pub use coop_vec_mlp::{
 pub use diffusion_renderer::{
     DIFFUSION_MANIFEST_SCHEMA_VERSION, DiffusionRelightManifest, ForwardRelightPass,
     ForwardRelightPreset, GbufferChannelKind, InverseRenderPlan,
+};
+pub use dlss5_semantic_adapter::{
+    DLSS5_ADAPTER_KANI_HARNESS_COUNT, DVSM_FAST_WEIGHT_ABS_MAX, DVSM_FAST_WEIGHT_SLOT_BYTES,
+    DVSM_MAX_FAST_WEIGHT_TILES, Dlss5AdapterError, Dlss5SemanticClass, PackedDvsmFastWeights,
+    SEMANTIC_CLASS_WEIGHT_TABLE, SemanticClassWeightProfile, is_valid_dvsm_tile_header,
+    pack_dvsm_fast_weight_tiles, semantic_class_profile, validate_dlss5_adapter_dispatch,
 };
 pub use dvsm::{
     BakedFastWeightMlp, DVSM_INPUT_DIM, DVSM_MAX_HIDDEN_DIM, DVSM_MAX_LAYERS, DVSM_OUTPUT_DIM,

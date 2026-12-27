@@ -9,6 +9,7 @@ pub mod error;
 pub mod framegen;
 pub mod jitter;
 pub mod report;
+pub mod streamline_dlss5;
 
 pub use backend::{
     BackendCapabilities, CapabilityFlags, CapabilityMatrixEntry, GpuVendor, MAX_DIMENSION_PX,
@@ -30,4 +31,12 @@ pub use jitter::{
 };
 pub use report::{
     UpscalerFramegenReport, run_upscaler_framegen_showcase, run_upscaler_framegen_showcase_json,
+};
+pub use streamline_dlss5::{
+    Dlss5NeuralGuideConfig, EXTENSION_BUFFER_TYPE_BASE, MAX_STYLE_LOCK_BPS,
+    STREAMLINE_REF_SDK_VERSION, SemanticMaterialClass, SemanticMaterialGuideWeight,
+    StreamlineBridgeError, StreamlineBufferType, StreamlineCommonConstants, StreamlineFeatureId,
+    StreamlineResourceLifecycle, StreamlineResourceTag, StreamlineRuntimeMode, StreamlineSdkProbe,
+    build_dlss5_resource_tags, canonical_semantic_material_table, probe_streamline_runtime,
+    validate_common_constants, validate_dlss5_guide_config, validate_dlss5_guide_scalars,
 };
