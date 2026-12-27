@@ -32,6 +32,8 @@ pub const RALLY_BONUS_MANA: u32 = 2;
 pub const FORTIFY_BARRIER_BONUS: u32 = 8;
 /// Default boss HP percentage threshold for `BetrayWhenBossBelowHpPct`.
 pub const DEFAULT_BETRAY_HP_THRESHOLD_PCT: u32 = 40;
+/// Default bonus damage dealt when an Arch-Traitor backstabs a loyalist.
+pub const BACKSTAB_BONUS_DAMAGE: u32 = 6;
 /// Default total fragments (personal + stolen) a lone traitor needs to escape immediately.
 pub const DEFAULT_ESCAPE_FRAGMENT_THRESHOLD: u64 = 120;
 
@@ -157,6 +159,12 @@ pub struct BossState {
     pub hp: u32,
     /// Maximum HP.
     pub max_hp: u32,
+    /// Active co-op boss shield barrier absorbed before HP drops.
+    #[serde(default)]
+    pub shield: u32,
+    /// Initial/maximum boss shield barrier.
+    #[serde(default)]
+    pub max_shield: u32,
     /// Seat that delivered the final killing blow to the boss, if defeated.
     pub killed_by: Option<SeatId>,
 }
@@ -167,12 +175,29 @@ impl BossState {
         self.hp == 0
     }
 
+    /// Whether the co-op boss shield barrier is still active.
+    pub fn shield_active(&self) -> bool {
+        self.shield > 0
+    }
+
+    /// Applies `damage` to the shield barrier first and spills the rest into HP.
+    /// Returns `(shield_absorbed, hp_damage)`.
+    pub fn apply_damage(&mut self, damage: u32) -> (u32, u32) {
+        let absorbed = self.shield.min(damage);
+        self.shield = self.shield.saturating_sub(absorbed);
+        let remaining = damage.saturating_sub(absorbed);
+        let hp_before = self.hp;
+        self.hp = self.hp.saturating_sub(remaining);
+        (absorbed, hp_before.saturating_sub(self.hp))
+    }
+
     /// Integer percentage of remaining HP (`0..=100`).
     pub fn hp_percent(&self) -> u32 {
         if self.max_hp == 0 {
             return 0;
         }
-        (self.hp.saturating_mul(100)) / self.max_hp
+        let pct = (u64::from(self.hp) * 100) / u64::from(self.max_hp);
+        u32::try_from(pct.min(100)).unwrap_or(100)
     }
 }
 

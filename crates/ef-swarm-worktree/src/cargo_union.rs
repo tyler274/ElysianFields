@@ -128,12 +128,22 @@ fn parse_conflict_block<'a>(
     while idx < lines.len() {
         let trimmed = lines[idx].trim();
         if trimmed.starts_with("|||||||") {
+            if !matches!(section, Section::Ours) {
+                return Err(WorktreeError::CargoMerge(
+                    "out-of-order diff3 base conflict marker in Cargo.toml".to_string(),
+                ));
+            }
             section = Section::Base;
             base = Some(Vec::new());
             idx += 1;
             continue;
         }
         if trimmed.starts_with("=======") {
+            if !matches!(section, Section::Ours | Section::Base) {
+                return Err(WorktreeError::CargoMerge(
+                    "out-of-order conflict separator marker in Cargo.toml".to_string(),
+                ));
+            }
             section = Section::Theirs;
             idx += 1;
             continue;
@@ -235,7 +245,13 @@ fn parse_member_entries(lines: &[&str]) -> Option<Vec<String>> {
         }
         let without_comma = trimmed.strip_suffix(',').unwrap_or(trimmed).trim();
         let inner = without_comma.strip_prefix('"')?.strip_suffix('"')?;
-        if inner.contains('"') || inner.contains('[') || inner.contains(']') {
+        if inner.is_empty()
+            || inner.contains('"')
+            || inner.contains('[')
+            || inner.contains(']')
+            || inner.contains('\\')
+            || inner.chars().any(char::is_control)
+        {
             return None;
         }
         entries.push(inner.to_string());

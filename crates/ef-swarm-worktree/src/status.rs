@@ -337,7 +337,10 @@ pub fn format_status_table(report: &WaveStatusReport) -> String {
 }
 
 fn short_sha(sha: &str) -> &str {
-    if sha.len() > 8 { &sha[..8] } else { sha }
+    match sha.char_indices().nth(8) {
+        Some((idx, _)) => &sha[..idx],
+        None => sha,
+    }
 }
 
 fn truncate(s: &str, max: usize) -> String {

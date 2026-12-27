@@ -10,16 +10,29 @@
 
 #![forbid(unsafe_code)]
 
+pub mod betrayal_and_extraction_pool_bounds;
+pub mod narrator;
 pub mod session;
 pub mod types;
 pub mod view;
 
 use serde::{Deserialize, Serialize};
 
+pub use betrayal_and_extraction_pool_bounds::{
+    ExtractionPoolState, MAX_BETRAYAL_COOLDOWN_TURNS, MAX_BETRAYAL_STACK_CAP,
+    RACCOON_BOUNDS_KANI_HARNESS_COUNT, RaccoonBoundsError, can_forfeit_deck_item,
+    can_forfeit_starter_deck, can_trigger_betrayal_pure, clamp_betrayal_cooldown_pure,
+    clamp_betrayal_stacks_pure, tick_betrayal_cooldown_pure,
+};
+
+pub use narrator::{
+    AHA_COMMERCIAL_NARRATOR_UUID, EscalationStage, FRAME_NARRATOR_SPEAKER, NarratorCallout,
+    build_narrator_callout,
+};
 pub use session::{BetrayalResolution, RaccoonRaidSession, SeatSetup};
 pub use types::{
-    AllianceState, BetrayalGuard, BetrayalResponse, BetrayedRally, BossState, BountyPool,
-    ConservationReport, CurioId, CurioItem, DEFAULT_BETRAY_HP_THRESHOLD_PCT,
+    AllianceState, BACKSTAB_BONUS_DAMAGE, BetrayalGuard, BetrayalResponse, BetrayedRally,
+    BossState, BountyPool, ConservationReport, CurioId, CurioItem, DEFAULT_BETRAY_HP_THRESHOLD_PCT,
     DEFAULT_BOUNTY_ESCROW_PCT, DEFAULT_DOUBLE_BETRAYAL_COOLDOWN_TURNS,
     DEFAULT_ESCAPE_FRAGMENT_THRESHOLD, DEFAULT_MIN_BETRAYAL_TURN, DEFAULT_MIN_VAULT_FRAGMENTS,
     DEFAULT_VAULT_HEIST_PCT, FORTIFY_BARRIER_BONUS, FORTIFY_STASH_REDUCTION_PCT, MAX_PLAYERS,

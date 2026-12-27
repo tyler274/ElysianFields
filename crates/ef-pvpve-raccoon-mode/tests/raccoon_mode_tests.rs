@@ -1,8 +1,9 @@
 use ef_pvpve_raccoon_mode::{
-    AllianceState, BetrayalGuard, BetrayalResponse, DEFAULT_BETRAY_HP_THRESHOLD_PCT,
-    FORTIFY_BARRIER_BONUS, RALLY_BONUS_MANA, RALLY_CARDS_DRAWN, RaccoonRaidSession, RaidAction,
+    AHA_COMMERCIAL_NARRATOR_UUID, AllianceState, BACKSTAB_BONUS_DAMAGE, BetrayalGuard,
+    BetrayalResponse, DEFAULT_BETRAY_HP_THRESHOLD_PCT, EscalationStage, FORTIFY_BARRIER_BONUS,
+    FRAME_NARRATOR_SPEAKER, RALLY_BONUS_MANA, RALLY_CARDS_DRAWN, RaccoonRaidSession, RaidAction,
     RaidError, RaidOutcome, RaidPhase, SeatId, SeatSetup, TraitorVictoryReason, TrashPandaAgenda,
-    showcase_pvpve_raccoon_mode,
+    build_narrator_callout, showcase_pvpve_raccoon_mode,
 };
 
 fn default_four_players() -> Vec<SeatSetup> {
@@ -893,4 +894,140 @@ fn betrayal_flip_recovery_and_action_log_replay_preserve_invariants() {
     assert_eq!(replay.replay_digest(), s.replay_digest());
     assert_eq!(replay.alliance_state, s.alliance_state);
     assert_eq!(replay.vault, s.vault);
+}
+
+#[test]
+fn coop_boss_shield_backstab_bounty_shift_and_aha_narrator_loop() {
+    let mut s = new_four_player_session(100, 100).with_boss_shield(40);
+    assert_eq!(s.escalation_stage, EscalationStage::CoopShielded);
+    assert!(s.boss.shield_active());
+    assert_eq!(
+        s.latest_callout().unwrap().narrator_uuid,
+        AHA_COMMERCIAL_NARRATOR_UUID
+    );
+    assert_eq!(s.latest_callout().unwrap().speaker, FRAME_NARRATOR_SPEAKER);
+    assert!(s.latest_callout().unwrap().commercial_safe);
+
+    // Partial hit drains shield without damaging HP.
+    let killed = s.attack_boss(SeatId(1), 25).expect("partial shield hit");
+    assert!(!killed);
+    assert_eq!(s.boss.shield, 15);
+    assert_eq!(s.boss.hp, 100);
+    assert_eq!(s.escalation_stage, EscalationStage::CoopShielded);
+
+    // Breaking shield spills remainder into HP and transitions to CoopRaid.
+    let killed = s.attack_boss(SeatId(2), 35).expect("break shield");
+    assert!(!killed);
+    assert_eq!(s.boss.shield, 0);
+    assert_eq!(s.boss.hp, 80);
+    assert_eq!(s.escalation_stage, EscalationStage::CoopRaid);
+
+    // Advance to turn 2, trigger heel-turn warning and finalize fracture.
+    s.advance_turn().expect("turn 2");
+    let _ = s.trigger_betrayal(SeatId(0)).expect("heel turn warning");
+    assert_eq!(s.escalation_stage, EscalationStage::HeelTurnWarning);
+    s.respond_to_betrayal(SeatId(1), BetrayalResponse::FortifyStash)
+        .expect("fortify");
+    s.finalize_betrayal_window().expect("finalize fracture");
+    assert_eq!(s.escalation_stage, EscalationStage::ArchTraitorActive);
+    assert_eq!(s.bounty_shift_count, 1);
+
+    // Arch-Traitor backstab applies bonus damage against loyalists.
+    let expected = 10 + BACKSTAB_BONUS_DAMAGE;
+    assert_eq!(s.backstab_damage_for(SeatId(0), SeatId(2), 10), expected);
+    let (ko, dealt) = s
+        .attack_player_backstab(SeatId(0), SeatId(2), 10)
+        .expect("backstab hit");
+    assert!(!ko);
+    assert_eq!(dealt, expected);
+    assert_eq!(s.players[&SeatId(2)].hp, 40 - expected);
+
+    // Loyalists eliminate traitor -> bounty shifts and escalates cleanly.
+    let eliminated = s
+        .attack_player(SeatId(1), SeatId(0), 40)
+        .expect("claim traitor bounty");
+    assert!(eliminated);
+    assert_eq!(s.bounty_shift_count, 2);
+    assert_eq!(s.escalation_stage, EscalationStage::BountyShifted);
+
+    // Finishing the boss emits CoopVictory callout and conserves all loot.
+    let boss_down = s.attack_boss(SeatId(1), 80).expect("slay boss");
+    assert!(boss_down);
+    assert_eq!(s.escalation_stage, EscalationStage::CoopVictory);
+    assert!(s.verify_loot_conservation().conserved);
+
+    // Every emitted narrator callout uses the canonical Commercial UUID, pure ASCII, zero leaks.
+    let banned = ["ni", "hilux"].concat();
+    assert!(s.narrator_log.len() >= 6);
+    for callout in &s.narrator_log {
+        assert_eq!(
+            callout.narrator_uuid,
+            "00613a3b-6460-4b4c-81df-13b06418310e"
+        );
+        assert!(callout.commercial_safe);
+        assert!(callout.line.is_ascii());
+        assert!(!callout.line.to_ascii_lowercase().contains(&banned));
+    }
+
+    // Deterministic replay digest matches identical shielded walkthrough.
+    let mut s2 = new_four_player_session(100, 100).with_boss_shield(40);
+    s2.attack_boss(SeatId(1), 25).expect("hit 1");
+    s2.attack_boss(SeatId(2), 35).expect("break");
+    s2.advance_turn().expect("turn 2");
+    s2.trigger_betrayal(SeatId(0)).expect("warn");
+    s2.respond_to_betrayal(SeatId(1), BetrayalResponse::FortifyStash)
+        .expect("fortify");
+    s2.finalize_betrayal_window().expect("fin");
+    s2.attack_player_backstab(SeatId(0), SeatId(2), 10)
+        .expect("backstab");
+    s2.attack_player(SeatId(1), SeatId(0), 40).expect("elim");
+    s2.attack_boss(SeatId(1), 80).expect("boss down");
+    assert_eq!(s.replay_digest(), s2.replay_digest());
+}
+
+#[test]
+fn all_narrator_callout_stages_are_ascii_commercial_and_spoiler_free() {
+    let banned = ["ni", "hilux"].concat();
+    for stage in [
+        EscalationStage::CoopShielded,
+        EscalationStage::CoopRaid,
+        EscalationStage::HeelTurnWarning,
+        EscalationStage::ArchTraitorActive,
+        EscalationStage::BountyShifted,
+        EscalationStage::FfaEscalation,
+        EscalationStage::CoopVictory,
+        EscalationStage::TraitorVictory,
+        EscalationStage::FfaVictory,
+        EscalationStage::BossWipe,
+    ] {
+        let callout = build_narrator_callout(stage, "Stelle", 42);
+        assert_eq!(callout.narrator_uuid, AHA_COMMERCIAL_NARRATOR_UUID);
+        assert_eq!(callout.speaker, FRAME_NARRATOR_SPEAKER);
+        assert!(callout.commercial_safe);
+        assert!(callout.line.is_ascii());
+        assert!(!callout.line.to_ascii_lowercase().contains(&banned));
+    }
+}
+
+#[test]
+fn ffa_escalation_and_shield_digest_sensitivity() {
+    let shielded = new_four_player_session(100, 80).with_boss_shield(30);
+    let unshielded = new_four_player_session(100, 80);
+    assert_ne!(shielded.replay_digest(), unshielded.replay_digest());
+
+    let mut ffa = new_four_player_session(100, 80);
+    ffa.advance_turn().expect("turn 2");
+    ffa.trigger_betrayal(SeatId(0)).expect("flip 1");
+    ffa.finalize_betrayal_window().expect("fin 1");
+    ffa.chaos_flip(SeatId(0)).expect("chaos flip");
+    assert_eq!(ffa.escalation_stage, EscalationStage::FfaEscalation);
+    assert_eq!(
+        ffa.latest_callout().unwrap().narrator_uuid,
+        AHA_COMMERCIAL_NARRATOR_UUID
+    );
+    ffa.attack_player(SeatId(1), SeatId(0), 40).expect("ko 0");
+    ffa.attack_player(SeatId(1), SeatId(2), 40).expect("ko 2");
+    ffa.attack_player(SeatId(1), SeatId(3), 40).expect("ko 3");
+    assert_eq!(ffa.escalation_stage, EscalationStage::FfaVictory);
+    assert!(ffa.verify_loot_conservation().conserved);
 }
