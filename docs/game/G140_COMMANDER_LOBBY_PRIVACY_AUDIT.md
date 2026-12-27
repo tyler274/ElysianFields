@@ -15,6 +15,6 @@ Scope: `crates/ef-commander-lobby` integration test `tests/g140_lobby_privacy_au
    - `redact_for_viewer` hides opponent hands and everyone's `library_order` and `exile_face_down` contents.
    - `SpectatorFeed` withholds frames for `current_tick < frame.tick + delay_ticks`, returns `None` on backwards ticks without underflow, reveals redacted frames at exact expiry, overwrites same-tick pushes, and caps ring length at `delay_ticks + 2`.
 
-## Findings (No `src/` Edits in This Audit Scope)
+## Findings (Resolved)
 
-- **`SpectatorFeed::new(delay_ticks)` pre-allocation cap**: `VecDeque::with_capacity(delay_ticks as usize + 2)` (and `max_len = self.delay_ticks as usize + 2` in `push_frame`) does not clamp `delay_ticks` to a reasonable upper bound, so an untrusted `delay_ticks` near `u32::MAX` would over-allocate (or overflow `usize` on 32-bit `wasm32`).
+- **`SpectatorFeed::new(delay_ticks)` pre-allocation cap (fixed)**: Added `MAX_SPECTATOR_FEED_CAP` (`4_096`) and `bounded_feed_capacity` using `saturating_add(2).min(MAX_SPECTATOR_FEED_CAP)` in both `SpectatorFeed::new` and `push_frame`, preventing OOM on untrusted `delay_ticks` and `usize` overflow on 32-bit `wasm32` while preserving exact anti-snipe delay semantics.

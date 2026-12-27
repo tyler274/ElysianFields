@@ -2,9 +2,9 @@
 
 use ef_commander_lobby::{
     CommanderRoom, DEFAULT_SPECTATOR_DELAY_TICKS, DecklistPrivacyMode, LobbyAdminPrivacyConfig,
-    LobbyBoundsError, LobbyError, LobbyLaunchGuardState, LobbyPrivacyError, PowerBracket,
-    RoomPhase, Rule0Agreement, SeatZoneSnapshot, SpectatorFeed, can_viewer_inspect_decklist_pure,
-    evaluate_lobby_privacy_mask_for_viewer, redact_for_viewer,
+    LobbyBoundsError, LobbyError, LobbyLaunchGuardState, LobbyPrivacyError, MAX_SPECTATOR_FEED_CAP,
+    PowerBracket, RoomPhase, Rule0Agreement, SeatZoneSnapshot, SpectatorFeed,
+    can_viewer_inspect_decklist_pure, evaluate_lobby_privacy_mask_for_viewer, redact_for_viewer,
 };
 use ef_mtg_deckbuilder::DecklistVisibility;
 use ef_mtg_rules::PlayerId;
@@ -270,4 +270,25 @@ fn anti_snipe_spectator_delay_and_hidden_zone_redaction_hold() {
         feed.buffered_len(),
         DEFAULT_SPECTATOR_DELAY_TICKS as usize + 2
     );
+
+    // Extreme delay_ticks (u32::MAX) does not overflow or pre-allocate unboundedly.
+    let mut extreme = SpectatorFeed::new(u32::MAX);
+    assert_eq!(extreme.delay_ticks(), u32::MAX);
+    extreme.push_frame(u64::MAX, &seats);
+    assert!(extreme.latest_visible(0).is_none());
+    assert!(extreme.latest_visible(u64::MAX).is_none());
+
+    // Delay boundary remains exact even when capacity is capped at MAX_SPECTATOR_FEED_CAP.
+    let mut capped = SpectatorFeed::new(u32::MAX);
+    capped.push_frame(0, &seats);
+    assert!(capped.latest_visible(u64::from(u32::MAX) - 1).is_none());
+    assert_eq!(
+        capped.latest_visible(u64::from(u32::MAX)).map(|f| f.tick),
+        Some(0)
+    );
+    for tick in 1..=(MAX_SPECTATOR_FEED_CAP as u64 + 10) {
+        capped.push_frame(tick, &seats);
+    }
+    assert_eq!(capped.buffered_len(), MAX_SPECTATOR_FEED_CAP);
+    assert!(capped.latest_visible(u64::from(u32::MAX) - 1).is_none());
 }

@@ -46,8 +46,8 @@ pub use reconnect::{
     derive_resume_token,
 };
 pub use redaction::{
-    DEFAULT_SPECTATOR_DELAY_TICKS, RedactedZoneView, SeatZoneSnapshot, SpectatorFeed,
-    SpectatorFrame, redact_for_viewer,
+    DEFAULT_SPECTATOR_DELAY_TICKS, MAX_SPECTATOR_FEED_CAP, RedactedZoneView, SeatZoneSnapshot,
+    SpectatorFeed, SpectatorFrame, redact_for_viewer,
 };
 pub use room::{
     CommanderRoom, DEFAULT_RULE0_TURN_TIMER_SECS, LobbyError, LoggedRoomEvent, MAX_COMMANDER_SEATS,
