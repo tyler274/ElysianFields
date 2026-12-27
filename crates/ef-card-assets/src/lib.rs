@@ -6,6 +6,7 @@ pub mod error;
 pub mod gen_2d;
 pub mod gen_3d;
 pub mod gen_audio;
+pub mod mana_glyph_and_keyword_explainer;
 pub mod penacony_bridge;
 pub mod pipeline;
 pub mod types;
@@ -22,6 +23,13 @@ pub use gen_3d::{
 pub use gen_audio::{
     MAX_SAFE_PEAK_LINEAR, build_audio_graph, cues_for_card, generate_card_sfx_wav,
     measure_wav_peak_dbtp,
+};
+pub use mana_glyph_and_keyword_explainer::{
+    CardExplainerBundle, KEYWORD_GLOSSARY, KEYWORD_GLOSSARY_COUNT, KeywordDomain,
+    KeywordReminderEntry, MANA_GLYPH_KANI_HARNESS_COUNT, MAX_EXPLAINED_KEYWORDS,
+    MAX_GENERIC_MANA_GLYPH, ManaGlyphDescriptor, ManaSymbolKind, build_card_explainer_bundle,
+    capped_keyword_count_pure, collect_bounded_keyword_reminders, generic_mana_pua_pure,
+    lookup_keyword_reminder, parse_mana_token, resolve_mana_glyph, tokenize_mana_strip,
 };
 pub use penacony_bridge::{
     DEFAULT_FALLBACK_VOICE_ID, map_summon_archetype, penacony_asset_inputs,

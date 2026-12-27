@@ -9,6 +9,7 @@
 pub mod draft;
 pub mod error;
 pub mod pack;
+pub mod pod_pick_and_pool_conservation;
 pub mod report;
 pub mod sealed;
 
@@ -24,6 +25,11 @@ pub use pack::{
     DraftColor, MYTHIC_ODDS_DENOMINATOR, PACK_COMMON_SLOTS, PACK_LAND_WILDCARD_SLOTS,
     PACK_RARE_MYTHIC_SLOTS, PACK_UNCOMMON_SLOTS, PackGenerator, PackSlot, PoolSource,
     STANDARD_PACK_SIZE,
+};
+pub use pod_pick_and_pool_conservation::{
+    DraftRingGuard, POD_POOL_CONSERVATION_KANI_HARNESS_COUNT, PodConservationError,
+    SealedPoolCounts, SealedPoolGuard, move_sealed_card_pure, pass_target_seat_pure,
+    step_draft_pick_pure, validate_sealed_pool_counts_pure,
 };
 pub use report::{
     DraftSealedReport, run_draft_sealed_showcase, run_draft_sealed_showcase_json,
