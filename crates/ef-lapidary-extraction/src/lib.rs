@@ -23,6 +23,7 @@ pub mod ascendancy;
 pub mod bench;
 pub mod collection;
 pub mod formal_proofs;
+pub mod intaglio_escrow_and_starter_protection;
 pub mod model;
 
 pub use ante::{
@@ -42,6 +43,14 @@ pub use bench::{
 };
 pub use collection::{ForgeError, PlayerVault, StarterDeckRecord, VaultError, forge_card_at_bench};
 pub use formal_proofs::LAPIDARY_KANI_HARNESS_COUNT;
+pub use intaglio_escrow_and_starter_protection::{
+    AnteEscrowOutcome, EscrowSettlementSummary, ExtractionRaidOutcome,
+    INTAGLIO_ESCROW_KANI_HARNESS_COUNT, IntaglioEscrowError, IntaglioUnlockKind,
+    IntaglioUnlockRecord, LockedEscrowPool, MAX_ESCROW_SEATS, MAX_INTAGLIO_DESIGN_SLOTS,
+    MIN_ESCROW_SEATS, MIN_PLAYABLE_STARTER_DECK_COUNT, RaiderIntaglioLedger, can_forfeit_deck_pure,
+    is_card_stakeable_pure, lock_ante_escrow_pool, settle_ante_escrow_pool,
+    settle_ledger_scalars_pure, validate_ante_stake_card, verify_permanence_mask,
+};
 pub use model::{
     CardProvenance, ExtractionSatchel, ExtractionZoneKind, LapidaryGrimoire, LearnedDesignId,
     LearnedDesignRecord, MAX_DEFAULT_SAFE_POCKET, MAX_SAFE_POCKET_CAPACITY,
