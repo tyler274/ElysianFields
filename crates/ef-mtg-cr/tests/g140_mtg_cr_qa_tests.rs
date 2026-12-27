@@ -98,8 +98,14 @@ fn section_mapping_rule_number_parsing_and_overflow_bounds() {
         Err(CrBoundsError::InvalidSubruleLetter { letter: b'A' })
     );
     assert_eq!(
-        validate_rule_number_bounds_pure(RuleNumber::sub(601, 100)),
-        Err(CrBoundsError::SubruleOutOfRange { sub: 100 })
+        validate_rule_number_bounds_pure(RuleNumber::sub(601, MAX_CR_SUBRULE_ORDINAL + 1)),
+        Err(CrBoundsError::SubruleOutOfRange {
+            sub: MAX_CR_SUBRULE_ORDINAL + 1
+        })
+    );
+    assert_eq!(
+        validate_rule_number_bounds_pure(RuleNumber::sub(702, 196)),
+        Ok(RuleNumber::sub(702, 196))
     );
     assert_eq!(
         validate_rule_number_bounds_pure(RuleNumber::major(99)),
@@ -114,8 +120,11 @@ fn section_mapping_rule_number_parsing_and_overflow_bounds() {
         RuleNumber::letter(100, 1, 'z'),
         RuleNumber::sub(100, 2),
         RuleNumber::letter(100, 99, 'z'),
+        RuleNumber::sub(100, 100),
+        RuleNumber::letter(100, 196, 'a'),
+        RuleNumber::letter(100, 999, 'z'),
         RuleNumber::major(101),
-        RuleNumber::letter(999, 99, 'z'),
+        RuleNumber::letter(999, 999, 'z'),
     ];
     let keys: Vec<u32> = ordered
         .into_iter()
@@ -134,7 +143,7 @@ fn section_mapping_rule_number_parsing_and_overflow_bounds() {
     );
     assert_eq!(
         canonical_rule_sort_key_pure(u16::MAX, u16::MAX, u8::MAX),
-        canonical_rule_sort_key_pure(999, 99, 26)
+        canonical_rule_sort_key_pure(999, 999, 26)
     );
 }
 
@@ -221,28 +230,37 @@ fn official_cr_index_determinism_and_subrule_ordinal_audit() {
     let cr_b = ComprehensiveRules::parse(&raw).expect("parse official CR b");
     assert_eq!(cr_a, cr_b, "official CR parse must be deterministic");
 
-    // Verify all rules in official CR match their section and have non-empty codes.
-    let mut sub_gt_99 = 0usize;
-    let mut prev_bounded_key: Option<u32> = None;
+    // Verify every single rule in official CR passes bounds validation and
+    // yields a strictly ascending canonical sort key.
+    let mut prev_key: Option<u32> = None;
+    let mut max_seen_sub: u16 = 0;
     for (num, entry) in &cr_a.rules {
         assert_eq!(entry.number, *num);
         assert!(num.section().is_some());
-        if let Some(sub) = num.sub
-            && sub > MAX_CR_SUBRULE_ORDINAL
-        {
-            sub_gt_99 += 1;
-            assert_eq!(
-                validate_rule_number_bounds_pure(*num),
-                Err(CrBoundsError::SubruleOutOfRange { sub })
+        if let Some(sub) = num.sub {
+            assert_eq!(validate_cr_subrule_pure(sub), Ok(sub));
+            max_seen_sub = max_seen_sub.max(sub);
+        }
+        assert_eq!(validate_rule_number_bounds_pure(*num), Ok(*num));
+        let key = canonical_sort_key_for_rule(*num).expect("official rule within bounds");
+        if let Some(prev) = prev_key {
+            assert!(
+                prev < key,
+                "official CR sort keys must be strictly ascending"
             );
-            continue;
         }
-        let key = canonical_sort_key_for_rule(*num).expect("bounded official rule");
-        if let Some(prev) = prev_bounded_key {
-            assert!(prev < key, "bounded sort keys must be strictly ascending");
-        }
-        prev_bounded_key = Some(key);
+        prev_key = Some(key);
     }
+
+    // Confirm high-numbered keyword subrules (e.g. CR 702.196) are covered, while
+    // ordinals strictly above MAX_CR_SUBRULE_ORDINAL still fail closed.
+    assert!(max_seen_sub >= 196);
+    assert_eq!(
+        validate_cr_subrule_pure(MAX_CR_SUBRULE_ORDINAL + 1),
+        Err(CrBoundsError::SubruleOutOfRange {
+            sub: MAX_CR_SUBRULE_ORDINAL + 1
+        })
+    );
 
     // Also audit extended_rules have non-empty suffix >= 2 lowercase ASCII bytes.
     for (code, ext) in &cr_a.extended_rules {
@@ -252,10 +270,5 @@ fn official_cr_index_determinism_and_subrule_ordinal_audit() {
         assert!(ext.parent.sub.is_some());
     }
 
-    // Record sanity check: official CR contains extended rules and large CR 702 list.
     assert!(!cr_a.extended_rules.is_empty());
-    assert!(
-        sub_gt_99 > 0,
-        "expected official CR to include subrules above MAX_CR_SUBRULE_ORDINAL (99)"
-    );
 }

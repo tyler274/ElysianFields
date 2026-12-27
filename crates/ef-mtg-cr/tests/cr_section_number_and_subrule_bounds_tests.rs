@@ -11,7 +11,7 @@ fn section_and_subrule_bounds_validate_and_clamp() {
     assert_eq!(clamp_cr_section_pure(0), MIN_CR_SECTION_NUMBER);
     assert_eq!(clamp_cr_section_pure(1500), MAX_CR_SECTION_NUMBER);
     assert_eq!(clamp_cr_subrule_pure(0), MIN_CR_SUBRULE_ORDINAL);
-    assert_eq!(clamp_cr_subrule_pure(250), MAX_CR_SUBRULE_ORDINAL);
+    assert_eq!(clamp_cr_subrule_pure(1500), MAX_CR_SUBRULE_ORDINAL);
 
     assert_eq!(
         validate_cr_section_pure(99),
@@ -23,10 +23,11 @@ fn section_and_subrule_bounds_validate_and_clamp() {
         Err(CrBoundsError::SubruleOutOfRange { sub: 0 })
     );
     assert_eq!(
-        validate_cr_subrule_pure(100),
-        Err(CrBoundsError::SubruleOutOfRange { sub: 100 })
+        validate_cr_subrule_pure(1000),
+        Err(CrBoundsError::SubruleOutOfRange { sub: 1000 })
     );
     assert_eq!(validate_cr_subrule_pure(10), Ok(10));
+    assert_eq!(validate_cr_subrule_pure(196), Ok(196));
 
     let bad_letter = RuleNumber {
         major: 613,
