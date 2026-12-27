@@ -1,10 +1,26 @@
 //! Live tournament spectator & caster overlay HUD with delayed feeds, win-probability curves, and clip bookmarks.
 #![forbid(unsafe_code)]
 
+pub mod anti_snipe_and_caster_guard;
+pub mod commander_broadcast_overlay;
 pub mod moments;
 pub mod overlay;
 pub mod win_prob;
 
+pub use anti_snipe_and_caster_guard::{
+    ANTI_SNIPE_GUARD_KANI_HARNESS_COUNT, AntiSnipeDelayRing, AntiSnipeError, AntiSnipeFrame,
+    AntiSnipeRingConfig, AntiSnipeSeatPayload, CasterRedactedProjection, CasterRedactedSeatView,
+    MAX_ANTI_SNIPE_DELAY_TICKS, MAX_ANTI_SNIPE_RING_CAPACITY, TopDeckOddsBps, clamp_bps,
+    compute_top_deck_odds_bps, is_frame_delay_cleared, project_caster_frame_redacted,
+    validate_win_prob_bps_distribution,
+};
+pub use commander_broadcast_overlay::{
+    BROADCAST_OVERLAY_KANI_HARNESS_COUNT, BroadcastOverlayConfig, CommanderBroadcastOverlay,
+    MAX_OVERLAY_TICKER_LEN, OVERLAY_SPOILER_BOOK_5A_INDEX, OVERLAY_TICKER_REDACTED,
+    OverlayAnteEscrowBadge, OverlaySeatInput, OverlaySeatView, build_ante_escrow_badge,
+    build_commander_broadcast_overlay, normalize_four_seat_chart_bps, overlay_exposed_decklist_len,
+    scrub_overlay_ticker_ascii,
+};
 pub use moments::{
     BroadcastClipReel, ClipBookmark, MomentKind, MomentReelError, bookmark_from_combo_banner,
 };

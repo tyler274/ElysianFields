@@ -118,6 +118,9 @@ impl BroadcastFrame {
     /// Returns `true` if `card_name` appears in any revealed hand or `stack_highlight`.
     #[must_use]
     pub fn exposes_card_name(&self, card_name: &str) -> bool {
+        if card_name.is_empty() {
+            return false;
+        }
         let in_hands = self.seats.iter().any(|seat| {
             seat.revealed_hand
                 .as_ref()
@@ -250,7 +253,7 @@ impl DelayedCasterFeed {
             },
         );
 
-        let max_len = self.spectator_feed.delay_ticks() as usize + 2;
+        let max_len = (self.spectator_feed.delay_ticks() as usize).saturating_add(2);
         while self.caster_meta.len() > max_len {
             let _ = self.caster_meta.pop_first();
         }
@@ -335,7 +338,7 @@ impl DelayedCasterFeed {
     ) -> Result<Vec<String>, BroadcastOverlayError> {
         let delay_ticks = self.spectator_feed.delay_ticks();
         let delay = u64::from(delay_ticks);
-        if target_tick.saturating_add(delay) > current_tick {
+        if current_tick < target_tick || current_tick - target_tick < delay {
             return Err(BroadcastOverlayError::FrameNotYetCleared {
                 requested_tick: target_tick,
                 current_tick,
