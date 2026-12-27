@@ -10,12 +10,20 @@
 
 #![forbid(unsafe_code)]
 
+pub mod autotapper_cost_conservation_bounds;
 pub mod digest;
 pub mod error;
 pub mod planner;
 pub mod showcase;
 pub mod types;
 
+pub use autotapper_cost_conservation_bounds::{
+    AutotapBoundsError, COLOR_BIT_B, COLOR_BIT_C, COLOR_BIT_G, COLOR_BIT_R, COLOR_BIT_U,
+    COLOR_BIT_W, COMMANDER_TAX_PER_CAST, CompactManaSource, MAX_COMMANDER_CASTS,
+    MAX_SOLVER_SOURCES, MinimalAutotapRequest, MinimalAutotapResult, SourcePriorityKind,
+    commander_tax_pure, is_exact_payment_pure, solve_minimal_autotap,
+    total_cost_with_commander_tax_pure, try_claim_source_slot_pure,
+};
 pub use digest::{fnv1a_64, json_digest};
 pub use error::AutoTapError;
 pub use planner::{

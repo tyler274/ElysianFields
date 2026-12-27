@@ -20,6 +20,7 @@ pub mod explainer;
 pub mod interactions;
 pub mod rejections;
 pub mod showcase;
+pub mod tooltip_depth_and_cr_citation_bounds;
 pub mod types;
 
 pub use catalog::{all_mechanics, mechanic_count};
@@ -28,6 +29,13 @@ pub use interactions::{all_interaction_tips, match_interaction_tips};
 pub use rejections::{all_rejection_codes, explain_rejection_code};
 pub use showcase::{
     ExplainerShowcase, showcase_mechanic_explainer, showcase_mechanic_explainer_json,
+};
+pub use tooltip_depth_and_cr_citation_bounds::{
+    CrRuleNumber, EXPLAINER_DEPTH_KANI_HARNESS_COUNT, ExpandedTooltipItem, ExpandedTooltipResult,
+    MAX_CR_CITATION_CHARS, MAX_TOOLTIP_NODES_PER_STACK, MAX_TOOLTIP_RECURSION_DEPTH,
+    MAX_TRUNCATED_SUMMARY_CHARS, TooltipBoundsError, TooltipGraphNode,
+    effective_tooltip_depth_cap_pure, expand_tooltip_stack_bounded, format_cr_citation,
+    is_valid_cr_rule_pure, is_valid_tooltip_depth_pure, truncate_ascii_bounded,
 };
 pub use types::{
     CardExplainRequest, CardTooltipStack, ExplainDepth, ExplainerError, HoverTooltipCard,

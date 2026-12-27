@@ -8,6 +8,7 @@ pub mod controller;
 pub mod digest;
 pub mod drag;
 pub mod error;
+pub mod hand_fan_overlap_and_hit_bounds;
 pub mod layout;
 pub mod mana;
 pub mod showcase;
@@ -19,6 +20,14 @@ pub use drag::{
     compute_bezier_control,
 };
 pub use error::HandLayoutError;
+pub use hand_fan_overlap_and_hit_bounds::{
+    BASE_Z_ORDER_START, DEFAULT_HOVER_LIFT_PX, DESKTOP_1318X768_HEIGHT_PX,
+    DESKTOP_1318X768_WIDTH_PX, FanCardHitBounds, FanLayoutBoundsError,
+    HAND_FAN_BOUNDS_KANI_HARNESS_COUNT, HOVER_Z_LIFT_ORDER, HandFanViewport, MAX_FAN_CARD_COUNT,
+    MIN_FAN_CARD_COUNT, MIN_HITBOX_STRIP_PX, MOBILE_390X844_HEIGHT_PX, MOBILE_390X844_WIDTH_PX,
+    compute_card_slot_pure, compute_hand_fan_bounds, fan_layout_bounds_digest, hit_test_fan_bounds,
+    solve_fan_horizontal_pure,
+};
 pub use layout::{
     BASE_SCALE_BPS, COMMAND_ZONE_SCALE_BPS, CardKind, CardRole, CastTiming, HOVER_SCALE_BPS,
     HandCardInput, HandCardLayout, HandFanConfig, HandFanLayout, HandOrCommandZone, MAX_HAND_CARDS,
