@@ -16,7 +16,9 @@ use ef_core::{
     ShutdownSignal, ZeroPhiAccessEvent, ZeroPhiRouteTemplate,
 };
 
-use crate::router::{PUBLIC_MAX_BODY_BYTES, PublicRequest, PublicResponse, PublicSiteRouter};
+use crate::router::{
+    PUBLIC_MAX_BODY_BYTES, PublicRequest, PublicResponse, PublicSiteRouter, insert_security_headers,
+};
 
 /// Standalone native TCP HTTP/1.1 server for [`PublicSiteRouter`].
 pub struct TcpPublicSiteServer {
@@ -315,7 +317,7 @@ fn simple_text_response(status: u16, body: &str) -> PublicResponse {
     let mut headers = BTreeMap::new();
     headers.insert("Cache-Control".to_owned(), "no-store".to_owned());
     headers.insert("CDN-Cache-Control".to_owned(), "no-store".to_owned());
-    headers.insert("X-Content-Type-Options".to_owned(), "nosniff".to_owned());
+    insert_security_headers(&mut headers);
     PublicResponse {
         status,
         content_type: "text/plain; charset=utf-8",

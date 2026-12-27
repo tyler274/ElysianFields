@@ -54,6 +54,25 @@ fn static_routes_traversal_rejection_and_xss_escaping_fail_closed() {
             Some("nosniff"),
             "route={route}"
         );
+        assert_eq!(
+            resp.headers
+                .get("Content-Security-Policy")
+                .map(String::as_str),
+            Some(
+                "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+            ),
+            "route={route}"
+        );
+        assert_eq!(
+            resp.headers.get("X-Frame-Options").map(String::as_str),
+            Some("DENY"),
+            "route={route}"
+        );
+        assert_eq!(
+            resp.headers.get("Referrer-Policy").map(String::as_str),
+            Some("strict-origin-when-cross-origin"),
+            "route={route}"
+        );
         if expected_cache.contains("no-store") {
             assert_eq!(
                 resp.headers.get("CDN-Cache-Control").map(String::as_str),
@@ -112,6 +131,20 @@ fn static_routes_traversal_rejection_and_xss_escaping_fail_closed() {
             Some("no-store")
         );
         assert!(resp.body.contains("noindex, nofollow"));
+        assert_eq!(
+            resp.headers.get("X-Frame-Options").map(String::as_str),
+            Some("DENY"),
+            "path={bad_path}"
+        );
+        assert_eq!(
+            resp.headers.get("Referrer-Policy").map(String::as_str),
+            Some("strict-origin-when-cross-origin"),
+            "path={bad_path}"
+        );
+        assert!(
+            resp.headers.contains_key("Content-Security-Policy"),
+            "path={bad_path} missing CSP"
+        );
     }
 
     // Malformed percent-encoding in query strings must never panic.
@@ -192,6 +225,15 @@ fn header_invariants_ingress_body_cap_rate_limits_and_metrics_privacy() {
         too_big.headers.get("Cache-Control").map(String::as_str),
         Some("no-store")
     );
+    assert_eq!(
+        too_big.headers.get("X-Frame-Options").map(String::as_str),
+        Some("DENY")
+    );
+    assert_eq!(
+        too_big.headers.get("Referrer-Policy").map(String::as_str),
+        Some("strict-origin-when-cross-origin")
+    );
+    assert!(too_big.headers.contains_key("Content-Security-Policy"));
 
     // Third valid request succeeds; fourth hits 429 with Retry-After: 60.
     assert_eq!(

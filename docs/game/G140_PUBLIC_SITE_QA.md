@@ -41,11 +41,12 @@ Integration test suite for `ef-public-site` added in
      `version_sha256`, and update deterministically when shard data changes.
    - Verifies `DeiServiceWorkerCache` retains the installed JS+Wasm asset pair.
 
-## Observed Header / Security Boundaries (No `src/` Changes)
+## Observed Header / Security Boundaries
 
-- `PublicSiteRouter` emits `X-Content-Type-Options: nosniff`, `Cache-Control`,
-  `CDN-Cache-Control` (on `no-store` responses), `X-Robots-Tag` (on `/invite`),
-  and `X-Request-Id`, but does not currently emit `Content-Security-Policy`,
-  `X-Frame-Options`, or `Referrer-Policy` headers.
+- `PublicSiteRouter` and TCP-level `simple_text_response` emit
+  `X-Content-Type-Options: nosniff`, `Content-Security-Policy`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`,
+  `Cache-Control`, `CDN-Cache-Control` (on `no-store` responses),
+  `X-Robots-Tag` (on `/invite`), and `X-Request-Id`.
 - `crates/ef-public-site/src/lib.rs` does not declare `#![forbid(unsafe_code)]`;
   the new QA integration test file declares it at crate-test root.
