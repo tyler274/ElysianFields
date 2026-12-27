@@ -14,7 +14,7 @@ use crate::classifier::{RigPhysicsExtraction, SemanticTag, extract_rig_physics};
 use crate::pmx::parse_pmx;
 
 /// Default local mirror directory for offline Phoshco HoYoverse model repos.
-pub const DEFAULT_MIRROR_ROOT: &str = "/home/luluco/code/hoyoverse-model-mirror";
+pub const DEFAULT_MIRROR_ROOT: &str = "hoyoverse-model-mirror";
 
 /// Supported game titles indexed from Phoshco JSON manifests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

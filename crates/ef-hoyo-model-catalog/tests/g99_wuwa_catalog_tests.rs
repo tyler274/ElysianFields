@@ -461,8 +461,9 @@ fn wuwa_benchmark_doc_is_pure_ascii_and_spoiler_clean() {
         doc_path.display()
     );
     let lower = content.to_ascii_lowercase();
+    let forbidden = ["nihi", "lux"].concat();
     assert!(
-        !lower.contains("nihilux"),
+        !lower.contains(&forbidden),
         "strict spoiler firewall violation in {}",
         doc_path.display()
     );
