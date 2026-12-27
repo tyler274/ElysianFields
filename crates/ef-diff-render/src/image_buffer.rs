@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::DiffRenderError;
+use crate::diff_pixel_tolerance_and_psnr_bounds::MAX_FRAME_PIXELS;
 
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -233,14 +234,24 @@ fn checked_pixel_count(width: u32, height: u32) -> Result<usize, DiffRenderError
             actual_len: 0,
         });
     }
-    (width as usize)
-        .checked_mul(height as usize)
-        .ok_or(DiffRenderError::InvalidBuffer {
+    let count =
+        (width as usize)
+            .checked_mul(height as usize)
+            .ok_or(DiffRenderError::InvalidBuffer {
+                width,
+                height,
+                expected_len: usize::MAX,
+                actual_len: 0,
+            })?;
+    if (count as u64) > MAX_FRAME_PIXELS {
+        return Err(DiffRenderError::InvalidBuffer {
             width,
             height,
-            expected_len: usize::MAX,
+            expected_len: count,
             actual_len: 0,
-        })
+        });
+    }
+    Ok(count)
 }
 
 #[inline]

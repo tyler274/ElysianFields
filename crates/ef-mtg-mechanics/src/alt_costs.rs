@@ -2,6 +2,8 @@
 //! Kicker (CR 702.33), Flashback (CR 702.34), Escape (CR 702.138),
 //! Foretell (CR 702.143), and Adventure (CR 715).
 
+use std::collections::BTreeSet;
+
 use ef_mtg_rules::{ManaCost, ManaPool, ObjectId, PlayerId, ZoneKind};
 use serde::{Deserialize, Serialize};
 
@@ -204,10 +206,13 @@ pub fn cast_with_escape(
         });
     }
 
+    // Deduplicate graveyard cards in first-seen order so the same ObjectId can never
+    // be counted or exiled twice to satisfy Escape (CR 702.138).
+    let mut seen = BTreeSet::new();
     let candidates: Vec<ObjectId> = graveyard_cards
         .iter()
         .copied()
-        .filter(|&id| id != object_id)
+        .filter(|&id| id != object_id && seen.insert(id))
         .collect();
     if candidates.len() < *exile_count {
         return Err(MechanicError::InsufficientGraveyardCards {
