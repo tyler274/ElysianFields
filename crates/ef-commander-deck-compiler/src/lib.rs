@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod compiler;
+pub mod partner_ci_and_basic_land_bounds;
 pub mod resolver;
 pub mod staples;
 pub mod types;
@@ -19,6 +20,11 @@ pub use compiler::{
     showcase_deck_compiler_json,
 };
 pub use ef_decklist_import::{DecklistFormat, ImportedDecklist};
+pub use partner_ci_and_basic_land_bounds::{
+    CompilationConservationSummary, CompiledSlotEntry, PARTNER_CI_BASIC_KANI_HARNESS_COUNT,
+    PartnerCiValidationError, conservation_total_valid_pure, is_copy_count_legal_pure,
+    partner_ci_union_pure, partner_pair_allowed, validate_partner_compilation_conservation,
+};
 pub use resolver::{
     CardCatalogResolver, ResolvedCard, fold_accents, levenshtein_distance, lookup_candidates,
     normalize_lookup_name, synthesize_unknown_card,
