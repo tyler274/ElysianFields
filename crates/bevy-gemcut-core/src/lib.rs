@@ -13,13 +13,15 @@
 //! - Deterministic CPU spectral raytracer (ISO, COS, Fire, Scintillation, Windowing)
 //! - Deterministic merit-function crown/pavilion angle optimizer
 //! - Twelve built-in procedural reference cuts
-//! - Five bounded zero-escape Kani formal-verification harnesses
+//! - Intaglio, reverse-intaglio, and Essex crystal relief carving & raytracing
+//! - Eight bounded zero-escape Kani formal-verification harnesses
 
 pub mod concave;
 pub mod export;
 pub mod formal_proofs;
 pub mod format;
 pub mod geometry;
+pub mod intaglio;
 pub mod meetpoint;
 pub mod optics;
 pub mod optimizer;
@@ -37,6 +39,11 @@ pub use format::{
 pub use geometry::{
     FacetPlane, GemFace, GemGeometryError, GemMesh, GemMetrics, Vec3, build_gem_mesh,
     build_half_spaces, expand_symmetry_indices, facet_normal,
+};
+pub use intaglio::{
+    CarvingFinish, IntaglioMode, IntaglioRayConfig, IntaglioRaySample, MAX_INTAGLIO_MARCH_STEPS,
+    MAX_RELIEF_DIM, MIN_INTAGLIO_MARCH_STEPS, ReliefArchetype, ReliefError, ReliefHeightfield,
+    procedural_silhouette_relief, trace_intaglio_ray,
 };
 pub use meetpoint::{
     realign_tier_to_meetpoint, rescale_design_for_ri, solve_meetpoint_distance,
