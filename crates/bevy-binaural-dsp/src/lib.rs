@@ -8,12 +8,20 @@
 pub mod biquad;
 pub mod delay;
 pub mod hrtf;
+pub mod hrtf_delay_and_gain_bounds;
 pub mod processor;
 pub mod reverb;
 
 pub use hrtf::{
     HrtfAngles, HrtfProcessor, ListeningMode, constant_power_gains, normalize_direction,
     pinna_notch_freq_hz, woodworth_itd_pair, woodworth_itd_seconds,
+};
+pub use hrtf_delay_and_gain_bounds::{
+    DEFAULT_HEAD_RADIUS_MM, HRTF_BOUNDS_KANI_HARNESS_COUNT, MAX_GAIN_BPS, MAX_HEAD_RADIUS_MM,
+    MIN_HEAD_RADIUS_MM, Q15_MAX_MAG, SPEED_OF_SOUND_INT_M_S, StereoGainPairBps,
+    acoustic_thunder_delay_ms_pure, clamp_ceiling_q15_pure, clamp_gain_bps_pure,
+    clamp_itd_samples_pure, clamp_stereo_gains_bps_pure, max_itd_samples_pure,
+    mix_limit_pair_q15_pure,
 };
 pub use processor::{BinauralSpatialProcessor, EarlyTapDsp, SpatialDspParams};
 pub use reverb::{

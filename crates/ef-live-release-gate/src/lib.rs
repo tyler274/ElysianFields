@@ -9,6 +9,7 @@ pub mod digest;
 pub mod error;
 pub mod gate;
 pub mod packaging_gate;
+pub mod release_gate_quorum_and_verdict_bounds;
 pub mod thresholds;
 pub mod voice_gate;
 
@@ -27,6 +28,10 @@ pub use packaging_gate::{
     CANONICAL_CHECKSUMS_BUNDLE_PATH, CANONICAL_SBOM_BUNDLE_PATH, PackagingFinding,
     PackagingFindingKind, PackagingGateInput, PackagingGateReport, PlatformGateStatus,
     canonical_packaging_input, canonical_sbom_components, evaluate_packaging_gate,
+};
+pub use release_gate_quorum_and_verdict_bounds::{
+    GateOutcome, GateVerdict, RELEASE_GATE_BOUNDS_KANI_HARNESS_COUNT, ReleaseGateAccounting,
+    ReleaseGateBoundsError, combine_quorum_with_verdict, downgrade_pure, evaluate_quorum_pure,
 };
 pub use thresholds::{
     CorpusGateSnapshot, DEFAULT_FULL_COVERAGE_BPS, DEFAULT_MAX_CORPUS_OUTLIERS,
