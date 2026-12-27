@@ -191,6 +191,9 @@ impl CardCatalogResolver {
             return Vec::new();
         }
         let query_len = query.chars().count();
+        if query_len > 256 {
+            return Vec::new();
+        }
         let max_dist = (query_len / 3).clamp(2, 5);
 
         let mut scored: Vec<(usize, usize, String)> = Vec::new();
@@ -305,22 +308,23 @@ pub fn fold_accents(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
         let replacement = match ch {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => {
-                "a"
-            }
-            'æ' | 'Æ' => "ae",
-            'ç' | 'Ç' => "c",
-            'è' | 'é' | 'ê' | 'ë' | 'È' | 'É' | 'Ê' | 'Ë' => "e",
-            'ì' | 'í' | 'î' | 'ï' | 'Ì' | 'Í' | 'Î' | 'Ï' => "i",
-            'ñ' | 'Ñ' => "n",
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' => {
-                "o"
-            }
-            'œ' | 'Œ' => "oe",
-            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'Ù' | 'Ú' | 'Û' | 'Ü' | 'Ū' => "u",
-            'ý' | 'ÿ' | 'Ý' => "y",
-            'ß' => "ss",
-            'ł' | 'Ł' => "l",
+            '\u{00E0}' | '\u{00E1}' | '\u{00E2}' | '\u{00E3}' | '\u{00E4}' | '\u{00E5}'
+            | '\u{00C0}' | '\u{00C1}' | '\u{00C2}' | '\u{00C3}' | '\u{00C4}' | '\u{00C5}' => "a",
+            '\u{00E6}' | '\u{00C6}' => "ae",
+            '\u{00E7}' | '\u{00C7}' => "c",
+            '\u{00E8}' | '\u{00E9}' | '\u{00EA}' | '\u{00EB}' | '\u{00C8}' | '\u{00C9}'
+            | '\u{00CA}' | '\u{00CB}' => "e",
+            '\u{00EC}' | '\u{00ED}' | '\u{00EE}' | '\u{00EF}' | '\u{00CC}' | '\u{00CD}'
+            | '\u{00CE}' | '\u{00CF}' => "i",
+            '\u{00F1}' | '\u{00D1}' => "n",
+            '\u{00F2}' | '\u{00F3}' | '\u{00F4}' | '\u{00F5}' | '\u{00F6}' | '\u{00F8}'
+            | '\u{00D2}' | '\u{00D3}' | '\u{00D4}' | '\u{00D5}' | '\u{00D6}' | '\u{00D8}' => "o",
+            '\u{0153}' | '\u{0152}' => "oe",
+            '\u{00F9}' | '\u{00FA}' | '\u{00FB}' | '\u{00FC}' | '\u{016B}' | '\u{00D9}'
+            | '\u{00DA}' | '\u{00DB}' | '\u{00DC}' | '\u{016A}' => "u",
+            '\u{00FD}' | '\u{00FF}' | '\u{00DD}' => "y",
+            '\u{00DF}' => "ss",
+            '\u{0142}' | '\u{0141}' => "l",
             other => {
                 out.push(other);
                 continue;
@@ -376,7 +380,7 @@ pub fn synthesize_unknown_card(raw_name: &str, is_commander_slot: bool) -> Stapl
         if is_commander_slot {
             (
                 CardKind::Creature,
-                "Legendary Creature — Custom Avatar".to_owned(),
+                "Legendary Creature - Custom Avatar".to_owned(),
                 Some((3, 3)),
                 true,
                 CommanderLegality::Single,
@@ -386,7 +390,7 @@ pub fn synthesize_unknown_card(raw_name: &str, is_commander_slot: bool) -> Stapl
         } else {
             (
                 CardKind::Creature,
-                "Artifact Creature — Custom Construct".to_owned(),
+                "Artifact Creature - Custom Construct".to_owned(),
                 Some((2, 2)),
                 false,
                 CommanderLegality::NotEligible,

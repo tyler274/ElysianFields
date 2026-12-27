@@ -923,3 +923,79 @@ fn serde_round_trip_preserves_compiled_deck_and_payload() {
     assert_eq!(decoded.total_cards(), 100);
     assert_eq!(decoded.commanders[0].name, "Atraxa, Praetors' Voice");
 }
+
+#[test]
+fn staples_and_synthesized_cards_use_ascii_safe_labels_and_helpers() {
+    let resolver = CardCatalogResolver::default_offline();
+    for record in ef_commander_deck_compiler::expanded_commander_staples() {
+        assert!(
+            record.catalog_entry.type_line.is_ascii(),
+            "staple type_line for `{}` must be ASCII-only, got {:?}",
+            record.catalog_entry.name,
+            record.catalog_entry.type_line
+        );
+        assert!(
+            record.catalog_entry.oracle_text.is_ascii(),
+            "staple oracle_text for `{}` must be ASCII-only, got {:?}",
+            record.catalog_entry.name,
+            record.catalog_entry.oracle_text
+        );
+    }
+
+    let synth_cmdr = ef_commander_deck_compiler::synthesize_unknown_card("Test Hero", true);
+    assert!(synth_cmdr.catalog_entry.type_line.is_ascii());
+    assert_eq!(
+        synth_cmdr.catalog_entry.type_line,
+        "Legendary Creature - Custom Avatar"
+    );
+    let synth_card = ef_commander_deck_compiler::synthesize_unknown_card("Test Construct", false);
+    assert!(synth_card.catalog_entry.type_line.is_ascii());
+    assert_eq!(
+        synth_card.catalog_entry.type_line,
+        "Artifact Creature - Custom Construct"
+    );
+
+    let mut input = build_atraxa_100_input();
+    input
+        .mainboard
+        .last_mut()
+        .expect("last mainboard entry")
+        .quantity -= 1;
+    input
+        .mainboard
+        .push(DeckCardInput::new(1, "Lim-Dul's Vault"));
+    let compiled = compile_commander_deck(&input, &resolver, &CompilerOptions::default())
+        .expect("compile with accented canonical card");
+    let vault = compiled
+        .mainboard
+        .iter()
+        .find(|c| c.name.contains("Lim-D"))
+        .expect("Lim-Dul's Vault must be present");
+    assert_eq!(vault.ascii_display_name(), "Lim-Dul's Vault");
+    assert!(vault.ascii_display_name().is_ascii());
+    assert!(vault.type_line.is_ascii());
+    assert!(vault.oracle_text.is_ascii());
+}
+
+#[test]
+fn showcase_deck_compiler_snapshot_is_deterministic_and_ascii_safe() {
+    let first = showcase_deck_compiler();
+    let second = showcase_deck_compiler();
+    assert_eq!(first, second);
+
+    let json = showcase_deck_compiler_json();
+    assert!(
+        json.is_ascii(),
+        "showcase deck compiler JSON must be ASCII-only"
+    );
+    assert_eq!(first.deck_name, "Atraxa Midrange Showcase");
+    assert_eq!(first.total_cards, 100);
+    assert_eq!(first.color_identity, "WUBG");
+    assert!(first.is_legal);
+    assert_eq!(first.digest, second.digest);
+    assert_eq!(first.rule0_unbanned_hits, vec!["Mana Crypt".to_owned()]);
+    assert_eq!(
+        first.typo_sample_suggestions,
+        vec!["Rhystic Study".to_owned()]
+    );
+}

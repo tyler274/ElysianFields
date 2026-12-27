@@ -1,16 +1,38 @@
 //! Normalized Commander decklist schema, color-identity helpers, and legality validation.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ef_mtg_cards::CardRegistry;
 use ef_mtg_catalog_scale::CANONICAL_AUDIT_CARD_COUNT;
-use ef_mtg_deckbuilder::{COMMANDER_EXACT_TOTAL, DeckEntry, DeckList, is_basic_land_name};
+use ef_mtg_deckbuilder::{
+    COMMANDER_EXACT_TOTAL, DeckEntry, DeckList, ascii_safe_display_text, is_basic_land_name,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::error::HarvesterError;
 
 /// Canonical WUBRG color ordering used across normalized color identities.
 pub const WUBRG_ORDER: [char; 5] = ['W', 'U', 'B', 'R', 'G'];
+
+/// Maximum offline JSON payload byte size accepted by harvester parsers (16 MiB).
+pub const MAX_HARVESTER_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+
+pub(crate) fn check_payload_size(
+    source_site: &'static str,
+    raw_json: &str,
+) -> Result<(), HarvesterError> {
+    if raw_json.len() > MAX_HARVESTER_PAYLOAD_BYTES {
+        return Err(HarvesterError::MalformedPayload {
+            source_site,
+            reason: format!(
+                "payload byte length {} exceeds max cap of {MAX_HARVESTER_PAYLOAD_BYTES} bytes",
+                raw_json.len()
+            ),
+        });
+    }
+    Ok(())
+}
 
 /// Upstream source site for a harvested Commander decklist or combo catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -77,6 +99,20 @@ pub struct HarvestedCardEntry {
     pub type_hint: Option<String>,
 }
 
+impl HarvestedCardEntry {
+    /// Returns an ASCII-safe display card name while preserving canonical `name` for lookup.
+    #[must_use]
+    pub fn display_name(&self) -> Cow<'_, str> {
+        ascii_safe_display_text(&self.name)
+    }
+
+    /// Returns an ASCII-safe display type line hint, if present.
+    #[must_use]
+    pub fn display_type_hint(&self) -> Option<Cow<'_, str>> {
+        self.type_hint.as_deref().map(ascii_safe_display_text)
+    }
+}
+
 /// Normalized, provenance-stamped Commander deck produced by all harvesters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarvestedCommanderDeck {
@@ -131,7 +167,13 @@ impl HarvestedCommanderDeck {
             })
     }
 
-    /// Validates that this deck has 1–2 commanders, sums to 100, obeys singleton rules
+    /// Returns an ASCII-safe display deck title while preserving canonical `deck_name`.
+    #[must_use]
+    pub fn display_deck_name(&self) -> Option<Cow<'_, str>> {
+        self.deck_name.as_deref().map(ascii_safe_display_text)
+    }
+
+    /// Validates that this deck has 1-2 commanders, sums to 100, obeys singleton rules
     /// (except basic and unlimited-copy cards), and respects commander color identity.
     ///
     /// # Errors
@@ -139,7 +181,10 @@ impl HarvestedCommanderDeck {
     /// Returns the first failing [`HarvesterError`] when any Commander legality invariant fails.
     pub fn validate(&self) -> Result<(), HarvesterError> {
         let site = self.source_site.as_str();
-        let command_zone_count = self.commander_names.len() + self.partner_names.len();
+        let command_zone_count = self
+            .commander_names
+            .len()
+            .saturating_add(self.partner_names.len());
         if command_zone_count == 0 {
             return Err(HarvesterError::MissingCommander {
                 source_site: site.to_owned(),
@@ -154,7 +199,31 @@ impl HarvestedCommanderDeck {
             });
         }
 
+        let mut declared_commanders: BTreeSet<String> = BTreeSet::new();
+        for name in self.commander_names.iter().chain(self.partner_names.iter()) {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err(HarvesterError::MalformedPayload {
+                    source_site: self.source_site.as_str_static(),
+                    reason: format!(
+                        "deck `{}` contains an empty or whitespace-only commander name",
+                        self.source_id
+                    ),
+                });
+            }
+            let key = trimmed.to_ascii_lowercase();
+            if !declared_commanders.insert(key) {
+                return Err(HarvesterError::SingletonViolation {
+                    source_id: self.source_id.clone(),
+                    card_name: trimmed.to_owned(),
+                    actual_copies: 2,
+                });
+            }
+        }
+
         let mut total = 0usize;
+        let mut command_zone_card_count = 0usize;
+        let mut card_commanders: BTreeSet<String> = BTreeSet::new();
         let mut counts: BTreeMap<String, (String, u32)> = BTreeMap::new();
         let commander_set: BTreeSet<String> = self
             .color_identity
@@ -170,9 +239,28 @@ impl HarvestedCommanderDeck {
                     quantity: 0,
                 });
             }
+            let trimmed_name = entry.name.trim();
+            if trimmed_name.is_empty() {
+                return Err(HarvesterError::MalformedPayload {
+                    source_site: self.source_site.as_str_static(),
+                    reason: format!(
+                        "deck `{}` contains an empty or whitespace-only card name",
+                        self.source_id
+                    ),
+                });
+            }
             total = total.saturating_add(entry.quantity as usize);
 
-            let key = entry.name.trim().to_ascii_lowercase();
+            let key = trimmed_name.to_ascii_lowercase();
+            if matches!(
+                entry.role,
+                HarvestedCardRole::Commander | HarvestedCardRole::Partner
+            ) {
+                command_zone_card_count =
+                    command_zone_card_count.saturating_add(entry.quantity as usize);
+                let _ = card_commanders.insert(key.clone());
+            }
+
             let slot = counts
                 .entry(key)
                 .or_insert_with(|| (entry.name.clone(), 0u32));
@@ -181,6 +269,9 @@ impl HarvestedCommanderDeck {
             if !entry.color_identity.is_empty() {
                 for color in &entry.color_identity {
                     let upper = color.to_ascii_uppercase();
+                    if upper == "C" {
+                        continue;
+                    }
                     if !commander_set.contains(&upper) {
                         return Err(HarvesterError::ColorIdentityViolation {
                             source_id: self.source_id.clone(),
@@ -209,6 +300,16 @@ impl HarvestedCommanderDeck {
                 source_id: self.source_id.clone(),
                 expected: COMMANDER_EXACT_TOTAL,
                 actual: total,
+            });
+        }
+
+        if command_zone_card_count != command_zone_count || card_commanders != declared_commanders {
+            return Err(HarvesterError::MalformedPayload {
+                source_site: self.source_site.as_str_static(),
+                reason: format!(
+                    "deck `{}` command-zone entries ({command_zone_card_count}) do not match declared commanders ({command_zone_count})",
+                    self.source_id
+                ),
             });
         }
 
@@ -252,13 +353,21 @@ impl HarvestedCommanderDeck {
             .len()
     }
 
-    /// Checks whether a normalized card name is present in any slot of this deck.
+    /// Checks whether a normalized or ASCII-display card name is present in any slot of this deck.
     #[must_use]
     pub fn contains_card(&self, card_name: &str) -> bool {
         let needle = card_name.trim().to_ascii_lowercase();
-        self.cards
+        if self
+            .cards
             .iter()
             .any(|entry| entry.name.trim().to_ascii_lowercase() == needle)
+        {
+            return true;
+        }
+        let normalized_needle = ascii_safe_display_text(card_name.trim());
+        self.cards.iter().any(|entry| {
+            ascii_safe_display_text(entry.name.trim()).eq_ignore_ascii_case(&normalized_needle)
+        })
     }
 
     /// Canonical full-catalog scale target bridged from `ef-mtg-catalog-scale`.

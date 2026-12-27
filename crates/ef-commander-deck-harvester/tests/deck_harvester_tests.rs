@@ -370,3 +370,87 @@ fn showcase_report_and_json_round_trip_cleanly() {
     assert_eq!(decoded["total_combos_linked"], 4);
     assert_eq!(decoded["total_cards_bridged"], 400);
 }
+
+#[test]
+fn bundled_fixtures_and_showcase_snapshot_are_deterministic_and_ascii_only() {
+    for (name, fixture) in [
+        ("MOXFIELD_V2_FIXTURE", MOXFIELD_V2_FIXTURE),
+        ("MOXFIELD_V3_PARTNER_FIXTURE", MOXFIELD_V3_PARTNER_FIXTURE),
+        ("ARCHIDEKT_DECK_FIXTURE", ARCHIDEKT_DECK_FIXTURE),
+        ("EDHREC_AVG_DECK_FIXTURE", EDHREC_AVG_DECK_FIXTURE),
+        ("SPELLBOOK_COMBOS_FIXTURE", SPELLBOOK_COMBOS_FIXTURE),
+    ] {
+        assert!(fixture.is_ascii(), "{name} must contain ASCII only");
+    }
+
+    let first_json = run_deck_harvester_showcase_json().expect("first showcase json");
+    let second_json = run_deck_harvester_showcase_json().expect("second showcase json");
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "showcase report JSON must be ASCII-only"
+    );
+
+    let first_report = run_deck_harvester_showcase().expect("first report");
+    let second_report = run_deck_harvester_showcase().expect("second report");
+    assert_eq!(
+        first_report.report_provenance_sha,
+        second_report.report_provenance_sha
+    );
+}
+
+#[test]
+fn ascii_display_helpers_preserve_canonical_lookup_and_error_text() {
+    let raw_unicode = r#"{
+      "id": "unicode-deck-01",
+      "name": "Dan Heng \u2014 Imbibitor\u2019s Crew",
+      "format": "commander",
+      "boards": {
+        "commanders": {
+          "cards": {
+            "Dan Heng": {
+              "quantity": 1,
+              "card": {
+                "name": "Dan Heng \u00B7 Imbibitor Lunae",
+                "color_identity": ["U"],
+                "type_line": "Legendary Creature \u2014 Dragon"
+              }
+            }
+          }
+        },
+        "mainboard": {
+          "cards": {
+            "Island": { "quantity": 99, "card": { "name": "Island", "color_identity": ["U"], "type_line": "Basic Land \u2014 Island" } }
+          }
+        }
+      }
+    }"#;
+    let deck = parse_moxfield_deck_json(raw_unicode).expect("valid unicode deck");
+    // Canonical card name stays intact for lookup/hash compatibility.
+    assert_eq!(deck.commander_names[0], "Dan Heng \u{00B7} Imbibitor Lunae");
+    assert!(deck.contains_card("Dan Heng \u{00B7} Imbibitor Lunae"));
+    assert!(deck.contains_card("Dan Heng | Imbibitor Lunae"));
+
+    let display_title = deck.display_deck_name().expect("deck title present");
+    assert!(display_title.is_ascii());
+    assert_eq!(display_title, "Dan Heng - Imbibitor's Crew");
+
+    for entry in &deck.cards {
+        assert!(entry.display_name().is_ascii());
+        if let Some(hint) = entry.display_type_hint() {
+            assert!(hint.is_ascii());
+        }
+    }
+
+    let err = HarvesterError::SingletonViolation {
+        source_id: "deck\u{2014}1".to_owned(),
+        card_name: "Dan Heng \u{00B7} Imbibitor Lunae".to_owned(),
+        actual_copies: 2,
+    };
+    let msg = err.display_message();
+    assert!(msg.is_ascii());
+    assert_eq!(
+        msg,
+        "singleton violation in deck `deck-1`: `Dan Heng | Imbibitor Lunae` has 2 copies"
+    );
+}

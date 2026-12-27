@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::error::HarvesterError;
 use crate::schema::{
     HarvestSource, HarvestedCardEntry, HarvestedCardRole, HarvestedCommanderDeck,
-    normalize_color_identity, union_color_identities,
+    check_payload_size, normalize_color_identity, union_color_identities,
 };
 
 const SOURCE: &str = "edhrec";
@@ -99,6 +99,7 @@ const fn default_one() -> u32 {
 pub fn parse_edhrec_average_deck_json(
     raw_json: &str,
 ) -> Result<HarvestedCommanderDeck, HarvesterError> {
+    check_payload_size(SOURCE, raw_json)?;
     let provenance_sha = sha256_hex(raw_json.as_bytes());
     let payload: EdhrecPayload =
         serde_json::from_str(raw_json).map_err(|source| HarvesterError::Json {

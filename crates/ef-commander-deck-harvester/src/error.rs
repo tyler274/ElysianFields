@@ -103,3 +103,11 @@ pub enum HarvesterError {
         symbol: String,
     },
 }
+
+impl HarvesterError {
+    /// Returns an ASCII-safe diagnostic string suitable for Bevy UI rendering.
+    #[must_use]
+    pub fn display_message(&self) -> String {
+        ef_mtg_deckbuilder::ascii_safe_display_text(&self.to_string()).into_owned()
+    }
+}

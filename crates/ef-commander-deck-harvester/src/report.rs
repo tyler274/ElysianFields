@@ -89,10 +89,14 @@ pub fn run_deck_harvester_showcase() -> Result<DeckHarvesterReport, HarvesterErr
 
     for deck in &mut harvested {
         let linked = link_combos_to_deck(deck, &variants);
-        total_combos_linked += linked.len();
+        total_combos_linked = total_combos_linked.saturating_add(linked.len());
 
         let bridged = deck.to_deck_list();
-        total_cards_bridged += bridged.commander_count() + bridged.mainboard_count();
+        total_cards_bridged = total_cards_bridged.saturating_add(
+            bridged
+                .commander_count()
+                .saturating_add(bridged.mainboard_count()),
+        );
 
         digests.push_str(&deck.provenance_sha);
         digests.push('\n');

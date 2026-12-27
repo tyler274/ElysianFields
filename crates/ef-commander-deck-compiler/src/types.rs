@@ -96,8 +96,14 @@ impl CompilerDeckInput {
     /// Returns the total card count across commanders and mainboard.
     #[must_use]
     pub fn commander_plus_mainboard_count(&self) -> usize {
-        let cmd: usize = self.commanders.iter().map(|c| c.quantity as usize).sum();
-        let main: usize = self.mainboard.iter().map(|c| c.quantity as usize).sum();
+        let cmd = self
+            .commanders
+            .iter()
+            .fold(0_usize, |acc, c| acc.saturating_add(c.quantity as usize));
+        let main = self
+            .mainboard
+            .iter()
+            .fold(0_usize, |acc, c| acc.saturating_add(c.quantity as usize));
         cmd.saturating_add(main)
     }
 }
@@ -369,12 +375,40 @@ pub struct CompiledCardSpec {
 }
 
 impl CompiledCardSpec {
+    /// Returns an ASCII-safe display label for this card's name (folding accents
+    /// and typographic glyphs so Bevy's default font renders zero tofu boxes)
+    /// without mutating the canonical lookup [`Self::name`].
+    #[must_use]
+    pub fn ascii_display_name(&self) -> String {
+        let folded = crate::resolver::fold_accents(&self.name);
+        if folded.is_ascii() {
+            return folded;
+        }
+        let mut out = String::with_capacity(folded.len());
+        for ch in folded.chars() {
+            match ch {
+                c if c.is_ascii() => out.push(c),
+                '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => out.push('\''),
+                '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => out.push('"'),
+                '\u{2013}' | '\u{2014}' | '\u{2015}' | '\u{2212}' => out.push('-'),
+                '\u{00B7}' | '\u{2022}' | '\u{2027}' => out.push('|'),
+                '\u{00D7}' => out.push('x'),
+                '\u{2192}' => out.push_str("->"),
+                '\u{2190}' => out.push_str("<-"),
+                '\u{2026}' => out.push_str("..."),
+                '\u{00A0}' => out.push(' '),
+                _ => out.push('?'),
+            }
+        }
+        out
+    }
+
     /// Converts this compiled spec into an `ef-commander-live-session` [`DeckCardTemplate`].
     #[must_use]
     pub fn to_deck_card_template(&self) -> DeckCardTemplate {
         let types = self
             .type_line
-            .split(['—', '-'])
+            .split(['\u{2014}', '-'])
             .next()
             .unwrap_or(&self.type_line)
             .split_whitespace()
@@ -756,7 +790,10 @@ pub fn parse_basic_lines(
             });
         };
         let name = rest.trim();
-        if quantity == 0 || name.is_empty() {
+        if quantity == 0
+            || quantity > crate::compiler::MAX_CARD_QUANTITY_PER_LINE
+            || name.is_empty()
+        {
             return Err(CompilerError::InvalidDeckLine {
                 line_number: idx + 1,
                 text: line.to_owned(),

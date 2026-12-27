@@ -2,11 +2,14 @@
 
 use std::collections::BTreeSet;
 
+use ef_mtg_deckbuilder::ascii_safe_display_text;
 use ef_mtg_importer::sha256_hex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::HarvesterError;
-use crate::schema::{HarvestedCommanderDeck, is_color_identity_subset, parse_color_identity_str};
+use crate::schema::{
+    HarvestedCommanderDeck, check_payload_size, is_color_identity_subset, parse_color_identity_str,
+};
 
 const SOURCE: &str = "commander_spellbook";
 
@@ -133,6 +136,7 @@ struct RawFeatureName {
 pub fn parse_spellbook_variants_json(
     raw_json: &str,
 ) -> Result<Vec<SpellbookComboVariant>, HarvesterError> {
+    check_payload_size(SOURCE, raw_json)?;
     let provenance_sha = sha256_hex(raw_json.as_bytes());
     let parsed: SpellbookInput =
         serde_json::from_str(raw_json).map_err(|source| HarvesterError::Json {
@@ -257,7 +261,7 @@ pub fn link_combos_to_deck(
         let all_present = variant
             .uses
             .iter()
-            .all(|u| deck.contains_card(&u.card_name));
+            .all(|u| deck_card_quantity(deck, &u.card_name) >= u.quantity);
         if !all_present {
             continue;
         }
@@ -282,4 +286,17 @@ pub fn link_combos_to_deck(
     }
 
     linked
+}
+
+fn deck_card_quantity(deck: &HarvestedCommanderDeck, card_name: &str) -> u32 {
+    let needle = card_name.trim().to_ascii_lowercase();
+    let normalized_needle = ascii_safe_display_text(card_name.trim());
+    deck.cards
+        .iter()
+        .filter(|entry| {
+            let trimmed = entry.name.trim();
+            trimmed.to_ascii_lowercase() == needle
+                || ascii_safe_display_text(trimmed).eq_ignore_ascii_case(&normalized_needle)
+        })
+        .fold(0u32, |acc, entry| acc.saturating_add(entry.quantity))
 }
