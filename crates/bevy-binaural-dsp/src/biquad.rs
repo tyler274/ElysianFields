@@ -177,6 +177,38 @@ impl BiquadCoeffs {
         )
     }
 
+    /// Smoothly interpolates filter coefficients toward `target` by factor `alpha`,
+    /// keeping the result strictly inside the 2nd-order Jury stability triangle.
+    #[inline]
+    pub fn smooth_toward(&mut self, target: &Self, alpha: f32) {
+        let a = if alpha.is_finite() {
+            alpha.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let b0 = self.b0 + (target.b0 - self.b0) * a;
+        let b1 = self.b1 + (target.b1 - self.b1) * a;
+        let b2 = self.b2 + (target.b2 - self.b2) * a;
+        let a1 = self.a1 + (target.a1 - self.a1) * a;
+        let a2 = self.a2 + (target.a2 - self.a2) * a;
+        let stable = a2 < 1.0 && a1.abs() < 1.0 + a2;
+        if stable
+            && b0.is_finite()
+            && b1.is_finite()
+            && b2.is_finite()
+            && a1.is_finite()
+            && a2.is_finite()
+        {
+            self.b0 = b0;
+            self.b1 = b1;
+            self.b2 = b2;
+            self.a1 = a1;
+            self.a2 = a2;
+        } else {
+            *self = *target;
+        }
+    }
+
     /// Evaluates the complex magnitude response `|H(e^{j w})|` at `freq_hz`.
     #[must_use]
     pub fn magnitude_at(&self, freq_hz: f32, sample_rate_hz: f32) -> f32 {

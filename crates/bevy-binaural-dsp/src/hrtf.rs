@@ -175,12 +175,18 @@ pub struct HrtfProcessor {
     target_gain_r: f32,
     shadow_coeffs_l: BiquadCoeffs,
     shadow_coeffs_r: BiquadCoeffs,
+    target_shadow_coeffs_l: BiquadCoeffs,
+    target_shadow_coeffs_r: BiquadCoeffs,
     shadow_state_l: BiquadState,
     shadow_state_r: BiquadState,
     pinna_notch_coeffs: BiquadCoeffs,
     pinna_elev_coeffs: BiquadCoeffs,
     front_back_peak_coeffs: BiquadCoeffs,
     front_back_shelf_coeffs: BiquadCoeffs,
+    target_pinna_notch_coeffs: BiquadCoeffs,
+    target_pinna_elev_coeffs: BiquadCoeffs,
+    target_front_back_peak_coeffs: BiquadCoeffs,
+    target_front_back_shelf_coeffs: BiquadCoeffs,
     pinna_notch_state: BiquadState,
     pinna_elev_state: BiquadState,
     front_back_peak_state: BiquadState,
@@ -211,12 +217,18 @@ impl HrtfProcessor {
             target_gain_r: 1.0,
             shadow_coeffs_l: BiquadCoeffs::identity(),
             shadow_coeffs_r: BiquadCoeffs::identity(),
+            target_shadow_coeffs_l: BiquadCoeffs::identity(),
+            target_shadow_coeffs_r: BiquadCoeffs::identity(),
             shadow_state_l: BiquadState::default(),
             shadow_state_r: BiquadState::default(),
             pinna_notch_coeffs: BiquadCoeffs::identity(),
             pinna_elev_coeffs: BiquadCoeffs::identity(),
             front_back_peak_coeffs: BiquadCoeffs::identity(),
             front_back_shelf_coeffs: BiquadCoeffs::identity(),
+            target_pinna_notch_coeffs: BiquadCoeffs::identity(),
+            target_pinna_elev_coeffs: BiquadCoeffs::identity(),
+            target_front_back_peak_coeffs: BiquadCoeffs::identity(),
+            target_front_back_shelf_coeffs: BiquadCoeffs::identity(),
             pinna_notch_state: BiquadState::default(),
             pinna_elev_state: BiquadState::default(),
             front_back_peak_state: BiquadState::default(),
@@ -271,31 +283,31 @@ impl HrtfProcessor {
                 let right_side = angles.pan >= 0.0;
                 let (sl, gl) = head_shadow_filter(self.sample_rate_hz, lateral_amt, right_side);
                 let (sr, gr) = head_shadow_filter(self.sample_rate_hz, lateral_amt, !right_side);
-                self.shadow_coeffs_l = sl;
-                self.shadow_coeffs_r = sr;
+                self.target_shadow_coeffs_l = sl;
+                self.target_shadow_coeffs_r = sr;
                 self.target_gain_l = gl;
                 self.target_gain_r = gr;
 
                 let notch_hz = pinna_notch_freq_hz(angles.elevation_rad);
                 let elev_norm = (angles.elevation_rad / FRAC_PI_2).clamp(-1.0, 1.0);
-                self.pinna_notch_coeffs =
+                self.target_pinna_notch_coeffs =
                     BiquadCoeffs::peaking(self.sample_rate_hz, notch_hz, 3.2, -12.0);
-                self.pinna_elev_coeffs =
+                self.target_pinna_elev_coeffs =
                     BiquadCoeffs::high_shelf(self.sample_rate_hz, 7500.0, SHELF_Q, 4.0 * elev_norm);
 
                 let fb = angles.front_back;
                 if fb >= 0.0 {
                     // Front hemisphere: presence boost and gentle upper air.
-                    self.front_back_peak_coeffs =
+                    self.target_front_back_peak_coeffs =
                         BiquadCoeffs::peaking(self.sample_rate_hz, 3200.0, 1.4, 3.5 * fb);
-                    self.front_back_shelf_coeffs =
+                    self.target_front_back_shelf_coeffs =
                         BiquadCoeffs::high_shelf(self.sample_rate_hz, 7200.0, SHELF_Q, 2.0 * fb);
                 } else {
                     // Rear hemisphere: pinna shadow scoop and high-frequency rolloff.
                     let back = -fb;
-                    self.front_back_peak_coeffs =
+                    self.target_front_back_peak_coeffs =
                         BiquadCoeffs::peaking(self.sample_rate_hz, 3800.0, 1.2, -4.5 * back);
-                    self.front_back_shelf_coeffs =
+                    self.target_front_back_shelf_coeffs =
                         BiquadCoeffs::high_shelf(self.sample_rate_hz, 5800.0, SHELF_Q, -5.5 * back);
                 }
             }
@@ -310,12 +322,12 @@ impl HrtfProcessor {
                 self.target_gain_l = gl * norm;
                 self.target_gain_r = gr * norm;
 
-                self.shadow_coeffs_l = BiquadCoeffs::identity();
-                self.shadow_coeffs_r = BiquadCoeffs::identity();
-                self.pinna_notch_coeffs = BiquadCoeffs::identity();
-                self.pinna_elev_coeffs = BiquadCoeffs::identity();
-                self.front_back_peak_coeffs = BiquadCoeffs::identity();
-                self.front_back_shelf_coeffs = BiquadCoeffs::identity();
+                self.target_shadow_coeffs_l = BiquadCoeffs::identity();
+                self.target_shadow_coeffs_r = BiquadCoeffs::identity();
+                self.target_pinna_notch_coeffs = BiquadCoeffs::identity();
+                self.target_pinna_elev_coeffs = BiquadCoeffs::identity();
+                self.target_front_back_peak_coeffs = BiquadCoeffs::identity();
+                self.target_front_back_shelf_coeffs = BiquadCoeffs::identity();
             }
         }
     }
@@ -326,12 +338,18 @@ impl HrtfProcessor {
         self.snap_smoothing();
     }
 
-    /// Snaps internal delay and gain smoothers directly to their current target values.
+    /// Snaps internal delay, gain, and biquad coefficient smoothers to their targets.
     pub fn snap_smoothing(&mut self) {
         self.current_delay_l = self.target_delay_l;
         self.current_delay_r = self.target_delay_r;
         self.current_gain_l = self.target_gain_l;
         self.current_gain_r = self.target_gain_r;
+        self.shadow_coeffs_l = self.target_shadow_coeffs_l;
+        self.shadow_coeffs_r = self.target_shadow_coeffs_r;
+        self.pinna_notch_coeffs = self.target_pinna_notch_coeffs;
+        self.pinna_elev_coeffs = self.target_pinna_elev_coeffs;
+        self.front_back_peak_coeffs = self.target_front_back_peak_coeffs;
+        self.front_back_shelf_coeffs = self.target_front_back_shelf_coeffs;
     }
 
     /// Processes a single mono input sample and returns a binaural/stereo `[left, right]` frame.
@@ -339,13 +357,25 @@ impl HrtfProcessor {
     pub fn process_sample(&mut self, mono_in: f32) -> [f32; 2] {
         let x = sanitize_sample(mono_in);
 
-        // Smooth fractional delays and gains to eliminate zipper noise on moving sources.
+        // Smooth fractional delays, gains, and biquad coefficients to prevent zipper noise.
         self.current_delay_l +=
             (self.target_delay_l - self.current_delay_l) * self.delay_smooth_alpha;
         self.current_delay_r +=
             (self.target_delay_r - self.current_delay_r) * self.delay_smooth_alpha;
         self.current_gain_l += (self.target_gain_l - self.current_gain_l) * self.gain_smooth_alpha;
         self.current_gain_r += (self.target_gain_r - self.current_gain_r) * self.gain_smooth_alpha;
+        self.shadow_coeffs_l
+            .smooth_toward(&self.target_shadow_coeffs_l, self.gain_smooth_alpha);
+        self.shadow_coeffs_r
+            .smooth_toward(&self.target_shadow_coeffs_r, self.gain_smooth_alpha);
+        self.pinna_notch_coeffs
+            .smooth_toward(&self.target_pinna_notch_coeffs, self.gain_smooth_alpha);
+        self.pinna_elev_coeffs
+            .smooth_toward(&self.target_pinna_elev_coeffs, self.gain_smooth_alpha);
+        self.front_back_peak_coeffs
+            .smooth_toward(&self.target_front_back_peak_coeffs, self.gain_smooth_alpha);
+        self.front_back_shelf_coeffs
+            .smooth_toward(&self.target_front_back_shelf_coeffs, self.gain_smooth_alpha);
 
         let shaped = match self.mode {
             ListeningMode::HeadphonesBinaural => {

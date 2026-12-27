@@ -16,6 +16,7 @@ use crate::{
 };
 
 const MAX_PROPAGATION_DELAY_S: f32 = 0.5;
+const DOPPLER_HEADROOM_S: f32 = 0.08;
 const MAX_EARLY_DELAY_S: f32 = 0.45;
 const MIN_MUFFLE_HZ: f32 = 80.0;
 const MAX_BAND_GAIN: f32 = 4.0;
@@ -200,7 +201,9 @@ pub struct BinauralSpatialProcessor {
     direct_delay: FractionalDelayLine,
     early_delay: FractionalDelayLine,
     direct_lpf_coeffs: BiquadCoeffs,
-    direct_lpf_bypass: bool,
+    target_lpf_coeffs: BiquadCoeffs,
+    current_lpf_mix: f32,
+    target_lpf_mix: f32,
     direct_lpf_state_1: BiquadState,
     direct_lpf_state_2: BiquadState,
     direct_eq: PassiveThreeBandFilter,
@@ -213,7 +216,9 @@ pub struct BinauralSpatialProcessor {
     current_prop_delay_samples: f32,
     prop_delay_smooth_alpha: f32,
     doppler_ratio: f32,
+    doppler_center_samples: f32,
     doppler_offset_samples: f32,
+    doppler_headroom_samples: f32,
     outdoor_factor: f32,
     max_prop_delay_samples: f32,
 }
@@ -236,7 +241,9 @@ impl BinauralSpatialProcessor {
             direct_delay: FractionalDelayLine::new(max_prop_samples),
             early_delay: FractionalDelayLine::new(max_early_samples),
             direct_lpf_coeffs: BiquadCoeffs::identity(),
-            direct_lpf_bypass: true,
+            target_lpf_coeffs: BiquadCoeffs::identity(),
+            current_lpf_mix: 0.0,
+            target_lpf_mix: 0.0,
             direct_lpf_state_1: BiquadState::default(),
             direct_lpf_state_2: BiquadState::default(),
             direct_eq: PassiveThreeBandFilter::new(fs),
@@ -249,7 +256,10 @@ impl BinauralSpatialProcessor {
             current_prop_delay_samples: 0.0,
             prop_delay_smooth_alpha: prop_smooth,
             doppler_ratio: 1.0,
+            doppler_center_samples: 0.0,
             doppler_offset_samples: 0.0,
+            doppler_headroom_samples: (DOPPLER_HEADROOM_S * fs)
+                .min(MAX_PROPAGATION_DELAY_S * fs * 0.4),
             outdoor_factor: 0.0,
             max_prop_delay_samples: (MAX_PROPAGATION_DELAY_S * fs).max(4.0),
         };
@@ -293,6 +303,7 @@ impl BinauralSpatialProcessor {
         }
         self.reverb.reset();
         self.doppler_offset_samples = 0.0;
+        self.doppler_center_samples = 0.0;
     }
 
     /// Updates spatial parameters without allocating heap memory.
@@ -306,7 +317,7 @@ impl BinauralSpatialProcessor {
     }
 
     fn apply_params(&mut self, params: &SpatialDspParams, immediate: bool) {
-        // Occlusion low-pass (4th-order cascaded Butterworth).
+        // Occlusion low-pass (4th-order cascaded Butterworth) with smooth bypass crossfade.
         let open_threshold = self.sample_rate_hz * 0.43;
         let cutoff = if params.muffle_cutoff_hz.is_finite() {
             params.muffle_cutoff_hz
@@ -314,13 +325,18 @@ impl BinauralSpatialProcessor {
             open_threshold
         };
         if cutoff >= open_threshold {
-            self.direct_lpf_bypass = true;
-            self.direct_lpf_coeffs = BiquadCoeffs::identity();
+            self.target_lpf_mix = 0.0;
+            self.target_lpf_coeffs =
+                BiquadCoeffs::low_pass(self.sample_rate_hz, open_threshold, BUTTERWORTH_Q);
         } else {
-            self.direct_lpf_bypass = false;
             let clamped = cutoff.clamp(MIN_MUFFLE_HZ, open_threshold);
-            self.direct_lpf_coeffs =
+            self.target_lpf_mix = 1.0;
+            self.target_lpf_coeffs =
                 BiquadCoeffs::low_pass(self.sample_rate_hz, clamped, BUTTERWORTH_Q);
+        }
+        if immediate {
+            self.current_lpf_mix = self.target_lpf_mix;
+            self.direct_lpf_coeffs = self.target_lpf_coeffs;
         }
 
         // Direct 3-band EQ normalized into the passive [0, 1] filter range.
@@ -350,10 +366,6 @@ impl BinauralSpatialProcessor {
         };
         self.target_prop_delay_samples =
             (prop_s * self.sample_rate_hz).clamp(0.0, self.max_prop_delay_samples);
-        if immediate {
-            self.current_prop_delay_samples = self.target_prop_delay_samples;
-            self.doppler_offset_samples = 0.0;
-        }
         self.doppler_ratio = if params.doppler_ratio.is_finite() {
             params
                 .doppler_ratio
@@ -361,6 +373,15 @@ impl BinauralSpatialProcessor {
         } else {
             1.0
         };
+        if immediate {
+            self.current_prop_delay_samples = self.target_prop_delay_samples;
+            self.doppler_offset_samples = 0.0;
+            self.doppler_center_samples = if (self.doppler_ratio - 1.0).abs() > 1.0e-5 {
+                self.doppler_headroom_samples * 0.5
+            } else {
+                0.0
+            };
+        }
 
         // Direct HRTF direction.
         if immediate {
@@ -410,36 +431,56 @@ impl BinauralSpatialProcessor {
     /// outputs are soft-knee limited strictly inside `[-1.0, 1.0]`.
     pub fn process_block(&mut self, mono_in: &[f32], stereo_out: &mut [[f32; 2]]) {
         let frames = mono_in.len().min(stereo_out.len());
-        let max_doppler_offset = self.max_prop_delay_samples * 0.4;
+        let half_headroom = self.doppler_headroom_samples * 0.5;
+        let taper_zone = (half_headroom * 0.25).max(1.0);
 
         for n in 0..frames {
             let dry = sanitize_sample(mono_in[n]);
 
-            // Push into direct propagation buffer and advance Doppler slew.
+            // Push into direct propagation buffer and advance symmetric Doppler slew.
             self.direct_delay.push(dry);
             self.current_prop_delay_samples += (self.target_prop_delay_samples
                 - self.current_prop_delay_samples)
                 * self.prop_delay_smooth_alpha;
             if (self.doppler_ratio - 1.0).abs() > 1.0e-5 {
-                self.doppler_offset_samples = (self.doppler_offset_samples
-                    + (1.0 - self.doppler_ratio))
-                    .clamp(0.0, max_doppler_offset);
+                let delta = 1.0 - self.doppler_ratio;
+                let base_delay = self.current_prop_delay_samples + self.doppler_center_samples;
+                let current_total = (base_delay + self.doppler_offset_samples).max(0.0);
+                let edge_taper = if delta < 0.0 {
+                    (current_total / taper_zone).clamp(0.0, 1.0)
+                } else {
+                    let room_hi = (self.max_prop_delay_samples - current_total).max(0.0);
+                    let offset_hi = (half_headroom - self.doppler_offset_samples).max(0.0);
+                    (room_hi.min(offset_hi) / taper_zone).clamp(0.0, 1.0)
+                };
+                self.doppler_offset_samples = (self.doppler_offset_samples + delta * edge_taper)
+                    .clamp(
+                        -half_headroom - self.current_prop_delay_samples,
+                        half_headroom,
+                    );
             }
-            let effective_delay = (self.current_prop_delay_samples + self.doppler_offset_samples)
+            let effective_delay = (self.current_prop_delay_samples
+                + self.doppler_center_samples
+                + self.doppler_offset_samples)
                 .clamp(0.0, self.max_prop_delay_samples);
             let propagated = self.direct_delay.read_hermite(effective_delay);
 
             // Push propagated signal into shared early-reflection buffer.
             self.early_delay.push(propagated);
 
-            // 4th-order occlusion / muffling low-pass + 3-band direct EQ.
-            let muffled = if self.direct_lpf_bypass {
+            // 4th-order occlusion / muffling low-pass with smooth coefficient & bypass crossfade.
+            self.current_lpf_mix +=
+                (self.target_lpf_mix - self.current_lpf_mix) * self.prop_delay_smooth_alpha;
+            self.direct_lpf_coeffs
+                .smooth_toward(&self.target_lpf_coeffs, self.prop_delay_smooth_alpha);
+            let muffled = if self.current_lpf_mix < 1.0e-5 && self.target_lpf_mix < 1.0e-5 {
                 propagated
             } else {
                 let s1 = self
                     .direct_lpf_state_1
                     .process(&self.direct_lpf_coeffs, propagated);
-                self.direct_lpf_state_2.process(&self.direct_lpf_coeffs, s1)
+                let filtered = self.direct_lpf_state_2.process(&self.direct_lpf_coeffs, s1);
+                propagated + (filtered - propagated) * self.current_lpf_mix
             };
             let direct_mono = self.direct_eq.process(muffled) * self.direct_eq_scale;
 
