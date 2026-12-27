@@ -12,6 +12,10 @@ use thiserror::Error;
 /// are always present.
 pub const MIN_RUN_LAYERS: usize = 3;
 
+/// Maximum number of layers supported by [`generate_run_map`] to bound graph size
+/// and prevent `u32` node identifier saturation or excessive allocation.
+pub const MAX_RUN_LAYERS: usize = 64;
+
 /// Default number of lanes generated for standard branching intermediate layers.
 const BASE_LANE_WIDTH: usize = 3;
 
@@ -236,7 +240,7 @@ impl RunMap {
 /// SplitMix64 (`ef_roguelike_core::RunRng`).
 ///
 /// Guarantees:
-/// - `layers == layer_count.max(MIN_RUN_LAYERS)`
+/// - `layers == layer_count.clamp(MIN_RUN_LAYERS, MAX_RUN_LAYERS)`
 /// - Every path flows strictly forward from layer `0` to the final
 ///   [`RunNodeKind::FinalAeonBoss`] node
 /// - Every node is reachable from layer `0` and has at least one path to the boss
@@ -245,7 +249,7 @@ impl RunMap {
 ///   `CurioShop`, `RestForge`, `BlessingAltar`, `Occurrence`, and `Elite`
 #[must_use]
 pub fn generate_run_map(seed: u64, ascension: u8, layer_count: usize) -> RunMap {
-    let layers = layer_count.max(MIN_RUN_LAYERS);
+    let layers = layer_count.clamp(MIN_RUN_LAYERS, MAX_RUN_LAYERS);
     let mid_layer = layers / 2;
     let final_layer = layers - 1;
     let pre_boss_layer = final_layer.saturating_sub(1);
