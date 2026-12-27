@@ -1,5 +1,7 @@
 //! Playable HSR planetary card specifications and catalog constructors.
 
+use std::borrow::Cow;
+
 use ef_mtg_rules::{CardDef, CardDefId, Color, ColorIdentity, CommanderLegality};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +46,13 @@ pub struct HsrCardSpec {
 }
 
 impl HsrCardSpec {
+    /// Returns an ASCII-safe display name for UI/HUD rendering without mutating
+    /// the canonical lookup key [`Self::name`].
+    #[must_use]
+    pub fn display_name_ascii(&self) -> Cow<'_, str> {
+        crate::ascii_safe_display_text(&self.name)
+    }
+
     /// Converts this HSR specification into a core `ef-mtg-rules::CardDef`.
     #[must_use]
     pub fn to_card_def(&self) -> CardDef {

@@ -6,6 +6,7 @@
 //! - Moxfield (`.txt` and JSON)
 //! - Archidekt (`.txt`, CSV, and JSON)
 //! - MTG Arena (`.txt`)
+//! - MTGGoldfish (`.txt`)
 //! - MTGO (`.dek` XML and plain `.txt`)
 //! - EDHREC copy-paste / average-deck `.txt`
 //! - TappedOut / Apprentice / MWS (`.txt` / `.dec`)
@@ -18,16 +19,28 @@ pub mod export;
 pub mod normalize;
 pub mod parsers;
 pub mod showcase;
+pub mod slots;
 pub mod types;
+pub mod universal;
 pub mod xml;
 
 pub use detect::detect_format;
 pub use export::export_decklist;
 pub use normalize::normalize_card_name;
+pub use parsers::mtggoldfish::{export_mtggoldfish_text, parse_mtggoldfish_text};
 pub use showcase::{ShowcaseFormatSummary, ShowcaseReport, showcase_import_report};
+pub use slots::{
+    CommanderPairingVerdict, CommanderSlotKind, CommanderSlotReport, DetectedSlotEntry,
+    SlotDetectionSource, classify_from_oracle, classify_from_tags, detect_commander_slots,
+    detect_commander_slots_with_oracle,
+};
 pub use types::{
     DeckEntry, DeckSection, DecklistFormat, FormatDetection, ImportError, ImportWarning,
     ImportedDecklist,
+};
+pub use universal::{
+    UniversalDeckFormat, UniversalFormatDetection, UniversalImportResult, detect_universal_format,
+    export_universal_decklist, import_universal_decklist,
 };
 
 /// Imports a raw MTG Commander decklist string into the canonical `ImportedDecklist` IR.

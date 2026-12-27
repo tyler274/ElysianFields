@@ -4,6 +4,7 @@
 pub mod decklist;
 pub mod filter;
 pub mod mulligan;
+pub mod rule0;
 pub mod sideboard;
 pub mod wildcards;
 
@@ -14,12 +15,18 @@ pub use decklist::{
     LandKind, STANDARD_MAX_SIDEBOARD, STANDARD_MIN_MAINBOARD, export_decklist, is_basic_land_name,
     parse_decklist, validate_deck_legality,
 };
+pub use ef_hsr_sets::ascii_safe_display_text;
 pub use filter::{
     ColorMatchMode, DeckAnalytics, DeckQueryFilter, compute_deck_analytics, filter_cards,
 };
 pub use mulligan::{
     DEFAULT_OPENING_HAND_SIZE, LondonMulliganState, MulliganError, MulliganPhase,
     OpeningHandResult, SplitMix64,
+};
+pub use rule0::{
+    AnteRulesetMode, BanlistPolicy, CommanderPairingKind, DecklistVisibility, ForgedVariantPolicy,
+    Rule0Diagnostic, Rule0DiagnosticCode, Rule0DiagnosticConfig, Rule0DiagnosticReport,
+    Rule0DiagnosticSeverity, validate_deck_with_rule0,
 };
 pub use sideboard::{SideboardError, SideboardSwap, apply_sideboard_swap};
 pub use wildcards::{MissingDeckCost, Rarity, WildcardBalances, WildcardError, WildcardLedger};
@@ -95,7 +102,7 @@ mod tests {
                 colors: &[Color::White],
                 mana_value: 2,
                 rarity: Rarity::Common,
-                type_line: "Creature — Human Soldier",
+                type_line: "Creature - Human Soldier",
                 land_kind: LandKind::NonLand,
                 commander_legality: CommanderLegality::NotEligible,
             }),
@@ -106,7 +113,7 @@ mod tests {
                 colors: &[Color::Red, Color::White],
                 mana_value: 5,
                 rarity: Rarity::Mythic,
-                type_line: "Creature — Dragon",
+                type_line: "Creature - Dragon",
                 land_kind: LandKind::NonLand,
                 commander_legality: CommanderLegality::NotEligible,
             }),
@@ -117,7 +124,7 @@ mod tests {
                 colors: &[Color::White, Color::Blue],
                 mana_value: 4,
                 rarity: Rarity::Mythic,
-                type_line: "Legendary Creature — Halovian Conductor",
+                type_line: "Legendary Creature - Halovian Conductor",
                 land_kind: LandKind::NonLand,
                 commander_legality: CommanderLegality::Single,
             }),
@@ -128,7 +135,7 @@ mod tests {
                 colors: &[Color::Red],
                 mana_value: 3,
                 rarity: Rarity::Rare,
-                type_line: "Legendary Creature — Merchant",
+                type_line: "Legendary Creature - Merchant",
                 land_kind: LandKind::NonLand,
                 commander_legality: CommanderLegality::Partner,
             }),
@@ -139,7 +146,7 @@ mod tests {
                 colors: &[Color::White],
                 mana_value: 2,
                 rarity: Rarity::Rare,
-                type_line: "Legendary Creature — Trotter",
+                type_line: "Legendary Creature - Trotter",
                 land_kind: LandKind::NonLand,
                 commander_legality: CommanderLegality::Partner,
             }),
@@ -172,7 +179,7 @@ mod tests {
                 colors: &[],
                 mana_value: 8,
                 rarity: Rarity::Mythic,
-                type_line: "Artifact Creature — Construct",
+                type_line: "Artifact Creature - Construct",
                 land_kind: LandKind::NonLand,
                 commander_legality: CommanderLegality::NotEligible,
             }),
@@ -183,7 +190,7 @@ mod tests {
                 colors: &[],
                 mana_value: 0,
                 rarity: Rarity::Common,
-                type_line: "Basic Land — Forest",
+                type_line: "Basic Land - Forest",
                 land_kind: LandKind::BasicLand,
                 commander_legality: CommanderLegality::NotEligible,
             }),
@@ -194,7 +201,7 @@ mod tests {
                 colors: &[],
                 mana_value: 0,
                 rarity: Rarity::Common,
-                type_line: "Basic Land — Plains",
+                type_line: "Basic Land - Plains",
                 land_kind: LandKind::BasicLand,
                 commander_legality: CommanderLegality::NotEligible,
             }),
@@ -205,7 +212,7 @@ mod tests {
                 colors: &[],
                 mana_value: 0,
                 rarity: Rarity::Common,
-                type_line: "Basic Land — Mountain",
+                type_line: "Basic Land - Mountain",
                 land_kind: LandKind::BasicLand,
                 commander_legality: CommanderLegality::NotEligible,
             }),
@@ -703,5 +710,131 @@ Maybeboard
         let state_back: LondonMulliganState =
             serde_json::from_str(&state_json).expect("deserialize mulligan");
         assert_eq!(state, state_back);
+    }
+
+    #[test]
+    fn ascii_display_helpers_preserve_canonical_lookup_and_emit_ascii_only() {
+        let catalog = CardCatalogSnapshot::from_hsr_catalog();
+        assert!(!catalog.cards().is_empty());
+
+        for card in catalog.cards() {
+            assert!(
+                card.display_name().is_ascii(),
+                "non-ASCII display_name for {}: {}",
+                card.id.as_str(),
+                card.display_name()
+            );
+            assert!(
+                card.display_type_line().is_ascii(),
+                "non-ASCII display_type_line for {}: {}",
+                card.id.as_str(),
+                card.display_type_line()
+            );
+            assert!(
+                card.display_oracle_text().is_ascii(),
+                "non-ASCII display_oracle_text for {}: {}",
+                card.id.as_str(),
+                card.display_oracle_text()
+            );
+            assert!(
+                !card.type_line.contains('\u{2014}'),
+                "synthesized type_line for {} must not contain em-dash: {}",
+                card.id.as_str(),
+                card.type_line
+            );
+        }
+
+        // Canonical lookup and ASCII display lookup must both resolve xlu-002.
+        let by_canonical = catalog
+            .find_by_name("Dan Heng \u{00B7} Imbibitor Lunae")
+            .expect("canonical lookup for xlu-002");
+        let by_ascii = catalog
+            .find_by_name("Dan Heng | Imbibitor Lunae")
+            .expect("ASCII display lookup for xlu-002");
+        assert_eq!(by_canonical.id.as_str(), "xlu-002");
+        assert_eq!(by_ascii.id.as_str(), "xlu-002");
+        assert_eq!(by_canonical.name, "Dan Heng \u{00B7} Imbibitor Lunae");
+        assert_eq!(by_canonical.display_name(), "Dan Heng | Imbibitor Lunae");
+    }
+
+    #[test]
+    fn deterministic_deckbuilder_snapshot_is_ascii_only() {
+        let mut catalog = sample_catalog();
+        let mut cards = catalog.cards().to_vec();
+        // Verify extract_primary_type still handles raw Unicode em-dash inputs.
+        cards.push(make_card(CardSeed {
+            id: "unicode-emdash-card",
+            name: "Em-Dash Adept",
+            set_code: "STA",
+            colors: &[Color::Blue],
+            mana_value: 2,
+            rarity: Rarity::Common,
+            type_line: "Creature \u{2014} Human Wizard",
+            land_kind: LandKind::NonLand,
+            commander_legality: CommanderLegality::NotEligible,
+        }));
+        catalog = CardCatalogSnapshot::new(cards);
+
+        let deck = parse_decklist(
+            "Commander\n1 Sunday, Harmonious Choir (PEN) 1\n\nDeck\n1 Sol Ring (CMM) 1\n1 Em-Dash Adept (STA) 1\n97 Plains\n",
+        )
+        .expect("parse snapshot deck");
+        let exported_a = export_decklist(&deck);
+        let exported_b = export_decklist(&deck);
+        assert_eq!(exported_a, exported_b);
+        assert!(exported_a.is_ascii());
+
+        let report_a = validate_deck_legality(&deck, DeckFormat::Commander100, &catalog);
+        let report_b = validate_deck_legality(&deck, DeckFormat::Commander100, &catalog);
+        assert_eq!(report_a, report_b);
+        let report_json = serde_json::to_string_pretty(&report_a).expect("serialize report");
+        assert!(report_json.is_ascii());
+        assert!(report_a.is_legal, "issues: {:?}", report_a.issues);
+
+        let analytics = compute_deck_analytics(&deck, &catalog);
+        assert_eq!(analytics.type_breakdown.get("Creature").copied(), Some(2));
+        let analytics_json = serde_json::to_string_pretty(&analytics).expect("serialize analytics");
+        assert!(analytics_json.is_ascii());
+    }
+
+    #[test]
+    fn hsr_catalog_entries_have_derived_non_zero_mana_values_for_nonlands() {
+        let catalog = CardCatalogSnapshot::from_hsr_catalog();
+        assert!(!catalog.cards().is_empty());
+
+        for card in catalog.cards() {
+            if card.is_land() {
+                assert_eq!(
+                    card.mana_value, 0,
+                    "land {} must have mana_value 0",
+                    card.name
+                );
+            } else {
+                assert!(
+                    card.mana_value >= 1,
+                    "nonland HSR card {} must not default to mana_value 0",
+                    card.name
+                );
+            }
+        }
+
+        let expected = [
+            ("A Moment of Quiet", 2),
+            ("AR - 1368", 2),
+            ("AR-214", 3),
+            ("Abrade", 2),
+            ("Abusive Troupe Master", 3),
+            ("Acheron, Emanator of Nihility", 5),
+            ("Aether Vial", 1),
+            ("Aetherflux Reservoir", 4),
+            ("Brainstorm", 1),
+            ("Swords to Plowshares", 1),
+        ];
+        for (name, mv) in expected {
+            let entry = catalog
+                .find_by_name(name)
+                .unwrap_or_else(|| panic!("missing HSR catalog card {name}"));
+            assert_eq!(entry.mana_value, mv, "unexpected mana_value for {name}");
+        }
     }
 }

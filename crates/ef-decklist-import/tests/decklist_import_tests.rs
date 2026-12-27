@@ -867,3 +867,79 @@ SB: 2 Rest in Peace
     assert_eq!(deck.sideboard.len(), 1);
     assert_eq!(deck.sideboard[0].quantity, 2);
 }
+
+#[test]
+fn test_33_showcase_report_snapshot_is_deterministic_and_ascii_safe() {
+    let first = showcase_import_report();
+    let second = showcase_import_report();
+    assert_eq!(first, second);
+
+    let json = serde_json::to_string_pretty(&first).expect("serialize showcase report");
+    assert!(json.is_ascii(), "showcase report JSON must be ASCII-only");
+    assert_eq!(first.formats_tested, 6);
+    assert!(first.all_roundtrips_ok);
+    assert_eq!(first.summaries.len(), 6);
+
+    let formats: Vec<DecklistFormat> = first.summaries.iter().map(|s| s.detected_format).collect();
+    assert_eq!(
+        formats,
+        vec![
+            DecklistFormat::MoxfieldText,
+            DecklistFormat::ArchidektText,
+            DecklistFormat::MtgaText,
+            DecklistFormat::EdhrecText,
+            DecklistFormat::TappedOutText,
+            DecklistFormat::CockatriceCod,
+        ]
+    );
+    let totals: Vec<u32> = first.summaries.iter().map(|s| s.total_cards).collect();
+    assert_eq!(totals, vec![5, 4, 3, 4, 3, 3]);
+    assert!(first.summaries.iter().all(|s| s.roundtrip_ok));
+    assert_eq!(
+        first.summaries.iter().map(|s| s.digest).collect::<Vec<_>>(),
+        second
+            .summaries
+            .iter()
+            .map(|s| s.digest)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn test_34_all_exported_formats_for_ascii_deck_are_ascii_safe() {
+    let input = "\
+Name: Atraxa Snapshot
+COMMANDER:
+1 Atraxa, Praetors' Voice (2XM) 190 *E*
+
+DECK:
+1 Sol Ring (C21) 263 #Ramp
+1 Arcane Signet (C21) 234 #Ramp
+1 Command Tower (C21) 284
+
+SIDEBOARD:
+1 Swan Song (THS) 65
+";
+    let deck = import_decklist(input, None).expect("import showcase deck");
+    let all_formats = [
+        DecklistFormat::MoxfieldText,
+        DecklistFormat::MoxfieldJson,
+        DecklistFormat::ArchidektText,
+        DecklistFormat::ArchidektCsv,
+        DecklistFormat::ArchidektJson,
+        DecklistFormat::MtgaText,
+        DecklistFormat::MtgoDek,
+        DecklistFormat::MtgoText,
+        DecklistFormat::EdhrecText,
+        DecklistFormat::TappedOutText,
+        DecklistFormat::CockatriceCod,
+        DecklistFormat::CsvGeneric,
+        DecklistFormat::ScryfallJson,
+    ];
+    for fmt in all_formats {
+        let a = export_decklist(&deck, fmt);
+        let b = export_decklist(&deck, fmt);
+        assert_eq!(a, b, "export for {fmt:?} must be deterministic");
+        assert!(a.is_ascii(), "export for {fmt:?} must be ASCII-only");
+    }
+}

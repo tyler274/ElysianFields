@@ -297,4 +297,20 @@ impl ImportedDecklist {
     pub fn recompute_digest(&mut self) {
         self.digest = self.compute_digest();
     }
+
+    /// Detects Partner, Partner With, Choose a Background, Doctor's Companion,
+    /// and Companion slots from deck sections and inline tags.
+    #[must_use]
+    pub fn detect_slots(&self) -> crate::slots::CommanderSlotReport {
+        crate::slots::detect_commander_slots(self)
+    }
+
+    /// Detects commander and companion slots using both deck metadata and oracle text lookup.
+    #[must_use]
+    pub fn detect_slots_with_oracle<F>(&self, oracle_lookup: F) -> crate::slots::CommanderSlotReport
+    where
+        F: Fn(&str) -> Option<&str>,
+    {
+        crate::slots::detect_commander_slots_with_oracle(self, oracle_lookup)
+    }
 }

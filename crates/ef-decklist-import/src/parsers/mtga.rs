@@ -1,11 +1,15 @@
 use crate::normalize::strip_bom;
-use crate::parsers::text_common::parse_rich_card_line;
+use crate::parsers::text_common::{
+    diagnose_unparseable_line, parse_commander_family_header, parse_rich_card_line,
+    push_category_unique,
+};
 use crate::types::{DeckSection, DecklistFormat, ImportError, ImportWarning, ImportedDecklist};
 
 /// Parses an MTG Arena plain-text decklist (`About`, `Commander`, `Companion`, `Deck`, `Sideboard`).
 pub fn parse_mtga_text(input: &str) -> Result<ImportedDecklist, ImportError> {
     let mut deck = ImportedDecklist::new(DecklistFormat::MtgaText, 0);
     let mut current_section = DeckSection::Mainboard;
+    let mut current_slot_tag: Option<&'static str> = None;
     let mut in_about = false;
 
     for (idx, raw_line) in strip_bom(input).lines().enumerate() {
@@ -15,8 +19,15 @@ pub fn parse_mtga_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             in_about = false;
             continue;
         }
+        if let Some((sec, slot_tag)) = parse_commander_family_header(line) {
+            current_section = sec;
+            current_slot_tag = slot_tag;
+            in_about = false;
+            continue;
+        }
         if let Some(section) = mtga_header(line) {
             current_section = section;
+            current_slot_tag = None;
             in_about = false;
             continue;
         }
@@ -37,13 +48,18 @@ pub fn parse_mtga_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             continue;
         }
 
-        if let Some(parsed) = parse_rich_card_line(line, line_no) {
+        if let Some(mut parsed) = parse_rich_card_line(line, line_no) {
             let target = parsed.section_override.unwrap_or(current_section);
+            if let Some(tag) = current_slot_tag
+                && matches!(target, DeckSection::Commander | DeckSection::Companion)
+            {
+                push_category_unique(&mut parsed.entry, tag);
+            }
             deck.push_entry(target, parsed.entry);
         } else {
             deck.warnings.push(ImportWarning::new(
                 Some(line_no),
-                "unrecognized MTGA line skipped",
+                format!("MTGA: {}", diagnose_unparseable_line(line)),
                 Some(line),
             ));
         }

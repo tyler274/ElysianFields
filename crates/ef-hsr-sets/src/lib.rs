@@ -2,6 +2,8 @@
 //!
 //! Couples strictly to `ef-mtg-rules` with zero rendering or windowing dependencies.
 
+use std::borrow::Cow;
+
 pub mod hss;
 pub mod jvi;
 pub mod mechanics;
@@ -38,3 +40,30 @@ pub use planar_catalogs::{
     planar_expansion_stats, records_for_planar_set, xianzhou_luofu_set,
 };
 pub use sets::{HsrCardSpec, full_catalog, hss_set, jarilo_set, penacony_designated_commanders};
+
+/// Normalizes typographic Unicode glyphs (`·`, `•`, `—`, `–`, curly quotes, `×`, arrows)
+/// to clean ASCII so Bevy's default embedded font renders zero tofu boxes while
+/// allowing canonical card lookup keys to remain unchanged.
+#[must_use]
+pub fn ascii_safe_display_text(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            c if c.is_ascii() => out.push(c),
+            '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => out.push('\''),
+            '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => out.push('"'),
+            '\u{2013}' | '\u{2014}' | '\u{2015}' | '\u{2212}' => out.push('-'),
+            '\u{00B7}' | '\u{2022}' | '\u{2027}' => out.push('|'),
+            '\u{00D7}' => out.push('x'),
+            '\u{2192}' => out.push_str("->"),
+            '\u{2190}' => out.push_str("<-"),
+            '\u{2026}' => out.push_str("..."),
+            '\u{00A0}' => out.push(' '),
+            _ => out.push('?'),
+        }
+    }
+    Cow::Owned(out)
+}

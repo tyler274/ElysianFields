@@ -5,6 +5,7 @@ pub mod csv_generic;
 pub mod edhrec;
 pub mod moxfield;
 pub mod mtga;
+pub mod mtggoldfish;
 pub mod mtgo;
 pub mod scryfall;
 pub mod tappedout;

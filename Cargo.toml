@@ -220,6 +220,7 @@ members = [
     "crates/ef-asset-swap-orchestrator",
     "crates/ef-oracle-ability-synthesizer",
     "crates/ef-gemology-catalog",
+    "crates/ef-mtg-corpus-verifier",
 ]
 
 [workspace.package]

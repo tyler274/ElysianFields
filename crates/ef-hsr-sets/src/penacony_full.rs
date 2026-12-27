@@ -91,6 +91,13 @@ pub struct PenaconyCardRecord {
 }
 
 impl PenaconyCardRecord {
+    /// Returns an ASCII-safe display name for UI/HUD rendering without mutating
+    /// the canonical lookup key [`HsrCardSpec::name`].
+    #[must_use]
+    pub fn display_name_ascii(&self) -> std::borrow::Cow<'_, str> {
+        self.spec.display_name_ascii()
+    }
+
     /// Converts this record's rules specification into `ef-mtg-rules::CardDef`.
     #[must_use]
     pub fn to_card_def(&self) -> CardDef {
@@ -488,7 +495,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     // ===== COMMON BLUE (18) =====
     c(
-        "Aha’s Blessing",
+        "Aha's Blessing",
         Bucket::U,
         CardRole::Event,
         None,
@@ -733,7 +740,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Exile target creature with power 2 or less; draw if you paid Treasure mana.",
     ),
     c(
-        "The Trashcan’s Tribulations",
+        "The Trashcan's Tribulations",
         Bucket::B,
         CardRole::Event,
         None,
@@ -812,7 +819,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     with_hosiery(
         c(
-            "Kafka’s Methods",
+            "Kafka's Methods",
             Bucket::R,
             CardRole::Event,
             None,
@@ -899,7 +906,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Put a +1/+1 counter on each of up to two Harmony creatures.",
     ),
     c(
-        "Harmony’s Embrace",
+        "Harmony's Embrace",
         Bucket::G,
         CardRole::Event,
         None,
@@ -962,7 +969,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Search your library for a basic land card, put it onto the battlefield tapped.",
     ),
     c(
-        "Robin’s Fan",
+        "Robin's Fan",
         Bucket::G,
         CardRole::Support,
         Some((1, 3)),
@@ -1054,7 +1061,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Tap for colorless mana; pay 2 to trigger a forced duel.",
     ),
     c(
-        "Theatre’s Dreamscape",
+        "Theatre's Dreamscape",
         Bucket::C,
         CardRole::Location,
         None,
@@ -1093,7 +1100,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "First strike. Gains vigilance while defending a Dreamscape landmark.",
     ),
     u(
-        "Clockie’s Wonder Maze",
+        "Clockie's Wonder Maze",
         Bucket::W,
         CardRole::Location,
         None,
@@ -1167,7 +1174,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Flying. Detains a tapped creature on entry.",
     ),
     u(
-        "Ena’s Geas",
+        "Ena's Geas",
         Bucket::U,
         CardRole::Event,
         None,
@@ -1224,7 +1231,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     with_hosiery(
         u(
-            "Silver Wolf’s Prank Call",
+            "Silver Wolf's Prank Call",
             Bucket::U,
             CardRole::Event,
             None,
@@ -1317,7 +1324,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Destroy target creature and deal 1 damage to every other creature.",
     ),
     u(
-        "The Loser’s Time is Over",
+        "The Loser's Time is Over",
         Bucket::B,
         CardRole::Event,
         None,
@@ -1425,7 +1432,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     with_hosiery(
         u(
-            "Family’s Spymaster",
+            "Family's Spymaster",
             Bucket::G,
             CardRole::Support,
             Some((2, 3)),
@@ -1484,7 +1491,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     // ===== UNCOMMON COLORLESS (15) =====
     u(
-        "Clockie’s Statue",
+        "Clockie's Statue",
         Bucket::C,
         CardRole::Relic,
         None,
@@ -1618,7 +1625,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "RG: Boosts paired attacking creatures with trample and +1/+1.",
     ),
     u(
-        "Nanook’s Presence",
+        "Nanook's Presence",
         Bucket::Br,
         CardRole::Event,
         None,
@@ -1669,7 +1676,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Lifelink. Distributes shield counters to damaged allies each end step.",
     ),
     r(
-        "Family’s Greyhound",
+        "Family's Greyhound",
         Bucket::W,
         CardRole::Support,
         Some((3, 3)),
@@ -1701,7 +1708,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Destroy all creatures; may be cast at instant speed for 2 more mana.",
     ),
     r(
-        "Welt Yang’s Admonition",
+        "Welt Yang's Admonition",
         Bucket::W,
         CardRole::Event,
         None,
@@ -1773,7 +1780,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "penacony_car_saleswoman_noir",
     ),
     r(
-        "Hero’s Demise",
+        "Hero's Demise",
         Bucket::B,
         CardRole::Event,
         None,
@@ -1789,7 +1796,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Search your library for any card, reveal nothing, lose 2 life.",
     ),
     r(
-        "Let’s Exchange Gifts",
+        "Let's Exchange Gifts",
         Bucket::B,
         CardRole::Event,
         None,
@@ -1838,7 +1845,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "Marks foes with Besotted counters, healing allies who strike them.",
     ),
     r(
-        "Iron Cavalry’s Last Stand",
+        "Iron Cavalry's Last Stand",
         Bucket::R,
         CardRole::Event,
         None,
@@ -1893,7 +1900,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "penacony_siobhan_bartender_sheer",
     ),
     r(
-        "Trailblazer’s Defiance",
+        "Trailblazer's Defiance",
         Bucket::G,
         CardRole::Event,
         None,
@@ -2034,7 +2041,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         "BR: Sacrifice a creature to draw two cards and deal 3 damage.",
     ),
     r(
-        "Family’s Bodyguard",
+        "Family's Bodyguard",
         Bucket::Gw,
         CardRole::Support,
         Some((3, 5)),
@@ -2043,7 +2050,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     with_hosiery(
         r(
-            "Family’s Negotiator",
+            "Family's Negotiator",
             Bucket::Wu,
             CardRole::Support,
             Some((2, 4)),
@@ -2207,7 +2214,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
     ),
     with_hosiery(
         m(
-            "Robin’s Call to Arms",
+            "Robin's Call to Arms",
             Bucket::Gw,
             CardRole::Event,
             None,
@@ -2374,9 +2381,7 @@ fn toughness_for(seed: CardSeed) -> Option<ToughnessBar> {
 fn ost_stem_for(seed: CardSeed) -> Option<String> {
     if seed.is_designated_commander || seed.rarity == CardRarity::Mythic {
         let stem = match seed.name {
-            "Robin, Voice of Harmony" | "Robin’s Call to Arms" => {
-                "hoyo-sway-to-my-beat-in-cosmos"
-            }
+            "Robin, Voice of Harmony" | "Robin's Call to Arms" => "hoyo-sway-to-my-beat-in-cosmos",
             "Sunday of the Oak Family" | "Endless Procession of Sundays" => {
                 "hoyo-hope-is-the-thing-with-feathers"
             }

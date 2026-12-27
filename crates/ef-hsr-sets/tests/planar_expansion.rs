@@ -314,3 +314,124 @@ fn expansion_round_trips_serde_and_passes_spoiler_firewall() {
         "spoiler firewall violation detected in combined HSR catalog"
     );
 }
+
+#[test]
+fn all_hsr_display_labels_and_ascii_helper_are_ascii_safe() {
+    let all = all_hsr_card_records();
+    assert_eq!(all.len(), 356);
+
+    for card in &all {
+        let ascii_name = card.display_name_ascii();
+        assert!(
+            ascii_name.is_ascii(),
+            "display_name_ascii for `{}` must be ASCII-only, got {:?}",
+            card.spec.id,
+            ascii_name
+        );
+        assert!(
+            card.spec.rules_summary.is_ascii(),
+            "rules_summary for `{}` must be ASCII-only",
+            card.spec.id
+        );
+        if let Some(ult) = &card.spec.ultimate {
+            assert!(
+                ult.signature_name.is_ascii(),
+                "ultimate name for `{}` must be ASCII-only",
+                card.spec.id
+            );
+        }
+        if let Some(saga) = &card.spec.boss_saga {
+            for phase in &saga.phases {
+                assert!(
+                    phase.title.is_ascii(),
+                    "boss phase title for `{}` must be ASCII-only",
+                    card.spec.id
+                );
+            }
+        }
+        assert!(card.assets.collector_number.is_ascii());
+        assert!(card.assets.vfx_preset_key.is_ascii());
+        assert!(card.assets.audio_sfx_profile.is_ascii());
+    }
+
+    // Penacony Set 1 names have straight ASCII apostrophes (zero curly quotes).
+    for card in ef_hsr_sets::penacony_full_set() {
+        assert!(
+            card.spec.name.is_ascii(),
+            "PEN card name `{}` must be ASCII-only",
+            card.spec.name
+        );
+    }
+
+    // Cross-crate canonical lookup key preserved while ASCII helper normalizes middle dot.
+    let dan_heng = all
+        .iter()
+        .find(|card| card.spec.id.as_str() == "xlu-002")
+        .expect("missing xlu-002");
+    assert_eq!(dan_heng.spec.name, "Dan Heng \u{00B7} Imbibitor Lunae");
+    assert_eq!(
+        dan_heng.display_name_ascii().as_ref(),
+        "Dan Heng | Imbibitor Lunae"
+    );
+
+    assert_eq!(
+        ef_hsr_sets::ascii_safe_display_text(
+            "Aha\u{2019}s Blessing \u{2014} 2\u{00D7} \u{2192} win"
+        ),
+        "Aha's Blessing - 2x -> win"
+    );
+}
+
+#[test]
+fn hsr_catalog_stats_and_digest_snapshot_is_deterministic() {
+    let first = all_hsr_card_records();
+    let second = all_hsr_card_records();
+    assert_eq!(first, second);
+
+    let stats = planar_expansion_stats();
+    let stats_json = serde_json::to_string(&stats).expect("serialize stats");
+    assert!(stats_json.is_ascii());
+    assert_eq!(stats.penacony_set1_cards, 246);
+    assert_eq!(stats.penacony_set2_cards, 30);
+    assert_eq!(stats.penacony_set2_commanders, 5);
+    assert_eq!(stats.xianzhou_luofu_cards, 20);
+    assert_eq!(stats.amphoreus_cards, 20);
+    assert_eq!(stats.herta_space_station_cards, 20);
+    assert_eq!(stats.jarilo_vi_cards, 20);
+    assert_eq!(stats.expansion_cards, 70);
+    assert_eq!(stats.total_cards, 356);
+    assert_eq!(stats.total_faces, 357);
+
+    // Verify deterministic ASCII display digest across all 356 records.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for card in &first {
+        for b in card
+            .spec
+            .id
+            .as_str()
+            .bytes()
+            .chain(std::iter::once(b':'))
+            .chain(card.display_name_ascii().bytes())
+            .chain(std::iter::once(b'\n'))
+        {
+            hash ^= u64::from(b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    let mut hash_second: u64 = 0xcbf2_9ce4_8422_2325;
+    for card in &second {
+        for b in card
+            .spec
+            .id
+            .as_str()
+            .bytes()
+            .chain(std::iter::once(b':'))
+            .chain(card.display_name_ascii().bytes())
+            .chain(std::iter::once(b'\n'))
+        {
+            hash_second ^= u64::from(b);
+            hash_second = hash_second.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    assert_eq!(hash, hash_second);
+}

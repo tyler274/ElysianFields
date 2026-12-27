@@ -2,7 +2,9 @@ use serde_json::Value;
 
 use crate::normalize::{normalize_card_name, strip_bom, zone_from_label};
 use crate::parsers::csv_common::{parse_csv_records, parse_foil_flags};
-use crate::parsers::text_common::{parse_rich_card_line, push_category_unique};
+use crate::parsers::text_common::{
+    diagnose_unparseable_line, parse_rich_card_line, push_category_unique,
+};
 use crate::types::{
     DeckEntry, DeckSection, DecklistFormat, ImportError, ImportWarning, ImportedDecklist,
 };
@@ -38,7 +40,7 @@ pub fn parse_archidekt_text(input: &str) -> Result<ImportedDecklist, ImportError
         } else {
             deck.warnings.push(ImportWarning::new(
                 Some(line_no),
-                "unrecognized Archidekt line skipped",
+                format!("Archidekt: {}", diagnose_unparseable_line(line)),
                 Some(line),
             ));
         }
