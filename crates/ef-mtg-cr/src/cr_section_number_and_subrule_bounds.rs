@@ -92,6 +92,10 @@ pub const fn validate_cr_subrule_pure(sub: u16) -> Result<u16, CrBoundsError> {
     Ok(sub)
 }
 
+const fn letter_error_byte(ch: char) -> u8 {
+    if ch.is_ascii() { ch as u8 } else { u8::MAX }
+}
+
 /// Validates a typed [`RuleNumber`] against section, subrule, and lowercase
 /// ASCII letter bounds.
 ///
@@ -106,7 +110,9 @@ pub const fn validate_rule_number_bounds_pure(
     }
     match (rule.sub, rule.letter) {
         (None, None) => Ok(rule),
-        (None, Some(ch)) => Err(CrBoundsError::InvalidSubruleLetter { letter: ch as u8 }),
+        (None, Some(ch)) => Err(CrBoundsError::InvalidSubruleLetter {
+            letter: letter_error_byte(ch),
+        }),
         (Some(sub), letter) => {
             if validate_cr_subrule_pure(sub).is_err() {
                 return Err(CrBoundsError::SubruleOutOfRange { sub });
@@ -114,7 +120,9 @@ pub const fn validate_rule_number_bounds_pure(
             if let Some(ch) = letter
                 && !ch.is_ascii_lowercase()
             {
-                return Err(CrBoundsError::InvalidSubruleLetter { letter: ch as u8 });
+                return Err(CrBoundsError::InvalidSubruleLetter {
+                    letter: letter_error_byte(ch),
+                });
             }
             Ok(rule)
         }

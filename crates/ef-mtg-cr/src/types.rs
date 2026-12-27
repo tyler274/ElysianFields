@@ -142,6 +142,12 @@ impl FromStr for RuleNumber {
                 input: s.to_owned(),
                 source,
             })?;
+        if crate::cr_section_number_and_subrule_bounds::validate_cr_subrule_pure(sub).is_err() {
+            return Err(CrError::InvalidRuleNumber {
+                input: s.to_owned(),
+                reason: "subrule number must be in 1..=999",
+            });
+        }
 
         let letter = match suffix.len() {
             0 => None,
@@ -171,26 +177,26 @@ impl FromStr for RuleNumber {
     }
 }
 
-/// Top-level sections (`100`–`900`) of the official Comprehensive Rules.
+/// Top-level sections (`100`-`900`) of the official Comprehensive Rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum RuleSection {
-    /// Section 1 (`100`–`199`): Game Concepts.
+    /// Section 1 (`100`-`199`): Game Concepts.
     GameConcepts = 100,
-    /// Section 2 (`200`–`299`): Parts of a Card.
+    /// Section 2 (`200`-`299`): Parts of a Card.
     PartsOfACard = 200,
-    /// Section 3 (`300`–`399`): Card Types.
+    /// Section 3 (`300`-`399`): Card Types.
     CardTypes = 300,
-    /// Section 4 (`400`–`499`): Zones.
+    /// Section 4 (`400`-`499`): Zones.
     Zones = 400,
-    /// Section 5 (`500`–`599`): Turn Structure.
+    /// Section 5 (`500`-`599`): Turn Structure.
     TurnStructure = 500,
-    /// Section 6 (`600`–`699`): Spells, Abilities, and Effects.
+    /// Section 6 (`600`-`699`): Spells, Abilities, and Effects.
     SpellsAbilitiesAndEffects = 600,
-    /// Section 7 (`700`–`799`): Additional Rules.
+    /// Section 7 (`700`-`799`): Additional Rules.
     AdditionalRules = 700,
-    /// Section 8 (`800`–`899`): Multiplayer Rules.
+    /// Section 8 (`800`-`899`): Multiplayer Rules.
     MultiplayerRules = 800,
-    /// Section 9 (`900`–`999`): Casual Variants.
+    /// Section 9 (`900`-`999`): Casual Variants.
     CasualVariants = 900,
 }
 
