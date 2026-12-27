@@ -115,49 +115,64 @@ impl ExportPronunciationLexicon {
     #[must_use]
     pub fn canonical() -> Self {
         let entries = [
-            entry("Aeon", "Ee-on", "/ˈiː.ɒn/", "[IY1 AA0 N]"),
-            entry("Aha", "Ah-hah", "/ɑːˈhɑː/", "[AA0 HH AA1]"),
+            entry(
+                "Aeon",
+                "Ee-on",
+                "/\u{02c8}i\u{02d0}.\u{0252}n/",
+                "[IY1 AA0 N]",
+            ),
+            entry(
+                "Aha",
+                "Ah-hah",
+                "/\u{0251}\u{02d0}\u{02c8}h\u{0251}\u{02d0}/",
+                "[AA0 HH AA1]",
+            ),
             entry(
                 "Akivili",
                 "Ah-kee-vee-lee",
-                "/ˌɑː.kiˈviː.li/",
+                "/\u{02cc}\u{0251}\u{02d0}.ki\u{02c8}vi\u{02d0}.li/",
                 "[AA0 K IY0 V IY1 L IY0]",
             ),
             entry(
                 "Amphoreus",
                 "Am-for-ee-us",
-                "/æmˈfɔːr.i.əs/",
+                "/\u{00e6}m\u{02c8}f\u{0254}\u{02d0}r.i.\u{0259}s/",
                 "[AE0 M F AO1 R IY0 AH0 S]",
             ),
             entry(
                 "Belobog",
                 "Bel-oh-bog",
-                "/ˈbɛl.ə.bɒɡ/",
+                "/\u{02c8}b\u{025b}l.\u{0259}.b\u{0252}\u{0261}/",
                 "[B EH1 L AH0 B AA0 G]",
             ),
             entry(
                 "Jarilo",
                 "Jah-ree-loh",
-                "/dʒəˈriː.loʊ/",
+                "/d\u{0292}\u{0259}\u{02c8}ri\u{02d0}.lo\u{028a}/",
                 "[JH AH0 R IY1 L OW0]",
             ),
             entry(
                 "Penacony",
                 "Pen-uh-koh-nee",
-                "/pɛn.əˈkoʊ.ni/",
+                "/p\u{025b}n.\u{0259}\u{02c8}ko\u{028a}.ni/",
                 "[P EH0 N AH0 K OW1 N IY0]",
             ),
-            entry("Qlipoth", "Klee-poth", "/ˈkliː.pɒθ/", "[K L IY1 P AA0 TH]"),
+            entry(
+                "Qlipoth",
+                "Klee-poth",
+                "/\u{02c8}kli\u{02d0}.p\u{0252}\u{03b8}/",
+                "[K L IY1 P AA0 TH]",
+            ),
             entry(
                 "Stellaron",
                 "Stel-uh-ron",
-                "/ˈstɛl.ə.rɒn/",
+                "/\u{02c8}st\u{025b}l.\u{0259}.r\u{0252}n/",
                 "[S T EH1 L AH0 R AA0 N]",
             ),
             entry(
                 "Xianzhou",
                 "Shyen-joh",
-                "/ʃjɛnˈdʒoʊ/",
+                "/\u{0283}j\u{025b}n\u{02c8}d\u{0292}o\u{028a}/",
                 "[SH Y EH0 N JH OW1]",
             ),
         ];
@@ -354,7 +369,7 @@ fn clean_token(raw: &str) -> &str {
         raw.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '\'');
     trimmed
         .strip_suffix("'s")
-        .or_else(|| trimmed.strip_suffix("’s"))
+        .or_else(|| trimmed.strip_suffix("\u{2019}s"))
         .unwrap_or(trimmed)
 }
 

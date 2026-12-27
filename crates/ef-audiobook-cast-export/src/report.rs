@@ -202,8 +202,14 @@ pub fn run_audiobook_cast_export_showcase() -> AudiobookCastExportReport {
             passed: sha256_nist_vectors_ok && checksums_ok,
             detail: format!(
                 "commercial={}.. non_commercial={}..",
-                &commercial_snapshot.manifest_sha256[..12],
-                &non_commercial_snapshot.manifest_sha256[..12]
+                commercial_snapshot
+                    .manifest_sha256
+                    .get(..12)
+                    .unwrap_or(commercial_snapshot.manifest_sha256.as_str()),
+                non_commercial_snapshot
+                    .manifest_sha256
+                    .get(..12)
+                    .unwrap_or(non_commercial_snapshot.manifest_sha256.as_str()),
             ),
         },
     ];

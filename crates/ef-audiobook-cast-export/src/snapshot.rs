@@ -35,11 +35,11 @@ pub struct SnapshotCastMember {
     pub voice_type: String,
     /// `true` if the source voice carried a non-commercial restriction.
     pub non_commercial_only: bool,
-    /// `true` if commercial fallback substituted `Aha · Calibre narrator`.
+    /// `true` if commercial fallback substituted `Aha - Calibre narrator`.
     pub fallback_applied: bool,
     /// Locked fallback narrator UUID (`CANONICAL_NARRATOR_UUID`).
     pub fallback_voice_id: String,
-    /// Locked fallback narrator label (`"Aha · Calibre narrator"`).
+    /// Locked fallback narrator label (`"Aha - Calibre narrator"`).
     pub fallback_voice_name: String,
     /// OmniVoice synthesis design prompt used for fallback or voice guidance.
     pub omnivoice_design_prompt: Option<String>,
@@ -146,7 +146,7 @@ pub struct StudioSnapshotV1 {
     pub distribution_profile: DistributionProfile,
     /// Active soundtrack world album.
     pub world_album: WorldAlbum,
-    /// Locked canonical frame narrator display name (`"Aha · Calibre narrator"`).
+    /// Locked canonical frame narrator display name (`"Aha - Calibre narrator"`).
     pub narrator_name: String,
     /// Locked canonical frame narrator UUID (`"00613a3b-6460-4b4c-81df-13b06418310e"`).
     pub narrator_voice_id: String,
@@ -254,29 +254,71 @@ impl StudioSnapshotV1 {
             });
         }
 
-        if self.distribution_profile == DistributionProfile::Commercial {
-            for member in &self.cast_manifest {
-                if member.non_commercial_only {
-                    let has_prompt = member
-                        .omnivoice_design_prompt
-                        .as_deref()
-                        .is_some_and(|p| !p.trim().is_empty());
-                    if !member.fallback_applied
-                        || member.voice_id != CANONICAL_NARRATOR_UUID
-                        || member.offline_asset_path.is_some()
-                        || !has_prompt
-                    {
-                        return Err(AudiobookExportError::CommercialGateBlocked {
-                            blocked_count: 1,
-                            blocked_ids: member.speaker_id.clone(),
-                        });
-                    }
+        let mut cast_by_speaker: BTreeMap<&str, &SnapshotCastMember> = BTreeMap::new();
+        for member in &self.cast_manifest {
+            if cast_by_speaker
+                .insert(member.speaker_id.as_str(), member)
+                .is_some()
+            {
+                return Err(AudiobookExportError::InvalidManifest {
+                    reason: format!(
+                        "duplicate speaker_id `{}` in cast_manifest",
+                        member.speaker_id
+                    ),
+                });
+            }
+            if let Some(asset_path) = member.offline_asset_path.as_deref()
+                && !is_safe_offline_asset_path(asset_path)
+            {
+                return Err(AudiobookExportError::InvalidManifest {
+                    reason: format!(
+                        "unsafe offline_asset_path for speaker `{}`",
+                        member.speaker_id
+                    ),
+                });
+            }
+            if self.distribution_profile == DistributionProfile::Commercial
+                && member.non_commercial_only
+            {
+                let has_prompt = member
+                    .omnivoice_design_prompt
+                    .as_deref()
+                    .is_some_and(|p| !p.trim().is_empty());
+                if !member.fallback_applied
+                    || member.voice_id != CANONICAL_NARRATOR_UUID
+                    || member.offline_asset_path.is_some()
+                    || !has_prompt
+                {
+                    return Err(AudiobookExportError::CommercialGateBlocked {
+                        blocked_count: 1,
+                        blocked_ids: member.speaker_id.clone(),
+                    });
                 }
             }
         }
 
         let mut prev_end = 0_u64;
         for cue in &self.chapter_cues {
+            let Some(member) = cast_by_speaker.get(cue.speaker_id.as_str()) else {
+                return Err(AudiobookExportError::UnknownSpeaker {
+                    speaker_id: cue.speaker_id.clone(),
+                });
+            };
+            if cue.resolved_voice_id != member.voice_id {
+                return Err(AudiobookExportError::InvalidCue {
+                    cue_id: cue.cue_id.clone(),
+                    reason: format!(
+                        "resolved_voice_id ({}) does not match cast member voice_id ({})",
+                        cue.resolved_voice_id, member.voice_id
+                    ),
+                });
+            }
+            if !cue.stereo_pan.is_finite() || !(-1.0..=1.0).contains(&cue.stereo_pan) {
+                return Err(AudiobookExportError::InvalidCue {
+                    cue_id: cue.cue_id.clone(),
+                    reason: "stereo_pan must be finite and within [-1.0, 1.0]".to_owned(),
+                });
+            }
             if cue.end_ms <= cue.start_ms {
                 return Err(AudiobookExportError::InvalidCue {
                     cue_id: cue.cue_id.clone(),
@@ -296,6 +338,28 @@ impl StudioSnapshotV1 {
                 });
             }
             prev_end = cue.end_ms;
+        }
+
+        for stem in &self.stem_track_cues {
+            if stem.end_ms <= stem.start_ms {
+                return Err(AudiobookExportError::InvalidCue {
+                    cue_id: stem.stem_id.clone(),
+                    reason: format!(
+                        "stem end_ms ({}) must be > start_ms ({})",
+                        stem.end_ms, stem.start_ms
+                    ),
+                });
+            }
+            if !stem.duck_db.is_finite()
+                || stem.duck_db > 0.0
+                || !stem.duck_linear_gain.is_finite()
+                || !(0.0..=1.0).contains(&stem.duck_linear_gain)
+            {
+                return Err(AudiobookExportError::InvalidCue {
+                    cue_id: stem.stem_id.clone(),
+                    reason: "stem ducking parameters must be finite with duck_db <= 0.0 and gain in [0.0, 1.0]".to_owned(),
+                });
+            }
         }
 
         self.verify_checksum()
@@ -488,10 +552,25 @@ pub fn export_studio_snapshot(
     Ok(snapshot)
 }
 
+fn is_safe_offline_asset_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || path.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if lowered.starts_with("//") || lowered.contains("://") {
+        return false;
+    }
+    !trimmed.split(['/', '\\']).any(|segment| segment == "..")
+}
+
 fn estimate_cue_duration_ms(plain_text: &str, tags: &[NonVerbalTag]) -> u64 {
     let words = plain_text.split_whitespace().count() as u64;
     let speech_ms = words.saturating_mul(360).max(800);
-    let tag_ms: u64 = tags.iter().map(NonVerbalTag::extra_duration_ms).sum();
+    let tag_ms = tags
+        .iter()
+        .map(NonVerbalTag::extra_duration_ms)
+        .fold(0_u64, u64::saturating_add);
     speech_ms.saturating_add(tag_ms)
 }
 

@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::AudiobookExportError;
 
 /// Locked canonical display name of the frame narrator.
-pub const CANONICAL_NARRATOR_NAME: &str = "Aha · Calibre narrator";
+pub const CANONICAL_NARRATOR_NAME: &str = "Aha \u{00b7} Calibre narrator";
 
-/// Locked canonical UUID of `Aha · Calibre narrator`.
+/// Locked canonical UUID of `Aha - Calibre narrator`.
 pub const CANONICAL_NARRATOR_UUID: &str = CANONICAL_NARRATOR_FALLBACK_ID;
 
 /// Canonical speaker key of the frame narrator.
@@ -36,7 +36,7 @@ pub struct LicensedCastDecision {
     pub disposition: AssetGateDisposition,
     /// Active voice profile UUID selected after licensing enforcement.
     pub resolved_voice_id: String,
-    /// `true` if a non-commercial cloned voice fell back to `Aha · Calibre narrator`.
+    /// `true` if a non-commercial cloned voice fell back to `Aha - Calibre narrator`.
     pub fallback_applied: bool,
     /// Active OmniVoice design prompt used when fallback or prompt guidance applies.
     pub omnivoice_design_prompt: Option<String>,
@@ -88,10 +88,20 @@ pub fn validate_narrator_lock(
         });
     }
 
-    let narrator = cast
-        .iter()
-        .find(|entry| entry.id == CANONICAL_NARRATOR_SPEAKER_ID)
-        .ok_or(AudiobookExportError::MissingNarratorEntry)?;
+    let mut narrator: Option<&CastManifestEntry> = None;
+    for entry in cast {
+        if entry.id == CANONICAL_NARRATOR_SPEAKER_ID {
+            if narrator.is_some() {
+                return Err(AudiobookExportError::InvalidManifest {
+                    reason:
+                        "duplicate canonical frame narrator entry (`narrator`) in cast manifest"
+                            .to_owned(),
+                });
+            }
+            narrator = Some(entry);
+        }
+    }
+    let narrator = narrator.ok_or(AudiobookExportError::MissingNarratorEntry)?;
 
     if narrator.voice_id != CANONICAL_NARRATOR_UUID {
         return Err(AudiobookExportError::InvalidNarratorUuid {
