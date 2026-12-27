@@ -316,7 +316,8 @@ pub fn is_printable_ascii(text: &str) -> bool {
 }
 
 /// Returns `true` when `text` contains the restricted v4.x frame-narrator spoiler token
-/// in any ASCII casing.
+/// in any ASCII casing, including when split by Unicode control characters, zero-width
+/// formatting characters, whitespace, or punctuation separators.
 #[must_use]
 pub fn contains_restricted_spoiler(text: &str) -> bool {
     let bytes = text.as_bytes();
@@ -325,10 +326,61 @@ pub fn contains_restricted_spoiler(text: &str) -> bool {
     if bytes.len() < n_len {
         return false;
     }
-    bytes.windows(n_len).any(|w| {
+    if bytes.windows(n_len).any(|w| {
         w[..p_len].eq_ignore_ascii_case(RESTRICTED_SPOILER_PREFIX)
             && w[p_len..].eq_ignore_ascii_case(RESTRICTED_SPOILER_SUFFIX)
+    }) {
+        return true;
+    }
+
+    // Secondary check: strip control chars, zero-width / bidi format chars, whitespace,
+    // and common separators before matching so obfuscated/split tokens cannot bypass
+    // pre-normalization spoiler checks.
+    let mut compacted = Vec::with_capacity(bytes.len());
+    for ch in text.chars() {
+        if is_spoiler_ignored_char(ch) {
+            continue;
+        }
+        if ch.is_ascii() {
+            compacted.push((ch as u8).to_ascii_lowercase());
+        } else {
+            // Keep a sentinel byte so unrelated non-ASCII letters cannot fuse substrings.
+            compacted.push(0x00);
+        }
+    }
+    if compacted.len() < n_len {
+        return false;
+    }
+    compacted.windows(n_len).any(|w| {
+        &w[..p_len] == RESTRICTED_SPOILER_PREFIX && &w[p_len..] == RESTRICTED_SPOILER_SUFFIX
     })
+}
+
+fn is_spoiler_ignored_char(ch: char) -> bool {
+    ch.is_control()
+        || ch.is_whitespace()
+        || matches!(
+            ch,
+            '\u{00ad}' // soft hyphen
+                | '\u{034f}' // combining grapheme joiner
+                | '\u{061c}' // arabic letter mark
+                | '\u{180e}' // mongolian vowel separator
+                | '\u{200b}'..='\u{200f}' // zero-width & directional marks
+                | '\u{2028}'..='\u{202f}' // line/paragraph separators & bidi overrides
+                | '\u{2060}'..='\u{206f}' // word joiner, invisible operators, bidi isolates
+                | '\u{feff}' // BOM / zero-width no-break space
+                | '-'
+                | '_'
+                | '.'
+                | ','
+                | ':'
+                | ';'
+                | '/'
+                | '\\'
+                | '|'
+                | '*'
+                | '~'
+        )
 }
 
 /// Scrubs restricted spoiler tokens (case-insensitive) and replaces non-printable ASCII bytes

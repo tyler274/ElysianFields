@@ -36,7 +36,7 @@ pub use slots::{
 };
 pub use types::{
     DeckEntry, DeckSection, DecklistFormat, FormatDetection, ImportError, ImportWarning,
-    ImportedDecklist,
+    ImportedDecklist, MAX_IMPORT_WARNINGS,
 };
 pub use universal::{
     UniversalDeckFormat, UniversalFormatDetection, UniversalImportResult, detect_universal_format,

@@ -22,9 +22,9 @@ Target unified hardware ray tracing across native desktop platforms while keepin
   - macOS / iOS: Metal 3/4 RT cores
   - Mobile & WebGPU fallback tiers: inline ray queries + half-res temporal GI (mobile); compute-shader BVH + hybrid raster/RT fallback under `/elysianfields` (browser WebGPU).
 - **Resampling pipeline:** Unified **ReSTIR DI / GI / PT**:
-  - *ReSTIR DI* — Spatiotemporal reservoir resampling for dynamic direct lighting (Bitterli et al., ACM SIGGRAPH 2020).
-  - *ReSTIR GI* — Diffuse/glossy indirect illumination reuse across screen and previous-frame history (Ouyang et al., HPG 2021).
-  - *ReSTIR PT* — Generalized resampled importance sampling with shift mappings and pairwise MIS weights (Lin et al., ACM SIGGRAPH 2022).
+  - *ReSTIR DI* - Spatiotemporal reservoir resampling for dynamic direct lighting (Bitterli et al., ACM SIGGRAPH 2020).
+  - *ReSTIR GI* - Diffuse/glossy indirect illumination reuse across screen and previous-frame history (Ouyang et al., HPG 2021).
+  - *ReSTIR PT* - Generalized resampled importance sampling with shift mappings and pairwise MIS weights (Lin et al., ACM SIGGRAPH 2022).
 - **Unbiasedness contract:** Whenever changing shift mappings, Jacobian calculations, or MIS weights, cross-check against the Lean 4 unbiasedness conditions (see `ef-formal-verification`).
 
 ### BLAS / TLAS Discipline
@@ -80,7 +80,7 @@ pub trait UpscalerBackend: Send + Sync {
 
 Selection rules:
 - Always compile cleanly with **no vendor SDK feature enabled** (defaulting to the open SVGF/NRD fallback).
-- Query `capabilities()` at startup and fail over explicitly with a logged backend ID—never panic or silently render corrupted buffers when a driver lacks an extension.
+- Query `capabilities()` at startup and fail over explicitly with a logged backend ID -- never panic or silently render corrupted buffers when a driver lacks an extension.
 - Label active `backend_id` and `UpscalerMode` in every perf capture (`ef-perf-memory-profiling`).
 
 ---
@@ -109,7 +109,7 @@ Temporal denoisers and neural reconstructors (DLSS-RR, FSR, XeSS, SVGF) will gho
 1. **Pre-demodulate cleanly:** Output **primary diffuse albedo**, **specular albedo / Fresnel F0**, **world normal**, **effective roughness**, and **specular hit distance** separately from noisy illumination. Never bake view-dependent anisotropic sheen or high-frequency fishnet attenuation directly into the noisy radiance buffer without matching guide channels.
 2. **Preserve tangent & anisotropy stability:** Feed consistent stretched yarn/hair tangent vectors to shading and keep analytical coverage smooth across subpixel boundaries (using `fwidth` / ray differentials from `ef-hair-cloth-hosiery`).
 3. **Emit exact surface motion vectors:**
-   - **Hair strands:** Use previous-frame vs. current-frame world vertex positions from the 120 Hz XPBD Cosserat solver—never approximate with rigid head bone motion alone.
+   - **Hair strands:** Use previous-frame vs. current-frame world vertex positions from the 120 Hz XPBD Cosserat solver -- never approximate with rigid head bone motion alone.
    - **Stockings & tights:** Emit exact skinned-surface motion vectors including pose deformation; reject history (`reset_history` / disocclusion mask) wherever tear/ladder-run masks change topology.
    - **Fishnet lattices:** Evaluate the diamond/hex SDF in **material UV / rest-space coordinates**, so surface motion vectors track the cord intersections accurately and prevent boiling or shimmering during camera pans.
 4. **Separate transparent / alpha-tested layers:** Handle sheer hosiery transmission and ultra-thin foreground hair tips with dedicated transmittance/coverage buffers or reactive masks (`reactive_mask`) so temporal upscalers do not lock old background pixels behind moving legs or hair.

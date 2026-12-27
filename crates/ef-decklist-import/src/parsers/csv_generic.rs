@@ -59,7 +59,7 @@ pub fn parse_csv_generic(input: &str) -> Result<ImportedDecklist, ImportError> {
     for (line_no, row) in records.iter().skip(1) {
         let raw_name = row.get(name_idx).map(|s| s.trim()).unwrap_or("");
         if raw_name.is_empty() {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(*line_no),
                 "CSV row missing card name",
                 Option::<&str>::None,
@@ -70,7 +70,7 @@ pub fn parse_csv_generic(input: &str) -> Result<ImportedDecklist, ImportError> {
         let quantity = match qty_str.parse::<u32>() {
             Ok(q) if q > 0 => q,
             _ => {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     Some(*line_no),
                     format!("invalid CSV quantity '{qty_str}'"),
                     Some(raw_name),

@@ -65,7 +65,7 @@ pub fn parse_tappedout_text(input: &str) -> Result<ImportedDecklist, ImportError
             }
             deck.push_entry(target, parsed.entry);
         } else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 format!("TappedOut: {}", diagnose_unparseable_line(line)),
                 Some(line),

@@ -47,3 +47,22 @@ CI and deploy time budgets are defined in [`docs/ci/budgets.md`](docs/ci/budgets
 ## Documentation
 
 Repository documentation states current truth and direction so a cold reader understands what holds today. Write descriptions rather than histories: omit dated changelogs, audit trails, issue-tracker IDs, and wording like "previously" or "we changed X to Y." Update text in place when truth changes; Git history keeps how it got there.
+
+## Skill routing table
+
+The 12 workspace skills under `.agents/skills/` are synced from `agent-skills@7aec641` (`gamedev-full` profile: 5 Layer-1 general skills and 7 Layer-3 `ef-*` game skills). Activate the matching skill before starting work in that domain:
+
+| Layer | Skill | When to activate |
+| --- | --- | --- |
+| Layer 1 | [`elysian-swarm-driver`](.agents/skills/elysian-swarm-driver/SKILL.md) | Multi-agent swarm waves, Turn-0 discovery, RAM/Nix build guards, CI fast-lane batching, `Cargo.lock` union merges, author-vs-auditor separation, DCO/SSH signing, and closing gates. |
+| Layer 1 | [`elysian-cli-mcp-architecture`](.agents/skills/elysian-cli-mcp-architecture/SKILL.md) | Pure-Rust library cores (`#![forbid(unsafe_code)]`), `clap` 4.6 derive CLIs, and stdio JSON-RPC 2.0 MCP servers sharing serde DTOs and offline-by-default errors. |
+| Layer 1 | [`linear-delivery`](.agents/skills/linear-delivery/SKILL.md) | Tracking work from a Linear issue through branch, commits, review, and merge. |
+| Layer 1 | [`linear-pr-traceability`](.agents/skills/linear-pr-traceability/SKILL.md) | End-to-end Linear ticket/subticket traceability, unified 6-section PR format, verifier audits, and status transitions. |
+| Layer 1 | [`pr-with-evidence`](.agents/skills/pr-with-evidence/SKILL.md) | Preparing focused pull requests with Linear traceability and commit-specific verification evidence. |
+| Layer 3 | [`ef-asset-pipeline-cleanroom`](.agents/skills/ef-asset-pipeline-cleanroom/SKILL.md) | External offline mirrors, zero committed binaries, Dev vs fail-closed Commercial gating, PMX/PromptForge/AnyHair/GemCAD+Intaglio/WikiVoice contracts, and the MIT/Apache-2.0 zero-IP crate wall. |
+| Layer 3 | [`ef-bevy-ux-and-visual-qa`](.agents/skills/ef-bevy-ux-and-visual-qa/SKILL.md) | Bevy `0.20.1` client integration, Desktop-to-WASM-to-Mobile target priority, `naga 30.0.2` WESL validation, Arena UX parity, kinetic menus, and 3-tier visual QA (Vulkan, Chrome WASM, RTX 4090 PSNR). |
+| Layer 3 | [`ef-formal-verification`](.agents/skills/ef-formal-verification/SKILL.md) | Mandatory 4-tool formal verification matrix (Loom, Verus, Kani, Lean 4) plus Miri for headless rules, concurrency queues, physics solvers, rendering arenas, and hosiery shading math. |
+| Layer 3 | [`ef-hair-cloth-hosiery`](.agents/skills/ef-hair-cloth-hosiery/SKILL.md) | 120 Hz XPBD Cosserat hair strands, panel garment cloth with IPC barrier contacts, and physically accurate stockings, tights, and fishnets (Beer-Lambert transmittance, microcylinder sheen, SDF fishnets, tears, Denier presets). |
+| Layer 3 | [`ef-mtg-rules-and-purple-team`](.agents/skills/ef-mtg-rules-and-purple-team/SKILL.md) | Authoritative rules engine, `bevy_replicon` wire redaction, fail-closed `DecklistVisibility`, Lapidary Extraction, opt-in unanimous Ante escrow, SoulboundStarter floor, tournament-vs-forged split, and CR/subgame differential testing. |
+| Layer 3 | [`ef-pathtrace-neural-rendering`](.agents/skills/ef-pathtrace-neural-rendering/SKILL.md) | Cross-platform hardware path tracing on `bevy_solari 0.20.1` (ReSTIR DI/GI/PT), pluggable `UpscalerBackend` (DLSS/FSR/XeSS/SVGF/NRD), Online NRC, Neural Texture Compression, and hair/hosiery demodulation. |
+| Layer 3 | [`ef-perf-memory-profiling`](.agents/skills/ef-perf-memory-profiling/SKILL.md) | Tiered performance verification, GPU timestamp profiling, p50/p95/p99 frame budgets, zero-allocation hot loops, explicit VRAM/RAM arena budgets, hardware labeling, and JSON regression ratchets. |

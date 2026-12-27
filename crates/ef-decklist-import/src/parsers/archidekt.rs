@@ -38,7 +38,7 @@ pub fn parse_archidekt_text(input: &str) -> Result<ImportedDecklist, ImportError
             let target = parsed.section_override.unwrap_or(current_section);
             deck.push_entry(target, parsed.entry);
         } else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 format!("Archidekt: {}", diagnose_unparseable_line(line)),
                 Some(line),
@@ -77,7 +77,7 @@ pub fn parse_archidekt_csv(input: &str) -> Result<ImportedDecklist, ImportError>
     for (line_no, row) in records.iter().skip(1) {
         let raw_name = row.get(name_idx).map(|s| s.trim()).unwrap_or("");
         if raw_name.is_empty() {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(*line_no),
                 "CSV row missing card name",
                 Option::<&str>::None,
@@ -88,7 +88,7 @@ pub fn parse_archidekt_csv(input: &str) -> Result<ImportedDecklist, ImportError>
         let quantity = match qty_str.parse::<u32>() {
             Ok(q) if q > 0 => q,
             _ => {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     Some(*line_no),
                     format!("invalid quantity '{qty_str}'"),
                     Some(raw_name),
@@ -166,7 +166,7 @@ pub fn parse_archidekt_json(input: &str) -> Result<ImportedDecklist, ImportError
 
     for (idx, item) in cards.iter().enumerate() {
         let Some(obj) = item.as_object() else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 None,
                 format!("Archidekt cards[{idx}] is not an object"),
                 Option::<&str>::None,
@@ -196,7 +196,7 @@ pub fn parse_archidekt_json(input: &str) -> Result<ImportedDecklist, ImportError
             .trim()
             .to_string();
         if raw_name.is_empty() {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 None,
                 format!("Archidekt cards[{idx}] missing card.oracleCard.name"),
                 Option::<&str>::None,

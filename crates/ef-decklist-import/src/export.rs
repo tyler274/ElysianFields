@@ -390,7 +390,9 @@ fn export_edhrec_text(deck: &ImportedDecklist) -> String {
             grouped.entry(cat).or_default().push(entry);
         }
         for (cat, entries) in grouped {
-            let count: u32 = entries.iter().map(|e| e.quantity).sum();
+            let count: u32 = entries
+                .iter()
+                .fold(0_u32, |acc, e| acc.saturating_add(e.quantity));
             let _ = writeln!(out, "{cat} ({count})");
             for entry in entries {
                 let _ = writeln!(out, "{}x {}", entry.quantity, entry.export_name());

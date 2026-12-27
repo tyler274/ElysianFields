@@ -57,7 +57,7 @@ pub fn parse_moxfield_text(input: &str) -> Result<ImportedDecklist, ImportError>
             }
             deck.push_entry(target, parsed.entry);
         } else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 format!("Moxfield: {}", diagnose_unparseable_line(line)),
                 Some(line),
@@ -127,8 +127,7 @@ pub fn parse_moxfield_json(input: &str) -> Result<ImportedDecklist, ImportError>
                     match parse_moxfield_card_entry(card_key, card_entry) {
                         Ok(entry) => deck.push_entry(section, entry),
                         Err(msg) => {
-                            deck.warnings
-                                .push(ImportWarning::new(None, msg, Some(card_key)))
+                            deck.push_warning(ImportWarning::new(None, msg, Some(card_key)))
                         }
                     }
                 }
@@ -139,13 +138,12 @@ pub fn parse_moxfield_json(input: &str) -> Result<ImportedDecklist, ImportError>
                     match parse_moxfield_card_entry(&fallback, card_entry) {
                         Ok(entry) => deck.push_entry(section, entry),
                         Err(msg) => {
-                            deck.warnings
-                                .push(ImportWarning::new(None, msg, Some(fallback)))
+                            deck.push_warning(ImportWarning::new(None, msg, Some(fallback)))
                         }
                     }
                 }
             }
-            _ => deck.warnings.push(ImportWarning::new(
+            _ => deck.push_warning(ImportWarning::new(
                 None,
                 format!("unexpected type for boards.{board_key}.cards"),
                 Option::<&str>::None,

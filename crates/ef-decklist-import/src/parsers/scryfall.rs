@@ -38,7 +38,7 @@ pub fn parse_scryfall_json(input: &str) -> Result<ImportedDecklist, ImportError>
         };
         for (idx, item) in items.iter().enumerate() {
             let Some(obj) = item.as_object() else {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     None,
                     format!("Scryfall entries.{key}[{idx}] is not an object"),
                     Option::<&str>::None,
@@ -65,7 +65,7 @@ pub fn parse_scryfall_json(input: &str) -> Result<ImportedDecklist, ImportError>
                 .trim()
                 .to_string();
             if raw_name.is_empty() {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     None,
                     format!("Scryfall entries.{key}[{idx}] missing card name"),
                     Option::<&str>::None,
