@@ -5,9 +5,19 @@
 //! Strictly free of product dependencies (`ef-clinic-*`, `ef-mobile-*`), persistence
 //! crates, and rendering engine dependencies (`bevy`).
 
+#![forbid(unsafe_code)]
+
+pub mod harness_trial_and_budget_bounds;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ef_core::{AttemptId, ChatId, ResponseId, SourceKey, WorkItemId, WorkspaceId};
+pub use harness_trial_and_budget_bounds::{
+    DEFAULT_TIMEOUT_BUDGET_MS, DEFAULT_TRIAL_RETRY_CAP, HARNESS_BOUNDS_KANI_HARNESS_COUNT,
+    HarnessBoundsError, HarnessTrialAccounting, MAX_HARNESS_TRIALS, MAX_TIMEOUT_BUDGET_MS,
+    MIN_HARNESS_TRIALS, MIN_TIMEOUT_BUDGET_MS, TrialOutcomeKind, clamp_timeout_budget_ms_pure,
+    clamp_trial_count_pure, step_trial_accounting_pure, tick_timeout_budget_pure,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
