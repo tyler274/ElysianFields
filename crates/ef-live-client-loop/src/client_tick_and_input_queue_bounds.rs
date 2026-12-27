@@ -46,6 +46,12 @@ pub enum ClientLoopBoundsError {
     InputQueueFull { len: usize, capacity: usize },
     #[error("input queue ring is empty")]
     InputQueueEmpty,
+    #[error("invalid input queue ring state: head={head}, len={len}, capacity={capacity}")]
+    InvalidQueueState {
+        head: usize,
+        len: usize,
+        capacity: usize,
+    },
 }
 
 /// Result of advancing a fixed-timestep accumulator with spiral-of-death clamping.
@@ -106,15 +112,55 @@ impl FixedTimestepState {
             .saturating_add(outcome.dropped_delta_ticks);
         Ok(outcome)
     }
+    /// Clears any leftover sub-step accumulator ticks while preserving monotonic sequence
+    /// counters and clamped step size.
+    pub const fn clear_accumulator(&mut self) {
+        self.accumulator_ticks = 0;
+        self.fixed_step_ticks = clamp_fixed_step_ticks(self.fixed_step_ticks);
+    }
+}
+
+#[derive(Deserialize)]
+struct RawInputQueueRingState {
+    head: usize,
+    len: usize,
+    capacity: usize,
+    dropped_events: u64,
 }
 
 /// Pure index/accounting state for a bounded ring input queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawInputQueueRingState")]
 pub struct InputQueueRingState {
     head: usize,
     len: usize,
     capacity: usize,
     dropped_events: u64,
+}
+
+impl TryFrom<RawInputQueueRingState> for InputQueueRingState {
+    type Error = ClientLoopBoundsError;
+
+    fn try_from(raw: RawInputQueueRingState) -> Result<Self, Self::Error> {
+        if raw.capacity < MIN_INPUT_QUEUE_CAP || raw.capacity > MAX_INPUT_QUEUE_CAP {
+            return Err(ClientLoopBoundsError::InvalidQueueCapacity {
+                capacity: raw.capacity,
+            });
+        }
+        if raw.head >= raw.capacity || raw.len > raw.capacity {
+            return Err(ClientLoopBoundsError::InvalidQueueState {
+                head: raw.head,
+                len: raw.len,
+                capacity: raw.capacity,
+            });
+        }
+        Ok(Self {
+            head: raw.head,
+            len: raw.len,
+            capacity: raw.capacity,
+            dropped_events: raw.dropped_events,
+        })
+    }
 }
 
 impl Default for InputQueueRingState {
@@ -236,6 +282,12 @@ impl InputQueueRingState {
         };
         self.len -= 1;
         Ok(slot)
+    }
+
+    /// Drops all occupied ring slots while preserving configured capacity and drop accounting.
+    pub const fn clear(&mut self) {
+        self.head = 0;
+        self.len = 0;
     }
 }
 

@@ -21,7 +21,7 @@ pub use driver::{
     run_live_client_loop_showcase, run_live_client_loop_with_config,
 };
 pub use screen_fsm::{
-    ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState,
+    ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState, MAX_DIAG_BYTES,
 };
 
 #[cfg(test)]
