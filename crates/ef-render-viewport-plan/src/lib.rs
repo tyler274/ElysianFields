@@ -9,6 +9,7 @@
 
 pub mod frame_graph;
 pub mod hosiery_pass;
+pub mod resolution_scale_and_pass_budget_bounds;
 
 use ef_bevy_table_3d::DEFAULT_CLARITY_TRANSITION_SECS;
 use ef_cloth_hair_sim::validate_hosiery_shader;
@@ -26,6 +27,12 @@ pub use hosiery_pass::{
     HosieryWeaveKind, MAX_ANTI_MOIRE_MIP_BIAS_EV, MAX_DIELECTRIC_FRESNEL,
     NYQUIST_CRITICAL_COVERAGE_PX, adapt_hosiery_spec_for_target, compute_anti_moire_mip_bias_ev,
     evaluate_hosiery_optical_sample, required_moire_filter_floor, validate_hosiery_spec,
+};
+pub use resolution_scale_and_pass_budget_bounds::{
+    MAX_RENDER_DIM_PX, MAX_RESOLUTION_SCALE_BPS, MIN_RENDER_DIM_PX, MIN_RESOLUTION_SCALE_BPS,
+    PassBudgetAllocation, RenderDowngradeTier, ScaledViewportDimensions,
+    VIEWPORT_BUDGET_KANI_HARNESS_COUNT, align_even_clamped_px_pure, allocate_pass_budgets_pure,
+    clamp_resolution_scale_bps_pure, compute_scaled_viewport_pure, target_frame_budget_us_pure,
 };
 
 /// Typed errors emitted by frame-graph DAG checks and hosiery optical validation.
