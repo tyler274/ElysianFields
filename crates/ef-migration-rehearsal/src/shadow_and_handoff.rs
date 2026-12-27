@@ -294,26 +294,27 @@ pub struct RollbackVerificationReport {
     pub state_parity_verified: bool,
 }
 
-/// Executes rollback: re-acquires exclusive writer fence for the prior system (invalidating the
-/// aborted candidate's lease), restores `active_state_bytes`, and verifies exact SHA-256 parity.
+/// Executes rollback atomically: verifies `snapshot.canonical_state_bytes` against
+/// `snapshot.state_sha256` before rotating the exclusive writer fence or mutating
+/// `active_state_bytes`, then restores `active_state_bytes` and reports exact SHA-256 parity.
 pub fn execute_clean_rollback(
     domain: StorageDomain,
     fence: &mut DomainWriterFence,
     snapshot: &CutoverRollbackSnapshot,
     active_state_bytes: &mut Vec<u8>,
 ) -> Result<RollbackVerificationReport, RehearsalError> {
-    let restored_lease = fence.acquire_exclusive(domain, snapshot.prior_holder_id.clone());
-    active_state_bytes.clear();
-    active_state_bytes.extend_from_slice(&snapshot.canonical_state_bytes);
-    let restored_sha256 = sha256_hex(active_state_bytes);
+    let restored_sha256 = sha256_hex(&snapshot.canonical_state_bytes);
     if restored_sha256 != snapshot.state_sha256 {
         return Err(RehearsalError::RollbackVerificationFailed {
             reason: format!(
-                "digest mismatch after restore: expected {}, actual {restored_sha256}",
+                "digest mismatch before restore: expected {}, actual {restored_sha256}",
                 snapshot.state_sha256
             ),
         });
     }
+    let restored_lease = fence.acquire_exclusive(domain, snapshot.prior_holder_id.clone());
+    active_state_bytes.clear();
+    active_state_bytes.extend_from_slice(&snapshot.canonical_state_bytes);
     Ok(RollbackVerificationReport {
         restored_lease,
         restored_sha256,

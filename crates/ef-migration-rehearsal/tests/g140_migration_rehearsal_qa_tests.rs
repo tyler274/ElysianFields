@@ -253,8 +253,9 @@ fn rollback_checksum_failure_shadow_mode_and_live_cutover_audit_behave_determini
     );
     assert_eq!(snapshot.state_sha256.len(), 64);
 
-    // Tampered snapshot digest fails closed with RollbackVerificationFailed.
-    let _candidate = fence.acquire_exclusive(StorageDomain::ConnectedCare, "elysian-bridge");
+    // Tampered snapshot digest fails closed atomically with RollbackVerificationFailed:
+    // neither active_bytes nor the active writer lease is mutated.
+    let candidate_lease = fence.acquire_exclusive(StorageDomain::ConnectedCare, "elysian-bridge");
     snapshot.state_sha256 = "f".repeat(64);
     let mut active_bytes = b"candidate-live-bytes".to_vec();
     let err = execute_clean_rollback(
@@ -268,6 +269,8 @@ fn rollback_checksum_failure_shadow_mode_and_live_cutover_audit_behave_determini
         err,
         RehearsalError::RollbackVerificationFailed { .. }
     ));
+    assert_eq!(active_bytes, b"candidate-live-bytes");
+    assert!(fence.verify_writer(&candidate_lease).is_ok());
 
     // LiveCutover dispatches outbound effects; ShadowZeroOutbound strictly suppresses all of them.
     let mut live_sink = OutboundEffectSink::new(ExecutionMode::LiveCutover);
