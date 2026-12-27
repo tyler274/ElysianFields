@@ -491,6 +491,43 @@ fn alt_costs_error_paths_atomicity_and_suite_determinism() {
     assert!(esc_out.exiled_graveyard_cards.is_empty());
     assert_eq!(esc_out.remaining_mana.total(), 2);
 
+    // Duplicate non-self graveyard ObjectIds must not satisfy Escape twice.
+    let escape_two = AltCostKind::Escape {
+        cost: one_generic.clone(),
+        exile_count: 2,
+    };
+    assert_eq!(
+        cast_with_escape(
+            ObjectId(5),
+            ZoneKind::Graveyard,
+            &escape_two,
+            &[ObjectId(10), ObjectId(10), ObjectId(5)],
+            CastDestination::Battlefield,
+            &pool,
+        ),
+        Err(MechanicError::InsufficientGraveyardCards {
+            required: 2,
+            available: 1,
+        })
+    );
+    assert_eq!(pool.total(), 3);
+
+    // When enough unique non-self cards exist, duplicates collapse while keeping first-seen order.
+    let esc_dedup = cast_with_escape(
+        ObjectId(5),
+        ZoneKind::Graveyard,
+        &escape_two,
+        &[ObjectId(10), ObjectId(10), ObjectId(5), ObjectId(11)],
+        CastDestination::Battlefield,
+        &pool,
+    )
+    .expect("deduplicated escape succeeds with two distinct cards");
+    assert_eq!(
+        esc_dedup.exiled_graveyard_cards,
+        vec![ObjectId(10), ObjectId(11)]
+    );
+    assert_eq!(esc_dedup.remaining_mana.total(), 2);
+
     // Wrong zones rejected for Escape, Foretell, and Adventure.
     assert!(matches!(
         cast_with_escape(

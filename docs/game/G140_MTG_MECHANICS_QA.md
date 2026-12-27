@@ -24,4 +24,6 @@ Added offline QA integration tests in `crates/ef-mtg-mechanics/tests/g140_mtg_me
 
 ## Observations
 - No bugs requiring `src/` changes were found.
-- Note: `cast_with_escape` filters out `object_id` from `graveyard_cards` without deduplicating other repeated `ObjectId`s; callers are expected to pass distinct graveyard card identifiers.
+- Resolved: `cast_with_escape` now deduplicates non-self `ObjectId` entries in
+  first-seen order via `BTreeSet` so repeated graveyard IDs cannot satisfy an
+  Escape exile cost twice. See `docs/game/G140_MTG_MECHANICS_ESCAPE_DEDUP_FIX.md`.
