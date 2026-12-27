@@ -1191,7 +1191,7 @@ impl MatchController {
             self.initialize_game_engine()?;
             self.transition_phase(MatchPhase::ActiveGame);
             format!(
-                "{player} kept {} cards; all seats ready — Game {} started",
+                "{player} kept {} cards; all seats ready - Game {} started",
                 kept.hand.len(),
                 self.game_number
             )
@@ -2557,7 +2557,7 @@ impl MatchController {
         if self.phase != MatchPhase::ActiveGame {
             return vec![UiTooltipCard {
                 headline: format!("Match phase: {:?}", self.phase),
-                body: format!("Game {} — waiting for {:?}", self.game_number, self.phase),
+                body: format!("Game {} - waiting for {:?}", self.game_number, self.phase),
                 cr_citation: String::new(),
                 tone: TooltipTone::Neutral,
                 offer_rewind: RewindOffer::Hide,
@@ -2814,10 +2814,12 @@ fn infer_land_mana_production(name: &str, identity: ColorIdentity) -> Vec<Color>
 }
 
 fn synthesize_mana_cost(mana_value: u32, color_pips: &BTreeMap<Color, u32>) -> ManaCost {
+    const MAX_SYNTHESIZED_PIPS_PER_COLOR: u32 = 64;
     let mut symbols = Vec::new();
     let mut colored_total = 0u32;
     for (&color, &count) in color_pips {
-        for _ in 0..count {
+        let bounded = count.min(MAX_SYNTHESIZED_PIPS_PER_COLOR);
+        for _ in 0..bounded {
             symbols.push(ef_mtg_rules::ManaSymbol::Colored(color));
             colored_total = colored_total.saturating_add(1);
         }
@@ -2849,7 +2851,7 @@ fn format_mana_cost(cost: &ManaCost) -> String {
 
 fn parse_type_tags(type_line: &str) -> Vec<String> {
     type_line
-        .split(['—', '-'])
+        .split(['\u{2014}', '-'])
         .next()
         .unwrap_or(type_line)
         .split_whitespace()

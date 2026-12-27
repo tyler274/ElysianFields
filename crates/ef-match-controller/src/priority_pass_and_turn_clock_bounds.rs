@@ -477,6 +477,9 @@ impl PriorityClockRing {
     pub fn eliminated_mask(&self) -> u8 {
         let mut mask = 0u8;
         for (idx, clock) in self.clocks.iter().enumerate() {
+            if idx >= MAX_MATCH_SEATS {
+                break;
+            }
             if clock.eliminated {
                 mask |= 1u8 << idx;
             }
@@ -528,7 +531,10 @@ impl PriorityClockRing {
     /// Returns [`PriorityClockError::NoAliveSeats`] if all seats are eliminated.
     pub fn reset_priority_to_active(&mut self) -> Result<usize, PriorityClockError> {
         let mask = self.eliminated_mask();
-        let target = if (mask & (1u8 << self.active_seat)) == 0 {
+        let target = if self.active_seat < self.seat_count
+            && self.active_seat < MAX_MATCH_SEATS
+            && (mask & (1u8 << self.active_seat)) == 0
+        {
             self.active_seat
         } else {
             next_active_seat_in_ring(self.active_seat, self.seat_count, mask)
