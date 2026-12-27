@@ -6,6 +6,7 @@
 
 pub mod fuzzer;
 pub mod oracles;
+pub mod privacy_oracles;
 pub mod state_diff;
 pub mod suite;
 
@@ -16,6 +17,14 @@ pub use oracles::{
     OracleResult, run_cross_seed_replay_oracle, run_direct_vs_rewind_oracle,
     run_layer_solver_vs_bruteforce_oracle, run_preview_vs_execution_oracle,
     run_server_vs_redacted_client_oracle,
+};
+pub use privacy_oracles::{
+    AuthoritativeMatchSnapshot, AuthoritativeSeatState, COMMANDER_POD_SEATS, ClientMatchProjection,
+    ClientSeatProjection, DecklistExposureMode, MAX_REPLAY_STEPS, MAX_SEAT_INDEX, OracleMismatch,
+    OracleMismatchSeverity, OracleViewer, ParityGateVerdict, ReplayStabilityConfig,
+    ReplayStabilityError, ReplayStabilityReport, SeatParityReport, bounded_replay_digest_pair,
+    check_seed_replay_stability, classify_seat_redaction_leak, compare_seat_redacted_parity,
+    digest_sorted_card_ids, evaluate_parity_gate, field_code, project_redacted_client_view,
 };
 pub use state_diff::{
     DivergenceSeverity, StateDivergence, diff_json_values, escape_json_pointer_token,
