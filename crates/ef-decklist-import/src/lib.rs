@@ -18,6 +18,7 @@ pub mod commander_partner_and_gem_tags;
 pub mod detect;
 pub mod export;
 pub mod normalize;
+pub mod parser_bounds_and_preaudit;
 pub mod parsers;
 pub mod showcase;
 pub mod slots;
@@ -36,6 +37,13 @@ pub use commander_partner_and_gem_tags::{
 pub use detect::detect_format;
 pub use export::export_decklist;
 pub use normalize::normalize_card_name;
+pub use parser_bounds_and_preaudit::{
+    COMMANDER_IMPORT_DECK_SIZE, CommanderPreAuditReport, IMPORT_AUDIT_KANI_HARNESS_COUNT,
+    ImportAuditCard, ImportBoundsError, ImportBoundsSummary, MAX_IMPORT_BYTES, MAX_IMPORT_LINES,
+    MAX_LINE_QUANTITY, check_import_input_bounds_pure, fold_duplicate_entries,
+    is_card_ci_within_commander_pure, is_valid_line_quantity_pure, preaudit_commander_import,
+    validate_raw_decklist_bounds,
+};
 pub use parsers::mtggoldfish::{export_mtggoldfish_text, parse_mtggoldfish_text};
 pub use showcase::{ShowcaseFormatSummary, ShowcaseReport, showcase_import_report};
 pub use slots::{
