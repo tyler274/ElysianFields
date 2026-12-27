@@ -21,11 +21,11 @@ Pure-ASCII QA verification for `crates/m1-streaming-perf` covering streaming byt
    - `VirtualizedWindow` rejecting non-finite/zero viewport geometry, ignoring non-finite scroll deltas, clamping negative infinity scroll offset to `0.0`, and bounding `visible_range`.
 3. `latency_distribution_stats_and_edge_cases`:
    - `LatencyDistributionUs::from_samples` for empty input, single sample, unsorted 11-sample input verifying `p50_us`, `p95_us`, `p99_us`, `max_us`, `mean_us`, and strict `> 50_000.0` stall counting.
-   - Deterministic `f64::total_cmp` handling of `f64::NAN` samples without panicking.
+   - Non-finite sample filtering (`NaN`, `+Inf`, `-Inf`) and zeroed fallback when no finite samples remain.
 
 ## Notes
 
-- `LatencyDistributionUs::from_samples` sorts samples with `f64::total_cmp`, placing `NaN` at the end so `max_us` and `mean_us` become `NaN` when any sample is `NaN` (no panic).
+- `LatencyDistributionUs::from_samples` retains only finite samples (`v.is_finite()`) before sorting and aggregating, preventing `NaN`/`+-Inf` from poisoning `mean_us`/`max_us`, and returns the zeroed empty distribution when none remain.
 - `m1-streaming-perf` contains no standalone hash digest function.
 
 ## Gate Results (Offline, Locked, `CARGO_BUILD_JOBS=2`)

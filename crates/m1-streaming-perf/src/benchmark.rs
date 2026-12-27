@@ -59,9 +59,10 @@ pub struct LatencyDistributionUs {
 }
 
 impl LatencyDistributionUs {
-    /// Computes percentile statistics from raw microsecond samples.
+    /// Computes percentile statistics from raw microsecond samples, ignoring non-finite values.
     #[must_use]
     pub fn from_samples(mut samples_us: Vec<f64>) -> Self {
+        samples_us.retain(|v| v.is_finite());
         if samples_us.is_empty() {
             return Self {
                 sample_count: 0,

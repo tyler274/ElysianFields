@@ -244,10 +244,22 @@ fn latency_distribution_stats_and_edge_cases() {
     assert!((dist.mean_us - (345_000.0 / 11.0)).abs() < 1e-6);
     assert_eq!(dist.stalls_over_50ms, 2);
 
-    // Non-finite samples sort deterministically via f64::total_cmp without panicking.
-    let non_finite = LatencyDistributionUs::from_samples(vec![100.0, f64::NAN, 200.0]);
-    assert_eq!(non_finite.sample_count, 3);
-    assert!(non_finite.max_us.is_nan());
-    assert!(non_finite.mean_us.is_nan());
-    assert_eq!(non_finite.stalls_over_50ms, 0);
+    // Non-finite samples (NaN, +Inf, -Inf) are filtered out cleanly without poisoning stats.
+    let mixed = LatencyDistributionUs::from_samples(vec![
+        100.0,
+        f64::NAN,
+        f64::INFINITY,
+        200.0,
+        f64::NEG_INFINITY,
+    ]);
+    assert_eq!(mixed.sample_count, 2);
+    assert_eq!(mixed.p50_us, 200.0);
+    assert_eq!(mixed.max_us, 200.0);
+    assert_eq!(mixed.mean_us, 150.0);
+    assert_eq!(mixed.stalls_over_50ms, 0);
+
+    // Only non-finite samples produce the safe zeroed empty distribution.
+    let all_non_finite =
+        LatencyDistributionUs::from_samples(vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY]);
+    assert_eq!(all_non_finite, empty);
 }
