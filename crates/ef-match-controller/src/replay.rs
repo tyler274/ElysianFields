@@ -92,7 +92,14 @@ pub fn replay_transcript(transcript: &MatchTranscript) -> Result<ReplayVerificat
         });
     }
 
-    let viewer = transcript.config.seat_order[0];
+    let viewer = transcript
+        .config
+        .seat_order
+        .first()
+        .copied()
+        .ok_or_else(|| MatchError::InvalidConfig {
+            reason: "match requires at least two seats".to_owned(),
+        })?;
     let state_digest = controller.state_digest()?;
     let frame_digest = controller.frame_digest(viewer)?;
 

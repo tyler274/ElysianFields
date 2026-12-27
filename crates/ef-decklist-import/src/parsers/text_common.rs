@@ -330,8 +330,9 @@ pub fn extract_set_and_collector(input: &str) -> (String, Option<String>, Option
 fn looks_like_collector_number(s: &str) -> bool {
     !s.contains(' ')
         && s.len() <= 16
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '★' || c == 's' || c == 'p')
+        && s.chars().all(|c| {
+            c.is_ascii_alphanumeric() || c == '-' || c == '\u{2605}' || c == 's' || c == 'p'
+        })
         && s.bytes().any(|b| b.is_ascii_digit())
 }
 
@@ -419,8 +420,8 @@ pub fn parse_rich_card_line(raw_line: &str, line_number: usize) -> Option<Parsed
 #[must_use]
 pub fn parse_edhrec_category_header(line: &str) -> Option<String> {
     let trimmed = line.trim();
-    let open = trimmed.rfind('(')?;
     let stripped = trimmed.strip_suffix(')')?;
+    let open = stripped.rfind('(')?;
     let count_str = stripped[open + 1..].trim();
     if count_str.is_empty() || !count_str.bytes().all(|b| b.is_ascii_digit()) {
         return None;
