@@ -24,6 +24,7 @@
 use thiserror::Error;
 
 pub mod avbd;
+pub mod formal_proofs;
 pub mod garter_strap;
 pub mod jiggle;
 pub mod ogc;

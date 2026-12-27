@@ -1,0 +1,44 @@
+#![forbid(unsafe_code)]
+//! Pure-Rust extraction loot, permanent lapidary grimoire, fixed-point optical
+//! card ascendancy, opt-in unanimous ante escrow, and unlosable starter deck
+//! floor for Elysian Fields.
+//!
+//! Core guarantees:
+//! - Learned lapidary designs in `LapidaryGrimoire` are monotonic and
+//!   append-only: there is no removal API, and raid wipes or ante losses never
+//!   erase a learned design.
+//! - Rough minerals live in `ExtractionSatchel`: unsecured raid-satchel lots
+//!   drop on wipe/betrayal, while fixed-capacity safe-pocket slots and secured
+//!   stash lots survive.
+//! - Optical ascendancy uses deterministic fixed-point integer basis points
+//!   (`0..=10_000`) with zero floating-point drift across native and wasm32.
+//! - Opt-in ante is disabled by default and requires unanimous consent from
+//!   every wagering seat before escrow can lock or settle.
+//! - Starter decks carry `CardProvenance::SoulboundStarter` and are immune to
+//!   ante, trade, theft, betrayal, drop, or sacrifice, keeping every player's
+//!   legal starter deck floor at `>= 1`.
+
+pub mod ante;
+pub mod ascendancy;
+pub mod collection;
+pub mod formal_proofs;
+pub mod model;
+
+pub use ante::{
+    AnteError, AnteEscrow, AntePolicy, AnteProposal, EscrowState, SeatId, SettlementLedger,
+    SettlementReason, TransferEntry, WagerEnforcement, WagerEnforcementKind, WagerStake,
+};
+pub use ascendancy::{
+    AscendancyGrade, AscendancyScore, AscendancyStatBonus, AscendancyWeightsBps, BPS_SCALE,
+    EffectiveCardStats, ForgedVariantCard, FormatLegalityMode, MaterialTier, OpticalMetricsBps,
+    carat_bonus_bps, compute_ascendancy_score, compute_ascendancy_score_with_weights,
+    normalize_for_format,
+};
+pub use collection::{ForgeError, PlayerVault, StarterDeckRecord, VaultError, forge_card_at_bench};
+pub use formal_proofs::LAPIDARY_KANI_HARNESS_COUNT;
+pub use model::{
+    CardProvenance, ExtractionSatchel, ExtractionZoneKind, LapidaryGrimoire, LearnedDesignId,
+    LearnedDesignRecord, MAX_DEFAULT_SAFE_POCKET, MAX_SAFE_POCKET_CAPACITY, MineralGrade,
+    MineralSpecies, OwnedCard, RaidLossReason, RoughMineralLot, SatchelError, TransferAction,
+    WipeOutcome,
+};

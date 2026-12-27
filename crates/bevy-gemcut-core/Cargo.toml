@@ -1,0 +1,15 @@
+[package]
+name = "bevy-gemcut-core"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room pure-Rust gemcutting CAD parser, 3D half-space polyhedron solver, spectral raytracer, angle optimizer, and mesh exporter."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

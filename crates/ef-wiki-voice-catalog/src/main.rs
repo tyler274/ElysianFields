@@ -11,8 +11,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use ef_wiki_voice_catalog::{
     DistributionProfile, HarvestPolicy, MIN_POLITE_DELAY_MS, NormalizationSpec, VoiceCatalogError,
     VoiceCatalogManifest, WikiFranchise, all_source_descriptors, audit_catalog,
-    build_ffmpeg_command, format_audit_text, format_ffmpeg_command_text, format_harvest_plan_text,
-    format_sources_text, plan_harvest, to_ascii_display,
+    audit_hsr_cast_manifest, build_ffmpeg_command, find_missing_onboarding_speakers,
+    format_audit_text, format_ffmpeg_command_text, format_harvest_plan_text,
+    format_hsr_manifest_audit_text, format_sources_text, generate_hydrated_onboarding_stubs,
+    parse_hsr_cast_manifest_yaml, plan_harvest, render_onboarding_stubs_yaml, to_ascii_display,
 };
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -112,6 +114,19 @@ enum Commands {
         format: OutputFormat,
     },
 
+    /// Audit an hsr_by_brando audio/cast_manifest.yaml file read-only without external YAML crates.
+    AuditHsrManifest {
+        /// Path to `cast_manifest.yaml`.
+        #[arg(long)]
+        manifest: PathBuf,
+        /// Include clean-room Commercial onboarding stubs for the 7 newly hydrated speakers.
+        #[arg(long)]
+        include_stubs: bool,
+        /// Output format (pure-ASCII text or JSON).
+        #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+        format: OutputFormat,
+    },
+
     /// Generate a shell-injection-safe 24 kHz mono PCM WAV ffmpeg argv spec.
     NormalizeCmd {
         /// Input audio file path.
@@ -189,6 +204,54 @@ fn run() -> Result<bool, String> {
             match format {
                 OutputFormat::Text => print!("{}", format_audit_text(&report)),
                 OutputFormat::Json => emit_json(&report)?,
+            }
+            Ok(ok)
+        }
+        Commands::AuditHsrManifest {
+            manifest,
+            include_stubs,
+            format,
+        } => {
+            let raw = fs::read_to_string(&manifest).map_err(|err| {
+                format!(
+                    "failed to read HSR cast manifest '{}': {}",
+                    to_ascii_display(&manifest.display().to_string()),
+                    to_ascii_display(&err.to_string())
+                )
+            })?;
+            let parsed = parse_hsr_cast_manifest_yaml(&raw)
+                .map_err(|err| to_ascii_display(&err.to_string()))?;
+            let report = audit_hsr_cast_manifest(&parsed);
+            let stubs = generate_hydrated_onboarding_stubs();
+            let missing = find_missing_onboarding_speakers(&parsed, &stubs);
+            let ok = report.ok;
+            match format {
+                OutputFormat::Text => {
+                    print!("{}", format_hsr_manifest_audit_text(&report));
+                    println!(
+                        "Missing hydrated onboarding speakers ({}): {}",
+                        missing.len(),
+                        missing.join(", ")
+                    );
+                    if include_stubs {
+                        print!("{}", render_onboarding_stubs_yaml(&stubs));
+                    }
+                }
+                OutputFormat::Json => {
+                    let payload = if include_stubs {
+                        serde_json::json!({
+                            "report": report,
+                            "missing_onboarding_speakers": missing,
+                            "onboarding_stubs": stubs,
+                        })
+                    } else {
+                        serde_json::json!({
+                            "report": report,
+                            "missing_onboarding_speakers": missing,
+                        })
+                    };
+                    emit_json(&payload)?;
+                }
             }
             Ok(ok)
         }

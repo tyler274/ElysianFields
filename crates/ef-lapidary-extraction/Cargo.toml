@@ -1,0 +1,15 @@
+[package]
+name = "ef-lapidary-extraction"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust extraction loot, permanent lapidary grimoire, optical card ascendancy, opt-in unanimous ante escrow, and unlosable starter deck floor."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
