@@ -1,0 +1,15 @@
+[package]
+name = "ef-live-settings"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room pure-Rust zero-restart live settings, profiled VRAM budget meter, FPS bottleneck predictor, auto-tuner, and 15-second display revert state machine."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -2495,6 +2495,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-art-pipeline-manifest"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-asset-baker"
 version = "0.1.0"
 dependencies = [
@@ -3961,6 +3971,15 @@ dependencies = [
  "ef-commander-full-corpus",
  "ef-mtg-catalog-scale",
  "ef-release-packager",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-live-settings"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
