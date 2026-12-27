@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod custom_banlist_and_color_identity_bounds;
 pub mod formats;
 pub mod overrides;
 pub mod showcase;
@@ -12,6 +13,13 @@ pub mod validator;
 pub use catalog::{
     ascii_safe_display_text, default_extended_catalog, hybrid_pairs_for_card,
     matches_color_identity,
+};
+pub use custom_banlist_and_color_identity_bounds::{
+    BanlistOverrideDecision, BanlistOverrideFlags, COMMANDER_EXACT_DECK_SIZE,
+    CUSTOM_BANLIST_CI_KANI_HARNESS_COUNT, CommanderDeckCardEntry, CommanderValidationError,
+    WUBRG_COLOR_MASK_MAX, evaluate_card_banlist_override, is_card_playable_under_override,
+    is_color_identity_subset_pure, normalize_wubrg_mask_pure, offending_color_bits_pure,
+    resolve_rule0_banlist_override_pure, validate_commander_100_singleton_and_ci,
 };
 pub use formats::{
     ColorIdentityPolicy, CommanderMode, CommanderPolicy, DeckSizePolicy, FormatId, FormatRuleset,

@@ -22,6 +22,7 @@
 pub mod base32;
 pub mod codec;
 pub mod crc32;
+pub mod deck_diff_conservation_and_export_bounds;
 pub mod diff;
 pub mod digest;
 pub mod error;
@@ -32,6 +33,12 @@ pub use codec::{
     MAX_CARD_NAME_BYTES, MAX_CARD_QUANTITY, MAX_DECK_NAME_BYTES, MAX_ENTRIES, MAX_PAYLOAD_BYTES,
     MAX_SHARE_CODE_LEN, SHARE_CODE_PREFIX, SHARE_CODE_VERSION, canonicalize_deck,
     decode_share_code, encode_share_code,
+};
+pub use deck_diff_conservation_and_export_bounds::{
+    DIFF_EXPORT_KANI_HARNESS_COUNT, DeckExportTarget, DiffExportError, MAX_EXPORT_CARD_QTY,
+    MAX_EXPORT_LINE_BYTES, MAX_EXPORT_LINES, SimpleDeckEntry, SymmetricDeckDiff,
+    compute_symmetric_deck_diff, diff_qty_conservation_pure, format_bounded_deck_export,
+    is_sanitized_export_safe_pure, sanitize_export_card_name,
 };
 pub use diff::{diff_decks, render_diff_text, verify_diff_digest};
 pub use digest::{fnv1a_64, json_digest};

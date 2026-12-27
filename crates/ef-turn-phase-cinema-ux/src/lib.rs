@@ -15,6 +15,7 @@ pub mod emote;
 pub mod error;
 pub mod flight;
 pub mod phase_rail;
+pub mod phase_transition_and_stop_clock_bounds;
 pub mod showcase;
 pub mod state;
 
@@ -32,6 +33,13 @@ pub use flight::{
 pub use phase_rail::{
     AutoPassMode, NextStop, PhaseRailSlotView, PhaseRailState, PhaseRailStep, SeatId,
     SeatPhaseStops, SlotStopPin, SlotTimeline, StopPinScope, StopReason,
+};
+pub use phase_transition_and_stop_clock_bounds::{
+    MAX_EXTRA_TURN_QUEUE, MAX_STANDARD_TRANSITION_MS, MTG_TURN_STEP_COUNT, MtgTurnStep12,
+    REDUCED_MOTION_TRANSITION_MS, SkipPhaseFlags, TURN_PHASE_BOUNDS_KANI_HARNESS_COUNT,
+    TurnFsmState, TurnTransitionClockError, TurnTransitionSpec, advance_turn_step_pure,
+    effective_transition_duration_ms_pure, enqueue_extra_turn_pure, new_turn_fsm_state,
+    turn_transition_digest,
 };
 pub use showcase::{
     TurnPhaseCinemaShowcase, showcase_turn_phase_cinema_ux, showcase_turn_phase_cinema_ux_json,
