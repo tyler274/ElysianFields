@@ -528,7 +528,7 @@ pub fn all_layouts_sample() -> Vec<RawImportCard> {
 }
 
 fn synthesize_template_card(ordinal: usize) -> RawImportCard {
-    let template = &LAYOUT_TEMPLATES[(ordinal - 100) % LAYOUT_TEMPLATES.len()];
+    let template = &LAYOUT_TEMPLATES[ordinal.saturating_sub(100) % LAYOUT_TEMPLATES.len()];
     let color = COLORS[ordinal % COLORS.len()];
     let color_identity = vec![color.to_owned()];
     let card_name = format!("{} #{:05}", template.stem, ordinal);
