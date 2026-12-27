@@ -1,4 +1,4 @@
-//! CR 613.8 continuous-effect dependency graph solver across Layers 1–7d.
+//! CR 613.8 continuous-effect dependency graph solver across Layers 1-7d.
 //!
 //! Within each layer, explicit `depends_on` edges are resolved via deterministic
 //! Kahn topological sort ordered by `(timestamp, id)`. Cycles (CR 613.8b, such as
