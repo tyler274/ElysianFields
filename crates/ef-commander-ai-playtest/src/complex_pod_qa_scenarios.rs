@@ -245,6 +245,7 @@ pub const fn hypergeom_at_least_one_bps(population: u32, hits: u32, draws: u32) 
 
     let mut num: u128 = 1;
     let mut den: u128 = 1;
+    let mut overflowed = false;
     let mut i: u32 = 0;
     while i < clamped_draws {
         let step_num = (misses - i) as u128;
@@ -255,15 +256,38 @@ pub const fn hypergeom_at_least_one_bps(population: u32, hits: u32, draws: u32) 
         let g2 = gcd_u128(num, step_den);
         let red_num = num / g2;
         let red_step_den = step_den / g2;
-        num = red_num.saturating_mul(red_step_num);
-        den = red_den.saturating_mul(red_step_den);
+        match (
+            red_num.checked_mul(red_step_num),
+            red_den.checked_mul(red_step_den),
+        ) {
+            (Some(next_num), Some(next_den)) => {
+                num = next_num;
+                den = next_den;
+            }
+            _ => {
+                overflowed = true;
+                break;
+            }
+        }
         i += 1;
     }
 
-    if den == 0 {
+    let miss_bps = if overflowed {
+        const SCALE: u128 = 1_000_000_000_000_000_000;
+        let mut scaled = SCALE;
+        let mut j: u32 = 0;
+        while j < clamped_draws {
+            let step_num = (misses - j) as u128;
+            let step_den = (population - j) as u128;
+            scaled = (scaled.saturating_mul(step_num)) / step_den;
+            j += 1;
+        }
+        scaled.saturating_mul(SCORE_MAX_BPS as u128) / SCALE
+    } else if let Some(val) = num.saturating_mul(SCORE_MAX_BPS as u128).checked_div(den) {
+        val
+    } else {
         return SCORE_MAX_BPS;
-    }
-    let miss_bps = num.saturating_mul(SCORE_MAX_BPS as u128) / den;
+    };
     let clamped_miss = if miss_bps > SCORE_MAX_BPS as u128 {
         SCORE_MAX_BPS
     } else {
