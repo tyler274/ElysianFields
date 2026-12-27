@@ -5,6 +5,7 @@ pub mod ante_consensus_handshake;
 pub mod auto_pass_and_visibility;
 pub mod emotes;
 pub mod lobby_privacy_bracket_and_ante_audit;
+pub mod lobby_visibility_rule0_and_ready_bounds;
 pub mod reconnect;
 pub mod redaction;
 pub mod room;
@@ -34,6 +35,11 @@ pub use lobby_privacy_bracket_and_ante_audit::{
     MIN_COMMANDER_BRACKET, SeatBracketEntry, ante_enabled_pure, bracket_rank_pure,
     evaluate_lobby_ante_consensus, evaluate_lobby_bracket_advisory,
     evaluate_lobby_privacy_mask_for_viewer, is_valid_bracket_number_pure,
+};
+pub use lobby_visibility_rule0_and_ready_bounds::{
+    HostActionKind, LobbyBoundsError, LobbyLaunchGuardState, MAX_POD_SEATS, MIN_POD_SEATS,
+    authorize_host_action_pure, can_launch_pod_pure, can_viewer_inspect_decklist_pure,
+    full_seat_mask_pure, validate_pod_seat_count_pure,
 };
 pub use reconnect::{
     CatchUpPacket, ReconnectError, ReconnectTicket, ResumeTokenStore, build_reconnect_catchup,
