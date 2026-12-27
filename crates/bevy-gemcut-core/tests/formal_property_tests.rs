@@ -2,8 +2,9 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy_gemcut_core::formal_proofs::{
     GEMCUT_KANI_HARNESS_COUNT, max_critical_angle_rad, model_beer_lambert_transmittance,
-    model_cauchy_ri, model_critical_angle_rad, model_facet_normal, model_fresnel_unpolarized,
-    vec3_norm_sq,
+    model_bilinear_relief_depth, model_cauchy_ri, model_clamp_relief_depth,
+    model_critical_angle_rad, model_facet_normal, model_fresnel_unpolarized, model_intaglio_normal,
+    model_intaglio_parallax, vec3_norm_sq,
 };
 use bevy_gemcut_core::{
     beer_lambert_transmittance, critical_angle_rad, facet_normal, fresnel_unpolarized,
@@ -12,7 +13,7 @@ use bevy_gemcut_core::{
 
 #[test]
 fn kani_harness_count_matches_contract() {
-    assert_eq!(GEMCUT_KANI_HARNESS_COUNT, 5);
+    assert_eq!(GEMCUT_KANI_HARNESS_COUNT, 8);
     assert!((max_critical_angle_rad() - FRAC_PI_2).abs() < 1.0e-6);
 }
 
@@ -116,4 +117,40 @@ fn property_cauchy_dispersion_monotonicity() {
             assert!((n64 - f64::from(n)).abs() < 1.0e-4);
         }
     }
+}
+
+#[test]
+fn property_intaglio_relief_depth_bounds() {
+    assert_eq!(model_clamp_relief_depth(f32::NAN), 0.0);
+    assert_eq!(model_clamp_relief_depth(f32::INFINITY), 0.0);
+    assert_eq!(model_clamp_relief_depth(-2.5), 0.0);
+    assert_eq!(model_clamp_relief_depth(3.5), 1.0);
+    for a in [-0.2_f32, 0.0, 0.5, 1.0, 1.4] {
+        for b in [0.0_f32, 0.3, 0.9, 1.2] {
+            for t in [0.0_f32, 0.25, 0.5, 0.75, 1.0, f32::NAN] {
+                let d = model_bilinear_relief_depth(a, b, b, a, t, 1.0 - t);
+                assert!(d.is_finite() && (0.0..=1.0).contains(&d));
+            }
+        }
+    }
+}
+
+#[test]
+fn property_intaglio_normal_and_parallax_bounds() {
+    for gx in [-4.0_f32, -1.0, 0.0, 1.0, 4.0, f32::NAN] {
+        for gy in [-4.0_f32, 0.0, 2.0, f32::INFINITY] {
+            let n = model_intaglio_normal(gx, gy, 1.5);
+            assert!(n[0].is_finite() && n[1].is_finite() && n[2].is_finite());
+            assert!(n[2] > 0.0);
+            let len_sq = vec3_norm_sq(n);
+            assert!((0.999..=1.001).contains(&len_sq));
+        }
+    }
+
+    let p_quartz = model_intaglio_parallax(0.45, -0.25, 1.544, 0.5);
+    let p_diamond = model_intaglio_parallax(0.45, -0.25, 2.417, 0.5);
+    assert!(p_quartz[0].abs() <= 0.5 && p_quartz[1].abs() <= 0.5);
+    assert!(p_diamond[0].abs() <= 0.5 && p_diamond[1].abs() <= 0.5);
+    assert!(p_diamond[0].abs() < p_quartz[0].abs());
+    assert!(p_diamond[1].abs() < p_quartz[1].abs());
 }

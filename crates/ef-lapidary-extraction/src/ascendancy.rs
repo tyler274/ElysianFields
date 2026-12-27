@@ -244,6 +244,101 @@ pub struct AscendancyStatBonus {
     pub shimmer_tier: u8,
 }
 
+/// Peak gemstone carving tier mapped from [`AscendancyGrade`], master intaglio
+/// schematic ownership, and measured fixed-point optics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntaglioTier {
+    /// No incised intaglio carving (`Raw` through `Radiant`).
+    None,
+    /// Front-table incised signet emblem (`Prismatic`).
+    FrontSignetIntaglio,
+    /// Reverse-pavilion character bust or emblem viewed through the table (`Flawless`).
+    ReverseCharacterIntaglio,
+    /// Reverse-carved relief behind a magnifying convex cabochon dome
+    /// (`Flawless` + permanently learned Master Intaglio Schematic + high optics).
+    EssexCrystalMasterwork,
+}
+
+impl IntaglioTier {
+    /// Minimum ISO basis-point threshold for `EssexCrystalMasterwork`.
+    pub const ESSEX_MIN_ISO_BPS: u16 = 9_000;
+    /// Minimum COS basis-point threshold for `EssexCrystalMasterwork`.
+    pub const ESSEX_MIN_COS_BPS: u16 = 9_000;
+    /// Minimum Fire basis-point threshold for `EssexCrystalMasterwork`.
+    pub const ESSEX_MIN_FIRE_BPS: u16 = 8_500;
+    /// Maximum tolerated windowing penalty BPS for `EssexCrystalMasterwork`.
+    pub const ESSEX_MAX_WINDOWING_BPS: u16 = 500;
+
+    /// Maps an [`AscendancyGrade`], master-schematic flag, and optical metrics
+    /// to its deterministic Peak [`IntaglioTier`].
+    #[must_use]
+    pub const fn from_ascendancy(
+        grade: AscendancyGrade,
+        has_master_schematic: bool,
+        optics: OpticalMetricsBps,
+    ) -> Self {
+        let m = optics.clamped();
+        match grade {
+            AscendancyGrade::Raw
+            | AscendancyGrade::Cut
+            | AscendancyGrade::Faceted
+            | AscendancyGrade::Radiant => Self::None,
+            AscendancyGrade::Prismatic => Self::FrontSignetIntaglio,
+            AscendancyGrade::Flawless => {
+                if has_master_schematic
+                    && m.iso_bps >= Self::ESSEX_MIN_ISO_BPS
+                    && m.cos_bps >= Self::ESSEX_MIN_COS_BPS
+                    && m.fire_bps >= Self::ESSEX_MIN_FIRE_BPS
+                    && m.windowing_penalty_bps <= Self::ESSEX_MAX_WINDOWING_BPS
+                {
+                    Self::EssexCrystalMasterwork
+                } else {
+                    Self::ReverseCharacterIntaglio
+                }
+            }
+        }
+    }
+
+    /// Numeric tier rank (`0` = `None`, `3` = `EssexCrystalMasterwork`).
+    #[must_use]
+    pub const fn rank(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::FrontSignetIntaglio => 1,
+            Self::ReverseCharacterIntaglio => 2,
+            Self::EssexCrystalMasterwork => 3,
+        }
+    }
+
+    /// Canonical lowercase identifier slug.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::FrontSignetIntaglio => "front_signet_intaglio",
+            Self::ReverseCharacterIntaglio => "reverse_character_intaglio",
+            Self::EssexCrystalMasterwork => "essex_crystal_masterwork",
+        }
+    }
+
+    /// Returns `true` when the carving is placed on the reverse pavilion face.
+    #[must_use]
+    pub const fn is_reverse_carved(self) -> bool {
+        matches!(
+            self,
+            Self::ReverseCharacterIntaglio | Self::EssexCrystalMasterwork
+        )
+    }
+
+    /// Returns `true` when unlocking this tier requires a permanent Master
+    /// Intaglio Schematic in [`crate::model::LapidaryGrimoire`].
+    #[must_use]
+    pub const fn requires_master_schematic(self) -> bool {
+        matches!(self, Self::EssexCrystalMasterwork)
+    }
+}
+
 /// Complete deterministic output of the optical ascendancy formula.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AscendancyScore {
@@ -427,6 +522,14 @@ impl ForgedVariantCard {
     #[must_use]
     pub fn normalize_for_format(&self, format_allows_forged: bool) -> EffectiveCardStats {
         normalize_for_format(self, format_allows_forged)
+    }
+
+    /// Resolves this forged card's Peak [`IntaglioTier`] based on its
+    /// ascendancy grade, measured optics, and whether the owner holds an
+    /// Essex-capable Master Intaglio Schematic in their grimoire.
+    #[must_use]
+    pub const fn intaglio_tier(&self, has_master_schematic: bool) -> IntaglioTier {
+        IntaglioTier::from_ascendancy(self.score.grade, has_master_schematic, self.optics)
     }
 }
 

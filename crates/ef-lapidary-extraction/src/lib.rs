@@ -30,15 +30,15 @@ pub use ante::{
 };
 pub use ascendancy::{
     AscendancyGrade, AscendancyScore, AscendancyStatBonus, AscendancyWeightsBps, BPS_SCALE,
-    EffectiveCardStats, ForgedVariantCard, FormatLegalityMode, MaterialTier, OpticalMetricsBps,
-    carat_bonus_bps, compute_ascendancy_score, compute_ascendancy_score_with_weights,
-    normalize_for_format,
+    EffectiveCardStats, ForgedVariantCard, FormatLegalityMode, IntaglioTier, MaterialTier,
+    OpticalMetricsBps, carat_bonus_bps, compute_ascendancy_score,
+    compute_ascendancy_score_with_weights, normalize_for_format,
 };
 pub use collection::{ForgeError, PlayerVault, StarterDeckRecord, VaultError, forge_card_at_bench};
 pub use formal_proofs::LAPIDARY_KANI_HARNESS_COUNT;
 pub use model::{
     CardProvenance, ExtractionSatchel, ExtractionZoneKind, LapidaryGrimoire, LearnedDesignId,
-    LearnedDesignRecord, MAX_DEFAULT_SAFE_POCKET, MAX_SAFE_POCKET_CAPACITY, MineralGrade,
-    MineralSpecies, OwnedCard, RaidLossReason, RoughMineralLot, SatchelError, TransferAction,
-    WipeOutcome,
+    LearnedDesignRecord, MAX_DEFAULT_SAFE_POCKET, MAX_SAFE_POCKET_CAPACITY,
+    MasterIntaglioSchematicId, MasterIntaglioSchematicRecord, MineralGrade, MineralSpecies,
+    OwnedCard, RaidLossReason, RoughMineralLot, SatchelError, TransferAction, WipeOutcome,
 };

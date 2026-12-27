@@ -143,14 +143,55 @@ impl LearnedDesignRecord {
     }
 }
 
-/// Monotonic, append-only permanent archive of learned lapidary designs.
+/// Strongly typed identifier for a permanently learned Master Intaglio Schematic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct MasterIntaglioSchematicId(pub u64);
+
+/// Metadata for a permanently unlocked Master Intaglio Schematic used to carve
+/// reverse-pavilion character busts and Essex crystal masterworks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MasterIntaglioSchematicRecord {
+    pub id: MasterIntaglioSchematicId,
+    pub name: String,
+    pub subject_slug: String,
+    pub min_grade: AscendancyGrade,
+    pub essex_capable: bool,
+    pub acquired_tick: u64,
+}
+
+impl MasterIntaglioSchematicRecord {
+    /// Creates a new Master Intaglio Schematic record.
+    #[must_use]
+    pub fn new(
+        id: MasterIntaglioSchematicId,
+        name: impl Into<String>,
+        subject_slug: impl Into<String>,
+        min_grade: AscendancyGrade,
+        essex_capable: bool,
+        acquired_tick: u64,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            subject_slug: subject_slug.into(),
+            min_grade,
+            essex_capable,
+            acquired_tick,
+        }
+    }
+}
+
+/// Monotonic, append-only permanent archive of learned lapidary designs and
+/// Master Intaglio Schematics.
 ///
 /// By construction this type exposes zero removal, clear, drain, or overwrite
-/// methods. Once a design is recorded via [`Self::learn`], it remains present
-/// across raid wipes, betrayals, defeats, and ante losses.
+/// methods. Once a design or schematic is recorded, it remains present across
+/// raid wipes, betrayals, defeats, and ante losses.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LapidaryGrimoire {
     designs: BTreeMap<LearnedDesignId, LearnedDesignRecord>,
+    #[serde(default)]
+    intaglio_schematics: BTreeMap<MasterIntaglioSchematicId, MasterIntaglioSchematicRecord>,
 }
 
 impl LapidaryGrimoire {
@@ -159,6 +200,7 @@ impl LapidaryGrimoire {
     pub fn new() -> Self {
         Self {
             designs: BTreeMap::new(),
+            intaglio_schematics: BTreeMap::new(),
         }
     }
 
@@ -174,10 +216,27 @@ impl LapidaryGrimoire {
         true
     }
 
+    /// Permanently learns a Master Intaglio Schematic if it is not already
+    /// present. Returns `true` when newly inserted and `false` when already
+    /// known. Existing records are never overwritten or removed.
+    pub fn learn_intaglio_schematic(&mut self, record: MasterIntaglioSchematicRecord) -> bool {
+        if self.intaglio_schematics.contains_key(&record.id) {
+            return false;
+        }
+        let _ = self.intaglio_schematics.insert(record.id, record);
+        true
+    }
+
     /// Returns `true` if `id` has been permanently learned.
     #[must_use]
     pub fn contains(&self, id: LearnedDesignId) -> bool {
         self.designs.contains_key(&id)
+    }
+
+    /// Returns `true` if Master Intaglio Schematic `id` has been permanently learned.
+    #[must_use]
+    pub fn contains_intaglio_schematic(&self, id: MasterIntaglioSchematicId) -> bool {
+        self.intaglio_schematics.contains_key(&id)
     }
 
     /// Fetches a permanently learned design record by ID.
@@ -186,10 +245,25 @@ impl LapidaryGrimoire {
         self.designs.get(&id)
     }
 
+    /// Fetches a permanently learned Master Intaglio Schematic by ID.
+    #[must_use]
+    pub fn get_intaglio_schematic(
+        &self,
+        id: MasterIntaglioSchematicId,
+    ) -> Option<&MasterIntaglioSchematicRecord> {
+        self.intaglio_schematics.get(&id)
+    }
+
     /// Returns the total number of learned designs.
     #[must_use]
     pub fn len(&self) -> usize {
         self.designs.len()
+    }
+
+    /// Returns the total number of learned Master Intaglio Schematics.
+    #[must_use]
+    pub fn intaglio_schematic_len(&self) -> usize {
+        self.intaglio_schematics.len()
     }
 
     /// Returns `true` if no designs have been learned yet.
@@ -198,10 +272,23 @@ impl LapidaryGrimoire {
         self.designs.is_empty()
     }
 
+    /// Returns `true` when at least one Essex-capable Master Intaglio Schematic
+    /// has been permanently learned.
+    #[must_use]
+    pub fn has_essex_capable_schematic(&self) -> bool {
+        self.intaglio_schematics.values().any(|s| s.essex_capable)
+    }
+
     /// Returns a sorted snapshot of all learned design IDs.
     #[must_use]
     pub fn ids(&self) -> Vec<LearnedDesignId> {
         self.designs.keys().copied().collect()
+    }
+
+    /// Returns a sorted snapshot of all learned Master Intaglio Schematic IDs.
+    #[must_use]
+    pub fn intaglio_schematic_ids(&self) -> Vec<MasterIntaglioSchematicId> {
+        self.intaglio_schematics.keys().copied().collect()
     }
 
     /// Iterates over all learned design records in deterministic ID order.
@@ -209,10 +296,20 @@ impl LapidaryGrimoire {
         self.designs.values()
     }
 
-    /// Returns `true` when every design ID in `earlier` is still present in `self`.
+    /// Iterates over all learned Master Intaglio Schematics in deterministic ID order.
+    pub fn intaglio_schematics(&self) -> impl Iterator<Item = &MasterIntaglioSchematicRecord> {
+        self.intaglio_schematics.values()
+    }
+
+    /// Returns `true` when every design ID and Master Intaglio Schematic ID in
+    /// `earlier` is still present in `self`.
     #[must_use]
     pub fn is_superset_of(&self, earlier: &Self) -> bool {
         earlier.designs.keys().all(|id| self.contains(*id))
+            && earlier
+                .intaglio_schematics
+                .keys()
+                .all(|id| self.contains_intaglio_schematic(*id))
     }
 }
 
