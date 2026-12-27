@@ -6,6 +6,7 @@ pub mod ascension;
 pub mod cosmetics;
 pub mod ladder;
 pub mod save;
+pub mod xp_level_and_unlock_tier_bounds;
 
 use ef_mtg_deckbuilder::Rarity;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,13 @@ pub use save::{
     CURRENT_SAVE_SCHEMA_VERSION, MetaProfileV1, SAVE_SCHEMA_VERSION_V1, SAVE_SCHEMA_VERSION_V2,
     SaveEnvelope, compute_envelope_digest, decode_and_verify_meta_save, encode_meta_save,
     migrate_envelope_v1_to_v2, migrate_v1_to_v2,
+};
+pub use xp_level_and_unlock_tier_bounds::{
+    BASE_XP_PER_LEVEL, DEFAULT_MAX_PROGRESSION_LEVEL, HARD_MAX_PROGRESSION_LEVEL,
+    MAX_ASCENSION_BOUND, MAX_SINGLE_XP_AWARD, MIN_PROGRESSION_LEVEL, ProgressionXpState,
+    UNLOCK_TIER_COUNT, UnlockTierClaimResult, XpBoundError, award_xp_bounded_pure,
+    checked_add_xp_pure, claim_unlock_tier_idempotent_pure, clamp_max_progression_level_pure,
+    cumulative_xp_for_level_pure, level_for_xp_pure,
 };
 
 /// Typed errors emitted by the meta-progression subsystem.

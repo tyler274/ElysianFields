@@ -4,6 +4,7 @@
 pub mod art_material;
 pub mod audio_graph;
 pub mod error;
+pub mod import_manifest_and_hash_bounds;
 pub mod manifest;
 pub mod mesh_rig;
 pub mod storytold_bridge;
@@ -19,6 +20,13 @@ pub use audio_graph::{
     BossPhaseTransitionEdge, DistributionProfile, StemKind, validate_audio_graph,
 };
 pub use error::AssetPipelineError;
+pub use import_manifest_and_hash_bounds::{
+    AssetPipelineStage, CONTENT_DIGEST_HEX_LEN, DEFAULT_IMPORT_BATCH_ITEMS,
+    ImportManifestAuditSummary, ImportManifestBatch, ImportManifestBoundError, ImportManifestEntry,
+    MAX_IMPORT_BATCH_BYTES, MAX_IMPORT_BATCH_ITEMS, MIN_IMPORT_BATCH_ITEMS, can_advance_stage_pure,
+    checked_accumulate_batch_bytes_pure, clamp_import_batch_cap_pure,
+    validate_import_manifest_batch, validate_lower_hex_digest_pure, validate_stage_sequence_pure,
+};
 pub use manifest::{
     ASSET_PIPELINE_SCHEMA_VERSION, AssetPipelineManifest, AssetValidationSummary,
     validate_asset_manifest,

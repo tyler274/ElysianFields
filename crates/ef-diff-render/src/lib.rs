@@ -6,12 +6,21 @@
 //! scenes built on `ef-render-pathtrace` and `ef-cloth-hair-sim`, and a
 //! cross-tier differential verification suite.
 
+pub mod diff_pixel_tolerance_and_psnr_bounds;
 pub mod image_buffer;
 pub mod metrics;
 pub mod scenes;
 pub mod suite;
 
 use thiserror::Error;
+
+pub use diff_pixel_tolerance_and_psnr_bounds::{
+    BPS_SCALE, DIFF_BOUNDS_KANI_HARNESS_COUNT, MAX_FRAME_PIXELS, MAX_PIXEL_CHANNEL_DELTA,
+    PixelBoundsError, PixelDiffSummary, channel_abs_delta_pure, checked_pixel_total_pure,
+    clamp_pixel_delta_tolerance_pure, error_budget_bps_pure, evaluate_frame_pixel_bounds,
+    pixel_exceeds_tolerance_pure, rgba_max_channel_delta_pure, tolerance_from_threshold,
+    validate_error_budget_pure, validate_pixel_conservation_pure,
+};
 
 pub use image_buffer::{
     RgbaF32Frame, RgbaFrame, encode_frame_png, fnv1a_frame_hash, linear_to_srgb, oklab_delta_e,
