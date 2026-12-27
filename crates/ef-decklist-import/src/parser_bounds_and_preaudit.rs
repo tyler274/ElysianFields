@@ -221,7 +221,7 @@ fn parse_leading_quantity(line: &str) -> Result<u32, String> {
         .or_else(|| first_token.strip_suffix('X'))
         .unwrap_or(first_token);
 
-    if digits.chars().all(|c| c.is_ascii_digit()) {
+    if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
         let rest = without_sb[first_token.len()..].trim();
         if rest.is_empty() {
             return Err("truncated line missing card name".to_owned());

@@ -11,8 +11,8 @@ pub fn strip_bom(input: &str) -> &str {
 /// Handles:
 /// - Leading/trailing whitespace and UTF-8 BOM removal.
 /// - Collapsing repeated ASCII/Unicode whitespace (including NBSP).
-/// - Smart quotes/apostrophes (`’`, `‘`, `ʼ`, `“`, `”`) converted to ASCII.
-/// - Common accented Latin characters and ligatures (`û` -> `u`, `é` -> `e`, `Æ` -> `AE`, etc.).
+/// - Smart quotes/apostrophes (`\u{2019}`, `\u{2018}`, `\u{02bc}`, `\u{201c}`, `\u{201d}`) converted to ASCII.
+/// - Common accented Latin characters and ligatures (`u-circumflex` -> `u`, `e-acute` -> `e`, `AE` -> `AE`, etc.).
 /// - Split/DFC/adventure/modal slashes (`Front // Back`, `Front//Back`, `Front / Back`) normalized to `Front // Back`.
 #[must_use]
 pub fn normalize_card_name(raw: &str) -> String {
@@ -67,37 +67,47 @@ fn push_folded_char(out: &mut String, ch: char) {
         }
         '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{201f}' => out.push('"'),
         '\u{2013}' | '\u{2014}' | '\u{2212}' => out.push('-'),
-        'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'Ā' | 'Ă' | 'Ą' => out.push('A'),
-        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
-        'Æ' => out.push_str("AE"),
-        'æ' => out.push_str("ae"),
-        'Ç' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => out.push('C'),
-        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => out.push('c'),
-        'Ð' | 'Ď' | 'Đ' => out.push('D'),
-        'ð' | 'ď' | 'đ' => out.push('d'),
-        'È' | 'É' | 'Ê' | 'Ë' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' => out.push('E'),
-        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => out.push('e'),
-        'Ì' | 'Í' | 'Î' | 'Ï' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' => out.push('I'),
-        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' => out.push('i'),
-        'Ñ' | 'Ń' | 'Ņ' | 'Ň' => out.push('N'),
-        'ñ' | 'ń' | 'ņ' | 'ň' => out.push('n'),
-        'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' | 'Ō' | 'Ŏ' | 'Ő' => out.push('O'),
-        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => out.push('o'),
-        'Œ' => out.push_str("OE"),
-        'œ' => out.push_str("oe"),
-        'Ś' | 'Ŝ' | 'Ş' | 'Š' => out.push('S'),
-        'ś' | 'ŝ' | 'ş' | 'š' => out.push('s'),
-        'ß' => out.push_str("ss"),
-        'Ù' | 'Ú' | 'Û' | 'Ü' | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' => {
+        '\u{00c0}' | '\u{00c1}' | '\u{00c2}' | '\u{00c3}' | '\u{00c4}' | '\u{00c5}'
+        | '\u{0100}' | '\u{0102}' | '\u{0104}' => out.push('A'),
+        '\u{00e0}' | '\u{00e1}' | '\u{00e2}' | '\u{00e3}' | '\u{00e4}' | '\u{00e5}'
+        | '\u{0101}' | '\u{0103}' | '\u{0105}' => out.push('a'),
+        '\u{00c6}' => out.push_str("AE"),
+        '\u{00e6}' => out.push_str("ae"),
+        '\u{00c7}' | '\u{0106}' | '\u{0108}' | '\u{010a}' | '\u{010c}' => out.push('C'),
+        '\u{00e7}' | '\u{0107}' | '\u{0109}' | '\u{010b}' | '\u{010d}' => out.push('c'),
+        '\u{00d0}' | '\u{010e}' | '\u{0110}' => out.push('D'),
+        '\u{00f0}' | '\u{010f}' | '\u{0111}' => out.push('d'),
+        '\u{00c8}' | '\u{00c9}' | '\u{00ca}' | '\u{00cb}' | '\u{0112}' | '\u{0114}'
+        | '\u{0116}' | '\u{0118}' | '\u{011a}' => out.push('E'),
+        '\u{00e8}' | '\u{00e9}' | '\u{00ea}' | '\u{00eb}' | '\u{0113}' | '\u{0115}'
+        | '\u{0117}' | '\u{0119}' | '\u{011b}' => out.push('e'),
+        '\u{00cc}' | '\u{00cd}' | '\u{00ce}' | '\u{00cf}' | '\u{0128}' | '\u{012a}'
+        | '\u{012c}' | '\u{012e}' | '\u{0130}' => out.push('I'),
+        '\u{00ec}' | '\u{00ed}' | '\u{00ee}' | '\u{00ef}' | '\u{0129}' | '\u{012b}'
+        | '\u{012d}' | '\u{012f}' => out.push('i'),
+        '\u{00d1}' | '\u{0143}' | '\u{0145}' | '\u{0147}' => out.push('N'),
+        '\u{00f1}' | '\u{0144}' | '\u{0146}' | '\u{0148}' => out.push('n'),
+        '\u{00d2}' | '\u{00d3}' | '\u{00d4}' | '\u{00d5}' | '\u{00d6}' | '\u{00d8}'
+        | '\u{014c}' | '\u{014e}' | '\u{0150}' => out.push('O'),
+        '\u{00f2}' | '\u{00f3}' | '\u{00f4}' | '\u{00f5}' | '\u{00f6}' | '\u{00f8}'
+        | '\u{014d}' | '\u{014f}' | '\u{0151}' => out.push('o'),
+        '\u{0152}' => out.push_str("OE"),
+        '\u{0153}' => out.push_str("oe"),
+        '\u{015a}' | '\u{015c}' | '\u{015e}' | '\u{0160}' => out.push('S'),
+        '\u{015b}' | '\u{015d}' | '\u{015f}' | '\u{0161}' => out.push('s'),
+        '\u{00df}' => out.push_str("ss"),
+        '\u{00d9}' | '\u{00da}' | '\u{00db}' | '\u{00dc}' | '\u{0168}' | '\u{016a}'
+        | '\u{016c}' | '\u{016e}' | '\u{0170}' | '\u{0172}' => {
             out.push('U');
         }
-        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => {
+        '\u{00f9}' | '\u{00fa}' | '\u{00fb}' | '\u{00fc}' | '\u{0169}' | '\u{016b}'
+        | '\u{016d}' | '\u{016f}' | '\u{0171}' | '\u{0173}' => {
             out.push('u');
         }
-        'Ý' | 'Ÿ' | 'Ŷ' => out.push('Y'),
-        'ý' | 'ÿ' | 'ŷ' => out.push('y'),
-        'Ź' | 'Ż' | 'Ž' => out.push('Z'),
-        'ź' | 'ż' | 'ž' => out.push('z'),
+        '\u{00dd}' | '\u{0178}' | '\u{0176}' => out.push('Y'),
+        '\u{00fd}' | '\u{00ff}' | '\u{0177}' => out.push('y'),
+        '\u{0179}' | '\u{017b}' | '\u{017d}' => out.push('Z'),
+        '\u{017a}' | '\u{017c}' | '\u{017e}' => out.push('z'),
         _ => out.push(ch),
     }
 }

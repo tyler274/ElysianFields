@@ -60,6 +60,28 @@ pub use universal::{
     export_universal_decklist, import_universal_decklist,
 };
 
+/// Hard raw byte ceiling enforced by [`import_decklist`] and [`import_universal_decklist`].
+pub const MAX_RAW_IMPORT_BYTES: usize = 4 * 1024 * 1024;
+
+/// Hard raw line ceiling enforced by [`import_decklist`] and [`import_universal_decklist`].
+pub const MAX_RAW_IMPORT_LINES: usize = 8_192;
+
+pub(crate) fn check_raw_import_limits(input: &str) -> Result<(), ImportError> {
+    if input.len() > MAX_RAW_IMPORT_BYTES {
+        return Err(ImportError::UnsupportedFormat(format!(
+            "decklist payload size {} exceeds max {MAX_RAW_IMPORT_BYTES} bytes",
+            input.len()
+        )));
+    }
+    let line_count = input.lines().take(MAX_RAW_IMPORT_LINES + 1).count();
+    if line_count > MAX_RAW_IMPORT_LINES {
+        return Err(ImportError::UnsupportedFormat(format!(
+            "decklist line count exceeds max {MAX_RAW_IMPORT_LINES}"
+        )));
+    }
+    Ok(())
+}
+
 /// Imports a raw MTG Commander decklist string into the canonical `ImportedDecklist` IR.
 ///
 /// When `hint` is `None`, the format is auto-detected via [`detect_format`].
@@ -68,6 +90,7 @@ pub fn import_decklist(
     input: &str,
     hint: Option<DecklistFormat>,
 ) -> Result<ImportedDecklist, ImportError> {
+    check_raw_import_limits(input)?;
     if normalize::strip_bom(input).trim().is_empty() {
         return Err(ImportError::EmptyInput);
     }

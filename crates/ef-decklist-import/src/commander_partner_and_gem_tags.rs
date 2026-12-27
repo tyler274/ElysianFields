@@ -149,7 +149,7 @@ pub fn precheck_deck_color_identity(
         (DeckSection::Sideboard, &deck.sideboard),
     ] {
         for entry in entries {
-            checked_cards += 1;
+            checked_cards = checked_cards.saturating_add(1);
             let card_name = entry.export_name();
             let card_mask = card_ci_lookup(card_name) & CI_ALL;
             if !card_within_partner_ci(cmd_a_mask, cmd_b_mask, card_mask) {

@@ -308,6 +308,7 @@ pub fn import_universal_decklist(
     input: &str,
     hint: Option<UniversalDeckFormat>,
 ) -> Result<UniversalImportResult, ImportError> {
+    crate::check_raw_import_limits(input)?;
     if strip_bom(input).trim().is_empty() {
         return Err(ImportError::EmptyInput);
     }
