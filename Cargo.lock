@@ -3558,6 +3558,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-gemology-catalog"
+version = "0.1.0"
+dependencies = [
+ "bevy-gemcut-core",
+ "clap",
+ "ef-hoyo-model-catalog",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-gpu-arena-verifier"
 version = "0.1.0"
 dependencies = [
@@ -3852,6 +3864,7 @@ dependencies = [
 name = "ef-lapidary-extraction"
 version = "0.1.0"
 dependencies = [
+ "bevy-gemcut-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
