@@ -349,21 +349,28 @@ pub fn verify_zoom_layout(
     }
 
     for (idx, rect) in rects.iter().enumerate() {
-        if rect.x < 0.0 || rect.y < 0.0 {
+        let right = rect.right();
+        let bottom = rect.bottom();
+        if !rect.x.is_finite() || !rect.y.is_finite() || rect.x < 0.0 || rect.y < 0.0 {
             errors.push(ZoomLayoutError::NegativeOrigin {
                 control: rect.control,
                 x: rect.x,
                 y: rect.y,
             });
         }
-        if rect.right() > viewport.width_px + 0.01 {
+        if !right.is_finite() || !viewport.width_px.is_finite() || right > viewport.width_px + 0.01
+        {
             errors.push(ZoomLayoutError::HorizontalOverflow {
                 control: rect.control,
-                right_edge_px: rect.right(),
+                right_edge_px: right,
                 viewport_width_px: viewport.width_px,
             });
         }
-        if rect.width <= 0.0 || rect.height + 0.01 < min_height_px {
+        if !rect.width.is_finite()
+            || !rect.height.is_finite()
+            || rect.width <= 0.0
+            || rect.height + 0.01 < min_height_px
+        {
             errors.push(ZoomLayoutError::UndersizedTarget {
                 control: rect.control,
                 width: rect.width,
@@ -371,7 +378,9 @@ pub fn verify_zoom_layout(
                 min_height_px,
             });
         }
-        max_bottom = max_bottom.max(rect.bottom());
+        if bottom.is_finite() {
+            max_bottom = max_bottom.max(bottom);
+        }
 
         for other in &rects[(idx + 1)..] {
             if rect.overlaps(*other) {

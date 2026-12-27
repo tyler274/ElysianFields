@@ -182,7 +182,11 @@ impl InlineSpan {
                     3
                 }
             }
-            Self::Link { label, url } => label.chars().count() + url.chars().count() + 4,
+            Self::Link { label, url } => label
+                .chars()
+                .count()
+                .saturating_add(url.chars().count())
+                .saturating_add(4),
         }
     }
 }
@@ -222,7 +226,10 @@ impl MarkdownBlock {
         match self {
             Self::Heading { .. } => 34.0,
             Self::Paragraph { spans } => {
-                let chars: usize = spans.iter().map(InlineSpan::char_len).sum();
+                let chars: usize = spans
+                    .iter()
+                    .map(InlineSpan::char_len)
+                    .fold(0usize, usize::saturating_add);
                 let lines = (chars / 84).saturating_add(1);
                 (lines as f32) * 20.0 + 10.0
             }
@@ -231,7 +238,7 @@ impl MarkdownBlock {
                 let lines = code.lines().count().max(1);
                 (lines as f32) * 18.0 + 16.0
             }
-            Self::Table { rows, .. } => ((rows.len() + 1) as f32) * 26.0 + 10.0,
+            Self::Table { rows, .. } => (rows.len().saturating_add(1) as f32) * 26.0 + 10.0,
             Self::Link { .. } => 26.0,
         }
     }
@@ -241,19 +248,28 @@ impl MarkdownBlock {
     pub fn char_count(&self) -> usize {
         match self {
             Self::Heading { text, .. } => text.chars().count(),
-            Self::Paragraph { spans } => spans.iter().map(InlineSpan::char_len).sum(),
-            Self::List { items, .. } => items.iter().map(|item| item.chars().count()).sum(),
+            Self::Paragraph { spans } => spans
+                .iter()
+                .map(InlineSpan::char_len)
+                .fold(0usize, usize::saturating_add),
+            Self::List { items, .. } => items
+                .iter()
+                .map(|item| item.chars().count())
+                .fold(0usize, usize::saturating_add),
             Self::CodeBlock { code, .. } => code.chars().count(),
             Self::Table { headers, rows } => {
-                let header_chars: usize = headers.iter().map(|h| h.chars().count()).sum();
+                let header_chars: usize = headers
+                    .iter()
+                    .map(|h| h.chars().count())
+                    .fold(0usize, usize::saturating_add);
                 let row_chars: usize = rows
                     .iter()
                     .flat_map(|row| row.iter())
                     .map(|cell| cell.chars().count())
-                    .sum();
-                header_chars + row_chars
+                    .fold(0usize, usize::saturating_add);
+                header_chars.saturating_add(row_chars)
             }
-            Self::Link { label, url } => label.chars().count() + url.chars().count(),
+            Self::Link { label, url } => label.chars().count().saturating_add(url.chars().count()),
         }
     }
 
@@ -296,7 +312,7 @@ impl MarkdownBlock {
                     match kind {
                         ListKind::Bulleted => out.push_str("- "),
                         ListKind::Numbered => {
-                            push_usize(out, idx + 1);
+                            push_usize(out, idx.saturating_add(1));
                             out.push_str(". ");
                         }
                     }
@@ -414,7 +430,7 @@ impl ClinicalLabRow {
     pub fn write_row_text(&self, out: &mut String) {
         out.clear();
         out.push('#');
-        push_usize(out, self.row_index + 1);
+        push_usize(out, self.row_index.saturating_add(1));
         out.push_str(" | Day-");
         push_usize(out, usize::from(self.recorded_day));
         out.push_str(" | ");

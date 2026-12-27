@@ -7,6 +7,9 @@
 //! checker, reduced-motion policy, throttled streaming live-announcement queue,
 //! and narrow browser ARIA semantic bridge.
 
+#![forbid(unsafe_code)]
+
+pub mod a11y_scale_and_contrast_bounds;
 pub mod bridge;
 pub mod contrast;
 pub mod domain;
@@ -15,6 +18,15 @@ pub mod live_region;
 pub mod plugin;
 pub mod preferences;
 pub mod tree;
+
+pub use a11y_scale_and_contrast_bounds::{
+    A11Y_BOUNDS_KANI_HARNESS_COUNT, A11yBoundsError, ContrastTier, DEFAULT_FONT_SCALE_BPS,
+    MAX_FONT_SCALE_BPS, MAX_LUMINANCE_MILLI, MAX_TOUCH_TARGET_DP, MIN_FONT_SCALE_BPS,
+    MIN_TOUCH_TARGET_DP, WCAG_AA_LARGE_CONTRAST_X100, WCAG_AA_NORMAL_CONTRAST_X100,
+    WCAG_AAA_LARGE_CONTRAST_X100, WCAG_AAA_NORMAL_CONTRAST_X100, clamp_font_scale_bps_pure,
+    clamp_touch_target_dp_pure, contrast_ratio_x100_pure, validate_contrast_tier_pure,
+    validate_font_scale_bps_pure, validate_touch_target_dp_pure,
+};
 
 pub use bridge::{
     AriaRole, BridgeBudgetReport, BridgeElement, BridgeModalScope, BridgePatch, BridgeProjection,

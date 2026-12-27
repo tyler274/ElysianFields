@@ -148,6 +148,9 @@ enum PoliteBufferState {
     },
 }
 
+/// Maximum retained emitted live announcements before oldest entries are evicted.
+pub const MAX_EMITTED_HISTORY: usize = 512;
+
 /// Single-owner throttled live announcement queue for streaming clinical prose
 /// and immediate validation/modal alerts.
 #[derive(Debug, Clone, Resource)]
@@ -201,7 +204,7 @@ impl LiveAnnouncementQueue {
                 text, token_count, ..
             } => {
                 text.push_str(token);
-                *token_count += 1;
+                *token_count = token_count.saturating_add(1);
             }
         }
 
@@ -232,16 +235,14 @@ impl LiveAnnouncementQueue {
         now_ms: u64,
     ) -> &LiveAnnouncement {
         let sequence = self.next_sequence;
-        self.next_sequence += 1;
-        self.emitted.push(LiveAnnouncement {
+        self.next_sequence = self.next_sequence.saturating_add(1);
+        self.push_emitted(LiveAnnouncement {
             sequence,
             priority: AnnouncementPriority::Assertive,
             emitted_at_ms: now_ms,
             text: message.into(),
             coalesced_tokens: 1,
-        });
-        // Safe: we just pushed an element onto `self.emitted`.
-        &self.emitted[self.emitted.len() - 1]
+        })
     }
 
     /// Immediately emits a discrete polite status confirmation (for example,
@@ -252,16 +253,15 @@ impl LiveAnnouncementQueue {
         now_ms: u64,
     ) -> &LiveAnnouncement {
         let sequence = self.next_sequence;
-        self.next_sequence += 1;
+        self.next_sequence = self.next_sequence.saturating_add(1);
         self.last_polite_emit_ms = Some(now_ms);
-        self.emitted.push(LiveAnnouncement {
+        self.push_emitted(LiveAnnouncement {
             sequence,
             priority: AnnouncementPriority::Polite,
             emitted_at_ms: now_ms,
             text: message.into(),
             coalesced_tokens: 1,
-        });
-        &self.emitted[self.emitted.len() - 1]
+        })
     }
 
     #[must_use]
@@ -334,16 +334,30 @@ impl LiveAnnouncementQueue {
         }
 
         let sequence = self.next_sequence;
-        self.next_sequence += 1;
+        self.next_sequence = self.next_sequence.saturating_add(1);
         self.last_polite_emit_ms = Some(now_ms);
-        self.emitted.push(LiveAnnouncement {
+        Some(self.push_emitted(LiveAnnouncement {
             sequence,
             priority: AnnouncementPriority::Polite,
             emitted_at_ms: now_ms,
             text: trimmed.to_owned(),
             coalesced_tokens: token_count,
-        });
-        Some(&self.emitted[self.emitted.len() - 1])
+        }))
+    }
+
+    fn push_emitted(&mut self, item: LiveAnnouncement) -> &LiveAnnouncement {
+        if self.emitted.len() >= MAX_EMITTED_HISTORY {
+            let overflow = self
+                .emitted
+                .len()
+                .saturating_add(1)
+                .saturating_sub(MAX_EMITTED_HISTORY)
+                .min(self.emitted.len());
+            let _ = self.emitted.drain(0..overflow);
+        }
+        self.emitted.push(item);
+        // Safe: we just pushed an element onto `self.emitted`.
+        &self.emitted[self.emitted.len() - 1]
     }
 }
 

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bevy::prelude::Resource;
@@ -317,27 +317,28 @@ impl BrowserA11yBridge for NarrowSemanticBridge {
     ) -> Vec<BridgePatch> {
         let mut patches = Vec::new();
 
-        let prev_map: HashMap<accesskit::NodeId, &BridgeElement> = previous
+        let prev_map: BTreeMap<u64, &BridgeElement> = previous
             .map(|proj| {
                 proj.elements
                     .iter()
-                    .map(|elem| (elem.node_id, elem))
+                    .map(|elem| (elem.node_id.0, elem))
                     .collect()
             })
             .unwrap_or_default();
 
-        let next_ids: HashSet<accesskit::NodeId> =
-            next.elements.iter().map(|elem| elem.node_id).collect();
+        let next_ids: BTreeSet<u64> = next.elements.iter().map(|elem| elem.node_id.0).collect();
 
         for &prev_id in prev_map.keys() {
             if !next_ids.contains(&prev_id) {
-                patches.push(BridgePatch::RemoveElement { node_id: prev_id });
+                patches.push(BridgePatch::RemoveElement {
+                    node_id: accesskit::NodeId(prev_id),
+                });
             }
         }
 
         for elem in &next.elements {
             let unchanged = prev_map
-                .get(&elem.node_id)
+                .get(&elem.node_id.0)
                 .is_some_and(|prev_elem| *prev_elem == elem);
             if !unchanged {
                 patches.push(BridgePatch::UpsertElement(elem.clone()));
@@ -443,9 +444,9 @@ pub fn verify_bijective_projection(
         });
     }
 
-    let mut seen_projected_ids = HashSet::new();
+    let mut seen_projected_ids = BTreeSet::new();
     for elem in &projection.elements {
-        if !seen_projected_ids.insert(elem.node_id) {
+        if !seen_projected_ids.insert(elem.node_id.0) {
             errors.push(BridgeProjectionError::DuplicateProjectedNodeId {
                 node_id: elem.node_id,
             });
@@ -453,7 +454,7 @@ pub fn verify_bijective_projection(
     }
 
     for node in &visible_nodes {
-        if !seen_projected_ids.contains(&node.node_id) {
+        if !seen_projected_ids.contains(&node.node_id.0) {
             errors.push(BridgeProjectionError::MissingProjectedNode {
                 node_id: node.node_id,
                 control: node.control,
@@ -462,7 +463,7 @@ pub fn verify_bijective_projection(
     }
 
     if let Some(focus_id) = projection.active_focus
-        && !seen_projected_ids.contains(&focus_id)
+        && !seen_projected_ids.contains(&focus_id.0)
     {
         errors.push(BridgeProjectionError::FocusNodeNotProjected { node_id: focus_id });
     }
@@ -480,7 +481,10 @@ pub fn verify_bijective_projection(
     Ok(BridgeBudgetReport {
         projected_elements: projection.elements.len(),
         interactive_elements,
-        structural_landmarks: projection.elements.len() - interactive_elements,
+        structural_landmarks: projection
+            .elements
+            .len()
+            .saturating_sub(interactive_elements),
         duplicated_nodes: 0,
         mirrored_css_rules: 0,
     })

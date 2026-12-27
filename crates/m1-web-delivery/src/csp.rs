@@ -154,6 +154,10 @@ const FORBIDDEN_SOURCES: &[&str] = &[
     "http:",
     "https:",
     "data:",
+    "blob:",
+    "javascript:",
+    "ws:",
+    "wss:",
 ];
 
 /// Parses and validates a Content-Security-Policy header against the strict surface contract.
@@ -161,6 +165,15 @@ pub fn parse_and_verify_csp(
     header_value: &str,
     surface: CspSurface,
 ) -> Result<VerifiedCspPolicy, CspValidationError> {
+    if header_value.chars().any(char::is_control) {
+        return Err(CspValidationError {
+            violations: vec![CspViolation::ForbiddenSource {
+                directive: "header".to_owned(),
+                source: "control-character".to_owned(),
+            }],
+        });
+    }
+
     let mut violations = Vec::new();
     let mut directives: Vec<CspDirective> = Vec::new();
 
@@ -225,6 +238,11 @@ fn is_forbidden_source(source: &str) -> bool {
     FORBIDDEN_SOURCES.contains(&source)
         || source.starts_with("http://")
         || source.starts_with("https://")
+        || source.starts_with("ws://")
+        || source.starts_with("wss://")
+        || source.starts_with("data:")
+        || source.starts_with("blob:")
+        || source.starts_with("javascript:")
 }
 
 fn verify_web_app_directives(directives: &[CspDirective], violations: &mut Vec<CspViolation>) {

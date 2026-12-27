@@ -2,7 +2,7 @@
 //!
 //! Exercises the M1 stutter workload contract from `specs/m1-feasibility-budgets.md`:
 //! - 80-turn synthetic clinical transcript (~40,000 characters, headings, lists,
-//!   lab table rows, fenced JSON, and 12 inline citations `[1]`–`[12]`)
+//!   lab table rows, fenced JSON, and 12 inline citations `[1]`-`[12]`)
 //! - 40 tokens/sec streaming into the active turn above the composer
 //! - Concurrent 6 keys/sec multiline composer typing + IME commits
 //! - Post-window idle phase verifying 0 view syncs/redraws when clean.
@@ -21,7 +21,7 @@ use crate::plugin::{
 pub struct StreamingTypingBenchmarkConfig {
     /// Active simulated window duration in seconds (spec requires >= 15 s).
     pub active_window_secs: u32,
-    /// Post-stream idle window duration in seconds (spec requires 5–10 s).
+    /// Post-stream idle window duration in seconds (spec requires 5-10 s).
     pub idle_window_secs: u32,
     /// Simulated frame cadence in Hz (default 60 Hz).
     pub frames_per_sec: u32,
@@ -70,7 +70,7 @@ pub struct StreamingTypingBenchmarkReport {
 }
 
 /// Build an 80-turn, ~40,000-character 100% synthetic clinical transcript containing
-/// headings, bulleted/numbered lists, lab tables, fenced JSON, and citations `[1]`–`[12]`.
+/// headings, bulleted/numbered lists, lab tables, fenced JSON, and citations `[1]`-`[12]`.
 #[must_use]
 pub fn build_synthetic_80_turn_transcript() -> Vec<TranscriptTurn> {
     let mut turns = Vec::with_capacity(80);
@@ -164,7 +164,7 @@ pub fn run_streaming_typing_benchmark(
     let fps = u64::from(config.frames_per_sec.max(1));
 
     for frame in 0..total_active_frames {
-        token_accum += u64::from(config.tokens_per_sec);
+        token_accum = token_accum.saturating_add(u64::from(config.tokens_per_sec));
         let tokens_this_frame = token_accum / fps;
         token_accum %= fps;
 
@@ -174,10 +174,10 @@ pub fn run_streaming_typing_benchmark(
                 turn_index: active_turn_index,
                 token_delta: delta,
             });
-            streaming_chunks_sent += 1;
+            streaming_chunks_sent = streaming_chunks_sent.saturating_add(1);
         }
 
-        key_accum += u64::from(config.keys_per_sec);
+        key_accum = key_accum.saturating_add(u64::from(config.keys_per_sec));
         let keys_this_frame = key_accum / fps;
         key_accum %= fps;
 
@@ -189,8 +189,8 @@ pub fn run_streaming_typing_benchmark(
                 TextInputCommand::InsertText(piece.clone())
             };
             app.world_mut().write_message(TextCommandMessage(cmd));
-            key_index += 1;
-            typing_events_sent += 1;
+            key_index = key_index.saturating_add(1);
+            typing_events_sent = typing_events_sent.saturating_add(1);
         }
 
         let elapsed_us = measure_update_us(&mut app);
@@ -199,7 +199,7 @@ pub fn run_streaming_typing_benchmark(
             typing_latencies_us.push(elapsed_us);
         }
         if elapsed_us > 50_000.0 {
-            stalls_over_50ms += 1;
+            stalls_over_50ms = stalls_over_50ms.saturating_add(1);
         }
     }
 
@@ -208,8 +208,14 @@ pub fn run_streaming_typing_benchmark(
         app.update();
     }
     let after_idle = *app.world().resource::<ComposerRuntimeMetrics>();
-    let idle_view_syncs = (after_idle.composer_view_syncs - before_idle.composer_view_syncs)
-        + (after_idle.transcript_view_syncs - before_idle.transcript_view_syncs);
+    let idle_view_syncs = after_idle
+        .composer_view_syncs
+        .saturating_sub(before_idle.composer_view_syncs)
+        .saturating_add(
+            after_idle
+                .transcript_view_syncs
+                .saturating_sub(before_idle.transcript_view_syncs),
+        );
 
     let feed = app.world().resource::<TranscriptFeedState>();
     let composer = app.world().resource::<crate::plugin::ComposerState>();

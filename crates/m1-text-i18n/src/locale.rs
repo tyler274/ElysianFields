@@ -8,39 +8,39 @@ use std::fmt;
 /// (Urdu RTL and Indic scripts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Locale {
-    /// English (Latin, LTR) — shipped UI locale.
+    /// English (Latin, LTR) - shipped UI locale.
     En,
-    /// Spanish (Latin, LTR) — shipped UI locale.
+    /// Spanish (Latin, LTR) - shipped UI locale.
     Es,
-    /// French (Latin, LTR) — shipped UI locale.
+    /// French (Latin, LTR) - shipped UI locale.
     Fr,
-    /// Portuguese (Latin, LTR) — shipped UI locale.
+    /// Portuguese (Latin, LTR) - shipped UI locale.
     Pt,
-    /// German (Latin, LTR) — shipped UI locale.
+    /// German (Latin, LTR) - shipped UI locale.
     De,
-    /// Simplified Chinese (Han, LTR) — shipped UI locale.
+    /// Simplified Chinese (Han, LTR) - shipped UI locale.
     ZhHans,
-    /// Japanese (Kanji/Kana, LTR) — shipped UI locale.
+    /// Japanese (Kanji/Kana, LTR) - shipped UI locale.
     Ja,
-    /// Korean (Hangul, LTR) — shipped UI locale.
+    /// Korean (Hangul, LTR) - shipped UI locale.
     Ko,
-    /// Arabic (Arabic script, RTL) — shipped UI locale.
+    /// Arabic (Arabic script, RTL) - shipped UI locale.
     Ar,
-    /// Hebrew (Hebrew script, RTL) — shipped UI locale.
+    /// Hebrew (Hebrew script, RTL) - shipped UI locale.
     He,
-    /// Vietnamese (Latin script with stacked diacritics, LTR) — shipped UI locale.
+    /// Vietnamese (Latin script with stacked diacritics, LTR) - shipped UI locale.
     Vi,
-    /// Urdu (Arabic Nastaliq/Naskh script, RTL) — complex-script shaping probe.
+    /// Urdu (Arabic Nastaliq/Naskh script, RTL) - complex-script shaping probe.
     Ur,
-    /// Hindi (Devanagari script, LTR) — shipped UI locale & Indic shaping probe.
+    /// Hindi (Devanagari script, LTR) - shipped UI locale & Indic shaping probe.
     Hi,
-    /// Bengali (Bengali script, LTR) — complex-script shaping probe.
+    /// Bengali (Bengali script, LTR) - complex-script shaping probe.
     Bn,
-    /// Marathi (Devanagari script, LTR) — complex-script shaping probe.
+    /// Marathi (Devanagari script, LTR) - complex-script shaping probe.
     Mr,
-    /// Tamil (Tamil script, LTR) — complex-script shaping probe.
+    /// Tamil (Tamil script, LTR) - complex-script shaping probe.
     Ta,
-    /// Telugu (Telugu script, LTR) — complex-script shaping probe.
+    /// Telugu (Telugu script, LTR) - complex-script shaping probe.
     Te,
 }
 
@@ -285,7 +285,7 @@ impl FontFamily {
             .map(|family| family.bundle_spec())
             .filter(|spec| spec.delivery == FontDeliveryStrategy::CoreEagerBundle)
             .map(|spec| spec.compressed_kib)
-            .sum()
+            .fold(0u32, u32::saturating_add)
     }
 
     /// Total compressed KiB if every script pack is bundled offline (native desktop/mobile).
@@ -294,7 +294,7 @@ impl FontFamily {
         Self::ALL
             .iter()
             .map(|family| family.bundle_spec().compressed_kib)
-            .sum()
+            .fold(0u32, u32::saturating_add)
     }
 }
 

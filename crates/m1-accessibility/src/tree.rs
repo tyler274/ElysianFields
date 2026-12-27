@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bevy::a11y::AccessibilityNode;
@@ -293,28 +293,34 @@ impl AccessibilityTreeSnapshot {
         modal_state: &ModalState,
     ) -> Result<TreeAuditSummary, Vec<AccessibilityInvariantError>> {
         let mut errors = Vec::new();
-        let mut seen_ids: HashMap<accesskit::NodeId, SemanticControlId> = HashMap::new();
-        let mut control_counts: HashMap<SemanticControlId, usize> = HashMap::new();
-        let expected_set: HashSet<SemanticControlId> =
-            expected_visible_interactive.iter().copied().collect();
+        let mut seen_ids: BTreeMap<u64, SemanticControlId> = BTreeMap::new();
+        let mut control_counts: BTreeMap<&'static str, (SemanticControlId, usize)> =
+            BTreeMap::new();
+        let expected_set: BTreeSet<&'static str> = expected_visible_interactive
+            .iter()
+            .map(|c| c.stable_key())
+            .collect();
 
-        let mut visible_interactive_nodes = 0;
-        let mut hidden_nodes = 0;
-        let mut live_regions = 0;
-        let mut visible_modal_dialogs = 0;
+        let mut visible_interactive_nodes = 0usize;
+        let mut hidden_nodes = 0usize;
+        let mut live_regions = 0usize;
+        let mut visible_modal_dialogs = 0usize;
 
         for (idx, node) in self.nodes.iter().enumerate() {
-            if let Some(&first_control) = seen_ids.get(&node.node_id) {
+            if let Some(&first_control) = seen_ids.get(&node.node_id.0) {
                 errors.push(AccessibilityInvariantError::DuplicateNodeId {
                     node_id: node.node_id,
                     first_control,
                     second_control: node.control,
                 });
             } else {
-                let _ = seen_ids.insert(node.node_id, node.control);
+                let _ = seen_ids.insert(node.node_id.0, node.control);
             }
 
-            *control_counts.entry(node.control).or_insert(0) += 1;
+            let entry = control_counts
+                .entry(node.control.stable_key())
+                .or_insert((node.control, 0));
+            entry.1 = entry.1.saturating_add(1);
 
             if node.reading_order != idx {
                 errors.push(AccessibilityInvariantError::NonMonotonicReadingOrder {
@@ -325,18 +331,18 @@ impl AccessibilityTreeSnapshot {
             }
 
             if matches!(node.visibility, NodeVisibility::Hidden) {
-                hidden_nodes += 1;
+                hidden_nodes = hidden_nodes.saturating_add(1);
             }
 
             if node.live.is_some() {
-                live_regions += 1;
+                live_regions = live_regions.saturating_add(1);
             }
 
             if matches!(node.modal_role, ModalRole::ModalDialog)
                 && node.role == accesskit::Role::Dialog
                 && matches!(node.visibility, NodeVisibility::Visible)
             {
-                visible_modal_dialogs += 1;
+                visible_modal_dialogs = visible_modal_dialogs.saturating_add(1);
             }
 
             if matches!(node.interactivity, NodeInteractivity::Interactive) {
@@ -348,8 +354,8 @@ impl AccessibilityTreeSnapshot {
                 }
 
                 if matches!(node.visibility, NodeVisibility::Visible) {
-                    visible_interactive_nodes += 1;
-                    if !expected_set.contains(&node.control) {
+                    visible_interactive_nodes = visible_interactive_nodes.saturating_add(1);
+                    if !expected_set.contains(node.control.stable_key()) {
                         errors.push(
                             AccessibilityInvariantError::UnexpectedVisibleInteractiveControl {
                                 control: node.control,
@@ -367,7 +373,7 @@ impl AccessibilityTreeSnapshot {
             }
         }
 
-        for (&control, &count) in &control_counts {
+        for &(control, count) in control_counts.values() {
             if count != 1 {
                 errors
                     .push(AccessibilityInvariantError::DuplicateSemanticControl { control, count });

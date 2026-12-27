@@ -281,7 +281,7 @@ pub fn line_column_at(text: &str, offset: ByteOffset) -> LineColumn {
     let snapped = snap_to_cluster_boundary(text, offset.0).0;
     let prefix = &text[..snapped];
     let line = prefix.bytes().filter(|&b| b == b'\n').count();
-    let line_start = prefix.rfind('\n').map_or(0, |idx| idx + 1);
+    let line_start = prefix.rfind('\n').map_or(0, |idx| idx.saturating_add(1));
     let column = cluster_count(&text[line_start..snapped]);
     LineColumn { line, column }
 }
@@ -297,8 +297,8 @@ pub fn offset_for_line_column(text: &str, target: LineColumn) -> ByteOffset {
             break;
         }
         if ch == '\n' {
-            current_line += 1;
-            line_start = idx + 1;
+            current_line = current_line.saturating_add(1);
+            line_start = idx.saturating_add(1);
         }
     }
 
@@ -311,7 +311,7 @@ pub fn offset_for_line_column(text: &str, target: LineColumn) -> ByteOffset {
     let line_slice = &rest[..line_end_rel];
     let boundaries = cluster_boundaries(line_slice);
     let col_idx = target.column.min(boundaries.len().saturating_sub(1));
-    ByteOffset(line_start + boundaries[col_idx])
+    ByteOffset(line_start.saturating_add(boundaries[col_idx]))
 }
 
 /// Byte offset of the start of the line containing `offset`.
