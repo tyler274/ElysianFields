@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod generator;
 pub mod lifecycle;
 pub mod pack_v1;
+pub mod pack_v2;
 pub mod style_fusion;
 
 pub use catalog::{
@@ -32,6 +33,16 @@ pub use pack_v1::{
     WAVE1_DOMAIN_COUNTS, WAVE1_PACK_BRIEF_COUNT, WAVE1_PACK_ID, build_wave1_pack_markdown,
     compute_wave1_pack_digest, generate_wave1_prompt_packs, render_wave1_pack_markdown,
     wave1_briefs_by_domain, wave1_lifecycle_registry, wave1_replacement_briefs,
+};
+pub use pack_v2::{
+    AdaptiveAudioSfxBrief, AudioBriefKind, HairGroomAtlasPrompt, IntaglioMotifKind,
+    IntaglioReliefPrompt, KineticMenuUiPlatePrompt, KineticThemeArchetype,
+    PACK_V2_AUDIO_BRIEF_COUNT, PACK_V2_EXPECTED_COUNTS, PACK_V2_HAIR_COUNT, PACK_V2_ID,
+    PACK_V2_INTAGLIO_BUST_COUNT, PACK_V2_INTAGLIO_COUNT, PACK_V2_INTAGLIO_CREST_COUNT,
+    PACK_V2_SCHEMA_VERSION, PACK_V2_TOTAL_COUNT, PACK_V2_UI_PLATE_COUNT, PackV2Counts, PackV2Error,
+    PackV2ValidationReport, PackV2ValidationViolation, PromptPackV2, PromptV2Category,
+    build_prompt_pack_v2, compute_prompt_pack_v2_digests, fnv1a_64_hex, render_prompt_pack_v2_json,
+    render_prompt_pack_v2_markdown, validate_prompt_pack_v2,
 };
 pub use style_fusion::{
     BlendedStyleProfile, NormalizedStyleWeights, PillarContribution, StyleFusionEngine,
