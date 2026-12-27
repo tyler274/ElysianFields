@@ -1,6 +1,8 @@
 //! Headless Bevy `0.20.1` declarative Scene Studio document model, bounded Undo/Redo
 //! command stack, typed `SceneScriptGraph` DAG validator/evaluator, and [`SceneStudioPlugin`].
 
+#![forbid(unsafe_code)]
+
 pub mod gizmo;
 pub mod history;
 pub mod hot_reload;
@@ -8,8 +10,17 @@ pub mod inspector;
 pub mod plugin;
 pub mod scene_doc;
 pub mod scripting;
+pub mod studio_timeline_and_preset_bounds;
 
 use thiserror::Error;
+
+pub use studio_timeline_and_preset_bounds::{
+    DEFAULT_CAMERA_FOV_DDEG, DEFAULT_PRESETS, DEFAULT_TIMELINE_MS, MAX_CAMERA_FOV_DDEG,
+    MAX_PRESETS, MAX_TIMELINE_MS, MIN_CAMERA_FOV_DDEG, MIN_PRESETS, MIN_TIMELINE_MS,
+    STUDIO_SCENE_SCHEMA_VERSION, StudioBoundError, clamp_camera_fov_ddeg_pure,
+    clamp_preset_slot_pure, clamp_timeline_ms_pure, validate_camera_fov_ddeg_pure,
+    validate_preset_slot_pure, validate_timeline_ms_pure,
+};
 
 /// Errors produced by Scene Studio document edits, history operations, and script evaluation.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

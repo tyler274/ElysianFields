@@ -4,8 +4,17 @@
 
 #![forbid(unsafe_code)]
 
+pub mod card_factory_stat_and_mana_bounds;
 pub mod compiler;
 pub mod worklist;
+
+pub use card_factory_stat_and_mana_bounds::{
+    CARD_FACTORY_BOUNDS_KANI_HARNESS_COUNT, CardFactoryBoundsError, CreatureStatsInt,
+    MAX_CREATURE_STAT, MAX_TOTAL_MANA_VALUE, MIN_CREATURE_STAT, ManaPipBreakdown,
+    clamp_creature_stat_pure, clamp_creature_stats_pure, sum_mana_value_checked_pure,
+    validate_creature_stats, validate_creature_stats_pure, validate_mana_pip_breakdown,
+    validate_mana_value_conservation_pure, validate_unique_card_ids,
+};
 
 pub use compiler::{
     CardBlueprintInput, CompiledCardSpec, CoverageTier, EngineBindingHealth, MechanicBindingKind,
