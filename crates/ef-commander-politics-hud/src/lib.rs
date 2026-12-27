@@ -9,6 +9,7 @@
 //! - Deterministic integer-bps Table Threat Radar and `TableArchenemy` ranking
 
 pub mod commander_damage;
+pub mod deal_escrow_and_monarch_bounds;
 pub mod deals;
 pub mod error;
 pub mod threat;
@@ -19,6 +20,13 @@ use serde::{Deserialize, Serialize};
 pub use commander_damage::{
     COMMANDER_DANGER_THRESHOLD, COMMANDER_LETHAL_THRESHOLD, COMMANDER_SLOTS_PER_SEAT,
     CommanderDamageAlert, CommanderDamageAlertKind, CommanderDamageBoard,
+};
+pub use deal_escrow_and_monarch_bounds::{
+    BoundedDealRecord, DealBoundsError, GoadBinding, MAX_DEAL_DURATION_TURNS,
+    MIN_DEAL_DURATION_TURNS, assign_crown_exclusive_pure, clear_expired_goads,
+    compute_politics_bounds_digest, count_crown_holders_pure, is_deal_expired_pure,
+    is_goaded_attack_legal_pure, purge_expired_deals, transfer_crown_on_damage_pure,
+    validate_deal_duration_pure, validate_goad_cast_pure, verify_trackers_crown_conservation,
 };
 pub use deals::{
     DealKind, DealLedger, DealStatus, DealViolationEvent, PoliticsActionKind, SeatReputation,

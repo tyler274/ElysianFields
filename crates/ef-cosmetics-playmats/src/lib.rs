@@ -5,6 +5,7 @@
 //! gating for desktop and `wasm32` clients.
 
 pub mod catalog;
+pub mod entitlement_and_foil_budget_bounds;
 pub mod loadout;
 pub mod playmats;
 pub mod sleeves;
@@ -16,6 +17,14 @@ use thiserror::Error;
 pub use catalog::{
     AvatarDefinition, CosmeticsCatalog, DEFAULT_AVATAR_ID, DEFAULT_BOARD_PET_ID,
     DEFAULT_PLAYMAT_ID, DEFAULT_SLEEVE_ID, DEFAULT_TITLE_ID, TitleDefinition,
+};
+pub use entitlement_and_foil_budget_bounds::{
+    CosmeticEntitlementRecord, CosmeticSlotKind, DESKTOP_FOIL_CAP_BPS, DESKTOP_VRAM_CAP_MB,
+    ENTITLEMENT_FOIL_KANI_HARNESS_COUNT, EntitlementBudgetError, EntitlementGateDecision,
+    FOIL_BUDGET_FULL_BPS, FoilBudgetRequest, FoilBudgetResolution, FoilShaderTier,
+    MOBILE_WEBGPU_FOIL_CAP_BPS, MOBILE_WEBGPU_VRAM_CAP_MB, REDUCED_MOTION_FOIL_CAP_BPS,
+    RenderBudgetTarget, evaluate_cosmetic_entitlement, has_zero_gameplay_stats_pure,
+    resolve_foil_budget_pure, resolve_match_foil_budget,
 };
 pub use loadout::{
     DeckCosmeticOverride, LOADOUT_SCHEMA_VERSION, PersistedLoadoutEnvelope, PlayerLoadout,
