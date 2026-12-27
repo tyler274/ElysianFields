@@ -367,9 +367,10 @@ fn compute_single_update(
     realized_score_bps: i64,
     config: &RatingConfig,
 ) -> RatingUpdate {
-    let old_rating = profile
-        .rating
-        .clamp(profile.rating_floor, config.rating_ceiling);
+    let effective_floor = profile
+        .rating_floor
+        .clamp(config.rating_floor, config.rating_ceiling);
+    let old_rating = profile.rating.clamp(effective_floor, config.rating_ceiling);
     let old_rd = profile.rd.clamp(config.min_rd, config.max_rd);
     let old_vol = profile
         .volatility_bps
@@ -401,9 +402,6 @@ fn compute_single_update(
     let raw_delta_i32 =
         i32::try_from(raw_delta).unwrap_or(if raw_delta > 0 { i32::MAX } else { i32::MIN });
 
-    let effective_floor = profile
-        .rating_floor
-        .clamp(config.rating_floor, config.rating_ceiling);
     let unclamped_new = old_rating.saturating_add(raw_delta_i32);
     let floor_clamped = unclamped_new < effective_floor;
     let new_rating = unclamped_new.clamp(effective_floor, config.rating_ceiling);
@@ -441,7 +439,7 @@ fn compute_single_update(
     RatingUpdate {
         old_rating,
         new_rating,
-        rating_delta: new_rating - old_rating,
+        rating_delta: new_rating.saturating_sub(old_rating),
         raw_delta: raw_delta_i32,
         old_rd,
         new_rd,
@@ -461,13 +459,15 @@ pub fn update_1v1(
     config: &RatingConfig,
 ) -> Result<RatingUpdatePair, RankedOpsError> {
     config.validate()?;
-    let snap_a_rating = player_a
-        .rating
-        .clamp(player_a.rating_floor, config.rating_ceiling);
+    let floor_a = player_a
+        .rating_floor
+        .clamp(config.rating_floor, config.rating_ceiling);
+    let snap_a_rating = player_a.rating.clamp(floor_a, config.rating_ceiling);
     let snap_a_rd = player_a.rd.clamp(config.min_rd, config.max_rd);
-    let snap_b_rating = player_b
-        .rating
-        .clamp(player_b.rating_floor, config.rating_ceiling);
+    let floor_b = player_b
+        .rating_floor
+        .clamp(config.rating_floor, config.rating_ceiling);
+    let snap_b_rating = player_b.rating.clamp(floor_b, config.rating_ceiling);
     let snap_b_rd = player_b.rd.clamp(config.min_rd, config.max_rd);
 
     let update_a = compute_single_update(
@@ -598,10 +598,12 @@ pub fn update_commander_pod(
     let snapshots: Vec<(i32, u32, u8)> = entries
         .iter()
         .map(|e| {
+            let eff_floor = e
+                .profile
+                .rating_floor
+                .clamp(config.rating_floor, config.rating_ceiling);
             (
-                e.profile
-                    .rating
-                    .clamp(e.profile.rating_floor, config.rating_ceiling),
+                e.profile.rating.clamp(eff_floor, config.rating_ceiling),
                 e.profile.rd.clamp(config.min_rd, config.max_rd),
                 e.placement,
             )

@@ -86,9 +86,14 @@ pub const fn effective_rating_band(wait_secs: u32, config: &MatchmakerConfig) ->
         config.widen_interval_secs
     };
     let steps = wait_secs / interval;
+    let steps_i32 = if steps > i32::MAX as u32 {
+        i32::MAX
+    } else {
+        steps as i32
+    };
     let grown = config
         .initial_rating_band
-        .saturating_add((steps as i32).saturating_mul(config.band_widen_per_step));
+        .saturating_add(steps_i32.saturating_mul(config.band_widen_per_step));
     if grown > config.max_rating_band {
         config.max_rating_band
     } else {
@@ -105,9 +110,14 @@ pub const fn effective_latency_cap_ms(wait_secs: u32, config: &MatchmakerConfig)
         config.widen_interval_secs
     };
     let steps = wait_secs / interval;
+    let steps_u16 = if steps > u16::MAX as u32 {
+        u16::MAX
+    } else {
+        steps as u16
+    };
     let grown = config
         .initial_latency_ms
-        .saturating_add((steps as u16).saturating_mul(config.latency_widen_per_step_ms));
+        .saturating_add(steps_u16.saturating_mul(config.latency_widen_per_step_ms));
     if grown > config.max_latency_ms {
         config.max_latency_ms
     } else {
@@ -352,7 +362,10 @@ impl MatchmakerQueue {
                 let b = &self.entries[j];
                 let match_id = format!("match-{:06}", self.next_match_seq);
                 self.next_match_seq += 1;
-                let rating_spread = a.rating.max(b.rating) - a.rating.min(b.rating);
+                let rating_spread = a
+                    .rating
+                    .max(b.rating)
+                    .saturating_sub(a.rating.min(b.rating));
                 formed_matches.push(FormedMatch {
                     match_id,
                     format: a.format,
@@ -466,7 +479,7 @@ impl MatchmakerQueue {
                     format: QueueFormat::CommanderPod4p,
                     player_ids: pod_entries.iter().map(|e| e.player_id.clone()).collect(),
                     max_wait_secs,
-                    rating_spread: max_rating - min_rating,
+                    rating_spread: max_rating.saturating_sub(min_rating),
                     max_ping_ms,
                     party_size_delta: max_party - min_party,
                     sync_checkpoint_checksum: Some(checksum),
