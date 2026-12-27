@@ -2,6 +2,7 @@
 //! diff-heatmap regression emitter, and Git-LFS golden PNG auditing.
 
 pub mod backend;
+pub mod golden_psnr_threshold_and_rect_bounds;
 pub mod ratchet;
 
 use thiserror::Error;
@@ -9,6 +10,13 @@ use thiserror::Error;
 pub use backend::{
     DriverFingerprint, GoldenCaptureSpec, GpuBackendTarget, backend_render_mode,
     default_threshold_for_scene,
+};
+pub use golden_psnr_threshold_and_rect_bounds::{
+    DEFAULT_PSNR_THRESHOLD_CDB, EXPECTED_GOLDEN_SCHEMA_VERSION,
+    GPU_GOLDEN_BOUNDS_KANI_HARNESS_COUNT, GoldenBoundsError, GoldenImageDimensions, GoldenRect,
+    MAX_GOLDEN_IMAGE_DIM, MAX_PSNR_THRESHOLD_CDB, MIN_GOLDEN_IMAGE_DIM, MIN_PSNR_THRESHOLD_CDB,
+    check_psnr_meets_threshold, clamp_psnr_threshold_cdb, clamp_u32, ratchet_psnr_floor_cdb,
+    validate_golden_image_dims, validate_rect_in_image,
 };
 pub use ratchet::{
     GOLDEN_LFS_VIRTUAL_PREFIX, GOLDEN_MANIFEST_FILENAME, GOLDEN_MANIFEST_SCHEMA_VERSION,
