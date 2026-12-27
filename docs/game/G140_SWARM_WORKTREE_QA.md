@@ -27,7 +27,7 @@ Pure-ASCII QA verification for `crates/ef-swarm-worktree` covering concurrent wo
 
 ## Findings and Notes
 
-- `validate_wave_spec` validates `lane.branch` by rejecting empty/whitespace strings, spaces, and `".."`, so leading `'-'` or trailing `'/'` are not currently rejected by `validate_wave_spec` alone.
+- Resolved: `validate_wave_spec` now also rejects leading `'-'` (git option injection) and trailing `'/'` (invalid git ref name) in `lane.branch`.
 - `crates/ef-swarm-worktree` does not define a standalone hash digest function; determinism is verified by exact structural equality and byte-identical pretty-printed JSON round-trips.
 - `Cargo.toml` declares `[[bin]] ef-worktree` depending on `clap`; `wasm32-unknown-unknown` verification was executed with `--lib`.
 

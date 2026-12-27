@@ -261,8 +261,18 @@ fn wave_spec_naming_overlap_and_forbidden_path_validation() {
         Err(WorktreeError::Validation(_))
     ));
 
-    // Invalid and duplicate branches.
-    for branch in ["", "   ", "feat/has space", "feat/a..b"] {
+    // Invalid and duplicate branches (including git option injection and trailing slash refs).
+    for branch in [
+        "",
+        "   ",
+        "feat/has space",
+        "feat/a..b",
+        "-evil",
+        "--upload-pack=sh",
+        " -evil",
+        "feat/trailing/",
+        "feat/trailing/ ",
+    ] {
         let mut bad = base_wave_spec();
         bad.lanes[0].branch = branch.to_string();
         assert!(

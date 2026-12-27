@@ -277,7 +277,12 @@ pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<()
                 lane.name
             )));
         }
-        if lane.branch.trim().is_empty() || lane.branch.contains(' ') || lane.branch.contains("..")
+        let trimmed_branch = lane.branch.trim();
+        if trimmed_branch.is_empty()
+            || trimmed_branch.starts_with('-')
+            || trimmed_branch.ends_with('/')
+            || lane.branch.contains(' ')
+            || lane.branch.contains("..")
         {
             return Err(WorktreeError::Validation(format!(
                 "invalid branch name '{}' for lane '{}'",
