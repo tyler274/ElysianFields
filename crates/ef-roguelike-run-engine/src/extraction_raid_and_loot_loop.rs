@@ -275,6 +275,12 @@ impl ExtractionRaidLedger {
         }
 
         if let Some(existing) = self.raid_satchel.iter_mut().find(|s| s.item_id == item_id) {
+            if existing.kind != kind {
+                return Err(RaidTransitionError::InvalidTransition {
+                    from: self.phase,
+                    action: "add_loot_kind_mismatch",
+                });
+            }
             let next_qty = existing.quantity.checked_add(quantity).ok_or(
                 RaidTransitionError::QuantityOverflow {
                     item_id,

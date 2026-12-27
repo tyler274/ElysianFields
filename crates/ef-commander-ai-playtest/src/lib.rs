@@ -1,12 +1,27 @@
 #![forbid(unsafe_code)]
 //! Automated seeded 4-player Commander AI playtest suite for fairness, loop guards, and replay parity.
 
+pub mod complex_pod_qa_scenarios;
 pub mod fairness;
+pub mod playtest_invariants_soak;
 pub mod pod_runner;
 
+pub use complex_pod_qa_scenarios::{
+    COMMANDER_TAX_STEP, COMPLEX_POD_QA_KANI_HARNESS_COUNT, CommanderDamageLedger,
+    CommanderHitOutcome, ComplexPodQaConfig, ComplexPodQaReport, LETHAL_COMMANDER_DAMAGE,
+    PodBanlistProfile, ProjectedSeatDeck, QA_POD_SEATS, SCORE_MAX_BPS, add_commander_damage_pure,
+    audit_pod_visibility_redaction, can_pair_banlist_pods, clamp_bps, compute_commander_tax,
+    gcd_u128, hypergeom_at_least_one_bps, is_lethal_commander_damage, project_seat_deck_for_viewer,
+    run_complex_pod_qa_suite, score_bot_keep_action_bps,
+};
 pub use fairness::{
     PlaytestFairnessReport, SeatWinStats, TOTAL_BASIS_POINTS, run_commander_ai_playtest,
     run_commander_ai_playtest_showcase,
+};
+pub use playtest_invariants_soak::{
+    POD_SEAT_COUNT, PlaytestInvariantsConfig, PlaytestInvariantsReport, SoakAssetKind,
+    SoakAssetOutcome, run_playtest_invariants_soak, should_forfeit_asset,
+    step_autopass_cycle_passes,
 };
 pub use pod_runner::{
     PlaytestError, PodOutcomeKind, PodPlaytestConfig, PodPlaytestRecord, run_commander_ai_pods,

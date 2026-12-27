@@ -206,9 +206,11 @@ pub fn apply_ranked_match(
     outcome: MatchOutcome,
     config: &RatingConfig,
 ) -> Result<RankedMatchReceipt, RankedOpsError> {
+    let pre_standing_mmr = standing.ladder.mmr;
+    let pre_opp_mmr = opponent.ladder.mmr;
     let pair = update_1v1(&mut standing.glicko, &mut opponent.glicko, outcome, config)?;
-    let ladder_delta = update_single_ladder_side(standing, opponent.ladder.mmr, outcome);
-    let _opp_delta = update_single_ladder_side(opponent, standing.ladder.mmr, outcome.invert());
+    let ladder_delta = update_single_ladder_side(standing, pre_opp_mmr, outcome);
+    let _opp_delta = update_single_ladder_side(opponent, pre_standing_mmr, outcome.invert());
 
     standing.glicko.sync_to_ladder(&mut standing.ladder);
     opponent.glicko.sync_to_ladder(&mut opponent.ladder);
@@ -445,10 +447,16 @@ pub fn soft_season_reset(
 
     let offset = i64::from(old_mmr) - i64::from(reset_config.anchor_mmr);
     let compressed = (offset * reset_config.retention_bps.clamp(0, 10_000)) / 10_000;
+    let compressed_i32 =
+        i32::try_from(compressed).unwrap_or(if compressed > 0 { i32::MAX } else { i32::MIN });
+    let effective_floor = standing
+        .glicko
+        .rating_floor
+        .clamp(rating_config.rating_floor, rating_config.rating_ceiling);
     let new_mmr = reset_config
         .anchor_mmr
-        .saturating_add(compressed as i32)
-        .clamp(standing.glicko.rating_floor, rating_config.rating_ceiling);
+        .saturating_add(compressed_i32)
+        .clamp(effective_floor, rating_config.rating_ceiling);
     let new_rd = old_rd
         .saturating_add(reset_config.rd_boost)
         .clamp(rating_config.min_rd, MAX_RD);

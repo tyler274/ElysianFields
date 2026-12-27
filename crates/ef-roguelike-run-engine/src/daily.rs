@@ -186,6 +186,20 @@ pub fn verify_daily_challenge_seed(
     }
 
     let (kind, iso_key) = parse_seed_key(trimmed);
+    if iso_key.trim().is_empty() {
+        return DailyChallengeVerification {
+            seed_key: String::new(),
+            derived_seed: 0,
+            kind,
+            ascension: 0,
+            mutators: Vec::new(),
+            actions_replayed: 0,
+            replay_digest: fnv1a_64(b"empty-seed-key"),
+            score: 0,
+            verified: false,
+            failure_reason: Some("seed_key must not be empty".to_owned()),
+        };
+    }
     let challenge = derive_challenge_seed(kind, iso_key);
     let canonical_seed_key = format!("{}:{}", challenge.kind, challenge.iso_date_key);
 

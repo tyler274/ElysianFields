@@ -273,7 +273,7 @@ fn simulate_pod_internal(
 
     let mut rng = SplitMix64::new(pod_seed);
     let players = [PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)];
-    let starting_offset = (pod_index + rng.next_usize(4)) % 4;
+    let starting_offset = ((pod_index % 4) + rng.next_usize(4)) % 4;
     let turn_players: Vec<PlayerId> = (0..4).map(|i| players[(starting_offset + i) % 4]).collect();
 
     // 1. Validate Commander lobby room creation, Rule 0 consensus, and match launch.
@@ -323,7 +323,7 @@ fn simulate_pod_internal(
     let mut seat_combo_pieces: BTreeMap<PlayerId, usize> = BTreeMap::new();
     let mut departed_objects: BTreeSet<ObjectId> = BTreeSet::new();
     let mut known_eliminated: BTreeSet<PlayerId> = BTreeSet::new();
-    let mut next_obj = 1_000_u64 + (pod_index as u64) * 100;
+    let mut next_obj = 1_000_u64.wrapping_add((pod_index as u64).wrapping_mul(100));
 
     for (seat_idx, &pid) in players.iter().enumerate() {
         let profile = archetype_profile(archetypes[seat_idx]);
@@ -845,7 +845,7 @@ fn exercise_pod_mechanics(
     let p1 = players[1];
     let timing = SorceryTimingContext::new(p0, Phase::PrecombatMain, true);
     let mut pw = PlaneswalkerState {
-        object_id: ObjectId(9_000 + pod_index as u64),
+        object_id: ObjectId(9_000_u64.wrapping_add(pod_index as u64)),
         controller: p0,
         loyalty: 3,
         activated_this_turn: false,
@@ -859,7 +859,7 @@ fn exercise_pod_mechanics(
         && check_planeswalker_sba(&[pw]).is_empty();
 
     let mut saga = SagaState {
-        object_id: ObjectId(9_500 + pod_index as u64),
+        object_id: ObjectId(9_500_u64.wrapping_add(pod_index as u64)),
         controller: p1,
         lore_counters: 0,
         chapters: vec![
@@ -1092,7 +1092,7 @@ fn compute_state_signature(engine: &GameEngine, active: PlayerId, force_deadlock
 fn select_pod_archetypes(pod_seed: u64, pod_index: usize) -> [DeckArchetype; 4] {
     let all = all_archetypes();
     let mut rng = SplitMix64::new(pod_seed ^ 0xA5A5_5A5A_1234_5678);
-    let base = (pod_index * 4) % all.len();
+    let base = ((pod_index % all.len()) * 4) % all.len();
     let mut picked = [
         all[base % all.len()],
         all[(base + 1) % all.len()],
