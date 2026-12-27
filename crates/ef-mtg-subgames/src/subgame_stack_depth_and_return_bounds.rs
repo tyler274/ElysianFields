@@ -253,7 +253,7 @@ impl BoundedSubgameReturnStack {
     /// Current nesting depth (`0` = main parent game).
     #[must_use]
     pub fn depth(&self) -> u8 {
-        self.frames.len() as u8
+        u8::try_from(self.frames.len()).unwrap_or(u8::MAX)
     }
 
     /// Pushes a new subgame frame after checking the configured depth cap.
@@ -288,12 +288,18 @@ impl BoundedSubgameReturnStack {
             .last()
             .copied()
             .ok_or(SubgameStackBoundsError::EmptySubgameStack)?;
+        let after_card_count = u16::try_from(after_cards.len()).map_err(|_err| {
+            SubgameStackBoundsError::CardCountMismatch {
+                expected: usize::from(top.parent_card_count),
+                actual: after_cards.len(),
+            }
+        })?;
         let _next_depth = try_pop_subgame_pure(
             self.depth(),
             top.parent_state_checksum,
             restored_checksum,
             top.parent_card_count,
-            after_cards.len() as u16,
+            after_card_count,
         )?;
         let _verified = verify_ownership_restoration(before_cards, after_cards)?;
         let mut frame = self

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Headless CR 727 recursive subgames, CR 613.8 dependency graph, CR 614/616
 //! replacement DAG, and CR 601.2f/605 casting pipeline.
 
@@ -6,7 +7,6 @@ pub mod casting;
 pub mod dependencies;
 pub mod replacement_dag;
 pub mod subgame;
-#[forbid(unsafe_code)]
 pub mod subgame_stack_depth_and_return_bounds;
 
 pub use boundary_and_cycle_guards::{
