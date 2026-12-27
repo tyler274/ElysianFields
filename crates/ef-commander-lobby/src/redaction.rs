@@ -212,14 +212,14 @@ impl SpectatorFeed {
     /// Returns the newest frame eligible for spectator display at `current_tick`.
     ///
     /// Returns `None` until at least one frame satisfies
-    /// `frame.tick + delay_ticks <= current_tick`.
+    /// `current_tick >= frame.tick && current_tick - frame.tick >= u64::from(delay_ticks)`.
     #[must_use]
     pub fn latest_visible(&self, current_tick: u64) -> Option<&SpectatorFrame> {
         let delay = u64::from(self.delay_ticks);
         self.buffer
             .iter()
             .rev()
-            .find(|frame| frame.tick.saturating_add(delay) <= current_tick)
+            .find(|frame| current_tick >= frame.tick && current_tick - frame.tick >= delay)
     }
 
     /// Drains all frames eligible for spectator display at `current_tick` in tick order.
@@ -227,7 +227,7 @@ impl SpectatorFeed {
         let delay = u64::from(self.delay_ticks);
         let mut ready = Vec::new();
         while let Some(front) = self.buffer.front() {
-            if front.tick.saturating_add(delay) <= current_tick {
+            if current_tick >= front.tick && current_tick - front.tick >= delay {
                 if let Some(frame) = self.buffer.pop_front() {
                     ready.push(frame);
                 }
