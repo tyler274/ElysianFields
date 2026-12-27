@@ -1,11 +1,22 @@
 //! Git-LFS staging promoter, content-addressed CDN pack index builder, zero-duplicate
 //! delta diffing, and argv-only `git lfs` upload plan emitter.
 
+#![forbid(unsafe_code)]
+
+pub mod lfs_pointer_oid_and_size_bounds;
 pub mod pack_index;
 pub mod promoter;
 pub mod upload_plan;
 
 use thiserror::Error;
+
+pub use lfs_pointer_oid_and_size_bounds::{
+    DEFAULT_MAX_LFS_BATCH_BYTES, DEFAULT_MAX_LFS_OBJECT_BYTES, HARD_MAX_LFS_OBJECT_BYTES,
+    LFS_OID_HEX_LEN, LfsBatchByteLedger, LfsPointerBoundError, MIN_LFS_OBJECT_SIZE_BYTES,
+    PUBLISHER_CDN_PACK_SCHEMA_VERSION, checked_accumulate_lfs_batch_bytes_pure,
+    clamp_lfs_object_size_ceiling_pure, is_lower_hex_byte_pure, validate_lfs_object_size_pure,
+    validate_lfs_oid_bytes_pure, validate_lfs_oid_hex_pure,
+};
 
 pub use pack_index::{
     CDN_PACK_SCHEMA_VERSION, CdnPackEntry, CdnPackIndex, LfsDeltaPlan, build_cdn_pack_index,

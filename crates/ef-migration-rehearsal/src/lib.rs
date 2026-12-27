@@ -10,9 +10,19 @@
 //! - Zero-side-effect shadow mode with differential parity auditing
 //! - Pending-job drain/handoff and clean rollback to pre-cutover snapshot
 
+#![forbid(unsafe_code)]
+
 pub mod export_import;
+pub mod migration_step_and_rollback_bounds;
 pub mod privacy_replay;
 pub mod shadow_and_handoff;
+
+pub use migration_step_and_rollback_bounds::{
+    MAX_REHEARSAL_ROWS, MAX_SCHEMA_VERSION, MIGRATION_BOUNDS_KANI_HARNESS_COUNT,
+    MIN_SCHEMA_VERSION, MigrationBoundsError, MigrationPhase, MigrationStepState,
+    apply_or_rollback_version_pure, check_row_conservation_pure,
+    is_strictly_monotonic_schema_step_pure,
+};
 
 use thiserror::Error;
 
