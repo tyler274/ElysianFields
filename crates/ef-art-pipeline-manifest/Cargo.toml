@@ -1,0 +1,22 @@
+[package]
+name = "ef-art-pipeline-manifest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust Git-LFS SHA-256 content-addressed art replacement manifest, Dev/Commercial distribution gate, declarative CLI, and stdio JSON-RPC 2.0 MCP server."
+
+[[bin]]
+name = "ef-asset-manifest-cli"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { workspace = true }
+
+[lints]
+workspace = true

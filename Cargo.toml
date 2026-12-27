@@ -224,6 +224,8 @@ members = [
     "crates/ef-purple-team-audit",
     "crates/bevy-raytraced-audio",
     "crates/bevy-binaural-dsp",
+    "crates/ef-live-settings",
+    "crates/ef-art-pipeline-manifest",
 ]
 
 [workspace.package]
