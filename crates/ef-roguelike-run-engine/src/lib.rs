@@ -3,6 +3,7 @@
 
 pub mod daily;
 pub mod draft;
+pub mod extraction_raid_and_loot_loop;
 pub mod map;
 pub mod modifiers;
 
@@ -14,6 +15,12 @@ pub use draft::{
     CardDraftOption, DRAFT_CHOICE_COUNT, DraftActionError, DraftOffer, RunDeckCard,
     apply_draft_pick, generate_draft_offer, is_valid_hsr_card_id, remove_card_from_deck,
     run_deck_to_decklist, starter_run_deck, upgrade_card_in_deck,
+};
+pub use extraction_raid_and_loot_loop::{
+    EXTRACTION_RAID_KANI_HARNESS_COUNT, ExtractionRaidLedger, MAX_RAID_LOOT_SLOTS,
+    MAX_STACK_PER_LOOT_SLOT, RaidLootItemKind, RaidLootSlot, RaidPhase, RaidSettlementPure,
+    RaidSettlementReport, RaidTransitionError, can_add_loot_slot_pure, next_raid_phase_pure,
+    settle_raid_pure,
 };
 pub use map::{MIN_RUN_LAYERS, RunMap, RunMapError, RunNode, RunNodeKind, generate_run_map};
 pub use modifiers::{

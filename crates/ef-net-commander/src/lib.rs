@@ -4,9 +4,12 @@
 //! client-bound projection strictly through `ef-mtg-politics` and `ef-roguelike-pvpve`
 //! fog-of-war redaction.
 
+#![forbid(unsafe_code)]
+
 pub mod plugin;
 pub mod protocol;
 pub mod server;
+pub mod wire_frame_fow_and_reconnect_token_bounds;
 
 pub use plugin::{
     CommanderNetPlugin, PublicTableEntity, build_headless_net_app, register_shared_protocol,
@@ -16,3 +19,9 @@ pub use protocol::{
     BetrayalModeFlag, CommanderNetCommand, NetCommandError, PublicTableState, SeatPrivateSnapshot,
 };
 pub use server::AuthoritativeServerState;
+pub use wire_frame_fow_and_reconnect_token_bounds::{
+    MAX_COMMANDER_WIRE_FRAME_BYTES, MAX_POD_SEATS, NET_COMMANDER_WIRE_BOUNDS_KANI_HARNESS_COUNT,
+    RECONNECT_TOKEN_LEN, WireFrameBoundsError, WireSequenceTracker, check_wire_frame_pure,
+    constant_time_token_eq_32_pure, constant_time_token_eq_pure, is_zone_visibility_safe,
+    validate_wire_frame_pure, verify_reconnect_token, verify_snapshot_zero_cross_seat_leak,
+};

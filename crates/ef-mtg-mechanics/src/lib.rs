@@ -12,6 +12,7 @@ pub mod battles;
 pub mod dfcs;
 pub mod error;
 pub mod legend_rule;
+pub mod legend_saga_dfc_layer_guards;
 pub mod planeswalkers;
 pub mod sagas;
 
@@ -37,6 +38,15 @@ pub use error::{MechanicError, SorceryTimingContext};
 pub use legend_rule::{
     LegendRuleResolution, LegendRuleViolation, LegendaryPermanent, RULE_LEGEND_RULE,
     detect_legend_rule_violations, resolve_legend_rule_choice,
+};
+pub use legend_saga_dfc_layer_guards::{
+    Cr613Layer, Cr613LayerStamp, DfcFlipAudit, LEGEND_SAGA_DFC_LAYER_KANI_HARNESS_COUNT,
+    LayerGuardError, LegendGroupAudit, LegendSurvivorOutcome, MAX_CR613_LAYER,
+    MAX_CR613_SUBLAYER_ORDER, MIN_CR613_LAYER, RULE_CONTINUOUS_EFFECT_LAYERS, SagaStepOutcome,
+    apply_dfc_flips_pure, audit_legend_resolution_uniqueness, evaluate_saga_guard,
+    flip_tdfc_preserving_identity, legend_group_survivor_count, normalize_cr613_sublayer,
+    resolve_all_legend_violations_unique, saga_chapter_step_pure, sort_cr613_stamps,
+    toggle_face_u8, validate_cr613_layer_and_sublayer, verify_cr613_monotonic,
 };
 pub use planeswalkers::{
     LoyaltyAbility, LoyaltyActivationOutcome, PlaneswalkerSbaAction, PlaneswalkerState,
