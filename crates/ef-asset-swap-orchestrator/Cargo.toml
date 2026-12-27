@@ -1,0 +1,25 @@
+[package]
+name = "ef-asset-swap-orchestrator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust unified asset pipeline manifest linker bridging HoYoverse PMX model catalogs, multi-wiki voice catalogs, and clean-room prompt forge lifecycles with a Dev-allow / Commercial-fail-closed distribution gate."
+
+[[bin]]
+name = "ef-asset-swap"
+path = "src/main.rs"
+
+[dependencies]
+ef-asset-prompt-forge = { workspace = true }
+ef-hoyo-model-catalog = { workspace = true }
+ef-wiki-voice-catalog = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { workspace = true }
+
+[lints]
+workspace = true

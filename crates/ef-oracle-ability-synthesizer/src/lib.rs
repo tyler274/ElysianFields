@@ -1,0 +1,54 @@
+//! Generalized MTG Oracle text to executable rules-engine IR compiler (`ef-oracle-ability-synthesizer`).
+//!
+//! Provides comprehensive evergreen/deciduous/Commander keyword recognition, triggered/activated/
+//! modal/Saga/replacement clause parsing, atomic effect synthesis, and deterministic batch
+//! coverage telemetry. Complements `ef-oracle-rule-compiler` and `ef-commander-rules-bridge` with
+//! `#![forbid(unsafe_code)]`, zero new external crates, and full `wasm32` compatibility.
+
+#![forbid(unsafe_code)]
+
+pub mod ir;
+pub mod parser;
+pub mod telemetry;
+
+#[cfg(test)]
+mod tests;
+
+pub use ir::{
+    ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom, EffectAmount,
+    KeywordAbility, ModalClause, ModalModeSpec, OracleCardInput, ReplacementEffectIr,
+    SagaChapterClause, TapAction, TriggerClause, TriggerEvent, WipeAction,
+};
+pub use parser::{
+    compute_ir_digest, extract_effects_from_text, normalize_oracle_text, parse_single_keyword,
+    strip_reminder_text, synthesize_card_ir,
+};
+pub use telemetry::{
+    BatchSynthesisReport, FNV1A_OFFSET_BASIS, FNV1A_PRIME, SynthesizerShowcaseSummary,
+    UnsupportedDiagnostic, fnv1a_64_bytes, fnv1a_64_str, showcase_oracle_ability_synthesizer,
+    showcase_sample_cards, synthesize_batch_report,
+};
+
+/// Stateless, deterministic Oracle text to rules-engine IR synthesizer.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OracleAbilitySynthesizer;
+
+impl OracleAbilitySynthesizer {
+    /// Creates a new [`OracleAbilitySynthesizer`].
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Compiles a single card's Oracle text into a [`CompiledAbilityIr`].
+    #[must_use]
+    pub fn synthesize(&self, card: &OracleCardInput) -> CompiledAbilityIr {
+        synthesize_card_ir(card)
+    }
+
+    /// Compiles a batch of cards and returns exact coverage telemetry and FNV-1a digest.
+    #[must_use]
+    pub fn synthesize_batch(&self, cards: &[OracleCardInput]) -> BatchSynthesisReport {
+        synthesize_batch_report(cards)
+    }
+}
