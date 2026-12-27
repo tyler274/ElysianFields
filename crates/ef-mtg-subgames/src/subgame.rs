@@ -150,7 +150,7 @@ impl SubgameSession {
         }
 
         let frame = SubgameFrame {
-            depth: current_depth + 1,
+            depth: current_depth.saturating_add(1),
             source_spell_name: config.source_spell_name,
             parent_snapshot_json,
             parent_library_card_ids: player_libraries,

@@ -132,7 +132,7 @@ pub enum CastRollbackError {
 }
 
 /// Computes total mana cost in strict CR 601.2f order:
-/// base/alternate → additions → reductions (saturating at `0`) → minimum floors last.
+/// base/alternate -> additions -> reductions (saturating at `0`) -> minimum floors last.
 #[must_use]
 pub fn compute_total_cost(base: &ManaCost, alt: &AlternateCost, modifiers: &[CostModifier]) -> u32 {
     let mut total = match alt {
@@ -241,7 +241,12 @@ fn apply_payment_plan(
                 if !life_cost.is_multiple_of(2) {
                     return Err(CastRollbackError::InvalidPhyrexianLifeAmount { life_cost });
                 }
-                let life_cost_i32 = i32::try_from(life_cost).unwrap_or(i32::MAX);
+                let Ok(life_cost_i32) = i32::try_from(life_cost) else {
+                    return Err(CastRollbackError::InsufficientLife {
+                        life_cost,
+                        available: working_life,
+                    });
+                };
                 if working_life < life_cost_i32 {
                     return Err(CastRollbackError::InsufficientLife {
                         life_cost,
