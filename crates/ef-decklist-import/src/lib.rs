@@ -14,6 +14,7 @@
 //! - ManaBox / Deckbox / Scryfall flexible CSV
 //! - Scryfall deck JSON
 
+pub mod commander_partner_and_gem_tags;
 pub mod detect;
 pub mod export;
 pub mod normalize;
@@ -24,6 +25,14 @@ pub mod types;
 pub mod universal;
 pub mod xml;
 
+pub use commander_partner_and_gem_tags::{
+    CI_ALL, CI_B, CI_G, CI_R, CI_U, CI_W, CardGemTagMetadata, ColorIdentityAuditReport,
+    ColorIdentityViolation, CommanderImportEnhancementReport, EF_GEM_TAG_PREFIX, GemCutTierTag,
+    ImporterPartnerKind, IntaglioTag, MAX_GEM_SOCKETS, PartnerPairVerdict,
+    build_commander_import_report, card_within_partner_ci, parse_gem_tag_comments,
+    partner_union_color_identity, precheck_deck_color_identity, roundtrip_gem_cut_tier_rank,
+    validate_commander_pairing,
+};
 pub use detect::detect_format;
 pub use export::export_decklist;
 pub use normalize::normalize_card_name;
