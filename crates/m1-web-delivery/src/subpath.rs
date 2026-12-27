@@ -72,6 +72,7 @@ impl NormalizedOrigin {
             || authority.contains('/')
             || authority.contains('?')
             || authority.contains('#')
+            || authority.contains('@')
             || authority
                 .chars()
                 .any(|ch| ch.is_control() || ch.is_whitespace())
@@ -233,7 +234,14 @@ fn normalize_mounted_target(raw: &str) -> Result<String, SubpathError> {
     let trimmed = raw.trim();
     validate_no_control_or_backslash(trimmed)?;
 
-    if trimmed.starts_with("//") || trimmed.contains("://") {
+    let lower_trimmed = trimmed.to_ascii_lowercase();
+    if trimmed.starts_with("//")
+        || trimmed.contains("://")
+        || lower_trimmed.starts_with("javascript:")
+        || lower_trimmed.starts_with("data:")
+        || lower_trimmed.starts_with("vbscript:")
+        || lower_trimmed.starts_with("blob:")
+    {
         return Err(SubpathError::ExternalUrlNotAllowed);
     }
 
@@ -268,5 +276,10 @@ fn normalize_relative_segments(path: &str) -> Result<Vec<&str>, SubpathError> {
 
 fn is_traversal_segment(segment: &str) -> bool {
     let lower = segment.to_ascii_lowercase();
-    lower == ".." || lower.contains("%2e%2e") || lower.contains("%2f") || lower.contains("%5c")
+    lower == ".."
+        || lower.contains("%2e%2e")
+        || lower.contains("%2e.")
+        || lower.contains(".%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
 }
