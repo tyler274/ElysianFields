@@ -1,6 +1,7 @@
 //! 2-6 player Commander rooms, Rule 0 negotiation, turn ropes, redaction, spectator feed, reconnect, and emotes.
 #![forbid(unsafe_code)]
 
+pub mod ante_consensus_handshake;
 pub mod auto_pass_and_visibility;
 pub mod emotes;
 pub mod reconnect;
@@ -11,6 +12,11 @@ pub mod timers;
 use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 
+pub use ante_consensus_handshake::{
+    ANTE_HANDSHAKE_KANI_HARNESS_COUNT, HANDSHAKE_SEAT_COUNT, HandshakeBlockReason,
+    HandshakeReadinessReport, LobbyHandshakePolicy, SeatHandshakeAttestation,
+    can_inspect_lobby_decklist, check_handshake_launch_gate, evaluate_handshake_readiness,
+};
 pub use auto_pass_and_visibility::{
     AutoPassPolicy, DecklistPrivacyMode, DecklistProjectionMask, HostDeckValidationResult,
     LobbyAdminPrivacyConfig, LobbyPrivacyError, PriorityDecision, PriorityHoldReason,
