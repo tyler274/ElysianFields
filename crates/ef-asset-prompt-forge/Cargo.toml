@@ -1,0 +1,22 @@
+[package]
+name = "ef-asset-prompt-forge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust clean-room replacement asset prompt forge managing TemporaryMirror -> GeneratedCandidate -> CleanRoomFinal swap lifecycles, abstract cross-pillar style fusion, deterministic JSON/Markdown prompt packs, and trademark-free clean-room linting."
+
+[[bin]]
+name = "ef-prompt-forge"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "ef-hoyo-model-catalog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust PMX 2.0/2.1 binary parser, offline Phoshco HoYoverse model catalog indexer, CJK/EN material and rig semantic classifier, and Bevy SkinnedMesh / avian3d rig blueprint converter."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
