@@ -1,13 +1,25 @@
+#![forbid(unsafe_code)]
 //! M1 web delivery qualification crate for Elysian Fields.
 //!
 //! Owns typed graphics backend detection and fallback diagnostics, WebGL2/WebGPU
 //! context-loss recovery without page reload, strict `/elysianfields` subpath URL
 //! resolution, and strict Content-Security-Policy verification.
 
+pub mod bundle_budget_and_cache_ttl_bounds;
 pub mod context_loss;
 pub mod csp;
 pub mod graphics;
 pub mod subpath;
+
+pub use bundle_budget_and_cache_ttl_bounds::{
+    DEFAULT_BUNDLE_CHUNK_BYTES, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_WASM_BUNDLE_BUDGET_BYTES,
+    MAX_BUNDLE_CHUNK_BYTES, MAX_CACHE_TTL_SECONDS, MAX_WASM_BUNDLE_BYTES, MIN_BUNDLE_CHUNK_BYTES,
+    MIN_CACHE_TTL_SECONDS, WEB_DELIVERY_BOUNDS_KANI_HARNESS_COUNT, WEB_DELIVERY_MOUNT_PREFIX,
+    WebDeliveryBoundsError, clamp_bundle_chunk_bytes_pure, clamp_cache_ttl_seconds_pure,
+    clamp_wasm_bundle_bytes_pure, compute_bundle_chunk_count_checked_pure,
+    compute_bundle_chunk_count_clamped_pure, validate_cache_ttl_seconds_pure,
+    validate_wasm_bundle_bytes_pure,
+};
 
 use bevy::prelude::*;
 
