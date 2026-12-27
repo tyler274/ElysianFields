@@ -215,6 +215,14 @@ pub struct Rule0DiagnosticConfig {
     #[serde(default)]
     pub forged_card_count: usize,
     /// Optional per-card pairing overrides keyed by normalized lowercase card name.
+    ///
+    /// # Trust Boundary
+    ///
+    /// Only authoritative server or host ruleset loaders may populate this field.
+    /// Never accept, deserialize, or merge `commander_pairing_overrides` from untrusted
+    /// client payloads: overrides can bypass base `IneligibleCommander` and
+    /// `IncompatibleCommanders` checks, and `PartnerWith { expected_partner: None }`
+    /// permits pairing with any other `PartnerWith` entry.
     #[serde(default)]
     pub commander_pairing_overrides: BTreeMap<String, CommanderPairingKind>,
 }
@@ -247,6 +255,12 @@ pub struct Rule0DiagnosticReport {
 }
 
 /// Validates a decklist against format legality and full Rule-0 policies.
+///
+/// # Trust Boundary
+///
+/// Callers must ensure [`Rule0DiagnosticConfig::commander_pairing_overrides`] is populated
+/// exclusively from authoritative server/host ruleset metadata and never from untrusted
+/// client input.
 #[must_use]
 pub fn validate_deck_with_rule0(
     deck: &DeckList,
@@ -532,6 +546,7 @@ fn check_ante_policy(
         let mut blocked_cards: Vec<String> = deck
             .commander
             .iter()
+            .chain(&deck.companion)
             .chain(&deck.deck)
             .chain(&deck.sideboard)
             .filter(|e| soulbound_norm.contains(&norm_key(&e.name)))

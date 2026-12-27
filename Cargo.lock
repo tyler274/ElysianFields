@@ -4522,6 +4522,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-purple-team-audit"
+version = "0.1.0"
+dependencies = [
+ "ef-audio-playback-bridge",
+ "ef-decklist-import",
+ "ef-format-ruleset-engine",
+ "ef-mtg-bot-ai",
+ "ef-mtg-corpus-verifier",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ef-pvpve-betrayal-engine"
 version = "0.1.0"
 dependencies = [

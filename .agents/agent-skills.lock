@@ -1,0 +1,21 @@
+{
+  "source": "https://github.com/tyler274/agent-skills",
+  "revision": "7aec6418660860ed3497496428d8f7f4c684add6",
+  "profiles": [
+    "gamedev-full"
+  ],
+  "sha256": {
+    ".agents/skills/ef-asset-pipeline-cleanroom/SKILL.md": "20f03b7882f12344ebf5393be0fe06cd8593d8772ee7c591ceb7d3fcc044dd4e",
+    ".agents/skills/ef-bevy-ux-and-visual-qa/SKILL.md": "6b3e3c681d9a22e52f93de86a1d49fe86ac10f8a41503a42695e64cf3969cd22",
+    ".agents/skills/ef-formal-verification/SKILL.md": "01e4629df30534b64aef73f2db0be2e588e167c4d3ac59d0db3dc96283b431f7",
+    ".agents/skills/ef-hair-cloth-hosiery/SKILL.md": "ec6c016dbd2d9ba00e08aaf8e4b24772bfbb8460c3e8f987e53985fb1d2138af",
+    ".agents/skills/ef-mtg-rules-and-purple-team/SKILL.md": "1ef31327d6345a150083db613e47def693ba6a7032cd9cb0634c7f1486d98757",
+    ".agents/skills/ef-pathtrace-neural-rendering/SKILL.md": "ab4905a837b14291c4af317b604ee801496fe72f932585c9b7983359e144fb31",
+    ".agents/skills/ef-perf-memory-profiling/SKILL.md": "cc4e137a003d7067eef51091e590e12e5471f348e2e45752d01dd4f11681595c",
+    ".agents/skills/elysian-cli-mcp-architecture/SKILL.md": "4fd0aadf0ecb74c0cbf7116aa8f3f77a5efbae4a3e1382b1cc902aec0cd093ef",
+    ".agents/skills/elysian-swarm-driver/SKILL.md": "24ed2b7b19f20f0696fff4cf80934f894e479495936cc55379bfebc858ac15bd",
+    ".agents/skills/linear-delivery/SKILL.md": "fd8b9256bd938eaff7724fcb97295aa09f6e154a094a2c3eb26b447da938fcc9",
+    ".agents/skills/linear-pr-traceability/SKILL.md": "d68f7ab1c4322df39659378a4cc672230c07548a5f0a199f64cd68c2b220e1bc",
+    ".agents/skills/pr-with-evidence/SKILL.md": "2d32073c711000e7d6fb485cc6f685bd44db01fac9c76ef7bd3409fc769d49a5"
+  }
+}

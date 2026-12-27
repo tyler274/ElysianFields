@@ -5,6 +5,8 @@
 
 pub mod error;
 pub mod gate;
+pub mod intensity;
+pub mod kinetic_sfx;
 pub mod manifest;
 pub mod mixer;
 pub mod report;
@@ -15,6 +17,19 @@ pub use ef_audio_director::{
 };
 pub use error::AudioPlaybackError;
 pub use gate::{VoiceGateOutcome, enforce_voice_gate};
+pub use intensity::{
+    AhaNarratorCueHook, DynamicIntensityDirector, DynamicIntensityTier, DynamicIntensityTransition,
+    FRAME_NARRATOR_PERSONA_LABEL, PLANETARY_SOUNDTRACK_COUNT, PlanetarySoundtrackProfile,
+    ThreeLayerStemMix, is_aha_narrator_hook_valid, is_spoiler_safe_ascii,
+    render_intensity_crossfade_wav, resolve_aha_narrator_cue,
+};
+pub use kinetic_sfx::{
+    KineticSfxCue, KineticSfxPcmTrigger, KineticSfxSynthMode, KineticUiSfxKind, MAX_PITCH_SCALE,
+    MIN_GAIN_DB, MIN_PITCH_SCALE, REDUCED_MOTION_FLASH_ATTENUATION_DB,
+    REDUCED_MOTION_SFX_ATTENUATION_DB, REDUCED_MOTION_SFX_SPEED_SCALE, RenderedKineticSfx,
+    constant_power_pan_gains, pan_from_yaw_delta_deg, sanitize_gain_db, sanitize_intensity,
+    sanitize_pan, sanitize_pitch_scale, synthesize_kinetic_sfx_pcm,
+};
 pub use manifest::{
     BossPhaseStem, BossPhaseTransitionRecord, BossTransitionMode, CastManifestEntry,
     HsrAudioManifestBundle, MasterAudioFormat, PronunciationEntry, SoundscapeCue,

@@ -12,14 +12,30 @@
 
 pub mod catalog;
 pub mod director;
+pub mod dynamic_narrator;
 pub mod error;
+pub mod narrator_events;
 pub mod showcase;
 pub mod types;
 
 pub use catalog::{CANONICAL_SPEAKERS, canonical_voice_cues};
 pub use director::{VoiceEmoteDirector, validate_config, validate_cue_catalog};
+pub use dynamic_narrator::{
+    COMMANDER_TAX_SPIKE_THRESHOLD, DirectedAudioCue, DynamicNarrationContext,
+    MIRACLE_TOPDECK_OUTS_BPS, NarrationTriggerReason, PersonaDirectiveMirror,
+    TOKEN_EXPLOSION_THRESHOLD, contains_spoiler_leak, is_printable_ascii, route_dynamic_narration,
+};
 pub use ef_stage3d_core::DistributionProfile;
 pub use error::VoiceDirectorError;
+pub use narrator_events::{
+    AnteEnforcementMode, AnteSettledEvent, AnteSettlementOutcome, AnteWagerLockedEvent,
+    DecklistVisibilityMode, DecklistVisibilityRevealEvent, ESSEX_MAX_WINDOWING_PENALTY_BPS,
+    ESSEX_MIN_COS_BPS, ESSEX_MIN_FIRE_BPS, ESSEX_MIN_ISO_BPS, GemAscendancyGrade,
+    GemCutCompletedEvent, GemIntaglioTier, LOCAL_LLM_CUE_SCHEMA_VERSION, LocalLlmCuePrompt,
+    LocalLlmCueResolution, LocalLlmCueResponse, MAX_LOCAL_LLM_LINE_LEN, RaccoonBetrayalDropEvent,
+    TableEventCueInput, build_local_llm_cue_prompt, derive_intaglio_tier, is_spoiler_safe_line,
+    resolve_local_llm_cue_or_fallback, route_table_event_cue, try_parse_local_llm_response,
+};
 pub use showcase::{
     VoiceEmoteShowcaseReport, showcase_voice_emote_director, showcase_voice_emote_director_json,
 };

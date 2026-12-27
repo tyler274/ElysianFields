@@ -1,6 +1,6 @@
 //! Integration tests for `ef-audio-playback-bridge` (100% self-contained, zero network).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ef_audio_playback_bridge::{
     AudioPlaybackError, BossTransitionMode, CANONICAL_NARRATOR_FALLBACK_ID, CastManifestEntry,
@@ -214,14 +214,13 @@ fn missing_hsr_manifest_dir_fails_gracefully() {
 
 #[test]
 fn optional_local_hsr_manifest_dir_loads_if_present() {
-    let Some(dir_os) = std::env::var_os("EF_HSR_AUDIO_DIR") else {
+    let Some(dir) = std::env::var_os("HSR_REPO").map(|p| PathBuf::from(p).join("audio")) else {
         return; // 100% self-contained in CI when external repo is absent.
     };
-    let dir = Path::new(&dir_os);
     if !dir.is_dir() {
         return; // 100% self-contained in CI when external repo is absent.
     }
-    let bundle = load_from_hsr_manifest_dir(dir).expect("load real local HSR audio manifests");
+    let bundle = load_from_hsr_manifest_dir(&dir).expect("load real local HSR audio manifests");
     assert!(bundle.soundscapes.len() >= 3);
     assert!(bundle.boss_transitions.contains_key("doomsday_beast"));
     assert!(bundle.pronunciations.len() >= 6);

@@ -142,7 +142,10 @@ where
         });
     }
 
-    let total_commander_copies: usize = deck.commanders.iter().map(|e| e.quantity as usize).sum();
+    let total_commander_copies: usize = deck
+        .commanders
+        .iter()
+        .fold(0_usize, |acc, e| acc.saturating_add(e.quantity as usize));
     let is_multi = total_commander_copies >= 2;
 
     for entry in &deck.commanders {

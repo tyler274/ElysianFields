@@ -112,7 +112,7 @@ pub fn parse_mtggoldfish_text(input: &str) -> Result<ImportedDecklist, ImportErr
             }
             deck.push_entry(target, parsed.entry);
         } else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 format!("MTGGoldfish: {}", diagnose_unparseable_line(line)),
                 Some(line),

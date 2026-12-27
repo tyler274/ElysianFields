@@ -564,3 +564,102 @@ fn zero_commercial_fallback_cue_cannot_leak_non_commercial_line_under_commercial
         ts += 10_000;
     }
 }
+
+#[test]
+fn canonical_cues_and_showcase_are_ascii_only_and_spoiler_safe() {
+    assert_eq!(FALLBACK_VOICE_ID, "00613a3b-6460-4b4c-81df-13b06418310e");
+    assert!(AHA_NARRATOR_SPEAKER_ID.is_ascii());
+    assert!(ef_voice_emote_director::AHA_NARRATOR_PERSONA.is_ascii());
+    assert!(
+        !ef_voice_emote_director::AHA_NARRATOR_PERSONA
+            .to_ascii_lowercase()
+            .contains(concat!("nihi", "lux"))
+    );
+
+    for cue in canonical_voice_cues() {
+        for field in [
+            cue.cue_id.as_str(),
+            cue.speaker_id.as_str(),
+            cue.display_line.as_str(),
+            cue.fallback_voice_id.as_str(),
+        ] {
+            assert!(
+                field.is_ascii(),
+                "cue `{}` contains non-ASCII text: {field}",
+                cue.cue_id
+            );
+            assert!(
+                !field.to_ascii_lowercase().contains(concat!("nihi", "lux")),
+                "cue `{}` leaked spoiler name",
+                cue.cue_id
+            );
+        }
+        let tagged = cue.render_tagged_line();
+        assert!(
+            tagged.is_ascii(),
+            "tagged line must be ASCII-only: {tagged}"
+        );
+
+        let resolved = cue.resolve_for_profile(DistributionProfile::Commercial);
+        assert!(resolved.display_line.is_ascii());
+        assert!(resolved.render_tagged_line().is_ascii());
+        assert!(
+            !resolved
+                .display_line
+                .to_ascii_lowercase()
+                .contains(concat!("nihi", "lux"))
+        );
+    }
+
+    let json = showcase_voice_emote_director_json();
+    assert!(json.is_ascii(), "showcase JSON must be ASCII-only");
+    assert!(
+        !json.to_ascii_lowercase().contains(concat!("nihi", "lux")),
+        "showcase JSON must not leak spoiler name"
+    );
+}
+
+#[test]
+fn commercial_fallback_overrides_custom_voice_id_and_snapshot_is_byte_identical() {
+    let custom_non_commercial = VoiceCueDescriptor {
+        cue_id: "custom_clone_01".to_owned(),
+        event_kind: VoiceEventKind::CommanderCast,
+        speaker_id: "stelle".to_owned(),
+        display_line: "Custom cloned line.".to_owned(),
+        omnivoice_tags: vec!["[deadpan]".to_owned()],
+        priority: CuePriority::Standard,
+        cooldown_ms: 3_000,
+        estimated_duration_ms: 2_000,
+        commercial_safe: false,
+        fallback_voice_id: "spoofed-voice-id".to_owned(),
+        fallback_applied: false,
+        original_speaker_id: None,
+    };
+
+    let resolved = custom_non_commercial.resolve_for_profile(DistributionProfile::Commercial);
+    assert!(resolved.commercial_safe);
+    assert!(resolved.fallback_applied);
+    assert_eq!(resolved.speaker_id, AHA_NARRATOR_SPEAKER_ID);
+    assert_eq!(
+        resolved.fallback_voice_id,
+        "00613a3b-6460-4b4c-81df-13b06418310e"
+    );
+    assert_eq!(resolved.original_speaker_id.as_deref(), Some("stelle"));
+    assert!(resolved.display_line.is_ascii());
+
+    let showcase_a = showcase_voice_emote_director_json();
+    let showcase_b = showcase_voice_emote_director_json();
+    assert_eq!(showcase_a, showcase_b);
+
+    let mut director = default_director(DistributionProfile::Commercial, 2027);
+    let _ = director.dispatch_event(VoiceEventKind::MulliganKeep, 0);
+    let _ = director.dispatch_event(VoiceEventKind::CommanderCast, 500);
+    let _ = director.dispatch_event(VoiceEventKind::BoardWipe, 5_000);
+    let _ = director.dispatch_event(VoiceEventKind::MatchVictory, 5_500);
+    let json_1 = director.to_json().expect("snapshot encodes");
+    assert!(json_1.is_ascii());
+    let restored = VoiceEmoteDirector::from_json(&json_1).expect("snapshot decodes");
+    let json_2 = restored.to_json().expect("restored snapshot encodes");
+    assert_eq!(json_1, json_2);
+    assert_eq!(restored.state_digest(), director.state_digest());
+}

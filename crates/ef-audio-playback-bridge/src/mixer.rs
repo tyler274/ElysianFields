@@ -490,11 +490,13 @@ pub fn parse_and_verify_wav_header(wav_bytes: &[u8]) -> Result<WavHeaderInfo, Au
             reason: format!("unsupported fmt_size={fmt_size} audio_format={audio_format}"),
         });
     }
-    if usize::try_from(data_bytes)
+    let expected_len = usize::try_from(data_bytes)
         .ok()
-        .map(|d| d + WAV_HEADER_BYTES)
-        != Some(wav_bytes.len())
-    {
+        .and_then(|d| d.checked_add(WAV_HEADER_BYTES))
+        .ok_or_else(|| AudioPlaybackError::InvalidWav {
+            reason: "WAV data chunk length overflows platform size".to_owned(),
+        })?;
+    if expected_len != wav_bytes.len() {
         return Err(AudioPlaybackError::InvalidWav {
             reason: "data chunk byte count does not match WAV buffer length".to_owned(),
         });

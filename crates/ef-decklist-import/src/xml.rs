@@ -240,22 +240,96 @@ pub fn extract_element_text(xml: &str, tag_name: &str) -> Option<String> {
     Some(unescape_xml(inner.trim()))
 }
 
-/// Extracts `(start_tag, inner_xml)` pairs for matching non-self-closing elements.
+/// Extracts `(start_tag, inner_xml)` pairs for top-level matching elements in a single O(L) pass.
+///
+/// Tracks nesting depth for same-name elements so nested overlapping tags (for example a
+/// `<zone>` nested inside another `<zone>`) are skipped instead of duplicated across matches.
 #[must_use]
 pub fn find_elements(xml: &str, tag_name: &str) -> Vec<(XmlStartTag, String)> {
     let mut result = Vec::new();
-    let lower_close = format!("</{}>", tag_name.to_ascii_lowercase());
-    for start in find_start_tags(xml, tag_name) {
-        if start.self_closing {
-            result.push((start, String::new()));
+    let mut cursor = 0;
+    let mut depth: usize = 0;
+    let mut active_open: Option<XmlStartTag> = None;
+
+    while let Some(rel_lt) = xml[cursor..].find('<') {
+        let lt = cursor + rel_lt;
+        let after_lt = &xml[lt + 1..];
+        if after_lt.starts_with('!') || after_lt.starts_with('?') {
+            cursor = lt + 1;
             continue;
         }
-        let lower_rest = xml[start.body_start..].to_ascii_lowercase();
-        if let Some(end_rel) = lower_rest.find(&lower_close) {
-            let inner = xml[start.body_start..start.body_start + end_rel].to_string();
-            result.push((start, inner));
+        if let Some(after_slash) = after_lt.strip_prefix('/') {
+            let Some(gt_rel) = find_tag_close(after_slash) else {
+                break;
+            };
+            let close_raw = after_slash[..gt_rel].trim();
+            let close_end = close_raw
+                .find(|c: char| c.is_whitespace() || c == '/')
+                .unwrap_or(close_raw.len());
+            let close_name = &close_raw[..close_end];
+            let tag_end = lt + 2 + gt_rel + 1;
+            if depth > 0 && close_name.eq_ignore_ascii_case(tag_name) {
+                depth -= 1;
+                if depth == 0
+                    && let Some(start) = active_open.take()
+                {
+                    let inner = xml[start.body_start..lt].to_string();
+                    result.push((start, inner));
+                }
+            }
+            cursor = tag_end;
+            continue;
         }
+
+        let Some(gt_rel) = find_tag_close(after_lt) else {
+            break;
+        };
+        let inside = after_lt[..gt_rel].trim();
+        let (content, self_closing) = if let Some(stripped) = inside.strip_suffix('/') {
+            (stripped.trim(), true)
+        } else {
+            (inside, false)
+        };
+        let name_end = content
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(content.len());
+        let name = &content[..name_end];
+        let tag_end = lt + 1 + gt_rel + 1;
+
+        if name.eq_ignore_ascii_case(tag_name) {
+            if self_closing {
+                if depth == 0 {
+                    let attr_part = content[name_end..].trim();
+                    let attributes = parse_attributes(attr_part);
+                    result.push((
+                        XmlStartTag {
+                            name: name.to_string(),
+                            attributes,
+                            self_closing: true,
+                            body_start: tag_end,
+                            tag_end,
+                        },
+                        String::new(),
+                    ));
+                }
+            } else if depth == 0 {
+                let attr_part = content[name_end..].trim();
+                let attributes = parse_attributes(attr_part);
+                active_open = Some(XmlStartTag {
+                    name: name.to_string(),
+                    attributes,
+                    self_closing: false,
+                    body_start: tag_end,
+                    tag_end,
+                });
+                depth = 1;
+            } else {
+                depth += 1;
+            }
+        }
+        cursor = tag_end;
     }
+
     result
 }
 

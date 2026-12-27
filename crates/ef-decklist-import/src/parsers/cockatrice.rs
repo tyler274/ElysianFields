@@ -40,7 +40,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
             "maybe" | "maybeboard" | "considering" => DeckSection::Maybeboard,
             "tokens" | "token" => continue,
             other => {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     Some(zone_line),
                     format!("unknown Cockatrice zone '{other}' mapped to mainboard"),
                     Option::<&str>::None,
@@ -57,7 +57,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             else {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     Some(line_no),
                     "Cockatrice <card> element missing name attribute",
                     Option::<&str>::None,
@@ -68,7 +68,7 @@ pub fn parse_cockatrice_cod(input: &str) -> Result<ImportedDecklist, ImportError
             let quantity = match qty_str.trim().parse::<u32>() {
                 Ok(q) if q > 0 => q,
                 _ => {
-                    deck.warnings.push(ImportWarning::new(
+                    deck.push_warning(ImportWarning::new(
                         Some(line_no),
                         format!("invalid Cockatrice card number '{qty_str}'"),
                         Some(raw_name),

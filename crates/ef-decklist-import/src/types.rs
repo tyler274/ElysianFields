@@ -165,6 +165,11 @@ impl DeckEntry {
     }
 }
 
+/// Maximum number of individual [`ImportWarning`] entries retained per imported decklist.
+/// Once this cap is reached, one concise truncation summary warning is appended and further
+/// warnings are dropped to prevent unbounded growth on malformed inputs.
+pub const MAX_IMPORT_WARNINGS: usize = 64;
+
 /// Non-fatal issue encountered while importing a decklist line or record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportWarning {
@@ -262,29 +267,45 @@ impl ImportedDecklist {
         }
     }
 
-    /// Total card count across a single section.
+    /// Appends a non-fatal warning while enforcing [`MAX_IMPORT_WARNINGS`].
+    ///
+    /// Up to `MAX_IMPORT_WARNINGS` individual warnings are stored; when a further warning
+    /// arrives, a single concise truncation summary warning is appended once.
+    pub fn push_warning(&mut self, warning: ImportWarning) {
+        if self.warnings.len() < MAX_IMPORT_WARNINGS {
+            self.warnings.push(warning);
+        } else if self.warnings.len() == MAX_IMPORT_WARNINGS {
+            self.warnings.push(ImportWarning::new(
+                None,
+                format!("additional import warnings truncated after limit ({MAX_IMPORT_WARNINGS})"),
+                Option::<&str>::None,
+            ));
+        }
+    }
+
+    /// Total card count across a single section (saturating on `u32` overflow).
     #[must_use]
     pub fn section_count(&self, section: DeckSection) -> u32 {
         self.section_entries(section)
             .iter()
-            .map(|e| e.quantity)
-            .sum()
+            .fold(0_u32, |acc, e| acc.saturating_add(e.quantity))
     }
 
-    /// Total card count in the playable Commander deck (`commanders + mainboard`).
+    /// Total card count in the playable Commander deck (`commanders + mainboard`, saturating).
     #[must_use]
     pub fn commander_deck_size(&self) -> u32 {
-        self.section_count(DeckSection::Commander) + self.section_count(DeckSection::Mainboard)
+        self.section_count(DeckSection::Commander)
+            .saturating_add(self.section_count(DeckSection::Mainboard))
     }
 
-    /// Total card count across all zones (including companion, sideboard, maybeboard).
+    /// Total card count across all zones (including companion, sideboard, maybeboard; saturating).
     #[must_use]
     pub fn total_cards(&self) -> u32 {
         self.section_count(DeckSection::Commander)
-            + self.section_count(DeckSection::Companion)
-            + self.section_count(DeckSection::Mainboard)
-            + self.section_count(DeckSection::Sideboard)
-            + self.section_count(DeckSection::Maybeboard)
+            .saturating_add(self.section_count(DeckSection::Companion))
+            .saturating_add(self.section_count(DeckSection::Mainboard))
+            .saturating_add(self.section_count(DeckSection::Sideboard))
+            .saturating_add(self.section_count(DeckSection::Maybeboard))
     }
 
     /// Computes a deterministic FNV-1a 64-bit digest over canonical deck contents.

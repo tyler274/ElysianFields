@@ -57,7 +57,7 @@ pub fn parse_mtga_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             }
             deck.push_entry(target, parsed.entry);
         } else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 format!("MTGA: {}", diagnose_unparseable_line(line)),
                 Some(line),

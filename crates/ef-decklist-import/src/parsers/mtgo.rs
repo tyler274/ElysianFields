@@ -41,7 +41,7 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 "MTGO .dek <Cards> element missing Name attribute",
                 Option::<&str>::None,
@@ -52,7 +52,7 @@ pub fn parse_mtgo_dek(input: &str) -> Result<ImportedDecklist, ImportError> {
         let quantity = match qty_str.trim().parse::<u32>() {
             Ok(q) if q > 0 => q,
             _ => {
-                deck.warnings.push(ImportWarning::new(
+                deck.push_warning(ImportWarning::new(
                     Some(line_no),
                     format!("invalid MTGO .dek Quantity '{qty_str}'"),
                     Some(raw_name),
@@ -162,7 +162,7 @@ pub fn parse_mtgo_text(input: &str) -> Result<ImportedDecklist, ImportError> {
             }
             deck.push_entry(target, parsed.entry);
         } else {
-            deck.warnings.push(ImportWarning::new(
+            deck.push_warning(ImportWarning::new(
                 Some(line_no),
                 format!("MTGO text: {}", diagnose_unparseable_line(line)),
                 Some(line),

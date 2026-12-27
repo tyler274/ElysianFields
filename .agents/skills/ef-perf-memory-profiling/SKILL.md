@@ -30,10 +30,10 @@ Never run GPU benchmarks to chase a simulation regression that `Tier 0` already 
 
 Every benchmark log, baseline JSON, and performance report **must** label the exact execution class. Never mix, average, or compare numbers across different classes:
 
-- `headless-ci` — Pure CPU deterministic simulation, soak, and parser workloads (no GPU context).
-- `software-webgpu` — Emulated/software WebGPU adapter (e.g., headless browser verification). Functional parity only, never valid for FPS sign-off.
-- `mobile-soc` — Named mobile SoC, GPU driver version, thermal state (cold vs. sustained), and render scale.
-- `desktop-rt-gpu` — Named discrete GPU with hardware RT cores, driver version, API (`vulkan` / `dxr12` / `metal`), native resolution, upscaler mode, and Frame Gen on/off state.
+- `headless-ci` - Pure CPU deterministic simulation, soak, and parser workloads (no GPU context).
+- `software-webgpu` - Emulated/software WebGPU adapter (e.g., headless browser verification). Functional parity only, never valid for FPS sign-off.
+- `mobile-soc` - Named mobile SoC, GPU driver version, thermal state (cold vs. sustained), and render scale.
+- `desktop-rt-gpu` - Named discrete GPU with hardware RT cores, driver version, API (`vulkan` / `dxr12` / `metal`), native resolution, upscaler mode, and Frame Gen on/off state.
 
 If a measurement lacks its hardware label, resolution, API, and upscaler state, treat the measurement as **invalid** and re-collect it.
 
@@ -43,13 +43,13 @@ If a measurement lacks its hardware label, resolution, API, and upscaler state, 
 
 Instrument every render frame with disjoint-checked GPU timestamp queries capturing **`p50`**, **`p95`**, and **`p99`** across at least 300 warmed-up frames (discard cold shader-compile frames; measure shader warmup separately):
 
-1. `tlas_blas_refit` — Bottom-level dynamic mesh refit (hair/cloth/hosiery skins, card animations) and top-level instance rebuild.
-2. `gbuffer_hair_hosiery_visibility` — Primary visibility, analytical fishnet coverage, tangent/anisotropy buffers, and clean motion vectors.
-3. `restir_di` — Direct-lighting reservoir sampling and temporal/spatial reuse.
-4. `restir_gi_pt` — Indirect/path-traced bounce sampling and NRC cache lookup.
-5. `nrc_train` — Online Neural Radiance Cache training pass (bounded tile budget).
-6. `upscaler_denoise` — Active `UpscalerBackend` pass (DLSS SR/RR, FSR 3/4, XeSS 2, or SVGF/NRD fallback) + optional Frame Gen.
-7. `vfx_ui_compose` — Holographic summons, Bezier arcs, stack rail, captions, HDR tonemap, and present.
+1. `tlas_blas_refit` - Bottom-level dynamic mesh refit (hair/cloth/hosiery skins, card animations) and top-level instance rebuild.
+2. `gbuffer_hair_hosiery_visibility` - Primary visibility, analytical fishnet coverage, tangent/anisotropy buffers, and clean motion vectors.
+3. `restir_di` - Direct-lighting reservoir sampling and temporal/spatial reuse.
+4. `restir_gi_pt` - Indirect/path-traced bounce sampling and NRC cache lookup.
+5. `nrc_train` - Online Neural Radiance Cache training pass (bounded tile budget).
+6. `upscaler_denoise` - Active `UpscalerBackend` pass (DLSS SR/RR, FSR 3/4, XeSS 2, or SVGF/NRD fallback) + optional Frame Gen.
+7. `vfx_ui_compose` - Holographic summons, Bezier arcs, stack rail, captions, HDR tonemap, and present.
 
 ### Frame-Time Percentile Budgets
 
@@ -76,7 +76,7 @@ Steady-state gameplay, physics, networking, and rendering ticks must perform **z
 
 ## 5. Explicit VRAM & RAM Arena Budgets
 
-Every engine subsystem owns a declared hard budget cap. Crossing a cap fails fast with a typed error (or gracefully steps down LOD where explicitly allowed)—never silently thrashing system RAM/VRAM.
+Every engine subsystem owns a declared hard budget cap. Crossing a cap fails fast with a typed error (or gracefully steps down LOD where explicitly allowed) -- never silently thrashing system RAM/VRAM.
 
 | Arena / Pool | Bound Scope | Enforcement Mechanism |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Store accepted baselines per hardware label in a versioned JSON schema (`perf-ba
 
 Ratchet rules:
 
-1. **Fail closed on missing keys, mismatched `hardware_class`, or malformed JSON**—never treat a skipped benchmark as passing.
+1. **Fail closed on missing keys, mismatched `hardware_class`, or malformed JSON** -- never treat a skipped benchmark as passing.
 2. **Fail on any metric regression exceeding `max_regression_pct`** or any `hot_loop_allocs > 0`.
 3. **Ratchet downward only after sustained wins:** Update baselines solely when a genuine architectural improvement passes multiple consecutive runs; never raise caps casually to silence a regression.
 4. **CI time budgets:** Keep automated checks within `docs/ci/budgets.json` (enforced by `scripts/ci_timings.py --check-budgets`).

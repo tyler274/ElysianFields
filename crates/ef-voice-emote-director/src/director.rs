@@ -129,6 +129,11 @@ impl VoiceEmoteDirector {
         &self.config
     }
 
+    /// Updates the active distribution profile (`NonCommercial` or `Commercial`).
+    pub fn set_distribution_profile(&mut self, profile: DistributionProfile) {
+        self.config.distribution_profile = profile;
+    }
+
     /// Returns the registered cue catalog slice.
     #[must_use]
     pub fn catalog(&self) -> &[VoiceCueDescriptor] {

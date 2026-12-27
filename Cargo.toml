@@ -221,6 +221,7 @@ members = [
     "crates/ef-oracle-ability-synthesizer",
     "crates/ef-gemology-catalog",
     "crates/ef-mtg-corpus-verifier",
+    "crates/ef-purple-team-audit",
 ]
 
 [workspace.package]

@@ -13,7 +13,7 @@ Every critical property must be matched to the strongest tool that can prove it 
 
 ## 1. Mandatory 4-Tool Decision Matrix + Miri
 
-Choose the verification tool from the property class—never substitute a weaker check for a required proof.
+Choose the verification tool from the property class -- never substitute a weaker check for a required proof.
 
 | Tool (Pinned Target) | Proof Scope | What It Proves | Mandatory Game-Engine Targets | Non-Negotiable Rules |
 | --- | --- | --- | --- | --- |
@@ -89,9 +89,9 @@ MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" \
 Checklist:
 
 1. Enable **both** `-Zmiri-tree-borrows` and `-Zmiri-strict-provenance`.
-2. Keep leak detection **ON**—any leaked allocation in caches, pools, arenas, or test fixtures fails the check.
+2. Keep leak detection **ON** -- any leaked allocation in caches, pools, arenas, or test fixtures fails the check.
 3. Cover parser edge cases, snapshot round-trips, redaction projections, arena push/pop/reset cycles, and XPBD constraint kernels (with small deterministic fixture sizes so Miri runs fast).
-4. Escalate any pointer provenance or aliasing diagnostic immediately—never suppress it with `#[allow]` or relaxed flags.
+4. Escalate any pointer provenance or aliasing diagnostic immediately -- never suppress it with `#[allow]` or relaxed flags.
 
 ---
 
