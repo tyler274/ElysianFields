@@ -160,7 +160,10 @@ impl Default for TranscriptFeedState {
 impl TranscriptFeedState {
     /// Populate the transcript with synthetic turns and set the visible viewport window.
     pub fn seed_turns(&mut self, turns: Vec<TranscriptTurn>, visible_window_len: usize) {
-        self.total_chars = turns.iter().map(|turn| turn.content.len()).sum();
+        self.total_chars = turns
+            .iter()
+            .map(|turn| turn.content.len())
+            .fold(0usize, usize::saturating_add);
         self.visible_window_len = visible_window_len.max(1);
         self.visible_window_start = turns.len().saturating_sub(self.visible_window_len);
         self.turns = turns;
@@ -189,7 +192,11 @@ impl TranscriptFeedState {
         self.total_chars = self.total_chars.saturating_add(delta.len());
         self.revision = self.revision.saturating_add(1);
         self.dirty_turn_index = Some(target_idx);
-        if target_idx >= self.visible_window_start + self.visible_window_len {
+        if target_idx
+            >= self
+                .visible_window_start
+                .saturating_add(self.visible_window_len)
+        {
             self.visible_window_start = target_idx
                 .saturating_add(1)
                 .saturating_sub(self.visible_window_len);
@@ -214,7 +221,9 @@ impl TranscriptFeedState {
     #[must_use]
     pub fn visible_turns(&self) -> &[TranscriptTurn] {
         let start = self.visible_window_start.min(self.turns.len());
-        let end = (start + self.visible_window_len).min(self.turns.len());
+        let end = start
+            .saturating_add(self.visible_window_len)
+            .min(self.turns.len());
         &self.turns[start..end]
     }
 }

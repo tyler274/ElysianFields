@@ -558,7 +558,8 @@ impl ComposerDocument {
             FocusState::Focused => {
                 // Cancel transient IME preedit without losing committed text.
                 self.ime = ImeComposition::Idle;
-                let saved_scroll_tenths_px = (self.viewport.scroll_offset_px * 10.0).round() as i32;
+                let safe_scroll = finite_or(self.viewport.scroll_offset_px, 0.0);
+                let saved_scroll_tenths_px = (safe_scroll * 10.0).round() as i32;
                 self.focus = FocusState::SuspendedWaitingRestore {
                     saved_cursor: self.cursor,
                     saved_scroll_tenths_px,
@@ -608,8 +609,10 @@ impl ComposerDocument {
     }
 
     fn handle_update_viewport(&mut self, width_px: f32, height_px: f32) -> CommandOutcome {
-        self.viewport.width_px = width_px.max(64.0);
-        self.viewport.height_px = height_px.max(self.viewport.line_height_px * 2.0);
+        let default_vp = ViewportMetrics::default();
+        self.viewport.width_px = finite_or(width_px, default_vp.width_px).max(64.0);
+        self.viewport.height_px =
+            finite_or(height_px, default_vp.height_px).max(self.viewport.line_height_px * 2.0);
         let layout = self.reclamp_scroll();
         self.refresh_preedit_anchor(layout.caret_rect);
         CommandOutcome::ViewportAdjusted { layout }
@@ -619,7 +622,7 @@ impl ComposerDocument {
         self.soft_keyboard = match state {
             SoftKeyboardState::Hidden => SoftKeyboardState::Hidden,
             SoftKeyboardState::Visible { inset_bottom_px } => SoftKeyboardState::Visible {
-                inset_bottom_px: inset_bottom_px.max(0.0),
+                inset_bottom_px: finite_or(inset_bottom_px, 0.0).max(0.0),
             },
         };
         let layout = self.reclamp_scroll();
@@ -755,7 +758,7 @@ impl ComposerDocument {
                 offset_for_line_column(
                     &self.text,
                     LineColumn {
-                        line: lc.line + 1,
+                        line: lc.line.saturating_add(1),
                         column: lc.column,
                     },
                 )
@@ -1007,11 +1010,18 @@ impl ComposerDocument {
     fn compute_layout_with_scroll(&self, scroll_offset_px: &mut f32) -> ComposerLayoutSnapshot {
         let keyboard_inset = match self.soft_keyboard {
             SoftKeyboardState::Hidden => 0.0,
-            SoftKeyboardState::Visible { inset_bottom_px } => inset_bottom_px,
+            SoftKeyboardState::Visible { inset_bottom_px } => {
+                finite_or(inset_bottom_px, 0.0).max(0.0)
+            }
         };
         let visible_viewport_height_px =
             (self.viewport.height_px - keyboard_inset).max(self.viewport.line_height_px * 2.0);
-        let total_lines = self.text.bytes().filter(|&b| b == b'\n').count() + 1;
+        let total_lines = self
+            .text
+            .bytes()
+            .filter(|&b| b == b'\n')
+            .count()
+            .saturating_add(1);
         let content_height_px = (total_lines as f32) * self.viewport.line_height_px
             + COMPOSER_VERTICAL_PADDING_PX * 2.0;
 
@@ -1034,7 +1044,7 @@ impl ComposerDocument {
             .max(self.viewport.line_height_px);
         let max_scroll = (content_height_px - composer_height_px).max(0.0);
 
-        let initial_scroll = *scroll_offset_px;
+        let initial_scroll = finite_or(*scroll_offset_px, 0.0);
         let mut adjusted_scroll = initial_scroll.clamp(0.0, max_scroll);
         let caret_top_rel = caret_content_y - COMPOSER_VERTICAL_PADDING_PX;
         let caret_bottom_rel = caret_top_rel + self.viewport.line_height_px;
@@ -1080,8 +1090,13 @@ impl ComposerDocument {
     }
 }
 
+fn finite_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() { value } else { fallback }
+}
+
 fn push_bounded<T>(queue: &mut VecDeque<T>, item: T, max_depth: usize) {
-    if queue.len() >= max_depth {
+    let cap = max_depth.max(1);
+    while queue.len() >= cap {
         let _ = queue.pop_front();
     }
     queue.push_back(item);
@@ -1097,6 +1112,6 @@ fn normalize_line_endings(input: &str) -> Cow<'_, str> {
 const fn is_closing_punctuation(ch: char) -> bool {
     matches!(
         ch,
-        '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '،' | '۔' | '।'
+        '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '\u{060C}' | '\u{06D4}' | '\u{0964}'
     )
 }
