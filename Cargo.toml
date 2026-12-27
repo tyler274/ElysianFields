@@ -214,6 +214,8 @@ members = [
     "crates/ef-wiki-voice-catalog",
     "crates/avian-avbd-cloth",
     "crates/avian-fluid-sim",
+    "crates/ef-asset-swap-orchestrator",
+    "crates/ef-oracle-ability-synthesizer",
 ]
 
 [workspace.package]
@@ -402,6 +404,8 @@ ef-asset-prompt-forge = { path = "crates/ef-asset-prompt-forge" }
 ef-wiki-voice-catalog = { path = "crates/ef-wiki-voice-catalog" }
 avian-avbd-cloth = { path = "crates/avian-avbd-cloth" }
 avian-fluid-sim = { path = "crates/avian-fluid-sim" }
+ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
+ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }

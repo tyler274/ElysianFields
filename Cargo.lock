@@ -2510,6 +2510,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-asset-swap-orchestrator"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ef-asset-prompt-forge",
+ "ef-hoyo-model-catalog",
+ "ef-wiki-voice-catalog",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-audio-director"
 version = "0.1.0"
 dependencies = [
@@ -4366,6 +4379,15 @@ dependencies = [
  "ef-render-pathtrace",
  "ef-shader-lab",
  "ef-viewport-wgpu-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-oracle-ability-synthesizer"
+version = "0.1.0"
+dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
