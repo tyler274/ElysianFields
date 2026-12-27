@@ -8,6 +8,7 @@
 
 pub mod bracket;
 pub mod collection;
+pub mod collection_wildcard_and_filter_bounds;
 pub mod digest;
 pub mod goldfish;
 pub mod manager;
@@ -18,6 +19,14 @@ pub use bracket::{Bracket, BracketEstimate, BracketFactors, BracketReason, estim
 pub use collection::{
     Collection, CollectionEntry, GapItem, OwnershipGapReport, ShoppingListFormat,
     check_ownership_gap, export_shopping_list,
+};
+pub use collection_wildcard_and_filter_bounds::{
+    COLLECTION_WILDCARD_KANI_HARNESS_COUNT, COMMANDER_SINGLETON_CAP, CONSTRUCTED_PLAYSET_CAP,
+    CardRarityTier, CollectionSearchFilter, DeckCapMode, FilterableCardRecord,
+    MAX_FILTER_MANA_VALUE, MAX_FILTER_SET_CODE_LEN, VAULT_PROGRESS_COMMON, VAULT_PROGRESS_MYTHIC,
+    VAULT_PROGRESS_RARE, VAULT_PROGRESS_UNCOMMON, VAULT_UNLOCK_THRESHOLD, WUBRG_CI_MASK_MAX,
+    WildcardBalances, WildcardCraftError, apply_copy_with_vault_pure, card_matches_mv_and_ci_pure,
+    craft_scalar_pure, craft_with_wildcards, filter_collection_records, validate_search_filter,
 };
 pub use digest::{
     FNV1A_OFFSET_BASIS, FNV1A_PRIME, Fnv1a64, fnv1a_collection_digest, fnv1a_deck_digest,

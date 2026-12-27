@@ -3,6 +3,7 @@
 
 pub mod auto_tap;
 pub mod card_anatomy;
+pub mod mulligan_and_turn_stop_ux;
 pub mod preview;
 pub mod priority_stops;
 pub mod tooltips;
@@ -19,6 +20,14 @@ pub use card_anatomy::{
     extract_mechanics_from_text, fit_oracle_text, mana_cost_strip_from_rule_cost,
     mana_glyph_for_symbol, mana_glyph_from_rule_symbol, tokenize_ascii_stats, tokenize_inline_text,
     tokenize_mana_cost,
+};
+pub use mulligan_and_turn_stop_ux::{
+    BO3_MAX_SIDEBOARD_CARDS, BO3_MIN_MAINDECK_CARDS, BO3_TOTAL_POOL_CARDS, Bo3DecklistPool,
+    Bo3PoolCounts, LONDON_STARTING_HAND_SIZE, LondonMulliganOutcome, LondonMulliganPlan,
+    MAX_LONDON_MULLIGANS, MULLIGAN_TURN_STOP_KANI_HARNESS_COUNT, MulliganSideboardError,
+    TurnStopOverrideDecision, apply_bo3_swap_pure, apply_london_mulligan_partition,
+    compute_london_mulligan_pure, evaluate_phase_stop_with_config,
+    evaluate_turn_stop_override_pure,
 };
 pub use preview::{
     CombatPreviewCreature, CombatPreviewSummary, StackPreviewEntry, preview_combat_outcome,
