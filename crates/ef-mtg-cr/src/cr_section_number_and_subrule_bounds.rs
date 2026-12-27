@@ -1,5 +1,5 @@
 //! Pure-integer Comprehensive Rules section-number validation (`100..=999`),
-//! subrule ordinal bounds (`1..=99`), and deterministic bijective canonical
+//! subrule ordinal bounds (`1..=999`), and deterministic bijective canonical
 //! sort-key encoding for `ef-mtg-cr`.
 
 use crate::types::RuleNumber;
@@ -14,13 +14,15 @@ pub const MAX_CR_SECTION_NUMBER: u16 = 999;
 pub const MIN_CR_SUBRULE_ORDINAL: u16 = 1;
 
 /// Maximum valid Comprehensive Rules numeric subrule ordinal.
-pub const MAX_CR_SUBRULE_ORDINAL: u16 = 99;
+///
+/// Accommodates high-numbered keyword sections such as CR `702.196` with headroom.
+pub const MAX_CR_SUBRULE_ORDINAL: u16 = 999;
 
 /// Number of unconditional Kani proof harnesses in this module.
 pub const CR_BOUNDS_KANI_HARNESS_COUNT: usize = 2;
 
 const SUBRULE_STRIDE: u32 = 27;
-const SECTION_STRIDE: u32 = 3_000;
+const SECTION_STRIDE: u32 = 30_000;
 
 /// Validation errors returned by bounded Comprehensive Rules checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +32,7 @@ pub enum CrBoundsError {
         /// Invalid section number.
         major: u16,
     },
-    /// Subrule ordinal fell outside `1..=99`.
+    /// Subrule ordinal fell outside `1..=999`.
     SubruleOutOfRange {
         /// Invalid subrule ordinal.
         sub: u16,
@@ -78,11 +80,11 @@ pub const fn clamp_cr_subrule_pure(raw_sub: u16) -> u16 {
     }
 }
 
-/// Validates that a subrule ordinal lies strictly inside `1..=99`.
+/// Validates that a subrule ordinal lies strictly inside `1..=999`.
 ///
 /// # Errors
 ///
-/// Returns [`CrBoundsError::SubruleOutOfRange`] if `sub` is outside `1..=99`.
+/// Returns [`CrBoundsError::SubruleOutOfRange`] if `sub` is outside `1..=999`.
 pub const fn validate_cr_subrule_pure(sub: u16) -> Result<u16, CrBoundsError> {
     if sub < MIN_CR_SUBRULE_ORDINAL || sub > MAX_CR_SUBRULE_ORDINAL {
         return Err(CrBoundsError::SubruleOutOfRange { sub });
@@ -124,7 +126,7 @@ const fn clamp_letter_rank_pure(letter_rank: u8) -> u8 {
     if letter_rank > 26 { 26 } else { letter_rank }
 }
 
-/// Clamps a raw subrule slot into `0..=99` (`0` = major-only rule).
+/// Clamps a raw subrule slot into `0..=999` (`0` = major-only rule).
 const fn clamp_subrule_slot_pure(sub: u16) -> u16 {
     if sub > MAX_CR_SUBRULE_ORDINAL {
         MAX_CR_SUBRULE_ORDINAL
@@ -134,7 +136,7 @@ const fn clamp_subrule_slot_pure(sub: u16) -> u16 {
 }
 
 /// Computes a deterministic, strictly order-preserving `u32` sort key for
-/// clamped `(major: 100..=999, sub: 0..=99, letter_rank: 0..=26)`.
+/// clamped `(major: 100..=999, sub: 0..=999, letter_rank: 0..=26)`.
 #[must_use]
 pub const fn canonical_rule_sort_key_pure(major: u16, sub: u16, letter_rank: u8) -> u32 {
     let eff_major = clamp_cr_section_pure(major) as u32;
