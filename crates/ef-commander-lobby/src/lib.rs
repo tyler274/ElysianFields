@@ -4,6 +4,7 @@
 pub mod ante_consensus_handshake;
 pub mod auto_pass_and_visibility;
 pub mod emotes;
+pub mod lobby_privacy_bracket_and_ante_audit;
 pub mod reconnect;
 pub mod redaction;
 pub mod room;
@@ -26,6 +27,13 @@ pub use auto_pass_and_visibility::{
 };
 pub use emotes::{
     DEFAULT_EMOTE_COOLDOWN_MS, EmoteDelivery, EmoteError, EmoteId, EmoteWheel, MAX_CUSTOM_EMOTE_LEN,
+};
+pub use lobby_privacy_bracket_and_ante_audit::{
+    BracketAdvisoryReport, LOBBY_AUDIT_KANI_HARNESS_COUNT, LOBBY_AUDIT_SEAT_COUNT,
+    LobbyAnteConsensusReport, LobbyAuditError, LobbySeatAnteEntry, MAX_COMMANDER_BRACKET,
+    MIN_COMMANDER_BRACKET, SeatBracketEntry, ante_enabled_pure, bracket_rank_pure,
+    evaluate_lobby_ante_consensus, evaluate_lobby_bracket_advisory,
+    evaluate_lobby_privacy_mask_for_viewer, is_valid_bracket_number_pure,
 };
 pub use reconnect::{
     CatchUpPacket, ReconnectError, ReconnectTicket, ResumeTokenStore, build_reconnect_catchup,
