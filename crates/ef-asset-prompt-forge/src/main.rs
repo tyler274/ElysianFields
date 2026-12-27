@@ -1,0 +1,255 @@
+#![forbid(unsafe_code)]
+//! Declarative `clap 4.6` CLI for `ef-asset-prompt-forge`.
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod cli {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::ExitCode;
+
+    use clap::{Parser, Subcommand, ValueEnum};
+    use serde::Serialize;
+
+    use ef_asset_prompt_forge::{
+        AssetDomain, BuildDistributionMode, EmittedPromptPack, StyleFusionEngine,
+        generate_prompt_pack, lint_prompt_pack, render_prompt_pack_json,
+        render_prompt_pack_markdown, starter_lifecycle_registry, starter_replacement_briefs,
+    };
+
+    #[derive(Debug, Parser)]
+    #[command(
+        name = "ef-prompt-forge",
+        about = "Clean-room replacement asset prompt forge and commercial release gate CLI."
+    )]
+    struct Cli {
+        #[command(subcommand)]
+        command: Command,
+    }
+
+    #[derive(Debug, Subcommand)]
+    enum Command {
+        /// List starter clean-room replacement asset briefs.
+        List {
+            /// Filter output to a single asset domain.
+            #[arg(long)]
+            domain: Option<CliDomain>,
+        },
+        /// Emit deterministic JSON or Markdown prompt packs to an output directory.
+        Emit {
+            /// Target directory for emitted prompt packs and manifest.json.
+            #[arg(long)]
+            out: PathBuf,
+            /// Output document format.
+            #[arg(long, value_enum, default_value_t = EmitFormat::Json)]
+            format: EmitFormat,
+        },
+        /// Audit the starter lifecycle registry against Dev or Commercial release rules.
+        AuditCommercial {
+            /// Build mode to evaluate (commercial fails closed on non-final assets).
+            #[arg(long, value_enum, default_value_t = CliBuildMode::Commercial)]
+            mode: CliBuildMode,
+        },
+        /// Run the trademark-free clean-room linter against starter packs or a JSON file.
+        LintPrompts {
+            /// Optional path to a serialized EmittedPromptPack JSON file.
+            #[arg(long)]
+            input: Option<PathBuf>,
+        },
+    }
+
+    #[derive(Debug, Clone, Copy, ValueEnum)]
+    enum EmitFormat {
+        Json,
+        Md,
+    }
+
+    #[derive(Debug, Clone, Copy, ValueEnum)]
+    enum CliBuildMode {
+        Dev,
+        Commercial,
+    }
+
+    impl From<CliBuildMode> for BuildDistributionMode {
+        fn from(value: CliBuildMode) -> Self {
+            match value {
+                CliBuildMode::Dev => Self::Dev,
+                CliBuildMode::Commercial => Self::Commercial,
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, ValueEnum)]
+    enum CliDomain {
+        CardArt2d,
+        CharacterModel3d,
+        GarmentMaterialPreset,
+        EnvironmentArena3d,
+        MusicStemTrack,
+        VoiceDesignProfile,
+    }
+
+    impl From<CliDomain> for AssetDomain {
+        fn from(value: CliDomain) -> Self {
+            match value {
+                CliDomain::CardArt2d => Self::CardArt2D,
+                CliDomain::CharacterModel3d => Self::CharacterModel3D,
+                CliDomain::GarmentMaterialPreset => Self::GarmentMaterialPreset,
+                CliDomain::EnvironmentArena3d => Self::EnvironmentArena3D,
+                CliDomain::MusicStemTrack => Self::MusicStemTrack,
+                CliDomain::VoiceDesignProfile => Self::VoiceDesignProfile,
+            }
+        }
+    }
+
+    #[derive(Debug, Serialize)]
+    struct ManifestEntry {
+        asset_id: String,
+        prompt_pack_id: String,
+        domain: AssetDomain,
+        file_name: String,
+        determinism_digest: String,
+    }
+
+    pub fn run() -> ExitCode {
+        let cli = Cli::parse();
+        match dispatch(cli.command) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("error: {message}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+
+    fn dispatch(command: Command) -> Result<(), String> {
+        match command {
+            Command::List { domain } => cmd_list(domain.map(Into::into)),
+            Command::Emit { out, format } => cmd_emit(&out, format),
+            Command::AuditCommercial { mode } => cmd_audit(mode.into()),
+            Command::LintPrompts { input } => cmd_lint(input.as_deref()),
+        }
+    }
+
+    fn cmd_list(filter: Option<AssetDomain>) -> Result<(), String> {
+        let briefs = starter_replacement_briefs();
+        for brief in briefs {
+            if let Some(domain) = filter
+                && brief.domain != domain
+            {
+                continue;
+            }
+            println!(
+                "{}\t{}\t{}\t{}",
+                brief.asset_id, brief.domain, brief.initial_state, brief.title
+            );
+        }
+        Ok(())
+    }
+
+    fn cmd_emit(out_dir: &Path, format: EmitFormat) -> Result<(), String> {
+        fs::create_dir_all(out_dir)
+            .map_err(|err| format!("failed to create '{}': {err}", out_dir.display()))?;
+
+        let engine = StyleFusionEngine::default();
+        let briefs = starter_replacement_briefs();
+        let mut manifest = Vec::with_capacity(briefs.len());
+
+        for brief in &briefs {
+            let pack = generate_prompt_pack(brief, &engine)
+                .map_err(|err| format!("failed to generate '{}': {err}", brief.asset_id))?;
+            let (ext, body) = match format {
+                EmitFormat::Json => {
+                    let rendered = render_prompt_pack_json(&pack).map_err(|err| {
+                        format!("JSON render error for '{}': {err}", brief.asset_id)
+                    })?;
+                    ("json", rendered)
+                }
+                EmitFormat::Md => ("md", render_prompt_pack_markdown(&pack)),
+            };
+            let file_name = format!("{}.{ext}", pack.asset_id);
+            let target = out_dir.join(&file_name);
+            fs::write(&target, body)
+                .map_err(|err| format!("failed to write '{}': {err}", target.display()))?;
+            manifest.push(ManifestEntry {
+                asset_id: pack.asset_id,
+                prompt_pack_id: pack.prompt_pack_id,
+                domain: pack.domain,
+                file_name,
+                determinism_digest: pack.determinism_digest,
+            });
+        }
+
+        let manifest_path = out_dir.join("manifest.json");
+        let manifest_json = serde_json::to_string_pretty(&manifest)
+            .map_err(|err| format!("manifest JSON error: {err}"))?;
+        fs::write(&manifest_path, manifest_json)
+            .map_err(|err| format!("failed to write '{}': {err}", manifest_path.display()))?;
+        println!(
+            "emitted {} prompt packs to {}",
+            manifest.len(),
+            out_dir.display()
+        );
+        Ok(())
+    }
+
+    fn cmd_audit(mode: BuildDistributionMode) -> Result<(), String> {
+        let registry = starter_lifecycle_registry()
+            .map_err(|err| format!("failed to seed registry: {err}"))?;
+        let evaluation = registry.evaluate_release_gate(mode);
+        let rendered = serde_json::to_string_pretty(&evaluation)
+            .map_err(|err| format!("failed to serialize evaluation: {err}"))?;
+        println!("{rendered}");
+        if evaluation.allowed {
+            Ok(())
+        } else {
+            Err(format!(
+                "commercial clean-room gate blocked by {} asset(s)",
+                evaluation.report.blocking_assets.len()
+            ))
+        }
+    }
+
+    fn cmd_lint(input: Option<&Path>) -> Result<(), String> {
+        if let Some(path) = input {
+            let raw = fs::read_to_string(path)
+                .map_err(|err| format!("failed to read '{}': {err}", path.display()))?;
+            let pack: EmittedPromptPack = serde_json::from_str(&raw)
+                .map_err(|err| format!("failed to parse prompt pack JSON: {err}"))?;
+            let report = lint_prompt_pack(&pack);
+            if !report.passed {
+                return Err(format!(
+                    "lint failed for '{}' with {} violation(s)",
+                    pack.asset_id,
+                    report.violations.len()
+                ));
+            }
+            println!("PASS: {}", pack.asset_id);
+            return Ok(());
+        }
+
+        let engine = StyleFusionEngine::default();
+        let briefs = starter_replacement_briefs();
+        for brief in &briefs {
+            let pack = generate_prompt_pack(brief, &engine)
+                .map_err(|err| format!("lint failed for '{}': {err}", brief.asset_id))?;
+            let report = lint_prompt_pack(&pack);
+            if !report.passed {
+                return Err(format!(
+                    "lint failed for '{}' with {} violation(s)",
+                    pack.asset_id,
+                    report.violations.len()
+                ));
+            }
+        }
+        println!("PASS: {} starter prompt packs verified clean", briefs.len());
+        Ok(())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() -> std::process::ExitCode {
+    cli::run()
+}

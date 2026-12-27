@@ -208,6 +208,12 @@ members = [
     "crates/ef-replicon-transport",
     "crates/ef-tabletop-shortcuts-a11y",
     "crates/ef-scryfall-bulk-ingest",
+    "crates/ef-hoyo-model-catalog",
+    "crates/ef-hoyo-import",
+    "crates/ef-asset-prompt-forge",
+    "crates/ef-wiki-voice-catalog",
+    "crates/avian-avbd-cloth",
+    "crates/avian-fluid-sim",
 ]
 
 [workspace.package]
@@ -390,6 +396,12 @@ wgpu = "30.0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+ef-hoyo-model-catalog = { path = "crates/ef-hoyo-model-catalog" }
+ef-hoyo-import = { path = "crates/ef-hoyo-import" }
+ef-asset-prompt-forge = { path = "crates/ef-asset-prompt-forge" }
+ef-wiki-voice-catalog = { path = "crates/ef-wiki-voice-catalog" }
+avian-avbd-cloth = { path = "crates/avian-avbd-cloth" }
+avian-fluid-sim = { path = "crates/avian-fluid-sim" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }

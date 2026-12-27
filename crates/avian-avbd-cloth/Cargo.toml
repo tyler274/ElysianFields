@@ -1,0 +1,16 @@
+[package]
+name = "avian-avbd-cloth"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Augmented Vertex Block Descent (AVBD) cloth, Offset Geometric Contact (OGC), rigid-to-cloth strap rigging with skindentation buffers, and soft-tissue jiggle dynamics for Bevy 0.20.1 and avian3d 0.8.0."
+
+[lints]
+workspace = true
+
+[dependencies]
+avian3d.workspace = true
+bevy = { workspace = true, features = ["std"] }
+serde.workspace = true
+thiserror.workspace = true
