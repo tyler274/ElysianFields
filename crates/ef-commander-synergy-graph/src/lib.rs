@@ -12,12 +12,19 @@
 #![forbid(unsafe_code)]
 
 pub mod analyzer;
+pub mod bounds_and_cycle_audit;
 pub mod digest;
 pub mod error;
 pub mod showcase;
 pub mod types;
 
 pub use analyzer::{analyze_commander_synergy, verify_report_digest};
+pub use bounds_and_cycle_audit::{
+    BoundedSynergyEdge, BoundedSynergyGraph, MAX_SYNERGY_BPS, MAX_SYNERGY_EDGES, MAX_SYNERGY_NODES,
+    MAX_SYNERGY_TRAVERSAL_STEPS, SynergyAuditError, SynergyTraversalSummary,
+    add_combo_score_bps_pure, check_graph_limits_pure, check_traversal_budget_pure,
+    clamp_synergy_bps, compute_combo_score_saturated_bps, is_valid_synergy_weight_bps,
+};
 pub use digest::{fnv1a_64, json_digest};
 pub use error::SynergyError;
 pub use showcase::{showcase_commander_synergy_graph, showcase_commander_synergy_graph_json};

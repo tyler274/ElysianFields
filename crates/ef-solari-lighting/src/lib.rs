@@ -3,6 +3,7 @@
 //! extensions for dual-TLAS lifecycle auditing, extended PSR routing, hierarchical
 //! 2D environment-map CDF tables, and VRPT / MegaLights ray budgeting.
 
+pub mod dlss5_neural_policy;
 pub mod dual_tlas;
 pub mod envmap_cdf;
 pub mod policy;
@@ -17,6 +18,14 @@ use ef_virtual_geometry::{
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use dlss5_neural_policy::{
+    MAX_EXPOSURE_EV_MILLI, MIN_EXPOSURE_EV_MILLI, SOLARI_DLSS5_KANI_HARNESS_COUNT,
+    SOLARI_DLSS5_RESERVOIR_BYTES, SolariComputeCapability, SolariDlss5FallbackMode,
+    SolariDlss5PolicyConfig, SolariDlss5PolicyError, resolve_solari_dlss5_mode,
+    select_solari_fallback_mode_pure, validate_dlss5_policy_scalars_pure,
+    validate_semantic_class_id, validate_solari_dlss5_policy,
+};
 
 pub use dual_tlas::{
     DualTlasArena, DualTlasBudgetAudit, TLAS_ALIGNMENT_BYTES, TlasFrameSlot,
