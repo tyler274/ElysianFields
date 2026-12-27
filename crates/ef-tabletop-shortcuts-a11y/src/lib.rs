@@ -14,6 +14,15 @@ use thiserror::Error;
 
 #[cfg(feature = "bevy-plugin")]
 pub mod bevy_plugin;
+pub mod keybind_conflict_and_focus_ring_bounds;
+
+pub use keybind_conflict_and_focus_ring_bounds::{
+    AriaLiveThrottle, ColorblindParityReport, DEFAULT_ARIA_COOLDOWN_MS, EXPECTED_MANA_SWATCH_COUNT,
+    KEYBIND_A11Y_BOUNDS_KANI_HARNESS_COUNT, KeybindA11yBoundsError, MAX_ARIA_COOLDOWN_MS,
+    MIN_ARIA_COOLDOWN_MS, aria_emit_allowed_pure, audit_all_colorblind_palettes,
+    audit_colorblind_palette_parity, clamp_aria_cooldown_ms_pure, is_keybind_conflict_pure,
+    pack_chord_pure, queue_slot_within_cap_pure, verify_binding_map_unique,
+};
 
 #[cfg(feature = "bevy-plugin")]
 pub use bevy_plugin::{

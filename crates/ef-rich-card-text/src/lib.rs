@@ -15,6 +15,7 @@
 
 pub mod layout;
 pub mod mana_font;
+pub mod mana_symbol_and_reminder_wrap_bounds;
 pub mod render;
 pub mod symbols;
 pub mod tokenizer;
@@ -40,6 +41,13 @@ pub use mana_font::{
     is_mana_font_allowed, is_pua_char, mana_color_pua_char, mana_font_glyph,
     mana_font_glyph_for_loyalty, mana_font_glyph_for_saga_chapter, render_rich_text_with_mode,
     render_rich_text_with_mode_and_palette, render_symbol_with_mode, resolve_effective_symbol_mode,
+};
+pub use mana_symbol_and_reminder_wrap_bounds::{
+    BoundedWrapLine, FoldedReminderResult, MAX_INLINE_SYMBOL_RUN, MAX_REMINDER_BYTES,
+    MAX_WRAP_LINE_WIDTH_MILLI_PX, MAX_WRAP_LINES_CAP, MIN_WRAP_LINE_WIDTH_MILLI_PX,
+    RICH_TEXT_WRAP_KANI_HARNESS_COUNT, WrapBoundsError, WrapToken, WrappedOracleResult,
+    can_fit_token_on_line, fold_reminder_text_bounded, symbol_run_width_milli_px,
+    wrap_oracle_text_bounded, wrap_tokens_bounded,
 };
 pub use render::{
     escape_xml, render_laid_out_box_html_svg, render_rich_text_html_svg, render_symbol_svg,

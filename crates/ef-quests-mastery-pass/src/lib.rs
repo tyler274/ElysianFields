@@ -8,6 +8,7 @@
 
 pub mod achievements;
 pub mod mastery;
+pub mod quest_progress_and_reward_claim_bounds;
 pub mod quests;
 pub mod store;
 
@@ -21,6 +22,12 @@ pub use achievements::{
 pub use mastery::{
     MAX_MASTERY_LEVEL, MasteryLane, MasteryReward, MasteryTier, MasteryTrackState, XP_PER_LEVEL,
     default_mastery_track,
+};
+pub use quest_progress_and_reward_claim_bounds::{
+    MASTERY_VALID_TIER_MASK, MasteryClaimLedger, QUEST_MASTERY_BOUNDS_KANI_HARNESS_COUNT,
+    QuestClaimBoundsError, QuestProgressRecord, clamp_quest_progress_pure,
+    is_quest_milestone_unlocked_pure, quest_can_claim_pure, quest_claim_receipt_digest,
+    tier_bit_pure, try_claim_mastery_mask_pure, try_claim_quest_pure, unlocked_tier_for_xp_pure,
 };
 pub use quests::{
     ActiveQuest, ColorIdentity, DAILY_QUEST_SLOTS, DEFAULT_DAILY_REROLLS, QuestCadence, QuestKind,
