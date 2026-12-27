@@ -442,6 +442,9 @@ impl CommanderRoom {
         if self.rule0_vetoed_by == Some(player_id) {
             self.rule0_vetoed_by = None;
         }
+        if self.rule0_proposer == Some(player_id) {
+            self.rule0_proposer = None;
+        }
 
         if matches!(
             self.phase,
