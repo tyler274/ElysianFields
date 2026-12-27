@@ -5,6 +5,7 @@
 pub mod error;
 pub mod ladder;
 pub mod matchmaker;
+pub mod rank_tier_decay_and_reward_bounds;
 pub mod rating;
 pub mod report;
 pub mod telemetry;
@@ -20,6 +21,13 @@ pub use ladder::{
 pub use matchmaker::{
     FormedMatch, MatchRejectionReason, MatchTickResult, MatchmakerConfig, MatchmakerQueue,
     QueueEntry, QueueFormat, RegionCode, effective_latency_cap_ms, effective_rating_band,
+};
+pub use rank_tier_decay_and_reward_bounds::{
+    DECAY_POINTS_PER_DAY, GRACE_INACTIVE_DAYS, MAX_INACTIVE_DAYS_CAP, MAX_RATING_CEIL,
+    MAX_SEASON_REWARD_COINS, MAX_TIER_ORDINAL, MIN_RATING_FLOOR,
+    RANKED_DECAY_REWARD_KANI_HARNESS_COUNT, RatingDecayOutcome, RewardClaimError,
+    SeasonRewardClaimLedger, apply_season_rating_decay_pure, tier_reward_cap_pure,
+    try_claim_tier_reward_mask_pure,
 };
 pub use rating::{
     BPS_SCALE, DEFAULT_VOLATILITY_BPS, Glicko2Profile, MAX_VOLATILITY_BPS, MIN_VOLATILITY_BPS,
