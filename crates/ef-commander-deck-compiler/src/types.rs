@@ -96,8 +96,14 @@ impl CompilerDeckInput {
     /// Returns the total card count across commanders and mainboard.
     #[must_use]
     pub fn commander_plus_mainboard_count(&self) -> usize {
-        let cmd: usize = self.commanders.iter().map(|c| c.quantity as usize).sum();
-        let main: usize = self.mainboard.iter().map(|c| c.quantity as usize).sum();
+        let cmd = self
+            .commanders
+            .iter()
+            .fold(0_usize, |acc, c| acc.saturating_add(c.quantity as usize));
+        let main = self
+            .mainboard
+            .iter()
+            .fold(0_usize, |acc, c| acc.saturating_add(c.quantity as usize));
         cmd.saturating_add(main)
     }
 }
@@ -374,7 +380,7 @@ impl CompiledCardSpec {
     pub fn to_deck_card_template(&self) -> DeckCardTemplate {
         let types = self
             .type_line
-            .split(['—', '-'])
+            .split(['\u{2014}', '-'])
             .next()
             .unwrap_or(&self.type_line)
             .split_whitespace()
@@ -756,7 +762,10 @@ pub fn parse_basic_lines(
             });
         };
         let name = rest.trim();
-        if quantity == 0 || name.is_empty() {
+        if quantity == 0
+            || quantity > crate::compiler::MAX_CARD_QUANTITY_PER_LINE
+            || name.is_empty()
+        {
             return Err(CompilerError::InvalidDeckLine {
                 line_number: idx + 1,
                 text: line.to_owned(),

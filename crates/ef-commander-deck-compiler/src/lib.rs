@@ -13,11 +13,11 @@ pub mod staples;
 pub mod types;
 
 pub use compiler::{
-    analyze_partner_compatibility, build_deck_analytics, compile_commander_deck,
-    compile_from_imported_decklist, compile_from_imported_decklist_with_resolver,
-    compute_deck_digest, import_and_compile_decklist, imported_to_compiler_input,
-    load_payload_into_session, mana_source_colors, showcase_deck_compiler,
-    showcase_deck_compiler_json,
+    MAX_CARD_QUANTITY_PER_LINE, MAX_TOTAL_COMPILED_CARDS, analyze_partner_compatibility,
+    build_deck_analytics, compile_commander_deck, compile_from_imported_decklist,
+    compile_from_imported_decklist_with_resolver, compute_deck_digest, import_and_compile_decklist,
+    imported_to_compiler_input, load_payload_into_session, mana_source_colors,
+    showcase_deck_compiler, showcase_deck_compiler_json,
 };
 pub use ef_decklist_import::{DecklistFormat, ImportedDecklist};
 pub use partner_ci_and_basic_land_bounds::{

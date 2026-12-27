@@ -24,6 +24,12 @@ use crate::types::{
 /// Default title applied when an imported decklist does not carry an explicit deck name.
 const DEFAULT_IMPORTED_DECK_NAME: &str = "Imported Commander Deck";
 
+/// Hard upper bound on quantity per decklist line to prevent expansion OOM.
+pub const MAX_CARD_QUANTITY_PER_LINE: u32 = 250;
+
+/// Hard upper bound on expanded compiled cards per deck section to prevent OOM.
+pub const MAX_TOTAL_COMPILED_CARDS: usize = 512;
+
 /// Converts a canonical [`ImportedDecklist`] from `ef-decklist-import` into a [`CompilerDeckInput`],
 /// preserving set code and collector number provenance across every playable section.
 ///
@@ -142,6 +148,33 @@ pub fn compile_commander_deck(
     let mut unknown_cards = Vec::new();
     let mut synthesized_entries: Vec<CatalogCardEntry> = Vec::new();
     let mut synthesized_names = Vec::new();
+
+    for section in [
+        &input.commanders,
+        &input.companions,
+        &input.mainboard,
+        &input.sideboard,
+    ] {
+        let mut total_qty = 0_usize;
+        for entry in section {
+            if entry.quantity > MAX_CARD_QUANTITY_PER_LINE {
+                return Err(CompilerError::InvalidDeckLine {
+                    line_number: 0,
+                    text: format!(
+                        "quantity {} for `{}` exceeds cap {MAX_CARD_QUANTITY_PER_LINE}",
+                        entry.quantity, entry.name
+                    ),
+                });
+            }
+            total_qty = total_qty.saturating_add(entry.quantity as usize);
+            if total_qty > MAX_TOTAL_COMPILED_CARDS {
+                return Err(CompilerError::InvalidDeckLine {
+                    line_number: 0,
+                    text: format!("section total exceeds cap {MAX_TOTAL_COMPILED_CARDS} cards"),
+                });
+            }
+        }
+    }
 
     let commanders = resolve_section(
         &input.commanders,

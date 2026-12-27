@@ -3564,7 +3564,7 @@ fn dfc_split_and_accented_cards() -> Vec<StapleCardRecord> {
         // Accented Card Names
         creature(
             "mtg-jotun-grunt",
-            "Jötun Grunt",
+            "J\u{00F6}tun Grunt",
             "{1}{W}",
             &[W],
             "Creature — Giant Soldier",
@@ -3577,7 +3577,7 @@ fn dfc_split_and_accented_cards() -> Vec<StapleCardRecord> {
         ),
         spell(
             "mtg-lim-duls-vault",
-            "Lim-Dûl's Vault",
+            "Lim-D\u{00FB}l's Vault",
             CardKind::Instant,
             "{U}{B}",
             &[U, B],
@@ -3589,7 +3589,7 @@ fn dfc_split_and_accented_cards() -> Vec<StapleCardRecord> {
         ),
         spell(
             "mtg-lorien-revealed",
-            "Lórien Revealed",
+            "L\u{00F3}rien Revealed",
             CardKind::Sorcery,
             "{3}{U}{U}",
             &[U],
@@ -3601,7 +3601,7 @@ fn dfc_split_and_accented_cards() -> Vec<StapleCardRecord> {
         ),
         enchant(
             "mtg-seance",
-            "Séance",
+            "S\u{00E9}ance",
             "{2}{W}{W}",
             &[W],
             "Enchantment",
