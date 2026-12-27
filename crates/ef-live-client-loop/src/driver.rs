@@ -19,8 +19,13 @@ use ef_story_campaign_ux::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::client_tick_and_input_queue_bounds::{
+    ClientLoopBoundsError, FixedTimestepOutcome, FixedTimestepState, InputQueueRingState,
+    clamp_fixed_step_ticks,
+};
 use crate::screen_fsm::{
-    ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState,
+    ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState, MAX_DIAG_BYTES,
+    sanitize_ascii_bounded,
 };
 
 /// Default tick delta used per deterministic frame step in the showcase driver.
@@ -236,6 +241,10 @@ pub struct LiveClientDriver {
     frame_log: Vec<ClientFrameReport>,
     screens_visited: Vec<ClientScreen>,
     smoke: ModeSmokeSummary,
+    #[serde(default)]
+    timestep: FixedTimestepState,
+    #[serde(default)]
+    input_ring: InputQueueRingState,
 }
 
 impl LiveClientDriver {
@@ -250,6 +259,8 @@ impl LiveClientDriver {
             frame_log: Vec::new(),
             screens_visited,
             smoke: ModeSmokeSummary::default(),
+            timestep: FixedTimestepState::default(),
+            input_ring: InputQueueRingState::default(),
         }
     }
 
@@ -283,6 +294,87 @@ impl LiveClientDriver {
         &self.smoke
     }
 
+    /// Read-only access to the driver's bounded fixed-timestep accumulator state.
+    #[must_use]
+    pub const fn timestep(&self) -> &FixedTimestepState {
+        &self.timestep
+    }
+
+    /// Read-only access to the driver's bounded input queue ring state.
+    #[must_use]
+    pub const fn input_ring(&self) -> &InputQueueRingState {
+        &self.input_ring
+    }
+
+    /// Replaces the bounded input queue ring capacity (clamped into `1..=MAX_INPUT_QUEUE_CAP`).
+    pub fn set_input_queue_capacity(&mut self, capacity: usize) {
+        self.input_ring = InputQueueRingState::with_clamped_capacity(capacity);
+    }
+
+    /// Advances the driver's bounded fixed-timestep accumulator by `raw_delta_ticks` and
+    /// executes each resulting fixed-size frame step.
+    ///
+    /// Fails closed without mutating `timestep` when paused, disconnected, or exhausted.
+    pub fn step_frame_bounded(
+        &mut self,
+        raw_delta_ticks: u64,
+    ) -> Result<(FixedTimestepOutcome, Vec<ClientFrameReport>), ClientError> {
+        if self.state.is_disconnected() {
+            return Err(ClientError::StepWhileDisconnected {
+                frame_index: self.state.frame_index(),
+            });
+        }
+        if self.state.is_paused() {
+            return Err(ClientError::StepWhilePaused {
+                frame_index: self.state.frame_index(),
+            });
+        }
+        let step = clamp_fixed_step_ticks(self.timestep.fixed_step_ticks);
+        let outcome = self
+            .timestep
+            .advance_frame(raw_delta_ticks)
+            .map_err(|err| {
+                ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+            })?;
+        self.timestep.fixed_step_ticks = step;
+        let mut reports = Vec::with_capacity(outcome.steps_executed as usize);
+        for _ in 0..outcome.steps_executed {
+            reports.push(self.step_frame(step)?);
+        }
+        Ok((outcome, reports))
+    }
+
+    /// Dispatches `event` through the driver while enforcing bounded input-queue ring capacity.
+    ///
+    /// Fails closed without mutating the ring if the queue is full or if `dispatch` rejects `event`.
+    pub fn enqueue_bounded_input(
+        &mut self,
+        event: ClientEvent,
+    ) -> Result<(usize, ClientFrameReport), ClientError> {
+        if self.input_ring.is_full() {
+            let err = ClientLoopBoundsError::InputQueueFull {
+                len: self.input_ring.len(),
+                capacity: self.input_ring.capacity(),
+            };
+            return Err(ClientError::Serialization(sanitize_ascii_bounded(
+                &err.to_string(),
+                MAX_DIAG_BYTES,
+            )));
+        }
+        let report = self.dispatch(event)?;
+        let slot = self.input_ring.push_back().map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })?;
+        Ok((slot, report))
+    }
+
+    /// Releases the oldest occupied input queue ring slot, failing closed when empty.
+    pub fn pop_bounded_input(&mut self) -> Result<usize, ClientError> {
+        self.input_ring.pop_front().map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })
+    }
+
     /// Builds a [`ClientFrameReport`] reflecting the current state without mutating history.
     #[must_use]
     pub fn snapshot_frame(&self) -> ClientFrameReport {
@@ -298,7 +390,15 @@ impl LiveClientDriver {
 
     /// Applies a [`ClientEvent`] and records the resulting [`ClientFrameReport`].
     pub fn dispatch(&mut self, event: ClientEvent) -> Result<ClientFrameReport, ClientError> {
+        let should_clear_transient = matches!(
+            event,
+            ClientEvent::Disconnect { .. } | ClientEvent::ExitToTitle
+        );
         self.state.apply(event)?;
+        if should_clear_transient {
+            self.timestep.clear_accumulator();
+            self.input_ring.clear();
+        }
         let current = self.state.current_screen();
         if self.screens_visited.last().copied() != Some(current) {
             self.screens_visited.push(current);
@@ -322,8 +422,9 @@ impl LiveClientDriver {
 
         let catalog = CardCatalogSnapshot::from_hsr_catalog();
         let deck_text = "Deck\n40 Plains\n";
-        let deck =
-            parse_decklist(deck_text).map_err(|err| ClientError::Serialization(err.to_string()))?;
+        let deck = parse_decklist(deck_text).map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })?;
         let legality = validate_deck_legality(&deck, DeckFormat::HsrStoryDuel, &catalog);
         let analytics = compute_deck_analytics(&deck, &catalog);
 
@@ -355,19 +456,22 @@ impl LiveClientDriver {
             GuidanceLevel::ExpertOff
         };
 
-        let mut session = StoryEncounterSession::start(spec, self.config.seed, guidance)
-            .map_err(|err| ClientError::Serialization(err.to_string()))?;
-        let outcome = session
-            .play_deterministic_showcase()
-            .map_err(|err| ClientError::Serialization(err.to_string()))?;
-        let state_digest = session
-            .controller()
-            .state_digest()
-            .map_err(|err| ClientError::Serialization(err.to_string()))?;
+        let mut session =
+            StoryEncounterSession::start(spec, self.config.seed, guidance).map_err(|err| {
+                ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+            })?;
+        let outcome = session.play_deterministic_showcase().map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })?;
+        let state_digest = session.controller().state_digest().map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })?;
         let _frame_digest = session
             .controller()
             .frame_digest(PLAYER_SEAT_ID)
-            .map_err(|err| ClientError::Serialization(err.to_string()))?;
+            .map_err(|err| {
+                ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+            })?;
 
         self.smoke.story_campaign = StoryCampaignSmokeSummary {
             encounter_id: outcome.encounter_id,
@@ -499,10 +603,12 @@ impl LiveClientDriver {
         let _ = record_match_result(&mut profile.ladder, opp_mmr, true);
         let _ = profile.grant_ascension_clear_rewards(0);
 
-        let envelope = encode_meta_save(&profile)
-            .map_err(|err| ClientError::Serialization(err.to_string()))?;
-        let decoded = decode_and_verify_meta_save(&envelope)
-            .map_err(|err| ClientError::Serialization(err.to_string()))?;
+        let envelope = encode_meta_save(&profile).map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })?;
+        let decoded = decode_and_verify_meta_save(&envelope).map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })?;
 
         self.smoke.meta_progress = MetaProgressSmokeSummary {
             save_verified: decoded == profile,
@@ -533,7 +639,9 @@ impl LiveClientDriver {
 
     /// Serializes the driver state deterministically to JSON.
     pub fn to_json(&self) -> Result<String, ClientError> {
-        serde_json::to_string(self).map_err(|err| ClientError::Serialization(err.to_string()))
+        serde_json::to_string(self).map_err(|err| {
+            ClientError::Serialization(sanitize_ascii_bounded(&err.to_string(), MAX_DIAG_BYTES))
+        })
     }
 }
 

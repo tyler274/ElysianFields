@@ -1,9 +1,18 @@
 //! Unified headless client screen FSM and live playable session driver.
 #![forbid(unsafe_code)]
 
+pub mod client_tick_and_input_queue_bounds;
 pub mod driver;
 pub mod screen_fsm;
 
+pub use client_tick_and_input_queue_bounds::{
+    CLIENT_LOOP_BOUNDS_KANI_HARNESS_COUNT, ClientLoopBoundsError, DEFAULT_INPUT_QUEUE_CAP,
+    FIXED_STEP_TICKS, FixedTimestepOutcome, FixedTimestepState, InputQueueRingState,
+    MAX_ACCUMULATOR_TICKS, MAX_FIXED_STEP_TICKS, MAX_INPUT_QUEUE_CAP, MAX_STEPS_PER_FRAME,
+    MIN_FIXED_STEP_TICKS, MIN_INPUT_QUEUE_CAP, advance_tick_sequence,
+    check_tick_sequence_monotonic, clamp_accumulator_ticks, clamp_fixed_step_ticks,
+    clamp_input_queue_cap, clamp_u32, clamp_u64, clamp_usize, step_fixed_timestep_pure,
+};
 pub use driver::{
     ClientFrameReport, CommanderLobbySmokeSummary, DEFAULT_FRAME_DELTA_TICKS,
     DeckbuilderSmokeSummary, LifecycleVerification, LiveClientDriver, LiveClientLoopReport,
@@ -12,7 +21,7 @@ pub use driver::{
     run_live_client_loop_showcase, run_live_client_loop_with_config,
 };
 pub use screen_fsm::{
-    ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState,
+    ActiveSessionKind, ClientError, ClientEvent, ClientScreen, ClientSessionState, MAX_DIAG_BYTES,
 };
 
 #[cfg(test)]

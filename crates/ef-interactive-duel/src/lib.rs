@@ -2,6 +2,7 @@
 //! Roguelike, PvPvE Betrayal, and Stage3D Theater Archive.
 #![forbid(unsafe_code)]
 
+pub mod interactive_turn_and_action_menu_bounds;
 mod modes;
 mod session;
 
@@ -11,6 +12,13 @@ use ef_playable_shell::{LaunchModeId, SaveProfileV1, ShellError};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use interactive_turn_and_action_menu_bounds::{
+    BoundedReplayLog, DEFAULT_REPLAY_LOG_CAP, INTERACTIVE_DUEL_BOUNDS_KANI_HARNESS_COUNT,
+    InteractiveBoundsError, MAX_INTERACTIVE_TURN_NUMBER, MAX_LEGAL_ACTION_MENU_ITEMS,
+    MAX_REPLAY_LOG_ENTRIES, advance_turn_monotonic_pure, bounded_replay_len_pure,
+    clamp_legal_action_index_pure, clamp_turn_number_pure, select_legal_action_index_pure,
+    validate_action_menu_selection,
+};
 pub use session::{DEFAULT_PLAYER_ID, InteractiveSession};
 
 /// Canonical seed used by [`run_interactive_duel_showcase`] and default CLI runs.

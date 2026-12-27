@@ -6,6 +6,25 @@ use ef_match_controller::fnv1a_64;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Maximum byte length retained for sanitized ASCII diagnostic strings.
+pub const MAX_DIAG_BYTES: usize = 256;
+
+/// Sanitizes diagnostic text to bounded printable ASCII, mapping non-ASCII or control
+/// characters to `'?'` so diagnostics remain deterministic and log-safe.
+#[must_use]
+pub(crate) fn sanitize_ascii_bounded(raw: &str, max_bytes: usize) -> String {
+    raw.chars()
+        .take(max_bytes)
+        .map(|ch| {
+            if ch.is_ascii() && !ch.is_ascii_control() {
+                ch
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
 /// Top-level screens managed by the headless live client state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -475,7 +494,7 @@ impl ClientSessionState {
                     return Err(ClientError::AlreadyDisconnected);
                 }
                 self.disconnected = true;
-                self.disconnect_reason = Some(reason);
+                self.disconnect_reason = Some(sanitize_ascii_bounded(&reason, MAX_DIAG_BYTES));
                 self.transition_count = self.transition_count.saturating_add(1);
             }
             ClientEvent::Reconnect => {
