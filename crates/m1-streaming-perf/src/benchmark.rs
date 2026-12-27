@@ -5,7 +5,7 @@
 //! 2. 900-frame (15 s @ 60 Hz) concurrent stress window:
 //!    - 40 tokens/sec incremental streaming (20 Hz, 2 tokens/chunk)
 //!    - 6 keys/sec continuous multiline composer typing
-//!    - ±420 px/sec alternating up/down smooth scrolling every 1 second
+//!    - +-420 px/sec alternating up/down smooth scrolling every 1 second
 //!    - Viewport resize transitions + non-modal citation switching (`[1]` <-> `[12]`)
 //! 3. Typing input latency distribution (`p50`, `p95`, `p99`, `max`).
 //! 4. Citation panel open latency (`[1]` progress note and `[12]` 5,000-row lab table).
@@ -197,7 +197,7 @@ pub fn run_benchmark(config: BenchmarkConfig) -> Result<BenchmarkReport, Streami
     // 900-frame (15 s @ 60 Hz) concurrent stress window:
     // - 40 tokens/sec -> 2 tokens every 3 frames (20 Hz chunk arrival >= 4 Hz requirement)
     // - 6 keys/sec -> 1 keystroke every 10 frames (~166.7 ms cadence)
-    // - ±420 px/sec -> ±7 px/frame alternating direction every 60 frames (1 s)
+    // - +-420 px/sec -> +-7 px/frame alternating direction every 60 frames (1 s)
     // - Viewport resize every 180 frames (desktop 720px <-> compact/soft-keyboard 420px)
     // - Citation panel toggle/scroll between [1] and [12] every 90 frames
     let typing_phrase: Vec<char> =
@@ -206,7 +206,7 @@ pub fn run_benchmark(config: BenchmarkConfig) -> Result<BenchmarkReport, Streami
             .collect();
     let mut typing_idx = 0usize;
     let mut frame_samples_us = Vec::with_capacity(config.active_frames);
-    let mut typing_samples_us = Vec::with_capacity(config.active_frames / 10 + 1);
+    let mut typing_samples_us = Vec::with_capacity((config.active_frames / 10).saturating_add(1));
 
     for frame in 0..config.active_frames {
         let frame_timer = Timer::start();
@@ -220,7 +220,7 @@ pub fn run_benchmark(config: BenchmarkConfig) -> Result<BenchmarkReport, Streami
                 .apply_stream_chunk(chunk)?;
         }
 
-        // Alternating smooth scroll at ±420 px/sec (±7 px/frame @ 60 Hz, reversing every 1 s).
+        // Alternating smooth scroll at +-420 px/sec (+-7 px/frame @ 60 Hz, reversing every 1 s).
         let scroll_delta = if (frame / 60).is_multiple_of(2) {
             7.0
         } else {

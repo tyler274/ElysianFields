@@ -246,7 +246,7 @@ fn reactive_sync_ui_system(
             let Ok((mut slot, mut text, mut node)) = transcript_slots.get_mut(entity) else {
                 continue;
             };
-            let target_idx = visible_blocks.start + slot_idx;
+            let target_idx = visible_blocks.start.saturating_add(slot_idx);
             if target_idx < visible_blocks.end
                 && let Some(block) = proto.store.blocks().get(target_idx)
             {
@@ -365,7 +365,7 @@ fn reactive_sync_ui_system(
                     let Ok((mut slot, mut text, mut node)) = lab_slots.get_mut(entity) else {
                         continue;
                     };
-                    let row_idx = visible_rows.start + slot_idx;
+                    let row_idx = visible_rows.start.saturating_add(slot_idx);
                     if row_idx < visible_rows.end
                         && let Some(row) = proto.store.lab_rows().get(row_idx)
                     {

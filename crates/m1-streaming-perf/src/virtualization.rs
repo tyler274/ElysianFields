@@ -51,6 +51,13 @@ impl VirtualizedWindow {
     /// Maximum number of materialized rows for the current viewport height and overscan.
     #[must_use]
     pub fn max_materialized_rows(&self) -> usize {
+        if !self.viewport_height_px.is_finite()
+            || !self.row_height_px.is_finite()
+            || self.viewport_height_px <= 0.0
+            || self.row_height_px <= 0.0
+        {
+            return 0;
+        }
         let visible = (self.viewport_height_px / self.row_height_px).ceil() as usize;
         visible
             .saturating_add(self.overscan_rows.saturating_mul(2))
@@ -62,11 +69,21 @@ impl VirtualizedWindow {
     /// Runs in strict O(1) time and returns at most `max_materialized_rows()`.
     #[must_use]
     pub fn visible_range(&self, total_rows: usize) -> Range<usize> {
-        if total_rows == 0 || self.row_height_px <= 0.0 || self.viewport_height_px <= 0.0 {
+        if total_rows == 0
+            || !self.row_height_px.is_finite()
+            || !self.viewport_height_px.is_finite()
+            || self.row_height_px <= 0.0
+            || self.viewport_height_px <= 0.0
+        {
             return 0..0;
         }
         let max_scroll = self.max_scroll_offset_px(total_rows);
-        let clamped_scroll = self.scroll_offset_px.clamp(0.0, max_scroll);
+        let safe_scroll = if self.scroll_offset_px.is_finite() {
+            self.scroll_offset_px
+        } else {
+            0.0
+        };
+        let clamped_scroll = safe_scroll.clamp(0.0, max_scroll);
         let first_visible = (clamped_scroll / self.row_height_px).floor() as usize;
         let visible_count = (self.viewport_height_px / self.row_height_px).ceil() as usize;
 
@@ -82,8 +99,21 @@ impl VirtualizedWindow {
     /// Maximum valid scroll offset in logical pixels for `total_rows`.
     #[must_use]
     pub fn max_scroll_offset_px(&self, total_rows: usize) -> f32 {
-        let total_height = (total_rows as f32) * self.row_height_px;
-        (total_height - self.viewport_height_px).max(0.0)
+        if !self.row_height_px.is_finite()
+            || !self.viewport_height_px.is_finite()
+            || self.row_height_px <= 0.0
+            || self.viewport_height_px <= 0.0
+        {
+            return 0.0;
+        }
+        let raw_total = (total_rows as f32) * self.row_height_px;
+        let total_height = if raw_total.is_finite() {
+            raw_total
+        } else {
+            f32::MAX
+        };
+        let diff = total_height - self.viewport_height_px;
+        if diff.is_finite() { diff.max(0.0) } else { 0.0 }
     }
 
     /// Applies a scroll delta in logical pixels and clamps to valid content bounds.
@@ -92,7 +122,19 @@ impl VirtualizedWindow {
             return;
         }
         let max_scroll = self.max_scroll_offset_px(total_rows);
-        self.scroll_offset_px = (self.scroll_offset_px + delta_px).clamp(0.0, max_scroll);
+        let base = if self.scroll_offset_px.is_finite() {
+            self.scroll_offset_px
+        } else {
+            0.0
+        };
+        let next = base + delta_px;
+        self.scroll_offset_px = if next.is_finite() {
+            next.clamp(0.0, max_scroll)
+        } else if delta_px.is_sign_positive() {
+            max_scroll
+        } else {
+            0.0
+        };
     }
 
     /// Resizes the viewport height and re-clamps scroll offset to valid bounds.

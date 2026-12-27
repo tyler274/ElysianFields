@@ -186,7 +186,7 @@ impl StreamingPrototypeStore {
         let mut blocks =
             VecDeque::with_capacity(workload.total_blocks.min(DEFAULT_MAX_RETAINED_BLOCKS));
         let mut next_block_id: u32 = 0;
-        let turn_count = workload.turns.len() as u32;
+        let turn_count = u32::try_from(workload.turns.len()).unwrap_or(u32::MAX);
 
         for turn in workload.turns {
             for block in turn.blocks {
@@ -444,20 +444,44 @@ impl StreamingPrototypeStore {
             });
         }
 
-        if let CitationPanelState::Open(active) = &snapshot.citation_panel {
-            let citation = match active {
-                ActiveCitation::ProgressNote(id)
-                | ActiveCitation::VirtualizedLabTable { citation: id, .. } => *id,
-            };
-            if self.citation_source(citation).is_none() {
-                return Err(StreamingPerfError::InvalidSnapshotState {
-                    reason: SnapshotInvalidReason::UnknownCitation,
-                });
-            }
-        }
+        let validated_transcript_window = VirtualizedWindow::new(
+            snapshot.transcript_window.scroll_offset_px,
+            snapshot.transcript_window.viewport_height_px,
+            snapshot.transcript_window.row_height_px,
+            snapshot.transcript_window.overscan_rows,
+        )?;
 
-        self.transcript_window = snapshot.transcript_window;
-        self.citation_panel = snapshot.citation_panel;
+        let validated_citation_panel = match snapshot.citation_panel {
+            CitationPanelState::Open(ActiveCitation::VirtualizedLabTable { citation, window }) => {
+                if self.citation_source(citation).is_none() {
+                    return Err(StreamingPerfError::InvalidSnapshotState {
+                        reason: SnapshotInvalidReason::UnknownCitation,
+                    });
+                }
+                let validated_window = VirtualizedWindow::new(
+                    window.scroll_offset_px,
+                    window.viewport_height_px,
+                    window.row_height_px,
+                    window.overscan_rows,
+                )?;
+                CitationPanelState::Open(ActiveCitation::VirtualizedLabTable {
+                    citation,
+                    window: validated_window,
+                })
+            }
+            CitationPanelState::Open(ActiveCitation::ProgressNote(citation)) => {
+                if self.citation_source(citation).is_none() {
+                    return Err(StreamingPerfError::InvalidSnapshotState {
+                        reason: SnapshotInvalidReason::UnknownCitation,
+                    });
+                }
+                CitationPanelState::Open(ActiveCitation::ProgressNote(citation))
+            }
+            CitationPanelState::Closed => CitationPanelState::Closed,
+        };
+
+        self.transcript_window = validated_transcript_window;
+        self.citation_panel = validated_citation_panel;
         self.composer
             .restore(snapshot.composer_text, snapshot.composer_cursor_chars);
         self.stream_phase = match snapshot.stream_phase {
