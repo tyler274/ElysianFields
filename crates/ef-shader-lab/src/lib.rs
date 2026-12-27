@@ -3,6 +3,7 @@
 //! cross-compilation (`WGSL`, `SPIR-V`, `MSL`) powered by `naga 30.0.2`.
 
 pub mod catalog;
+pub mod dlss5_neural_pt;
 pub mod reflector;
 
 pub use catalog::{
@@ -13,6 +14,16 @@ pub use catalog::{
     XPBD_CLOTH_SOLVE_WGSL, run_shader_lab_showcase, validate_all_shaders,
     validate_cloth_hair_compute_shaders, verify_hosiery_uniform_layout,
     verify_unified_path_reservoir_layout,
+};
+pub use dlss5_neural_pt::{
+    DLSS5_MAX_STYLE_LOCK_BPS, DLSS5_NEURAL_RADIANCE_WGSL, DLSS5_NEURAL_RAY_RECON_WGSL,
+    DLSS5_SEMANTIC_CLASS_COUNT, DLSS5_SHADER_KANI_HARNESS_COUNT, DLSS5_UNIFORM_BYTES,
+    Dlss5NeuralRadianceUniforms, Dlss5RayReconUniforms, Dlss5ShaderError, Dlss5ShaderSuiteReport,
+    SEMANTIC_CLASS_CLEAR_VINYL, SEMANTIC_CLASS_DEFAULT, SEMANTIC_CLASS_FOIL,
+    SEMANTIC_CLASS_GEMSTONE, SEMANTIC_CLASS_HOSIERY, SEMANTIC_CLASS_SATIN, SEMANTIC_CLASS_SKIN,
+    SEMANTIC_CLASS_VELVET, clamp_energy_bps, is_valid_semantic_class, spatial_halving_policy_valid,
+    style_lock_blend_bps_valid, validate_dlss5_radiance_uniforms,
+    validate_dlss5_ray_recon_uniforms, validate_dlss5_shaders, verify_uniform_16_byte_alignment,
 };
 pub use reflector::{
     CompiledShaderArtifact, ReflectedBinding, ReflectedStructLayout, ReflectedStructMember,
