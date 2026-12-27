@@ -639,6 +639,9 @@ impl ProjectedDecklistView {
     #[must_use]
     pub fn exposes_card_name(&self, card_name: &str) -> bool {
         let needle = normalize_card_key(card_name);
+        if needle.is_empty() {
+            return false;
+        }
         if self
             .visible_commanders
             .as_ref()
@@ -702,9 +705,18 @@ impl LobbyAdminPrivacyConfig {
         is_starter_deck: bool,
         attempt_stake_starter_deck: bool,
     ) -> HostDeckValidationResult {
+        let house_norm: BTreeSet<String> = self
+            .banlist
+            .house_banned_cards
+            .iter()
+            .map(|name| normalize_card_key(name))
+            .collect();
+
         let mut effective_banlist = self.banlist.clone();
         for allowed in &self.custom_allowlist {
-            effective_banlist.unbanned_cards.insert(allowed.clone());
+            if !house_norm.contains(&normalize_card_key(allowed)) {
+                effective_banlist.unbanned_cards.insert(allowed.clone());
+            }
         }
 
         let rule0_config = Rule0DiagnosticConfig {
@@ -756,12 +768,6 @@ impl LobbyAdminPrivacyConfig {
             .collect();
         let allowlist_norm: BTreeSet<String> = self
             .custom_allowlist
-            .iter()
-            .map(|name| normalize_card_key(name))
-            .collect();
-        let house_norm: BTreeSet<String> = self
-            .banlist
-            .house_banned_cards
             .iter()
             .map(|name| normalize_card_key(name))
             .collect();

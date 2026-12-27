@@ -8,6 +8,16 @@ use serde::{Deserialize, Serialize};
 /// Default tick delay enforced before spectator frames become visible.
 pub const DEFAULT_SPECTATOR_DELAY_TICKS: u32 = 30;
 
+/// Hard upper bound on `SpectatorFeed` ring pre-allocation and retained frames.
+pub const MAX_SPECTATOR_FEED_CAP: usize = 4_096;
+
+#[inline]
+fn bounded_feed_capacity(delay_ticks: u32) -> usize {
+    (delay_ticks as usize)
+        .saturating_add(2)
+        .min(MAX_SPECTATOR_FEED_CAP)
+}
+
 /// Full authoritative zone snapshot for one seat (must NEVER be sent directly to opponents).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeatZoneSnapshot {
@@ -154,11 +164,14 @@ impl Default for SpectatorFeed {
 
 impl SpectatorFeed {
     /// Creates a new spectator feed enforcing `delay_ticks` of broadcast delay.
+    ///
+    /// Pre-allocation is capped at [`MAX_SPECTATOR_FEED_CAP`] to prevent OOM on
+    /// untrusted `delay_ticks` values or `usize` overflow on 32-bit targets.
     #[must_use]
     pub fn new(delay_ticks: u32) -> Self {
         Self {
             delay_ticks,
-            buffer: VecDeque::with_capacity(delay_ticks as usize + 2),
+            buffer: VecDeque::with_capacity(bounded_feed_capacity(delay_ticks)),
         }
     }
 
@@ -190,7 +203,7 @@ impl SpectatorFeed {
             return;
         }
         self.buffer.push_back(frame);
-        let max_len = self.delay_ticks as usize + 2;
+        let max_len = bounded_feed_capacity(self.delay_ticks);
         while self.buffer.len() > max_len {
             let _ = self.buffer.pop_front();
         }
@@ -199,14 +212,14 @@ impl SpectatorFeed {
     /// Returns the newest frame eligible for spectator display at `current_tick`.
     ///
     /// Returns `None` until at least one frame satisfies
-    /// `frame.tick + delay_ticks <= current_tick`.
+    /// `current_tick >= frame.tick && current_tick - frame.tick >= u64::from(delay_ticks)`.
     #[must_use]
     pub fn latest_visible(&self, current_tick: u64) -> Option<&SpectatorFrame> {
         let delay = u64::from(self.delay_ticks);
         self.buffer
             .iter()
             .rev()
-            .find(|frame| frame.tick.saturating_add(delay) <= current_tick)
+            .find(|frame| current_tick >= frame.tick && current_tick - frame.tick >= delay)
     }
 
     /// Drains all frames eligible for spectator display at `current_tick` in tick order.
@@ -214,7 +227,7 @@ impl SpectatorFeed {
         let delay = u64::from(self.delay_ticks);
         let mut ready = Vec::new();
         while let Some(front) = self.buffer.front() {
-            if front.tick.saturating_add(delay) <= current_tick {
+            if current_tick >= front.tick && current_tick - front.tick >= delay {
                 if let Some(frame) = self.buffer.pop_front() {
                     ready.push(frame);
                 }

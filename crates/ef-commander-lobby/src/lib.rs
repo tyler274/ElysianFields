@@ -1,8 +1,11 @@
 //! 2-6 player Commander rooms, Rule 0 negotiation, turn ropes, redaction, spectator feed, reconnect, and emotes.
 #![forbid(unsafe_code)]
 
+pub mod ante_consensus_handshake;
 pub mod auto_pass_and_visibility;
 pub mod emotes;
+pub mod lobby_privacy_bracket_and_ante_audit;
+pub mod lobby_visibility_rule0_and_ready_bounds;
 pub mod reconnect;
 pub mod redaction;
 pub mod room;
@@ -11,6 +14,11 @@ pub mod timers;
 use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 
+pub use ante_consensus_handshake::{
+    ANTE_HANDSHAKE_KANI_HARNESS_COUNT, HANDSHAKE_SEAT_COUNT, HandshakeBlockReason,
+    HandshakeReadinessReport, LobbyHandshakePolicy, SeatHandshakeAttestation,
+    can_inspect_lobby_decklist, check_handshake_launch_gate, evaluate_handshake_readiness,
+};
 pub use auto_pass_and_visibility::{
     AutoPassPolicy, DecklistPrivacyMode, DecklistProjectionMask, HostDeckValidationResult,
     LobbyAdminPrivacyConfig, LobbyPrivacyError, PriorityDecision, PriorityHoldReason,
@@ -21,13 +29,25 @@ pub use auto_pass_and_visibility::{
 pub use emotes::{
     DEFAULT_EMOTE_COOLDOWN_MS, EmoteDelivery, EmoteError, EmoteId, EmoteWheel, MAX_CUSTOM_EMOTE_LEN,
 };
+pub use lobby_privacy_bracket_and_ante_audit::{
+    BracketAdvisoryReport, LOBBY_AUDIT_KANI_HARNESS_COUNT, LOBBY_AUDIT_SEAT_COUNT,
+    LobbyAnteConsensusReport, LobbyAuditError, LobbySeatAnteEntry, MAX_COMMANDER_BRACKET,
+    MIN_COMMANDER_BRACKET, SeatBracketEntry, ante_enabled_pure, bracket_rank_pure,
+    evaluate_lobby_ante_consensus, evaluate_lobby_bracket_advisory,
+    evaluate_lobby_privacy_mask_for_viewer, is_valid_bracket_number_pure,
+};
+pub use lobby_visibility_rule0_and_ready_bounds::{
+    HostActionKind, LobbyBoundsError, LobbyLaunchGuardState, MAX_POD_SEATS, MIN_POD_SEATS,
+    authorize_host_action_pure, can_launch_pod_pure, can_viewer_inspect_decklist_pure,
+    full_seat_mask_pure, validate_pod_seat_count_pure,
+};
 pub use reconnect::{
     CatchUpPacket, ReconnectError, ReconnectTicket, ResumeTokenStore, build_reconnect_catchup,
     derive_resume_token,
 };
 pub use redaction::{
-    DEFAULT_SPECTATOR_DELAY_TICKS, RedactedZoneView, SeatZoneSnapshot, SpectatorFeed,
-    SpectatorFrame, redact_for_viewer,
+    DEFAULT_SPECTATOR_DELAY_TICKS, MAX_SPECTATOR_FEED_CAP, RedactedZoneView, SeatZoneSnapshot,
+    SpectatorFeed, SpectatorFrame, redact_for_viewer,
 };
 pub use room::{
     CommanderRoom, DEFAULT_RULE0_TURN_TIMER_SECS, LobbyError, LoggedRoomEvent, MAX_COMMANDER_SEATS,
