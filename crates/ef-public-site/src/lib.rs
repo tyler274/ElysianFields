@@ -1,6 +1,8 @@
 //! Semantic HTML public site, verbatim legal archives, isolated synthetic physician demo,
 //! and Dei SAMHSA recovery facility finder (`EF-PUBLIC-0001` & `EF-PUBLIC-0002`).
 
+#![forbid(unsafe_code)]
+
 pub mod dei;
 pub mod demo;
 pub mod html;

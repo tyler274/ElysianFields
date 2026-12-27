@@ -1,5 +1,7 @@
 //! Standalone HTTP/1.1 binary entry point for the Elysian Fields public site and Dei recovery finder.
 
+#![forbid(unsafe_code)]
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use ef_public_site::{DeploymentMode, PublicSiteRouter, TcpPublicSiteServer};
