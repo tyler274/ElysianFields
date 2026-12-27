@@ -2,11 +2,17 @@
 //! Automated seeded 4-player Commander AI playtest suite for fairness, loop guards, and replay parity.
 
 pub mod fairness;
+pub mod playtest_invariants_soak;
 pub mod pod_runner;
 
 pub use fairness::{
     PlaytestFairnessReport, SeatWinStats, TOTAL_BASIS_POINTS, run_commander_ai_playtest,
     run_commander_ai_playtest_showcase,
+};
+pub use playtest_invariants_soak::{
+    POD_SEAT_COUNT, PlaytestInvariantsConfig, PlaytestInvariantsReport, SoakAssetKind,
+    SoakAssetOutcome, run_playtest_invariants_soak, should_forfeit_asset,
+    step_autopass_cycle_passes,
 };
 pub use pod_runner::{
     PlaytestError, PodOutcomeKind, PodPlaytestConfig, PodPlaytestRecord, run_commander_ai_pods,
