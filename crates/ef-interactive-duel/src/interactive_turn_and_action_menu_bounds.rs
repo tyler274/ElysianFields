@@ -143,6 +143,9 @@ impl BoundedReplayLog {
 
     /// Appends `entry`, evicting oldest entries if needed so `entries.len() <= cap`.
     pub fn append(&mut self, entry: ReplayEntry) {
+        if self.cap == 0 {
+            return;
+        }
         if self.entries.len() >= self.cap {
             let overflow = self.entries.len() - self.cap + 1;
             let _ = self.entries.drain(0..overflow);

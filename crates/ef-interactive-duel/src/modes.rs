@@ -262,7 +262,9 @@ impl ModeRuntime {
             Self::Tutorial { game, .. }
             | Self::Story { game, .. }
             | Self::Commander { game, .. } => game.turn_order.turn_number(),
-            Self::Roguelike { map, .. } => u32::try_from(map.completed_layers + 1).unwrap_or(1),
+            Self::Roguelike { map, .. } => {
+                u32::try_from(map.completed_layers.saturating_add(1)).unwrap_or(u32::MAX)
+            }
             Self::PvPvE { raid, .. } => match raid.phase {
                 RaidPhase::Lobby => 1,
                 RaidPhase::CoOpBossFight => 2,
@@ -270,7 +272,7 @@ impl ModeRuntime {
                 RaidPhase::SurvivorsWin | RaidPhase::ArchRaccoonWins | RaidPhase::BossWins => 4,
             },
             Self::Stage3d { replayed_acts, .. } => {
-                u32::try_from(replayed_acts.len() + 1).unwrap_or(1)
+                u32::try_from(replayed_acts.len().saturating_add(1)).unwrap_or(u32::MAX)
             }
         }
     }
@@ -1439,15 +1441,20 @@ fn apply_roguelike_action(
                 action_id: action_id.to_owned(),
                 mode,
             })?;
-        if choice_idx >= DRAFT_CHOICE_COUNT {
+        if choice_idx >= DRAFT_CHOICE_COUNT || choice_idx >= offer.choices.len() {
             *pending_offer = Some(offer);
             return Err(InteractiveError::InvalidAction {
                 action_id: action_id.to_owned(),
                 mode,
             });
         }
-        let picked = apply_draft_pick(deck, shards, &offer, Some(choice_idx))
-            .map_err(|err| InteractiveError::Roguelike(err.to_string()))?;
+        let picked = match apply_draft_pick(deck, shards, &offer, Some(choice_idx)) {
+            Ok(card) => card,
+            Err(err) => {
+                *pending_offer = Some(offer);
+                return Err(InteractiveError::Roguelike(err.to_string()));
+            }
+        };
         action_log.push(ChallengeAction::PickDraft {
             offer_id: offer.offer_id,
             choice_index: Some(choice_idx),
@@ -1471,8 +1478,13 @@ fn apply_roguelike_action(
                     action_id: action_id.to_owned(),
                     mode,
                 })?;
-            let _ = apply_draft_pick(deck, shards, &offer, None)
-                .map_err(|err| InteractiveError::Roguelike(err.to_string()))?;
+            let _ = match apply_draft_pick(deck, shards, &offer, None) {
+                Ok(card) => card,
+                Err(err) => {
+                    *pending_offer = Some(offer);
+                    return Err(InteractiveError::Roguelike(err.to_string()));
+                }
+            };
             action_log.push(ChallengeAction::PickDraft {
                 offer_id: offer.offer_id,
                 choice_index: None,
@@ -1528,7 +1540,7 @@ fn apply_roguelike_action(
                 .mark_current_cleared()
                 .map_err(|err| InteractiveError::Roguelike(err.to_string()))?;
             *node_cleared = true;
-            *player_life = (*player_life - 2).max(1);
+            *player_life = player_life.saturating_sub(2).max(1);
             *shards = shards.saturating_add(35);
             action_log.push(ChallengeAction::ClearNode {
                 node_id,
