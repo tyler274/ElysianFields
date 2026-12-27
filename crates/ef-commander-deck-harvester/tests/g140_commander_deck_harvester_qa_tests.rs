@@ -427,6 +427,76 @@ fn commander_legality_enforces_colorless_identity_cross_zone_dup_and_wubrg_order
         huge_qty.validate(),
         Err(HarvesterError::InvalidDeckSize { expected: 100, .. })
     ));
+
+    let valid_base = HarvestedCommanderDeck {
+        source_site: HarvestSource::Moxfield,
+        source_id: "cmd-parity-base".to_owned(),
+        deck_name: None,
+        commander_names: vec!["Talrand, Sky Summoner".to_owned()],
+        partner_names: Vec::new(),
+        color_identity: vec!["U".to_owned()],
+        bracket_or_power: None,
+        cards: vec![
+            HarvestedCardEntry {
+                name: "Talrand, Sky Summoner".to_owned(),
+                quantity: 1,
+                role: HarvestedCardRole::Commander,
+                color_identity: vec!["U".to_owned()],
+                set_code: None,
+                collector_number: None,
+                oracle_id: None,
+                type_hint: None,
+            },
+            HarvestedCardEntry {
+                name: "Island".to_owned(),
+                quantity: 99,
+                role: HarvestedCardRole::Mainboard,
+                color_identity: vec!["U".to_owned()],
+                set_code: None,
+                collector_number: None,
+                oracle_id: None,
+                type_hint: None,
+            },
+        ],
+        combo_tags: Vec::new(),
+        provenance_sha: "0".repeat(64),
+    };
+    assert!(valid_base.validate().is_ok());
+
+    // Blank/whitespace commander name rejected.
+    let mut blank_cmd = valid_base.clone();
+    blank_cmd.commander_names = vec!["   ".to_owned()];
+    assert!(matches!(
+        blank_cmd.validate(),
+        Err(HarvesterError::MalformedPayload { .. })
+    ));
+
+    // Duplicate name across commander_names and partner_names rejected.
+    let mut dup_cmd = valid_base.clone();
+    dup_cmd.partner_names = vec!["  talrand, sky summoner ".to_owned()];
+    assert!(matches!(
+        dup_cmd.validate(),
+        Err(HarvesterError::SingletonViolation {
+            actual_copies: 2,
+            ..
+        })
+    ));
+
+    // Command-zone role entry count mismatch against declared commanders rejected.
+    let mut role_mismatch = valid_base.clone();
+    role_mismatch.cards[0].role = HarvestedCardRole::Mainboard;
+    assert!(matches!(
+        role_mismatch.validate(),
+        Err(HarvesterError::MalformedPayload { .. })
+    ));
+
+    // Blank/whitespace card entry name rejected.
+    let mut blank_card = valid_base;
+    blank_card.cards[1].name = "\t  ".to_owned();
+    assert!(matches!(
+        blank_card.validate(),
+        Err(HarvesterError::MalformedPayload { .. })
+    ));
 }
 
 #[test]

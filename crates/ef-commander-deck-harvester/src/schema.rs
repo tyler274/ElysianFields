@@ -154,7 +154,31 @@ impl HarvestedCommanderDeck {
             });
         }
 
+        let mut declared_commanders: BTreeSet<String> = BTreeSet::new();
+        for name in self.commander_names.iter().chain(self.partner_names.iter()) {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err(HarvesterError::MalformedPayload {
+                    source_site: self.source_site.as_str_static(),
+                    reason: format!(
+                        "deck `{}` contains an empty or whitespace-only commander name",
+                        self.source_id
+                    ),
+                });
+            }
+            let key = trimmed.to_ascii_lowercase();
+            if !declared_commanders.insert(key) {
+                return Err(HarvesterError::SingletonViolation {
+                    source_id: self.source_id.clone(),
+                    card_name: trimmed.to_owned(),
+                    actual_copies: 2,
+                });
+            }
+        }
+
         let mut total = 0usize;
+        let mut command_zone_card_count = 0usize;
+        let mut card_commanders: BTreeSet<String> = BTreeSet::new();
         let mut counts: BTreeMap<String, (String, u32)> = BTreeMap::new();
         let commander_set: BTreeSet<String> = self
             .color_identity
@@ -170,9 +194,28 @@ impl HarvestedCommanderDeck {
                     quantity: 0,
                 });
             }
+            let trimmed_name = entry.name.trim();
+            if trimmed_name.is_empty() {
+                return Err(HarvesterError::MalformedPayload {
+                    source_site: self.source_site.as_str_static(),
+                    reason: format!(
+                        "deck `{}` contains an empty or whitespace-only card name",
+                        self.source_id
+                    ),
+                });
+            }
             total = total.saturating_add(entry.quantity as usize);
 
-            let key = entry.name.trim().to_ascii_lowercase();
+            let key = trimmed_name.to_ascii_lowercase();
+            if matches!(
+                entry.role,
+                HarvestedCardRole::Commander | HarvestedCardRole::Partner
+            ) {
+                command_zone_card_count =
+                    command_zone_card_count.saturating_add(entry.quantity as usize);
+                let _ = card_commanders.insert(key.clone());
+            }
+
             let slot = counts
                 .entry(key)
                 .or_insert_with(|| (entry.name.clone(), 0u32));
@@ -209,6 +252,16 @@ impl HarvestedCommanderDeck {
                 source_id: self.source_id.clone(),
                 expected: COMMANDER_EXACT_TOTAL,
                 actual: total,
+            });
+        }
+
+        if command_zone_card_count != command_zone_count || card_commanders != declared_commanders {
+            return Err(HarvesterError::MalformedPayload {
+                source_site: self.source_site.as_str_static(),
+                reason: format!(
+                    "deck `{}` command-zone entries ({command_zone_card_count}) do not match declared commanders ({command_zone_count})",
+                    self.source_id
+                ),
             });
         }
 
