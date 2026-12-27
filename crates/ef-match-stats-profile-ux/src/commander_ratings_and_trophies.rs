@@ -271,12 +271,13 @@ pub fn compute_archetype_analytics(entries: &[ArchetypeMatchEntry]) -> Vec<Arche
             let expected = if matches == 0 {
                 0
             } else {
-                (expected_sum / u64::from(matches)) as u32
+                u32::try_from(expected_sum / u64::from(matches)).unwrap_or(u32::MAX)
             };
             let avg_turn_x100 = if matches == 0 {
                 0
             } else {
-                ((turns_sum.saturating_mul(100)) / u64::from(matches)) as u32
+                u32::try_from(turns_sum.saturating_mul(100) / u64::from(matches))
+                    .unwrap_or(u32::MAX)
             };
             ArchetypeAnalyticsRow {
                 archetype,
@@ -340,12 +341,13 @@ pub fn compute_commander_archetype_rows(
             let expected = if acc.matches == 0 {
                 0
             } else {
-                (acc.expected_sum / u64::from(acc.matches)) as u32
+                u32::try_from(acc.expected_sum / u64::from(acc.matches)).unwrap_or(u32::MAX)
             };
             let avg_turn_x100 = if acc.matches == 0 {
                 0
             } else {
-                ((acc.turns_sum.saturating_mul(100)) / u64::from(acc.matches)) as u32
+                u32::try_from(acc.turns_sum.saturating_mul(100) / u64::from(acc.matches))
+                    .unwrap_or(u32::MAX)
             };
             CommanderArchetypeRow {
                 commander_name: commander_name.to_owned(),

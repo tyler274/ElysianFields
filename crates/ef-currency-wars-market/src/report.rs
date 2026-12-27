@@ -37,9 +37,9 @@ pub struct CurrencyWarsMarketReport {
     pub interest_tiers_verified: usize,
     /// Number of shop odds level brackets verified (`3..=10` = `8` levels).
     pub shop_levels_verified: usize,
-    /// Whether `9×1★ -> 3×2★ -> 1×3★` cascade Star-Merge passed (`4` merge events).
+    /// Whether `9x1* -> 3x2* -> 1x3*` cascade Star-Merge passed (`4` merge events).
     pub cascade_merge_verified: bool,
-    /// Exact merge events emitted during the `9×1★ -> 1×3★` cascade check.
+    /// Exact merge events emitted during the `9x1* -> 1x3*` cascade check.
     pub cascade_merge_events: usize,
     /// Whether Bronze (`2+`), Silver (`4+`), and Gold (`6+`) faction bonds verified.
     pub bronze_bond_verified: bool,
@@ -59,7 +59,7 @@ pub struct CurrencyWarsMarketReport {
     pub insufficient_funds_rejected: bool,
     /// Whether every transaction passed the strict integer conservation invariant.
     pub ledger_conserved_every_tx: bool,
-    /// Always `true` — crate uses pure integer math with zero floats.
+    /// Always `true` - crate uses pure integer math with zero floats.
     pub zero_floats_guaranteed: bool,
     /// Final conserved ledger snapshot.
     pub final_ledger: ConservationSnapshot,

@@ -13,12 +13,19 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub mod commander_ratings_and_trophies;
+pub mod mmr_elo_and_history_ring_bounds;
 pub use commander_ratings_and_trophies::{
     ArchetypeAnalyticsRow, ArchetypeMatchEntry, CommanderArchetype, CommanderArchetypeRow,
     DEFAULT_POD_K_FACTOR, DEFAULT_POD_RATING, LapidaryTrophyCase, MAX_POD_K_FACTOR, MAX_POD_RATING,
     MIN_POD_RATING, PodRatingUpdate, TROPHY_BPS_FULL, TrophyEvent, apply_pod_rating_update,
     clamp_pod_rating, compute_archetype_analytics, compute_commander_archetype_rows,
     pairwise_expected_bps,
+};
+pub use mmr_elo_and_history_ring_bounds::{
+    CommanderMatchHistoryRing, HistoryRingEntry, HistoryRingError, MAX_ELO_DELTA,
+    MAX_HISTORY_RING_LEN, MIN_HISTORY_RING_LEN, apply_bounded_elo_update_pure,
+    clamp_history_ring_capacity, compute_elo_delta_pure, is_rating_in_bounds_pure,
+    win_rate_bps_safe_pure,
 };
 
 const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
@@ -74,6 +81,26 @@ impl ReplayRef {
         if self.launcher_link.trim().is_empty() || !self.launcher_link.contains(".efreplay") {
             return Err(ProfileError::InvalidReplayRef(
                 "launcher_link must be non-empty and reference a .efreplay file".to_owned(),
+            ));
+        }
+        if self
+            .launcher_link
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace())
+        {
+            return Err(ProfileError::InvalidReplayRef(
+                "launcher_link must not contain control characters or whitespace".to_owned(),
+            ));
+        }
+        let lower_link = self.launcher_link.to_ascii_lowercase();
+        if lower_link.contains("..")
+            || lower_link.contains("%2e%2e")
+            || lower_link.contains("%2e.")
+            || lower_link.contains(".%2e")
+            || lower_link.contains('\\')
+        {
+            return Err(ProfileError::InvalidReplayRef(
+                "launcher_link must not contain path traversal".to_owned(),
             ));
         }
         if self.sha256.len() != 64 || !self.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -273,13 +300,18 @@ pub const fn expected_fair_win_rate_bps(pod_size: u8) -> u32 {
     (BPS_SCALE / pod_size as u64) as u32
 }
 
-/// Computes an integer basis-points rate (`numerator * 10_000 / denominator`).
+/// Computes an integer basis-points rate (`numerator * 10_000 / denominator`), clamped to `0..=10_000`.
 #[must_use]
 pub const fn rate_bps(numerator: u32, denominator: u32) -> u32 {
     if denominator == 0 {
         return 0;
     }
-    ((numerator as u64 * BPS_SCALE) / denominator as u64) as u32
+    let raw = (numerator as u64 * BPS_SCALE) / denominator as u64;
+    if raw > BPS_SCALE {
+        BPS_SCALE as u32
+    } else {
+        raw as u32
+    }
 }
 
 impl PlayerProfileV1 {
@@ -346,10 +378,11 @@ impl PlayerProfileV1 {
     /// Records a match idempotently, rejecting duplicates and invalid fields.
     pub fn record_match(&mut self, record: MatchRecord) -> Result<(), ProfileError> {
         record.validate()?;
+        let incoming_id = record.match_id.trim();
         if self
             .match_history
             .iter()
-            .any(|existing| existing.match_id == record.match_id)
+            .any(|existing| existing.match_id.trim() == incoming_id)
         {
             return Err(ProfileError::DuplicateMatchId(record.match_id));
         }
@@ -383,8 +416,8 @@ impl PlayerProfileV1 {
 
         for m in &filtered {
             if m.won {
-                wins += 1;
-                current_streak += 1;
+                wins = wins.saturating_add(1);
+                current_streak = current_streak.saturating_add(1);
                 if current_streak > best_streak {
                     best_streak = current_streak;
                 }
@@ -392,11 +425,13 @@ impl PlayerProfileV1 {
                 current_streak = 0;
             }
             if m.placement <= 2 {
-                top2_finishes += 1;
+                top2_finishes = top2_finishes.saturating_add(1);
             }
-            expected_sum += u64::from(expected_fair_win_rate_bps(m.pod_size));
-            turns_sum += u64::from(m.turn_ended);
-            total_auto_pass_saves += u64::from(m.auto_pass_count);
+            expected_sum =
+                expected_sum.saturating_add(u64::from(expected_fair_win_rate_bps(m.pod_size)));
+            turns_sum = turns_sum.saturating_add(u64::from(m.turn_ended));
+            total_auto_pass_saves =
+                total_auto_pass_saves.saturating_add(u64::from(m.auto_pass_count));
         }
 
         let losses = total_matches.saturating_sub(wins);
@@ -405,13 +440,14 @@ impl PlayerProfileV1 {
         let expected_fair = if total_matches == 0 {
             0
         } else {
-            (expected_sum / u64::from(total_matches)) as u32
+            u32::try_from(expected_sum / u64::from(total_matches)).unwrap_or(u32::MAX)
         };
         let delta_vs_fair_bps = (win_rate_bps as i32) - (expected_fair as i32);
         let avg_end_turn_x100 = if total_matches == 0 {
             0
         } else {
-            ((turns_sum * 100) / u64::from(total_matches)) as u32
+            u32::try_from(turns_sum.saturating_mul(100) / u64::from(total_matches))
+                .unwrap_or(u32::MAX)
         };
 
         ProfileSummaryView {
@@ -534,9 +570,9 @@ impl PlayerProfileV1 {
             }
             for opp in &m.opponents {
                 let entry = ledger.entry(opp.as_str()).or_insert((0, 0, 0));
-                entry.0 += 1;
+                entry.0 = entry.0.saturating_add(1);
                 if m.won {
-                    entry.1 += 1;
+                    entry.1 = entry.1.saturating_add(1);
                 }
                 if m.timestamp_epoch_s > entry.2 {
                     entry.2 = m.timestamp_epoch_s;
@@ -629,7 +665,7 @@ impl PlayerProfileV1 {
         let mut seen = BTreeSet::new();
         for record in &self.match_history {
             record.validate()?;
-            if !seen.insert(record.match_id.as_str()) {
+            if !seen.insert(record.match_id.trim()) {
                 return Err(ProfileError::DuplicateMatchId(record.match_id.clone()));
             }
         }
@@ -656,23 +692,27 @@ struct Accumulator {
 
 impl Accumulator {
     fn push(&mut self, m: &MatchRecord) {
-        self.matches += 1;
+        self.matches = self.matches.saturating_add(1);
         if m.won {
-            self.wins += 1;
+            self.wins = self.wins.saturating_add(1);
         }
         if m.placement <= 2 {
-            self.top2_finishes += 1;
+            self.top2_finishes = self.top2_finishes.saturating_add(1);
         }
-        self.expected_sum += u64::from(expected_fair_win_rate_bps(m.pod_size));
-        self.turns_sum += u64::from(m.turn_ended);
-        self.auto_pass_saves += u64::from(m.auto_pass_count);
+        self.expected_sum = self
+            .expected_sum
+            .saturating_add(u64::from(expected_fair_win_rate_bps(m.pod_size)));
+        self.turns_sum = self.turns_sum.saturating_add(u64::from(m.turn_ended));
+        self.auto_pass_saves = self
+            .auto_pass_saves
+            .saturating_add(u64::from(m.auto_pass_count));
     }
 
     fn expected_bps(&self) -> u32 {
         if self.matches == 0 {
             0
         } else {
-            (self.expected_sum / u64::from(self.matches)) as u32
+            u32::try_from(self.expected_sum / u64::from(self.matches)).unwrap_or(u32::MAX)
         }
     }
 
@@ -680,7 +720,8 @@ impl Accumulator {
         if self.matches == 0 {
             0
         } else {
-            ((self.turns_sum * 100) / u64::from(self.matches)) as u32
+            u32::try_from(self.turns_sum.saturating_mul(100) / u64::from(self.matches))
+                .unwrap_or(u32::MAX)
         }
     }
 }
