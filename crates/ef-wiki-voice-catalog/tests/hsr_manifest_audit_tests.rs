@@ -233,11 +233,11 @@ fn onboarding_stubs_cover_seven_speakers_and_round_trip_cleanly() {
 
 #[test]
 fn opportunistic_read_only_audit_against_live_hsr_cast_manifest() {
-    let Some(root) = std::env::var_os("HSR_REPO") else {
+    let Some(hsr_repo) = std::env::var_os("HSR_REPO") else {
         eprintln!("skipping live cast_manifest.yaml audit: HSR_REPO not set");
         return;
     };
-    let path = std::path::PathBuf::from(root).join("audio/cast_manifest.yaml");
+    let path = Path::new(&hsr_repo).join("audio/cast_manifest.yaml");
     if !path.exists() {
         eprintln!(
             "skipping live cast_manifest.yaml audit: {} not present",
