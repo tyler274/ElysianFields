@@ -526,8 +526,19 @@ impl TutorialCoachSession {
 
     /// Starts (or restarts) `kind` at step `0`, saving an undo checkpoint before switching.
     pub fn start_lesson(&mut self, kind: CoachLessonKind) -> Result<u64, TutorialCoachError> {
+        let lesson = self
+            .lessons
+            .iter()
+            .find(|l| l.kind == kind)
+            .cloned()
+            .ok_or_else(|| TutorialCoachError::UnknownLesson {
+                lesson_id: kind.slug().to_owned(),
+            })?;
         let cp_id = self.push_checkpoint(format!("before_start:{}", kind.slug()));
-        self.director.start_lesson(kind.tutorial_lesson_id())?;
+        if let Err(err) = self.director.start_lesson(kind.tutorial_lesson_id()) {
+            let _ = self.undo_stack.pop();
+            return Err(err.into());
+        }
         self.active_lesson = Some(kind);
         self.step_index = 0;
         self.current_hint_tier = HintTier::Nudge;
@@ -537,13 +548,6 @@ impl TutorialCoachSession {
             entry.started = true;
             entry.recompute();
         }
-        let lesson = self
-            .lessons
-            .iter()
-            .find(|l| l.kind == kind)
-            .ok_or_else(|| TutorialCoachError::UnknownLesson {
-                lesson_id: kind.slug().to_owned(),
-            })?;
         let _ = self.story_guidance.emit_step_tip(
             lesson.title.clone(),
             format!("Starting {}", lesson.title),
@@ -778,16 +782,28 @@ impl TutorialCoachSession {
         let score_sum: u32 = per_lesson
             .iter()
             .map(|m| u32::from(m.mastery_score_pct))
-            .sum();
+            .fold(0_u32, u32::saturating_add);
         let overall_mastery_pct = if total_lessons == 0 {
             0
         } else {
             (score_sum / (total_lessons as u32)) as u8
         };
-        let total_independent_steps = per_lesson.iter().map(|m| m.independent_steps).sum();
-        let total_demonstrated_steps = per_lesson.iter().map(|m| m.demonstrated_steps).sum();
-        let total_hints_used = per_lesson.iter().map(|m| m.hints_used).sum();
-        let total_invalid_attempts = per_lesson.iter().map(|m| m.invalid_attempts).sum();
+        let total_independent_steps = per_lesson
+            .iter()
+            .map(|m| m.independent_steps)
+            .fold(0_usize, usize::saturating_add);
+        let total_demonstrated_steps = per_lesson
+            .iter()
+            .map(|m| m.demonstrated_steps)
+            .fold(0_usize, usize::saturating_add);
+        let total_hints_used = per_lesson
+            .iter()
+            .map(|m| m.hints_used)
+            .fold(0_u32, u32::saturating_add);
+        let total_invalid_attempts = per_lesson
+            .iter()
+            .map(|m| m.invalid_attempts)
+            .fold(0_u32, u32::saturating_add);
 
         CoachMasterySummary {
             lessons_completed,

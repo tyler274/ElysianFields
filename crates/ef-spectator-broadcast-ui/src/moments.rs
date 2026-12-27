@@ -80,6 +80,9 @@ impl ClipBookmark {
 /// Errors returned when validating or exporting a [`BroadcastClipReel`].
 #[derive(Debug, Error)]
 pub enum MomentReelError {
+    /// Bookmark identifier is empty or whitespace-only.
+    #[error("bookmark id must be non-empty")]
+    EmptyBookmarkId,
     /// Bookmark interval has `tick_start > tick_end`.
     #[error("bookmark {bookmark_id} has invalid tick range [{tick_start}, {tick_end}]")]
     InvalidTickRange {
@@ -167,6 +170,9 @@ impl BroadcastClipReel {
         &mut self,
         mut bookmark: ClipBookmark,
     ) -> Result<&ClipBookmark, MomentReelError> {
+        if bookmark.bookmark_id.trim().is_empty() {
+            return Err(MomentReelError::EmptyBookmarkId);
+        }
         if bookmark.tick_start > bookmark.tick_end {
             return Err(MomentReelError::InvalidTickRange {
                 bookmark_id: bookmark.bookmark_id,
