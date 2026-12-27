@@ -11,7 +11,8 @@ use crate::ante::AnteError;
 use crate::ascendancy::{ForgedVariantCard, OpticalMetricsBps};
 use crate::model::{
     CardProvenance, ExtractionSatchel, LapidaryGrimoire, LearnedDesignId, LearnedDesignRecord,
-    OwnedCard, RaidLossReason, SatchelError, TransferAction, WipeOutcome,
+    MasterIntaglioSchematicRecord, OwnedCard, RaidLossReason, SatchelError, TransferAction,
+    WipeOutcome,
 };
 
 /// Record of an unlosable starter deck anchored to soulbound card instances.
@@ -138,6 +139,11 @@ impl PlayerVault {
     /// Permanently learns a lapidary design (idempotent; never removes).
     pub fn learn_design(&mut self, record: LearnedDesignRecord) -> bool {
         self.grimoire.learn(record)
+    }
+
+    /// Permanently learns a Master Intaglio Schematic (idempotent; never removes).
+    pub fn learn_intaglio_schematic(&mut self, record: MasterIntaglioSchematicRecord) -> bool {
+        self.grimoire.learn_intaglio_schematic(record)
     }
 
     /// Read-only view of all registered starter deck floor records.

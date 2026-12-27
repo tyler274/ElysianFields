@@ -219,6 +219,7 @@ members = [
     "crates/bevy-gemcut-core",
     "crates/ef-asset-swap-orchestrator",
     "crates/ef-oracle-ability-synthesizer",
+    "crates/ef-gemology-catalog",
 ]
 
 [workspace.package]
@@ -412,6 +413,7 @@ bevy-any-hair = { path = "crates/bevy-any-hair" }
 bevy-gemcut-core = { path = "crates/bevy-gemcut-core" }
 ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
 ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
+ef-gemology-catalog = { path = "crates/ef-gemology-catalog" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }

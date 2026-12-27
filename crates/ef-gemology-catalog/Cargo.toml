@@ -1,0 +1,26 @@
+[package]
+name = "ef-gemology-catalog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Offline Gemology Project catalog CLI, stdio JSON-RPC 2.0 MCP server, and orthographic PMX bust to ReliefHeightfield projector."
+
+[lib]
+name = "ef_gemology_catalog"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ef-gemology-cli"
+path = "src/main.rs"
+
+[dependencies]
+bevy-gemcut-core = { path = "../bevy-gemcut-core" }
+clap.workspace = true
+ef-hoyo-model-catalog.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

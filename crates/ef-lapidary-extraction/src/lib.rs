@@ -20,6 +20,7 @@
 
 pub mod ante;
 pub mod ascendancy;
+pub mod bench;
 pub mod collection;
 pub mod formal_proofs;
 pub mod model;
@@ -33,6 +34,11 @@ pub use ascendancy::{
     EffectiveCardStats, ForgedVariantCard, FormatLegalityMode, IntaglioTier, MaterialTier,
     OpticalMetricsBps, carat_bonus_bps, compute_ascendancy_score,
     compute_ascendancy_score_with_weights, normalize_for_format,
+};
+pub use bench::{
+    BenchCutSource, BenchMintError, BenchMintReceipt, BenchMintRequest, CutOpticsPreview,
+    IntaglioEvaluation, IntaglioRequest, evaluate_cut_optics, mineral_species_to_gemcut,
+    mint_forged_card_from_gemcut, optical_metrics_to_bps,
 };
 pub use collection::{ForgeError, PlayerVault, StarterDeckRecord, VaultError, forge_card_at_bench};
 pub use formal_proofs::LAPIDARY_KANI_HARNESS_COUNT;
