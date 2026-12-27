@@ -16,6 +16,7 @@ pub mod integrate;
 pub mod manifest;
 pub mod spawn;
 pub mod status;
+pub mod worktree_lease_and_path_bounds;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -39,6 +40,12 @@ pub use spawn::spawn_wave;
 pub use status::{
     LaneStatus, OwnershipFinding, OwnershipFindingKind, PorcelainWorktree, WaveStatusReport,
     audit_wave_status, format_status_table, parse_worktree_porcelain,
+};
+pub use worktree_lease_and_path_bounds::{
+    DEFAULT_MAX_CONCURRENT_LEASES, MAX_CONCURRENT_LEASES, MAX_RELATIVE_PATH_BYTES,
+    MIN_CONCURRENT_LEASES, SWARM_WORKTREE_BOUNDS_KANI_HARNESS_COUNT, WorktreeBoundsError,
+    WorktreeLeaseLedger, clamp_max_leases, clamp_u32, validate_allowed_repo_path,
+    validate_lease_accounting, validate_relative_path_bytes, validate_relative_repo_path,
 };
 
 /// Errors produced by `ef-swarm-worktree` operations.
