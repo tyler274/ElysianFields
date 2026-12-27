@@ -4,11 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::narrator::{EscalationStage, NarratorCallout, build_narrator_callout};
 use crate::types::{
-    AllianceState, BetrayalGuard, BetrayalResponse, BossState, BountyPool, ConservationReport,
-    CurioId, CurioItem, MAX_PLAYERS, MIN_PLAYERS, PendingBetrayalWindow, PlayerState,
-    RALLY_BONUS_MANA, RALLY_CARDS_DRAWN, RaccoonEmblem, RaidAction, RaidActionRecord, RaidError,
-    RaidOutcome, RaidPhase, SeatId, SharedLootVault, TraitorVictoryReason, TrashPandaAgenda,
+    AllianceState, BACKSTAB_BONUS_DAMAGE, BetrayalGuard, BetrayalResponse, BossState, BountyPool,
+    ConservationReport, CurioId, CurioItem, MAX_PLAYERS, MIN_PLAYERS, PendingBetrayalWindow,
+    PlayerState, RALLY_BONUS_MANA, RALLY_CARDS_DRAWN, RaccoonEmblem, RaidAction, RaidActionRecord,
+    RaidError, RaidOutcome, RaidPhase, SeatId, SharedLootVault, TraitorVictoryReason,
+    TrashPandaAgenda,
 };
 
 /// Seat configuration passed when constructing a [`RaccoonRaidSession`].
@@ -78,6 +80,15 @@ pub struct RaccoonRaidSession {
     pub total_minted_fragments: u64,
     /// Exact total Curios minted into this session.
     pub total_minted_curios: usize,
+    /// High-level escalation stage across co-op shield, betrayal, bounty shift, and endgame.
+    #[serde(default)]
+    pub escalation_stage: EscalationStage,
+    /// Number of times bounty escrow was created, reassigned, or returned to vault.
+    #[serde(default)]
+    pub bounty_shift_count: u32,
+    /// Public Aeon Aha Commercial-safe narrator callout log.
+    #[serde(default)]
+    pub narrator_log: Vec<NarratorCallout>,
     /// Terminal outcome once the raid completes.
     pub outcome: Option<RaidOutcome>,
     /// Ordered action log for deterministic replay and digest calculation.
@@ -137,6 +148,8 @@ impl RaccoonRaidSession {
             );
         }
 
+        let boss_name_str = boss_name.into();
+        let opening_callout = build_narrator_callout(EscalationStage::CoopRaid, &boss_name_str, 0);
         Ok(Self {
             session_id: session_id.into(),
             turn_number: 1,
@@ -144,9 +157,11 @@ impl RaccoonRaidSession {
             alliance_state: AllianceState::CoopRaiders,
             guard,
             boss: BossState {
-                name: boss_name.into(),
+                name: boss_name_str,
                 hp: boss_hp,
                 max_hp: boss_hp,
+                shield: 0,
+                max_shield: 0,
                 killed_by: None,
             },
             vault: SharedLootVault {
@@ -161,9 +176,65 @@ impl RaccoonRaidSession {
             next_curio_id: 1,
             total_minted_fragments: minted_fragments,
             total_minted_curios: 0,
+            escalation_stage: EscalationStage::CoopRaid,
+            bounty_shift_count: 0,
+            narrator_log: vec![opening_callout],
             outcome: None,
             action_log: Vec::new(),
         })
+    }
+
+    /// Equips the raid boss with a co-op shield barrier absorbed before boss HP drops.
+    #[must_use]
+    pub fn with_boss_shield(mut self, shield: u32) -> Self {
+        self.boss.shield = shield;
+        self.boss.max_shield = shield;
+        if shield > 0 {
+            self.escalation_stage = EscalationStage::CoopShielded;
+            self.narrator_log = vec![build_narrator_callout(
+                EscalationStage::CoopShielded,
+                &self.boss.name,
+                0,
+            )];
+        }
+        self
+    }
+
+    /// Returns the most recent Aeon Aha Commercial narrator callout, if any.
+    #[must_use]
+    pub fn latest_callout(&self) -> Option<&NarratorCallout> {
+        self.narrator_log.last()
+    }
+
+    /// Computes effective PvP damage including Arch-Traitor backstab bonus against loyalists.
+    #[must_use]
+    pub fn backstab_damage_for(&self, attacker: SeatId, target: SeatId, base_damage: u32) -> u32 {
+        let is_arch_traitor = self
+            .players
+            .get(&attacker)
+            .is_some_and(|p| p.is_traitor && p.raccoon_emblem.is_some());
+        let target_is_loyalist = self.players.get(&target).is_some_and(|p| !p.is_traitor);
+        if is_arch_traitor
+            && target_is_loyalist
+            && self.alliance_state != AllianceState::CoopRaiders
+        {
+            base_damage.saturating_add(BACKSTAB_BONUS_DAMAGE)
+        } else {
+            base_damage
+        }
+    }
+
+    /// Executes an Arch-Traitor backstab strike applying [`BACKSTAB_BONUS_DAMAGE`] when eligible.
+    /// Returns `(target_eliminated, effective_damage)`.
+    pub fn attack_player_backstab(
+        &mut self,
+        attacker: SeatId,
+        target: SeatId,
+        base_damage: u32,
+    ) -> Result<(bool, u32), RaidError> {
+        let effective = self.backstab_damage_for(attacker, target, base_damage);
+        let eliminated = self.attack_player(attacker, target, effective)?;
+        Ok((eliminated, effective))
     }
 
     /// Checks whether `seat` is currently permitted to trigger betrayal, returning the blocking reason otherwise.
@@ -283,7 +354,16 @@ impl RaccoonRaidSession {
             return Err(RaidError::SeatEliminated(attacker));
         }
 
-        self.boss.hp = self.boss.hp.saturating_sub(damage);
+        let had_shield = self.boss.shield_active();
+        let (_absorbed, _hp_dmg) = self.boss.apply_damage(damage);
+        if had_shield && !self.boss.shield_active() && self.boss.hp > 0 {
+            self.escalation_stage = EscalationStage::CoopRaid;
+            self.narrator_log.push(build_narrator_callout(
+                EscalationStage::CoopRaid,
+                &self.boss.name,
+                self.total_bounty_fragments(),
+            ));
+        }
         let killed = self.boss.hp == 0;
         if killed {
             self.boss.killed_by = Some(attacker);
@@ -422,6 +502,12 @@ impl RaccoonRaidSession {
 
         self.pending_warning = Some(window.clone());
         self.phase = RaidPhase::BetrayalPending;
+        self.escalation_stage = EscalationStage::HeelTurnWarning;
+        self.narrator_log.push(build_narrator_callout(
+            EscalationStage::HeelTurnWarning,
+            &instigator_name,
+            self.total_bounty_fragments(),
+        ));
         self.record_action(RaidAction::TriggerBetrayal { seat });
         Ok(window)
     }
@@ -481,8 +567,9 @@ impl RaccoonRaidSession {
         let heist_curio_count = if self.vault.curios.is_empty() {
             0
         } else {
-            let num = (self.vault.curios.len() as u64).saturating_mul(effective_heist_pct);
-            let count = num.div_ceil(100) as usize;
+            let num = u128::from(self.vault.curios.len() as u64)
+                .saturating_mul(u128::from(effective_heist_pct));
+            let count = usize::try_from(num.div_ceil(100)).unwrap_or(self.vault.curios.len());
             count.min(self.vault.curios.len()).max(1)
         };
         let drain_start = self.vault.curios.len().saturating_sub(heist_curio_count);
@@ -525,10 +612,24 @@ impl RaccoonRaidSession {
 
         self.traitor_count = self.traitor_count.saturating_add(1);
         self.last_betrayal_turn = Some(self.turn_number);
+        if bounty_fragments > 0 || bounty_curios > 0 {
+            self.bounty_shift_count = self.bounty_shift_count.saturating_add(1);
+        }
+        let traitor_name = self
+            .players
+            .get(&traitor)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| format!("Seat {}", traitor.0));
 
         let rallied_loyalists = if is_first_traitor {
             let rallied = window.priority_order.clone();
             self.alliance_state = AllianceState::ArchTraitorVsLoyalists { traitor };
+            self.escalation_stage = EscalationStage::ArchTraitorActive;
+            self.narrator_log.push(build_narrator_callout(
+                EscalationStage::ArchTraitorActive,
+                &traitor_name,
+                self.total_bounty_fragments(),
+            ));
             for &loyalist in &rallied {
                 let response = window
                     .responses
@@ -556,6 +657,12 @@ impl RaccoonRaidSession {
         } else {
             // Double betrayal escalates cleanly into Free-For-All PvPvE!
             self.alliance_state = AllianceState::AllAgainstAll;
+            self.escalation_stage = EscalationStage::FfaEscalation;
+            self.narrator_log.push(build_narrator_callout(
+                EscalationStage::FfaEscalation,
+                &traitor_name,
+                self.total_bounty_fragments(),
+            ));
             Vec::new()
         };
 
@@ -583,7 +690,18 @@ impl RaccoonRaidSession {
                 if !self.get_player(traitor)?.is_alive() {
                     return Err(RaidError::SeatEliminated(traitor));
                 }
+                let traitor_name = self
+                    .players
+                    .get(&traitor)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| format!("Seat {}", traitor.0));
                 self.alliance_state = AllianceState::AllAgainstAll;
+                self.escalation_stage = EscalationStage::FfaEscalation;
+                self.narrator_log.push(build_narrator_callout(
+                    EscalationStage::FfaEscalation,
+                    &traitor_name,
+                    self.total_bounty_fragments(),
+                ));
                 self.record_action(RaidAction::ChaosFlip { traitor });
                 self.evaluate_outcome();
                 Ok(())
@@ -641,6 +759,17 @@ impl RaccoonRaidSession {
         };
 
         self.record_action(RaidAction::AttemptTraitorEscape { traitor });
+        let traitor_name = self
+            .players
+            .get(&traitor)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| format!("Seat {}", traitor.0));
+        self.escalation_stage = EscalationStage::TraitorVictory;
+        self.narrator_log.push(build_narrator_callout(
+            EscalationStage::TraitorVictory,
+            &traitor_name,
+            loot_escaped,
+        ));
         let agendas_completed = self.completed_agendas();
         self.outcome = Some(RaidOutcome::ArchTraitorHeistVictory {
             traitor,
@@ -691,7 +820,9 @@ impl RaccoonRaidSession {
 
     /// Returns total Cosmic Fragments currently escrowed across all traitor bounties.
     pub fn total_bounty_fragments(&self) -> u64 {
-        self.bounty_escrow.values().map(|b| b.fragments).sum()
+        self.bounty_escrow
+            .values()
+            .fold(0u64, |acc, b| acc.saturating_add(b.fragments))
     }
 
     /// Computes a deterministic 64-bit FNV-1a hex digest over the session history and state.
@@ -702,8 +833,10 @@ impl RaccoonRaidSession {
             "phase": self.phase,
             "alliance_state": self.alliance_state,
             "boss_hp": self.boss.hp,
+            "boss_shield": self.boss.shield,
             "vault": self.vault,
             "bounty_escrow": self.bounty_escrow,
+            "bounty_shift_count": self.bounty_shift_count,
             "players": self.players,
             "outcome": self.outcome,
             "action_log": self.action_log,
@@ -792,6 +925,17 @@ impl RaccoonRaidSession {
             return;
         }
 
+        self.bounty_shift_count = self.bounty_shift_count.saturating_add(1);
+        let subject_name = killer
+            .and_then(|k| self.players.get(&k).map(|p| p.name.clone()))
+            .unwrap_or_else(|| self.boss.name.clone());
+        self.escalation_stage = EscalationStage::BountyShifted;
+        self.narrator_log.push(build_narrator_callout(
+            EscalationStage::BountyShifted,
+            &subject_name,
+            pool_frags,
+        ));
+
         match (&self.alliance_state, killer) {
             (AllianceState::ArchTraitorVsLoyalists { .. }, Some(killer_seat)) => {
                 let mut recipients: Vec<SeatId> = self
@@ -870,6 +1014,12 @@ impl RaccoonRaidSession {
 
         if alive_seats.is_empty() {
             self.return_all_escrow_to_vault();
+            self.escalation_stage = EscalationStage::BossWipe;
+            self.narrator_log.push(build_narrator_callout(
+                EscalationStage::BossWipe,
+                &self.boss.name,
+                self.vault.fragments,
+            ));
             self.outcome = Some(RaidOutcome::BossWipe {
                 boss_hp_remaining: self.boss.hp,
             });
@@ -888,6 +1038,12 @@ impl RaccoonRaidSession {
                     self.vault.fragments = 0;
                     let curios: Vec<CurioItem> = std::mem::take(&mut self.vault.curios);
                     self.distribute_evenly(&payout_order, frags, curios);
+                    self.escalation_stage = EscalationStage::CoopVictory;
+                    self.narrator_log.push(build_narrator_callout(
+                        EscalationStage::CoopVictory,
+                        "Astral Crew",
+                        frags,
+                    ));
                     let agendas_completed = self.completed_agendas();
                     self.outcome = Some(RaidOutcome::CoopJointVictory {
                         survivors: alive_seats,
@@ -917,6 +1073,17 @@ impl RaccoonRaidSession {
                     } else {
                         0
                     };
+                    let traitor_name = self
+                        .players
+                        .get(&traitor)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| format!("Seat {}", traitor.0));
+                    self.escalation_stage = EscalationStage::TraitorVictory;
+                    self.narrator_log.push(build_narrator_callout(
+                        EscalationStage::TraitorVictory,
+                        &traitor_name,
+                        loot_escaped,
+                    ));
                     let agendas_completed = self.completed_agendas();
                     self.outcome = Some(RaidOutcome::ArchTraitorHeistVictory {
                         traitor,
@@ -939,6 +1106,17 @@ impl RaccoonRaidSession {
                         } else {
                             0
                         };
+                        let traitor_name = self
+                            .players
+                            .get(&traitor)
+                            .map(|p| p.name.clone())
+                            .unwrap_or_else(|| format!("Seat {}", traitor.0));
+                        self.escalation_stage = EscalationStage::TraitorVictory;
+                        self.narrator_log.push(build_narrator_callout(
+                            EscalationStage::TraitorVictory,
+                            &traitor_name,
+                            loot_escaped,
+                        ));
                         let agendas_completed = self.completed_agendas();
                         self.outcome = Some(RaidOutcome::ArchTraitorHeistVictory {
                             traitor,
@@ -958,6 +1136,12 @@ impl RaccoonRaidSession {
                         self.vault.fragments = 0;
                         let vc: Vec<CurioItem> = std::mem::take(&mut self.vault.curios);
                         self.distribute_evenly(&payout_order, vf, vc);
+                        self.escalation_stage = EscalationStage::CoopVictory;
+                        self.narrator_log.push(build_narrator_callout(
+                            EscalationStage::CoopVictory,
+                            "Loyalists",
+                            vf,
+                        ));
                         let agendas_completed = self.completed_agendas();
                         self.outcome = Some(RaidOutcome::CoopJointVictory {
                             survivors: loyalists_alive,
@@ -976,7 +1160,9 @@ impl RaccoonRaidSession {
                         .iter()
                         .copied()
                         .max_by_key(|&seat| {
-                            let p = &self.players[&seat];
+                            let Some(p) = self.players.get(&seat) else {
+                                return (0u64, 0u8, 0usize, std::cmp::Reverse(seat.0));
+                            };
                             (
                                 p.total_fragments(),
                                 u8::from(p.boss_killing_blow),
@@ -1000,6 +1186,17 @@ impl RaccoonRaidSession {
             p.fragments = p.fragments.saturating_add(vf);
             p.curios.extend(vc);
         }
+        let winner_name = self
+            .players
+            .get(&winner)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| format!("Seat {}", winner.0));
+        self.escalation_stage = EscalationStage::FfaVictory;
+        self.narrator_log.push(build_narrator_callout(
+            EscalationStage::FfaVictory,
+            &winner_name,
+            vf,
+        ));
         let agendas_completed = self.completed_agendas();
         self.outcome = Some(RaidOutcome::FfaLastRaccoonStanding {
             winner,
@@ -1013,8 +1210,11 @@ fn compute_cut(available: u64, pct: u64) -> u64 {
     if available == 0 || pct == 0 {
         return 0;
     }
-    let cut = available.saturating_mul(pct) / 100;
-    cut.max(1).min(available)
+    let cut = (u128::from(available) * u128::from(pct)) / 100;
+    u64::try_from(cut)
+        .unwrap_or(available)
+        .max(1)
+        .min(available)
 }
 
 fn prioritize_seat(order: &mut Vec<SeatId>, first: SeatId) {

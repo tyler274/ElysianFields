@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 
-use crate::WorktreeError;
-use crate::git;
 use crate::manifest::{normalize_repo_path, path_matches_pattern};
+use crate::{WorktreeError, git, read_bounded_utf8};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+
+/// Maximum JSON byte size accepted for a clean-room policy file (1 MiB).
+pub const MAX_POLICY_JSON_BYTES: u64 = 1024 * 1024;
+/// Maximum file byte size read by [`scan_files`] (16 MiB).
+pub const MAX_HYGIENE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// A single banned-token rule for the clean-room hygiene scanner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,10 +57,7 @@ impl Default for CleanRoomPolicy {
 impl CleanRoomPolicy {
     /// Loads a [`CleanRoomPolicy`] from a JSON file on disk.
     pub fn load(path: &Path) -> Result<Self, WorktreeError> {
-        let raw = std::fs::read_to_string(path).map_err(|source| WorktreeError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let raw = read_bounded_utf8(path, MAX_POLICY_JSON_BYTES)?;
         Ok(serde_json::from_str(&raw)?)
     }
 
@@ -142,15 +143,46 @@ pub fn scan_files(
     let mut skipped_files = 0usize;
     let mut violations = Vec::new();
 
+    let root_canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     for rel in rel_paths {
+        if rel.contains('\0')
+            || rel.starts_with('/')
+            || rel.starts_with('\\')
+            || (rel.len() >= 2
+                && rel.as_bytes()[1] == b':'
+                && rel.as_bytes()[0].is_ascii_alphabetic())
+            || rel.replace('\\', "/").split('/').any(|seg| seg == "..")
+        {
+            return Err(WorktreeError::Validation(format!(
+                "refusing to scan unsafe or escaping path '{rel}'"
+            )));
+        }
         if policy.should_skip_path(rel) {
             skipped_files += 1;
             continue;
         }
         let full = root.join(rel);
-        if !full.is_file() {
+        let Ok(meta) = std::fs::symlink_metadata(&full) else {
             skipped_files += 1;
             continue;
+        };
+        if !meta.is_file() {
+            skipped_files += 1;
+            continue;
+        }
+        let full_canon = std::fs::canonicalize(&full).map_err(|source| WorktreeError::Io {
+            path: full.clone(),
+            source,
+        })?;
+        if !full_canon.starts_with(&root_canon) {
+            return Err(WorktreeError::Validation(format!(
+                "refusing to scan path escaping root: '{rel}'"
+            )));
+        }
+        if meta.len() > MAX_HYGIENE_FILE_BYTES {
+            return Err(WorktreeError::Validation(format!(
+                "file '{rel}' exceeds max hygiene scan size of {MAX_HYGIENE_FILE_BYTES} bytes"
+            )));
         }
         let bytes = std::fs::read(&full).map_err(|source| WorktreeError::Io {
             path: full.clone(),
@@ -183,10 +215,15 @@ pub fn scan_diff_added_lines(
     head: Option<&str>,
     policy: &CleanRoomPolicy,
 ) -> Result<HygieneReport, WorktreeError> {
+    git::validate_git_ref(base)?;
     let diff = match head {
         Some(h) => {
+            git::validate_git_ref(h)?;
             let range = format!("{base}..{h}");
-            git::git_ok(repo_path, &["diff", "--unified=0", "--no-color", &range])?
+            git::git_ok(
+                repo_path,
+                &["diff", "--unified=0", "--no-color", &range, "--"],
+            )?
         }
         None => git::git_ok(
             repo_path,
@@ -227,7 +264,7 @@ pub fn scan_diff_added_lines(
             if !skip_current && let Some(ref file) = current_file {
                 check_line(file, current_line, added, policy, &mut violations);
             }
-            current_line += 1;
+            current_line = current_line.saturating_add(1);
         }
     }
 

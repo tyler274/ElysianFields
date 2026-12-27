@@ -63,6 +63,10 @@ pub fn integrate_wave(
             "integrate requires at least one lane branch".to_string(),
         ));
     }
+    git::validate_git_ref(&request.target_branch)?;
+    for branch in &request.lane_branches {
+        git::validate_git_ref(branch)?;
+    }
     let root = git::repo_toplevel(repo_path)?;
     if !git::branch_exists(&root, &request.target_branch)? {
         return Err(WorktreeError::Validation(format!(
@@ -111,6 +115,12 @@ pub fn integrate_wave(
             for file in &unmerged {
                 if file == "Cargo.toml" {
                     let cargo_path = root.join("Cargo.toml");
+                    let is_regular_file =
+                        std::fs::symlink_metadata(&cargo_path).is_ok_and(|m| m.is_file());
+                    if !is_regular_file {
+                        remaining.push(file.clone());
+                        continue;
+                    }
                     let raw = std::fs::read_to_string(&cargo_path).map_err(|source| {
                         WorktreeError::Io {
                             path: cargo_path.clone(),

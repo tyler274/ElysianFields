@@ -19,8 +19,37 @@ pub mod status;
 pub mod worktree_lease_and_path_bounds;
 
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
+
+/// Maximum JSON byte size accepted when loading wave specs or manifests (16 MiB).
+pub const MAX_JSON_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+pub(crate) fn read_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, WorktreeError> {
+    let file = std::fs::File::open(path).map_err(|source| WorktreeError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut buf = Vec::new();
+    let limit = max_bytes.saturating_add(1);
+    file.take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|source| WorktreeError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(WorktreeError::Validation(format!(
+            "file '{}' exceeds max allowed size of {max_bytes} bytes",
+            path.display()
+        )));
+    }
+    String::from_utf8(buf).map_err(|err| WorktreeError::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, err),
+    })
+}
 
 pub use cargo_union::{CargoMergeResult, resolve_cargo_toml_conflicts};
 pub use gc::{GcCandidate, GcOptions, GcReport, OrphanTargetCandidate, dir_size_bytes, run_gc};

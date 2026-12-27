@@ -54,8 +54,24 @@ pub fn repo_toplevel(cwd: &Path) -> Result<PathBuf, WorktreeError> {
     std::fs::canonicalize(&path).map_err(|source| WorktreeError::Io { path, source })
 }
 
+/// Validates a single git ref/commitish against option injection and invalid bytes.
+pub fn validate_git_ref(rev: &str) -> Result<(), WorktreeError> {
+    if rev.is_empty()
+        || rev.starts_with('-')
+        || rev.contains('\0')
+        || rev.contains("..")
+        || rev.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(WorktreeError::Validation(format!(
+            "invalid git ref '{rev}': must be non-empty, not start with '-', and contain no whitespace, control chars, or '..'"
+        )));
+    }
+    Ok(())
+}
+
 /// Resolves a ref/commitish to a full 40-char commit SHA.
 pub fn rev_parse_commit(cwd: &Path, rev: &str) -> Result<String, WorktreeError> {
+    validate_git_ref(rev)?;
     let spec = format!("{rev}^{{commit}}");
     git_ok(cwd, &["rev-parse", "--verify", &spec])
 }
@@ -77,6 +93,8 @@ pub fn current_branch(cwd: &Path) -> Result<Option<String>, WorktreeError> {
 
 /// Returns `(ahead, behind)` commit counts of `head` relative to `base`.
 pub fn ahead_behind(cwd: &Path, base: &str, head: &str) -> Result<(usize, usize), WorktreeError> {
+    validate_git_ref(base)?;
+    validate_git_ref(head)?;
     let range = format!("{base}...{head}");
     let out = git_ok(cwd, &["rev-list", "--left-right", "--count", &range])?;
     let mut parts = out.split_whitespace();
@@ -93,6 +111,8 @@ pub fn ahead_behind(cwd: &Path, base: &str, head: &str) -> Result<(usize, usize)
 
 /// Returns true if `ancestor` is an ancestor of (or equal to) `descendant`.
 pub fn is_ancestor(cwd: &Path, ancestor: &str, descendant: &str) -> Result<bool, WorktreeError> {
+    validate_git_ref(ancestor)?;
+    validate_git_ref(descendant)?;
     let out = git_raw(cwd, &["merge-base", "--is-ancestor", ancestor, descendant])?;
     match out.status {
         0 => Ok(true),
@@ -106,6 +126,7 @@ pub fn is_ancestor(cwd: &Path, ancestor: &str, descendant: &str) -> Result<bool,
 
 /// Returns true if a local branch exists.
 pub fn branch_exists(cwd: &Path, branch: &str) -> Result<bool, WorktreeError> {
+    validate_git_ref(branch)?;
     let full = format!("refs/heads/{branch}");
     let out = git_raw(cwd, &["show-ref", "--verify", "--quiet", &full])?;
     Ok(out.status == 0)
@@ -117,7 +138,7 @@ pub fn status_paths(cwd: &Path) -> Result<(Vec<String>, Vec<String>), WorktreeEr
     let mut dirty = Vec::new();
     let mut untracked = Vec::new();
     for line in out.lines() {
-        if line.len() < 4 {
+        if line.len() < 4 || !line.is_char_boundary(2) || !line.is_char_boundary(3) {
             continue;
         }
         let code = &line[..2];
@@ -139,8 +160,10 @@ pub fn status_paths(cwd: &Path) -> Result<(Vec<String>, Vec<String>), WorktreeEr
 
 /// Returns files changed between `base` and `head` (committed changes).
 pub fn diff_name_only(cwd: &Path, base: &str, head: &str) -> Result<Vec<String>, WorktreeError> {
+    validate_git_ref(base)?;
+    validate_git_ref(head)?;
     let range = format!("{base}..{head}");
-    let out = git_ok(cwd, &["diff", "--name-only", &range])?;
+    let out = git_ok(cwd, &["diff", "--name-only", &range, "--"])?;
     Ok(out
         .lines()
         .map(str::trim)

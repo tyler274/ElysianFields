@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 
-use crate::WorktreeError;
+use crate::{MAX_JSON_FILE_BYTES, WorktreeError, git, read_bounded_utf8};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Default manifest filename written into the wave's worktree root.
 pub const MANIFEST_FILENAME: &str = ".swarm-wave-manifest.json";
@@ -77,10 +77,7 @@ pub struct WaveManifest {
 impl WaveManifest {
     /// Loads a wave manifest from JSON on disk.
     pub fn load(path: &Path) -> Result<Self, WorktreeError> {
-        let raw = std::fs::read_to_string(path).map_err(|source| WorktreeError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        let raw = read_bounded_utf8(path, MAX_JSON_FILE_BYTES)?;
         Ok(serde_json::from_str(&raw)?)
     }
 
@@ -212,6 +209,8 @@ fn wildcard_match(text: &str, pat: &str) -> bool {
 
 fn is_safe_segment(value: &str) -> bool {
     !value.is_empty()
+        && value != "."
+        && value != ".."
         && !value.contains('/')
         && !value.contains('\\')
         && !value.contains("..")
@@ -224,18 +223,20 @@ fn contains_parent_escape(raw: &str) -> bool {
     raw.replace('\\', "/").split('/').any(|seg| seg == "..")
 }
 
+fn is_absolute_or_drive_path(raw: &str) -> bool {
+    raw.starts_with('/')
+        || raw.starts_with('\\')
+        || (raw.len() >= 2 && raw.as_bytes()[1] == b':' && raw.as_bytes()[0].is_ascii_alphabetic())
+}
+
 /// Validates a [`WaveSpec`] completely before any git or filesystem mutation occurs.
 pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<(), WorktreeError> {
-    if spec.wave_id.trim().is_empty() {
+    if spec.wave_id.trim().is_empty() || spec.wave_id.chars().any(|c| c == '\0' || c.is_control()) {
         return Err(WorktreeError::Validation(
-            "wave_id must not be empty".to_string(),
+            "wave_id must not be empty or contain control characters".to_string(),
         ));
     }
-    if spec.base_ref.trim().is_empty() {
-        return Err(WorktreeError::Validation(
-            "base_ref must not be empty".to_string(),
-        ));
-    }
+    git::validate_git_ref(&spec.base_ref)?;
     if spec.lanes.is_empty() {
         return Err(WorktreeError::Validation(
             "wave must declare at least one lane".to_string(),
@@ -279,10 +280,18 @@ pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<()
         }
         let trimmed_branch = lane.branch.trim();
         if trimmed_branch.is_empty()
+            || trimmed_branch != lane.branch
             || trimmed_branch.starts_with('-')
+            || trimmed_branch.starts_with('/')
             || trimmed_branch.ends_with('/')
-            || lane.branch.contains(' ')
+            || trimmed_branch.ends_with(".lock")
+            || lane.branch.contains("//")
             || lane.branch.contains("..")
+            || lane.branch.contains("@{")
+            || lane
+                .branch
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || c == '\0')
         {
             return Err(WorktreeError::Validation(format!(
                 "invalid branch name '{}' for lane '{}'",
@@ -302,6 +311,12 @@ pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<()
             )));
         }
         for raw_path in &lane.owned_paths {
+            if raw_path.contains('\0') || is_absolute_or_drive_path(raw_path.trim()) {
+                return Err(WorktreeError::Validation(format!(
+                    "lane '{}' owned_path '{}' must be a relative path without NUL bytes",
+                    lane.name, raw_path
+                )));
+            }
             if contains_parent_escape(raw_path) {
                 return Err(WorktreeError::Validation(format!(
                     "lane '{}' owned_path '{}' must not contain '..'",
@@ -361,8 +376,49 @@ pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<()
 }
 
 fn paths_conflict_with_primary(candidate: &Path, primary: &Path) -> bool {
-    let norm_primary = std::fs::canonicalize(primary).unwrap_or_else(|_| primary.to_path_buf());
-    let norm_candidate =
-        std::fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
+    let norm_primary = normalize_abs_path(primary);
+    let norm_candidate = normalize_abs_path(candidate);
     norm_candidate == norm_primary || norm_candidate.starts_with(&norm_primary)
+}
+
+fn normalize_abs_path(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let lexical = collapse_lexical(&abs);
+    let mut existing = lexical.as_path();
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = existing.parent() else {
+            break;
+        };
+        existing = parent;
+    }
+    let mut resolved = std::fs::canonicalize(existing).unwrap_or_else(|_| existing.to_path_buf());
+    for seg in tail.into_iter().rev() {
+        resolved.push(seg);
+    }
+    collapse_lexical(&resolved)
+}
+
+fn collapse_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }

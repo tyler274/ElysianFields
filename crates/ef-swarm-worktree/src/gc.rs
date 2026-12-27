@@ -133,7 +133,10 @@ pub fn run_gc(repo_path: &Path, options: &GcOptions) -> Result<GcReport, Worktre
                 source,
             })?;
             let path = entry.path();
-            if !path.is_dir() {
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_dir() {
                 continue;
             }
             let Some(dir_name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -159,22 +162,29 @@ pub fn run_gc(repo_path: &Path, options: &GcOptions) -> Result<GcReport, Worktre
         orphan_targets.sort_by(|a, b| a.path.cmp(&b.path));
     }
 
-    let total_reclaimable_bytes: u64 = worktrees.iter().map(|w| w.reclaimable_bytes).sum::<u64>()
-        + orphan_targets
-            .iter()
-            .map(|t| t.reclaimable_bytes)
-            .sum::<u64>();
+    let total_reclaimable_bytes: u64 = worktrees
+        .iter()
+        .map(|w| w.reclaimable_bytes)
+        .fold(0u64, u64::saturating_add)
+        .saturating_add(
+            orphan_targets
+                .iter()
+                .map(|t| t.reclaimable_bytes)
+                .fold(0u64, u64::saturating_add),
+        );
 
     let total_reclaimed_bytes: u64 = worktrees
         .iter()
         .filter(|w| w.removed)
         .map(|w| w.reclaimable_bytes)
-        .sum::<u64>()
-        + orphan_targets
-            .iter()
-            .filter(|t| t.removed)
-            .map(|t| t.reclaimable_bytes)
-            .sum::<u64>();
+        .fold(0u64, u64::saturating_add)
+        .saturating_add(
+            orphan_targets
+                .iter()
+                .filter(|t| t.removed)
+                .map(|t| t.reclaimable_bytes)
+                .fold(0u64, u64::saturating_add),
+        );
 
     Ok(GcReport {
         base_ref: options.base_ref.clone(),

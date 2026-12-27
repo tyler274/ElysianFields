@@ -2,10 +2,11 @@
 
 use clap::{Parser, Subcommand};
 use ef_swarm_worktree::{
-    CleanRoomPolicy, GcOptions, IntegrateRequest, WaveManifest, WaveSpec, audit_wave_status,
-    format_status_table, integrate_wave, run_gc, scan_diff_added_lines,
+    CleanRoomPolicy, GcOptions, IntegrateRequest, MAX_JSON_FILE_BYTES, WaveManifest, WaveSpec,
+    audit_wave_status, format_status_table, integrate_wave, run_gc, scan_diff_added_lines,
     showcase_worktree_orchestrator, spawn_wave,
 };
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -150,12 +151,30 @@ fn load_policy(
 fn run(cli: Cli) -> Result<bool, ef_swarm_worktree::WorktreeError> {
     match cli.command {
         Commands::Spawn { spec, repo, json } => {
-            let raw = std::fs::read_to_string(&spec).map_err(|source| {
+            let file = std::fs::File::open(&spec).map_err(|source| {
                 ef_swarm_worktree::WorktreeError::Io {
                     path: spec.clone(),
                     source,
                 }
             })?;
+            let mut buf = Vec::new();
+            file.take(MAX_JSON_FILE_BYTES.saturating_add(1))
+                .read_to_end(&mut buf)
+                .map_err(|source| ef_swarm_worktree::WorktreeError::Io {
+                    path: spec.clone(),
+                    source,
+                })?;
+            if (buf.len() as u64) > MAX_JSON_FILE_BYTES {
+                return Err(ef_swarm_worktree::WorktreeError::Validation(format!(
+                    "spec '{}' exceeds max allowed size of {MAX_JSON_FILE_BYTES} bytes",
+                    spec.display()
+                )));
+            }
+            let raw =
+                String::from_utf8(buf).map_err(|err| ef_swarm_worktree::WorktreeError::Io {
+                    path: spec.clone(),
+                    source: std::io::Error::new(std::io::ErrorKind::InvalidData, err),
+                })?;
             let wave_spec: WaveSpec = serde_json::from_str(&raw)?;
             let manifest = spawn_wave(&repo, &wave_spec)?;
             if json {
@@ -282,7 +301,7 @@ fn run(cli: Cli) -> Result<bool, ef_swarm_worktree::WorktreeError> {
                 println!("{}", serde_json::to_string_pretty(&showcase)?);
             } else {
                 println!(
-                    "{} ({}) — commands: {}",
+                    "{} ({}) - commands: {}",
                     showcase.crate_name,
                     showcase.binary_name,
                     showcase.subcommands.join(", ")
