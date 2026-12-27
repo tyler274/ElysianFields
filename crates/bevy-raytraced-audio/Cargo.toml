@@ -1,0 +1,14 @@
+[package]
+name = "bevy-raytraced-audio"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room pure-Rust 3D ray-traced acoustics engine with dynamic BVH, cone occlusion, portal diffraction, early reflections, Sabine/Eyring reverb, skybox permeation, and surface hit visualization."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
