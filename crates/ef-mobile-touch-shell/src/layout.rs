@@ -30,6 +30,17 @@ impl LayoutBreakpoint {
             Self::FoldableUnfolded => "foldable_unfolded",
         }
     }
+
+    /// ASCII-only HUD display label for this breakpoint.
+    #[must_use]
+    pub const fn hud_label(self) -> &'static str {
+        match self {
+            Self::PhonePortrait => "PHONE PORTRAIT",
+            Self::PhoneLandscape => "PHONE LANDSCAPE",
+            Self::Tablet => "TABLET",
+            Self::FoldableUnfolded => "FOLDABLE",
+        }
+    }
 }
 
 /// Physical pixel safe-area insets (notch, status bar, rounded corners, home indicator).
@@ -39,6 +50,55 @@ pub struct SafeAreaInsets {
     pub right_px: u32,
     pub bottom_px: u32,
     pub left_px: u32,
+}
+
+impl SafeAreaInsets {
+    /// Returns `true` when all four insets are zero.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.top_px == 0 && self.right_px == 0 && self.bottom_px == 0 && self.left_px == 0
+    }
+
+    /// Enforces minimum bottom and horizontal thumb-zone safe-area padding.
+    #[must_use]
+    pub fn with_thumb_floor(self, min_bottom_px: u32, min_side_px: u32) -> Self {
+        Self {
+            top_px: self.top_px,
+            right_px: self.right_px.max(min_side_px),
+            bottom_px: self.bottom_px.max(min_bottom_px),
+            left_px: self.left_px.max(min_side_px),
+        }
+    }
+
+    /// Clamps opposing inset pairs so `left + right <= width_px` and `top + bottom <= height_px`.
+    ///
+    /// Oversized opposing pairs are scaled proportionally in pure integer arithmetic
+    /// to avoid negative or inverted safe rectangles on compact viewports.
+    #[must_use]
+    pub fn clamped_to(self, width_px: u32, height_px: u32) -> Self {
+        let (left_px, right_px) = clamp_opposing_pair(self.left_px, self.right_px, width_px);
+        let (top_px, bottom_px) = clamp_opposing_pair(self.top_px, self.bottom_px, height_px);
+        Self {
+            top_px,
+            right_px,
+            bottom_px,
+            left_px,
+        }
+    }
+}
+
+fn clamp_opposing_pair(a: u32, b: u32, max_sum: u32) -> (u32, u32) {
+    let sum = u64::from(a).saturating_add(u64::from(b));
+    let limit = u64::from(max_sum);
+    if sum <= limit {
+        return (a, b);
+    }
+    if limit == 0 || sum == 0 {
+        return (0, 0);
+    }
+    let scaled_a = (u64::from(a).saturating_mul(limit) / sum) as u32;
+    let scaled_b = max_sum.saturating_sub(scaled_a);
+    (scaled_a, scaled_b)
 }
 
 /// Viewport geometry supplied by the host platform shell.
@@ -214,6 +274,36 @@ pub struct ResponsiveLayout {
     pub card_scale_bps: u32,
 }
 
+impl ResponsiveLayout {
+    /// Clamps a physical pixel point into `safe_rect` bounds.
+    #[must_use]
+    pub fn clamp_point_to_safe_area(&self, x_px: i32, y_px: i32) -> (i32, i32) {
+        let max_x = self
+            .safe_rect
+            .right_px()
+            .saturating_sub(1)
+            .max(self.safe_rect.x_px);
+        let max_y = self
+            .safe_rect
+            .bottom_px()
+            .saturating_sub(1)
+            .max(self.safe_rect.y_px);
+        (
+            x_px.clamp(self.safe_rect.x_px, max_x),
+            y_px.clamp(self.safe_rect.y_px, max_y),
+        )
+    }
+
+    /// Returns `true` when `(x_px, y_px)` lies inside the ergonomic thumb zone
+    /// (hand tray or one-thumb bottom Phase Ring) within the safe area.
+    #[must_use]
+    pub fn is_in_thumb_zone(&self, x_px: i32, y_px: i32) -> bool {
+        self.safe_rect.contains(x_px, y_px)
+            && (self.phase_ring_bounds.contains(x_px, y_px)
+                || self.hand_tray_rect.contains(x_px, y_px))
+    }
+}
+
 /// Classifies a validated viewport into a [`LayoutBreakpoint`].
 #[must_use]
 pub fn classify_breakpoint(viewport: ViewportMetrics) -> LayoutBreakpoint {
@@ -254,16 +344,19 @@ pub fn compute_responsive_layout(
     let viewport = viewport.validate()?;
     let breakpoint = classify_breakpoint(viewport);
 
-    let safe_left = viewport.insets.left_px.min(viewport.width_px);
-    let safe_top = viewport.insets.top_px.min(viewport.height_px);
+    let clamped_insets = viewport
+        .insets
+        .clamped_to(viewport.width_px, viewport.height_px);
+    let safe_left = clamped_insets.left_px;
+    let safe_top = clamped_insets.top_px;
     let safe_w = viewport
         .width_px
-        .saturating_sub(viewport.insets.left_px)
-        .saturating_sub(viewport.insets.right_px);
+        .saturating_sub(clamped_insets.left_px)
+        .saturating_sub(clamped_insets.right_px);
     let safe_h = viewport
         .height_px
-        .saturating_sub(viewport.insets.top_px)
-        .saturating_sub(viewport.insets.bottom_px);
+        .saturating_sub(clamped_insets.top_px)
+        .saturating_sub(clamped_insets.bottom_px);
 
     let safe_rect = ScreenRect {
         x_px: i32::try_from(safe_left).unwrap_or(0),
