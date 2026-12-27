@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Reusable standalone Rust PMX/MMD importer CLI, library, and stdio JSON-RPC 2.0 MCP server built on ef-hoyo-model-catalog."
 
 [dependencies]
+bevy-any-hair = { path = "../bevy-any-hair" }
 clap = { workspace = true }
 ef-hoyo-model-catalog = { workspace = true }
 serde = { workspace = true }

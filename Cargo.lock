@@ -486,6 +486,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy-any-hair"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bevy-gemcut-core"
 version = "0.1.0"
 dependencies = [
@@ -3672,6 +3681,7 @@ dependencies = [
 name = "ef-hoyo-import"
 version = "0.1.0"
 dependencies = [
+ "bevy-any-hair",
  "clap",
  "ef-hoyo-model-catalog",
  "serde",
