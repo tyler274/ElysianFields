@@ -11,7 +11,8 @@ pub const BASE_DELAYS_48K: [usize; FDN_CHANNELS] = [1399, 1601, 1877, 2111, 2411
 /// Strict upper bound on per-band feedback gain (provably `< 0.999` for zero runaway).
 pub const MAX_FEEDBACK_GAIN: f32 = 0.9985;
 
-const INV_SQRT_8: f32 = 0.353_553_4;
+const INV_SQRT_8: f32 = core::f32::consts::FRAC_1_SQRT_2 * 0.5;
+const DAMPING_REFRESH_INTERVAL: u32 = 32;
 const REF_SAMPLE_RATE_HZ: f32 = 48_000.0;
 const REF_ROOM_VOLUME_M3: f32 = 250.0;
 const MIN_ROOM_VOLUME_M3: f32 = 8.0;
@@ -91,6 +92,7 @@ pub struct Fdn8Reverb {
     wet_smooth_alpha: f32,
     rt60_s: [f32; 3],
     outdoor_factor: f32,
+    damping_refresh_countdown: u32,
 }
 
 impl Fdn8Reverb {
@@ -121,6 +123,7 @@ impl Fdn8Reverb {
             wet_smooth_alpha,
             rt60_s: [0.45, 0.40, 0.30],
             outdoor_factor: 0.0,
+            damping_refresh_countdown: 0,
         };
         reverb.update_params_immediate([0.45, 0.40, 0.30], REF_ROOM_VOLUME_M3, 0.0);
         reverb
@@ -218,13 +221,29 @@ impl Fdn8Reverb {
 
         let mut raw = [0.0_f32; FDN_CHANNELS];
         let mut damped = [0.0_f32; FDN_CHANNELS];
+        let mut delay_slewing = false;
 
         for i in 0..FDN_CHANNELS {
-            self.current_delays[i] +=
-                (self.target_delays[i] - self.current_delays[i]) * self.delay_smooth_alpha;
+            let diff = self.target_delays[i] - self.current_delays[i];
+            if diff.abs() > 0.5 {
+                delay_slewing = true;
+            }
+            self.current_delays[i] += diff * self.delay_smooth_alpha;
             let r = self.lines[i].read_linear(self.current_delays[i]);
             raw[i] = r;
             damped[i] = self.damping[i].process(r);
+        }
+
+        if delay_slewing {
+            if self.damping_refresh_countdown == 0 {
+                self.refresh_damping_gains();
+                self.damping_refresh_countdown = DAMPING_REFRESH_INTERVAL;
+            } else {
+                self.damping_refresh_countdown -= 1;
+            }
+        } else if self.damping_refresh_countdown != 0 {
+            self.refresh_damping_gains();
+            self.damping_refresh_countdown = 0;
         }
 
         hadamard8_orthonormal(&mut damped);

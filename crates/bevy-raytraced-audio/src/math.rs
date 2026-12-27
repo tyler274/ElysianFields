@@ -250,10 +250,14 @@ impl Aabb {
         }
     }
 
-    /// Returns true if this box contains no points.
+    /// Returns true if this box contains no finite points.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.min.x() > self.max.x() || self.min.y() > self.max.y() || self.min.z() > self.max.z()
+        !self.min.is_finite()
+            || !self.max.is_finite()
+            || self.min.x() > self.max.x()
+            || self.min.y() > self.max.y()
+            || self.min.z() > self.max.z()
     }
 
     /// Builds a tight box enclosing a triangle's three vertices.

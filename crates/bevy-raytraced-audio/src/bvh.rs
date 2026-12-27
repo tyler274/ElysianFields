@@ -442,6 +442,8 @@ impl AcousticBvh {
 
     /// Collects all enabled triangle intersections along `[t_min, t_max]`, sorted
     /// by ascending `t` and truncated to `max_hits`.
+    ///
+    /// Uses a fixed 64-entry traversal stack to avoid per-query stack heap allocation.
     #[must_use]
     pub fn all_hits_sorted(
         &self,
@@ -453,12 +455,14 @@ impl AcousticBvh {
         if self.nodes.is_empty() || max_hits == 0 || !t_max.is_finite() || t_max < t_min {
             return Vec::new();
         }
-        let mut hits = Vec::new();
-        let mut stack = Vec::with_capacity(32);
-        stack.push(0usize);
+        let mut hits = Vec::with_capacity(max_hits.min(16));
+        let mut stack = [0usize; 64];
+        let mut sp = 1usize;
+        stack[0] = 0;
 
-        while let Some(node_idx) = stack.pop() {
-            let node = self.nodes[node_idx];
+        while sp > 0 {
+            sp -= 1;
+            let node = self.nodes[stack[sp]];
             if node.bounds.intersect_ray(ray, t_max).is_none() {
                 continue;
             }
@@ -489,8 +493,11 @@ impl AcousticBvh {
                     }
                 }
             } else {
-                stack.push(node.left_or_start);
-                stack.push(node.right_or_count);
+                if sp + 2 <= stack.len() {
+                    stack[sp] = node.left_or_start;
+                    stack[sp + 1] = node.right_or_count;
+                    sp += 2;
+                }
             }
         }
         hits.sort_by(|a, b| a.t.total_cmp(&b.t));
