@@ -222,6 +222,8 @@ members = [
     "crates/ef-gemology-catalog",
     "crates/ef-mtg-corpus-verifier",
     "crates/ef-purple-team-audit",
+    "crates/bevy-raytraced-audio",
+    "crates/bevy-binaural-dsp",
 ]
 
 [workspace.package]
