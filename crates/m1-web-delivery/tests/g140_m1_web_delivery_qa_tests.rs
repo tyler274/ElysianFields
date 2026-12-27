@@ -5,13 +5,15 @@ use m1_web_delivery::csp::{
 };
 use m1_web_delivery::subpath::{MOUNT_PREFIX, NormalizedOrigin, SubpathError, SubpathMount};
 use m1_web_delivery::{
-    DEFAULT_BUNDLE_CHUNK_BYTES, DEFAULT_CACHE_TTL_SECONDS, DEFAULT_WASM_BUNDLE_BUDGET_BYTES,
-    MAX_BUNDLE_CHUNK_BYTES, MAX_CACHE_TTL_SECONDS, MAX_WASM_BUNDLE_BYTES, MIN_BUNDLE_CHUNK_BYTES,
-    MIN_CACHE_TTL_SECONDS, WEB_DELIVERY_BOUNDS_KANI_HARNESS_COUNT, WEB_DELIVERY_MOUNT_PREFIX,
-    WebDeliveryBoundsError, clamp_bundle_chunk_bytes_pure, clamp_cache_ttl_seconds_pure,
+    COEP_HEADER_NAME, COEP_REQUIRE_CORP, COOP_HEADER_NAME, COOP_SAME_ORIGIN, CORP_HEADER_NAME,
+    CORP_SAME_ORIGIN, CrossOriginIsolationViolation, DEFAULT_BUNDLE_CHUNK_BYTES,
+    DEFAULT_CACHE_TTL_SECONDS, DEFAULT_WASM_BUNDLE_BUDGET_BYTES, MAX_BUNDLE_CHUNK_BYTES,
+    MAX_CACHE_TTL_SECONDS, MAX_WASM_BUNDLE_BYTES, MIN_BUNDLE_CHUNK_BYTES, MIN_CACHE_TTL_SECONDS,
+    WEB_DELIVERY_BOUNDS_KANI_HARNESS_COUNT, WEB_DELIVERY_MOUNT_PREFIX, WebDeliveryBoundsError,
+    build_isolation_headers, clamp_bundle_chunk_bytes_pure, clamp_cache_ttl_seconds_pure,
     clamp_wasm_bundle_bytes_pure, compute_bundle_chunk_count_checked_pure,
     compute_bundle_chunk_count_clamped_pure, validate_cache_ttl_seconds_pure,
-    validate_wasm_bundle_bytes_pure,
+    validate_wasm_bundle_bytes_pure, verify_isolation_headers,
 };
 
 #[test]
@@ -235,5 +237,55 @@ fn subpath_mount_normalization_and_traversal_defense() {
     assert_eq!(
         mount.resolve_api_url("https://attacker.example/api"),
         Err(SubpathError::ExternalUrlNotAllowed)
+    );
+}
+
+#[test]
+fn coop_coep_corp_isolation_headers_build_and_verify_fail_closed() {
+    let full = build_isolation_headers(true);
+    assert_eq!(
+        full,
+        vec![
+            (COOP_HEADER_NAME, COOP_SAME_ORIGIN),
+            (COEP_HEADER_NAME, COEP_REQUIRE_CORP),
+            (CORP_HEADER_NAME, CORP_SAME_ORIGIN),
+        ]
+    );
+    let verified = verify_isolation_headers(&full, true).expect("canonical headers");
+    assert!(verified.is_cross_origin_isolated());
+    assert!(verified.includes_corp());
+
+    // Unrelated headers are ignored cleanly; matching is case-insensitive.
+    let mixed = [
+        ("Cache-Control", "no-store"),
+        ("cross-origin-opener-policy", "SAME-ORIGIN"),
+        ("cross-origin-embedder-policy", "Require-Corp"),
+    ];
+    let verified_mixed = verify_isolation_headers(&mixed, false).expect("mixed case ok");
+    assert!(!verified_mixed.includes_corp());
+
+    let missing = verify_isolation_headers(&[("Cache-Control", "public")], true)
+        .expect_err("all three missing");
+    assert_eq!(missing.violations.len(), 3);
+    assert!(
+        missing
+            .violations
+            .contains(&CrossOriginIsolationViolation::MissingRequiredHeader {
+                header: COOP_HEADER_NAME,
+            })
+    );
+    assert!(
+        missing
+            .violations
+            .contains(&CrossOriginIsolationViolation::MissingRequiredHeader {
+                header: COEP_HEADER_NAME,
+            })
+    );
+    assert!(
+        missing
+            .violations
+            .contains(&CrossOriginIsolationViolation::MissingRequiredHeader {
+                header: CORP_HEADER_NAME,
+            })
     );
 }

@@ -16,4 +16,4 @@ Integration QA suite in `crates/m1-web-delivery/tests/g140_m1_web_delivery_qa_te
   - `SubpathMount` enforces segment boundaries on `/elysianfields`, strips prefixes cleanly, and blocks `..`, `%5c`, backslashes, and external URLs.
 
 ## Observed Scope Note
-- `m1-web-delivery` currently owns CSP, cache-TTL bounds, bundle-budget bounds, subpath normalization, graphics fallback, and context-loss recovery; it does not currently expose COOP/COEP header builders or asset content-hash helpers.
+- COOP/COEP/CORP header constants, builder, and fail-closed verifier were added in G140.262 (`docs/game/G140_WEB_DELIVERY_COOP_COEP.md`); `m1-web-delivery` does not currently expose asset content-hash helpers.

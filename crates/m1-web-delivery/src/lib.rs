@@ -7,6 +7,7 @@
 
 pub mod bundle_budget_and_cache_ttl_bounds;
 pub mod context_loss;
+pub mod cross_origin_isolation;
 pub mod csp;
 pub mod graphics;
 pub mod subpath;
@@ -19,6 +20,11 @@ pub use bundle_budget_and_cache_ttl_bounds::{
     clamp_wasm_bundle_bytes_pure, compute_bundle_chunk_count_checked_pure,
     compute_bundle_chunk_count_clamped_pure, validate_cache_ttl_seconds_pure,
     validate_wasm_bundle_bytes_pure,
+};
+pub use cross_origin_isolation::{
+    COEP_HEADER_NAME, COEP_REQUIRE_CORP, COOP_HEADER_NAME, COOP_SAME_ORIGIN, CORP_HEADER_NAME,
+    CORP_SAME_ORIGIN, CrossOriginIsolationError, CrossOriginIsolationViolation,
+    VerifiedIsolationHeaders, build_isolation_headers, verify_isolation_headers,
 };
 
 use bevy::prelude::*;
