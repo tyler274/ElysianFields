@@ -23,7 +23,7 @@ pub struct RenderDiffThreshold {
     pub min_psnr_db: f32,
     /// Minimum acceptable mean windowed SSIM (`-1.0..=1.0`).
     pub min_ssim: f32,
-    /// Maximum acceptable combined OKLab ΔE + Sobel edge error.
+    /// Maximum acceptable combined OKLab delta E + Sobel edge error.
     pub max_perceptual_err: f32,
     /// Maximum acceptable percentage (`0.0..=100.0`) of outlier pixels.
     pub max_outlier_pixel_pct: f32,
@@ -44,7 +44,7 @@ impl RenderDiffThreshold {
         }
     }
 
-    /// Guard preset tuned to catch high-frequency hosiery sheer shifts and fishnet moiré aliasing.
+    /// Guard preset tuned to catch high-frequency hosiery sheer shifts and fishnet moire aliasing.
     #[must_use]
     pub const fn hosiery_moire_guard() -> Self {
         Self {
@@ -59,6 +59,7 @@ impl RenderDiffThreshold {
     fn validate(&self) -> Result<(), DiffRenderError> {
         let valid = self.min_psnr_db.is_finite()
             && self.min_ssim.is_finite()
+            && (-1.0..=1.0).contains(&self.min_ssim)
             && self.max_perceptual_err.is_finite()
             && self.max_outlier_pixel_pct.is_finite()
             && self.max_perceptual_err >= 0.0
@@ -85,7 +86,7 @@ pub struct RenderDiffMetrics {
     pub psnr_db: f32,
     /// Mean windowed luminance SSIM (`-1.0..=1.0`).
     pub ssim: f32,
-    /// Mean FLIP-inspired perceptual error combining OKLab ΔE and Sobel edge magnitude delta.
+    /// Mean FLIP-inspired perceptual error combining OKLab delta E and Sobel edge magnitude delta.
     pub perceptual_edge_err: f32,
     /// Percentage (`0.0..=100.0`) of pixels exceeding `outlier_channel_delta`.
     pub outlier_pixel_pct: f32,
@@ -262,7 +263,7 @@ pub fn compare_frames(
 }
 
 /// Emit a PNG heatmap visualizing per-pixel color, channel, and spatial-edge error
-/// across a dark-blue → yellow → magenta ramp.
+/// across a dark-blue -> yellow -> magenta ramp.
 pub fn render_diff_heatmap_png(
     reference: &RgbaFrame,
     candidate: &RgbaFrame,
@@ -430,8 +431,13 @@ fn sobel_lightness_magnitude(
     (gx * gx + gy * gy).sqrt() * 0.25
 }
 
-/// Map normalized error `t` in `[0.0, 1.0]` across dark-blue → yellow → magenta.
+/// Map normalized error `t` in `[0.0, 1.0]` across dark-blue -> yellow -> magenta.
 fn heatmap_ramp(t: f32) -> [u8; 4] {
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     let c0 = [12.0_f32, 20.0, 68.0];
     let c1 = [250.0_f32, 224.0, 52.0];
     let c2 = [255.0_f32, 24.0, 180.0];

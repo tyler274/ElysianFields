@@ -187,10 +187,14 @@ fn tokenize_spdx(expr: &str) -> Result<Vec<SpdxToken<'_>>, String> {
     Ok(tokens)
 }
 
+/// Maximum parenthesis nesting depth accepted by the SPDX expression parser.
+const MAX_SPDX_DEPTH: usize = 32;
+
 struct SpdxParser<'a> {
     tokens: &'a [SpdxToken<'a>],
     pos: usize,
     allowlist: &'a [&'a str],
+    depth: usize,
 }
 
 impl<'a> SpdxParser<'a> {
@@ -222,7 +226,12 @@ impl<'a> SpdxParser<'a> {
         self.pos += 1;
         match *token {
             SpdxToken::LParen => {
+                if self.depth >= MAX_SPDX_DEPTH {
+                    return Err("SPDX expression nesting depth exceeds maximum".to_owned());
+                }
+                self.depth += 1;
                 let inner = self.parse_or()?;
+                self.depth -= 1;
                 match self.tokens.get(self.pos) {
                     Some(SpdxToken::RParen) => {
                         self.pos += 1;
@@ -250,6 +259,7 @@ pub fn evaluate_spdx_expression(expr: &str, allowlist: &[&str]) -> Result<bool, 
         tokens: &tokens,
         pos: 0,
         allowlist,
+        depth: 0,
     };
     let result = parser.parse_or()?;
     if parser.pos != parser.tokens.len() {

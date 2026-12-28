@@ -22,6 +22,8 @@ use crate::ws_adapter::{WebSocketFrameTransport, WsConnId, WsInboundFrame};
 
 const DEFAULT_REPLICON_MTU: usize = 1200;
 const READ_CHUNK_BYTES: usize = 8192;
+const MAX_OUTBOUND_BUFFER_BYTES: usize = 1024 * 1024;
+const MAX_ACCEPTS_PER_TICK_CEILING: usize = 64;
 const DIR_INBOUND: u8 = 0;
 const DIR_OUTBOUND: u8 = 1;
 
@@ -251,6 +253,11 @@ impl TcpServerHandle {
         };
         match &mut conn.transport {
             ConnTransport::Tcp { write_buf, .. } => {
+                if write_buf.len().saturating_add(bytes.len()) > MAX_OUTBOUND_BUFFER_BYTES {
+                    conn.closing = true;
+                    conn.close_reason = Some("outbound buffer overflow".to_owned());
+                    return;
+                }
                 write_buf.extend_from_slice(&bytes);
             }
             ConnTransport::Ws { ws_id } => {
@@ -293,6 +300,9 @@ impl TcpServerHandle {
             }
             if *write_offset >= write_buf.len() {
                 write_buf.clear();
+                *write_offset = 0;
+            } else if *write_offset > 0 && *write_offset >= write_buf.len() / 2 {
+                write_buf.drain(..*write_offset);
                 *write_offset = 0;
             }
         }
@@ -524,8 +534,12 @@ fn accept_tcp_peers(
     let Some(listener) = handle.listener.as_ref() else {
         return;
     };
+    let max_accepts = cfg
+        .max_connections
+        .saturating_mul(2)
+        .clamp(1, MAX_ACCEPTS_PER_TICK_CEILING);
     let mut accepted = Vec::new();
-    loop {
+    while accepted.len() < max_accepts {
         match listener.accept() {
             Ok((stream, _addr)) => accepted.push(stream),
             Err(err) if err.kind() == ErrorKind::WouldBlock => break,
@@ -544,6 +558,7 @@ fn accept_tcp_peers(
             events.write(ServerTransportEvent::FrameRejected {
                 reason: "max_connections reached".to_owned(),
             });
+            drop(stream);
             continue;
         }
         if let Err(err) = stream.set_nonblocking(true) {
@@ -599,6 +614,9 @@ fn poll_ws_peers(
     for item in inbound {
         match item {
             WsInboundFrame::Connected { conn_id: ws_id } => {
+                if handle.ws_to_conn.contains_key(&ws_id) {
+                    continue;
+                }
                 if handle.conns.len() >= cfg.max_connections {
                     stats.auth_rejects = stats.auth_rejects.saturating_add(1);
                     if let Some(ws) = handle.ws_transport.as_mut() {
@@ -1096,7 +1114,9 @@ fn reap_closed_conns(
             continue;
         };
         match conn.transport {
-            ConnTransport::Tcp { .. } => {}
+            ConnTransport::Tcp { stream, .. } => {
+                drop(stream);
+            }
             ConnTransport::Ws { ws_id } => {
                 let _removed = handle.ws_to_conn.remove(&ws_id);
                 if let Some(ws) = handle.ws_transport.as_mut() {

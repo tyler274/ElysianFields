@@ -565,7 +565,11 @@ pub fn verify_pvpve_frame_redaction(
     wire_bytes: &[u8],
     payload: &PvPvERaidFramePayload,
 ) -> Result<(), TransportError> {
-    let viewer_id = FOUR_SEATS[viewer_seat];
+    let Some(&viewer_id) = FOUR_SEATS.get(viewer_seat) else {
+        return Err(TransportError::InvalidSeatId {
+            got: u8::try_from(viewer_seat).unwrap_or(u8::MAX),
+        });
+    };
     if payload.viewer != viewer_id || payload.pvpve_view.viewer != viewer_id {
         return Err(TransportError::RedactionLeak {
             viewer_seat,

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ef_core::prng::SplitMix64;
 use ef_interactive_duel::{InteractiveSession, LegalAction};
 use ef_mtg_bot_ai::{
     BotActionChoice, LegalActionFlags, SeatBoardSummary, ThreatAssessmentReport,
@@ -16,47 +17,8 @@ use crate::profiles::{AiProfile, DifficultyTier};
 /// Base reward bonus granted when a candidate line achieves immediate lethal.
 const LETHAL_BONUS_BASE: f64 = 1_000.0;
 
-/// Portable deterministic FNV-1a 64-bit hash function (`wasm32`-clean, zero external deps).
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
-
-/// Deterministic SplitMix64 generator used exclusively for bounded rollout sampling.
-#[derive(Debug, Clone, Copy)]
-struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// Returns a deterministic unit sample in `[0.0, 1.0)`.
-    fn next_unit_f64(&mut self) -> f64 {
-        let bits = self.next_u64() >> 11;
-        (bits as f64) * (1.0 / ((1_u64 << 53) as f64))
-    }
-
-    /// Returns a deterministic signed sample in `[-1.0, 1.0)`.
-    fn next_signed_f64(&mut self) -> f64 {
-        self.next_unit_f64() * 2.0 - 1.0
-    }
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Candidate tactical line evaluated by the bounded lookahead search.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -296,7 +258,13 @@ pub fn ucb1_score(
     let child = f64::from(child_visits);
     let explore = exploration_c.max(0.0) * (parent.ln().max(0.0) / child).sqrt();
     let score = mean_value + explore;
-    if score.is_finite() { score } else { mean_value }
+    if score.is_finite() {
+        score
+    } else if mean_value.is_finite() {
+        mean_value
+    } else {
+        0.0
+    }
 }
 
 /// Returns `true` when `action` eliminates `target_player` by life loss or 21 commander damage.
@@ -758,7 +726,7 @@ pub fn search_best_action(snapshot: &BoardSnapshot, profile: &AiProfile) -> Resu
         let mut rng = SplitMix64::new(
             profile.seed ^ fnv1a_64(b"blunder_gate") ^ u64::from(snapshot.turn_number),
         );
-        let roll = rng.next_unit_f64();
+        let roll = rng.next_f64_unit();
         if roll < profile.blunder_budget {
             let best_score = beam[0].mean_value;
             let candidates_in_window: Vec<usize> = beam
@@ -1067,7 +1035,7 @@ fn simulate_bounded_rollout(
             DifficultyTier::Spike => 1.0,
             DifficultyTier::Mythic => 0.4,
         };
-        let sample_noise = rng.next_signed_f64() * noise_scale;
+        let sample_noise = (rng.next_f64_unit() * 2.0 - 1.0) * noise_scale;
         let tempo_gain = if node.action.card_delta > 0 {
             2.5 * profile.weights.card_advantage
         } else if node.action.damage_to_target > 0 {

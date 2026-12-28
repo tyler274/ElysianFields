@@ -20,6 +20,7 @@ bevy = { workspace = true, features = [
     "bevy_window",
 ] }
 ef-arena-ux = { workspace = true }
+ef-core = { workspace = true }
 ef-game-shell = { workspace = true }
 ef-mtg-rules = { workspace = true }
 ef-mtg-tutorial = { workspace = true }

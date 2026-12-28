@@ -12,6 +12,7 @@ use crate::protocol::{
     AuthChallenge, BackendMessage, decode_backend_message, encode_extended_query_pipeline,
     encode_password_message, encode_sasl_initial_response, encode_sasl_response,
     encode_simple_query, encode_startup_message, encode_terminate, parse_command_tag_rows,
+    validate_backend_frame_len,
 };
 use crate::types::{PgColumn, PgParam, PgRow};
 
@@ -28,7 +29,11 @@ impl PgClient {
     /// Connects to a PostgreSQL server and completes v3.0 startup + authentication
     /// (`trust`, `cleartext`, or RFC 5802 `SCRAM-SHA-256`).
     pub fn connect(config: &PgConnectionConfig) -> Result<Self, PgError> {
-        let addr = format!("{}:{}", config.host, config.port);
+        let addr = if config.host.contains(':') && !config.host.starts_with('[') {
+            format!("[{}]:{}", config.host, config.port)
+        } else {
+            format!("{}:{}", config.host, config.port)
+        };
         let stream = TcpStream::connect(&addr)?;
         let _ = stream.set_nodelay(true);
         let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
@@ -46,7 +51,7 @@ impl PgClient {
             &config.user,
             &config.database,
             config.application_name.as_deref(),
-        );
+        )?;
         client.write_all(&startup)?;
 
         let mut scram: Option<ScramSha256Client> = None;
@@ -59,7 +64,7 @@ impl PgClient {
                         detail: "server requested cleartext password but none configured"
                             .to_owned(),
                     })?;
-                    let msg = encode_password_message(password);
+                    let msg = encode_password_message(password)?;
                     client.write_all(&msg)?;
                 }
                 BackendMessage::Authentication(AuthChallenge::Sasl { mechanisms }) => {
@@ -77,7 +82,7 @@ impl PgClient {
                     let scram_state =
                         ScramSha256Client::new(&config.user, password, generate_client_nonce());
                     let first = scram_state.client_first_message();
-                    let frame = encode_sasl_initial_response("SCRAM-SHA-256", first.as_bytes());
+                    let frame = encode_sasl_initial_response("SCRAM-SHA-256", first.as_bytes())?;
                     scram = Some(scram_state);
                     client.write_all(&frame)?;
                 }
@@ -89,7 +94,7 @@ impl PgClient {
                         detail: "unexpected SASLContinue before SASL negotiation".to_owned(),
                     })?;
                     let client_final = scram_state.process_server_first(server_first)?;
-                    let frame = encode_sasl_response(client_final.as_bytes());
+                    let frame = encode_sasl_response(client_final.as_bytes())?;
                     client.write_all(&frame)?;
                 }
                 BackendMessage::Authentication(AuthChallenge::SaslFinal { data }) => {
@@ -160,7 +165,7 @@ impl PgClient {
     }
 
     /// Attempts to acquire a session-scoped PostgreSQL advisory lock without blocking
-    /// (`SELECT pg_try_advisory_lock($1)` via Extended Query — zero SQL string splicing).
+    /// (`SELECT pg_try_advisory_lock($1)` via Extended Query - zero SQL string splicing).
     pub fn try_advisory_lock(&mut self, lock_key: i64) -> Result<bool, PgError> {
         let rows = self.query(
             "SELECT pg_try_advisory_lock($1)",
@@ -175,14 +180,14 @@ impl PgClient {
     }
 
     /// Acquires a session-scoped exclusive PostgreSQL advisory lock, waiting if held by a peer
-    /// (`SELECT pg_advisory_lock($1)` via Extended Query — zero SQL string splicing).
+    /// (`SELECT pg_advisory_lock($1)` via Extended Query - zero SQL string splicing).
     pub fn advisory_lock(&mut self, lock_key: i64) -> Result<(), PgError> {
         let _rows = self.query("SELECT pg_advisory_lock($1)", &[PgParam::Int64(lock_key)])?;
         Ok(())
     }
 
     /// Releases a previously acquired session-scoped PostgreSQL advisory lock
-    /// (`SELECT pg_advisory_unlock($1)` via Extended Query — zero SQL string splicing).
+    /// (`SELECT pg_advisory_unlock($1)` via Extended Query - zero SQL string splicing).
     pub fn advisory_unlock(&mut self, lock_key: i64) -> Result<bool, PgError> {
         let rows = self.query("SELECT pg_advisory_unlock($1)", &[PgParam::Int64(lock_key)])?;
         rows.first()
@@ -207,7 +212,7 @@ impl PgClient {
 
     /// Executes a multi-statement idempotent DDL migration script via Simple Query (`'Q'`).
     pub fn execute_batch_ddl(&mut self, sql: &str) -> Result<(), PgError> {
-        let frame = encode_simple_query(sql);
+        let frame = encode_simple_query(sql)?;
         self.write_all(&frame)?;
 
         let mut first_error: Option<PgError> = None;
@@ -345,12 +350,7 @@ impl PgClient {
         self.reader.read_exact(&mut header)?;
         let msg_type = header[0];
         let total_len = u32::from_be_bytes([header[1], header[2], header[3], header[4]]);
-        if total_len < 4 {
-            return Err(PgError::Protocol {
-                detail: format!("invalid PostgreSQL frame length {total_len}"),
-            });
-        }
-        let body_len = (total_len - 4) as usize;
+        let body_len = validate_backend_frame_len(total_len)?;
         let mut body = vec![0u8; body_len];
         if body_len > 0 {
             self.reader.read_exact(&mut body)?;

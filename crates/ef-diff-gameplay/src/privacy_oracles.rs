@@ -358,7 +358,7 @@ pub fn evaluate_parity_gate(
     let mut blocked = false;
 
     let mut hasher = Fnv1a::new();
-    hasher.write_byte(u8::from(allow_cosmetic));
+    hasher.write_u8(u8::from(allow_cosmetic));
     hasher.write_u64(mismatches.len() as u64);
 
     for m in mismatches {
@@ -383,15 +383,15 @@ pub fn evaluate_parity_gate(
         if m.severity.is_blocking(allow_cosmetic) {
             blocked = true;
         }
-        hasher.write_byte(m.seat_id);
+        hasher.write_u8(m.seat_id);
         hasher.write_u64(u64::from(m.field_code));
-        hasher.write_byte(m.severity.rank());
+        hasher.write_u8(m.severity.rank());
         hasher.write_u64(m.expected);
         hasher.write_u64(m.actual);
     }
 
     let passed = !blocked;
-    hasher.write_byte(u8::from(passed));
+    hasher.write_u8(u8::from(passed));
 
     ParityGateVerdict {
         passed,
@@ -599,6 +599,33 @@ pub fn compare_seat_redacted_parity(
             u64::from(proj.stack_count),
             "stack count drift",
         );
+    }
+
+    if auth.seats.len() != proj.seats.len() {
+        push_mismatch(
+            &mut mismatches,
+            GLOBAL_SEAT,
+            field_code::LIFE_TOTAL_MISMATCH,
+            OracleMismatchSeverity::FatalRulesMismatch,
+            auth.seats.len() as u64,
+            proj.seats.len() as u64,
+            "projected seat count mismatch",
+        );
+    }
+
+    let mut seen_proj_seats = std::collections::BTreeSet::new();
+    for proj_seat in &proj.seats {
+        if !seen_proj_seats.insert(proj_seat.seat_id) {
+            push_mismatch(
+                &mut mismatches,
+                proj_seat.seat_id,
+                field_code::ACTIVE_SEAT_MISMATCH,
+                OracleMismatchSeverity::FatalRulesMismatch,
+                1,
+                2,
+                "duplicate projected seat id",
+            );
+        }
     }
 
     for auth_seat in &auth.seats {
@@ -973,7 +1000,7 @@ fn simulate_snapshot_trace(seed: u64, step_count: u16) -> (u64, usize) {
         let report = compare_seat_redacted_parity(&snap, &proj, false);
         mismatch_count = mismatch_count.saturating_add(report.verdict.mismatch_count);
         hasher.write_u64(u64::from(step));
-        hasher.write_byte(viewer.code());
+        hasher.write_u8(viewer.code());
         hasher.write_u64(report.verdict.summary_digest);
         hasher.write_u64(u64::from(snap.seats[seat_idx].life_total.cast_unsigned()));
         hasher.write_u64(u64::from(snap.seats[seat_idx].commander_tax));

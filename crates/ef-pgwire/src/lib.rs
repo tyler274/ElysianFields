@@ -5,6 +5,8 @@
 //! wire framing, and typed row/param models cross-compile cleanly on `wasm32-unknown-unknown`,
 //! while TCP socket execution lives behind `#[cfg(not(target_arch = "wasm32"))]`.
 
+#![forbid(unsafe_code)]
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod client;
 pub mod config;

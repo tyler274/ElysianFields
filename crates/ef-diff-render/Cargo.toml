@@ -9,6 +9,7 @@ description = "Headless pure-Rust rendering differential testing crate: sRGB/lin
 [dependencies]
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
+ef-core = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -14,6 +14,8 @@ name = "ef_purple_team_audit"
 path = "src/lib.rs"
 
 [dependencies]
+bevy-binaural-dsp = { path = "../bevy-binaural-dsp" }
+bevy-raytraced-audio = { path = "../bevy-raytraced-audio" }
 ef-audio-playback-bridge.workspace = true
 ef-decklist-import.workspace = true
 ef-format-ruleset-engine.workspace = true

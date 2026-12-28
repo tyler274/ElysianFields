@@ -8,6 +8,27 @@ use crate::types::{PgColumn, PgParam};
 /// PostgreSQL Wire Protocol v3.0 version number (`(3 << 16) | 0 = 196608`).
 pub const PG_PROTOCOL_V3: u32 = 196_608;
 
+/// Maximum backend frame byte length accepted before allocating a read buffer (64 MiB).
+pub const MAX_BACKEND_FRAME_BYTES: u32 = 64 * 1024 * 1024;
+
+/// Validates a PostgreSQL backend message length field (including the 4-byte length itself)
+/// and returns the body byte length, preventing unbounded allocation DoS.
+pub fn validate_backend_frame_len(total_len: u32) -> Result<usize, PgError> {
+    if total_len < 4 {
+        return Err(PgError::Protocol {
+            detail: format!("invalid PostgreSQL frame length {total_len}"),
+        });
+    }
+    if total_len > MAX_BACKEND_FRAME_BYTES {
+        return Err(PgError::Protocol {
+            detail: format!(
+                "PostgreSQL frame length {total_len} exceeds max {MAX_BACKEND_FRAME_BYTES}"
+            ),
+        });
+    }
+    Ok((total_len - 4) as usize)
+}
+
 /// Decoded authentication challenge received in an `'R'` message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthChallenge {
@@ -58,9 +79,24 @@ pub enum BackendMessage {
     },
 }
 
+/// Computes and validates the PostgreSQL frontend frame length prefix (`body_len + 4`).
+///
+/// Fails closed if `body_len + 4` overflows `usize` or exceeds `u32::MAX`.
+pub fn checked_frontend_frame_len(body_len: usize) -> Result<u32, PgError> {
+    let total_usize = body_len.checked_add(4).ok_or_else(|| PgError::Protocol {
+        detail: format!("PostgreSQL frontend frame length overflow for body size {body_len}"),
+    })?;
+    u32::try_from(total_usize).map_err(|err| PgError::Protocol {
+        detail: format!("PostgreSQL frontend frame length {total_usize} exceeds u32::MAX: {err}"),
+    })
+}
+
 /// Encodes the initial v3.0 `StartupMessage` (no leading message-type byte).
-#[must_use]
-pub fn encode_startup_message(user: &str, database: &str, app_name: Option<&str>) -> Vec<u8> {
+pub fn encode_startup_message(
+    user: &str,
+    database: &str,
+    app_name: Option<&str>,
+) -> Result<Vec<u8>, PgError> {
     let mut body = Vec::new();
     body.extend_from_slice(&PG_PROTOCOL_V3.to_be_bytes());
     write_cstr(&mut body, "user");
@@ -75,40 +111,48 @@ pub fn encode_startup_message(user: &str, database: &str, app_name: Option<&str>
     }
     body.push(0);
 
-    let total_len = (body.len() + 4) as u32;
-    let mut frame = Vec::with_capacity(body.len() + 4);
+    let total_len = checked_frontend_frame_len(body.len())?;
+    let total_usize = usize::try_from(total_len).map_err(|err| PgError::Protocol {
+        detail: format!("PostgreSQL startup frame length {total_len} exceeds usize::MAX: {err}"),
+    })?;
+    let mut frame = Vec::with_capacity(total_usize);
     frame.extend_from_slice(&total_len.to_be_bytes());
     frame.extend_from_slice(&body);
-    frame
+    Ok(frame)
 }
 
 /// Encodes a cleartext `PasswordMessage` (`'p'`).
-#[must_use]
-pub fn encode_password_message(password: &str) -> Vec<u8> {
+pub fn encode_password_message(password: &str) -> Result<Vec<u8>, PgError> {
     let mut body = Vec::with_capacity(password.len() + 1);
     write_cstr(&mut body, password);
     wrap_frontend_message(b'p', &body)
 }
 
 /// Encodes a `SASLInitialResponse` (`'p'`).
-#[must_use]
-pub fn encode_sasl_initial_response(mechanism: &str, initial_data: &[u8]) -> Vec<u8> {
+pub fn encode_sasl_initial_response(
+    mechanism: &str,
+    initial_data: &[u8],
+) -> Result<Vec<u8>, PgError> {
+    let initial_len = i32::try_from(initial_data.len()).map_err(|err| PgError::Protocol {
+        detail: format!(
+            "SASL initial response length {} exceeds i32::MAX: {err}",
+            initial_data.len()
+        ),
+    })?;
     let mut body = Vec::with_capacity(mechanism.len() + 1 + 4 + initial_data.len());
     write_cstr(&mut body, mechanism);
-    body.extend_from_slice(&(initial_data.len() as i32).to_be_bytes());
+    body.extend_from_slice(&initial_len.to_be_bytes());
     body.extend_from_slice(initial_data);
     wrap_frontend_message(b'p', &body)
 }
 
 /// Encodes a subsequent `SASLResponse` (`'p'`).
-#[must_use]
-pub fn encode_sasl_response(data: &[u8]) -> Vec<u8> {
+pub fn encode_sasl_response(data: &[u8]) -> Result<Vec<u8>, PgError> {
     wrap_frontend_message(b'p', data)
 }
 
 /// Encodes a Simple Query (`'Q'`) message (used for multi-statement idempotent DDL scripts).
-#[must_use]
-pub fn encode_simple_query(sql: &str) -> Vec<u8> {
+pub fn encode_simple_query(sql: &str) -> Result<Vec<u8>, PgError> {
     let mut body = Vec::with_capacity(sql.len() + 1);
     write_cstr(&mut body, sql);
     wrap_frontend_message(b'Q', &body)
@@ -120,6 +164,11 @@ pub fn encode_extended_query_pipeline(
     sql: &str,
     params: &[PgParam<'_>],
 ) -> Result<Vec<u8>, PgError> {
+    if sql.contains('\0') {
+        return Err(PgError::Protocol {
+            detail: "SQL query must not contain NUL bytes".to_owned(),
+        });
+    }
     let param_count = i16::try_from(params.len()).map_err(|err| PgError::Protocol {
         detail: format!("too many query parameters ({}): {err}", params.len()),
     })?;
@@ -131,7 +180,7 @@ pub fn encode_extended_query_pipeline(
     parse_body.push(0); // statement name ""
     write_cstr(&mut parse_body, sql);
     parse_body.extend_from_slice(&0i16.to_be_bytes());
-    out.extend_from_slice(&wrap_frontend_message(b'P', &parse_body));
+    out.extend_from_slice(&wrap_frontend_message(b'P', &parse_body)?);
 
     // 2. Bind ('B'): unnamed portal "", unnamed statement "", all-text param & result formats.
     let mut bind_body = Vec::new();
@@ -152,16 +201,16 @@ pub fn encode_extended_query_pipeline(
         }
     }
     bind_body.extend_from_slice(&0i16.to_be_bytes()); // 0 result format codes -> all text
-    out.extend_from_slice(&wrap_frontend_message(b'B', &bind_body));
+    out.extend_from_slice(&wrap_frontend_message(b'B', &bind_body)?);
 
     // 3. Describe ('D'): portal ""
-    out.extend_from_slice(&wrap_frontend_message(b'D', b"P\0"));
+    out.extend_from_slice(&wrap_frontend_message(b'D', b"P\0")?);
 
     // 4. Execute ('E'): portal "", max_rows = 0 (unlimited)
-    out.extend_from_slice(&wrap_frontend_message(b'E', b"\0\0\0\0\0"));
+    out.extend_from_slice(&wrap_frontend_message(b'E', b"\0\0\0\0\0")?);
 
     // 5. Sync ('S')
-    out.extend_from_slice(&wrap_frontend_message(b'S', &[]));
+    out.extend_from_slice(&wrap_frontend_message(b'S', &[])?);
 
     Ok(out)
 }
@@ -169,7 +218,7 @@ pub fn encode_extended_query_pipeline(
 /// Encodes a graceful `Terminate` (`'X'`) frame.
 #[must_use]
 pub fn encode_terminate() -> Vec<u8> {
-    wrap_frontend_message(b'X', &[])
+    vec![b'X', 0, 0, 0, 4]
 }
 
 /// Decodes a single PostgreSQL v3.0 backend message given its type byte and body payload.
@@ -263,7 +312,7 @@ fn decode_row_description(payload: &[u8]) -> Result<BackendMessage, PgError> {
     }
     let count = u16::from_be_bytes([payload[0], payload[1]]) as usize;
     let mut cur = &payload[2..];
-    let mut columns = Vec::with_capacity(count);
+    let mut columns = Vec::with_capacity(count.min(cur.len() / 19));
     for _ in 0..count {
         let (name, after_name) = read_cstr(cur)?;
         if after_name.len() < 18 {
@@ -288,7 +337,7 @@ fn decode_data_row(payload: &[u8]) -> Result<BackendMessage, PgError> {
     }
     let count = u16::from_be_bytes([payload[0], payload[1]]) as usize;
     let mut cur = &payload[2..];
-    let mut values = Vec::with_capacity(count);
+    let mut values = Vec::with_capacity(count.min(cur.len() / 4));
     for _ in 0..count {
         if cur.len() < 4 {
             return Err(PgError::Protocol {
@@ -349,13 +398,21 @@ fn decode_error_or_notice(payload: &[u8], is_error: bool) -> Result<BackendMessa
     }
 }
 
-fn wrap_frontend_message(msg_type: u8, body: &[u8]) -> Vec<u8> {
-    let total_len = (body.len() + 4) as u32;
-    let mut frame = Vec::with_capacity(1 + 4 + body.len());
+fn wrap_frontend_message(msg_type: u8, body: &[u8]) -> Result<Vec<u8>, PgError> {
+    let total_len = checked_frontend_frame_len(body.len())?;
+    let total_usize = usize::try_from(total_len).map_err(|err| PgError::Protocol {
+        detail: format!("PostgreSQL frontend frame length {total_len} exceeds usize::MAX: {err}"),
+    })?;
+    let cap = total_usize
+        .checked_add(1)
+        .ok_or_else(|| PgError::Protocol {
+            detail: format!("PostgreSQL frontend frame capacity overflow for length {total_len}"),
+        })?;
+    let mut frame = Vec::with_capacity(cap);
     frame.push(msg_type);
     frame.extend_from_slice(&total_len.to_be_bytes());
     frame.extend_from_slice(body);
-    frame
+    Ok(frame)
 }
 
 fn write_cstr(buf: &mut Vec<u8>, s: &str) {
@@ -380,7 +437,8 @@ mod tests {
 
     #[test]
     fn startup_and_extended_query_frames_are_well_formed() {
-        let startup = encode_startup_message("ef_user", "ef_db", Some("ef-test"));
+        let startup =
+            encode_startup_message("ef_user", "ef_db", Some("ef-test")).expect("encode startup");
         let declared_len = u32::from_be_bytes([startup[0], startup[1], startup[2], startup[3]]);
         assert_eq!(declared_len as usize, startup.len());
         let proto = u32::from_be_bytes([startup[4], startup[5], startup[6], startup[7]]);

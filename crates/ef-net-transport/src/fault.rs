@@ -7,25 +7,23 @@ use serde::{Deserialize, Serialize};
 use crate::codec::{FramedPacket, TransportError, decode_frame};
 
 /// Deterministic SplitMix64 PRNG (portable across native and `wasm32-unknown-unknown`).
+///
+/// Wraps [`ef_core::prng::SplitMix64`] while preserving crate-specific helper methods
+/// and transparent `serde` JSON layout (`{"state": ...}`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitMix64 {
-    state: u64,
-}
+#[serde(transparent)]
+pub struct SplitMix64(ef_core::prng::SplitMix64);
 
 impl SplitMix64 {
     /// Initializes the generator from a 64-bit seed.
     #[must_use]
     pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
+        Self(ef_core::prng::SplitMix64::new(seed))
     }
 
     /// Emits the next deterministic 64-bit pseudorandom word.
     pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
+        self.0.next_u64()
     }
 
     /// Returns a deterministic value in `0..10_000` (basis points).
@@ -203,6 +201,10 @@ impl FaultInjector {
     }
 }
 
+/// Maximum future out-of-order frames buffered by [`ReorderReceiver`] before dropping
+/// excess speculative frames to prevent unbounded memory growth.
+pub const MAX_REORDER_BUFFER_LEN: usize = 1_024;
+
 /// Per-seat reliable ordered receiver suppressing duplicates and buffering out-of-order frames.
 #[derive(Debug, Clone, Default)]
 pub struct ReorderReceiver {
@@ -296,6 +298,10 @@ impl ReorderReceiver {
             return false;
         }
         if seq > self.next_expected_seq {
+            if self.buffered.len() >= MAX_REORDER_BUFFER_LEN {
+                self.invalid_frames_rejected = self.invalid_frames_rejected.saturating_add(1);
+                return false;
+            }
             self.out_of_order_buffered = self.out_of_order_buffered.saturating_add(1);
         }
         let _ = self.buffered.insert(seq, packet);

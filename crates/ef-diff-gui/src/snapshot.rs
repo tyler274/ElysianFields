@@ -11,19 +11,8 @@ use ef_mtg_rules::ActionLegality;
 use ef_mtg_tutorial::GuidanceLevel;
 use serde::{Deserialize, Serialize};
 
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Deterministic 64-bit FNV-1a hash helper used for snapshot, trace, and suite digests.
-#[must_use]
-pub(crate) fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
-}
+/// Deterministic 64-bit FNV-1a hash helper re-exported from `ef_core::digest`.
+pub(crate) use ef_core::digest::fnv1a_64;
 
 /// Canonical snapshot of a single accessible GUI node captured from a headless Bevy world.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +88,12 @@ pub struct GuiDiffReport {
     pub candidate_hash: u64,
 }
 
+pub(crate) fn push_len_prefixed(buf: &mut String, value: &str) {
+    buf.push_str(&value.len().to_string());
+    buf.push(':');
+    buf.push_str(value);
+}
+
 /// Computes the deterministic FNV-1a digest for a snapshot's metadata, role histogram, and nodes.
 #[must_use]
 pub fn compute_tree_hash(
@@ -111,29 +106,32 @@ pub fn compute_tree_hash(
     let mut buf = String::new();
     buf.push_str(&frame_index.to_string());
     buf.push('|');
-    buf.push_str(active_mode);
+    push_len_prefixed(&mut buf, active_mode);
     buf.push('|');
-    buf.push_str(guidance_level);
+    push_len_prefixed(&mut buf, guidance_level);
     for (role, count) in accesskit_role_counts {
         buf.push('|');
-        buf.push_str(role);
+        push_len_prefixed(&mut buf, role);
         buf.push('=');
         buf.push_str(&count.to_string());
     }
     for node in nodes {
         buf.push('\n');
-        buf.push_str(&node.node_id);
+        push_len_prefixed(&mut buf, &node.node_id);
         buf.push('|');
-        buf.push_str(&node.role);
+        push_len_prefixed(&mut buf, &node.role);
         buf.push('|');
-        buf.push_str(&node.label);
+        push_len_prefixed(&mut buf, &node.label);
         buf.push('|');
-        buf.push_str(&node.mode_state);
+        push_len_prefixed(&mut buf, &node.mode_state);
         buf.push('|');
         buf.push_str(if node.focusable { "1" } else { "0" });
         buf.push('|');
         if let Some(tooltip) = &node.tooltip_text {
-            buf.push_str(tooltip);
+            buf.push('1');
+            push_len_prefixed(&mut buf, tooltip);
+        } else {
+            buf.push('0');
         }
     }
     fnv1a_64(buf.as_bytes())
@@ -146,7 +144,7 @@ pub(crate) fn format_guidance_tooltip(guidance: GuidanceLevel) -> String {
     if card.body.is_empty() {
         format!("[{}] {}", guidance.label(), card.headline)
     } else {
-        format!("[{}] {} — {}", guidance.label(), card.headline, card.body)
+        format!("[{}] {} - {}", guidance.label(), card.headline, card.body)
     }
 }
 
@@ -298,23 +296,44 @@ pub fn diff_gui_snapshots(
     baseline: &GuiTreeSnapshot,
     candidate: &GuiTreeSnapshot,
 ) -> GuiDiffReport {
-    let mut base_map: BTreeMap<&str, &GuiNodeSnapshot> = BTreeMap::new();
-    for node in &baseline.nodes {
-        let _ = base_map.entry(node.node_id.as_str()).or_insert(node);
-    }
-
-    let mut cand_map: BTreeMap<&str, &GuiNodeSnapshot> = BTreeMap::new();
-    for node in &candidate.nodes {
-        let _ = cand_map.entry(node.node_id.as_str()).or_insert(node);
-    }
-
-    let mut all_ids: BTreeSet<&str> = BTreeSet::new();
-    all_ids.extend(base_map.keys().copied());
-    all_ids.extend(cand_map.keys().copied());
-
     let mut entries = Vec::new();
-    for node_id in all_ids {
-        match (base_map.get(node_id), cand_map.get(node_id)) {
+    compare_field(
+        &mut entries,
+        "<tree>",
+        "active_mode",
+        &baseline.active_mode,
+        &candidate.active_mode,
+    );
+    compare_field(
+        &mut entries,
+        "<tree>",
+        "guidance_level",
+        &baseline.guidance_level,
+        &candidate.guidance_level,
+    );
+
+    let mut base_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut base_map: BTreeMap<(&str, usize), &GuiNodeSnapshot> = BTreeMap::new();
+    for node in &baseline.nodes {
+        let occ = base_counts.entry(node.node_id.as_str()).or_insert(0);
+        let _ = base_map.insert((node.node_id.as_str(), *occ), node);
+        *occ = occ.saturating_add(1);
+    }
+
+    let mut cand_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut cand_map: BTreeMap<(&str, usize), &GuiNodeSnapshot> = BTreeMap::new();
+    for node in &candidate.nodes {
+        let occ = cand_counts.entry(node.node_id.as_str()).or_insert(0);
+        let _ = cand_map.insert((node.node_id.as_str(), *occ), node);
+        *occ = occ.saturating_add(1);
+    }
+
+    let mut all_keys: BTreeSet<(&str, usize)> = BTreeSet::new();
+    all_keys.extend(base_map.keys().copied());
+    all_keys.extend(cand_map.keys().copied());
+
+    for key @ (node_id, _) in all_keys {
+        match (base_map.get(&key), cand_map.get(&key)) {
             (None, Some(after)) => {
                 entries.push(GuiDiffEntry {
                     node_id: node_id.to_owned(),

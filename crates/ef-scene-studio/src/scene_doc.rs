@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ef_core::digest::fnv1a_64;
 use serde::{Deserialize, Serialize};
 
 use crate::scripting::{SceneScriptGraph, ScriptValidationReport, validate_script_graph};
@@ -35,7 +36,7 @@ impl Transform3D {
     }
 
     /// Validates that all components are finite, scale is strictly positive,
-    /// and the quaternion norm is within `1.0 ± QUAT_NORM_EPSILON`.
+    /// and the quaternion norm is within `1.0 +/- QUAT_NORM_EPSILON`.
     pub fn validate(&self) -> Result<(), String> {
         if !self.translation.iter().all(|v| v.is_finite()) {
             return Err("translation contains non-finite component".to_owned());
@@ -364,16 +365,4 @@ pub fn compute_scene_digest(doc: &EfSceneDoc) -> u64 {
         Ok(bytes) => fnv1a_64(&bytes),
         Err(err) => fnv1a_64(format!("non-serializable:{err}").as_bytes()),
     }
-}
-
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-
-    let mut hash = OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    hash
 }

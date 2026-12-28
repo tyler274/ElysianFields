@@ -14,6 +14,7 @@ default = []
 bevy-plugin = ["dep:bevy", "dep:accesskit"]
 
 [dependencies]
+ef-core = { workspace = true }
 accesskit = { workspace = true, optional = true }
 bevy = { workspace = true, optional = true, features = [
     "std",

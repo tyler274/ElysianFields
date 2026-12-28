@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Headless pure-Rust rendering differential testing crate.
 //!
 //! Provides deterministic RGBA8 and HDR RGBAf32 frame buffers, sRGB/linear/OKLab

@@ -10,6 +10,8 @@ description = "Deterministic multi-platform release bundle manifest, SHA-256 che
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
+ef-stage3d-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

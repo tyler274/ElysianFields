@@ -8,6 +8,7 @@ description = "Headless gameplay and rules differential testing crate: 5 indepen
 
 [dependencies]
 ef-arena-ux = { workspace = true }
+ef-core = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-mtg-cards = { workspace = true }

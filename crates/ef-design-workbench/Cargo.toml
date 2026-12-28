@@ -10,6 +10,7 @@ description = "Conflict-free modular game-design authoring, cross-pack collision
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-format-ruleset-engine.workspace = true
 ef-hsr-sets.workspace = true
 ef-mtg-deckbuilder.workspace = true

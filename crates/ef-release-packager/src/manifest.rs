@@ -188,12 +188,18 @@ pub fn validate_relative_bundle_path(path: &str) -> Result<(), PackagerError> {
     if path.contains('\\') {
         return Err(fail("backslash separators are forbidden"));
     }
-    if path.bytes().any(|b| b == 0 || b < 0x20 || b == 0x7f) {
-        return Err(fail("control characters and NUL bytes are forbidden"));
+    if path
+        .chars()
+        .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+    {
+        return Err(fail(
+            "control, invisible, or BiDi characters and NUL bytes are forbidden",
+        ));
     }
-    let lower = path.to_ascii_lowercase();
-    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
-        return Err(fail("percent-encoded traversal sequences are forbidden"));
+    if ef_core::spoiler_norm::has_forbidden_percent_encoding(path) {
+        return Err(fail(
+            "percent-encoded traversal, userinfo, scheme, NUL, or double-encoding sequences are forbidden",
+        ));
     }
     for (idx, segment) in path.split('/').enumerate() {
         if segment.is_empty() {
@@ -320,6 +326,18 @@ impl BundleManifest {
 
     /// Re-verifies manifest structural integrity, sorting, path hygiene, mount path, and digest.
     pub fn verify_integrity(&self) -> Result<(), PackagerError> {
+        if self.schema_version != MANIFEST_SCHEMA_VERSION {
+            return Err(PackagerError::Serialization(format!(
+                "unsupported manifest schema_version {} (expected {MANIFEST_SCHEMA_VERSION})",
+                self.schema_version
+            )));
+        }
+        if self.app_name != APP_NAME {
+            return Err(PackagerError::Serialization(format!(
+                "unexpected manifest app_name `{}` (expected `{APP_NAME}`)",
+                self.app_name
+            )));
+        }
         validate_version(&self.version)?;
         validate_mount_path(self.platform, self.static_mount_path.as_deref())?;
         if self.entries.is_empty() {
@@ -371,6 +389,20 @@ impl BundleManifest {
                 expected: self.manifest_sha256.clone(),
                 actual: expected_digest,
             });
+        }
+        let expected_triple = self.platform.target_triple();
+        if self.target_triple != expected_triple {
+            return Err(PackagerError::Serialization(format!(
+                "unexpected manifest target_triple `{}` (expected `{expected_triple}`)",
+                self.target_triple
+            )));
+        }
+        let expected_archive = self.platform.archive_name(&self.version);
+        if self.archive_name != expected_archive {
+            return Err(PackagerError::Serialization(format!(
+                "unexpected manifest archive_name `{}` (expected `{expected_archive}`)",
+                self.archive_name
+            )));
         }
         Ok(())
     }

@@ -212,11 +212,13 @@ pub fn audit_colorblind_palette_parity(
             })?;
 
     let mut min_contrast_x100 = u32::MAX;
+    let mut min_mana = ManaColor::White;
     let mut all_aa = true;
     let mut all_aaa = true;
     for (mana, ratio_x100, level) in report {
         if ratio_x100 < min_contrast_x100 {
             min_contrast_x100 = ratio_x100;
+            min_mana = mana;
         }
         let fg_hex = palette
             .swatches
@@ -237,7 +239,7 @@ pub fn audit_colorblind_palette_parity(
     if min_contrast_x100 < required {
         return Err(KeybindA11yBoundsError::InsufficientContrast {
             mode,
-            mana: ManaColor::White,
+            mana: min_mana,
             ratio_x100: min_contrast_x100,
             required_x100: required,
         });

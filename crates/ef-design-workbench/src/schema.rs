@@ -297,7 +297,7 @@ impl CardBlueprint {
         }
     }
 
-    /// Formats the canonical MTG type line (e.g., `Legendary Creature — Human Soldier`).
+    /// Formats the canonical MTG type line (e.g., `Legendary Creature - Human Soldier`).
     #[must_use]
     pub fn type_line(&self) -> String {
         let mut left: Vec<&str> = self.supertypes.iter().map(|s| s.label()).collect();
@@ -306,22 +306,25 @@ impl CardBlueprint {
         if self.subtypes.is_empty() {
             base
         } else {
-            format!("{base} — {}", self.subtypes.join(" "))
+            format!("{base} \u{2014} {}", self.subtypes.join(" "))
         }
     }
 
     /// Computes colored mana pip counts from `mana_cost`.
     #[must_use]
     pub fn color_pips(&self) -> BTreeMap<ef_mtg_rules::Color, u32> {
-        let mut pips = BTreeMap::new();
+        let mut pips: BTreeMap<ef_mtg_rules::Color, u32> = BTreeMap::new();
         for sym in &self.mana_cost.symbols {
             match *sym {
                 ManaSymbol::Colored(c) | ManaSymbol::Phyrexian(c) => {
-                    *pips.entry(c).or_insert(0) += 1;
+                    let count = pips.entry(c).or_insert(0);
+                    *count = count.saturating_add(1);
                 }
                 ManaSymbol::Hybrid(a, b) => {
-                    *pips.entry(a).or_insert(0) += 1;
-                    *pips.entry(b).or_insert(0) += 1;
+                    let count_a = pips.entry(a).or_insert(0);
+                    *count_a = count_a.saturating_add(1);
+                    let count_b = pips.entry(b).or_insert(0);
+                    *count_b = count_b.saturating_add(1);
                 }
                 ManaSymbol::Generic(_) | ManaSymbol::Colorless | ManaSymbol::VariableX => {}
             }
@@ -373,7 +376,7 @@ fn summarize_ability(spec: &AbilitySpec) -> String {
         AbilitySpec::Modal {
             choose_count,
             modes,
-        } => format!("Choose {choose_count} — {}", modes.join("; ")),
+        } => format!("Choose {choose_count} \u{2014} {}", modes.join("; ")),
         AbilitySpec::SpellEffect { summary, .. } => summary.clone(),
     }
 }
@@ -432,9 +435,9 @@ pub struct PreconBlueprint {
     /// Target format ruleset (typically `Commander` or `HsrPlanarCommander`).
     #[serde(default = "default_precon_format")]
     pub format: FormatId,
-    /// 1–2 designated commander card names.
+    /// 1-2 designated commander card names.
     pub commanders: Vec<String>,
-    /// Remaining 98–99 mainboard card slots.
+    /// Remaining 98-99 mainboard card slots.
     pub mainboard: Vec<PreconCardSlot>,
     /// Archetype tag (e.g., `spellslinger`, `tokens`, `break-tempo`).
     pub archetype_tag: String,

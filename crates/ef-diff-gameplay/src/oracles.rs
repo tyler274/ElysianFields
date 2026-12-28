@@ -30,7 +30,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::state_diff::{
-    DivergenceSeverity, Fnv1a, SplitMix64, StateDivergence, diff_json_values, fnv1a_json_hash,
+    DivergenceSeverity, Fnv1a, SplitMix64, SplitMixModExt, StateDivergence, diff_json_values,
+    fnv1a_json_hash,
 };
 
 /// Result emitted by one independent differential gameplay oracle.

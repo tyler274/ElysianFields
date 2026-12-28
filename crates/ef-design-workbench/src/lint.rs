@@ -1,8 +1,9 @@
 //! Spoiler-firewall and clean-room text linter for design pack authoring.
 
+use ef_core::spoiler_norm::{contains_gated_spoiler, normalize_spoiler_scan_key};
 use serde::{Deserialize, Serialize};
 
-use crate::schema::DesignPack;
+use crate::schema::{AbilitySpec, DesignPack};
 
 /// Severity level for validation, balance, and lint findings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -184,6 +185,76 @@ pub fn lint_design_pack_text(pack: &DesignPack, policy: &SpoilerPolicy) -> Vec<L
                 card_min_book: card.min_spoiler_book,
             });
         }
+        for subtype in &card.subtypes {
+            checks.push(FieldCheck {
+                target: LintTarget::CardRulesText,
+                entity_id: cid,
+                text: subtype,
+                card_min_book: None,
+            });
+        }
+        for keyword in &card.keywords {
+            checks.push(FieldCheck {
+                target: LintTarget::CardRulesText,
+                entity_id: cid,
+                text: keyword,
+                card_min_book: None,
+            });
+        }
+        for ability in &card.abilities {
+            match ability {
+                AbilitySpec::Etb { summary, .. }
+                | AbilitySpec::Static { summary, .. }
+                | AbilitySpec::SpellEffect { summary, .. } => {
+                    checks.push(FieldCheck {
+                        target: LintTarget::CardRulesText,
+                        entity_id: cid,
+                        text: summary,
+                        card_min_book: None,
+                    });
+                }
+                AbilitySpec::Triggered {
+                    trigger, summary, ..
+                } => {
+                    checks.push(FieldCheck {
+                        target: LintTarget::CardRulesText,
+                        entity_id: cid,
+                        text: trigger,
+                        card_min_book: None,
+                    });
+                    checks.push(FieldCheck {
+                        target: LintTarget::CardRulesText,
+                        entity_id: cid,
+                        text: summary,
+                        card_min_book: None,
+                    });
+                }
+                AbilitySpec::Activated { cost, summary, .. } => {
+                    checks.push(FieldCheck {
+                        target: LintTarget::CardRulesText,
+                        entity_id: cid,
+                        text: cost,
+                        card_min_book: None,
+                    });
+                    checks.push(FieldCheck {
+                        target: LintTarget::CardRulesText,
+                        entity_id: cid,
+                        text: summary,
+                        card_min_book: None,
+                    });
+                }
+                AbilitySpec::Modal { modes, .. } => {
+                    for mode in modes {
+                        checks.push(FieldCheck {
+                            target: LintTarget::CardRulesText,
+                            entity_id: cid,
+                            text: mode,
+                            card_min_book: None,
+                        });
+                    }
+                }
+            }
+        }
     }
 
     for precon in &pack.precons {
@@ -200,6 +271,28 @@ pub fn lint_design_pack_text(pack: &DesignPack, policy: &SpoilerPolicy) -> Vec<L
             text: &precon.strategy_guide,
             card_min_book: None,
         });
+        checks.push(FieldCheck {
+            target: LintTarget::PreconTitle,
+            entity_id: pid,
+            text: &precon.archetype_tag,
+            card_min_book: None,
+        });
+        for cmd in &precon.commanders {
+            checks.push(FieldCheck {
+                target: LintTarget::PreconTitle,
+                entity_id: pid,
+                text: cmd,
+                card_min_book: None,
+            });
+        }
+        for slot in &precon.mainboard {
+            checks.push(FieldCheck {
+                target: LintTarget::PreconTitle,
+                entity_id: pid,
+                text: &slot.card_name,
+                card_min_book: None,
+            });
+        }
     }
 
     for enc in &pack.encounters {
@@ -210,6 +303,20 @@ pub fn lint_design_pack_text(pack: &DesignPack, policy: &SpoilerPolicy) -> Vec<L
             text: &enc.title,
             card_min_book: None,
         });
+        checks.push(FieldCheck {
+            target: LintTarget::EncounterTitle,
+            entity_id: eid,
+            text: &enc.boss_name,
+            card_min_book: None,
+        });
+        for emblem in &enc.starting_emblems {
+            checks.push(FieldCheck {
+                target: LintTarget::EncounterCue,
+                entity_id: eid,
+                text: emblem,
+                card_min_book: None,
+            });
+        }
         if let Some(cue) = &enc.arena_cue_id {
             checks.push(FieldCheck {
                 target: LintTarget::EncounterCue,
@@ -219,6 +326,12 @@ pub fn lint_design_pack_text(pack: &DesignPack, policy: &SpoilerPolicy) -> Vec<L
             });
         }
         for phase in &enc.phases {
+            checks.push(FieldCheck {
+                target: LintTarget::EncounterCue,
+                entity_id: eid,
+                text: &phase.title,
+                card_min_book: None,
+            });
             checks.push(FieldCheck {
                 target: LintTarget::EncounterCue,
                 entity_id: eid,
@@ -260,7 +373,12 @@ pub fn lint_design_pack_text(pack: &DesignPack, policy: &SpoilerPolicy) -> Vec<L
         if check.text.is_empty() {
             continue;
         }
-        let lower = check.text.to_ascii_lowercase();
+        let lower: String = check
+            .text
+            .chars()
+            .filter(|c| !ef_core::spoiler_norm::is_control_or_invisible_char(*c))
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
 
         for needle in &clean_needles {
             if lower.contains(needle) {
@@ -275,20 +393,41 @@ pub fn lint_design_pack_text(pack: &DesignPack, policy: &SpoilerPolicy) -> Vec<L
             }
         }
 
-        for needle in &spoiler_needles {
-            if lower.contains(needle) {
-                findings.push(LintFinding {
-                    severity: LintSeverity::Error,
-                    code: "spoiler_firewall_leak".to_owned(),
-                    target: check.target,
-                    entity_id: check.entity_id.to_owned(),
-                    message: format!(
-                        "field leaks a late-arc spoiler term under book gate <= {}",
-                        policy.max_allowed_book
-                    ),
-                });
-                break;
+        let spoiler_hit = if !spoiler_needles.is_empty() {
+            let direct_or_confusable = contains_gated_spoiler(check.text, policy.max_allowed_book)
+                || spoiler_needles.iter().any(|needle| lower.contains(needle));
+            if direct_or_confusable {
+                true
+            } else if check.text.chars().any(|c| {
+                matches!(
+                    c,
+                    '\u{061C}' | '\u{200F}' | '\u{202B}' | '\u{202E}' | '\u{2067}'
+                )
+            }) {
+                let rev_key: String = normalize_spoiler_scan_key(check.text)
+                    .chars()
+                    .rev()
+                    .collect();
+                spoiler_needles
+                    .iter()
+                    .any(|needle| rev_key.contains(needle))
+            } else {
+                false
             }
+        } else {
+            false
+        };
+        if spoiler_hit {
+            findings.push(LintFinding {
+                severity: LintSeverity::Error,
+                code: "spoiler_firewall_leak".to_owned(),
+                target: check.target,
+                entity_id: check.entity_id.to_owned(),
+                message: format!(
+                    "field leaks a late-arc spoiler term under book gate <= {}",
+                    policy.max_allowed_book
+                ),
+            });
         }
 
         for needle in &custom_needles {

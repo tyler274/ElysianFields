@@ -3146,6 +3146,7 @@ dependencies = [
 name = "ef-design-workbench"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-format-ruleset-engine",
  "ef-hsr-sets",
  "ef-mtg-deckbuilder",
@@ -3172,6 +3173,7 @@ name = "ef-diff-gameplay"
 version = "0.1.0"
 dependencies = [
  "ef-arena-ux",
+ "ef-core",
  "ef-currency-wars",
  "ef-hsr-sets",
  "ef-mtg-cards",
@@ -3195,6 +3197,7 @@ dependencies = [
  "accesskit",
  "bevy",
  "ef-arena-ux",
+ "ef-core",
  "ef-game-shell",
  "ef-mtg-rules",
  "ef-mtg-tutorial",
@@ -3212,6 +3215,7 @@ version = "0.1.0"
 dependencies = [
  "ef-card-assets",
  "ef-cloth-hair-sim",
+ "ef-core",
  "ef-render-pathtrace",
  "serde",
  "serde_json",
@@ -3974,6 +3978,7 @@ name = "ef-live-ai-director"
 version = "0.1.0"
 dependencies = [
  "ef-commander-ai-playtest",
+ "ef-core",
  "ef-interactive-duel",
  "ef-mtg-bot-ai",
  "ef-mtg-rules",
@@ -4013,6 +4018,7 @@ name = "ef-live-release-gate"
 version = "0.1.0"
 dependencies = [
  "ef-commander-full-corpus",
+ "ef-core",
  "ef-mtg-catalog-scale",
  "ef-release-packager",
  "serde",
@@ -4508,6 +4514,7 @@ dependencies = [
  "bevy",
  "bevy_replicon",
  "ef-commander-lobby",
+ "ef-core",
  "ef-match-controller",
  "ef-mtg-politics",
  "ef-mtg-rules",
@@ -4621,6 +4628,8 @@ dependencies = [
 name = "ef-purple-team-audit"
 version = "0.1.0"
 dependencies = [
+ "bevy-binaural-dsp",
+ "bevy-raytraced-audio",
  "ef-audio-playback-bridge",
  "ef-decklist-import",
  "ef-format-ruleset-engine",
@@ -4744,6 +4753,8 @@ dependencies = [
 name = "ef-release-packager"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
+ "ef-stage3d-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4789,6 +4800,7 @@ dependencies = [
 name = "ef-replay-theater-format"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-corpus",
  "ef-net-transport",
  "ef-spectator-broadcast-ui",
@@ -4805,6 +4817,7 @@ dependencies = [
  "bevy",
  "bevy_replicon",
  "ef-commander-tcp-net",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4893,6 +4906,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "ef-cloth-hair-sim",
+ "ef-core",
  "ef-stage3d-core",
  "ef-vfx-summon",
  "serde",
@@ -5126,6 +5140,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

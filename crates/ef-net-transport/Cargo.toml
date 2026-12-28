@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 description = "Framed 4-client + authoritative-server transport loop over bevy_replicon and ef-net-session-sync with redaction, reconnect catch-up, and chaos soak."
 
+[features]
+default = []
+bevy-plugin = []
+
 [lints]
 workspace = true
 
@@ -27,3 +31,4 @@ ef-roguelike-pvpve.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }
