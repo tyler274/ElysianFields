@@ -296,7 +296,7 @@ pub enum ConflictKind {
     ConcurrentWriteWrite,
     /// Immediate structural mutation scheduled inside a multi-system parallel group.
     ImmediateStructuralInParallel,
-    /// Downstream read/write overlaps an archetype dirtied by unsynced deferred commands (`R ∩ D != ∅`).
+    /// Downstream read/write overlaps an archetype dirtied by unsynced deferred commands (`R & D != empty`).
     ResidualDirtyRead,
 }
 
@@ -371,7 +371,7 @@ pub struct ScheduleVerificationReport {
     pub archetype_count: usize,
     /// Concurrent conflicts detected across explicit parallel groups.
     pub concurrent_conflicts: Vec<ConflictReport>,
-    /// Residual dirty-set conflicts detected (`R ∩ D != ∅`).
+    /// Residual dirty-set conflicts detected (`R & D != empty`).
     pub residual_conflicts: Vec<ConflictReport>,
     /// True iff both concurrent and residual conflict lists are empty.
     pub is_sound: bool,

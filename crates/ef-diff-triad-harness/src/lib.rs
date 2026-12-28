@@ -11,6 +11,7 @@ pub mod gameplay_domain;
 pub mod gui_domain;
 pub mod render_domain;
 pub mod report;
+pub mod triad_diff_mismatch_and_budget_bounds;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -28,6 +29,12 @@ pub use render_domain::{
 pub use report::{
     DomainStatus, TRIAD_REPORT_SCHEMA_VERSION, TriadDiffReport, TriadDomainKind,
     TriadDomainSummary, assemble_triad_report,
+};
+pub use triad_diff_mismatch_and_budget_bounds::{
+    MAX_TRIAD_COMPARISON_BUDGET, TRIAD_BPS_SCALE, TRIAD_DIFF_BOUNDS_KANI_HARNESS_COUNT,
+    TriadDiffBoundsError, TriadParityAccounting, check_triad_parity_accounting_pure,
+    clamp_mismatch_threshold_bps_pure, evaluate_domain_checks_strict, evaluate_triad_parity_pure,
+    mismatch_rate_bps_pure,
 };
 
 /// Typed errors emitted by the unified 3-domain differential regression harness.

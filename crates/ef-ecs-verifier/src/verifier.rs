@@ -129,7 +129,7 @@ pub fn partition_into_waves(spec: &ScheduleSpec) -> Result<WavePlan, VerifierErr
             {
                 continue;
             }
-            // Residual check against prior unsynced dirty set (R ∩ D = ∅ and W ∩ D = ∅).
+            // Residual check against prior unsynced dirty set (R & D = empty and W & D = empty).
             if !candidate.reads.is_disjoint(&dirty) || !candidate.writes.is_disjoint(&dirty) {
                 continue;
             }
@@ -428,9 +428,14 @@ fn check_concurrent_conflicts(
         let mut sorted_names: Vec<&str> = group.iter().map(String::as_str).collect();
         sorted_names.sort_unstable();
         sorted_names.dedup();
+        if sorted_names.len() < 2 {
+            continue;
+        }
 
         for i in 0..sorted_names.len() {
-            let a = system_map[sorted_names[i]];
+            let Some(&a) = system_map.get(sorted_names[i]) else {
+                continue;
+            };
             if a.immediate_structural_mutation {
                 conflicts.push(ConflictReport {
                     kind: ConflictKind::ImmediateStructuralInParallel,
@@ -450,7 +455,9 @@ fn check_concurrent_conflicts(
             }
 
             for name_b in sorted_names.iter().skip(i + 1) {
-                let b = system_map[*name_b];
+                let Some(&b) = system_map.get(*name_b) else {
+                    continue;
+                };
 
                 for arch in a.writes.intersection(&b.writes) {
                     conflicts.push(ConflictReport {
@@ -522,7 +529,7 @@ fn check_residual_conflicts(spec: &ScheduleSpec) -> Vec<ConflictReport> {
                                 producer: producer.clone(),
                                 consumer: sys.system_name.clone(),
                                 message: format!(
-                                    "residual conflict (R ∩ D != ∅): '{}' accesses archetype '{arch}' dirtied by deferred command from '{}' without an intervening SyncBarrier",
+                                    "residual conflict (R & D != empty): '{}' accesses archetype '{arch}' dirtied by deferred command from '{}' without an intervening SyncBarrier",
                                     sys.system_name, producer
                                 ),
                             });
@@ -575,8 +582,12 @@ fn compute_report_digest(
             *h = h.wrapping_mul(0x0100_0000_01b3_u64);
         }
     };
+    let mix_str = |h: &mut u64, s: &str| {
+        mix(h, &(s.len() as u64).to_le_bytes());
+        mix(h, s.as_bytes());
+    };
 
-    mix(&mut hash, schedule_name.as_bytes());
+    mix_str(&mut hash, schedule_name);
     mix(&mut hash, &(system_count as u64).to_le_bytes());
     mix(&mut hash, &(barrier_count as u64).to_le_bytes());
     mix(&mut hash, &(archetype_count as u64).to_le_bytes());
@@ -585,15 +596,15 @@ fn compute_report_digest(
         &(concurrent_conflicts.len() as u64).to_le_bytes(),
     );
     for c in concurrent_conflicts {
-        mix(&mut hash, c.archetype.as_str().as_bytes());
-        mix(&mut hash, c.producer.as_bytes());
-        mix(&mut hash, c.consumer.as_bytes());
+        mix_str(&mut hash, c.archetype.as_str());
+        mix_str(&mut hash, &c.producer);
+        mix_str(&mut hash, &c.consumer);
     }
     mix(&mut hash, &(residual_conflicts.len() as u64).to_le_bytes());
     for c in residual_conflicts {
-        mix(&mut hash, c.archetype.as_str().as_bytes());
-        mix(&mut hash, c.producer.as_bytes());
-        mix(&mut hash, c.consumer.as_bytes());
+        mix_str(&mut hash, c.archetype.as_str());
+        mix_str(&mut hash, &c.producer);
+        mix_str(&mut hash, &c.consumer);
     }
     mix(&mut hash, &(wave_plan.waves.len() as u64).to_le_bytes());
     mix(
@@ -604,7 +615,7 @@ fn compute_report_digest(
         mix(&mut hash, &(w.wave_index as u64).to_le_bytes());
         mix(&mut hash, &[u8::from(w.followed_by_sync_barrier)]);
         for s in &w.systems {
-            mix(&mut hash, s.as_bytes());
+            mix_str(&mut hash, s);
         }
     }
     mix(&mut hash, &[u8::from(wave_plan_verified_sound)]);
