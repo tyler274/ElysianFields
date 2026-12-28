@@ -101,7 +101,7 @@ impl ComprehensiveRules {
         let mut glossary_buf = GlossaryBuffer::new();
 
         for (idx, raw_line) in content.lines().enumerate() {
-            let line_no = idx + 1;
+            let line_no = idx.saturating_add(1);
             let trimmed = raw_line.trim();
 
             if effective_date.is_none()
@@ -317,18 +317,16 @@ fn parse_rule_line(line: &str) -> Result<Option<ParsedRuleLine<'_>>, CrError> {
 
     if let Some((major_str, sub_part)) = token.split_once('.') {
         let digit_len = sub_part.bytes().take_while(|b| b.is_ascii_digit()).count();
-        if digit_len == 0 || digit_len == sub_part.len().saturating_sub(1) {
+        if digit_len == 0 {
+            return Ok(None);
+        }
+        let suffix = &sub_part[digit_len..];
+        if suffix.is_empty() || (suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_lowercase()) {
             // Standard `DDD.SS` or `DDD.SSa` form.
             let number = RuleNumber::from_str(token)?;
             return Ok(Some(ParsedRuleLine::Standard { number, text }));
         }
-        if digit_len == sub_part.len() {
-            // Standard `DDD.SS` form without letter suffix.
-            let number = RuleNumber::from_str(token)?;
-            return Ok(Some(ParsedRuleLine::Standard { number, text }));
-        }
 
-        let suffix = &sub_part[digit_len..];
         if suffix.len() >= 2 && suffix.bytes().all(|b| b.is_ascii_lowercase()) {
             let parent_token = format!("{major_str}.{}", &sub_part[..digit_len]);
             let parent = RuleNumber::from_str(&parent_token)?;

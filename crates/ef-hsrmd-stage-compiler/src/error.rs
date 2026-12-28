@@ -153,7 +153,7 @@ pub enum HsrmdCompilerError {
         volume_id: String,
     },
 
-    /// Spoiler Firewall blocked a restricted late-version name leak in Books 1–4B.
+    /// Spoiler Firewall blocked a restricted late-version name leak in Books 1-4B.
     #[error(
         "spoiler firewall violation in volume `{volume_id}` (book {book_ordinal}) at `{location}`: {reason}"
     )]

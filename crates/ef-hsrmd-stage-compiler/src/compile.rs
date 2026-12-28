@@ -23,8 +23,8 @@ use crate::parser::{
     FRAME_NARRATOR_SPEAKER, FRAME_NARRATOR_VOICE_ID, HsrmdDocument, HsrmdTurn, parse_hsrmd,
 };
 use crate::spoiler::{
-    SpoilerScanReport, audit_compiled_act_spoiler_firewall, audit_document_spoiler_firewall,
-    classify_volume_book_ordinal,
+    EARLY_FIREWALL_MAX_BOOK_ORDINAL, SpoilerScanReport, audit_compiled_act_spoiler_firewall,
+    audit_document_spoiler_firewall, classify_volume_book_ordinal, contains_restricted_alias,
 };
 
 /// Deterministic stage lighting preset derived from scene mood and boss phase escalation.
@@ -384,7 +384,7 @@ pub fn compile_document_to_stage(
 
             let choreo = compile_choreography(
                 ChoreographyKind::BossPhaseTwoTransition,
-                (turn_idx + 1) as u64,
+                u64::try_from(turn_idx).unwrap_or(0).saturating_add(1),
                 vfx_pace,
             );
             validate_choreography(&choreo).map_err(|err| {
@@ -413,7 +413,7 @@ pub fn compile_document_to_stage(
         } else if intensity == 2 {
             let choreo = compile_choreography(
                 ChoreographyKind::PlaneswalkerUltimate,
-                (turn_idx + 1) as u64,
+                u64::try_from(turn_idx).unwrap_or(0).saturating_add(1),
                 vfx_pace,
             );
             validate_choreography(&choreo).map_err(|err| {
@@ -463,13 +463,23 @@ pub fn compile_document_to_stage(
         });
     }
 
+    let stage3d_narrator_persona = if book_ordinal <= EARLY_FIREWALL_MAX_BOOK_ORDINAL
+        && contains_restricted_alias(
+            &doc.frontmatter.narrator_persona,
+            &options.extra_forbidden_hashes,
+        ) {
+        "aeon_aha".to_owned()
+    } else {
+        doc.frontmatter.narrator_persona.clone()
+    };
+
     let stage3d_act = Stage3dAct {
         schema_version: STAGE3D_SCHEMA_VERSION.to_owned(),
         volume_id: doc.frontmatter.volume_id.clone(),
         book_title,
         act_number: doc.frontmatter.act_number,
         act_title: doc.frontmatter.act_title.clone(),
-        narrator_persona: doc.frontmatter.narrator_persona.clone(),
+        narrator_persona: stage3d_narrator_persona,
         narrator_voice_id: FRAME_NARRATOR_VOICE_ID.to_owned(),
         distribution_profile: options.distribution_profile,
         cast,

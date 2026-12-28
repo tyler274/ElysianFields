@@ -1,8 +1,19 @@
+#![forbid(unsafe_code)]
 //! Minimal headless Bevy UI, text, and accessibility probe.
 //!
 //! Exercises Bevy's `MinimalPlugins`, ECS state transitions, UI layout nodes,
 //! text components, and AccessKit accessibility metadata on both native host
 //! and `wasm32-unknown-unknown` targets without 3D, audio, or OS window bloat.
+
+pub mod bevy_probe_tick_and_delta_bounds;
+
+pub use bevy_probe_tick_and_delta_bounds::{
+    BEVY_PROBE_BOUNDS_KANI_HARNESS_COUNT, BevyProbeBoundsError, DEFAULT_FRAME_DELTA_US,
+    DEFAULT_PROBE_TICK_CAP, MAX_CUMULATIVE_RUNTIME_US, MAX_FRAME_DELTA_US, MAX_PROBE_TICKS,
+    MIN_FRAME_DELTA_US, ProbeTickClockState, checked_accumulate_runtime_us_pure,
+    clamp_frame_delta_us_pure, clamp_probe_tick_cap_pure, validate_frame_delta_us_pure,
+    validate_probe_tick_count_pure,
+};
 
 use bevy::MinimalPlugins;
 use bevy::a11y::AccessibilityNode;
@@ -18,6 +29,9 @@ pub enum ProbeState {
     Streaming,
     Settled,
 }
+
+/// Maximum retained byte length for [`TranscriptModel::latest_line`] (`1 MiB`).
+pub const MAX_TRANSCRIPT_BYTES: usize = 1024 * 1024;
 
 /// Typed transcript streaming resource independent of ECS view entity IDs.
 #[derive(Debug, Resource)]
@@ -41,9 +55,19 @@ impl TranscriptModel {
     }
 
     /// Appends a deterministic streamed chunk and advances the chunk counter.
+    ///
+    /// Retention is bounded to [`MAX_TRANSCRIPT_BYTES`] along UTF-8 character
+    /// boundaries so unbounded streaming cannot exhaust memory.
     pub fn push_chunk(&mut self, chunk: &str) {
         self.chunks_received = self.chunks_received.saturating_add(1);
-        self.latest_line.push_str(chunk);
+        let remaining = MAX_TRANSCRIPT_BYTES.saturating_sub(self.latest_line.len());
+        if remaining == 0 || chunk.is_empty() {
+            return;
+        }
+        let end = floor_char_boundary(chunk, remaining);
+        if end > 0 {
+            self.latest_line.push_str(&chunk[..end]);
+        }
     }
 
     /// Returns the validated mount route for this session.
@@ -132,9 +156,40 @@ pub fn build_headless_probe_app(target: BuildTarget) -> App {
 }
 
 /// Validates a probe route against the `/elysianfields` web subpath contract.
+///
+/// In addition to [`strip_web_subpath`], rejects ASCII control characters,
+/// whitespace, backslashes, and percent-encoded dot/separator traversal tokens.
 #[must_use]
 pub fn is_valid_probe_route(route: &str) -> bool {
-    strip_web_subpath(route).is_ok()
+    if route
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return false;
+    }
+    let Ok(suffix) = strip_web_subpath(route) else {
+        return false;
+    };
+    let lower = suffix.to_ascii_lowercase();
+    if lower.contains("%2e%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || suffix.contains("..") && suffix.split(['/', '?', '#']).any(|segment| segment == "..")
+    {
+        return false;
+    }
+    true
+}
+
+fn floor_char_boundary(s: &str, max_bytes: usize) -> usize {
+    if max_bytes >= s.len() {
+        return s.len();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
 }
 
 #[cfg(test)]
