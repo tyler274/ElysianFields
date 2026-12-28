@@ -10,6 +10,7 @@ description = "Pure-Rust headless MTG Arena multiplayer client UX ViewModel and 
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-arena-gui-state.workspace = true
 serde.workspace = true
 serde_json.workspace = true

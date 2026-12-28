@@ -25,7 +25,10 @@ pub fn normalize_card_name(raw: &str) -> String {
     let mut folded = String::with_capacity(cleaned.len());
     let mut prev_space = false;
     for ch in cleaned.chars() {
-        if ch.is_whitespace() || ch == '\u{00a0}' || ch == '\u{200b}' {
+        if ef_core::spoiler_norm::is_control_or_invisible_char(ch) {
+            continue;
+        }
+        if ch.is_whitespace() || ch == '\u{00a0}' {
             if !prev_space && !folded.is_empty() {
                 folded.push(' ');
                 prev_space = true;
@@ -115,21 +118,11 @@ fn push_folded_char(out: &mut String, ch: char) {
 /// Canonical deterministic 64-bit FNV-1a digest over a decklist's normalized contents.
 #[must_use]
 pub fn fnv1a_deck_digest(deck: &ImportedDecklist) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let update = |h: &mut u64, bytes: &[u8]| {
-        for &b in bytes {
-            *h ^= u64::from(b);
-            *h = h.wrapping_mul(0x0100_0000_01b3);
-        }
-    };
-    let update_str = |h: &mut u64, s: &str| {
-        update(h, &(s.len() as u64).to_le_bytes());
-        update(h, s.as_bytes());
-    };
+    let mut hasher = ef_core::digest::Fnv1a64Hasher::new();
 
     if let Some(name) = &deck.deck_name {
-        update(hash_ref(&mut hash), b"N");
-        update_str(&mut hash, name);
+        hasher.write_bytes(b"N");
+        hasher.write_str(name);
     }
 
     for (tag, section) in [
@@ -139,28 +132,23 @@ pub fn fnv1a_deck_digest(deck: &ImportedDecklist) -> u64 {
         (b"SDB", DeckSection::Sideboard),
         (b"MYB", DeckSection::Maybeboard),
     ] {
-        update(&mut hash, tag);
+        hasher.write_bytes(tag);
         let entries = deck.section_entries(section);
-        update(&mut hash, &(entries.len() as u64).to_le_bytes());
+        hasher.write_u64(entries.len() as u64);
         for entry in entries {
-            update(&mut hash, &entry.quantity.to_le_bytes());
-            update_str(&mut hash, &entry.normalized_name);
-            update_str(&mut hash, entry.set_code.as_deref().unwrap_or(""));
-            update_str(&mut hash, entry.collector_number.as_deref().unwrap_or(""));
-            update(&mut hash, &[u8::from(entry.foil), u8::from(entry.etched)]);
-            update(&mut hash, &(entry.categories.len() as u64).to_le_bytes());
+            hasher.write_u32(entry.quantity);
+            hasher.write_str(&entry.normalized_name);
+            hasher.write_str(entry.set_code.as_deref().unwrap_or(""));
+            hasher.write_str(entry.collector_number.as_deref().unwrap_or(""));
+            hasher.write_bytes(&[u8::from(entry.foil), u8::from(entry.etched)]);
+            hasher.write_u64(entry.categories.len() as u64);
             for cat in &entry.categories {
-                update_str(&mut hash, cat);
+                hasher.write_str(cat);
             }
         }
     }
 
-    hash
-}
-
-#[inline]
-const fn hash_ref(h: &mut u64) -> &mut u64 {
-    h
+    hasher.finish()
 }
 
 /// Maps a category or zone label to a logical `DeckSection` if it names a deck zone.

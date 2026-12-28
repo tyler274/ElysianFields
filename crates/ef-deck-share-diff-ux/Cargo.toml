@@ -10,6 +10,7 @@ description = "Compact deterministic deck share codes (RFC 4648 base32 + IEEE CR
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

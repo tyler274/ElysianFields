@@ -4,12 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Pure-Rust MTG Arena-style decklist builder ViewModel, analytics, legality diagnostics, MTGA import/export, and Lobby Admin Rule-0 editor panel."
+description = "Pure-Rust MTG Arena-style decklist builder ViewModel, analytics, legality diagnostics, universal 13-format decklist import/export, and Lobby Admin Rule-0 editor panel."
 
 [lints]
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
+ef-decklist-import.workspace = true
 ef-mtg-deckbuilder.workspace = true
 ef-mtg-rules.workspace = true
 serde.workspace = true

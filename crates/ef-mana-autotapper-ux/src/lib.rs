@@ -11,6 +11,8 @@
 #![forbid(unsafe_code)]
 
 pub mod autotapper_cost_conservation_bounds;
+pub mod commander_autotap_solver;
+pub mod complex_cost_preview;
 pub mod digest;
 pub mod error;
 pub mod planner;
@@ -23,6 +25,16 @@ pub use autotapper_cost_conservation_bounds::{
     MAX_SOLVER_SOURCES, MinimalAutotapRequest, MinimalAutotapResult, SourcePriorityKind,
     commander_tax_pure, is_exact_payment_pure, solve_minimal_autotap,
     total_cost_with_commander_tax_pure, try_claim_source_slot_pure,
+};
+pub use commander_autotap_solver::{
+    AssignedTap, CommanderAutotapPlan, CommanderAutotapRequest, CommanderAutotapStatus,
+    CommanderManaAtom, CommanderManaCost, HoldUpReservation, MAX_SOLVER_NODES,
+    PENALTY_BROKEN_HOLD_UP_BASE, PENALTY_STARVED_COLOR, PENALTY_TWOBRID_GENERIC_OVERPAY,
+    PreviewWarningKind, PreviewWarningSeverity, RankedPaymentOption, RankedWarningBadge,
+    SourceLockMode, solve_commander_autotap, try_claim_source_bitmask, within_available_mana,
+};
+pub use complex_cost_preview::{
+    ComplexCostBreakdown, ComplexCostModifiers, plan_complex_commander_cost,
 };
 pub use digest::{fnv1a_64, json_digest};
 pub use error::AutoTapError;

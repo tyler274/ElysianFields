@@ -1,9 +1,9 @@
 use ef_deck_collection_manager::{
     Bracket, CardRole, Collection, Color, DeckCard, DeckCollectionManager, DeckDraft, DeckFilter,
-    ManagerError, MulliganPolicy, ShoppingListFormat, SplitMix64, check_ownership_gap,
-    estimate_bracket, export_shopping_list, fisher_yates_shuffle, fnv1a_deck_digest,
-    goldfish_opening_hand, normalize_card_name, showcase_deck_collection_manager,
-    showcase_deck_collection_manager_json, simulate_mulligans,
+    ManagerError, MulliganPolicy, ShoppingListFormat, SplitMix64, SplitMixGenRangeExt,
+    check_ownership_gap, estimate_bracket, export_shopping_list, fisher_yates_shuffle,
+    fnv1a_deck_digest, goldfish_opening_hand, normalize_card_name,
+    showcase_deck_collection_manager, showcase_deck_collection_manager_json, simulate_mulligans,
 };
 
 fn sample_commander_draft(name: &str) -> DeckDraft {
@@ -781,4 +781,147 @@ fn test_collection_digest_changes_on_mutation() {
     assert_ne!(d0, d1);
     mgr.add_collection_copies("Sol Ring", 0);
     assert_eq!(d1, mgr.digest());
+}
+
+#[test]
+fn test_all_user_facing_strings_are_ascii_safe() {
+    let brackets = [
+        Bracket::Exhibition1,
+        Bracket::Core2,
+        Bracket::Upgraded3,
+        Bracket::Optimized4,
+        Bracket::Cedh5,
+    ];
+    for bracket in brackets {
+        assert!(bracket.label().is_ascii(), "non-ASCII bracket label");
+        assert!(
+            bracket.description().is_ascii(),
+            "non-ASCII bracket description"
+        );
+        assert!(
+            bracket.to_string().is_ascii(),
+            "non-ASCII bracket display string"
+        );
+    }
+
+    for &color in Color::ALL {
+        assert!(color.code().is_ascii(), "non-ASCII color code");
+    }
+
+    let errors = [
+        ManagerError::EmptyDeckName,
+        ManagerError::EmptyFormat,
+        ManagerError::DeckNotFound("deck-0001".to_string()),
+        ManagerError::EmptyTag,
+        ManagerError::InvalidCardQuantity {
+            name: "Sol Ring".to_string(),
+        },
+        ManagerError::SerializeError("bad json".to_string()),
+        ManagerError::DeserializeError("eof".to_string()),
+    ];
+    for err in errors {
+        assert!(err.to_string().is_ascii(), "non-ASCII error display: {err}");
+    }
+
+    // Curly quotes normalize to clean ASCII equivalents.
+    assert_eq!(
+        normalize_card_name("\u{2018}Urza\u{2019}s\u{2019} \u{201C}Tower\u{201D}"),
+        "'urza's' \"tower\""
+    );
+
+    let mut mgr = DeckCollectionManager::new();
+    let id = mgr
+        .create_deck(sample_commander_draft("Ascii Check"))
+        .unwrap()
+        .id
+        .clone();
+    mgr.set_collection_card("Atraxa, Praetors' Voice", 0, Some(2500));
+
+    let est = mgr.estimate_deck_bracket(&id).unwrap();
+    for reason in &est.reasons {
+        assert!(reason.factor.is_ascii(), "non-ASCII reason factor");
+        assert!(reason.impact.is_ascii(), "non-ASCII reason impact");
+    }
+
+    for format in [
+        ShoppingListFormat::PlainText,
+        ShoppingListFormat::Csv,
+        ShoppingListFormat::Markdown,
+        ShoppingListFormat::Json,
+    ] {
+        let exported = mgr.export_deck_shopping_list(&id, format).unwrap();
+        assert!(
+            exported.is_ascii(),
+            "non-ASCII shopping list export for {format:?}"
+        );
+    }
+
+    let report = showcase_deck_collection_manager();
+    for row in &report.brackets {
+        assert!(row.deck_id.is_ascii());
+        assert!(row.deck_name.is_ascii());
+        assert!(row.label.is_ascii());
+    }
+    assert!(report.shopping_list_markdown.is_ascii());
+    assert!(showcase_deck_collection_manager_json().is_ascii());
+}
+
+#[test]
+fn test_deterministic_bracket_and_goldfish_snapshot_regression() {
+    let report = showcase_deck_collection_manager();
+    let report_again = showcase_deck_collection_manager();
+    assert_eq!(report, report_again);
+
+    let bracket_snapshot: Vec<(&str, u8, &str, u32)> = report
+        .brackets
+        .iter()
+        .map(|b| (b.deck_id.as_str(), b.bracket, b.label.as_str(), b.score))
+        .collect();
+    assert_eq!(
+        bracket_snapshot,
+        vec![
+            ("deck-0001", 1, "Exhibition (Bracket 1)", 0),
+            ("deck-0002", 3, "Upgraded (Bracket 3)", 35),
+            ("deck-0003", 5, "cEDH (Bracket 5)", 225),
+        ]
+    );
+
+    assert_eq!(report.vault_revision, 12);
+    assert_eq!(report.vault_digest, 7_133_960_227_159_162_860);
+    assert_eq!(report.goldfish.seed, 0xEF67_2026_u64);
+    assert_eq!(report.goldfish.iterations, 500);
+    assert_eq!(report.goldfish.digest, 2_460_489_057_244_501_917);
+    assert_eq!(report.gap_report.digest, 15_845_621_264_267_416_844);
+    assert_eq!(report.gap_report.total_required, 45);
+    assert_eq!(report.gap_report.total_owned, 38);
+    assert_eq!(report.gap_report.total_missing, 7);
+    assert_eq!(report.gap_report.completion_bps, 8_444);
+
+    let mut mgr = DeckCollectionManager::new();
+    let id = mgr
+        .create_deck(sample_commander_draft("Snapshot Deck"))
+        .unwrap()
+        .id
+        .clone();
+    let deck = mgr.get_deck(&id).unwrap();
+    let hand_keep = goldfish_opening_hand(deck, 0x2026_1226_u64, 0);
+    let hand_mull1 = goldfish_opening_hand(deck, 0x2026_1226_u64, 1);
+    assert_eq!(hand_keep, goldfish_opening_hand(deck, 0x2026_1226_u64, 0));
+    assert_eq!(hand_mull1, goldfish_opening_hand(deck, 0x2026_1226_u64, 1));
+    assert_eq!(hand_keep.opening_drawn, hand_mull1.opening_drawn);
+    assert_eq!(hand_mull1.kept_hand.len(), 6);
+    assert_eq!(hand_mull1.bottomed.len(), 1);
+    assert_eq!(
+        hand_keep.kept_hand,
+        vec![
+            "Swamp",
+            "Swamp",
+            "Island",
+            "Forest",
+            "Island",
+            "Plains",
+            "Swords to Plowshares",
+        ]
+    );
+    assert_eq!(hand_mull1.bottomed, vec!["Swamp"]);
 }

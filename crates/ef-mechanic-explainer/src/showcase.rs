@@ -43,7 +43,7 @@ pub fn showcase_mechanic_explainer() -> ExplainerShowcase {
 
     let sample_rejection = explainer.explain_rejection(
         crate::types::RejectionCode::Turn1BetrayalBlocked,
-        Some("PVPVE Pod — Turn 1"),
+        Some("PVPVE Pod \u{2014} Turn 1"),
     );
 
     ExplainerShowcase {

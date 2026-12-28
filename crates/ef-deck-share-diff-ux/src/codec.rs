@@ -50,10 +50,10 @@ pub const MAX_CARD_QUANTITY: u16 = 250;
 /// Produces a validated, deterministically sorted [`DeckSnapshot`] with
 /// duplicate `(section, normalized_name)` entries coalesced by summing quantities.
 pub fn canonicalize_deck(deck: &DeckSnapshot) -> Result<DeckSnapshot, ShareDiffError> {
-    let trimmed_name = deck.name.trim();
-    if trimmed_name.len() > MAX_DECK_NAME_BYTES {
+    let clean_deck_name = collapse_whitespace(&deck.name);
+    if clean_deck_name.len() > MAX_DECK_NAME_BYTES {
         return Err(ShareDiffError::DeckNameTooLong {
-            actual: trimmed_name.len(),
+            actual: clean_deck_name.len(),
             max: MAX_DECK_NAME_BYTES,
         });
     }
@@ -121,6 +121,12 @@ pub fn canonicalize_deck(deck: &DeckSnapshot) -> Result<DeckSnapshot, ShareDiffE
                 existing.pips.c.max(card.pips.c),
             );
         } else {
+            if merged.len() >= MAX_ENTRIES {
+                return Err(ShareDiffError::TooManyEntries {
+                    actual: merged.len().saturating_add(1),
+                    max: MAX_ENTRIES,
+                });
+            }
             merged.insert(
                 key,
                 DeckCard {
@@ -135,15 +141,8 @@ pub fn canonicalize_deck(deck: &DeckSnapshot) -> Result<DeckSnapshot, ShareDiffE
         }
     }
 
-    if merged.len() > MAX_ENTRIES {
-        return Err(ShareDiffError::TooManyEntries {
-            actual: merged.len(),
-            max: MAX_ENTRIES,
-        });
-    }
-
     Ok(DeckSnapshot {
-        name: trimmed_name.to_string(),
+        name: clean_deck_name,
         format: deck.format,
         declared_bracket: deck.declared_bracket,
         commander_color_identity: deck.commander_color_identity,

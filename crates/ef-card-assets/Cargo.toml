@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Pure-Rust headless 2D (SVG/PNG/PoT atlas), 3D (glTF 2.0 GLB card slabs and 4-bone summon proxies + hosiery sidecars), and Audio (PCM WAV SFX/stingers) card asset generator."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-asset-pipeline = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
 ef-hsr-sets = { workspace = true }

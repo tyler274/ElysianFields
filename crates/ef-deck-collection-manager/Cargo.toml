@@ -10,6 +10,7 @@ description = "Deterministic Commander deck vault, Power-Level Bracket 1-5 estim
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

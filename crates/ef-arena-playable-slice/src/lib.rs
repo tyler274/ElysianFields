@@ -4,9 +4,15 @@
 //! 5-profile WCAG accessibility narration, 3D summon triggers, and statically verified
 //! ECS wave scheduling.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod schedule_audit;
 pub mod session;
+pub mod slice_turn_and_legal_action_bounds;
 pub mod swarm_clarity;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::ArenaPlayableSliceBevyPlugin;
 
 use ef_arena_telemetry_hud::TelemetryHudError;
 use ef_ecs_verifier::VerifierError;
@@ -21,9 +27,16 @@ pub use schedule_audit::{
     build_unsynced_slice_hazard_probe, run_bevy_wave_execution_check, run_playable_schedule_audit,
 };
 pub use session::{
-    DEFAULT_PLAYER_NAME, DEFAULT_SLICE_SEED, MatchTableFrameSummary, PlayableSessionReport,
-    SlicePhase, TutorialWalkthroughSummary, build_playable_table_frame, run_playable_arena_session,
-    run_tutorial_walkthrough,
+    DEFAULT_PLAYER_NAME, DEFAULT_SLICE_SEED, MAX_PLAYABLE_FRAME_TOKENS, MatchTableFrameSummary,
+    PlayableSessionReport, SlicePhase, TutorialWalkthroughSummary, build_playable_table_frame,
+    run_playable_arena_session, run_tutorial_walkthrough,
+};
+pub use slice_turn_and_legal_action_bounds::{
+    DEFAULT_SLICE_STARTING_LIFE, DEFAULT_SLICE_TURN_CAP, MAX_SLICE_HAND_SIZE, MAX_SLICE_LIFE,
+    MAX_SLICE_TURNS, MIN_SLICE_LIFE, SLICE_BOUNDS_KANI_HARNESS_COUNT, SLICE_DEFAULT_HAND_LIMIT,
+    SliceBoundsError, apply_life_delta_clamped_pure, clamp_hand_size_pure, clamp_life_total_pure,
+    clamp_slice_turn_cap_pure, validate_hand_size_pure, validate_legal_action_index_pure,
+    validate_slice_turn_pure,
 };
 pub use swarm_clarity::{
     SWARM_BRIDGE_FRAMES, SWARM_FOIL_COUNT, SWARM_STRAND_COUNT, SWARM_TOKEN_COUNT, SWARM_VFX_COUNT,
@@ -78,14 +91,6 @@ pub struct PlayableArenaSliceReport {
     pub report_digest: u64,
 }
 
-/// Shared deterministic FNV-1a 64-bit streaming mixer.
-pub(crate) fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
-    for &byte in bytes {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(0x0100_0000_01b3_u64);
-    }
-}
-
 /// Run the full deterministic playable arena slice showcase covering:
 /// 1. Onboarding -> tutorial hand-holding -> live match -> victory -> rematch loop.
 /// 2. 1,000-token GPU swarm ping-pong soak + 5 WCAG profiles + loop-stack compression + 3D summons.
@@ -124,17 +129,14 @@ pub fn run_playable_arena_slice_showcase() -> Result<PlayableArenaSliceReport, P
 
     let all_checks_passed = session_ok && swarm_ok && schedule_ok;
 
-    let mut report_digest = 0xcbf2_9ce4_8422_2325_u64;
-    fnv1a_update(&mut report_digest, &session.session_digest.to_le_bytes());
-    fnv1a_update(
-        &mut report_digest,
-        &swarm_clarity.bridge_digest.to_le_bytes(),
-    );
-    fnv1a_update(
-        &mut report_digest,
-        &schedule_audit.audit_digest.to_le_bytes(),
-    );
-    fnv1a_update(&mut report_digest, &[u8::from(all_checks_passed)]);
+    let mut report_digest = ef_core::digest::FNV1A_OFFSET_BASIS_64;
+    report_digest =
+        ef_core::digest::fnv1a_64_update(report_digest, &session.session_digest.to_le_bytes());
+    report_digest =
+        ef_core::digest::fnv1a_64_update(report_digest, &swarm_clarity.bridge_digest.to_le_bytes());
+    report_digest =
+        ef_core::digest::fnv1a_64_update(report_digest, &schedule_audit.audit_digest.to_le_bytes());
+    report_digest = ef_core::digest::fnv1a_64_update(report_digest, &[u8::from(all_checks_passed)]);
 
     Ok(PlayableArenaSliceReport {
         session,
@@ -147,8 +149,7 @@ pub fn run_playable_arena_slice_showcase() -> Result<PlayableArenaSliceReport, P
 
 /// Serialize [`run_playable_arena_slice_showcase`] as deterministic pretty-printed JSON.
 pub fn run_playable_arena_slice_showcase_json() -> Result<String, serde_json::Error> {
-    let report = run_playable_arena_slice_showcase()
-        .expect("canonical playable arena slice showcase must succeed");
+    let report = run_playable_arena_slice_showcase().map_err(serde::ser::Error::custom)?;
     serde_json::to_string_pretty(&report)
 }
 

@@ -186,15 +186,15 @@ impl ManaPool {
         }
     }
 
-    /// Total mana across all colors and colorless.
+    /// Total mana across all colors and colorless (saturating on overflow).
     #[must_use]
     pub const fn total(&self) -> u32 {
         self.amounts[0]
-            + self.amounts[1]
-            + self.amounts[2]
-            + self.amounts[3]
-            + self.amounts[4]
-            + self.amounts[5]
+            .saturating_add(self.amounts[1])
+            .saturating_add(self.amounts[2])
+            .saturating_add(self.amounts[3])
+            .saturating_add(self.amounts[4])
+            .saturating_add(self.amounts[5])
     }
 
     /// Returns true if the pool contains no mana.

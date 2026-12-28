@@ -21,8 +21,9 @@ use ef_gpu_ecs_swarms::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::PlayableSliceError;
 use crate::session::build_playable_table_frame;
-use crate::{PlayableSliceError, fnv1a_update};
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 
 /// Target token swarm size for the clarity bridge stress check.
 pub const SWARM_TOKEN_COUNT: u32 = 1_000;
@@ -322,7 +323,7 @@ pub fn run_swarm_clarity_bridge() -> Result<SwarmClarityBridgeReport, PlayableSl
                 )?;
                 active_tokens.push(id);
                 seed_cursor = seed_cursor.wrapping_add(1);
-                spawned_this_frame += 1;
+                spawned_this_frame = spawned_this_frame.saturating_add(1);
             }
             for _ in 0..16_u32 {
                 let id = ecs.spawn(
@@ -331,7 +332,7 @@ pub fn run_swarm_clarity_bridge() -> Result<SwarmClarityBridgeReport, PlayableSl
                 )?;
                 active_vfx.push(id);
                 seed_cursor = seed_cursor.wrapping_add(1);
-                spawned_this_frame += 1;
+                spawned_this_frame = spawned_this_frame.saturating_add(1);
             }
         }
         if frame % 3 == 1 {
@@ -371,12 +372,12 @@ pub fn run_swarm_clarity_bridge() -> Result<SwarmClarityBridgeReport, PlayableSl
 
         let live_after = ecs.live_counts();
         let cpu_overhead_bps = 75_u32
-            + (spawned_this_frame / 2)
-            + if (flags & FRAME_STAT_FLAG_SYNC_BARRIER) != 0 {
+            .saturating_add(spawned_this_frame / 2)
+            .saturating_add(if (flags & FRAME_STAT_FLAG_SYNC_BARRIER) != 0 {
                 30
             } else {
                 0
-            };
+            });
         max_cpu_overhead_bps = max_cpu_overhead_bps.max(cpu_overhead_bps);
 
         let _slot = ring.push(FrameStatGpu {
@@ -419,23 +420,20 @@ pub fn run_swarm_clarity_bridge() -> Result<SwarmClarityBridgeReport, PlayableSl
     let summon_bridge = run_summon_bridge(SWARM_TOKEN_COUNT)?;
     let cpu_overhead_under_5pct = max_cpu_overhead_bps < MAX_CPU_OVERHEAD_BPS;
 
-    let mut bridge_digest = 0xcbf2_9ce4_8422_2325_u64;
-    fnv1a_update(&mut bridge_digest, &SWARM_TOKEN_COUNT.to_le_bytes());
-    fnv1a_update(&mut bridge_digest, &SWARM_VFX_COUNT.to_le_bytes());
-    fnv1a_update(&mut bridge_digest, &ecs.total_reclaimed().to_le_bytes());
-    fnv1a_update(&mut bridge_digest, &ecs.total_live_entities().to_le_bytes());
-    fnv1a_update(&mut bridge_digest, &ring.digest().to_le_bytes());
-    fnv1a_update(
-        &mut bridge_digest,
-        &arena_audit.peak_live_bytes.to_le_bytes(),
-    );
-    fnv1a_update(&mut bridge_digest, &[u8::from(all_wcag_profiles_passed)]);
-    fnv1a_update(
-        &mut bridge_digest,
+    let mut bridge_digest = FNV1A_OFFSET_BASIS_64;
+    bridge_digest = fnv1a_64_update(bridge_digest, &SWARM_TOKEN_COUNT.to_le_bytes());
+    bridge_digest = fnv1a_64_update(bridge_digest, &SWARM_VFX_COUNT.to_le_bytes());
+    bridge_digest = fnv1a_64_update(bridge_digest, &ecs.total_reclaimed().to_le_bytes());
+    bridge_digest = fnv1a_64_update(bridge_digest, &ecs.total_live_entities().to_le_bytes());
+    bridge_digest = fnv1a_64_update(bridge_digest, &ring.digest().to_le_bytes());
+    bridge_digest = fnv1a_64_update(bridge_digest, &arena_audit.peak_live_bytes.to_le_bytes());
+    bridge_digest = fnv1a_64_update(bridge_digest, &[u8::from(all_wcag_profiles_passed)]);
+    bridge_digest = fnv1a_64_update(
+        bridge_digest,
         &(summon_bridge.summon_triggered_count as u64).to_le_bytes(),
     );
-    fnv1a_update(
-        &mut bridge_digest,
+    bridge_digest = fnv1a_64_update(
+        bridge_digest,
         &summon_bridge.total_tokens_represented.to_le_bytes(),
     );
 

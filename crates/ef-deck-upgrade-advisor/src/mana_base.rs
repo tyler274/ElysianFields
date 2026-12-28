@@ -57,24 +57,29 @@ pub fn audit_mana_base_with_resolver(
                     colorless_only_lands = colorless_only_lands.saturating_add(qty);
                 } else {
                     for c in produced {
-                        *land_sources.entry(c).or_insert(0) += qty;
+                        let slot: &mut u32 = land_sources.entry(c).or_insert(0);
+                        *slot = slot.saturating_add(qty);
                     }
                 }
             } else {
                 // Count colored mana pips in the spell's cost.
                 if !rec.catalog_entry.color_pips.is_empty() {
                     for (&color, &count) in &rec.catalog_entry.color_pips {
-                        *spell_pips.entry(color).or_insert(0) += count.saturating_mul(qty);
+                        let slot: &mut u32 = spell_pips.entry(color).or_insert(0);
+                        *slot = slot.saturating_add(count.saturating_mul(qty));
                     }
                 } else {
                     for &sym in &rec.mana_cost.symbols {
                         match sym {
                             ManaSymbol::Colored(c) | ManaSymbol::Phyrexian(c) => {
-                                *spell_pips.entry(c).or_insert(0) += qty;
+                                let slot: &mut u32 = spell_pips.entry(c).or_insert(0);
+                                *slot = slot.saturating_add(qty);
                             }
                             ManaSymbol::Hybrid(a, b) => {
-                                *spell_pips.entry(a).or_insert(0) += qty;
-                                *spell_pips.entry(b).or_insert(0) += qty;
+                                let slot_a: &mut u32 = spell_pips.entry(a).or_insert(0);
+                                *slot_a = slot_a.saturating_add(qty);
+                                let slot_b: &mut u32 = spell_pips.entry(b).or_insert(0);
+                                *slot_b = slot_b.saturating_add(qty);
                             }
                             ManaSymbol::Generic(_)
                             | ManaSymbol::Colorless
@@ -89,14 +94,16 @@ pub fn audit_mana_base_with_resolver(
                     let produced =
                         effective_produced_colors(&rec.mana_production, commander_identity);
                     for c in produced {
-                        *nonland_sources.entry(c).or_insert(0) += qty;
+                        let slot: &mut u32 = nonland_sources.entry(c).or_insert(0);
+                        *slot = slot.saturating_add(qty);
                     }
                 }
             }
         } else if is_known_basic_land_name(name) {
             land_count = land_count.saturating_add(qty);
             if let Some(c) = basic_land_color(name) {
-                *land_sources.entry(c).or_insert(0) += qty;
+                let slot: &mut u32 = land_sources.entry(c).or_insert(0);
+                *slot = slot.saturating_add(qty);
             } else {
                 colorless_only_lands = colorless_only_lands.saturating_add(qty);
             }
@@ -106,7 +113,7 @@ pub fn audit_mana_base_with_resolver(
     let total_colored_pips: u32 = Color::ALL
         .iter()
         .map(|c| spell_pips.get(c).copied().unwrap_or(0))
-        .sum();
+        .fold(0u32, u32::saturating_add);
     let total_colored_source_slots: u32 = Color::ALL
         .iter()
         .map(|c| {
@@ -116,7 +123,7 @@ pub fn audit_mana_base_with_resolver(
                 .unwrap_or(0)
                 .saturating_add(nonland_sources.get(c).copied().unwrap_or(0))
         })
-        .sum();
+        .fold(0u32, u32::saturating_add);
 
     let mut balances = Vec::with_capacity(Color::ALL.len());
     let mut findings = Vec::new();

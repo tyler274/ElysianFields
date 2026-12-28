@@ -163,7 +163,7 @@ pub fn compute_frame_layout_report(
     oracle_text: &str,
 ) -> Result<CardFrameLayoutReport, CardFrameBoundsError> {
     validate_frame_boxes_non_overlapping(&boxes)?;
-    let oracle_text_len = oracle_text.len();
+    let oracle_text_len = oracle_text.chars().count();
     let (oracle_font_tenths_pt, fits_without_truncation) =
         select_oracle_font_tenths_pt_pure(oracle_text_len);
     let oracle_capacity_chars = estimate_oracle_capacity_chars_pure(oracle_font_tenths_pt);

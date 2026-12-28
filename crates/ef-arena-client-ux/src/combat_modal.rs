@@ -58,7 +58,7 @@ impl BlockerOrderEntry {
     /// Remaining toughness before taking combat damage from this attacker.
     #[must_use]
     pub fn remaining_toughness(&self) -> i32 {
-        (self.toughness - self.damage_marked).max(0)
+        self.toughness.saturating_sub(self.damage_marked).max(0)
     }
 
     /// Minimum lethal damage required from an attacker with the given [`AttackerDamageProfile`].
@@ -198,7 +198,7 @@ impl BlockerOrderModal {
         else {
             return false;
         };
-        if idx + 1 >= self.ordered_blockers.len() {
+        if idx.saturating_add(1) >= self.ordered_blockers.len() {
             return false;
         }
         self.ordered_blockers.swap(idx, idx + 1);
@@ -259,14 +259,14 @@ impl BlockerOrderModal {
         for (idx, blocker) in self.ordered_blockers.iter().enumerate() {
             let lethal = blocker.lethal_required(self.profile);
             let assigned = if let Some(manual) = self.manual_overrides.get(&blocker.blocker_id) {
-                (*manual).min(remaining)
+                (*manual).max(0).min(remaining)
             } else if idx == last_idx && !self.profile.has_trample() {
                 // Without trample, CR 510.1c assigns all leftover combat damage to blockers.
                 remaining
             } else {
                 lethal.min(remaining)
             };
-            remaining -= assigned;
+            remaining = remaining.saturating_sub(assigned);
             slots.push(BlockerDamageSlot {
                 blocker_id: blocker.blocker_id,
                 name: blocker.name.clone(),
@@ -287,7 +287,7 @@ impl BlockerOrderModal {
             } else {
                 0
             };
-        let unassigned_power = (remaining - trample_spillover).max(0);
+        let unassigned_power = remaining.saturating_sub(trample_spillover).max(0);
 
         // CR 510.1c legality check: no blocker may receive damage before earlier blockers are lethal.
         let mut seen_non_lethal = false;

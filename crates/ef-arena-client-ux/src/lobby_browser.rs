@@ -1,6 +1,7 @@
 //! Dedicated server lobby browser ViewModel: room filtering, password prompt modal,
 //! create-room form validation, and refresh/join/spectate flows.
 
+use ef_core::spoiler_norm::{is_control_or_invisible_char, strip_control_and_invisible};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ArenaClientUxError;
@@ -201,7 +202,9 @@ impl LobbyFilter {
         if self.public_only && room.requires_password() {
             return false;
         }
-        let query = self.search_query.trim().to_ascii_lowercase();
+        let query = strip_control_and_invisible(&self.search_query)
+            .trim()
+            .to_ascii_lowercase();
         if query.is_empty() {
             return true;
         }
@@ -287,13 +290,16 @@ pub struct CreateRoomRequest {
 impl CreateRoomForm {
     /// Validates form fields and produces a normalized [`CreateRoomRequest`].
     pub fn build_request(&self) -> Result<CreateRoomRequest, ArenaClientUxError> {
-        let name = self.name.trim();
-        if name.len() < 3 || name.len() > 48 {
+        let cleaned_name = strip_control_and_invisible(&self.name);
+        let name = cleaned_name.trim();
+        let name_chars = name.chars().count();
+        if !(3..=48).contains(&name_chars) {
             return Err(ArenaClientUxError::InvalidRoomConfig {
                 reason: "Room name must be between 3 and 48 characters.".to_string(),
             });
         }
-        let preset = self.rule_zero_preset.trim();
+        let cleaned_preset = strip_control_and_invisible(&self.rule_zero_preset);
+        let preset = cleaned_preset.trim();
         if preset.is_empty() {
             return Err(ArenaClientUxError::InvalidRoomConfig {
                 reason: "Rule-0 preset cannot be empty.".to_string(),
@@ -310,13 +316,25 @@ impl CreateRoomForm {
                     .to_string(),
             });
         }
+        if self.password.chars().any(is_control_or_invisible_char) {
+            return Err(ArenaClientUxError::InvalidRoomConfig {
+                reason: "Room password must not contain control or invisible characters."
+                    .to_string(),
+            });
+        }
         let trimmed_password = self.password.trim();
         let password = if trimmed_password.is_empty() {
             None
         } else {
-            if trimmed_password.len() < 4 {
+            let pw_chars = trimmed_password.chars().count();
+            if pw_chars < 4 {
                 return Err(ArenaClientUxError::InvalidRoomConfig {
                     reason: "Room password must be at least 4 characters when set.".to_string(),
+                });
+            }
+            if pw_chars > 128 {
+                return Err(ArenaClientUxError::InvalidRoomConfig {
+                    reason: "Room password must not exceed 128 characters.".to_string(),
                 });
             }
             Some(trimmed_password.to_string())

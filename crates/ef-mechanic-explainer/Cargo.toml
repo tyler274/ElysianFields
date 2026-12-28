@@ -10,6 +10,7 @@ description = "Offline MTG and HSR mechanic explainer, contextual hover tooltip 
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

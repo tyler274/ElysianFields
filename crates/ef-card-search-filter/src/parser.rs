@@ -10,6 +10,9 @@ use crate::error::{QuerySpan, QuerySyntaxError, QuerySyntaxErrorKind};
 use crate::lexer::{Token, TokenKind, tokenize};
 use crate::types::{ColorSet, ColorTarget, CompareOp, IsFlag, QueryAst, QueryPredicate, Rarity};
 
+/// Maximum recursion depth accepted by [`parse_query`] for nested parentheses and unary `-`.
+pub const MAX_PARSER_RECURSION_DEPTH: usize = 64;
+
 /// Parses a Scryfall-syntax query string into a deterministic [`QueryAst`].
 ///
 /// Empty or whitespace-only queries parse to [`QueryAst::MatchAll`].
@@ -24,6 +27,7 @@ pub fn parse_query(input: &str) -> Result<QueryAst, QuerySyntaxError> {
         input,
         tokens,
         pos: 0,
+        depth: 0,
     };
     let expr = parser.parse_or()?;
 
@@ -44,9 +48,27 @@ struct Parser<'a> {
     input: &'a str,
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
+    fn enter_nested(&mut self, span: QuerySpan) -> Result<(), QuerySyntaxError> {
+        if self.depth >= MAX_PARSER_RECURSION_DEPTH {
+            return Err(QuerySyntaxError::new(
+                QuerySyntaxErrorKind::UnexpectedToken {
+                    token: "<max depth exceeded>".to_owned(),
+                },
+                span,
+                self.input,
+            ));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave_nested(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos)
     }
@@ -156,8 +178,10 @@ impl<'a> Parser<'a> {
                     self.input,
                 ));
             }
-            let inner = self.parse_unary()?;
-            return Ok(QueryAst::Not(Box::new(inner)));
+            self.enter_nested(minus_tok.span)?;
+            let inner = self.parse_unary();
+            self.leave_nested();
+            return Ok(QueryAst::Not(Box::new(inner?)));
         }
 
         self.parse_primary()
@@ -191,7 +215,10 @@ impl<'a> Parser<'a> {
                         self.input,
                     ));
                 }
-                let inner = self.parse_or()?;
+                self.enter_nested(tok.span)?;
+                let inner = self.parse_or();
+                self.leave_nested();
+                let inner = inner?;
                 match self.bump() {
                     Some(close) if close.kind == TokenKind::RParen => Ok(inner),
                     _ => Err(QuerySyntaxError::new(

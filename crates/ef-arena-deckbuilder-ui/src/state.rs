@@ -1,7 +1,13 @@
-//! Pure-Rust deterministic reducer and ViewModel for the MTG Arena–style decklist builder.
+//! Pure-Rust deterministic reducer and ViewModel for the MTG Arena-style decklist builder.
 
 use std::collections::BTreeMap;
 
+use ef_core::spoiler_norm::strip_control_and_invisible;
+use ef_decklist_import::{
+    DeckEntry as ImportDeckEntry, DeckSection as ImportDeckSection, DecklistFormat,
+    FormatDetection, ImportedDecklist, detect_format as detect_universal_format,
+    export_decklist as export_universal_decklist, import_decklist as import_universal_decklist,
+};
 use ef_mtg_deckbuilder::{
     CardCatalogSnapshot, CatalogCardEntry, DeckEntry, DeckList, Rarity, export_decklist,
     is_basic_land_name, parse_decklist,
@@ -17,9 +23,35 @@ use crate::rule0::{
 use crate::view::{
     ActiveDeckView, CardLegalityBadge, CardTypeCounts, CollectionFilter, CollectionRowView,
     CollectionSort, ColorPipCounts, DeckAnalyticsView, DeckCountIndicator, DeckPaneSection,
-    DeckRowView, DiagnosticJumpTarget, DiagnosticSeverity, LegalityDiagnosticItem, LegalityFilter,
-    LegalitySummaryView, SavedDeckStore,
+    DeckRowView, DeckbuilderView, DiagnosticJumpTarget, DiagnosticSeverity, LegalityDiagnosticItem,
+    LegalityFilter, LegalitySummaryView, SavedDeckStore,
 };
+
+/// Maximum byte length for user-facing diagnostic and error messages.
+pub const MAX_DECKBUILDER_DIAG_BYTES: usize = 256;
+
+/// Maximum number of non-fatal import warnings retained on deckbuilder state.
+pub const MAX_IMPORT_WARNINGS: usize = 64;
+
+/// Maps control and non-ASCII characters to `'?'` and truncates safely at `max_bytes`.
+fn sanitize_ascii_diag(raw: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_bytes));
+    for ch in raw.chars() {
+        if out.len() >= max_bytes {
+            break;
+        }
+        if ch.is_ascii() && (' '..='~').contains(&ch) {
+            out.push(ch);
+        } else {
+            out.push('?');
+        }
+    }
+    out
+}
+
+const fn default_export_format() -> DecklistFormat {
+    DecklistFormat::MtgaText
+}
 
 /// Inputs dispatched from a GUI shell (desktop, Bevy, or web/wasm) into [`DeckbuilderState::apply`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +176,23 @@ pub enum DeckbuilderInput {
         /// Raw multi-line decklist text.
         text: String,
     },
+    /// Import a decklist in any of the 13 supported internet formats via `ef-decklist-import`.
+    ImportUniversalDecklist {
+        /// Raw decklist payload (plain text, CSV, JSON, or XML).
+        text: String,
+        /// Optional explicit format hint; when `None`, the format is auto-detected.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        format_hint: Option<DecklistFormat>,
+    },
     /// Export the active deck as canonical MTGA/Commander plain text.
     ExportMtgaText,
+    /// Export the active deck in the currently selected [`DeckbuilderState::export_format`].
+    ExportCurrentFormat,
+    /// Select the target export format used for previews and universal exports.
+    SetExportFormat {
+        /// Desired export format.
+        format: DecklistFormat,
+    },
     /// Save the active deck into the JSON store (updates active ID or inserts new).
     SaveCurrentDeck,
     /// Save the active deck into the JSON store under a new explicit name.
@@ -297,10 +344,15 @@ pub enum DeckbuilderAction {
         /// User-friendly error message.
         message: String,
     },
-    /// Active deck exported to canonical MTGA plain text.
+    /// Active deck exported to canonical MTGA plain text or selected universal format.
     DeckExported {
-        /// Serialized plain-text decklist.
+        /// Serialized decklist payload.
         text: String,
+    },
+    /// Active decklist export target format changed.
+    ExportFormatChanged {
+        /// Newly selected export format.
+        format: DecklistFormat,
     },
     /// Saved deck store updated.
     SavedDeckUpdated {
@@ -361,7 +413,7 @@ pub enum DeckbuilderAction {
     },
 }
 
-/// Complete pure-Rust ViewModel state for the MTG Arena–style Deckbuilder & Rule-0 Editor.
+/// Complete pure-Rust ViewModel state for the MTG Arena-style Deckbuilder & Rule-0 Editor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeckbuilderState {
     /// Currently selected format.
@@ -395,6 +447,15 @@ pub struct DeckbuilderState {
     /// Last user-facing import/export error banner, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// Auto-detected (or hinted) source format from the most recent decklist import.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_import_format: Option<DecklistFormat>,
+    /// Non-fatal warnings emitted by the most recent decklist import.
+    #[serde(default)]
+    pub import_warnings: Vec<String>,
+    /// Active target format for decklist exports and previews.
+    #[serde(default = "default_export_format")]
+    pub export_format: DecklistFormat,
     /// Lobby Admin Rule-0 editor state.
     pub rule0_editor: Rule0EditorState,
     /// Saved custom decks JSON store.
@@ -428,6 +489,9 @@ impl DeckbuilderState {
             active_section: DeckPaneSection::Mainboard,
             focused_card: None,
             last_error: None,
+            detected_import_format: None,
+            import_warnings: Vec::new(),
+            export_format: DecklistFormat::MtgaText,
             rule0_editor: Rule0EditorState::new(lobby_id, format, role),
             saved_decks: SavedDeckStore::new(),
             analytics: DeckAnalyticsView::default(),
@@ -446,6 +510,7 @@ impl DeckbuilderState {
                 self.rule0_editor.overrides = Rule0OverridePayload::from_format_defaults(format);
                 self.rule0_editor.active_preset = None;
                 self.rule0_editor.has_uncommitted_changes = false;
+                self.last_error = None;
                 self.recompute_derived();
                 vec![DeckbuilderAction::FormatChanged { format }]
             }
@@ -455,7 +520,7 @@ impl DeckbuilderState {
                 vec![self.deck_updated_action()]
             }
             DeckbuilderInput::SetSearchText { text } => {
-                self.filter.search_text = text;
+                self.filter.search_text = strip_control_and_invisible(&text);
                 Vec::new()
             }
             DeckbuilderInput::ToggleColorPip { color } => {
@@ -670,9 +735,20 @@ impl DeckbuilderState {
                 self.handle_diagnostic_click(issue_id)
             }
             DeckbuilderInput::ImportMtgaText { text } => self.handle_mtga_import(&text),
+            DeckbuilderInput::ImportUniversalDecklist { text, format_hint } => {
+                self.handle_universal_import(&text, format_hint)
+            }
             DeckbuilderInput::ExportMtgaText => {
                 let text = self.export_mtga_text();
                 vec![DeckbuilderAction::DeckExported { text }]
+            }
+            DeckbuilderInput::ExportCurrentFormat => {
+                let text = self.export_current_format();
+                vec![DeckbuilderAction::DeckExported { text }]
+            }
+            DeckbuilderInput::SetExportFormat { format } => {
+                self.export_format = format;
+                vec![DeckbuilderAction::ExportFormatChanged { format }]
             }
             DeckbuilderInput::SaveCurrentDeck => {
                 let name = self.deck_name.clone();
@@ -871,6 +947,64 @@ impl DeckbuilderState {
     #[must_use]
     pub fn export_mtga_text(&self) -> String {
         export_decklist(&self.to_decklist())
+    }
+
+    /// Auto-detects the internet decklist format of `text`.
+    #[must_use]
+    pub fn detect_import_format(text: &str) -> FormatDetection {
+        detect_universal_format(text)
+    }
+
+    /// Projects the active deck into the canonical `ef-decklist-import` [`ImportedDecklist`] IR.
+    #[must_use]
+    pub fn to_imported_decklist(&self) -> ImportedDecklist {
+        let mut imported = ImportedDecklist::new(self.export_format, 100);
+        let trimmed_name = self.deck_name.trim();
+        if !trimmed_name.is_empty() {
+            imported.deck_name = Some(trimmed_name.to_owned());
+        }
+        let map_entry = |entry: &DeckEntry| {
+            let mut out = ImportDeckEntry::new(entry.quantity, entry.name.clone());
+            out.set_code.clone_from(&entry.set_code);
+            out.collector_number.clone_from(&entry.collector_number);
+            out
+        };
+        for cmd in self.commander.iter().chain(self.partner_commander.iter()) {
+            imported.push_entry(ImportDeckSection::Commander, map_entry(cmd));
+        }
+        for entry in &self.mainboard {
+            imported.push_entry(ImportDeckSection::Mainboard, map_entry(entry));
+        }
+        for entry in &self.sideboard {
+            imported.push_entry(ImportDeckSection::Sideboard, map_entry(entry));
+        }
+        imported.recompute_digest();
+        imported
+    }
+
+    /// Exports the active deck into any of the 13 supported internet decklist formats.
+    #[must_use]
+    pub fn export_decklist(&self, format: DecklistFormat) -> String {
+        export_universal_decklist(&self.to_imported_decklist(), format)
+    }
+
+    /// Exports the active deck using [`Self::export_format`].
+    #[must_use]
+    pub fn export_current_format(&self) -> String {
+        self.export_decklist(self.export_format)
+    }
+
+    /// Builds a read-only [`DeckbuilderView`] snapshot including import/export metadata.
+    #[must_use]
+    pub fn view(&self) -> DeckbuilderView {
+        DeckbuilderView {
+            active_deck: self.active_deck_view(),
+            analytics: self.analytics.clone(),
+            legality: self.legality.clone(),
+            detected_import_format: self.detected_import_format,
+            import_warnings: self.import_warnings.clone(),
+            export_format: self.export_format,
+        }
     }
 
     /// Returns the filtered and deterministically sorted collection browser rows.
@@ -1127,7 +1261,10 @@ impl DeckbuilderState {
                         Some(*line_number)
                     }
                 };
-                let message = format!("Could not import decklist: {err}");
+                let message = sanitize_ascii_diag(
+                    &format!("Could not import decklist: {err}"),
+                    MAX_DECKBUILDER_DIAG_BYTES,
+                );
                 self.last_error = Some(message.clone());
                 return vec![DeckbuilderAction::ImportFailed {
                     line_number,
@@ -1144,17 +1281,124 @@ impl DeckbuilderState {
         if let Some(name) = parsed.name {
             self.deck_name = name;
         }
+        self.detected_import_format = Some(DecklistFormat::MtgaText);
+        self.import_warnings.clear();
         self.last_error = None;
         self.recompute_derived();
 
+        let commander_count =
+            usize::from(self.commander.is_some()) + usize::from(self.partner_commander.is_some());
         vec![
             DeckbuilderAction::DeckImported {
                 name: self.deck_name.clone(),
-                commander_count: usize::from(self.commander.is_some())
-                    + usize::from(self.partner_commander.is_some()),
-                mainboard_count: self.analytics.total_cards as usize
-                    - usize::from(self.commander.is_some())
-                    - usize::from(self.partner_commander.is_some()),
+                commander_count,
+                mainboard_count: (self.analytics.total_cards as usize)
+                    .saturating_sub(commander_count),
+                sideboard_count: self.analytics.sideboard_cards as usize,
+            },
+            self.deck_updated_action(),
+        ]
+    }
+
+    fn handle_universal_import(
+        &mut self,
+        text: &str,
+        format_hint: Option<DecklistFormat>,
+    ) -> Vec<DeckbuilderAction> {
+        let imported = match import_universal_decklist(text, format_hint) {
+            Ok(deck) => deck,
+            Err(err) => {
+                let message = sanitize_ascii_diag(
+                    &format!("Could not import decklist: {err}"),
+                    MAX_DECKBUILDER_DIAG_BYTES,
+                );
+                self.detected_import_format = None;
+                self.import_warnings.clear();
+                self.last_error = Some(message.clone());
+                return vec![DeckbuilderAction::ImportFailed {
+                    line_number: None,
+                    message,
+                }];
+            }
+        };
+
+        let to_deck_entry = |entry: &ImportDeckEntry| {
+            let name = if entry.normalized_name.trim().is_empty() {
+                entry.raw_name.clone()
+            } else {
+                entry.normalized_name.clone()
+            };
+            DeckEntry::with_printing(
+                entry.quantity,
+                name,
+                entry.set_code.clone(),
+                entry.collector_number.clone(),
+            )
+        };
+
+        let mut commanders = imported.commanders.iter().map(to_deck_entry);
+        self.commander = commanders.next();
+        self.partner_commander = commanders.next();
+
+        let mut mainboard = Vec::new();
+        for entry in &imported.mainboard {
+            let mapped = to_deck_entry(entry);
+            if let Some(existing) = mainboard
+                .iter_mut()
+                .find(|e: &&mut DeckEntry| e.name.eq_ignore_ascii_case(&mapped.name))
+            {
+                existing.quantity = existing.quantity.saturating_add(mapped.quantity);
+            } else {
+                mainboard.push(mapped);
+            }
+        }
+        let mut sideboard = Vec::new();
+        for entry in &imported.sideboard {
+            let mapped = to_deck_entry(entry);
+            if let Some(existing) = sideboard
+                .iter_mut()
+                .find(|e: &&mut DeckEntry| e.name.eq_ignore_ascii_case(&mapped.name))
+            {
+                existing.quantity = existing.quantity.saturating_add(mapped.quantity);
+            } else {
+                sideboard.push(mapped);
+            }
+        }
+
+        self.mainboard = mainboard;
+        self.sideboard = sideboard;
+        if let Some(name) = imported
+            .deck_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.deck_name = name.to_owned();
+        }
+        self.detected_import_format = Some(imported.source_format);
+        self.import_warnings = imported
+            .warnings
+            .iter()
+            .take(MAX_IMPORT_WARNINGS)
+            .map(|w| {
+                let raw = match w.line_number {
+                    Some(line) => format!("Line {line}: {}", w.message),
+                    None => w.message.clone(),
+                };
+                sanitize_ascii_diag(&raw, MAX_DECKBUILDER_DIAG_BYTES)
+            })
+            .collect();
+        self.last_error = None;
+        self.recompute_derived();
+
+        let commander_count =
+            usize::from(self.commander.is_some()) + usize::from(self.partner_commander.is_some());
+        vec![
+            DeckbuilderAction::DeckImported {
+                name: self.deck_name.clone(),
+                commander_count,
+                mainboard_count: (self.analytics.total_cards as usize)
+                    .saturating_sub(commander_count),
                 sideboard_count: self.analytics.sideboard_cards as usize,
             },
             self.deck_updated_action(),
@@ -1195,10 +1439,13 @@ impl DeckbuilderState {
         self.partner_commander = commanders.next();
         self.mainboard = record.deck.deck;
         self.sideboard = record.deck.sideboard;
-        if let Some(snapshot) = record.rule0_snapshot {
-            self.rule0_editor.overrides = snapshot;
-            self.rule0_editor.has_uncommitted_changes = false;
-        }
+        self.rule0_editor.overrides = record
+            .rule0_snapshot
+            .unwrap_or_else(|| Rule0OverridePayload::from_format_defaults(record.format));
+        self.rule0_editor.active_preset = None;
+        self.rule0_editor.has_uncommitted_changes = false;
+        self.detected_import_format = None;
+        self.import_warnings.clear();
         self.last_error = None;
         self.recompute_derived();
         vec![
@@ -1211,7 +1458,7 @@ impl DeckbuilderState {
     }
 
     fn fail_op(&mut self, message: impl Into<String>) -> DeckbuilderAction {
-        let msg = message.into();
+        let msg = sanitize_ascii_diag(&message.into(), MAX_DECKBUILDER_DIAG_BYTES);
         self.last_error = Some(msg.clone());
         DeckbuilderAction::OperationFailed { message: msg }
     }
@@ -1256,11 +1503,13 @@ impl DeckbuilderState {
         if ov.is_house_banned(&card.name) {
             return CardLegalityBadge::HouseBanned;
         }
+        let mut badge = CardLegalityBadge::Legal;
         if self.annotations.is_banned(&card.name) {
             if ov.disable_banlist() || ov.is_unbanned(&card.name) {
-                return CardLegalityBadge::Rule0Allowed;
+                badge = CardLegalityBadge::Rule0Allowed;
+            } else {
+                return CardLegalityBadge::Banned;
             }
-            return CardLegalityBadge::Banned;
         }
         if ov.enforce_color_identity() && self.format.uses_commander_zone() {
             let has_commander = self.commander.is_some() || self.partner_commander.is_some();
@@ -1271,13 +1520,19 @@ impl DeckbuilderState {
                 }
             }
         }
+        if let Some(max_mv) = ov.max_mana_value
+            && !card.is_land()
+            && card.mana_value > max_mv
+        {
+            return CardLegalityBadge::Banned;
+        }
         if ov.is_house_restricted(&card.name) || self.annotations.is_restricted(&card.name) {
             return CardLegalityBadge::Restricted;
         }
         if ov.is_unbanned(&card.name) {
             return CardLegalityBadge::Rule0Allowed;
         }
-        CardLegalityBadge::Legal
+        badge
     }
 
     fn count_all_copies_in_deck(&self) -> BTreeMap<String, u32> {
@@ -1289,7 +1544,8 @@ impl DeckbuilderState {
             .chain(self.mainboard.iter())
             .chain(self.sideboard.iter())
         {
-            *counts.entry(normalize_card_key(&entry.name)).or_insert(0) += entry.quantity;
+            let slot: &mut u32 = counts.entry(normalize_card_key(&entry.name)).or_insert(0);
+            *slot = slot.saturating_add(entry.quantity);
         }
         counts
     }
@@ -1340,7 +1596,7 @@ impl DeckbuilderState {
             .iter()
             .fold(0u32, |acc, e| acc.saturating_add(e.quantity));
 
-        // Pure integer rounded half-up fixed-point mean (scale 100) — zero floats.
+        // Pure integer rounded half-up fixed-point mean (scale 100) - zero floats.
         let avg_mv_x100 = if nonland_cards == 0 {
             0
         } else {
@@ -1387,7 +1643,7 @@ impl DeckbuilderState {
                 message,
                 jump_target,
             });
-            next_id += 1;
+            next_id = next_id.saturating_add(1);
         };
 
         // 1. Commander requirement & eligibility.
@@ -1395,7 +1651,7 @@ impl DeckbuilderState {
             if self.commander.is_none() && self.partner_commander.is_none() {
                 push_issue(
                     DiagnosticSeverity::Error,
-                    CardLegalityBadge::Legal,
+                    CardLegalityBadge::MissingCommander,
                     None,
                     Some(DeckPaneSection::Commander),
                     format!(
@@ -1411,7 +1667,7 @@ impl DeckbuilderState {
                 {
                     push_issue(
                         DiagnosticSeverity::Error,
-                        CardLegalityBadge::Banned,
+                        CardLegalityBadge::InvalidCommander,
                         Some(entry.name.clone()),
                         Some(DeckPaneSection::Commander),
                         format!("{} is not eligible to be a commander.", entry.name),
@@ -1433,7 +1689,7 @@ impl DeckbuilderState {
                 if !both_partners && self.format.allows_partner() {
                     push_issue(
                         DiagnosticSeverity::Error,
-                        CardLegalityBadge::Legal,
+                        CardLegalityBadge::InvalidCommander,
                         Some(second.name.clone()),
                         Some(DeckPaneSection::Commander),
                         format!(
@@ -1454,7 +1710,7 @@ impl DeckbuilderState {
         if count.current < count.target_min {
             push_issue(
                 DiagnosticSeverity::Error,
-                CardLegalityBadge::Restricted,
+                CardLegalityBadge::DeckSizeViolation,
                 None,
                 Some(DeckPaneSection::Mainboard),
                 format!(
@@ -1471,7 +1727,7 @@ impl DeckbuilderState {
         {
             push_issue(
                 DiagnosticSeverity::Error,
-                CardLegalityBadge::Restricted,
+                CardLegalityBadge::DeckSizeViolation,
                 None,
                 Some(DeckPaneSection::Mainboard),
                 format!(
@@ -1616,10 +1872,10 @@ impl DeckbuilderState {
             let is_restricted = ov.is_house_restricted(&display_name)
                 || self.annotations.is_restricted(&display_name);
             if !is_basic && is_restricted {
-                if badge == CardLegalityBadge::Legal {
-                    badge = CardLegalityBadge::Restricted;
-                }
                 if total_qty > 1 {
+                    if !badge.is_illegal() {
+                        badge = CardLegalityBadge::Restricted;
+                    }
                     push_issue(
                         DiagnosticSeverity::Error,
                         CardLegalityBadge::Restricted,
@@ -1631,12 +1887,14 @@ impl DeckbuilderState {
                             section: Some(section),
                         },
                     );
+                } else if badge == CardLegalityBadge::Legal {
+                    badge = CardLegalityBadge::Restricted;
                 }
             } else if !is_basic
                 && let Some(limit) = ov.copy_limit
                 && total_qty > limit
             {
-                if badge == CardLegalityBadge::Legal {
+                if !badge.is_illegal() {
                     badge = CardLegalityBadge::Restricted;
                 }
                 push_issue(
@@ -1752,8 +2010,10 @@ const fn rarity_rank(rarity: Rarity) -> u8 {
 }
 
 fn classify_card_type(counts: &mut CardTypeCounts, type_line: &str, qty: u32) {
-    let left = type_line.split('—').next().unwrap_or(type_line);
-    let left = left.split('-').next().unwrap_or(left);
+    let left = type_line
+        .split(['\u{2014}', '\u{2013}', '-'])
+        .next()
+        .unwrap_or(type_line);
     let has = |word: &str| {
         left.split_whitespace()
             .any(|tok| tok.eq_ignore_ascii_case(word))

@@ -25,13 +25,17 @@ use ef_live_client_loop::{
 use ef_mtg_tutorial::{GuidanceDirector, GuidanceLevel, HintTriggerReason, LessonId, PlayerEvent};
 use serde::{Deserialize, Serialize};
 
-use crate::{PlayableSliceError, fnv1a_update};
+use crate::PlayableSliceError;
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 
 /// Canonical default seed for reproducible playable slice runs.
 pub const DEFAULT_SLICE_SEED: u64 = 0x00A3_4002_2026_0001;
 
 /// Canonical default player display name.
 pub const DEFAULT_PLAYER_NAME: &str = "Stelle";
+
+/// Hard upper bound on `token_count` accepted by [`build_playable_table_frame`].
+pub const MAX_PLAYABLE_FRAME_TOKENS: u32 = 10_000;
 
 /// High-level phase reached during a playable arena session run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -168,11 +172,16 @@ pub fn build_playable_table_frame(
             "token_count must be at least 1",
         ));
     }
+    if token_count > MAX_PLAYABLE_FRAME_TOKENS {
+        return Err(PlayableSliceError::InvalidConfig(
+            "token_count exceeds playable slice frame cap",
+        ));
+    }
 
-    let id_base = u64::from(match_index) * 100_000;
+    let id_base = u64::from(match_index).saturating_mul(100_000);
     let mut snapshots = Vec::with_capacity(token_count as usize);
     for idx in 0..token_count {
-        let object_id = id_base + u64::from(idx) + 1;
+        let object_id = id_base.saturating_add(u64::from(idx)).saturating_add(1);
         let (card_def_id, name, is_commander, is_mythic, is_token, power, aura, combat_role) =
             if idx == 0 {
                 (
@@ -226,7 +235,7 @@ pub fn build_playable_table_frame(
                         true,
                         1,
                         None,
-                        serde_json::json!({ "blocking": id_base + 99_999 }),
+                        serde_json::json!({ "blocking": id_base.saturating_add(99_999) }),
                     ),
                 }
             };
@@ -313,7 +322,7 @@ pub fn build_playable_table_frame(
 
     let hand_raw = serde_json::json!([
         {
-            "object_id": id_base + 50_001,
+            "object_id": id_base.saturating_add(50_001),
             "card_def_id": "hsr:spell:starlight_ward",
             "title": "Starlight Ward",
             "mana_cost_label": "{W}",
@@ -321,7 +330,7 @@ pub fn build_playable_table_frame(
             "is_hovered": false
         },
         {
-            "object_id": id_base + 50_002,
+            "object_id": id_base.saturating_add(50_002),
             "card_def_id": "hsr:spell:phase_shift",
             "title": "Phase Shift",
             "mana_cost_label": "{1}{U}",
@@ -329,7 +338,7 @@ pub fn build_playable_table_frame(
             "is_hovered": true
         },
         {
-            "object_id": id_base + 50_003,
+            "object_id": id_base.saturating_add(50_003),
             "card_def_id": "hsr:spell:stellar_nova",
             "title": "Stellar Nova",
             "mana_cost_label": "{3}{W}{U}",
@@ -354,7 +363,7 @@ pub fn build_playable_table_frame(
 
     let stack_raw = serde_json::json!([
         {
-            "stack_id": id_base + 901,
+            "stack_id": id_base.saturating_add(901),
             "source_card_def": "hsr:trigger:astral_echo",
             "controller": 0,
             "ability_id": 11,
@@ -366,7 +375,7 @@ pub fn build_playable_table_frame(
             "seat_color_hex": "#4FB0FF"
         },
         {
-            "stack_id": id_base + 900,
+            "stack_id": id_base.saturating_add(900),
             "source_card_def": "hsr:trigger:astral_echo",
             "controller": 0,
             "ability_id": 11,
@@ -384,10 +393,10 @@ pub fn build_playable_table_frame(
 
     let arrow_raw = serde_json::json!([
         {
-            "arrow_id": id_base + 701,
+            "arrow_id": id_base.saturating_add(701),
             "kind": "attack_red",
             "source_cluster_id": clusters.first().map(|c| c.cluster_id),
-            "source_object_id": id_base + 1,
+            "source_object_id": id_base.saturating_add(1),
             "target_player_id": 1,
             "target_object_id": null,
             "count": u64::from(token_count.max(1)),
@@ -456,7 +465,7 @@ pub fn run_tutorial_walkthrough() -> Result<TutorialWalkthroughSummary, Playable
     while let Some(step) = director.current_step() {
         let step_id = step.step_id.clone();
         let _ = director.on_player_event(PlayerEvent::MatchedGoal { step_id });
-        steps_completed += 1;
+        steps_completed = steps_completed.saturating_add(1);
         if step_down_recommended.is_none() {
             step_down_recommended = director.recommended_step_down();
         }
@@ -542,30 +551,27 @@ fn execute_match_frame_in_bevy(
         .execution_order
         .len();
 
-    let mut match_digest = 0xcbf2_9ce4_8422_2325_u64;
-    fnv1a_update(&mut match_digest, &match_index.to_le_bytes());
-    fnv1a_update(&mut match_digest, &token_count.to_le_bytes());
-    fnv1a_update(&mut match_digest, &(cluster_count as u64).to_le_bytes());
-    fnv1a_update(
-        &mut match_digest,
-        &total_permanents_represented.to_le_bytes(),
-    );
-    fnv1a_update(&mut match_digest, &(hand_card_count as u64).to_le_bytes());
-    fnv1a_update(
-        &mut match_digest,
+    let mut match_digest = FNV1A_OFFSET_BASIS_64;
+    match_digest = fnv1a_64_update(match_digest, &match_index.to_le_bytes());
+    match_digest = fnv1a_64_update(match_digest, &token_count.to_le_bytes());
+    match_digest = fnv1a_64_update(match_digest, &(cluster_count as u64).to_le_bytes());
+    match_digest = fnv1a_64_update(match_digest, &total_permanents_represented.to_le_bytes());
+    match_digest = fnv1a_64_update(match_digest, &(hand_card_count as u64).to_le_bytes());
+    match_digest = fnv1a_64_update(
+        match_digest,
         &(budget_res.active_entities as u64).to_le_bytes(),
     );
-    fnv1a_update(
-        &mut match_digest,
+    match_digest = fnv1a_64_update(
+        match_digest,
         &budget_res.total_tokens_represented.to_le_bytes(),
     );
-    fnv1a_update(&mut match_digest, &[u8::from(budget_res.budget_ok)]);
-    fnv1a_update(
-        &mut match_digest,
+    match_digest = fnv1a_64_update(match_digest, &[u8::from(budget_res.budget_ok)]);
+    match_digest = fnv1a_64_update(
+        match_digest,
         &(render_graph_node_count as u64).to_le_bytes(),
     );
-    fnv1a_update(
-        &mut match_digest,
+    match_digest = fnv1a_64_update(
+        match_digest,
         &(summon_triggers_emitted as u64).to_le_bytes(),
     );
 
@@ -661,21 +667,18 @@ pub fn run_playable_arena_session(
     phases_traversed.push(SlicePhase::ReturnedToTitle);
     let _ = driver.dispatch(ClientEvent::ExitToTitle)?;
 
-    let mut session_digest = 0xcbf2_9ce4_8422_2325_u64;
-    fnv1a_update(&mut session_digest, &seed.to_le_bytes());
-    fnv1a_update(&mut session_digest, player_name.as_bytes());
-    fnv1a_update(&mut session_digest, &driver.final_digest().to_le_bytes());
-    fnv1a_update(
-        &mut session_digest,
-        &initial_match.match_digest.to_le_bytes(),
-    );
-    fnv1a_update(&mut session_digest, &rematch.match_digest.to_le_bytes());
-    fnv1a_update(
-        &mut session_digest,
+    let mut session_digest = FNV1A_OFFSET_BASIS_64;
+    session_digest = fnv1a_64_update(session_digest, &seed.to_le_bytes());
+    session_digest = fnv1a_64_update(session_digest, player_name.as_bytes());
+    session_digest = fnv1a_64_update(session_digest, &driver.final_digest().to_le_bytes());
+    session_digest = fnv1a_64_update(session_digest, &initial_match.match_digest.to_le_bytes());
+    session_digest = fnv1a_64_update(session_digest, &rematch.match_digest.to_le_bytes());
+    session_digest = fnv1a_64_update(
+        session_digest,
         &(tutorial.steps_completed as u64).to_le_bytes(),
     );
-    fnv1a_update(
-        &mut session_digest,
+    session_digest = fnv1a_64_update(
+        session_digest,
         &[
             u8::from(pause_resume_verified),
             u8::from(disconnect_reconnect_verified),

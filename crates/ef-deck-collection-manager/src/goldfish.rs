@@ -4,35 +4,20 @@ use std::collections::BTreeSet;
 use crate::digest::Fnv1a64;
 use crate::types::{CardRole, Color, VaultDeck};
 
-/// Deterministic `SplitMix64` pseudorandom number generator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitMix64 {
-    state: u64,
+/// Canonical `SplitMix64` pseudorandom number generator re-exported from `ef-core`.
+pub use ef_core::prng::SplitMix64;
+
+/// Bias-free rejection-sampled range helper preserving deterministic goldfish draws.
+pub trait SplitMixGenRangeExt {
+    fn gen_range(&mut self, upper: usize) -> usize;
 }
 
-impl SplitMix64 {
-    /// Initializes a generator from a 64-bit seed.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Emits the next pseudorandom 64-bit value.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// Returns a uniformly distributed index in `0..upper` (0 if `upper <= 1`).
-    pub fn gen_range(&mut self, upper: usize) -> usize {
+impl SplitMixGenRangeExt for SplitMix64 {
+    fn gen_range(&mut self, upper: usize) -> usize {
         if upper <= 1 {
             return 0;
         }
         let u = upper as u64;
-        // Rejection sampling to avoid modulo bias.
         let threshold = u.wrapping_neg() % u;
         loop {
             let r = self.next_u64();

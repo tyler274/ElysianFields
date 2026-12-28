@@ -100,9 +100,9 @@ pub fn safe_snippet(input: &str, span: QuerySpan) -> String {
 
     if start == end {
         if let Some(ch) = input[start..].chars().next() {
-            return ch.to_string();
+            return ef_core::spoiler_norm::strip_control_and_invisible(&ch.to_string());
         }
         return String::new();
     }
-    input[start..end].to_owned()
+    ef_core::spoiler_norm::strip_control_and_invisible(&input[start..end])
 }

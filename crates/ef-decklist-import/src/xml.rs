@@ -21,21 +21,14 @@ impl XmlStartTag {
     }
 }
 
-/// Escapes special XML characters for attribute values and element text.
+use ef_core::spoiler_norm::is_xml_disallowed_or_invisible_char as is_xml_disallowed_or_invisible;
+
+/// Escapes special XML characters for attribute values and element text while
+/// stripping XML-invalid control characters (preserving `\n`, `\r`, `\t`) and
+/// invisible/bidi format characters.
 #[must_use]
 pub fn escape_xml(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(ch),
-        }
-    }
-    out
+    ef_core::spoiler_norm::escape_xml_safe(input)
 }
 
 /// Unescapes standard XML entities and numeric character references (`&#...;`, `&#x...;`).
@@ -65,7 +58,9 @@ pub fn unescape_xml(input: &str) -> String {
                 _ => None,
             };
             if let Some(ch) = decoded {
-                out.push(ch);
+                if !is_xml_disallowed_or_invisible(ch) {
+                    out.push(ch);
+                }
                 rest = &after_amp[semi_idx + 1..];
                 continue;
             }

@@ -12,7 +12,9 @@ pub mod collection_wildcard_and_filter_bounds;
 pub mod digest;
 pub mod goldfish;
 pub mod manager;
+pub mod provenance;
 pub mod showcase;
+pub mod starter_vault_and_lapidary_stash;
 pub mod types;
 
 pub use bracket::{Bracket, BracketEstimate, BracketFactors, BracketReason, estimate_bracket};
@@ -33,13 +35,22 @@ pub use digest::{
     fnv1a_vault_digest,
 };
 pub use goldfish::{
-    GoldfishHand, GoldfishStats, MulliganPolicy, SplitMix64, fisher_yates_shuffle,
-    goldfish_opening_hand, simulate_mulligans,
+    GoldfishHand, GoldfishStats, MulliganPolicy, SplitMix64, SplitMixGenRangeExt,
+    fisher_yates_shuffle, goldfish_opening_hand, simulate_mulligans,
 };
 pub use manager::DeckCollectionManager;
+pub use provenance::{
+    CollectionCardProvenance, CollectionTransferAction, MIN_LEGAL_STARTER_DECK_FLOOR,
+    StarterDeckFloorError, can_stake_or_trade, is_starter_deck_complete, legal_starter_deck_count,
+};
 pub use showcase::{
     ShowcaseBracketRow, ShowcaseReport, showcase_deck_collection_manager,
     showcase_deck_collection_manager_json,
+};
+pub use starter_vault_and_lapidary_stash::{
+    AnteWagerEligibility, ExtractionOutcome, GemDesignCategory, LapidaryStashAccount,
+    LearnedGemDesign, PermanentDesignRegistry, RaidSatchelCheckoutReport, StarterDeckRecord,
+    StarterVault, VaultCheckoutError, check_ante_wager_eligibility,
 };
 pub use types::{
     CardRole, Color, DeckCard, DeckDraft, DeckFilter, DeckSummary, ManagerError, VaultDeck,

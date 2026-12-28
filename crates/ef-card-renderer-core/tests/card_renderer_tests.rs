@@ -13,7 +13,7 @@ fn base_creature() -> CardRenderModel {
         color_identity: vec![ManaColor::White, ManaColor::Blue],
         frame_style: CardFrameStyle::MulticolorGold,
         hsr_path_accent: Some(HsrPathAccent::Hunt),
-        typeline: "Creature — Construct".to_string(),
+        typeline: "Creature \u{2014} Construct".to_string(),
         rarity: CardRarity::Rare,
         set_code: "EFX".to_string(),
         collector_number: "042/250".to_string(),
@@ -170,7 +170,8 @@ fn battlefield_summoning_sickness_mist_renders() {
             .any(|l| l.role == LayerRole::SummoningSickMist)
     );
     let svg = render_card_svg(&model, CardRenderLod::BattlefieldPermanent);
-    assert!(svg.contains("url(#mist-grad)"));
+    let scope = scene.digest_fnv1a ^ model.art_seed.rotate_left(33);
+    assert!(svg.contains(&format!("url(#c{scope:016x}-mist-grad)")));
 }
 
 #[test]
@@ -584,7 +585,8 @@ fn foil_sheen_toggle_controls_foil_layer_and_gradient() {
             .any(|l| l.role == LayerRole::FoilSheen)
     );
     let foil_svg = render_card_svg(&foil, CardRenderLod::FullInspect);
-    assert!(foil_svg.contains("url(#foil-grad)"));
+    let scope = foil_scene.digest_fnv1a ^ foil.art_seed.rotate_left(33);
+    assert!(foil_svg.contains(&format!("url(#c{scope:016x}-foil-grad)")));
 }
 
 #[test]
@@ -683,4 +685,464 @@ fn showcase_helper_reports_all_five_lods_clean() {
     let json = serde_json::to_string(&showcase).expect("serialize showcase");
     let back: CardRendererShowcase = serde_json::from_str(&json).expect("deserialize showcase");
     assert_eq!(showcase, back);
+}
+
+fn extract_attr(tag: &str, name: &str) -> Option<String> {
+    let needle = format!("{name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let rest = &tag[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+fn extract_clip_rect(svg: &str, clip_id: &str) -> Option<(f32, f32, f32, f32)> {
+    let marker = format!("<clipPath id=\"{clip_id}\"><rect ");
+    let start = svg.find(&marker)? + marker.len();
+    let rest = &svg[start..];
+    let end = rest.find("/>")?;
+    let attrs = &rest[..end];
+    let x: f32 = extract_attr(attrs, "x")?.parse().ok()?;
+    let y: f32 = extract_attr(attrs, "y")?.parse().ok()?;
+    let w: f32 = extract_attr(attrs, "width")?.parse().ok()?;
+    let h: f32 = extract_attr(attrs, "height")?.parse().ok()?;
+    Some((x, y, w, h))
+}
+
+fn card_scope(scene: &CardLayoutScene, model: &CardRenderModel) -> u64 {
+    scene.digest_fnv1a ^ model.art_seed.rotate_left(33)
+}
+
+fn extract_text_body(svg: &str, scope: u64, id: &str) -> Option<String> {
+    let marker = format!("<text id=\"c{scope:016x}-{id}\"");
+    let start = svg.find(&marker)?;
+    let rest = &svg[start..];
+    let gt = rest.find('>')? + 1;
+    let end = rest[gt..].find("</text>")?;
+    Some(rest[gt..gt + end].to_string())
+}
+
+#[test]
+fn long_title_clips_and_truncates_clear_of_mana_pips_on_full_and_hand() {
+    for mana_cost in ["{2}", "{2}{R}{W}"] {
+        let mut model = base_creature();
+        model.title = "Himeko, Trailblaze Navigator".to_string();
+        model.mana_cost = mana_cost.to_string();
+
+        for lod in [CardRenderLod::FullInspect, CardRenderLod::HandCard] {
+            let scene = compose_card_layout(&model, lod);
+            let scope = card_scope(&scene, &model);
+            let svg = render_card_svg(&model, lod);
+            let clip_id = format!("clip-{scope:016x}-title_text");
+            assert!(
+                svg.contains(&format!("clip-path=\"url(#{clip_id})\"")),
+                "missing clip-path ref for {lod:?} {mana_cost}"
+            );
+
+            let (cx, _cy, cw, _ch) =
+                extract_clip_rect(&svg, &clip_id).expect("clipPath rect present");
+            let clip_right = cx + cw;
+            let w = scene.aspect_width as f32;
+
+            let min_pip_x = scene
+                .icons
+                .iter()
+                .filter(|i| i.kind == IconKind::ManaPip)
+                .map(|i| (f32::from(i.rect.x) / f32::from(BPS_SCALE)) * w)
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                clip_right < min_pip_x,
+                "title clip_right ({clip_right:.1}) collides with mana pip ({min_pip_x:.1}) on {lod:?} {mana_cost}"
+            );
+
+            let body = extract_text_body(&svg, scope, "title_text").expect("title_text element");
+            if mana_cost == "{2}{R}{W}" || lod == CardRenderLod::HandCard {
+                assert!(
+                    body.ends_with("..."),
+                    "expected ellipsis truncation for {lod:?} {mana_cost}, got {body:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn battlefield_permanent_tiles_clip_titles_inside_bar_and_clear_pt_shield() {
+    let non_creatures = [
+        "Astral Rail Sanctuary",
+        "Geomarrow Lantern",
+        "Silvermane Signet",
+        "Clockie Pocketwatch",
+    ];
+    for name in non_creatures {
+        let mut model = base_creature();
+        model.title = name.to_string();
+        model.power_toughness = None;
+        model.mana_cost.clear();
+        let scene = compose_card_layout(&model, CardRenderLod::BattlefieldPermanent);
+        let scope = card_scope(&scene, &model);
+        let svg = render_card_svg(&model, CardRenderLod::BattlefieldPermanent);
+        let clip_id = format!("clip-{scope:016x}-title_text");
+        let (cx, _cy, cw, _ch) = extract_clip_rect(&svg, &clip_id).expect("clipPath rect present");
+        let w = scene.aspect_width as f32;
+        let title_bar = scene
+            .layers
+            .iter()
+            .find(|l| l.role == LayerRole::TitleBar)
+            .expect("title_bar");
+        let bar_right =
+            (f32::from(title_bar.rect.x) + f32::from(title_bar.rect.w)) / f32::from(BPS_SCALE) * w;
+        assert!(
+            cx + cw < bar_right,
+            "tile clip right ({:.1}) exceeds title_bar right ({bar_right:.1}) for {name}",
+            cx + cw
+        );
+        let body = extract_text_body(&svg, scope, "title_text").expect("title_text element");
+        assert!(
+            !body.is_empty(),
+            "battlefield title should not be empty for {name}"
+        );
+    }
+
+    // Creature with P/T shield and very long name must truncate and stay strictly left of shield.
+    let mut creature = base_creature();
+    creature.title = "Himeko, Trailblaze Navigator".to_string();
+    let scene = compose_card_layout(&creature, CardRenderLod::BattlefieldPermanent);
+    let scope = card_scope(&scene, &creature);
+    let svg = render_card_svg(&creature, CardRenderLod::BattlefieldPermanent);
+    let clip_id = format!("clip-{scope:016x}-title_text");
+    let (cx, _cy, cw, _ch) = extract_clip_rect(&svg, &clip_id).expect("clipPath rect present");
+    let w = scene.aspect_width as f32;
+    let pt_shield = scene
+        .layers
+        .iter()
+        .find(|l| l.role == LayerRole::PtShield)
+        .expect("pt_shield");
+    let shield_left = (f32::from(pt_shield.rect.x) / f32::from(BPS_SCALE)) * w;
+    assert!(
+        cx + cw < shield_left,
+        "creature title clip right ({:.1}) overlaps pt_shield ({shield_left:.1})",
+        cx + cw
+    );
+    let body = extract_text_body(&svg, scope, "title_text").expect("title_text element");
+    assert!(
+        body.ends_with("..."),
+        "expected ellipsis on long creature battlefield title, got {body:?}"
+    );
+}
+
+#[test]
+fn inline_clip_path_ids_are_distinct_across_different_cards() {
+    let mut a = base_creature();
+    a.mana_cost = "{2}".to_string();
+    let mut b = base_creature();
+    b.mana_cost = "{2}{W}{U}{B}".to_string();
+
+    let sa = compose_card_layout(&a, CardRenderLod::HandCard);
+    let sb = compose_card_layout(&b, CardRenderLod::HandCard);
+    let id_a = format!("clip-{:016x}-title_text", sa.digest_fnv1a);
+    let id_b = format!("clip-{:016x}-title_text", sb.digest_fnv1a);
+    assert_ne!(id_a, id_b);
+}
+
+#[test]
+fn embedded_procedural_art_renders_distinct_scenes_with_zero_defs_collisions() {
+    use std::collections::HashSet;
+
+    fn collect_defs_ids(svg: &str) -> Vec<String> {
+        let mut ids = Vec::new();
+        let mut rest = svg;
+        while let Some(d_start) = rest.find("<defs>") {
+            let after_open = &rest[d_start + 6..];
+            let Some(d_end) = after_open.find("</defs>") else {
+                break;
+            };
+            let defs_block = &after_open[..d_end];
+            let mut cursor = defs_block;
+            while let Some(pos) = cursor.find("id=\"") {
+                let after = &cursor[pos + 4..];
+                let end = after.find('"').expect("closing quote");
+                ids.push(after[..end].to_string());
+                cursor = &after[end + 1..];
+            }
+            rest = &after_open[d_end + 7..];
+        }
+        ids
+    }
+
+    fn collect_url_refs(svg: &str) -> HashSet<String> {
+        let mut refs = HashSet::new();
+        let mut rest = svg;
+        while let Some(pos) = rest.find("url(#") {
+            let after = &rest[pos + 5..];
+            let end = after.find(')').expect("closing paren");
+            refs.insert(after[..end].to_string());
+            rest = &after[end + 1..];
+        }
+        refs
+    }
+
+    let make_card = |title: &str,
+                     typeline: &str,
+                     colors: Vec<ManaColor>,
+                     frame: CardFrameStyle,
+                     path: Option<HsrPathAccent>| {
+        let mut c = base_creature();
+        c.title = title.to_string();
+        c.typeline = typeline.to_string();
+        c.color_identity = colors;
+        c.frame_style = frame;
+        c.hsr_path_accent = path;
+        c.power_toughness = if typeline.contains("Creature") {
+            Some(PowerToughnessState::base(3, 4))
+        } else {
+            None
+        };
+        c
+    };
+
+    let samples = [
+        make_card(
+            "Plains",
+            "Basic Land \u{2014} Plains",
+            vec![ManaColor::White],
+            CardFrameStyle::LandPinline,
+            None,
+        ),
+        make_card(
+            "Island",
+            "Basic Land \u{2014} Island",
+            vec![ManaColor::Blue],
+            CardFrameStyle::LandPinline,
+            None,
+        ),
+        make_card(
+            "Swamp",
+            "Basic Land \u{2014} Swamp",
+            vec![ManaColor::Black],
+            CardFrameStyle::LandPinline,
+            None,
+        ),
+        make_card(
+            "Sol Ring",
+            "Artifact",
+            vec![],
+            CardFrameStyle::ArtifactSilver,
+            None,
+        ),
+        make_card(
+            "Himeko, Trailblaze Navigator",
+            "Legendary Creature \u{2014} Artificer",
+            vec![ManaColor::Red, ManaColor::White],
+            CardFrameStyle::MulticolorGold,
+            Some(HsrPathAccent::Erudition),
+        ),
+    ];
+
+    let mut global_scoped_ids = HashSet::new();
+    let mut art_digests = HashSet::new();
+
+    for card in &samples {
+        let svg = render_card_svg(card, CardRenderLod::FullInspect);
+        assert!(
+            svg.contains("viewBox=\"0 0 320 200\" preserveAspectRatio=\"xMidYMid slice\""),
+            "missing embedded procedural art viewport for {}",
+            card.title
+        );
+        assert!(
+            svg.contains("data-subject=\"") && svg.contains("data-backdrop=\""),
+            "missing procedural art metadata for {}",
+            card.title
+        );
+        assert!(
+            svg.contains("clip-path=\"url(#art-clip-"),
+            "missing rounded art-window clipPath for {}",
+            card.title
+        );
+        assert_eq!(
+            svg.matches("<title>").count(),
+            1,
+            "nested procedural art <title> should be stripped for {}",
+            card.title
+        );
+
+        let art_digest = extract_attr(&svg, "data-subject").unwrap_or_default();
+        assert!(!art_digest.is_empty());
+        let nested_pos = svg.find("viewBox=\"0 0 320 200\"").expect("nested art svg");
+        let nested_tag = &svg[nested_pos..nested_pos + svg[nested_pos..].find('>').expect("close")];
+        let digest_val = extract_attr(nested_tag, "data-digest").expect("art digest");
+        art_digests.insert(digest_val.to_string());
+
+        let defs_ids = collect_defs_ids(&svg);
+        let defs_set: HashSet<String> = defs_ids.iter().cloned().collect();
+        assert_eq!(
+            defs_ids.len(),
+            defs_set.len(),
+            "duplicate <defs> ID inside single SVG for {}",
+            card.title
+        );
+        for url_ref in collect_url_refs(&svg) {
+            assert!(
+                defs_set.contains(&url_ref),
+                "unresolved url(#{url_ref}) in SVG for {}",
+                card.title
+            );
+        }
+
+        // Verify procedural art defs IDs (`pa...`) and clip IDs (`art-clip-...`) never collide across cards.
+        for id in defs_ids {
+            if id.starts_with("pa") || id.starts_with("art-clip-") {
+                assert!(
+                    global_scoped_ids.insert(id.clone()),
+                    "cross-card <defs> ID collision detected: {id} on {}",
+                    card.title
+                );
+            }
+        }
+    }
+
+    assert_eq!(
+        art_digests.len(),
+        samples.len(),
+        "expected every sample card to render distinct procedural artwork"
+    );
+
+    // Same card at different art_seed must also produce distinct procedural art <defs> IDs.
+    let mut seed_a = samples[0].clone();
+    seed_a.art_seed = 1;
+    let mut seed_b = samples[0].clone();
+    seed_b.art_seed = 99;
+    let ids_a: HashSet<String> =
+        collect_defs_ids(&render_card_svg(&seed_a, CardRenderLod::HandCard))
+            .into_iter()
+            .filter(|id| id.starts_with("pa"))
+            .collect();
+    let ids_b: HashSet<String> =
+        collect_defs_ids(&render_card_svg(&seed_b, CardRenderLod::HandCard))
+            .into_iter()
+            .filter(|id| id.starts_with("pa"))
+            .collect();
+    assert!(
+        ids_a.is_disjoint(&ids_b),
+        "art_seed should scope procedural art IDs"
+    );
+}
+
+#[test]
+fn all_eight_hsr_path_crests_render_distinct_geometric_svg_emblems() {
+    use std::collections::HashSet;
+
+    assert_eq!(HsrPathAccent::ALL.len(), 8);
+    let mut crest_snippets = HashSet::new();
+    for path in HsrPathAccent::ALL {
+        let mut model = base_creature();
+        model.hsr_path_accent = Some(path);
+        let svg = render_card_svg(&model, CardRenderLod::FullInspect);
+        let marker = format!("data-path=\"{}\"", path.sigil());
+        let start = svg
+            .find(&marker)
+            .unwrap_or_else(|| panic!("missing PathCrest SVG group for {path:?}"));
+        let end = start
+            + svg[start..]
+                .find("</g>")
+                .unwrap_or_else(|| panic!("unclosed PathCrest SVG group for {path:?}"));
+        let group = &svg[start..end];
+        assert!(
+            group.contains(&path.accent_color().to_hex_rgb()),
+            "PathCrest for {path:?} missing signature palette color"
+        );
+        assert!(
+            crest_snippets.insert(group.to_string()),
+            "duplicate PathCrest SVG geometry for {path:?}"
+        );
+    }
+    assert_eq!(crest_snippets.len(), 8);
+}
+
+#[test]
+fn dfc_front_and_back_emit_pure_ascii_tag_pills_and_sun_moon_badges() {
+    let mut front = base_creature();
+    front.frame_style = CardFrameStyle::DoubleFaced {
+        front_face: "Dawn Warden".to_string(),
+        is_back: false,
+    };
+    let mut back = front.clone();
+    back.frame_style = CardFrameStyle::DoubleFaced {
+        front_face: "Dawn Warden".to_string(),
+        is_back: true,
+    };
+
+    for (card, expected_tag) in [(&front, "[F]"), (&back, "[B]")] {
+        assert_eq!(card.frame_style.badge_tag(), Some(expected_tag));
+        let snap = card.tooltip_snapshot();
+        assert!(snap.is_pure_ascii());
+        assert!(
+            snap.status_badges_ascii.contains(&expected_tag.to_string()),
+            "tooltip missing DFC tag {expected_tag}"
+        );
+
+        for lod in [
+            CardRenderLod::FullInspect,
+            CardRenderLod::HandCard,
+            CardRenderLod::BattlefieldPermanent,
+        ] {
+            let scene = compose_card_layout(card, lod);
+            assert!(scene.all_rects_in_bounds(), "DFC out of bounds on {lod:?}");
+            assert!(scene.primary_slot_overlaps().is_empty());
+            assert!(scene.layers.iter().any(|l| l.role == LayerRole::DfcTag));
+            assert!(
+                scene
+                    .icons
+                    .iter()
+                    .any(|i| i.kind == IconKind::DfcFaceBadge && i.label == expected_tag),
+                "missing DfcFaceBadge {expected_tag} on {lod:?}"
+            );
+            let svg = render_card_svg(card, lod);
+            assert!(
+                svg.contains(&format!("data-dfc-badge=\"{expected_tag}\"")),
+                "missing SVG DFC badge attribute on {lod:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn artifact_planeswalker_and_saga_layouts_are_clean_and_pure_ascii_safe() {
+    let mut artifact = base_creature();
+    artifact.title = "Brass Astrolabe".to_string();
+    artifact.typeline = "Artifact".to_string();
+    artifact.frame_style = CardFrameStyle::ArtifactSilver;
+    artifact.power_toughness = None;
+
+    let mut pw = base_creature();
+    pw.title = "Welt, Astral Anchor".to_string();
+    pw.typeline = "Legendary Planeswalker \u{2014} Welt".to_string();
+    pw.frame_style = CardFrameStyle::PlaneswalkerTall;
+    pw.power_toughness = None;
+    pw.planeswalker = Some(PlaneswalkerState {
+        loyalty: 5,
+        abilities: vec![LoyaltyAbilityRow {
+            cost: 1,
+            text: "Scry 2.".to_string(),
+        }],
+    });
+
+    let mut saga = base_creature();
+    saga.title = "Astral Chronicle".to_string();
+    saga.typeline = "Enchantment \u{2014} Saga".to_string();
+    saga.frame_style = CardFrameStyle::SagaVertical;
+    saga.power_toughness = None;
+    saga.saga_chapters = vec![SagaChapterRow {
+        numeral: "I".to_string(),
+        text: "Draw a card.".to_string(),
+        active: true,
+    }];
+
+    for card in [&artifact, &pw, &saga] {
+        let scene = compose_card_layout(card, CardRenderLod::FullInspect);
+        assert!(scene.all_rects_in_bounds());
+        assert!(scene.primary_slot_overlaps().is_empty());
+        assert!(card.tooltip_snapshot().is_pure_ascii());
+        let svg = render_card_svg(card, CardRenderLod::FullInspect);
+        assert_basic_svg_structure(&svg);
+    }
 }

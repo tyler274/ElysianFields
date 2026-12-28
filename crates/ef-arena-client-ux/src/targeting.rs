@@ -1,7 +1,7 @@
 //! Interactive targeting arrows, Bezier/segment geometry descriptors, and multi-target
 //! selector overlay supporting min/max constraints and clean cancel/confirm flows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use ef_arena_gui_state::CardZone;
 use serde::{Deserialize, Serialize};
@@ -96,10 +96,10 @@ impl TargetingArrowDescriptor {
     ) -> Self {
         let mid_x = i32::midpoint(start.x_milli, end.x_milli);
         let mid_y = i32::midpoint(start.y_milli, end.y_milli);
-        let dx = (end.x_milli - start.x_milli).abs();
-        let dy = (end.y_milli - start.y_milli).abs();
-        let arc_lift = ((dx + dy) / 8).clamp(35, 140);
-        let control_point = UiPoint::new(mid_x, mid_y - arc_lift);
+        let dx = (i64::from(end.x_milli) - i64::from(start.x_milli)).abs();
+        let dy = (i64::from(end.y_milli) - i64::from(start.y_milli)).abs();
+        let arc_lift = ((dx + dy) / 8).clamp(35, 140) as i32;
+        let control_point = UiPoint::new(mid_x, mid_y.saturating_sub(arc_lift));
         Self {
             source,
             target,
@@ -293,14 +293,16 @@ impl TargetingOverlay {
         legal_targets: Vec<TargetAnchor>,
         constraints: TargetingConstraints,
     ) -> Result<(), ArenaClientUxError> {
-        if !constraints.allow_duplicates && legal_targets.len() < constraints.min_targets as usize {
-            return Err(ArenaClientUxError::InvalidInteraction {
-                reason: format!(
-                    "'{source_name}' requires at least {} legal targets, but only {} available.",
-                    constraints.min_targets,
-                    legal_targets.len()
-                ),
-            });
+        if !constraints.allow_duplicates {
+            let distinct_count = legal_targets.iter().collect::<HashSet<_>>().len();
+            if distinct_count < constraints.min_targets as usize {
+                return Err(ArenaClientUxError::InvalidInteraction {
+                    reason: format!(
+                        "'{source_name}' requires at least {} legal targets, but only {} available.",
+                        constraints.min_targets, distinct_count
+                    ),
+                });
+            }
         }
         if constraints.allow_duplicates && constraints.min_targets > 0 && legal_targets.is_empty() {
             return Err(ArenaClientUxError::InvalidInteraction {
@@ -464,7 +466,7 @@ impl TargetingOverlay {
         if let Some(pt) = self.anchor_coords.get(&target.key()) {
             return *pt;
         }
-        let spread = ((fallback_index as i32 % 5) - 2) * 110;
+        let spread = ((fallback_index % 5) as i32 - 2) * 110;
         UiPoint::new((500 + spread).clamp(80, 920), 220)
     }
 

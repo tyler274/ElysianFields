@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use ef_core::spoiler_norm::strip_control_and_invisible;
+use ef_decklist_import::DecklistFormat;
 use ef_mtg_deckbuilder::{ColorMatchMode, DeckList, DeckSection, Rarity};
 use ef_mtg_rules::{Color, ColorIdentity};
 use serde::{Deserialize, Serialize};
@@ -11,7 +13,7 @@ use crate::error::DeckbuilderUiError;
 use crate::format::{FormatId, normalize_card_key};
 use crate::rule0::Rule0OverridePayload;
 
-/// Active deck pane sections surfaced by the MTG Arena–style builder UI.
+/// Active deck pane sections surfaced by the MTG Arena-style builder UI.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -57,14 +59,14 @@ pub enum LegalityFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CollectionSort {
-    /// Sort by Mana Value → Name → Rarity → Color.
+    /// Sort by Mana Value -> Name -> Rarity -> Color.
     #[default]
     ManaValue,
-    /// Sort by Name → MV → Rarity → Color.
+    /// Sort by Name -> MV -> Rarity -> Color.
     Name,
-    /// Sort by Rarity → MV → Name → Color.
+    /// Sort by Rarity -> MV -> Name -> Color.
     Rarity,
-    /// Sort by Color Identity → MV → Name → Rarity.
+    /// Sort by Color Identity -> MV -> Name -> Rarity.
     Color,
 }
 
@@ -198,6 +200,12 @@ pub enum CardLegalityBadge {
     ColorIdentityViolation,
     /// Card would normally be banned/off-color but is allowed by Rule-0 override.
     Rule0Allowed,
+    /// Deck is missing a required commander in the command zone.
+    MissingCommander,
+    /// Designated commander or partner pairing is invalid for this format.
+    InvalidCommander,
+    /// Deck card count violates the format's minimum or maximum size bounds.
+    DeckSizeViolation,
 }
 
 impl CardLegalityBadge {
@@ -206,7 +214,12 @@ impl CardLegalityBadge {
     pub const fn tone(self) -> BadgeTone {
         match self {
             Self::Legal => BadgeTone::Green,
-            Self::Banned | Self::HouseBanned | Self::ColorIdentityViolation => BadgeTone::Red,
+            Self::Banned
+            | Self::HouseBanned
+            | Self::ColorIdentityViolation
+            | Self::MissingCommander
+            | Self::InvalidCommander
+            | Self::DeckSizeViolation => BadgeTone::Red,
             Self::Restricted => BadgeTone::Amber,
             Self::Rule0Allowed => BadgeTone::Teal,
         }
@@ -217,7 +230,12 @@ impl CardLegalityBadge {
     pub const fn is_illegal(self) -> bool {
         matches!(
             self,
-            Self::Banned | Self::HouseBanned | Self::ColorIdentityViolation
+            Self::Banned
+                | Self::HouseBanned
+                | Self::ColorIdentityViolation
+                | Self::MissingCommander
+                | Self::InvalidCommander
+                | Self::DeckSizeViolation
         )
     }
 
@@ -231,6 +249,9 @@ impl CardLegalityBadge {
             Self::Restricted => "RESTRICTED",
             Self::ColorIdentityViolation => "OFF-COLOR",
             Self::Rule0Allowed => "RULE-0",
+            Self::MissingCommander => "MISSING CMDR",
+            Self::InvalidCommander => "INVALID CMDR",
+            Self::DeckSizeViolation => "DECK SIZE",
         }
     }
 }
@@ -490,6 +511,25 @@ pub struct ActiveDeckView {
     pub count_indicator: DeckCountIndicator,
 }
 
+/// Top-level projected Deckbuilder view combining deck, analytics, legality, and import/export metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckbuilderView {
+    /// Active deck rows and count indicator.
+    pub active_deck: ActiveDeckView,
+    /// Integer-only deck analytics summary.
+    pub analytics: DeckAnalyticsView,
+    /// Live legality report and clickable diagnostics.
+    pub legality: LegalitySummaryView,
+    /// Auto-detected (or hinted) source format from the most recent decklist import.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_import_format: Option<DecklistFormat>,
+    /// Non-fatal warnings emitted by the most recent decklist import.
+    #[serde(default)]
+    pub import_warnings: Vec<String>,
+    /// Active export target format.
+    pub export_format: DecklistFormat,
+}
+
 /// Saved custom deck record stored inside [`SavedDeckStore`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedDeckRecord {
@@ -595,7 +635,8 @@ impl SavedDeckStore {
         deck: DeckList,
         rule0_snapshot: Option<Rule0OverridePayload>,
     ) -> Result<SavedDeckRecord, DeckbuilderUiError> {
-        let trimmed = name.trim();
+        let cleaned = strip_control_and_invisible(name);
+        let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return Err(DeckbuilderUiError::EmptyDeckName);
         }
@@ -621,7 +662,8 @@ impl SavedDeckStore {
         deck_id: &str,
         new_name: &str,
     ) -> Result<SavedDeckRecord, DeckbuilderUiError> {
-        let trimmed = new_name.trim();
+        let cleaned = strip_control_and_invisible(new_name);
+        let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return Err(DeckbuilderUiError::EmptyDeckName);
         }
@@ -643,7 +685,8 @@ impl SavedDeckStore {
         deck_id: &str,
         new_name: &str,
     ) -> Result<SavedDeckRecord, DeckbuilderUiError> {
-        let trimmed = new_name.trim();
+        let cleaned = strip_control_and_invisible(new_name);
+        let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return Err(DeckbuilderUiError::EmptyDeckName);
         }

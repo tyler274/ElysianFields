@@ -517,6 +517,7 @@ fn push_frame_shell(
 }
 
 struct PipLayout {
+    min_x: u16,
     right_x: u16,
     top_y: u16,
     pip_w: u16,
@@ -529,7 +530,7 @@ fn push_mana_pips(model: &CardRenderModel, spec: PipLayout, icons: &mut Vec<Scen
     let pips = model.mana_pips();
     let mut cursor_x = spec.right_x;
     for (idx, pip) in pips.iter().rev().enumerate() {
-        if cursor_x < spec.pip_w + 600 {
+        if cursor_x < spec.pip_w.saturating_add(spec.min_x) {
             break;
         }
         let x = cursor_x.saturating_sub(spec.pip_w);
@@ -592,6 +593,7 @@ fn compose_full_inspect(
     push_mana_pips(
         model,
         PipLayout {
+            min_x: 600,
             right_x: 9_220,
             top_y: 580,
             pip_w: 520,
@@ -646,6 +648,33 @@ fn compose_full_inspect(
         is_back,
     } = &model.frame_style
     {
+        let (tag, trim, glyph_fill) = if *is_back {
+            ("[B]", Rgba8::rgb(148, 186, 236), Rgba8::rgb(196, 224, 255))
+        } else {
+            ("[F]", Rgba8::rgb(242, 198, 78), Rgba8::rgb(255, 220, 98))
+        };
+        let pill_w = if *is_back { 4_400u16 } else { 2_200u16 };
+        layers.push(SceneRectLayer {
+            id: "dfc_tag".to_string(),
+            role: LayerRole::DfcTag,
+            rect: RectBps::new(art_rect.x + 120, art_rect.y + 120, pill_w, 500),
+            fill: Rgba8::rgba(16, 18, 28, 236),
+            fill_end: None,
+            border: Some(trim),
+            border_bps: 45,
+            corner_radius_bps: 140,
+            z_order: 34,
+        });
+        icons.push(SceneIconCall {
+            id: "dfc_face_badge".to_string(),
+            kind: IconKind::DfcFaceBadge,
+            label: tag.to_string(),
+            rect: RectBps::new(art_rect.x + 180, art_rect.y + 170, 1_180, 400),
+            fill: glyph_fill,
+            secondary_fill: Some(Rgba8::rgb(16, 18, 28)),
+            stroke: Some(trim),
+            z_order: 36,
+        });
         let badge_label = if *is_back {
             format!("BACK / {front_face}")
         } else {
@@ -655,7 +684,12 @@ fn compose_full_inspect(
             id: "dfc_indicator".to_string(),
             role: TextRole::DfcIndicator,
             text: badge_label,
-            rect: RectBps::new(art_rect.x + 140, art_rect.y + 140, 3_600, 380),
+            rect: RectBps::new(
+                art_rect.x + 1_440,
+                art_rect.y + 180,
+                pill_w.saturating_sub(1_420),
+                380,
+            ),
             color: Rgba8::rgb(244, 238, 220),
             font_size_bps: 200,
             align: TextAlign::Left,
@@ -886,7 +920,7 @@ fn compose_full_inspect(
         z_order: 20,
     });
     let collector_str = format!(
-        "{} #{} · {} · {}",
+        "{} #{} \u{00b7} {} \u{00b7} {}",
         model.set_code,
         model.collector_number,
         model.rarity.code(),
@@ -1009,6 +1043,7 @@ fn compose_hand_card(
     push_mana_pips(
         model,
         PipLayout {
+            min_x: 600,
             right_x: 9_220,
             top_y: 650,
             pip_w: 620,
@@ -1042,6 +1077,35 @@ fn compose_hand_card(
             secondary_fill: Some(Rgba8::rgb(20, 22, 34)),
             stroke: Some(Rgba8::rgb(248, 240, 210)),
             z_order: 34,
+        });
+    }
+
+    if let CardFrameStyle::DoubleFaced { is_back, .. } = &model.frame_style {
+        let (tag, trim, glyph_fill) = if *is_back {
+            ("[B]", Rgba8::rgb(148, 186, 236), Rgba8::rgb(196, 224, 255))
+        } else {
+            ("[F]", Rgba8::rgb(242, 198, 78), Rgba8::rgb(255, 220, 98))
+        };
+        layers.push(SceneRectLayer {
+            id: "dfc_tag".to_string(),
+            role: LayerRole::DfcTag,
+            rect: RectBps::new(780, 1_680, 1_560, 620),
+            fill: Rgba8::rgba(16, 18, 28, 236),
+            fill_end: None,
+            border: Some(trim),
+            border_bps: 50,
+            corner_radius_bps: 160,
+            z_order: 33,
+        });
+        icons.push(SceneIconCall {
+            id: "dfc_face_badge".to_string(),
+            kind: IconKind::DfcFaceBadge,
+            label: tag.to_string(),
+            rect: RectBps::new(860, 1_750, 1_400, 480),
+            fill: glyph_fill,
+            secondary_fill: Some(Rgba8::rgb(16, 18, 28)),
+            stroke: Some(trim),
+            z_order: 35,
         });
     }
 
@@ -1212,6 +1276,40 @@ fn compose_battlefield_permanent(
             secondary_fill: None,
             stroke: Some(Rgba8::rgb(248, 214, 112)),
             z_order: 38,
+        });
+    }
+
+    if let CardFrameStyle::DoubleFaced { is_back, .. } = &model.frame_style {
+        let (tag, trim, glyph_fill) = if *is_back {
+            ("[B]", Rgba8::rgb(148, 186, 236), Rgba8::rgb(196, 224, 255))
+        } else {
+            ("[F]", Rgba8::rgb(242, 198, 78), Rgba8::rgb(255, 220, 98))
+        };
+        let badge_x = if model.attachment_stack_count > 0 {
+            2_900u16
+        } else {
+            780u16
+        };
+        layers.push(SceneRectLayer {
+            id: "dfc_tag".to_string(),
+            role: LayerRole::DfcTag,
+            rect: RectBps::new(badge_x, 5_980, 1_860, 960),
+            fill: Rgba8::rgba(16, 18, 28, 238),
+            fill_end: None,
+            border: Some(trim),
+            border_bps: 55,
+            corner_radius_bps: 220,
+            z_order: 41,
+        });
+        icons.push(SceneIconCall {
+            id: "dfc_face_badge".to_string(),
+            kind: IconKind::DfcFaceBadge,
+            label: tag.to_string(),
+            rect: RectBps::new(badge_x + 100, 6_100, 1_660, 720),
+            fill: glyph_fill,
+            secondary_fill: Some(Rgba8::rgb(16, 18, 28)),
+            stroke: Some(trim),
+            z_order: 43,
         });
     }
 
@@ -1522,6 +1620,7 @@ fn compose_stack_item(
     push_mana_pips(
         model,
         PipLayout {
+            min_x: 600,
             right_x: 7_460,
             top_y: 5_400,
             pip_w: 380,
@@ -1619,6 +1718,7 @@ fn compose_decklist_strip(
     push_mana_pips(
         model,
         PipLayout {
+            min_x: 7_400,
             right_x: 9_220,
             top_y: 2_600,
             pip_w: 360,

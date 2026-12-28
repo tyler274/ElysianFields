@@ -35,7 +35,7 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             "{G}",
             1,
             ColorSet::GREEN,
-            "Creature — Elf Druid",
+            "Creature - Elf Druid",
         )
         .with_printing("DOM", Rarity::Common)
         .with_oracle("{T}: Add {G}.")
@@ -46,7 +46,7 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             "{3}{W}{U}",
             5,
             ColorSet::WHITE.union(ColorSet::BLUE),
-            "Legendary Planeswalker — Teferi",
+            "Legendary Planeswalker - Teferi",
         )
         .with_printing("DOM", Rarity::Mythic)
         .with_oracle(
@@ -58,7 +58,7 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             "{2}{R}",
             3,
             ColorSet::RED,
-            "Legendary Creature — Human Warrior",
+            "Legendary Creature - Human Warrior",
         )
         .with_printing("FRF", Rarity::Rare)
         .with_color_identity(ColorSet::from_bits(
@@ -74,10 +74,10 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             "{2}{R}",
             3,
             ColorSet::RED,
-            "Enchantment — Saga",
+            "Enchantment - Saga",
         )
         .with_printing("NEO", Rarity::Rare)
-        .with_oracle("I — Create a 2/2 red Goblin Shaman creature token.")
+        .with_oracle("I - Create a 2/2 red Goblin Shaman creature token.")
         .with_layout(CardLayout::Transform),
         SearchCard::new("c8", "Command Tower", "", 0, ColorSet::EMPTY, "Land")
             .with_printing("CMD", Rarity::Common)
@@ -93,7 +93,7 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             ColorSet::from_bits(
                 ColorSet::BLUE.bits() | ColorSet::BLACK.bits() | ColorSet::RED.bits(),
             ),
-            "Legendary Creature — Elder Dragon",
+            "Legendary Creature - Elder Dragon",
         )
         .with_printing("M19", Rarity::Mythic)
         .with_oracle("Flying. When Nicol Bolas enters, each opponent discards a card.")
@@ -105,7 +105,7 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             "{1}{G}",
             2,
             ColorSet::GREEN,
-            "Creature — Lhurgoyf",
+            "Creature - Lhurgoyf",
         )
         .with_printing("MH2", Rarity::Mythic)
         .with_oracle(
@@ -118,7 +118,7 @@ pub fn sample_catalog() -> Vec<SearchCard> {
             "{8}",
             8,
             ColorSet::EMPTY,
-            "Legendary Planeswalker — Ugin",
+            "Legendary Planeswalker - Ugin",
         )
         .with_printing("FRF", Rarity::Mythic)
         .with_oracle("+2: Ugin deals 3 damage to any target.")

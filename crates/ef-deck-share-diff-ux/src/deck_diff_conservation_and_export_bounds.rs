@@ -20,8 +20,9 @@ pub const MAX_EXPORT_LINES: usize = 300;
 /// Hard maximum ASCII byte length per formatted export line.
 pub const MAX_EXPORT_LINE_BYTES: usize = 128;
 
-/// Maximum copies allowed on a single export line.
-pub const MAX_EXPORT_CARD_QTY: u16 = 99;
+/// Maximum copies allowed on a single export line, aligned with [`crate::codec::MAX_CARD_QUANTITY`]
+/// so codec, diff, and plain-text export round-trips share one fail-closed ceiling (`250`).
+pub const MAX_EXPORT_CARD_QTY: u16 = crate::codec::MAX_CARD_QUANTITY;
 
 /// Number of unconditional zero-escape `#[cfg(kani)]` harnesses in this module.
 pub const DIFF_EXPORT_KANI_HARNESS_COUNT: usize = 2;
@@ -44,12 +45,7 @@ pub const fn is_sanitized_export_safe_pure(byte: u8) -> bool {
     byte >= 0x20 && byte <= 0x7e && byte != b'<' && byte != b'>' && byte != b'"' && byte != b'\\'
 }
 
-/// Sanitizes a card name for safe plain-text deck exports: strips control
-/// bytes, non-ASCII, and markup delimiters (`<`, `>`, `"`, `\`), collapses
-/// spaces, and caps length inside `MAX_EXPORT_LINE_BYTES - 16`.
-#[must_use]
-pub fn sanitize_export_card_name(raw: &str) -> String {
-    let max_name = MAX_EXPORT_LINE_BYTES - 16;
+pub(crate) fn sanitize_export_name_with_limit(raw: &str, max_name: usize) -> String {
     let mut out = String::with_capacity(raw.len().min(max_name));
     let mut last_space = true;
     for ch in raw.chars() {
@@ -72,6 +68,14 @@ pub fn sanitize_export_card_name(raw: &str) -> String {
         out.pop();
     }
     out
+}
+
+/// Sanitizes a card name for safe plain-text deck exports: strips control
+/// bytes, non-ASCII, and markup delimiters (`<`, `>`, `"`, `\`), collapses
+/// spaces, and caps length inside `MAX_EXPORT_LINE_BYTES - 16`.
+#[must_use]
+pub fn sanitize_export_card_name(raw: &str) -> String {
+    sanitize_export_name_with_limit(raw, MAX_EXPORT_LINE_BYTES - 16)
 }
 
 /// Export format targets covered by bounded sanitization.
@@ -202,7 +206,9 @@ pub fn compute_symmetric_deck_diff(
         after_total = after_total.saturating_add(qty_a);
         added_total = added_total.saturating_add(add);
         removed_total = removed_total.saturating_add(rem);
-        let d = i64::try_from(qty_a).unwrap_or(i64::MAX) - i64::try_from(qty_b).unwrap_or(i64::MAX);
+        let d = i64::try_from(qty_a)
+            .unwrap_or(i64::MAX)
+            .saturating_sub(i64::try_from(qty_b).unwrap_or(i64::MAX));
         deltas[usize::from(bucket)] = deltas[usize::from(bucket)].saturating_add(d);
         if add != 0 || rem != 0 {
             let _ = write!(digest_buf, "{bucket}:{name}:+{add}:-{rem}|");
@@ -212,8 +218,9 @@ pub fn compute_symmetric_deck_diff(
     let total_delta = deltas[0]
         .saturating_add(deltas[1])
         .saturating_add(deltas[2]);
-    let expected_delta = i64::try_from(after_total).unwrap_or(i64::MAX)
-        - i64::try_from(before_total).unwrap_or(i64::MAX);
+    let expected_delta = i64::try_from(after_total)
+        .unwrap_or(i64::MAX)
+        .saturating_sub(i64::try_from(before_total).unwrap_or(i64::MAX));
     let conserved = before_total.saturating_add(added_total)
         == after_total.saturating_add(removed_total)
         && total_delta == expected_delta;
@@ -245,11 +252,18 @@ pub fn format_bounded_deck_export(
 ) -> Result<String, DiffExportError> {
     let cap = max_lines.min(MAX_EXPORT_LINES);
     let mut grouped: [Vec<(String, u16)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut non_maybe_entries = 0usize;
 
     for entry in entries {
         let Some(bucket) = section_bucket(entry.section) else {
             continue;
         };
+        if non_maybe_entries > cap {
+            return Err(DiffExportError::ExportLineCapExceeded {
+                lines: non_maybe_entries.saturating_add(1),
+                max: cap,
+            });
+        }
         if entry.quantity == 0 || entry.quantity > MAX_EXPORT_CARD_QTY {
             return Err(DiffExportError::InvalidQuantity {
                 qty: entry.quantity,
@@ -260,6 +274,7 @@ pub fn format_bounded_deck_export(
             return Err(DiffExportError::EmptyCardName);
         }
         grouped[bucket].push((clean, entry.quantity));
+        non_maybe_entries = non_maybe_entries.saturating_add(1);
     }
 
     let sections = [
@@ -273,16 +288,22 @@ pub fn format_bounded_deck_export(
             continue;
         }
         grouped[bucket].sort_by(|a, b| a.0.cmp(&b.0));
-        lines.push(target.section_header(section).to_owned());
-        for (name, qty) in &grouped[bucket] {
-            let line = format!("{qty} {name}");
-            lines.push(line);
-        }
-        if lines.len() > cap {
+        if lines.len() >= cap {
             return Err(DiffExportError::ExportLineCapExceeded {
-                lines: lines.len(),
+                lines: lines.len().saturating_add(1),
                 max: cap,
             });
+        }
+        lines.push(target.section_header(section).to_owned());
+        for (name, qty) in &grouped[bucket] {
+            if lines.len() >= cap {
+                return Err(DiffExportError::ExportLineCapExceeded {
+                    lines: lines.len().saturating_add(1),
+                    max: cap,
+                });
+            }
+            let line = format!("{qty} {name}");
+            lines.push(line);
         }
     }
 

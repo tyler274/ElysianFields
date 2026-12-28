@@ -7,7 +7,9 @@
 
 pub mod diff;
 pub mod digest;
+pub mod lapidary_and_ante_advisor;
 pub mod mana_base;
+pub mod mana_curve_and_gem_upgrade_bounds;
 pub mod pillars;
 pub mod showcase;
 pub mod types;
@@ -18,7 +20,23 @@ use ef_format_ruleset_engine::{EffectiveRuleset, FormatId, builtin_ruleset};
 
 pub use diff::{diff_decklists, diff_decklists_with_resolver};
 pub use digest::{Fnv1a64, fnv1a_64_bytes};
+pub use lapidary_and_ante_advisor::{
+    ADVISOR_BPS_SCALE, AnteRiskAssessment, AnteRiskReport, CardSlotAsset, ColorPipDemand,
+    FixingStatus, GemCutTier, IntaglioVariant, LAPIDARY_ANTE_ADVISOR_KANI_HARNESS_COUNT,
+    LapidaryAndAnteReport, LapidaryUpgradeSuggestion, MANA_DEFICIT_WARN_BPS, MANA_EXCESS_WARN_BPS,
+    ManaBaseFixingReport, ManaFixingDiagnostic, ProtectionClass, RISK_FLAG_ANTE_ENABLED,
+    RISK_FLAG_WAGERED, advise_lapidary_and_ante, assess_slot_ante_risk, evaluate_mana_base_fixing,
+    learned_design_loss_risk_bps, recommend_lapidary_upgrades, starter_backup_loss_risk_bps,
+};
 pub use mana_base::{audit_mana_base, audit_mana_base_with_resolver};
+pub use mana_curve_and_gem_upgrade_bounds::{
+    CURVE_BUCKET_COUNT, CurveBucketAudit, DEFAULT_COMMANDER_CURVE_TARGETS, GemUpgradeCandidate,
+    MANA_CURVE_GEM_BOUNDS_KANI_HARNESS_COUNT, MAX_CURVE_CARD_COUNT, ManaCurveGapReport,
+    PipSourceRatioEntry, RankedGemUpgrade, audit_pip_to_source_ratios, bucket_mana_values,
+    curve_bucket_index_pure, curve_gap_deficit_pure, evaluate_mana_curve_gaps,
+    gem_upgrade_priority_bps_pure, pip_to_source_ratio_bps_pure, rank_gem_upgrade_priorities,
+    score_curve_health_bps_pure,
+};
 pub use pillars::{
     audit_commander_ratios, audit_commander_ratios_with_context, classify_card_pillars,
 };

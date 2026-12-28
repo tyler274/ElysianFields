@@ -2,6 +2,9 @@
 //! 5-bone humanoid summon proxies + hosiery sidecars), and Audio (16-bit PCM `.wav`
 //! SFX/stingers + validated stem graph) card asset generator for Elysian Fields.
 
+#![forbid(unsafe_code)]
+
+pub mod commercial_and_intaglio_manifest;
 pub mod error;
 pub mod gen_2d;
 pub mod gen_3d;
@@ -10,6 +13,13 @@ pub mod mana_glyph_and_keyword_explainer;
 pub mod penacony_bridge;
 pub mod pipeline;
 pub mod types;
+
+pub use commercial_and_intaglio_manifest::{
+    AssetDistributionMode, AssetManifestBuildReport, CANONICAL_FALLBACK_NARRATOR_UUID,
+    CardAssetPromptEntry, ManifestPolicyError, OpticalPromptTier, ValidatedCardAssetEntry,
+    is_commercial_asset_allowed, resolve_fallback_voice_len, resolve_fallback_voice_ref,
+    validate_and_scrub_manifest, validate_optical_prompt_tags,
+};
 
 pub use error::CardAssetError;
 pub use gen_2d::{
@@ -39,6 +49,7 @@ pub use pipeline::{
     CardSidecarDocument, GeneratedCardBundle, SetAssetBuildReport, generate_card_assets_for_inputs,
 };
 pub use types::{
-    CardAssetBuildConfig, CardAssetInput, CardAudioCueKind, SummonProxyKind, fnv1a_64,
-    resolve_hosiery_preset, sanitize_card_id,
+    CardAssetBuildConfig, CardAssetInput, CardAudioCueKind, MAX_AUDIO_SAMPLE_RATE_HZ,
+    MAX_CARD_IMAGE_DIM, MAX_SFX_DURATION_MS, SummonProxyKind, fnv1a_64, resolve_hosiery_preset,
+    sanitize_card_id,
 };
