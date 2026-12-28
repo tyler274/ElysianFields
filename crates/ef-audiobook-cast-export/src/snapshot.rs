@@ -286,6 +286,7 @@ impl StudioSnapshotV1 {
                     .is_some_and(|p| !p.trim().is_empty());
                 if !member.fallback_applied
                     || member.voice_id != CANONICAL_NARRATOR_UUID
+                    || member.fallback_voice_id.trim() != CANONICAL_NARRATOR_UUID
                     || member.offline_asset_path.is_some()
                     || !has_prompt
                 {
@@ -554,11 +555,50 @@ pub fn export_studio_snapshot(
 
 fn is_safe_offline_asset_path(path: &str) -> bool {
     let trimmed = path.trim();
-    if trimmed.is_empty() || path.bytes().any(|b| b < 0x20 || b == 0x7f) {
+    if trimmed.is_empty()
+        || path.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2044}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{2215}'
+                        | '\u{2216}'
+                        | '\u{29F5}'
+                        | '\u{FE68}'
+                        | '\u{FEFF}'
+                        | '\u{FF0F}'
+                        | '\u{FF3C}'
+                )
+        })
+    {
         return false;
     }
     let lowered = trimmed.to_ascii_lowercase();
-    if lowered.starts_with("//") || lowered.contains("://") {
+    if lowered.starts_with("//")
+        || lowered.starts_with('/')
+        || lowered.starts_with('\\')
+        || lowered.contains("://")
+        || lowered.starts_with("data:")
+        || lowered.starts_with("file:")
+        || lowered.starts_with("http:")
+        || lowered.starts_with("https:")
+        || lowered.contains("%2e")
+        || lowered.contains("%2f")
+        || lowered.contains("%5c")
+        || lowered.contains("%00")
+        || lowered.contains("%3a")
+        || lowered.contains("%25")
+    {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return false;
     }
     !trimmed.split(['/', '\\']).any(|segment| segment == "..")

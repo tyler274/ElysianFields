@@ -383,6 +383,26 @@ impl Default for ArenaGuiState {
     }
 }
 
+fn sanitize_form_text(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| {
+            !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 impl ArenaGuiState {
     /// Creates a fresh [`ArenaGuiState`] positioned on [`ArenaScreen::MainMenu`].
     #[must_use]
@@ -428,11 +448,11 @@ impl ArenaGuiState {
         match input {
             // --- Main Menu ---
             ArenaUiInput::SetJoinAddress(addr) => {
-                self.join_form.server_address = addr.trim().to_string();
+                self.join_form.server_address = sanitize_form_text(&addr);
             }
             ArenaUiInput::SetPlayerName(name) => {
-                let trimmed = name.trim();
-                if trimmed.is_empty() {
+                let sanitized = sanitize_form_text(&name);
+                if sanitized.is_empty() {
                     self.push_toast_internal(
                         "EMPTY_NAME",
                         "Player name cannot be empty.",
@@ -441,7 +461,7 @@ impl ArenaGuiState {
                         &mut actions,
                     );
                 } else {
-                    self.join_form.player_name = trimmed.to_string();
+                    self.join_form.player_name = sanitized;
                 }
             }
             ArenaUiInput::SelectDeck(deck_id) => {
@@ -480,6 +500,7 @@ impl ArenaGuiState {
 
             // --- Mulligan ---
             ArenaUiInput::SyncMulligan(mulligan) => {
+                self.target_mode = TargetMode::Inactive;
                 self.mulligan = mulligan;
                 self.screen = ArenaScreen::MulliganModal;
                 actions.push(ArenaUiAction::FocusScreen(ArenaScreen::MulliganModal));
@@ -1746,7 +1767,7 @@ impl ArenaGuiState {
             expires_at_tick: self.current_tick.saturating_add(ttl),
         };
         self.next_toast_id = self.next_toast_id.saturating_add(1);
-        if self.toasts.len() >= MAX_TOASTS {
+        while self.toasts.len() >= MAX_TOASTS {
             self.toasts.remove(0);
         }
         self.toasts.push(toast.clone());
