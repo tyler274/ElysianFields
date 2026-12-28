@@ -18,6 +18,12 @@ use crate::types::{
     StackItemView, StackTowerSnapshot,
 };
 
+/// Maximum number of recently resolved stack items retained in `resolved_history`.
+pub const MAX_RESOLVED_HISTORY: usize = 256;
+
+/// Maximum permitted raw JSON byte length for [`StackPriorityController::from_json`] (1 MiB).
+pub const MAX_STACK_CONTROLLER_JSON_BYTES: usize = 1024 * 1024;
+
 /// Top-level UI-ready controller for stack visualization, trigger ordering, and priority UX.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StackPriorityController {
@@ -152,6 +158,12 @@ impl StackPriorityController {
             can_respond: false,
             depth_from_top: 0,
         };
+        if self.resolved_history.len() >= MAX_RESOLVED_HISTORY {
+            let drop_count = (self.resolved_history.len() - MAX_RESOLVED_HISTORY)
+                .saturating_add(1)
+                .min(self.resolved_history.len());
+            let _ = self.resolved_history.drain(..drop_count);
+        }
         self.resolved_history.push(view.clone());
         Ok(view)
     }
@@ -369,6 +381,12 @@ impl StackPriorityController {
 
     /// Deserializes a controller state from JSON produced by [`Self::to_json`].
     pub fn from_json(json: &str) -> Result<Self, StackUxError> {
+        if json.len() > MAX_STACK_CONTROLLER_JSON_BYTES {
+            return Err(StackUxError::InvalidJson(format!(
+                "stack controller JSON byte length {} exceeds limit {MAX_STACK_CONTROLLER_JSON_BYTES}",
+                json.len()
+            )));
+        }
         serde_json::from_str(json).map_err(|err| StackUxError::InvalidJson(err.to_string()))
     }
 }

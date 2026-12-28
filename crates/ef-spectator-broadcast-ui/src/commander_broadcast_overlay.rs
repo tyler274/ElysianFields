@@ -123,7 +123,14 @@ fn fold_ticker_char(ch: char) -> Option<char> {
     let code = ch as u32;
     if matches!(
         code,
-        0x0300..=0x036F | 0x061C | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060 | 0x2066..=0x2069 | 0xFEFF
+        0x00AD
+            | 0x0300..=0x036F
+            | 0x061C
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2069
+            | 0xFEFF
     ) {
         return None;
     }
@@ -159,7 +166,7 @@ fn contains_ticker_spoiler(input: &str, book_index: u8) -> bool {
     let target = concat!("ni", "hilux");
     let has_bidi = input
         .chars()
-        .any(|c| matches!(c as u32, 0x202B | 0x202E | 0x2067));
+        .any(|c| matches!(c as u32, 0x061C | 0x200F | 0x202B | 0x202E | 0x2067));
     let mut key = String::with_capacity(input.len());
     for ch in input.chars() {
         if let Some(f) = fold_ticker_char(ch) {

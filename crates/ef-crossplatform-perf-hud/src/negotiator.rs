@@ -613,7 +613,11 @@ impl AdaptiveQualityController {
                 battery_percent,
                 on_battery_saver,
                 ..
-            } => (*thermal_state, *battery_percent, *on_battery_saver),
+            } => (
+                *thermal_state,
+                (*battery_percent).min(100),
+                *on_battery_saver,
+            ),
             _ => (ThermalState::Nominal, 100, false),
         };
         Self {

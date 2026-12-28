@@ -9,7 +9,18 @@ description = "MTG Arena-grade interactive stack tower visualizer, CR 603.3b sim
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_ui",
+    "bevy_picking",
+    "bevy_feathers",
+] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

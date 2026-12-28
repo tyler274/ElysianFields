@@ -138,7 +138,7 @@ pub fn compute_threat_radar(
 
     let archenemy_seat = seats.first().map(|s| s.seat);
     for (idx, summary) in seats.iter_mut().enumerate() {
-        summary.rank = (idx + 1) as u8;
+        summary.rank = u8::try_from(idx.saturating_add(1)).unwrap_or(u8::MAX);
         summary.is_archenemy = idx == 0;
     }
 

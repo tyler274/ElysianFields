@@ -9,17 +9,42 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod bookmarks;
+pub mod commander_fow_and_ticker;
 pub mod delay;
+pub mod delay_buffer_and_fow_projection;
 pub mod odds;
 pub mod showcase;
 pub mod sidebar;
 pub mod win_prob;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    SpectatorAddBookmarkEvent, SpectatorBookmarkButton, SpectatorHeaderText,
+    SpectatorHudBevyPlugin, SpectatorHudRoot, SpectatorHudState, SpectatorIngestFrameEvent,
+    SpectatorInitMatchEvent, SpectatorJumpBookmarkEvent, SpectatorOddsRow, SpectatorPrivacyBadge,
+    SpectatorReturnLiveEvent, SpectatorSeatSidebarPanel, SpectatorSetAccessModeEvent,
+    SpectatorSetCasterLiveOverrideEvent, SpectatorSetDelayTicksEvent, SpectatorWinProbBarSegment,
+};
 pub use bookmarks::{HighlightBookmark, HighlightBookmarkLog, HighlightKind};
+pub use commander_fow_and_ticker::{
+    COMMANDER_SEAT_COUNT, CommanderFowConfig, CommanderMatchFrame, CommanderSeatSnapshot,
+    CommanderSpectatorDelayBuffer, KeyPlayBookmark, MAX_TICKER_LEN, NarratorTickerLine,
+    ProjectedCommanderFrame, ProjectedCommanderSeat, REDACTED_TICKER_ALIAS, SparklinePoint,
+    ZoneVisibilityClass, build_spoiler_safe_ticker_line, normalize_4seat_win_prob_bps,
+    scrub_spoiler_text, should_expose_zone,
+};
 pub use delay::{
     AntiSnipeRingBuffer, BroadcastAccessMode, DEFAULT_DELAY_TICKS, DelayBufferError,
     MAX_DELAY_TICKS,
+};
+pub use delay_buffer_and_fow_projection::{
+    AntiGhostDelayRing, AntiGhostError, AntiGhostFrame, MAX_ANTI_GHOST_CAPACITY,
+    SPECTATOR_DELAY_FOW_KANI_HARNESS_COUNT, SpectatorFrameStripped, SpectatorSeatRaw,
+    SpectatorSeatStripped, is_tick_visible_anti_ghost, project_frame_stripped,
+    spectator_exposes_decklist_pure, spectator_exposes_private_cards_pure,
 };
 pub use odds::{
     DeckCardCategory, DecklistEntry, ODDS_SCALE_BPS, SeatZoneState, TopDeckOdd, TopDeckOddsTicker,
@@ -40,21 +65,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// FNV-1a 64-bit offset basis constant.
-const FNV1A_64_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-/// FNV-1a 64-bit prime constant.
-const FNV1A_64_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Computes the deterministic FNV-1a 64-bit digest of `bytes`.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_64_OFFSET;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Errors returned by [`BroadcastSpectatorHud`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -224,6 +236,11 @@ impl BroadcastSpectatorHud {
             return Err(SpectatorHudError::EmptySeats);
         }
         let win_probs = compute_win_prob_bps(&seats);
+        let max_sparkline = self.ring_buffer.capacity().max(1_024);
+        if self.sparkline.len() >= max_sparkline {
+            let overflow = self.sparkline.len() + 1 - max_sparkline;
+            self.sparkline.drain(..overflow);
+        }
         self.sparkline.push(WinProbSparkPoint {
             tick,
             turn,
@@ -296,7 +313,7 @@ impl BroadcastSpectatorHud {
                 .ok_or_else(|| SpectatorHudError::BookmarkNotFound {
                     bookmark_id: bookmark_id.to_owned(),
                 })?;
-        let (_, frame) = self.ring_buffer.get_index(bm.frame_index, effective_mode)?;
+        let frame = self.ring_buffer.get_tick(bm.tick, effective_mode)?;
         Ok(self.project_frame(frame, effective_mode))
     }
 

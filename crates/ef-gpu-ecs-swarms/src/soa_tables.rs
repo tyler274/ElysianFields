@@ -387,6 +387,11 @@ impl SoaTable {
                 detail: "dt_secs must be finite and non-negative",
             });
         }
+        if !gravity_y.is_finite() {
+            return Err(SwarmError::InvalidTimeStep {
+                detail: "gravity_y must be finite",
+            });
+        }
         if !bounds_radius.is_finite() || bounds_radius <= 0.0 {
             return Err(SwarmError::InvalidTimeStep {
                 detail: "bounds_radius must be finite and strictly positive",
@@ -412,7 +417,28 @@ impl SoaTable {
             let mut next_vy = vy;
 
             let dist_sq = px * px + py * py + pz * pz;
-            if dist_sq > radius_sq && dist_sq > 0.0 {
+            if !dist_sq.is_finite() {
+                let all_finite = px.is_finite() && py.is_finite() && pz.is_finite();
+                let max_c = px.abs().max(py.abs()).max(pz.abs());
+                if all_finite && max_c.is_finite() && max_c > 0.0 {
+                    let nx = px / max_c;
+                    let ny = py / max_c;
+                    let nz = pz / max_c;
+                    let n_len = (nx * nx + ny * ny + nz * nz).sqrt().max(1.0);
+                    let scale = bounds_radius / n_len;
+                    px = nx * scale;
+                    py = ny * scale;
+                    pz = nz * scale;
+                } else {
+                    px = 0.0;
+                    py = 0.0;
+                    pz = 0.0;
+                }
+                vx *= -0.5;
+                next_vy *= -0.5;
+                vz *= -0.5;
+                boundary_clamps = boundary_clamps.saturating_add(1);
+            } else if dist_sq > radius_sq && dist_sq > 0.0 {
                 let inv_len = bounds_radius / dist_sq.sqrt();
                 px *= inv_len;
                 py *= inv_len;
@@ -423,7 +449,18 @@ impl SoaTable {
                 boundary_clamps = boundary_clamps.saturating_add(1);
             }
 
-            let next_life = self.life_remaining[idx] - dt_secs;
+            if !vx.is_finite() {
+                vx = 0.0;
+            }
+            if !next_vy.is_finite() {
+                next_vy = 0.0;
+            }
+            if !vz.is_finite() {
+                vz = 0.0;
+            }
+
+            let raw_life = self.life_remaining[idx] - dt_secs;
+            let next_life = if raw_life.is_finite() { raw_life } else { 0.0 };
             self.pos_x[idx] = px;
             self.pos_y[idx] = py;
             self.pos_z[idx] = pz;
@@ -650,7 +687,9 @@ impl DenseEntityIndex {
                 detail: "dense entity index column length diverged from max_entities",
             });
         }
-        if self.alive_slot_count() + self.available_slots() > self.max_entities {
+        if u64::from(self.alive_slot_count()) + u64::from(self.available_slots())
+            > u64::from(self.max_entities)
+        {
             return Err(SwarmError::InvalidCapacity {
                 detail: "dense entity alive + free slots exceeded max_entities",
             });

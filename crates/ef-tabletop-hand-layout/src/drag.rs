@@ -76,11 +76,11 @@ impl PlayZoneBounds {
     pub fn find_snap_target(&self, cursor: ViewportPoint) -> Option<&SnapTarget> {
         let mut best: Option<(i64, &SnapTarget)> = None;
         for target in &self.snap_targets {
-            let dx = i64::from(cursor.x_bps - target.anchor_bps.x_bps);
-            let dy = i64::from(cursor.y_bps - target.anchor_bps.y_bps);
-            let dist_sq = dx * dx + dy * dy;
+            let dx = i64::from(cursor.x_bps) - i64::from(target.anchor_bps.x_bps);
+            let dy = i64::from(cursor.y_bps) - i64::from(target.anchor_bps.y_bps);
+            let dist_sq = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
             let radius = i64::from(target.radius_bps.max(0));
-            if dist_sq <= radius * radius {
+            if dist_sq <= radius.saturating_mul(radius) {
                 match best {
                     Some((best_sq, best_t))
                         if dist_sq > best_sq
@@ -148,12 +148,14 @@ pub enum DragOutcome {
 /// Computes a smooth upward quadratic Bezier control point between `anchor` and `cursor`.
 #[must_use]
 pub fn compute_bezier_control(anchor: ViewportPoint, cursor: ViewportPoint) -> ViewportPoint {
-    let mid_x = (anchor.x_bps + cursor.x_bps) / 2;
-    let mid_y = (anchor.y_bps + cursor.y_bps) / 2;
-    let dx = (cursor.x_bps - anchor.x_bps).abs();
-    let dy = (cursor.y_bps - anchor.y_bps).abs();
+    let mid_x = (i64::from(anchor.x_bps) + i64::from(cursor.x_bps)) / 2;
+    let mid_y = (i64::from(anchor.y_bps) + i64::from(cursor.y_bps)) / 2;
+    let dx = (i64::from(cursor.x_bps) - i64::from(anchor.x_bps)).abs();
+    let dy = (i64::from(cursor.y_bps) - i64::from(anchor.y_bps)).abs();
     let arc_lift = ((dx / 3) + (dy / 4)).clamp(450, 2_200);
-    ViewportPoint::clamped(mid_x, mid_y - arc_lift)
+    let clamped_x = mid_x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    let clamped_y = (mid_y - arc_lift).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    ViewportPoint::clamped(clamped_x, clamped_y)
 }
 
 /// Returns true if a card carries a commander role.

@@ -134,7 +134,7 @@ impl LimitedArenaController {
             elapsed_timer_secs: 0,
             deckbuilder: None,
             catalog,
-            last_event_summary: "Booster Draft pod seated — open Pack 1 (P1L).".to_owned(),
+            last_event_summary: "Booster Draft pod seated - open Pack 1 (P1L).".to_owned(),
         })
     }
 
@@ -284,7 +284,7 @@ impl LimitedArenaController {
             self.clear_step_state();
             if let Some(first) = records.first() {
                 self.last_event_summary = format!(
-                    "Timer expired — bots completed step ({} pick(s)).",
+                    "Timer expired - bots completed step ({} pick(s)).",
                     records.len()
                 );
                 return Ok(Some(first.clone()));
@@ -304,7 +304,7 @@ impl LimitedArenaController {
 
         self.after_human_pick(human, &record, before_round, before_pick)?;
         self.last_event_summary = format!(
-            "Timer expired — auto-picked {} (highest rated).",
+            "Timer expired - auto-picked {} (highest rated).",
             record.card_name
         );
         Ok(Some(record))
@@ -319,7 +319,7 @@ impl LimitedArenaController {
         let summary = engine.run_full_draft()?;
         self.clear_step_state();
         self.last_event_summary = format!(
-            "Draft complete — {} cards drafted across {} seats.",
+            "Draft complete - {} cards drafted across {} seats.",
             summary.total_cards_drafted, summary.seat_count
         );
         Ok(summary)
@@ -526,7 +526,7 @@ impl LimitedArenaController {
         let builder = LimitedDeckbuilderState::from_draft_pool(
             cards,
             format!(
-                "{} — Seat {} Draft Pool",
+                "{} - Seat {} Draft Pool",
                 engine.card_pool().label,
                 seat + 1
             ),
@@ -668,13 +668,13 @@ impl LimitedArenaController {
         }
         let summary = match engine.phase() {
             DraftPhase::WaitingForPicks => format!(
-                "Drafted {} — passing {} (P{}P{}).",
+                "Drafted {} - passing {} (P{}P{}).",
                 record.card_name,
                 format_pass_code(engine.current_round(), engine.pass_direction()),
                 engine.current_round() + 1,
                 engine.pick_in_round() + 1
             ),
-            DraftPhase::Complete => format!("Drafted {} — pod draft complete!", record.card_name),
+            DraftPhase::Complete => format!("Drafted {} - pod draft complete!", record.card_name),
         };
         self.clear_step_state();
         self.last_event_summary = summary;

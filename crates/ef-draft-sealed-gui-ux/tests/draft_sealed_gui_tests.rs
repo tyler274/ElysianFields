@@ -37,7 +37,7 @@ fn make_spell(
             color_pips,
             mana_value,
             rarity,
-            type_line: "Creature — Test".to_owned(),
+            type_line: "Creature - Test".to_owned(),
             oracle_text: "Test rules text.".to_owned(),
             path_tag: None,
             is_land: false,
@@ -302,7 +302,7 @@ fn color_signal_hint_populates_after_passed_packs() {
     assert_eq!(initial.color_signal_hint.packs_observed, 0);
     assert_eq!(
         initial.color_signal_hint.message,
-        "Signals forming — observe passed packs"
+        "Signals forming - observe passed packs"
     );
 
     for _ in 0..4 {
@@ -319,7 +319,7 @@ fn color_signal_hint_populates_after_passed_packs() {
 #[test]
 fn color_signal_hint_formatting_variants() {
     let none = ColorSignalHint::from_signals(vec![], 0, 0);
-    assert_eq!(none.message, "Signals forming — observe passed packs");
+    assert_eq!(none.message, "Signals forming - observe passed packs");
 
     let one = ColorSignalHint::from_signals(vec![DraftColor::Red], 1, 2);
     assert_eq!(one.message, "Open colors: Red");
@@ -831,4 +831,45 @@ fn showcase_draft_sealed_gui_ux_is_deterministic_and_verified() {
 
     let json = showcase_draft_sealed_gui_ux_json();
     assert!(json.contains("\"P2R\""));
+}
+
+#[test]
+fn draft_sealed_ui_summaries_and_snapshot_are_ascii_safe_and_deterministic() {
+    let pool = CardPool::from_hsr_combined();
+    let mut ctrl = LimitedArenaController::new_standard_8p_draft(pool, TEST_SEED + 77).unwrap();
+    assert!(ctrl.last_event_summary().is_ascii());
+
+    let view0 = ctrl.view_for_seat(0).unwrap();
+    assert!(view0.color_signal_hint.message.is_ascii());
+    assert!(view0.pass_code.is_ascii());
+    for node in &view0.pod_ring.seats {
+        assert!(node.display_name.is_ascii());
+        assert!(node.role.badge_label().is_ascii());
+    }
+
+    let first_uid = view0.active_pack.unwrap()[0].uid;
+    let _ = ctrl.lock_pick(0, first_uid).unwrap();
+    assert!(ctrl.last_event_summary().is_ascii());
+    assert!(ctrl.last_event_summary().contains(" - passing "));
+
+    let _ = ctrl.tick_timer(600).unwrap();
+    assert!(ctrl.last_event_summary().is_ascii());
+
+    let _ = ctrl.auto_draft_remaining().unwrap();
+    assert!(ctrl.last_event_summary().is_ascii());
+    assert!(ctrl.last_event_summary().contains("Draft complete - "));
+
+    let snap_json_a = ctrl.to_json().unwrap();
+    let restored = LimitedArenaController::from_json(&snap_json_a).unwrap();
+    let snap_json_b = restored.to_json().unwrap();
+    assert_eq!(snap_json_a, snap_json_b);
+    assert_eq!(ctrl.digest().unwrap(), restored.digest().unwrap());
+
+    let _ = ctrl.open_draft_deckbuilder(0).unwrap();
+    assert!(ctrl.last_event_summary().is_ascii());
+
+    let r1 = showcase_draft_sealed_gui_ux_json();
+    let r2 = showcase_draft_sealed_gui_ux_json();
+    assert_eq!(r1, r2);
+    assert!(r1.is_ascii(), "showcase JSON contains non-ASCII chars");
 }

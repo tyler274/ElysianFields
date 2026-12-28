@@ -7,16 +7,26 @@
 //! and a fixed 48-byte telemetry ring audited for exact byte conservation via
 //! `ef_gpu_arena_verifier::GpuArenaAllocator`.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod framestat;
 pub mod indirect;
+pub mod massive_token_swarm_compaction;
+pub mod parallel_ecs_scheduler;
 pub mod pingpong;
+pub mod render_app;
 pub mod soa_tables;
+pub mod token_buckets;
 
 use ef_cloth_hair_sim::FIXED_DT;
 use ef_gpu_arena_verifier::ArenaError;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    EfGpuTokenSwarmPlugin, GpuSubEcsResource, SwarmPluginSystemSet, TokenSwarmPluginConfig,
+};
 pub use framestat::{
     ArenaConservationAudit, FRAME_STAT_FLAG_CAPTURE_READY, FRAME_STAT_FLAG_COMPACTED,
     FRAME_STAT_FLAG_SYNC_BARRIER, FRAME_STAT_GPU_ALIGN, FRAME_STAT_GPU_BYTES, FrameStatGpu,
@@ -26,12 +36,58 @@ pub use indirect::{
     DispatchIndirectArgs, DrawIndirectArgs, FIXED_SCHEDULE_STAGE_COUNT, FixedGpuSchedule,
     ScheduleStageKind, StageDispatchDescriptor, WORKGROUP_SIZE_1D, ceil_div_checked,
 };
+pub use massive_token_swarm_compaction::{
+    CompactTokenBucket, MASSIVE_SWARM_KANI_HARNESS_COUNT, MAX_COMPACTION_BUCKETS,
+    MAX_TOKENS_PER_BUCKET, MassiveDispatchPlan, MassiveSwarmError, PingPongSlotPair,
+    are_ping_pong_slots_disjoint, batch_remove_from_bucket, fold_token_buckets,
+    overflow_safe_dispatch_groups, ping_pong_swap, plan_bucket_batch_dispatch,
+    plan_massive_swarm_dispatch, unfold_token_bucket, validate_ping_pong_compaction_step,
+};
+pub use parallel_ecs_scheduler::{
+    AcousticRayWorkItem, ChunkRange, DEFAULT_PARALLEL_CHUNK_SIZE, PARALLEL_ECS_KANI_HARNESS_COUNT,
+    ParallelBatchDigest, ParallelSchedulerConfig, TokenSwarmWorkItem, WetnessWorkItem,
+    execute_acoustic_serial, execute_tokens_serial, execute_wetness_serial, hash_acoustic_item,
+    hash_token_item, hash_wetness_item, partition_chunks, reduce_ordered_digest,
+    step_acoustic_ray_item, step_token_item, step_wetness_item,
+};
+#[cfg(feature = "bevy-plugin")]
+pub use parallel_ecs_scheduler::{
+    ParallelAcousticRayComponent, ParallelEcsSchedulerPlugin, ParallelEcsSchedulerState,
+    ParallelEcsSystems, ParallelTokenComponent, ParallelWetnessComponent,
+    execute_acoustic_compute_pool, execute_tokens_compute_pool, execute_wetness_compute_pool,
+    parallel_step_acoustic_rays_system, parallel_step_tokens_system, parallel_step_wetness_system,
+    reduce_parallel_digests_system,
+};
 pub use pingpong::{
     BankSelector, CompactionSummary, GpuSubEcs, PingPongArchetypeBank, SyncBarrierReport,
+};
+#[cfg(feature = "bevy-plugin")]
+pub use render_app::{
+    EfGpuSwarmRenderPlugin, ExtractedSwarmFrame, PreparedSwarmBuffers, RenderSwarmNodeTrace,
+    SwarmExecutionBackend, SwarmRenderBridgeState,
+};
+pub use render_app::{
+    GPU_SWARM_DISPATCH_PLAN_BYTES, GpuSwarmDispatchPlan, SWARM_COMPACT_ENTRY_POINT,
+    SWARM_COMPACT_SHADER_NAME, SWARM_DISPATCH_FLAG_CPU_FALLBACK,
+    SWARM_DISPATCH_FLAG_FINITE_VERIFIED, SWARM_DISPATCH_FLAG_RENDER_APP_ACTIVE,
+    SWARM_DISPATCH_FLAG_ZERO_WORK_SKIP, SWARM_FRAME_STAT_GPU_BYTES, SWARM_INSTANCE_GPU_BYTES,
+    SWARM_STEP_ENTRY_POINT, SWARM_STEP_SHADER_NAME, SwarmComputeNodeLabel, SwarmFrameStatGpu,
+    SwarmInstanceGpu,
 };
 pub use soa_tables::{
     ARCHETYPE_COUNT, ArchetypeKind, DenseEntityIndex, EntityId, SoaTable, SpawnParams,
     StepTableMetrics, SwarmRowSnapshot, UNASSIGNED_ENTITY_INDEX,
+};
+pub use token_buckets::{
+    BatchedTriggerEntry, BatchedTriggerQueue, BucketVisualEntry, CombatRole,
+    DEFAULT_MAX_GPU_TOKEN_PROXIES, DEFAULT_MAX_STACK_HEIGHT, LayerBucketDescriptor,
+    MAX_REPLICATED_TOKEN_BUCKET_BYTES, MAX_SWARM_DISPLAY_INSTANCES, REPLICATED_TOKEN_BUCKET_BYTES,
+    ReplicatedTokenBucket, SbaSweepSummary, SingleTriggerInstance, SplitBucketResult,
+    SwarmVisualBadge, TOKEN_FLAG_ATTACHMENT_FREE, TOKEN_FLAG_SUMMONING_SICK, TOKEN_FLAG_TAPPED,
+    TOKEN_FLAG_TARGETED, TokenEquivalenceKey, TokenMutation, TokenStatusFlags, TokenSwarmBucket,
+    TokenSwarmRegistry, TokenSwarmVisualSummary, TriggerKind, compute_counters_hash,
+    display_instances_for_count, format_token_badge, format_token_badge_ascii,
+    logarithmic_stack_height,
 };
 
 /// Default showcase soak duration in frames.
@@ -98,6 +154,28 @@ pub enum SwarmError {
     ArithmeticOverflow {
         /// Operation that would have overflowed.
         context: &'static str,
+    },
+    /// Referenced logical token bucket ID does not exist.
+    #[error("token swarm bucket {bucket_id} not found")]
+    BucketNotFound {
+        /// Missing bucket identifier.
+        bucket_id: u64,
+    },
+    /// Split or spawn count was zero or exceeded the source bucket population.
+    #[error("invalid token bucket count: {detail}")]
+    InvalidSplitCount {
+        /// Reason the count was rejected.
+        detail: &'static str,
+    },
+    /// Optional Rule-0 per-bucket token limit was exceeded.
+    #[error("token bucket {bucket_id} count {attempted} exceeded Rule-0 cap {cap}")]
+    BucketCapExceeded {
+        /// Target bucket ID (`0` when rejected before bucket creation).
+        bucket_id: u64,
+        /// Resulting logical count that exceeded the cap.
+        attempted: u64,
+        /// Configured Rule-0 per-bucket maximum.
+        cap: u64,
     },
     /// Arena lifetime or conservation audit reported an error.
     #[error("GPU arena conservation audit failed: {0}")]

@@ -1,5 +1,7 @@
 //! Table deals, truce lifecycle, automatic expiry, and Oathbreaker reputation tracking.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::PoliticsHudError;
@@ -157,6 +159,22 @@ pub struct DealLedger {
     reputations: Vec<SeatReputation>,
 }
 
+fn has_control_or_invisible(text: &str) -> bool {
+    text.chars().any(|ch| {
+        ch.is_control()
+            || matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    })
+}
+
 impl DealLedger {
     /// Creates a new ledger for a `seat_count`-seat pod.
     #[must_use]
@@ -187,13 +205,13 @@ impl DealLedger {
         for deal in &self.deals {
             if deal.status == DealStatus::Active {
                 if let Some(rep) = self.reputations.get_mut(usize::from(deal.proposer_seat)) {
-                    rep.active_deals_count += 1;
+                    rep.active_deals_count = rep.active_deals_count.saturating_add(1);
                 }
                 if let Some(rep) = self
                     .reputations
                     .get_mut(usize::from(deal.counterparty_seat))
                 {
-                    rep.active_deals_count += 1;
+                    rep.active_deals_count = rep.active_deals_count.saturating_add(1);
                 }
             }
         }
@@ -221,14 +239,23 @@ impl DealLedger {
             DealKind::TargetRemovalPact { target_seat } => {
                 self.validate_seat(*target_seat)?;
             }
-            DealKind::CustomRule0Deal { summary } if summary.trim().is_empty() => {
+            DealKind::CustomRule0Deal { summary }
+                if summary.trim().is_empty() || has_control_or_invisible(summary) =>
+            {
                 return Err(PoliticsHudError::EmptySummary);
             }
             _ => {}
         }
 
         let id = self.next_deal_id;
-        self.next_deal_id += 1;
+        let next_id = id
+            .checked_add(1)
+            .ok_or_else(|| PoliticsHudError::InvalidDealState {
+                deal_id: id,
+                status: "exhausted".to_string(),
+                expected: "available_deal_id",
+            })?;
+        self.next_deal_id = next_id;
         self.deals.push(TableDeal {
             id,
             proposer_seat,
@@ -314,13 +341,13 @@ impl DealLedger {
                 deal.status = DealStatus::Expired;
                 expired_ids.push(deal.id);
                 if let Some(rep) = self.reputations.get_mut(usize::from(deal.proposer_seat)) {
-                    rep.honored_deals_count += 1;
+                    rep.honored_deals_count = rep.honored_deals_count.saturating_add(1);
                 }
                 if let Some(rep) = self
                     .reputations
                     .get_mut(usize::from(deal.counterparty_seat))
                 {
-                    rep.honored_deals_count += 1;
+                    rep.honored_deals_count = rep.honored_deals_count.saturating_add(1);
                 }
             }
         }
@@ -368,7 +395,7 @@ impl DealLedger {
         };
         if let Some(rep) = self.reputations.get_mut(usize::from(violator_seat)) {
             rep.oathbreaker_badge = true;
-            rep.broken_deals_count += 1;
+            rep.broken_deals_count = rep.broken_deals_count.saturating_add(1);
         }
         self.refresh_active_counts();
         Ok(DealViolationEvent {
@@ -406,7 +433,7 @@ impl DealLedger {
                     };
                     if let Some(rep) = self.reputations.get_mut(usize::from(actor_seat)) {
                         rep.oathbreaker_badge = true;
-                        rep.broken_deals_count += 1;
+                        rep.broken_deals_count = rep.broken_deals_count.saturating_add(1);
                     }
                     events.push(DealViolationEvent {
                         deal_id: deal.id,
@@ -446,6 +473,77 @@ impl DealLedger {
     #[must_use]
     pub fn reputation(&self, seat: u8) -> Option<&SeatReputation> {
         self.reputations.get(usize::from(seat))
+    }
+
+    /// Validates internal ledger invariants after deserialization.
+    pub(crate) fn validate_layout(&self, expected_seat_count: u8) -> Result<(), PoliticsHudError> {
+        if self.seat_count != expected_seat_count {
+            return Err(PoliticsHudError::Serialization(format!(
+                "deal ledger seat_count {} does not match pod seat_count {expected_seat_count}",
+                self.seat_count
+            )));
+        }
+        if self.reputations.len() != usize::from(expected_seat_count) {
+            return Err(PoliticsHudError::Serialization(format!(
+                "reputations length {} does not match seat_count {expected_seat_count}",
+                self.reputations.len()
+            )));
+        }
+        for (idx, rep) in self.reputations.iter().enumerate() {
+            if usize::from(rep.seat) != idx {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "reputation at index {idx} has mismatched seat {}",
+                    rep.seat
+                )));
+            }
+        }
+        let mut seen_ids = BTreeSet::new();
+        for deal in &self.deals {
+            if deal.id == 0 || deal.id >= self.next_deal_id {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "deal id {} outside valid range 1..{}",
+                    deal.id, self.next_deal_id
+                )));
+            }
+            if !seen_ids.insert(deal.id) {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "duplicate deal id {} in ledger",
+                    deal.id
+                )));
+            }
+            if deal.proposer_seat >= expected_seat_count
+                || deal.counterparty_seat >= expected_seat_count
+            {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "deal {} references out-of-range seat ({}, {})",
+                    deal.id, deal.proposer_seat, deal.counterparty_seat
+                )));
+            }
+            if deal.proposer_seat == deal.counterparty_seat {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "deal {} has identical proposer and counterparty seat {}",
+                    deal.id, deal.proposer_seat
+                )));
+            }
+            if let DealKind::TargetRemovalPact { target_seat } = deal.kind
+                && target_seat >= expected_seat_count
+            {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "deal {} references out-of-range target seat {target_seat}",
+                    deal.id
+                )));
+            }
+            if let DealStatus::Broken { violator_seat, .. } = deal.status
+                && violator_seat != deal.proposer_seat
+                && violator_seat != deal.counterparty_seat
+            {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "deal {} broken violator seat {violator_seat} is not a party to the deal",
+                    deal.id
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Appends canonical string segments for FNV-1a state digesting.

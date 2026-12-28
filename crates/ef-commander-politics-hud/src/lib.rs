@@ -3,11 +3,13 @@
 //!
 //! Pure-Rust, `wasm32-unknown-unknown`-clean state controller combining:
 //! - Table deals, truces, automatic turn expiry, and `Oathbreaker` reputation tracking
-//! - Partner-aware 4×4 commander damage matrix enforcing CR 903.10a (never pooling slots 0 & 1)
+//! - Partner-aware 4x4 commander damage matrix enforcing CR 903.10a (never pooling slots 0 & 1)
 //! - Monarch, Initiative, Undercity dungeon progression, Day/Night, Ring-Tempts 0..=4,
 //!   Poison (`>= 10` lethal), Energy, Experience, Commander Tax, and Storm count
 //! - Deterministic integer-bps Table Threat Radar and `TableArchenemy` ranking
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod commander_damage;
 pub mod deal_escrow_and_monarch_bounds;
 pub mod deals;
@@ -17,6 +19,15 @@ pub mod trackers;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    CommanderPoliticsHudBevyPlugin, CommanderPoliticsHudState, PoliticsAcceptDealEvent,
+    PoliticsAddPoisonEvent, PoliticsAdvanceTurnButton, PoliticsAdvanceTurnEvent,
+    PoliticsArchenemyBadge, PoliticsBreakDealEvent, PoliticsDamageCell, PoliticsDealRow,
+    PoliticsDeclineDealEvent, PoliticsHeaderText, PoliticsHudRoot, PoliticsProposeDealEvent,
+    PoliticsRecordCombatDamageEvent, PoliticsRecordCommanderDamageEvent, PoliticsSeatPanel,
+    PoliticsSetMonarchEvent, PoliticsTakeInitiativeEvent, PoliticsUpdateSeatBoardEvent,
+};
 pub use commander_damage::{
     COMMANDER_DANGER_THRESHOLD, COMMANDER_LETHAL_THRESHOLD, COMMANDER_SLOTS_PER_SEAT,
     CommanderDamageAlert, CommanderDamageAlertKind, CommanderDamageBoard,
@@ -237,6 +248,11 @@ impl PoliticsHudController {
                 seat_count: self.seat_count,
             });
         }
+        if let Some(slot) = commander_slot
+            && usize::from(slot) >= COMMANDER_SLOTS_PER_SEAT
+        {
+            return Err(PoliticsHudError::InvalidCommanderSlot { slot });
+        }
 
         let broken_deals = self.deals.check_hostile_action(
             attacker_seat,
@@ -244,18 +260,25 @@ impl PoliticsHudController {
             PoliticsActionKind::Attack,
             self.turn,
         )?;
-        let monarch_transferred = self
-            .trackers
-            .transfer_monarch_on_combat_damage(attacker_seat, defender_seat)?;
-        let initiative_advance = self
-            .trackers
-            .transfer_initiative_on_combat_damage(attacker_seat, defender_seat)?;
-        let commander_alerts = match commander_slot {
-            Some(slot) => {
-                self.commander_damage
-                    .record_damage(attacker_seat, slot, defender_seat, amount)?
-            }
-            None => Vec::new(),
+        let (monarch_transferred, initiative_advance, commander_alerts) = if amount > 0 {
+            let monarch = self
+                .trackers
+                .transfer_monarch_on_combat_damage(attacker_seat, defender_seat)?;
+            let initiative = self
+                .trackers
+                .transfer_initiative_on_combat_damage(attacker_seat, defender_seat)?;
+            let alerts = match commander_slot {
+                Some(slot) => self.commander_damage.record_damage(
+                    attacker_seat,
+                    slot,
+                    defender_seat,
+                    amount,
+                )?,
+                None => Vec::new(),
+            };
+            (monarch, initiative, alerts)
+        } else {
+            (false, None, Vec::new())
         };
 
         if let Some(board) = self.board_inputs.get_mut(usize::from(defender_seat)) {
@@ -359,9 +382,45 @@ impl PoliticsHudController {
             .map_err(|err| PoliticsHudError::Serialization(err.to_string()))
     }
 
-    /// Deserializes a controller state from JSON.
+    /// Deserializes a controller state from JSON, rejecting structurally tampered payloads.
     pub fn from_json(raw: &str) -> Result<Self, PoliticsHudError> {
-        serde_json::from_str(raw).map_err(|err| PoliticsHudError::Serialization(err.to_string()))
+        let controller: Self = serde_json::from_str(raw)
+            .map_err(|err| PoliticsHudError::Serialization(err.to_string()))?;
+        controller.validate()?;
+        Ok(controller)
+    }
+
+    fn validate(&self) -> Result<(), PoliticsHudError> {
+        if !(2..=8).contains(&self.seat_count) {
+            return Err(PoliticsHudError::Serialization(format!(
+                "invalid seat_count {}: expected 2..=8",
+                self.seat_count
+            )));
+        }
+        if self.turn == 0 {
+            return Err(PoliticsHudError::Serialization(
+                "turn must be at least 1".to_string(),
+            ));
+        }
+        if self.board_inputs.len() != usize::from(self.seat_count) {
+            return Err(PoliticsHudError::Serialization(format!(
+                "board_inputs length {} does not match seat_count {}",
+                self.board_inputs.len(),
+                self.seat_count
+            )));
+        }
+        for (idx, board) in self.board_inputs.iter().enumerate() {
+            if usize::from(board.seat) != idx {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "board_inputs entry at index {idx} has mismatched seat {}",
+                    board.seat
+                )));
+            }
+        }
+        self.deals.validate_layout(self.seat_count)?;
+        self.commander_damage.validate_layout(self.seat_count)?;
+        self.trackers.validate_layout(self.seat_count)?;
+        Ok(())
     }
 }
 

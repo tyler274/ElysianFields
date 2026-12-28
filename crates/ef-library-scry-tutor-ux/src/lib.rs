@@ -8,7 +8,10 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod cascade;
+pub mod commander_library_fow_and_tutor;
 pub mod controller;
 pub mod digest;
 pub mod error;
@@ -18,8 +21,22 @@ pub mod showcase;
 pub mod tutor;
 pub mod types;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    LibraryCardSlotNode, LibraryClearModalEvent, LibraryCommitButton, LibraryCommitModalEvent,
+    LibraryFailToFindButton, LibraryFailToFindEvent, LibraryModalHeaderText, LibraryModalRoot,
+    LibraryOpenCascadeEvent, LibraryOpenMulliganEvent, LibraryOpenScryEvent,
+    LibraryOpenSurveilEvent, LibraryOpenTutorEvent, LibraryScryTutorBevyPlugin,
+    LibraryScryTutorHudState, LibrarySetViewerSeatEvent,
+};
 pub use cascade::{
     CascadeHitChoice, CascadeOutcome, CascadePhase, CascadeRevealModal, CascadeRevealSeatView,
+};
+pub use commander_library_fow_and_tutor::{
+    CI_B, CI_G, CI_R, CI_U, CI_W, CI_WUBRG_MASK, CommanderTutorChips, CommanderTutorEntry,
+    CommanderTutorSearchResult, LibraryFowView, LibraryPartitionItem, LibraryPartitionQueue,
+    LibraryQueueError, LibraryQueueKind, PartitionCommitResult, PartitionZone, TutorGemMeta,
+    can_view_library_order, project_library_for_viewer, search_commander_tutor,
 };
 pub use controller::{ActiveLibraryModal, LibraryModalController, ModalViewForSeat};
 pub use digest::{fnv1a_64, json_digest};

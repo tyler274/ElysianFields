@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ef_core::spoiler_norm::strip_control_and_invisible;
 use ef_draft_sealed_engine::{
     BasicLandSuggestion, CardPool, ColorMask, DraftCardInstance, DraftCardTemplate, DraftColor,
     SEALED_MIN_DECK_SIZE, SEALED_PACK_COUNT, SEALED_RECOMMENDED_LANDS, SealedDeckBuild, SealedPool,
@@ -20,9 +21,9 @@ use crate::error::LimitedUiError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitedMode {
-    /// 8-player Booster Draft (3 × 15 = 45 drafted cards).
+    /// 8-player Booster Draft (3 x 15 = 45 drafted cards).
     BoosterDraft,
-    /// 6-pack Sealed Pool (6 × 15 = 90 opened cards).
+    /// 6-pack Sealed Pool (6 x 15 = 90 opened cards).
     SealedPool,
 }
 
@@ -99,13 +100,17 @@ impl LimitedCardFilter {
             return false;
         }
         if let Some(query) = &self.type_query {
-            let needle = query.trim().to_ascii_lowercase();
+            let needle = strip_control_and_invisible(query)
+                .trim()
+                .to_ascii_lowercase();
             if !needle.is_empty() && !tpl.type_line.to_ascii_lowercase().contains(&needle) {
                 return false;
             }
         }
         if let Some(query) = &self.name_query {
-            let needle = query.trim().to_ascii_lowercase();
+            let needle = strip_control_and_invisible(query)
+                .trim()
+                .to_ascii_lowercase();
             if !needle.is_empty() {
                 let in_name = tpl.name.to_ascii_lowercase().contains(&needle);
                 let in_text = tpl.oracle_text.to_ascii_lowercase().contains(&needle);
@@ -268,7 +273,9 @@ impl LimitedDeckbuilderState {
     /// Total number of cards in the mainboard (selected pool cards + added basic lands).
     #[must_use]
     pub fn mainboard_count(&self) -> usize {
-        self.mainboard_uids.len() + self.basic_lands.total() as usize
+        self.mainboard_uids
+            .len()
+            .saturating_add(usize::try_from(self.basic_lands.total()).unwrap_or(usize::MAX))
     }
 
     /// Cards currently in the pool/sideboard matching `active_filter`.
@@ -378,7 +385,8 @@ impl LimitedDeckbuilderState {
             if is_basic_land_name(&entry.name) {
                 continue;
             }
-            *remaining_counts.entry(entry.name.clone()).or_insert(0) += entry.quantity as usize;
+            let slot = remaining_counts.entry(entry.name.clone()).or_insert(0);
+            *slot = slot.saturating_add(entry.quantity as usize);
         }
         self.mainboard_uids.clear();
         for card in &self.pool_cards {
@@ -399,7 +407,7 @@ impl LimitedDeckbuilderState {
     pub fn pip_counts(&self) -> BTreeMap<DraftColor, u32> {
         let by_uid: BTreeMap<u64, &DraftCardInstance> =
             self.pool_cards.iter().map(|c| (c.uid, c)).collect();
-        let mut counts = BTreeMap::new();
+        let mut counts: BTreeMap<DraftColor, u32> = BTreeMap::new();
         for uid in &self.mainboard_uids {
             let Some(card) = by_uid.get(uid) else {
                 continue;
@@ -409,11 +417,13 @@ impl LimitedDeckbuilderState {
             }
             if !card.template.color_pips.is_empty() {
                 for (&color, &pips) in &card.template.color_pips {
-                    *counts.entry(color).or_insert(0) += pips;
+                    let slot = counts.entry(color).or_insert(0);
+                    *slot = slot.saturating_add(pips);
                 }
             } else {
                 for color in card.template.color_mask.colors() {
-                    *counts.entry(color).or_insert(0) += 1;
+                    let slot = counts.entry(color).or_insert(0);
+                    *slot = slot.saturating_add(1);
                 }
             }
         }
@@ -466,29 +476,31 @@ impl LimitedDeckbuilderState {
             self.pool_cards.iter().map(|c| (c.uid, c)).collect();
         let mut nonland_count = 0usize;
         let mut nonbasic_land_count = 0usize;
-        let mut basic_land_count = self.basic_lands.total() as usize;
+        let mut basic_land_count = usize::try_from(self.basic_lands.total()).unwrap_or(usize::MAX);
 
         for uid in &self.mainboard_uids {
             let Some(card) = by_uid.get(uid) else {
                 continue;
             };
             if card.template.is_basic_land {
-                basic_land_count += 1;
+                basic_land_count = basic_land_count.saturating_add(1);
             } else if card.template.is_land {
-                nonbasic_land_count += 1;
+                nonbasic_land_count = nonbasic_land_count.saturating_add(1);
             } else {
-                nonland_count += 1;
+                nonland_count = nonland_count.saturating_add(1);
             }
         }
 
-        let current_mainboard = nonland_count + nonbasic_land_count + basic_land_count;
+        let current_mainboard = nonland_count
+            .saturating_add(nonbasic_land_count)
+            .saturating_add(basic_land_count);
         let sideboard_count = self
             .pool_cards
             .len()
             .saturating_sub(self.mainboard_uids.len());
         let missing_cards = SEALED_MIN_DECK_SIZE.saturating_sub(current_mainboard);
         let is_legal = current_mainboard >= SEALED_MIN_DECK_SIZE;
-        let total_lands = nonbasic_land_count + basic_land_count;
+        let total_lands = nonbasic_land_count.saturating_add(basic_land_count);
 
         let mut diagnostics = Vec::new();
         if !is_legal {

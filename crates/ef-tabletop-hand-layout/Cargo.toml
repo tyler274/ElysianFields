@@ -9,7 +9,20 @@ description = "MTG Arena-grade arc hand-fan layout, hover lift with neighbor pus
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy", "dep:avian3d"]
+
 [dependencies]
+ef-core = { workspace = true }
+avian3d = { workspace = true, optional = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_color",
+    "bevy_picking",
+] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

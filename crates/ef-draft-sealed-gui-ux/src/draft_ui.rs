@@ -60,9 +60,22 @@ pub const fn pass_target_seat(seat: usize, seat_count: usize, direction: PassDir
     if seat_count == 0 {
         return 0;
     }
+    let s = seat % seat_count;
     match direction {
-        PassDirection::Left => (seat + 1) % seat_count,
-        PassDirection::Right => (seat + seat_count - 1) % seat_count,
+        PassDirection::Left => {
+            if s == seat_count - 1 {
+                0
+            } else {
+                s + 1
+            }
+        }
+        PassDirection::Right => {
+            if s == 0 {
+                seat_count - 1
+            } else {
+                s - 1
+            }
+        }
     }
 }
 
@@ -72,9 +85,22 @@ pub const fn passing_from_seat(seat: usize, seat_count: usize, direction: PassDi
     if seat_count == 0 {
         return 0;
     }
+    let s = seat % seat_count;
     match direction {
-        PassDirection::Left => (seat + seat_count - 1) % seat_count,
-        PassDirection::Right => (seat + 1) % seat_count,
+        PassDirection::Left => {
+            if s == 0 {
+                seat_count - 1
+            } else {
+                s - 1
+            }
+        }
+        PassDirection::Right => {
+            if s == seat_count - 1 {
+                0
+            } else {
+                s + 1
+            }
+        }
     }
 }
 
@@ -97,7 +123,7 @@ pub struct PodSeatNode {
     pub active_pack_size: Option<usize>,
     /// Total cards drafted by this seat so far.
     pub drafted_count: usize,
-    /// Seat's primary colors — strictly `None` for other seats until the draft ends.
+    /// Seat's primary colors - strictly `None` for other seats until the draft ends.
     pub primary_colors: Option<Vec<DraftColor>>,
     /// Neighbor receiving packs from this seat in the active round.
     pub pass_target_seat: usize,
@@ -146,7 +172,7 @@ impl ColorSignalHint {
         packs_observed: usize,
     ) -> Self {
         let message = match open_colors.as_slice() {
-            [] => "Signals forming — observe passed packs".to_owned(),
+            [] => "Signals forming - observe passed packs".to_owned(),
             [first] => format!("Open colors: {}", color_display_name(*first)),
             [first, second, ..] => format!(
                 "Open colors: {}/{}",
@@ -235,7 +261,7 @@ pub struct BoosterDraftUiState {
     pub color_signal_hint: ColorSignalHint,
     /// Ring visualizer state for all seats around the table.
     pub pod_ring: PodSeatingRingView,
-    /// All seats' drafted pools — strictly `None` until the draft reaches `DraftPhase::Complete`.
+    /// All seats' drafted pools - strictly `None` until the draft reaches `DraftPhase::Complete`.
     pub revealed_all_pools: Option<Vec<Vec<DraftCardInstance>>>,
     /// Most recent card UID auto-picked for the viewer (e.g., on timer timeout).
     pub last_auto_picked_card_uid: Option<u64>,

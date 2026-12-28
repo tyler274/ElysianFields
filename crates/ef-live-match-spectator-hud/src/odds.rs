@@ -78,7 +78,10 @@ impl SeatZoneState {
     /// Total revealed card count across all cards in public zones.
     #[must_use]
     pub fn total_public_revealed(&self) -> u32 {
-        self.public_revealed.values().copied().sum()
+        self.public_revealed
+            .values()
+            .copied()
+            .fold(0u32, u32::saturating_add)
     }
 }
 
@@ -141,6 +144,9 @@ pub fn hypergeometric_at_least_one_bps(population: u32, successes: u32, draws: u
         let den = u128::from(population - i);
         // Round to nearest at each step to minimize bias without overflow.
         miss_scaled = (miss_scaled * num + den / 2) / den;
+        if miss_scaled == 0 {
+            break;
+        }
     }
 
     let hit_scaled = PRECISION.saturating_sub(miss_scaled);
@@ -179,11 +185,13 @@ pub fn compute_top_deck_odds(
         let revealed = zones.revealed_count(&entry.card_name, include_private_hand);
         let rem = entry.registered_count.saturating_sub(revealed);
         total_remaining = total_remaining.saturating_add(rem);
-        *remaining_by_name
+        let name_total = remaining_by_name
             .entry(entry.card_name.clone())
-            .or_insert(0) += rem;
+            .or_insert(0);
+        *name_total = name_total.saturating_add(rem);
         if !matches!(entry.category, DeckCardCategory::Other) {
-            *remaining_by_cat.entry(entry.category.clone()).or_insert(0) += rem;
+            let cat_total = remaining_by_cat.entry(entry.category.clone()).or_insert(0);
+            *cat_total = cat_total.saturating_add(rem);
         }
     }
 

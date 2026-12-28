@@ -182,11 +182,21 @@ impl MulliganBottomModal {
             .map(|c| (c.card_id.as_str(), c))
             .collect();
 
-        let bottom_cards: Vec<LibraryCard> = self
-            .selected_bottom_order
-            .iter()
-            .filter_map(|id| lookup.get(id.as_str()).map(|c| (*c).clone()))
-            .collect();
+        let mut bottom_cards = Vec::with_capacity(self.selected_bottom_order.len());
+        let mut seen_bottom = BTreeSet::new();
+        for id in &self.selected_bottom_order {
+            if !seen_bottom.insert(id.as_str()) {
+                return Err(LibraryModalError::DuplicateCardId {
+                    card_id: id.clone(),
+                });
+            }
+            let Some(card) = lookup.get(id.as_str()) else {
+                return Err(LibraryModalError::CardNotFound {
+                    card_id: id.clone(),
+                });
+            };
+            bottom_cards.push((*card).clone());
+        }
         let kept_hand: Vec<LibraryCard> = self
             .opening_hand
             .iter()
@@ -194,7 +204,9 @@ impl MulliganBottomModal {
             .cloned()
             .collect();
 
-        if kept_hand.len() + bottom_cards.len() != self.opening_hand.len() {
+        if bottom_cards.len() != self.required_bottom
+            || kept_hand.len() + bottom_cards.len() != self.opening_hand.len()
+        {
             return Err(LibraryModalError::ConservationViolation {
                 reason: "mulligan kept + bottom counts did not match opening hand size".to_owned(),
             });
@@ -221,7 +233,7 @@ impl MulliganBottomModal {
 
     /// Projects this modal for `viewer_seat`.
     ///
-    /// Opponents see only counts and opaque card backs — never card identities.
+    /// Opponents see only counts and opaque card backs - never card identities.
     #[must_use]
     pub fn view_for_seat(&self, viewer_seat: SeatId) -> MulliganBottomSeatView {
         let is_owner = viewer_seat == self.owner_seat;

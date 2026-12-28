@@ -1052,3 +1052,69 @@ fn showcase_and_validation_helpers() {
         3
     );
 }
+
+#[test]
+fn showcase_and_labels_are_ascii_safe_and_deterministic() {
+    let first = showcase_tabletop_hand_layout();
+    let second = showcase_tabletop_hand_layout();
+    assert_eq!(first, second);
+    assert_eq!(first.layout_digest, second.layout_digest);
+
+    let first_json = showcase_tabletop_hand_layout_json();
+    let second_json = showcase_tabletop_hand_layout_json();
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "showcase JSON contains non-ASCII chars"
+    );
+
+    for card in &first.layout.cards {
+        assert!(
+            card.card_id.is_ascii(),
+            "non-ASCII card_id: {:?}",
+            card.card_id
+        );
+        assert!(
+            card.glow.label().is_ascii(),
+            "non-ASCII glow label: {:?}",
+            card.glow.label()
+        );
+    }
+    for label in &first.glow_labels {
+        assert!(label.is_ascii(), "non-ASCII glow_labels entry: {label:?}");
+    }
+    for src in &first.hovered_auto_tap_sources {
+        assert!(src.is_ascii(), "non-ASCII auto-tap source id: {src:?}");
+    }
+    if let Some(action) = &first.drag_commit_action {
+        assert!(
+            action.is_ascii(),
+            "non-ASCII drag_commit_action: {action:?}"
+        );
+    }
+
+    for reason in [
+        UnplayableReason::NoPriority,
+        UnplayableReason::WrongTiming,
+        UnplayableReason::LandDropAlreadyUsed,
+        UnplayableReason::NotEnoughMana,
+        UnplayableReason::CommanderTaxTooHigh,
+        UnplayableReason::NoLegalTargets,
+    ] {
+        assert!(
+            reason.reason_code().is_ascii(),
+            "non-ASCII reason_code: {:?}",
+            reason.reason_code()
+        );
+        assert!(
+            reason.explanation().is_ascii(),
+            "non-ASCII explanation: {:?}",
+            reason.explanation()
+        );
+    }
+
+    let restored: ef_tabletop_hand_layout::TabletopHandLayoutShowcase =
+        serde_json::from_str(&first_json).expect("round-trip showcase json");
+    assert_eq!(restored, first);
+    assert_eq!(restored.layout_digest, first.layout_digest);
+}

@@ -188,6 +188,11 @@ impl CascadeRevealModal {
                         rest.push(card.clone());
                     }
                 }
+                if cast.is_none() {
+                    return Err(LibraryModalError::NoCascadeHit {
+                        cascade_mv: self.cascade_mv,
+                    });
+                }
                 (cast, rest)
             }
             _ => (None, self.revealed_strip.clone()),
@@ -274,14 +279,9 @@ impl CascadeRevealModal {
 
 /// Pure deterministic SplitMix64 Fisher-Yates shuffle (wasm32-clean, zero external crates).
 fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
-    let mut state = seed;
+    let mut rng = ef_core::prng::SplitMix64::new(seed);
     for i in (1..items.len()).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        let rand = z ^ (z >> 31);
-        let j = usize::try_from(rand % (i as u64 + 1)).unwrap_or(0);
+        let j = usize::try_from(rng.next_u64() % (i as u64 + 1)).unwrap_or(0);
         items.swap(i, j);
     }
 }

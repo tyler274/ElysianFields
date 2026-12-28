@@ -119,6 +119,7 @@ fn assign_attacker_damage(
     let mut assignments = vec![0u32; blockers.len()];
     let has_deathtouch = attacker.has_keyword(KeywordAbility::Deathtouch);
     let has_trample = attacker.has_keyword(KeywordAbility::Trample);
+    let last_alive_idx = blocker_dead.iter().rposition(|&dead| !dead);
 
     for (idx, blocker) in blockers.iter().enumerate() {
         if remaining == 0 {
@@ -128,14 +129,14 @@ fn assign_attacker_damage(
             continue;
         }
         let lethal = remaining_lethal_damage(blocker, blocker_damage[idx], has_deathtouch);
-        let is_last_blocker = idx + 1 == blockers.len();
+        let is_last_blocker = last_alive_idx == Some(idx);
         let assigned = if is_last_blocker && !has_trample {
             remaining
         } else {
             remaining.min(lethal)
         };
         assignments[idx] = assigned;
-        remaining -= assigned;
+        remaining = remaining.saturating_sub(assigned);
     }
 
     let trample_to_player = if has_trample { remaining } else { 0 };

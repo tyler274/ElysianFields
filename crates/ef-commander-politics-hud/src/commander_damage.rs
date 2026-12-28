@@ -1,4 +1,4 @@
-//! Partner-aware 4×4 (or N×N) commander damage matrix enforcing CR 903.10a.
+//! Partner-aware 4x4 (or NxN) commander damage matrix enforcing CR 903.10a.
 //!
 //! Partner commanders occupy separate slots (`0` and `1`) and NEVER pool combat damage.
 
@@ -40,7 +40,7 @@ pub struct CommanderDamageAlert {
     pub kind: CommanderDamageAlertKind,
 }
 
-/// Separate-slot commander damage matrix supporting 2–8 seats (4×4 matrix for standard pods).
+/// Separate-slot commander damage matrix supporting 2-8 seats (4x4 matrix for standard pods).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommanderDamageBoard {
     seat_count: u8,
@@ -173,7 +173,7 @@ impl CommanderDamageBoard {
         false
     }
 
-    /// Returns the N×N damage matrix for a single commander slot (`0` or `1`).
+    /// Returns the NxN damage matrix for a single commander slot (`0` or `1`).
     pub fn matrix_for_slot(&self, commander_slot: u8) -> Result<Vec<Vec<u16>>, PoliticsHudError> {
         if usize::from(commander_slot) >= COMMANDER_SLOTS_PER_SEAT {
             return Err(PoliticsHudError::InvalidCommanderSlot {
@@ -224,6 +224,26 @@ impl CommanderDamageBoard {
             }
         }
         alerts
+    }
+
+    /// Validates internal buffer invariants after deserialization.
+    pub(crate) fn validate_layout(&self, expected_seat_count: u8) -> Result<(), PoliticsHudError> {
+        if self.seat_count != expected_seat_count {
+            return Err(PoliticsHudError::Serialization(format!(
+                "commander damage seat_count {} does not match pod seat_count {expected_seat_count}",
+                self.seat_count
+            )));
+        }
+        let expected_len = usize::from(expected_seat_count)
+            * COMMANDER_SLOTS_PER_SEAT
+            * usize::from(expected_seat_count);
+        if self.entries.len() != expected_len {
+            return Err(PoliticsHudError::Serialization(format!(
+                "commander damage entries length {} does not match expected {expected_len}",
+                self.entries.len()
+            )));
+        }
+        Ok(())
     }
 
     /// Appends canonical string segments for FNV-1a state digesting.

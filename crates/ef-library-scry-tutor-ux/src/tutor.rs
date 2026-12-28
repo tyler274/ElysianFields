@@ -393,6 +393,11 @@ impl TutorSearchModal {
         if self.selected_card_ids.is_empty() {
             return Err(LibraryModalError::NoTutorSelection);
         }
+        if self.selected_card_ids.len() > self.max_picks {
+            return Err(LibraryModalError::TutorPickLimitExceeded {
+                max_picks: self.max_picks,
+            });
+        }
 
         let selected_set: BTreeSet<&str> =
             self.selected_card_ids.iter().map(String::as_str).collect();

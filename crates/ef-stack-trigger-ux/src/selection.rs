@@ -423,7 +423,7 @@ impl TargetSelectionSession {
     #[must_use]
     pub fn cost_breakdown(&self) -> CostBreakdown {
         let mut line_items = Vec::new();
-        let mut generic_acc: i32 = 0;
+        let mut generic_acc: i64 = 0;
         let mut colored_acc = String::new();
 
         let (using_alt, alt_name, base_generic, base_colored) = if let Some(idx) =
@@ -433,7 +433,7 @@ impl TargetSelectionSession {
             line_items.push(CostLineItem {
                 kind: CostComponentKind::AlternativeCost,
                 label: alt.name.clone(),
-                generic_delta: alt.generic as i32,
+                generic_delta: u32_to_i32_sat(alt.generic),
                 colored_symbols: alt.colored_symbols.clone(),
             });
             (
@@ -446,7 +446,7 @@ impl TargetSelectionSession {
             line_items.push(CostLineItem {
                 kind: CostComponentKind::BaseMana,
                 label: "Base Mana".to_string(),
-                generic_delta: self.cost_config.base_generic as i32,
+                generic_delta: u32_to_i32_sat(self.cost_config.base_generic),
                 colored_symbols: self.cost_config.base_colored.clone(),
             });
             (
@@ -457,7 +457,7 @@ impl TargetSelectionSession {
             )
         };
 
-        generic_acc = generic_acc.saturating_add(base_generic as i32);
+        generic_acc = generic_acc.saturating_add(i64::from(base_generic));
         colored_acc.push_str(&base_colored);
 
         let x_multiplier = if self.cost_config.max_affordable_x.is_some() {
@@ -474,10 +474,10 @@ impl TargetSelectionSession {
                 } else {
                     format!("X={}", self.x_value)
                 },
-                generic_delta: x_total as i32,
+                generic_delta: u32_to_i32_sat(x_total),
                 colored_symbols: String::new(),
             });
-            generic_acc = generic_acc.saturating_add(x_total as i32);
+            generic_acc = generic_acc.saturating_add(i64::from(x_total));
         }
 
         // CR 903.8: commander tax is +{2} per previous cast from the command zone.
@@ -489,10 +489,10 @@ impl TargetSelectionSession {
                     "Commander Tax ({} prior)",
                     self.cost_config.commander_casts_so_far
                 ),
-                generic_delta: commander_tax_generic as i32,
+                generic_delta: u32_to_i32_sat(commander_tax_generic),
                 colored_symbols: String::new(),
             });
-            generic_acc = generic_acc.saturating_add(commander_tax_generic as i32);
+            generic_acc = generic_acc.saturating_add(i64::from(commander_tax_generic));
         }
 
         let entwine_generic = if self.entwine_active {
@@ -507,16 +507,16 @@ impl TargetSelectionSession {
             line_items.push(CostLineItem {
                 kind: CostComponentKind::EntwineCost,
                 label: "Entwine".to_string(),
-                generic_delta: entwine_generic as i32,
+                generic_delta: u32_to_i32_sat(entwine_generic),
                 colored_symbols: String::new(),
             });
-            generic_acc = generic_acc.saturating_add(entwine_generic as i32);
+            generic_acc = generic_acc.saturating_add(i64::from(entwine_generic));
         }
 
         for idx in &self.selected_additional_indices {
             if let Some(extra) = self.cost_config.additional_costs.get(*idx) {
                 line_items.push(extra.clone());
-                generic_acc = generic_acc.saturating_add(extra.generic_delta);
+                generic_acc = generic_acc.saturating_add(i64::from(extra.generic_delta));
                 colored_acc.push_str(&extra.colored_symbols);
             }
         }
@@ -533,10 +533,10 @@ impl TargetSelectionSession {
                 generic_delta: delta,
                 colored_symbols: String::new(),
             });
-            generic_acc = generic_acc.saturating_add(delta);
+            generic_acc = generic_acc.saturating_add(i64::from(delta));
         }
 
-        let total_generic = generic_acc.max(0) as u32;
+        let total_generic = u32::try_from(generic_acc.max(0)).unwrap_or(u32::MAX);
         let colored_pips = count_colored_pips(&colored_acc);
         let total_mana_value = total_generic.saturating_add(colored_pips);
 
@@ -669,6 +669,10 @@ impl TargetSelectionSession {
     }
 }
 
+fn u32_to_i32_sat(value: u32) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
 fn count_colored_pips(symbols: &str) -> u32 {
-    symbols.chars().filter(|ch| *ch == '{').count() as u32
+    u32::try_from(symbols.chars().filter(|ch| *ch == '{').count()).unwrap_or(u32::MAX)
 }
