@@ -2832,6 +2832,7 @@ name = "ef-commander-ai-playtest"
 version = "0.1.0"
 dependencies = [
  "ef-commander-lobby",
+ "ef-core",
  "ef-match-controller",
  "ef-mtg-bot-ai",
  "ef-mtg-mechanics",
@@ -2925,6 +2926,7 @@ dependencies = [
 name = "ef-commander-live-session"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-bot-ai",
  "ef-mtg-rules",
  "serde",
@@ -2951,6 +2953,7 @@ dependencies = [
 name = "ef-commander-matchmaker"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2961,6 +2964,7 @@ name = "ef-commander-permutation-matrix"
 version = "0.1.0"
 dependencies = [
  "ef-commander-full-corpus",
+ "ef-core",
  "ef-xmage-log-oracle",
  "serde",
  "serde_json",
@@ -2992,6 +2996,7 @@ dependencies = [
 name = "ef-commander-synergy-graph"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3001,6 +3006,7 @@ dependencies = [
 name = "ef-commander-tcp-net"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3909,6 +3915,7 @@ dependencies = [
 name = "ef-layer-dependency-solver"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4014,6 +4021,7 @@ dependencies = [
 name = "ef-loom-concurrency"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "loom",
  "serde",
  "serde_json",
@@ -4550,6 +4558,7 @@ version = "0.1.0"
 dependencies = [
  "ef-arena-playable-slice",
  "ef-asset-streaming",
+ "ef-core",
  "ef-hsr-story-campaign-complete",
  "ef-meta-progression",
  "ef-pvpve-betrayal-engine",

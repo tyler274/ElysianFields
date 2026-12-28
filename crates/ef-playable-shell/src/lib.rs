@@ -4,6 +4,7 @@
 
 pub mod input_routing;
 pub mod launcher;
+pub mod live_settings_and_a11y_routing;
 pub mod save_profile;
 
 use ef_meta_progression::MetaProgressionError;
@@ -19,14 +20,19 @@ pub use launcher::{
     CommanderPodConfig, LauncherState, MAX_COMMANDER_POD_SEATS, MIN_COMMANDER_POD_SEATS,
     ModeLaunchResult, PlayableShell, RenderBudgetTier, StreamingBudgetCheck, TheaterReplayRequest,
 };
+pub use live_settings_and_a11y_routing::{
+    A11yInputMode, CANONICAL_VRAM_TIER_SPECS, LiveSettingsHotSwapReceipt, LiveShellSettings,
+    ShellQualityTier, ShellVramBandSummary, ShellVramHudSnapshot, VramBudgetStatus,
+    apply_hotswap_zero_restart, apply_live_settings_hotswap, build_shell_vram_hud_snapshot,
+    classify_vram_budget, effective_transition_ms, summarize_live_settings_vram_bands,
+    summarize_preset_vram_bands,
+};
 pub use save_profile::{
     AudioDistributionMode, AudioSubtitlePreferences, CAMPAIGN_CLEAR_VALID_MASK,
     CAMPAIGN_VOLUME_COUNT, ColorVisionPreference, FNV1A_64_OFFSET_BASIS, FNV1A_64_PRIME,
     MAX_SAVE_PAYLOAD_BYTES, SAVE_PROFILE_SCHEMA_V1, SaveLoadOutcome, SaveProfileV1,
     SaveRecoveryStatus, SaveSlotStore, TutorialCompletionState, fnv1a_64_digest,
 };
-
-use save_profile::fnv1a_64_update;
 
 /// Typed errors emitted by save validation, input routing, launcher guards, and mode bridges.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -273,21 +279,23 @@ pub fn run_playable_shell_showcase() -> Result<PlayableShellReport, ShellError> 
         && theater_spoiler_block_verified;
 
     let mut report_digest = FNV1A_64_OFFSET_BASIS;
-    fnv1a_64_update(&mut report_digest, &SAVE_PROFILE_SCHEMA_V1.to_le_bytes());
-    fnv1a_64_update(&mut report_digest, &save_checksum_fnv1a64.to_le_bytes());
-    fnv1a_64_update(
-        &mut report_digest,
+    report_digest =
+        ef_core::digest::fnv1a_64_update(report_digest, &SAVE_PROFILE_SCHEMA_V1.to_le_bytes());
+    report_digest =
+        ef_core::digest::fnv1a_64_update(report_digest, &save_checksum_fnv1a64.to_le_bytes());
+    report_digest = ef_core::digest::fnv1a_64_update(
+        report_digest,
         &desktop_budget.uploaded_bytes.to_le_bytes(),
     );
-    fnv1a_64_update(
-        &mut report_digest,
+    report_digest = ef_core::digest::fnv1a_64_update(
+        report_digest,
         &mobile_webgpu_budget.uploaded_bytes.to_le_bytes(),
     );
-    fnv1a_64_update(
-        &mut report_digest,
+    report_digest = ef_core::digest::fnv1a_64_update(
+        report_digest,
         &(launched_modes.len() as u64).to_le_bytes(),
     );
-    fnv1a_64_update(&mut report_digest, &[u8::from(all_checks_passed)]);
+    report_digest = ef_core::digest::fnv1a_64_update(report_digest, &[u8::from(all_checks_passed)]);
 
     Ok(PlayableShellReport {
         save_schema_version: SAVE_PROFILE_SCHEMA_V1,
@@ -814,5 +822,135 @@ mod tests {
         let json = run_playable_shell_showcase_json().expect("json");
         let decoded: PlayableShellReport = serde_json::from_str(&json).expect("decode json");
         assert_eq!(first, decoded);
+    }
+
+    #[test]
+    fn snapshot_all_labels_errors_and_showcase_json_are_ascii_safe() {
+        for mode in LaunchModeId::ALL {
+            assert!(
+                mode.label().is_ascii(),
+                "non-ASCII mode label: {}",
+                mode.label()
+            );
+        }
+        let json = run_playable_shell_showcase_json().expect("showcase json");
+        assert!(json.is_ascii(), "showcase JSON must be pure ASCII");
+
+        let sample_errors = [
+            ShellError::SavePayloadTooLarge {
+                actual_bytes: 100,
+                max_bytes: 64,
+            },
+            ShellError::SaveSchemaMismatch {
+                expected: 1,
+                found: 2,
+            },
+            ShellError::SaveChecksumMismatch {
+                expected: 1,
+                actual: 2,
+            },
+            ShellError::InvalidSaveField {
+                field: "player_id",
+                reason: "empty".to_owned(),
+            },
+            ShellError::SaveSerialization("bad json".to_owned()),
+            ShellError::SaveUnrecoverable {
+                primary_error: "corrupt".to_owned(),
+                backup_error: "missing".to_owned(),
+            },
+            ShellError::MetaProgression("tampered".to_owned()),
+            ShellError::SkipLatencyViolation { latency_ms: 16 },
+            ShellError::InvalidCommanderPodSeats {
+                seats: 3,
+                min: 4,
+                max: 6,
+            },
+            ShellError::InvalidPodBracket { bracket: 0 },
+            ShellError::SpoilerFirewallBlocked {
+                volume_id: "book-05b".to_owned(),
+                required_book: 5,
+                unlocked_book: 1,
+            },
+            ShellError::CommercialVoiceGateFailed("blocked".to_owned()),
+            ShellError::StreamingBudget("exceeded".to_owned()),
+            ShellError::ArenaLaunch("failed".to_owned()),
+            ShellError::TheaterArchive("missing act".to_owned()),
+        ];
+        for err in sample_errors {
+            let msg = err.to_string();
+            assert!(msg.is_ascii(), "non-ASCII ShellError message: {msg}");
+        }
+    }
+
+    #[test]
+    fn keyboard_and_gamepad_focus_cycling_wrap_around_with_exact_parity() {
+        let mut kb_shell = PlayableShell::new("stelle", RenderBudgetTier::Desktop).expect("kb");
+        let mut pad_shell = PlayableShell::new("stelle", RenderBudgetTier::Desktop).expect("pad");
+
+        // Forward full wrap-around (2 full revolutions of 6 modes).
+        for step in 0..12 {
+            let kb_cmd = kb_shell
+                .input_router
+                .route_event(RawInputEvent::Keyboard(RawKey::ArrowRight))
+                .expect("kb right")
+                .expect("cmd");
+            let pad_cmd = pad_shell
+                .input_router
+                .route_event(RawInputEvent::Gamepad(RawGamepadButton::DpadRight))
+                .expect("pad right")
+                .expect("cmd");
+            assert_eq!(kb_cmd, pad_cmd);
+            let _ = kb_shell.apply_command(kb_cmd).expect("kb apply");
+            let _ = pad_shell.apply_command(pad_cmd).expect("pad apply");
+            assert_eq!(kb_shell.focused_mode(), pad_shell.focused_mode());
+            assert_eq!(kb_shell.focused_index, (step + 1) % LaunchModeId::ALL.len());
+        }
+
+        // Backward full wrap-around from index 0 wraps to index 5 first.
+        for expected_idx in [5, 4, 3, 2, 1, 0] {
+            let kb_cmd = kb_shell
+                .input_router
+                .route_event(RawInputEvent::Keyboard(RawKey::ArrowLeft))
+                .expect("kb left")
+                .expect("cmd");
+            let pad_cmd = pad_shell
+                .input_router
+                .route_event(RawInputEvent::Gamepad(RawGamepadButton::DpadLeft))
+                .expect("pad left")
+                .expect("cmd");
+            assert_eq!(kb_cmd, pad_cmd);
+            let _ = kb_shell.apply_command(kb_cmd).expect("kb apply");
+            let _ = pad_shell.apply_command(pad_cmd).expect("pad apply");
+            assert_eq!(kb_shell.focused_index, expected_idx);
+            assert_eq!(pad_shell.focused_index, expected_idx);
+        }
+    }
+
+    #[test]
+    fn zero_ms_reduced_motion_skip_invariant_holds_across_all_four_devices() {
+        let mut shell = PlayableShell::new("stelle", RenderBudgetTier::Desktop).expect("shell");
+        let events = [
+            RawInputEvent::Keyboard(RawKey::KeyS),
+            RawInputEvent::Gamepad(RawGamepadButton::West),
+            RawInputEvent::Touch(TouchGesture::DoubleTapSkip),
+            RawInputEvent::Assist(AssistAction::InstantSkipNow),
+        ];
+        for event in events {
+            shell.input_router.cutscene_active = true;
+            let cmd = shell
+                .input_router
+                .route_event(event)
+                .expect("route ok")
+                .expect("command");
+            assert_eq!(cmd, ShellCommand::SkipInstant { latency_ms: 0 });
+            assert!(!shell.input_router.cutscene_active);
+            assert_eq!(shell.input_router.last_skip_latency_ms, Some(0));
+            let _ = shell.apply_command(cmd).expect("apply ok");
+            assert!(shell.profile.tutorial.instant_skip_verified);
+        }
+        assert!(matches!(
+            shell.apply_command(ShellCommand::SkipInstant { latency_ms: 1 }),
+            Err(ShellError::SkipLatencyViolation { latency_ms: 1 })
+        ));
     }
 }

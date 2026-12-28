@@ -684,6 +684,12 @@ pub fn validate_pair_case(case: &PairPermutationCase) -> Result<(), PermutationM
             reason: "unordered_key does not match sorted axes".to_owned(),
         });
     }
+    if case.seat_permutation != case.seat_rotation.permutation() {
+        return Err(PermutationMatrixError::InvalidCase {
+            case_id: case.case_id.clone(),
+            reason: "seat_permutation does not match seat_rotation".to_owned(),
+        });
+    }
     if case.cr_citations.is_empty() {
         return Err(PermutationMatrixError::InvalidCase {
             case_id: case.case_id.clone(),
@@ -761,7 +767,7 @@ fn compute_expected_state(
             MechanicAxis::Subgame => {
                 subgame_depth = 1;
                 // CR 727.4 rounded-up half life loss on return preview for rival seat.
-                let loss = (life_totals[rival] + 1) / 2;
+                let loss = life_totals[rival].saturating_add(1) / 2;
                 life_totals[rival] = life_totals[rival].saturating_sub(loss);
             }
             MechanicAxis::Replacement => {

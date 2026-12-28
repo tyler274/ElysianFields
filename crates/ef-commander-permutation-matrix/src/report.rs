@@ -96,7 +96,7 @@ pub fn run_commander_permutation_matrix_showcase_result()
     let xmage_oracle_bridge = collect_xmage_oracle_bridge_summary()?;
 
     let metrics = PermutationRatchetMetrics {
-        axes_covered: MechanicAxis::COUNT,
+        axes_covered: t2_per_axis_counts.len(),
         unordered_t2_pairs_covered: t2_verification.unordered_pairs_covered,
         ordered_t2_pairs_covered: t2_verification.ordered_pairs_covered,
         targeted_t3_triples_covered: t3_verification.triples_covered,
@@ -243,6 +243,7 @@ pub fn run_commander_permutation_matrix_showcase() -> CommanderPermutationMatrix
 #[must_use]
 pub fn run_commander_permutation_matrix_showcase_json() -> String {
     let report = run_commander_permutation_matrix_showcase();
-    serde_json::to_string_pretty(&report)
-        .unwrap_or_else(|err| format!("{{\"all_passed\":false,\"error\":\"{err}\"}}"))
+    serde_json::to_string_pretty(&report).unwrap_or_else(|err| {
+        serde_json::json!({ "all_passed": false, "error": err.to_string() }).to_string()
+    })
 }

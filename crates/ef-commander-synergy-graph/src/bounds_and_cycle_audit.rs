@@ -129,11 +129,34 @@ pub struct SynergyTraversalSummary {
     pub canonical_digest: u64,
 }
 
+mod serde_edge_weights {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(map: &BTreeMap<(u32, u32), u16>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let entries: Vec<((u32, u32), u16)> = map.iter().map(|(&k, &v)| (k, v)).collect();
+        entries.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<(u32, u32), u16>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let entries: Vec<((u32, u32), u16)> = Vec::deserialize(deserializer)?;
+        Ok(entries.into_iter().collect())
+    }
+}
+
 /// Deterministic, DoS-bounded Commander synergy dependency graph.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoundedSynergyGraph {
     nodes: BTreeSet<u32>,
     edges: BTreeSet<(u32, u32)>,
+    #[serde(with = "serde_edge_weights")]
     edge_weights: BTreeMap<(u32, u32), u16>,
     adjacency: BTreeMap<u32, Vec<(u32, u16)>>,
     indegree: BTreeMap<u32, usize>,
@@ -238,9 +261,21 @@ impl BoundedSynergyGraph {
     /// [`crate::digest::fnv1a_64`].
     #[must_use]
     pub fn canonical_digest(&self) -> u64 {
-        let mut buf = Vec::with_capacity(8 + self.nodes.len() * 4 + self.edge_weights.len() * 10);
-        buf.extend_from_slice(&(self.nodes.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&(self.edge_weights.len() as u32).to_le_bytes());
+        let mut buf = Vec::with_capacity(
+            8usize
+                .saturating_add(self.nodes.len().saturating_mul(4))
+                .saturating_add(self.edge_weights.len().saturating_mul(10)),
+        );
+        buf.extend_from_slice(
+            &u32::try_from(self.nodes.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        buf.extend_from_slice(
+            &u32::try_from(self.edge_weights.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
         for &node_id in &self.nodes {
             buf.extend_from_slice(&node_id.to_le_bytes());
         }
@@ -264,8 +299,34 @@ impl BoundedSynergyGraph {
         &self,
         max_steps: u32,
     ) -> Result<SynergyTraversalSummary, SynergyAuditError> {
+        if self.nodes.len() > MAX_SYNERGY_NODES {
+            return Err(SynergyAuditError::NodeLimitExceeded);
+        }
+        if self.edges.len() > MAX_SYNERGY_EDGES {
+            return Err(SynergyAuditError::EdgeLimitExceeded);
+        }
+
+        // Rebuild indegree and adjacency from canonical nodes/edges so deserialized
+        // graphs cannot smuggle desynced or phantom entries.
+        let mut indeg: BTreeMap<u32, usize> = self.nodes.iter().map(|&id| (id, 0usize)).collect();
+        let mut adj: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for &(from_id, to_id) in &self.edges {
+            if from_id == to_id {
+                return Err(SynergyAuditError::SelfLoopForbidden { node_id: from_id });
+            }
+            if !self.nodes.contains(&from_id) {
+                return Err(SynergyAuditError::UnknownEndpoint { node_id: from_id });
+            }
+            if !self.nodes.contains(&to_id) {
+                return Err(SynergyAuditError::UnknownEndpoint { node_id: to_id });
+            }
+            adj.entry(from_id).or_default().push(to_id);
+            if let Some(deg) = indeg.get_mut(&to_id) {
+                *deg = deg.saturating_add(1);
+            }
+        }
+
         let effective_budget = max_steps.min(MAX_SYNERGY_TRAVERSAL_STEPS);
-        let mut indeg = self.indegree.clone();
         let mut ready = BTreeSet::new();
         for (&node_id, &deg) in &indeg {
             if deg == 0 {
@@ -286,8 +347,8 @@ impl BoundedSynergyGraph {
             ordered_nodes.push(node_id);
             steps_executed = steps_executed.saturating_add(1);
 
-            if let Some(neighbors) = self.adjacency.get(&node_id) {
-                for &(target, _weight) in neighbors {
+            if let Some(neighbors) = adj.get(&node_id) {
+                for &target in neighbors {
                     if let Some(deg) = indeg.get_mut(&target) {
                         *deg = deg.saturating_sub(1);
                         if *deg == 0 {

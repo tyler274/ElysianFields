@@ -195,6 +195,16 @@ fn validate_ratchet(ratchet: &PermutationCorpusRatchet) -> Result<(), Permutatio
             reason: "t=2 pair counts must be >= 1".to_owned(),
         });
     }
+    if ratchet.ordered_t2_pairs_covered < ratchet.unordered_t2_pairs_covered
+        || ratchet.ordered_t2_pairs_covered > ratchet.unordered_t2_pairs_covered.saturating_mul(2)
+    {
+        return Err(PermutationMatrixError::InvalidRatchet {
+            reason: format!(
+                "ordered_t2_pairs_covered {} inconsistent with unordered_t2_pairs_covered {}",
+                ratchet.ordered_t2_pairs_covered, ratchet.unordered_t2_pairs_covered
+            ),
+        });
+    }
     if ratchet.targeted_t3_triples_covered == 0 {
         return Err(PermutationMatrixError::InvalidRatchet {
             reason: "targeted_t3_triples_covered must be >= 1".to_owned(),

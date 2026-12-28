@@ -1244,3 +1244,41 @@ fn showcase_loopback_four_client_and_json_roundtrip() {
     let decoded: CommanderTcpNetShowcaseReport = serde_json::from_str(&json).unwrap();
     assert_eq!(decoded, report);
 }
+
+#[test]
+fn errors_and_showcase_snapshot_are_ascii_only_and_deterministic() {
+    let errors = [
+        TcpNetError::FrameTooShort { actual: 4, min: 36 },
+        TcpNetError::BadMagic { got: *b"NOPE" },
+        TcpNetError::UnsupportedVersion {
+            expected: 1,
+            got: 2,
+        },
+        TcpNetError::InvalidSeatId { got: 9 },
+        TcpNetError::InvalidChannelId { got: 9 },
+        TcpNetError::PayloadTooLarge {
+            actual: 128,
+            max: 64,
+        },
+        TcpNetError::TruncatedPayload {
+            expected: 32,
+            actual: 10,
+        },
+        TcpNetError::ChecksumMismatch {
+            expected: 1,
+            actual: 2,
+        },
+        TcpNetError::InvalidJson(serde_json::from_str::<serde_json::Value>("{").unwrap_err()),
+        TcpNetError::Protocol("bad frame".to_owned()),
+        TcpNetError::NotConnected,
+    ];
+    for err in errors {
+        let msg = err.to_string();
+        assert!(msg.is_ascii(), "non-ASCII TcpNetError: {msg}");
+    }
+
+    let j1 = run_commander_tcp_net_showcase_json().expect("showcase json 1");
+    let j2 = run_commander_tcp_net_showcase_json().expect("showcase json 2");
+    assert!(j1.is_ascii(), "showcase JSON contains non-ASCII");
+    assert_eq!(j1, j2);
+}

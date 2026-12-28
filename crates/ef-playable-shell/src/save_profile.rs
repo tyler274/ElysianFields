@@ -21,27 +21,11 @@ pub const CAMPAIGN_VOLUME_COUNT: usize = 23;
 /// Valid bitmask covering all [`CAMPAIGN_VOLUME_COUNT`] volume clear bits.
 pub const CAMPAIGN_CLEAR_VALID_MASK: u32 = (1_u32 << CAMPAIGN_VOLUME_COUNT) - 1;
 
-/// Canonical FNV-1a 64-bit offset basis.
-pub const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-
-/// Canonical FNV-1a 64-bit prime.
-pub const FNV1A_64_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Update a running FNV-1a 64-bit hash with `bytes`.
-pub(crate) fn fnv1a_64_update(hash: &mut u64, bytes: &[u8]) {
-    for &byte in bytes {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-}
-
-/// Compute the deterministic FNV-1a 64-bit digest of `bytes`.
-#[must_use]
-pub fn fnv1a_64_digest(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_64_OFFSET_BASIS;
-    fnv1a_64_update(&mut hash, bytes);
-    hash
-}
+/// Canonical FNV-1a 64-bit constants and one-shot digest re-exported from `ef-core`.
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_64_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_64_PRIME,
+    fnv1a_64 as fnv1a_64_digest,
+};
 
 /// Preferred accessibility and color-vision profile persisted inside [`SaveProfileV1`].
 ///
@@ -280,10 +264,27 @@ impl SaveProfileV1 {
                 found: self.schema_version,
             });
         }
-        if self.player_id.trim().is_empty() {
+        if self.player_id.trim().is_empty()
+            || ef_core::spoiler_norm::strip_control_and_invisible(&self.player_id)
+                .trim()
+                .is_empty()
+        {
             return Err(ShellError::InvalidSaveField {
                 field: "player_id",
                 reason: "player_id must be non-empty".to_owned(),
+            });
+        }
+        if self.player_id.len() > 128
+            || self
+                .player_id
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+        {
+            return Err(ShellError::InvalidSaveField {
+                field: "player_id",
+                reason:
+                    "player_id must be <= 128 bytes and contain no control or invisible characters"
+                        .to_owned(),
             });
         }
         if (self.campaign_clear_bitset & !CAMPAIGN_CLEAR_VALID_MASK) != 0 {

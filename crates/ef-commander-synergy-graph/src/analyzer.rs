@@ -64,7 +64,8 @@ pub fn analyze_commander_synergy(
     cards: &[CardSynergyProfile],
     combo_catalog: &[ComboLine],
 ) -> Result<SynergyDiagnosticReport, SynergyError> {
-    let trimmed_deck_name = deck_name.trim();
+    let cleaned_deck_name = ef_core::spoiler_norm::strip_control_and_invisible(deck_name);
+    let trimmed_deck_name = cleaned_deck_name.trim();
     if trimmed_deck_name.is_empty() {
         return Err(SynergyError::EmptyDeckName);
     }
@@ -115,10 +116,16 @@ pub fn verify_report_digest(report: &SynergyDiagnosticReport) -> Result<bool, Sy
 }
 
 fn validate_card_profile(card: &CardSynergyProfile) -> Result<(), SynergyError> {
-    if card.card_id.trim().is_empty() {
+    if ef_core::spoiler_norm::strip_control_and_invisible(&card.card_id)
+        .trim()
+        .is_empty()
+    {
         return Err(SynergyError::EmptyCardId);
     }
-    if card.name.trim().is_empty() {
+    if ef_core::spoiler_norm::strip_control_and_invisible(&card.name)
+        .trim()
+        .is_empty()
+    {
         return Err(SynergyError::EmptyCardName {
             card_id: card.card_id.clone(),
         });
@@ -132,11 +139,11 @@ fn build_deck_map<'a>(
 ) -> Result<BTreeMap<&'a str, &'a CardSynergyProfile>, SynergyError> {
     validate_card_profile(commander)?;
     let mut deck_map: BTreeMap<&'a str, &'a CardSynergyProfile> = BTreeMap::new();
-    let _ = deck_map.insert(commander.card_id.as_str(), commander);
+    let _ = deck_map.insert(commander.card_id.trim(), commander);
 
     for card in cards {
         validate_card_profile(card)?;
-        if deck_map.insert(card.card_id.as_str(), card).is_some() {
+        if deck_map.insert(card.card_id.trim(), card).is_some() {
             return Err(SynergyError::DuplicateCardId {
                 card_id: card.card_id.clone(),
             });
@@ -148,10 +155,12 @@ fn build_deck_map<'a>(
 fn validate_combo_catalog(combo_catalog: &[ComboLine]) -> Result<(), SynergyError> {
     let mut seen_ids: BTreeSet<&str> = BTreeSet::new();
     for combo in combo_catalog {
-        if combo.id.trim().is_empty() {
+        let cleaned_id = ef_core::spoiler_norm::strip_control_and_invisible(&combo.id);
+        let trimmed_id = cleaned_id.trim();
+        if trimmed_id.is_empty() {
             return Err(SynergyError::EmptyComboId);
         }
-        if !seen_ids.insert(combo.id.as_str()) {
+        if !seen_ids.insert(combo.id.trim()) {
             return Err(SynergyError::DuplicateComboId {
                 combo_id: combo.id.clone(),
             });
@@ -170,10 +179,12 @@ fn validate_combo_catalog(combo_catalog: &[ComboLine]) -> Result<(), SynergyErro
         }
         let mut seen_pieces: BTreeSet<&str> = BTreeSet::new();
         for piece in &combo.pieces {
-            if piece.trim().is_empty() {
+            let cleaned_piece = ef_core::spoiler_norm::strip_control_and_invisible(piece);
+            if cleaned_piece.trim().is_empty() {
                 return Err(SynergyError::EmptyCardId);
             }
-            if !seen_pieces.insert(piece.as_str()) {
+            let trimmed_piece = piece.trim();
+            if !seen_pieces.insert(trimmed_piece) {
                 return Err(SynergyError::DuplicateComboPiece {
                     combo_id: combo.id.clone(),
                     piece_id: piece.clone(),
@@ -302,7 +313,7 @@ fn build_synergy_edges<'a>(
     let mut edges = Vec::new();
     let mut degree_map: BTreeMap<&'a str, u32> = BTreeMap::new();
     for card in cards {
-        let _ = degree_map.insert(card.card_id.as_str(), 0);
+        let _ = degree_map.insert(card.card_id.trim(), 0);
     }
 
     for (idx, a) in cards.iter().enumerate() {
@@ -335,10 +346,10 @@ fn build_synergy_edges<'a>(
                 weight_bps,
             });
 
-            if let Some(deg) = degree_map.get_mut(a.card_id.as_str()) {
+            if let Some(deg) = degree_map.get_mut(a.card_id.trim()) {
                 *deg = deg.saturating_add(1);
             }
-            if let Some(deg) = degree_map.get_mut(b.card_id.as_str()) {
+            if let Some(deg) = degree_map.get_mut(b.card_id.trim()) {
                 *deg = deg.saturating_add(1);
             }
         }
@@ -358,7 +369,7 @@ fn find_dead_cards(
         if card.card_id == commander_id {
             continue;
         }
-        let degree = degree_map.get(card.card_id.as_str()).copied().unwrap_or(0);
+        let degree = degree_map.get(card.card_id.trim()).copied().unwrap_or(0);
         if degree == 0 && !card.has_staple_role() {
             dead_cards.push(DeadCardNote {
                 card_id: card.card_id.clone(),
@@ -373,13 +384,20 @@ fn find_dead_cards(
 
 fn compute_graph_metrics(edges: &[SynergyEdge], card_count: u32) -> (u32, u32) {
     let edge_count = u64::try_from(edges.len()).unwrap_or(u64::MAX);
-    let total_weight: u64 = edges.iter().map(|edge| u64::from(edge.weight_bps)).sum();
+    let total_weight: u64 = edges
+        .iter()
+        .map(|edge| u64::from(edge.weight_bps))
+        .fold(0_u64, u64::saturating_add);
     let average_weight = total_weight
         .checked_div(edge_count)
         .map_or(0, |avg| u32::try_from(avg).unwrap_or(BPS_SCALE));
 
     let n = u64::from(card_count);
-    let possible_edges = if n < 2 { 0 } else { n * (n - 1) / 2 };
+    let possible_edges = if n < 2 {
+        0
+    } else {
+        n.saturating_mul(n - 1) / 2
+    };
     let scaled = edge_count.saturating_mul(u64::from(BPS_SCALE));
     let density = scaled.checked_div(possible_edges).map_or(0, |raw| {
         u32::try_from(raw.min(u64::from(BPS_SCALE))).unwrap_or(BPS_SCALE)
@@ -400,7 +418,7 @@ fn detect_combos(
         let mut missing: Vec<String> = Vec::new();
 
         for piece in &combo.pieces {
-            if deck_map.contains_key(piece.as_str()) {
+            if deck_map.contains_key(piece.trim()) {
                 present.push(piece.clone());
             } else {
                 missing.push(piece.clone());

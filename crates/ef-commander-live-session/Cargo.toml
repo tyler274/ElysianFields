@@ -10,6 +10,7 @@ description = "Authoritative 2-4p rules-enforced Commander match session wrappin
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-mtg-bot-ai.workspace = true
 ef-mtg-rules.workspace = true
 serde.workspace = true
