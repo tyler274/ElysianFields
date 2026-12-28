@@ -262,8 +262,9 @@ pub fn lookup_candidates(raw_name: &str) -> Vec<String> {
 }
 
 /// Normalizes a card name for fuzzy-free offline lookup:
-/// trims whitespace, folds Unicode quotes and diacritics, collapses whitespace,
-/// and normalizes single-slash split separators (` / `) to ` // `.
+/// trims whitespace, strips control/bidi/invisible format chars, folds Unicode
+/// quotes and diacritics, collapses whitespace, and normalizes single-slash
+/// split separators (` / `) to ` // `.
 #[must_use]
 pub fn normalize_lookup_name(raw: &str) -> String {
     let folded = fold_accents(raw);
@@ -271,6 +272,20 @@ pub fn normalize_lookup_name(raw: &str) -> String {
     let mut last_space = false;
 
     for ch in folded.chars() {
+        if ch.is_control()
+            || matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        {
+            continue;
+        }
         let mapped = match ch {
             '\u{2018}' | '\u{2019}' | '\u{02BC}' | '`' => '\'',
             '\u{201C}' | '\u{201D}' => '"',

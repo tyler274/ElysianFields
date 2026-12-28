@@ -4,7 +4,7 @@
 //! - CR 601 spell casting with atomic mana payment solver and rollback
 //! - CR 603.3b APNAP LIFO stack with triggered/activated abilities, counterspells, fizzles, and board wipes
 //! - CR 903.9a interactive command-zone replacement choices (`MoveToCommandZone` vs `StayInZone`)
-//! - CR 508–510 multi-blocker combat with keywords, equipment/aura bonuses, and CR 903.10a 21-damage tracking
+//! - CR 508-510 multi-blocker combat with keywords, equipment/aura bonuses, and CR 903.10a 21-damage tracking
 //! - CR 306 planeswalker loyalty activation (once per turn, sorcery speed)
 //! - CR 704 fixed-point state-based action loop (life, poison >= 10, empty library, 21 commander dmg, toughness/lethal, PW zero loyalty, aura/equipment CR 704.5m/n)
 //! - CR 800.4a player-leave-game cleanup
@@ -37,6 +37,9 @@ use crate::mana::{
 use crate::stack::{
     QueuedTrigger, StackEffect, StackEngine, StackEntry, StackEntryKind, StackPopOutcome, TargetRef,
 };
+
+/// Maximum number of retained entries in the table politics chat log.
+pub const MAX_CHAT_LOG_ENTRIES: usize = 1_024;
 
 /// Owner choice for a CR 903.9a command-zone replacement event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -359,7 +362,7 @@ pub struct CommanderRulesBridge {
 }
 
 impl CommanderRulesBridge {
-    /// Initializes a new 2–4+ player Commander game at 40 starting life each.
+    /// Initializes a new 2-4+ player Commander game at 40 starting life each.
     pub fn new(player_specs: Vec<(PlayerId, String)>) -> Result<Self, BridgeError> {
         let ids: Vec<PlayerId> = player_specs.iter().map(|(id, _)| *id).collect();
         let turn_order =
@@ -412,24 +415,25 @@ impl CommanderRulesBridge {
         }
     }
 
-    /// Casts a spell with CR 601 mana solving (including commander tax, X, hybrid, twobrid,
-    /// Phyrexian, affinity, convoke), hexproof checking, and atomic rollback on any failure.
-    pub fn cast_spell(
-        &mut self,
-        spec: CastSpellSpec,
-    ) -> Result<(ObjectId, PaymentPlan), BridgeError> {
-        let Some(player) = self.players.get(&spec.caster) else {
-            return Err(BridgeError::InactivePlayer(spec.caster));
+    fn ensure_active_player(&self, player: PlayerId) -> Result<(), BridgeError> {
+        let Some(p) = self.players.get(&player) else {
+            return Err(BridgeError::InactivePlayer(player));
         };
-        if player.status != PlayerStatus::Active {
-            return Err(BridgeError::InactivePlayer(spec.caster));
+        if p.status != PlayerStatus::Active {
+            return Err(BridgeError::InactivePlayer(player));
         }
+        Ok(())
+    }
 
-        // Validate hexproof on opponent-controlled targets before taking any mana or life.
-        for &target in &spec.targets {
+    fn validate_targets_hexproof(
+        &self,
+        controller: PlayerId,
+        targets: &[TargetRef],
+    ) -> Result<(), BridgeError> {
+        for &target in targets {
             if let TargetRef::Permanent(obj_id) = target
                 && let Some(perm) = self.permanents.get(&obj_id)
-                && perm.controller != spec.caster
+                && perm.controller != controller
                 && self
                     .effective_keywords(obj_id)
                     .contains(&CombatKeyword::Hexproof)
@@ -437,6 +441,19 @@ impl CommanderRulesBridge {
                 return Err(BridgeError::HexproofBlocked(obj_id));
             }
         }
+        Ok(())
+    }
+
+    /// Casts a spell with CR 601 mana solving (including commander tax, X, hybrid, twobrid,
+    /// Phyrexian, affinity, convoke), hexproof checking, and atomic rollback on any failure.
+    pub fn cast_spell(
+        &mut self,
+        spec: CastSpellSpec,
+    ) -> Result<(ObjectId, PaymentPlan), BridgeError> {
+        self.ensure_active_player(spec.caster)?;
+
+        // Validate hexproof on opponent-controlled targets before taking any mana or life.
+        self.validate_targets_hexproof(spec.caster, &spec.targets)?;
 
         let commander_id = spec.object_id.unwrap_or_else(|| {
             let id = ObjectId(self.next_object_id);
@@ -496,6 +513,7 @@ impl CommanderRulesBridge {
 
     /// Activates a tap + optional mana + optional sacrifice ability and places it on the stack.
     pub fn activate_ability(&mut self, spec: ActivateAbilitySpec) -> Result<ObjectId, BridgeError> {
+        self.ensure_active_player(spec.controller)?;
         let perm = self
             .permanents
             .get(&spec.source)
@@ -520,6 +538,7 @@ impl CommanderRulesBridge {
                 ));
             }
         }
+        self.validate_targets_hexproof(spec.controller, &spec.targets)?;
 
         // Pay mana atomically before mutating tap/sacrifice state.
         let player = self
@@ -560,6 +579,7 @@ impl CommanderRulesBridge {
         planeswalker_id: ObjectId,
         ability_index: usize,
     ) -> Result<ObjectId, BridgeError> {
+        self.ensure_active_player(controller)?;
         let timing = SorceryTimingContext::new(
             self.turn_order.active_player(),
             self.phase,
@@ -599,6 +619,7 @@ impl CommanderRulesBridge {
         equipment_id: ObjectId,
         target_creature_id: ObjectId,
     ) -> Result<(), BridgeError> {
+        self.ensure_active_player(controller)?;
         let timing = SorceryTimingContext::new(
             self.turn_order.active_player(),
             self.phase,
@@ -879,6 +900,7 @@ impl CommanderRulesBridge {
         let perm = self.permanents.remove(&object_id)?;
         let _ = self.planeswalkers.remove(&object_id);
         let _ = self.attachments.remove(&object_id);
+        let _ = self.attachment_bonuses.remove(&object_id);
 
         let mut all_attachments: Vec<AttachmentState> =
             self.attachments.values().cloned().collect();
@@ -1004,7 +1026,7 @@ impl CommanderRulesBridge {
         kw
     }
 
-    /// Resolves CR 508–510 multi-blocker combat, checks binding politics deals, applies life,
+    /// Resolves CR 508-510 multi-blocker combat, checks binding politics deals, applies life,
     /// taps non-vigilant attackers, transfers Monarch/Initiative on combat damage, and executes
     /// the CR 704 fixed-point SBA loop.
     pub fn execute_combat(
@@ -1020,6 +1042,7 @@ impl CommanderRulesBridge {
         ),
         BridgeError,
     > {
+        self.ensure_active_player(active_player)?;
         // Enforce active binding `NoAttackUntilTurn` deals.
         let current_turn = self.turn_order.turn_number();
         for decl in attackers {
@@ -1362,13 +1385,17 @@ impl CommanderRulesBridge {
             .map_err(|e| BridgeError::Politics(e.to_string()))
     }
 
-    /// Posts a message to the threat-table politics chat log.
+    /// Posts a message to the threat-table politics chat log (bounded to [`MAX_CHAT_LOG_ENTRIES`]).
     pub fn post_chat(
         &mut self,
         sender: PlayerId,
         text: impl Into<String>,
         threat_target: Option<PlayerId>,
     ) {
+        if self.chat_log.len() >= MAX_CHAT_LOG_ENTRIES {
+            let overflow = self.chat_log.len() - MAX_CHAT_LOG_ENTRIES + 1;
+            let _ = self.chat_log.drain(..overflow);
+        }
         self.chat_log.push(PoliticsChatEntry {
             turn: self.turn_order.turn_number(),
             sender,

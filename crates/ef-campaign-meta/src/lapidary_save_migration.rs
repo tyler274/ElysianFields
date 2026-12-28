@@ -148,9 +148,22 @@ pub fn verify_monotonic_retention(
     previous: &LapidarySaveV3,
     candidate: &LapidarySaveV3,
 ) -> Result<(), SaveMigrationError> {
-    let prev_count = previous.learned_design_ids.len() as u32;
-    let cand_count = candidate.learned_design_ids.len() as u32;
-    if cand_count < prev_count
+    if !previous
+        .starter_deck_ids
+        .is_subset(&candidate.starter_deck_ids)
+    {
+        let prev_starters = u32::try_from(previous.starter_deck_ids.len()).unwrap_or(u32::MAX);
+        let cand_starters = u32::try_from(candidate.starter_deck_ids.len()).unwrap_or(u32::MAX);
+        return Err(SaveMigrationError::LearnedDesignShrinkBlocked {
+            before: prev_starters,
+            after: cand_starters,
+        });
+    }
+    let prev_count = u32::try_from(previous.learned_design_ids.len()).unwrap_or(u32::MAX);
+    let cand_count = u32::try_from(candidate.learned_design_ids.len()).unwrap_or(u32::MAX);
+    if !previous
+        .learned_design_ids
+        .is_subset(&candidate.learned_design_ids)
         || (candidate.learned_design_mask & previous.learned_design_mask)
             != previous.learned_design_mask
     {
@@ -219,7 +232,7 @@ pub fn load_and_verify_lapidary_envelope_json(
 pub fn recover_from_abrupt_exit(payload: &LapidarySaveV3) -> (LapidarySaveV3, CrashRecoveryReport) {
     let dropped_pending = payload.pending_raid_satchel_shards;
     let (rec_starters, rec_banked, rec_pending) = recover_stash_on_crash(
-        payload.starter_deck_ids.len() as u32,
+        u32::try_from(payload.starter_deck_ids.len()).unwrap_or(u32::MAX),
         payload.banked_gem_shards,
         payload.pending_raid_satchel_shards,
     );
@@ -239,7 +252,8 @@ pub fn recover_from_abrupt_exit(payload: &LapidarySaveV3) -> (LapidarySaveV3, Cr
         recovered_starter_decks: rec_starters,
         recovered_banked_shards: rec_banked,
         dropped_pending_satchel_shards: dropped_pending,
-        recovered_learned_design_count: recovered.learned_design_ids.len() as u32,
+        recovered_learned_design_count: u32::try_from(recovered.learned_design_ids.len())
+            .unwrap_or(u32::MAX),
         recovered_learned_mask: recovered.learned_design_mask,
         digest_u64,
     };

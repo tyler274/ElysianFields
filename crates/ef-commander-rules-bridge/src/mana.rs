@@ -17,6 +17,9 @@ use thiserror::Error;
 /// Life cost paid per Phyrexian symbol when opting not to spend colored mana (CR 107.4f).
 pub const PHYREXIAN_LIFE_COST: u32 = 2;
 
+/// Global node-visit budget for the flexible mana backtracking solver.
+pub const MAX_FLEX_SOLVER_BRANCHES: u32 = 10_000;
+
 /// A single symbol in a bridge [`ManaCost`], supporting full Commander notation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -411,25 +414,26 @@ pub fn solve_payment_plan(
         let idx = color_idx(color);
         if required_colors[idx] > 0 {
             required_colors[idx] -= 1;
-            convoke_colored_used += 1;
+            convoke_colored_used = convoke_colored_used.saturating_add(1);
         } else if let Some(pos) = hybrids.iter().position(|&(a, b)| a == color || b == color) {
             let _ = hybrids.remove(pos);
-            convoke_colored_used += 1;
+            convoke_colored_used = convoke_colored_used.saturating_add(1);
         } else if let Some(pos) = phyrexians.iter().position(|&c| c == color) {
             let _ = phyrexians.remove(pos);
-            convoke_colored_used += 1;
+            convoke_colored_used = convoke_colored_used.saturating_add(1);
         } else if let Some(pos) = twobrids.iter().position(|&c| c == color) {
             let _ = twobrids.remove(pos);
-            convoke_colored_used += 1;
+            convoke_colored_used = convoke_colored_used.saturating_add(1);
         } else {
             remaining_convoke_colors.push(color);
         }
     }
-    let extra_convoke = convoke_generic.saturating_add(remaining_convoke_colors.len() as u32);
+    let remaining_convoke_len = u32::try_from(remaining_convoke_colors.len()).unwrap_or(u32::MAX);
+    let extra_convoke = convoke_generic.saturating_add(remaining_convoke_len);
     if extra_convoke > 0 {
         let used = extra_convoke.min(required_generic);
         required_generic -= used;
-        convoke_generic_used += used;
+        convoke_generic_used = convoke_generic_used.saturating_add(used);
     }
 
     let mut working = pool;
@@ -474,6 +478,7 @@ pub fn solve_payment_plan(
         policy: request.phyrexian_policy,
     };
 
+    let mut branch_count = 0u32;
     solve_flexible(
         &flex,
         0,
@@ -483,7 +488,7 @@ pub fn solve_payment_plan(
         required_generic,
         initial_life_available,
         0,
-        0,
+        &mut branch_count,
         &mut best_solution,
     );
 
@@ -565,12 +570,13 @@ fn solve_flexible(
     generic_needed: u32,
     life_available: u32,
     life_paid: u32,
-    branch_count: u32,
+    branch_count: &mut u32,
     best: &mut Option<(ManaPool, u32, u32)>,
 ) {
-    if branch_count > 10_000 {
+    if *branch_count >= MAX_FLEX_SOLVER_BRANCHES {
         return;
     }
+    *branch_count = branch_count.saturating_add(1);
 
     // 1. Resolve hybrid symbols.
     if hybrid_idx < flex.hybrids.len() {
@@ -588,7 +594,7 @@ fn solve_flexible(
                     generic_needed,
                     life_available,
                     life_paid,
-                    branch_count + 1,
+                    branch_count,
                     best,
                 );
                 if best.is_some() && flex.policy == PhyrexianPolicy::PreferLife {
@@ -625,7 +631,7 @@ fn solve_flexible(
                     generic_needed,
                     life_available,
                     life_paid,
-                    branch_count + 1,
+                    branch_count,
                     best,
                 );
             } else if !use_mana && can_life {
@@ -637,8 +643,8 @@ fn solve_flexible(
                     pool,
                     generic_needed,
                     life_available - PHYREXIAN_LIFE_COST,
-                    life_paid + PHYREXIAN_LIFE_COST,
-                    branch_count + 1,
+                    life_paid.saturating_add(PHYREXIAN_LIFE_COST),
+                    branch_count,
                     best,
                 );
             }
@@ -661,7 +667,7 @@ fn solve_flexible(
                 generic_needed,
                 life_available,
                 life_paid,
-                branch_count + 1,
+                branch_count,
                 best,
             );
         }
@@ -675,7 +681,7 @@ fn solve_flexible(
                 generic_needed.saturating_add(2),
                 life_available,
                 life_paid,
-                branch_count + 1,
+                branch_count,
                 best,
             );
         }
