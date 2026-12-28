@@ -73,8 +73,61 @@ class EscapeFinding:
         }
 
 
+def _match_rust_raw_string_start(source: str, i: int) -> tuple[int, int] | None:
+    """Return ``(quote_index, hash_count)`` if ``source[i:]`` starts a raw string."""
+    n = len(source)
+    if i > 0 and (source[i - 1].isalnum() or source[i - 1] == "_"):
+        return None
+    if source[i] == "r":
+        j = i + 1
+    elif source[i] in ("b", "c") and i + 1 < n and source[i + 1] == "r":
+        j = i + 2
+    else:
+        return None
+    hashes = 0
+    while j < n and source[j] == "#":
+        hashes += 1
+        j += 1
+    if j < n and source[j] == '"':
+        return j, hashes
+    return None
+
+
+def _match_rust_char_literal_end(source: str, i: int) -> int | None:
+    """Return exclusive end index if ``source[i:]`` starts a Rust char/byte literal.
+
+    Lifetimes such as ``'a`` and ``'static`` return ``None`` so they never enter
+    literal stripping mode.
+    """
+    n = len(source)
+    if source[i] != "'" or i + 1 >= n:
+        return None
+    c1 = source[i + 1]
+    if c1 == "\n" or c1 == "'":
+        return None
+    if c1 == "\\":
+        if i + 2 >= n:
+            return None
+        esc = source[i + 2]
+        if esc == "x":
+            j = i + 5
+        elif esc == "u" and i + 3 < n and source[i + 3] == "{":
+            close = source.find("}", i + 4)
+            if close == -1 or close - (i + 4) > 10:
+                return None
+            j = close + 1
+        else:
+            j = i + 3
+        if j < n and source[j] == "'":
+            return j + 1
+        return None
+    if i + 2 < n and source[i + 2] == "'":
+        return i + 3
+    return None
+
+
 def _strip_rust_comments_and_strings(source: str) -> str:
-    """Replace Rust comments and string literal contents with spaces.
+    """Replace Rust comments, strings, raw strings, and char/byte literals with spaces.
 
     Preserves newline characters so reported line numbers stay exact.
     """
@@ -141,6 +194,22 @@ def _strip_rust_comments_and_strings(source: str) -> str:
             block_depth = 1
             out.extend((" ", " "))
             i += 2
+            continue
+        raw_match = _match_rust_raw_string_start(source, i)
+        if raw_match is not None:
+            quote_idx, hashes = raw_match
+            closing = '"' + ("#" * hashes)
+            end_idx = source.find(closing, quote_idx + 1)
+            stop = n if end_idx == -1 else end_idx + len(closing)
+            for k in range(i, stop):
+                out.append("\n" if source[k] == "\n" else " ")
+            i = stop
+            continue
+        char_end = _match_rust_char_literal_end(source, i)
+        if char_end is not None:
+            for k in range(i, char_end):
+                out.append("\n" if source[k] == "\n" else " ")
+            i = char_end
             continue
         if ch == '"':
             in_string = True
