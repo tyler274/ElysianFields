@@ -4,7 +4,10 @@ use ef_mtg_rules::FormatRules;
 use ef_mtg_scenario_dsl::ScenarioBuilder;
 
 use crate::error::XmageOracleError;
-use crate::ir::{OracleTrace, TraceAssertion, TraceEvent, TracePhase, TraceSourceKind, TraceZone};
+use crate::ir::{
+    MAX_ORACLE_INPUT_BYTES, MAX_PLACE_CARD_COPIES, OracleTrace, TraceAssertion, TraceEvent,
+    TracePhase, TraceSourceKind, TraceZone,
+};
 
 const FMT_NAME: &str = "xmage_java";
 
@@ -21,6 +24,16 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
     if source.trim().is_empty() {
         return Err(XmageOracleError::EmptyInput {
             source_kind: FMT_NAME,
+        });
+    }
+    if source.len() > MAX_ORACLE_INPUT_BYTES {
+        return Err(XmageOracleError::SyntaxError {
+            format: FMT_NAME,
+            line: 1,
+            message: format!(
+                "input length {} exceeds {MAX_ORACLE_INPUT_BYTES}-byte limit",
+                source.len()
+            ),
         });
     }
 
@@ -85,6 +98,13 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
                 message: format!("unterminated call `{call_name}`"),
             });
         };
+        if close_paren <= open_paren {
+            return Err(XmageOracleError::SyntaxError {
+                format: FMT_NAME,
+                line: line_no,
+                message: format!("malformed call delimiters in `{stmt}`"),
+            });
+        }
         let args_str = &stmt[open_paren + 1..close_paren];
         let args = split_args(args_str, line_no)?;
 
@@ -361,6 +381,14 @@ fn parse_call(
             } else {
                 1
             };
+            if count > MAX_PLACE_CARD_COPIES {
+                return Err(XmageOracleError::InvalidArgument {
+                    format: FMT_NAME,
+                    line,
+                    call: call.to_owned(),
+                    detail: format!("card count {count} exceeds max {MAX_PLACE_CARD_COPIES}"),
+                });
+            }
             trace.events.push(TraceEvent::PlaceCard {
                 zone,
                 player,

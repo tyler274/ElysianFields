@@ -317,10 +317,41 @@ impl FormatRuleset {
     }
 }
 
-/// Normalizes a card name for case-insensitive, whitespace-trimmed comparisons.
+/// Normalizes a card name for case-insensitive, whitespace-collapsed comparisons,
+/// stripping invisible zero-width and bidirectional formatting characters to prevent
+/// banlist or copy-limit bypasses.
 #[must_use]
 pub fn normalize_card_name(name: &str) -> String {
-    name.trim().to_ascii_lowercase()
+    let mut out = String::with_capacity(name.len());
+    let mut pending_space = false;
+    for ch in name.chars() {
+        if ch.is_whitespace() {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if ch.is_control()
+            || matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        {
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.push(ch.to_ascii_lowercase());
+    }
+    out
 }
 
 fn card_set(names: &[&str]) -> BTreeSet<String> {

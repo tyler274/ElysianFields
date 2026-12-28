@@ -3,7 +3,23 @@
 use ef_mtg_rules::FormatRules;
 
 use crate::error::XmageOracleError;
-use crate::ir::{OracleTrace, TraceEvent, TracePhase, TraceSourceKind, TraceZone};
+use crate::ir::{
+    MAX_ORACLE_INPUT_BYTES, OracleTrace, TraceEvent, TracePhase, TraceSourceKind, TraceZone,
+};
+
+fn check_log_size(format: &'static str, input: &str) -> Result<(), XmageOracleError> {
+    if input.len() > MAX_ORACLE_INPUT_BYTES {
+        return Err(XmageOracleError::SyntaxError {
+            format,
+            line: 1,
+            message: format!(
+                "input length {} exceeds {MAX_ORACLE_INPUT_BYTES}-byte limit",
+                input.len()
+            ),
+        });
+    }
+    Ok(())
+}
 
 /// Dispatches a text game log to the matching parser based on format key.
 ///
@@ -40,6 +56,7 @@ pub fn parse_card_forge_log(
     if input.trim().is_empty() {
         return Err(XmageOracleError::EmptyInput { source_kind: FMT });
     }
+    check_log_size(FMT, input)?;
 
     let mut trace = OracleTrace::new(
         id,
@@ -153,7 +170,7 @@ pub fn parse_card_forge_log(
                 let new_life = parse_paren_now_life(tail);
                 trace.events.push(TraceEvent::LifeChange {
                     player: player.to_owned(),
-                    delta: -amount,
+                    delta: amount.saturating_neg(),
                     new_life,
                     source: None,
                 });
@@ -226,6 +243,7 @@ pub fn parse_mtgo_mort_log(
     if input.trim().is_empty() {
         return Err(XmageOracleError::EmptyInput { source_kind: FMT });
     }
+    check_log_size(FMT, input)?;
 
     let mut trace = OracleTrace::new(
         id,
@@ -320,7 +338,7 @@ pub fn parse_mtgo_mort_log(
                 let new_life = parse_mtgo_life_suffix(tail);
                 trace.events.push(TraceEvent::LifeChange {
                     player: player.to_owned(),
-                    delta: -amount,
+                    delta: amount.saturating_neg(),
                     new_life,
                     source: None,
                 });
@@ -382,6 +400,7 @@ pub fn parse_cockatrice_log(
     if input.trim().is_empty() {
         return Err(XmageOracleError::EmptyInput { source_kind: FMT });
     }
+    check_log_size(FMT, input)?;
 
     let mut trace = OracleTrace::new(
         id,

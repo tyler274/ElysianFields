@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod commander_parity;
 pub mod diff;
 pub mod error;
 pub mod fixtures;
@@ -12,13 +13,22 @@ pub mod logs;
 pub mod report;
 pub mod xmage_dsl;
 
+pub use commander_parity::{
+    AutoPassScenarioResult, CARD_FORGE_4P_DIVERGENT_TAX_LOG, CARD_FORGE_4P_TAX_REDIRECT_LOG,
+    CommanderOracleParityReport, CommanderTaxCaseResult, CommanderTaxParityReport,
+    ResponseOpportunity, SmartAutoPassParityReport, XMAGE_4P_COMMANDER_TAX_REDIRECT_TEST,
+    evaluate_autopass_scenario, run_commander_oracle_parity_json,
+    run_commander_oracle_parity_result, run_commander_tax_and_replacement_suite,
+    run_smart_autopass_parity_suite,
+};
 pub use diff::{
     DivergenceKind, OracleDiffReport, StateDivergence, compare_snapshots, compare_traces,
     verify_trace_assertions,
 };
 pub use error::XmageOracleError;
 pub use ir::{
-    OracleTrace, TraceAssertion, TraceEvent, TracePhase, TraceSnapshot, TraceSourceKind, TraceZone,
+    MAX_ORACLE_INPUT_BYTES, MAX_PLACE_CARD_COPIES, OracleTrace, TraceAssertion, TraceEvent,
+    TracePhase, TraceSnapshot, TraceSourceKind, TraceZone,
 };
 pub use log_turn_order_and_action_bounds::{
     DEFAULT_ACTIONS_PER_TURN_CAP, DEFAULT_LOG_TURN_CAP, LogActionAccounting, LogActionOutcome,
