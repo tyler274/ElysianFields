@@ -90,7 +90,7 @@ impl From<SessionPhase> for TabletopScreenState {
     }
 }
 
-/// All 12 discrete steps and step-less phases of a normal MTG turn (CR 500–514) as a Bevy `State`.
+/// All 12 discrete steps and step-less phases of a normal MTG turn (CR 500-514) as a Bevy `State`.
 #[derive(
     States,
     Debug,
@@ -135,7 +135,7 @@ pub enum TurnStepState {
 }
 
 impl TurnStepState {
-    /// Canonical sequence of all 12 turn steps in CR 500–514 order.
+    /// Canonical sequence of all 12 turn steps in CR 500-514 order.
     pub const ALL_IN_ORDER: [Self; 12] = [
         Self::Untap,
         Self::Upkeep,

@@ -25,6 +25,15 @@ use thiserror::Error;
 /// Current JSON schema version for persisted [`CatalogManifest`] files.
 pub const CATALOG_SCHEMA_VERSION: &str = "1.0";
 
+/// Maximum manifest JSON file size accepted by [`CatalogManifest::load_json`] (16 MiB).
+pub const MAX_CATALOG_JSON_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Maximum individual design file size accepted during ingest/load (4 MiB).
+pub const MAX_DESIGN_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Maximum directory recursion depth during [`CatalogManifest::scan_directory`].
+pub const MAX_SCAN_DEPTH: usize = 16;
+
 /// Default license recorded for built-in procedural reference cuts.
 pub const BUILTIN_LICENSE: &str = "MIT OR Apache-2.0";
 
@@ -109,14 +118,22 @@ pub struct OpticalSummary {
     pub rays_traced: usize,
 }
 
+fn sanitize_unit_f64(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 impl From<OpticalMetrics> for OpticalSummary {
     fn from(m: OpticalMetrics) -> Self {
         Self {
-            iso: m.iso_brightness,
-            cos: m.cos_brightness,
-            fire: m.fire,
-            scint: m.scintillation,
-            window: m.windowing,
+            iso: sanitize_unit_f64(m.iso_brightness),
+            cos: sanitize_unit_f64(m.cos_brightness),
+            fire: sanitize_unit_f64(m.fire),
+            scint: sanitize_unit_f64(m.scintillation),
+            window: sanitize_unit_f64(m.windowing),
             rays_traced: m.rays_traced,
         }
     }
@@ -318,7 +335,7 @@ impl CatalogManifest {
         default_author: &str,
     ) -> Result<DirectoryIngestReport, CatalogError> {
         let mut files = Vec::new();
-        collect_design_files(dir, &mut files)?;
+        collect_design_files(dir, 0, &mut files)?;
         files.sort();
 
         let mut report = DirectoryIngestReport {
@@ -333,6 +350,18 @@ impl CatalogManifest {
             let Some(format) = DesignFormat::from_path(&path) else {
                 continue;
             };
+            if let Ok(meta) = fs::metadata(&path)
+                && meta.len() > MAX_DESIGN_FILE_BYTES
+            {
+                report.failed_files += 1;
+                report.errors.push(to_ascii_display(&format!(
+                    "{}: file size {} exceeds limit {} bytes",
+                    path.display(),
+                    meta.len(),
+                    MAX_DESIGN_FILE_BYTES
+                )));
+                continue;
+            }
             let bytes = match fs::read(&path) {
                 Ok(b) => b,
                 Err(err) => {
@@ -373,6 +402,17 @@ impl CatalogManifest {
 
     /// Loads a manifest from a JSON file on disk.
     pub fn load_json(path: &Path) -> Result<Self, CatalogError> {
+        let meta = fs::metadata(path).map_err(|source| CatalogError::Io {
+            path: to_ascii_display(&path.display().to_string()),
+            source,
+        })?;
+        if meta.len() > MAX_CATALOG_JSON_BYTES {
+            return Err(CatalogError::InvalidParam(format!(
+                "catalog manifest size {} exceeds limit {} bytes",
+                meta.len(),
+                MAX_CATALOG_JSON_BYTES
+            )));
+        }
         let text = fs::read_to_string(path).map_err(|source| CatalogError::Io {
             path: to_ascii_display(&path.display().to_string()),
             source,
@@ -650,8 +690,8 @@ pub fn export_cut_obj(
     let resolved = resolve_design_target(target, catalog)?;
     let mesh: GemMesh = build_gem_mesh(&resolved.design)?;
     let obj_name = object_name
-        .filter(|s| !s.trim().is_empty())
-        .map(to_ascii_display)
+        .map(sanitize_obj_name)
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| resolved.id.clone());
     let obj_text = export_obj(&mesh, &obj_name);
     let obj_sha256 = sha256_bytes(obj_text.as_bytes());
@@ -713,10 +753,32 @@ pub fn optimize_cut(
 /// Replaces any non-ASCII scalar value with `?` so terminal/report output stays pure ASCII.
 #[must_use]
 pub fn to_ascii_display(input: &str) -> String {
-    input
-        .chars()
-        .map(|c| if c.is_ascii() { c } else { '?' })
-        .collect()
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        if matches!(
+            c,
+            '\u{0080}'..='\u{009F}'
+                | '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        ) {
+            continue;
+        }
+        if c.is_ascii() {
+            if c.is_ascii_control() {
+                out.push(' ');
+            } else {
+                out.push(c);
+            }
+        } else {
+            out.push('?');
+        }
+    }
+    out
 }
 
 struct ResolvedDesign {
@@ -734,6 +796,11 @@ fn resolve_design_target(
     let trimmed = target.trim();
     if trimmed.is_empty() {
         return Err(CatalogError::NotFound(trimmed.to_owned()));
+    }
+    if trimmed.contains('\0') {
+        return Err(CatalogError::InvalidParam(
+            "design target must not contain NUL bytes".to_owned(),
+        ));
     }
 
     // 1. Check built-in preset IDs (normalized lowercase with '_' or '-').
@@ -781,6 +848,17 @@ fn load_design_from_path(
     let format = DesignFormat::from_path(path).ok_or_else(|| {
         CatalogError::UnsupportedFormat(to_ascii_display(&path.display().to_string()))
     })?;
+    let meta = fs::metadata(path).map_err(|source| CatalogError::Io {
+        path: to_ascii_display(&path.display().to_string()),
+        source,
+    })?;
+    if meta.len() > MAX_DESIGN_FILE_BYTES {
+        return Err(CatalogError::InvalidParam(format!(
+            "design file size {} exceeds limit {} bytes",
+            meta.len(),
+            MAX_DESIGN_FILE_BYTES
+        )));
+    }
     let bytes = fs::read(path).map_err(|source| CatalogError::Io {
         path: to_ascii_display(&path.display().to_string()),
         source,
@@ -807,7 +885,14 @@ fn load_design_from_path(
     })
 }
 
-fn collect_design_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), CatalogError> {
+fn collect_design_files(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<std::path::PathBuf>,
+) -> Result<(), CatalogError> {
+    if depth > MAX_SCAN_DEPTH {
+        return Ok(());
+    }
     let entries = fs::read_dir(dir).map_err(|source| CatalogError::Io {
         path: to_ascii_display(&dir.display().to_string()),
         source,
@@ -818,12 +903,19 @@ fn collect_design_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result
             path: to_ascii_display(&dir.display().to_string()),
             source,
         })?;
+        let file_type = entry.file_type().map_err(|source| CatalogError::Io {
+            path: to_ascii_display(&entry.path().display().to_string()),
+            source,
+        })?;
+        if file_type.is_symlink() {
+            continue;
+        }
         let path = entry.path();
-        if path.is_dir() {
+        if file_type.is_dir() {
             if visited.insert(path.clone()) {
-                collect_design_files(&path, out)?;
+                collect_design_files(&path, depth.saturating_add(1), out)?;
             }
-        } else if DesignFormat::from_path(&path).is_some() {
+        } else if file_type.is_file() && DesignFormat::from_path(&path).is_some() {
             out.push(path);
         }
     }
@@ -840,6 +932,9 @@ fn default_index_rt() -> RaytraceConfig {
 }
 
 fn nearest_mineral_for_ri(ri: f64) -> MineralProfile {
+    if !ri.is_finite() {
+        return MineralProfile::from_kind(MineralKind::Quartz);
+    }
     let profiles = bevy_gemcut_core::mineral_profiles();
     profiles
         .into_iter()
@@ -867,6 +962,19 @@ fn preset_tags(preset: PresetCut) -> Vec<String> {
         PresetCut::Briolette => tags.push("drop".to_owned()),
     }
     tags
+}
+
+fn sanitize_obj_name(input: &str) -> String {
+    let ascii = to_ascii_display(input);
+    let mut out = String::with_capacity(ascii.len());
+    for ch in ascii.chars() {
+        if ch.is_ascii_control() || ch.is_ascii_whitespace() {
+            out.push('_');
+        } else {
+            out.push(ch);
+        }
+    }
+    out.trim_matches('_').to_owned()
 }
 
 fn slugify_ascii(input: &str) -> String {

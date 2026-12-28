@@ -260,7 +260,7 @@ fn run() -> Result<(), String> {
                             r.refractive_index,
                             r.optics.iso,
                             r.optics.fire,
-                            &r.sha256[..12],
+                            r.sha256.get(..12).unwrap_or(&r.sha256),
                         );
                     }
                 }

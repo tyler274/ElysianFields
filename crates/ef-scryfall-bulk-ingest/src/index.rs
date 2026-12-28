@@ -8,9 +8,11 @@ use ef_mtg_rules::ColorIdentity;
 
 use crate::normalize::{fold_card_name, levenshtein_distance};
 use crate::parser::{
-    ingest_mtgjson_atomic, ingest_mtgjson_atomic_with_options, ingest_scryfall_json,
-    ingest_scryfall_json_with_options,
+    MAX_BULK_JSON_BYTES, ingest_mtgjson_atomic, ingest_mtgjson_atomic_with_options,
+    ingest_scryfall_json, ingest_scryfall_json_with_options,
 };
+
+const MAX_FUZZY_QUERY_CHARS: usize = 256;
 use crate::types::{BulkCardRecord, BulkIngestError, IngestOptions, LegalityStatus};
 
 /// Indexed offline card database supporting exact, folded, face-alias, prefix,
@@ -34,7 +36,7 @@ impl CardDbIndex {
         let mut id_map = HashMap::with_capacity(count);
         let mut folded_map = HashMap::with_capacity(count);
         let mut alias_map = HashMap::with_capacity(count);
-        let mut prefix_keys = Vec::with_capacity(count * 2);
+        let mut prefix_keys = Vec::with_capacity(count.saturating_mul(2));
 
         for (idx, rec) in records.iter().enumerate() {
             exact_map.entry(rec.name.clone()).or_insert(idx);
@@ -114,6 +116,14 @@ impl CardDbIndex {
 
     /// Deserializes a compact JSONL index and rebuilds all lookup tables.
     pub fn from_jsonl(jsonl: &str) -> Result<Self, BulkIngestError> {
+        if jsonl.len() > MAX_BULK_JSON_BYTES {
+            return Err(BulkIngestError::InvalidRoot {
+                reason: format!(
+                    "jsonl payload size {} exceeds maximum {MAX_BULK_JSON_BYTES} bytes",
+                    jsonl.len()
+                ),
+            });
+        }
         let mut records = Vec::new();
         for (idx, raw_line) in jsonl.lines().enumerate() {
             let line = raw_line.trim();
@@ -122,7 +132,7 @@ impl CardDbIndex {
             }
             let rec: BulkCardRecord =
                 serde_json::from_str(line).map_err(|source| BulkIngestError::JsonlLine {
-                    line_number: idx + 1,
+                    line_number: idx.saturating_add(1),
                     source,
                 })?;
             records.push(rec);
@@ -299,6 +309,9 @@ impl CardDbIndex {
             return Vec::new();
         }
         let q_len = folded_query.chars().count();
+        if q_len > MAX_FUZZY_QUERY_CHARS {
+            return Vec::new();
+        }
         let mut best_by_idx: HashMap<usize, usize> = HashMap::new();
 
         for (key, idx) in &self.prefix_keys {

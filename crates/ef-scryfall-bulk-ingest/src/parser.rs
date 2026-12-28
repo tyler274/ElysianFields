@@ -15,6 +15,9 @@ use crate::types::{
     IngestResult, IngestStats, LegalityStatus,
 };
 
+/// Maximum allowed offline bulk JSON/JSONL payload size in bytes (`256 MiB`).
+pub const MAX_BULK_JSON_BYTES: usize = 256 * 1024 * 1024;
+
 /// Parses a Scryfall `oracle-cards.json` or `default-cards.json` array using default options.
 pub fn ingest_scryfall_json(json_str: &str) -> Result<IngestResult, BulkIngestError> {
     ingest_scryfall_json_with_options(json_str, &IngestOptions::default())
@@ -25,6 +28,14 @@ pub fn ingest_scryfall_json_with_options(
     json_str: &str,
     options: &IngestOptions,
 ) -> Result<IngestResult, BulkIngestError> {
+    if json_str.len() > MAX_BULK_JSON_BYTES {
+        return Err(BulkIngestError::InvalidRoot {
+            reason: format!(
+                "bulk payload size {} exceeds maximum {MAX_BULK_JSON_BYTES} bytes",
+                json_str.len()
+            ),
+        });
+    }
     let root: Value = serde_json::from_str(json_str)?;
     let items = root
         .as_array()
@@ -48,7 +59,7 @@ pub fn ingest_scryfall_json_with_options(
             })?;
         let layout = CardLayout::parse(get_str(obj, "layout").unwrap_or("normal"));
         if !options.include_non_playable && layout.is_non_playable() {
-            stats.skipped_non_playable += 1;
+            stats.skipped_non_playable = stats.skipped_non_playable.saturating_add(1);
             continue;
         }
         let record = parse_scryfall_card(obj, layout, idx)?;
@@ -69,6 +80,14 @@ pub fn ingest_mtgjson_atomic_with_options(
     json_str: &str,
     options: &IngestOptions,
 ) -> Result<IngestResult, BulkIngestError> {
+    if json_str.len() > MAX_BULK_JSON_BYTES {
+        return Err(BulkIngestError::InvalidRoot {
+            reason: format!(
+                "bulk payload size {} exceeds maximum {MAX_BULK_JSON_BYTES} bytes",
+                json_str.len()
+            ),
+        });
+    }
     let root: Value = serde_json::from_str(json_str)?;
     let data = root.get("data").and_then(Value::as_object).ok_or_else(|| {
         BulkIngestError::InvalidRoot {
@@ -104,7 +123,7 @@ pub fn ingest_mtgjson_atomic_with_options(
             })?;
         let layout = CardLayout::parse(get_str(first_obj, "layout").unwrap_or("normal"));
         if !options.include_non_playable && layout.is_non_playable() {
-            stats.skipped_non_playable += 1;
+            stats.skipped_non_playable = stats.skipped_non_playable.saturating_add(1);
             continue;
         }
         let record = parse_mtgjson_card(card_name, faces_arr, layout)?;
@@ -479,7 +498,7 @@ fn insert_with_dedupe(
     }
     let key = fold_card_name(&record.name);
     if let Some(&existing_idx) = seen.get(&key) {
-        stats.skipped_duplicates += 1;
+        stats.skipped_duplicates = stats.skipped_duplicates.saturating_add(1);
         if record_richness(&record) > record_richness(&records[existing_idx]) {
             records[existing_idx] = record;
         }
