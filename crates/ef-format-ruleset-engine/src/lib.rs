@@ -7,6 +7,8 @@ pub mod catalog;
 pub mod custom_banlist_and_color_identity_bounds;
 pub mod formats;
 pub mod overrides;
+pub mod rule0_conflict_and_parity_gate;
+pub mod rule0_presets_and_diff;
 pub mod showcase;
 pub mod validator;
 
@@ -26,8 +28,22 @@ pub use formats::{
     PlanarFlavor, RarityRestriction, all_builtin_rulesets, builtin_ruleset, normalize_card_name,
 };
 pub use overrides::{
-    EffectiveRuleset, LobbyRulesetOverride, Rule0DiffEntry, Rule0DiffKind, RulesetError,
-    apply_ruleset_override, compute_ruleset_hash,
+    AnteRulesetMode, DecklistVisibility, EffectiveRuleset, ForgedVariantPolicy,
+    LobbyRulesetOverride, Rule0DiffEntry, Rule0DiffKind, RulesetError, apply_ruleset_override,
+    compute_ruleset_hash,
+};
+pub use rule0_conflict_and_parity_gate::{
+    CanonicalBanlistOverrides, RULE0_PARITY_KANI_HARNESS_COUNT, RULE0_PARITY_SEAT_COUNT,
+    Rule0ParityError, SeatRulesetParityView, StarterFloorDecision,
+    are_seat_parity_views_compatible_pure, canonicalize_rule0_overrides,
+    compute_canonical_ruleset_parity_hash, evaluate_starter_floor_pure,
+    verify_four_seat_ruleset_parity,
+};
+pub use rule0_presets_and_diff::{
+    BanlistBaseline, HouseOverrideEntry, HouseOverrideOp, OverridePairFlags, Rule0AdminPreset,
+    Rule0InstantDiffPreview, Rule0PresetDiffReport, Rule0PresetError, Rule0PresetSpec,
+    apply_override_pair_checked, build_rule0_preset_diff, diff_effective_rulesets,
+    order_independent_pair_hash, preview_rule0_override_diff, rule0_reports_compatible,
 };
 pub use showcase::{
     FormatRulesetEngineShowcase, FormatSummaryRow, ShowcaseRule0Checks,

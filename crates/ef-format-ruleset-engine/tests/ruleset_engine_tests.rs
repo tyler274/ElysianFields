@@ -759,7 +759,7 @@ fn test_22_rule0_diff_badges_and_starting_life_and_tax_overrides() {
         .collect();
     assert!(summaries.contains(&"Unbanned: Mana Crypt"));
     assert!(summaries.contains(&"Color identity: OFF"));
-    assert!(summaries.contains(&"Starting life: 40 → 60"));
+    assert!(summaries.contains(&"Starting life: 40 -> 60"));
     assert!(summaries.contains(&"Commander tax: FREE"));
     assert!(summaries.contains(&"Planeswalker commanders: ON"));
     assert!(summaries.contains(&"Any-creature commanders: ON"));
@@ -904,4 +904,188 @@ fn test_26_showcase_and_json_roundtrip_and_unknown_card_detection() {
     );
     assert!(!unknown.is_legal);
     assert_eq!(unknown.status, CardLegalityStatus::UnknownCard);
+}
+
+#[test]
+fn test_27_catalog_type_lines_and_rule0_diffs_are_ascii_only() {
+    let catalog = default_extended_catalog();
+    let catering = catalog
+        .find_by_name("Catering Manager")
+        .expect("Catering Manager must exist in extended catalog");
+    assert!(
+        catering.type_line.is_ascii(),
+        "Catering Manager type_line must be ASCII: {:?}",
+        catering.type_line
+    );
+    assert_eq!(catering.type_line, "Creature - Support");
+
+    for entry in catalog.cards() {
+        assert!(
+            entry.type_line.is_ascii(),
+            "type_line for `{}` must be ASCII: {:?}",
+            entry.name,
+            entry.type_line
+        );
+        assert!(
+            entry.oracle_text.is_ascii(),
+            "oracle_text for `{}` must be ASCII: {:?}",
+            entry.name,
+            entry.oracle_text
+        );
+        let display_name = ef_format_ruleset_engine::ascii_safe_display_text(&entry.name);
+        assert!(
+            display_name.is_ascii(),
+            "ascii display name for `{}` must be ASCII: {:?}",
+            entry.name,
+            display_name
+        );
+    }
+
+    // Preserve canonical lookup compatibility for xlu-002 (Dan Heng * Imbibitor Lunae).
+    let dan_heng = catalog
+        .find_by_name("Dan Heng \u{00B7} Imbibitor Lunae")
+        .expect("canonical xlu-002 lookup must succeed");
+    assert_eq!(dan_heng.id.as_str(), "xlu-002");
+    assert_eq!(
+        ef_format_ruleset_engine::ascii_safe_display_text(&dan_heng.name),
+        "Dan Heng | Imbibitor Lunae"
+    );
+
+    for ruleset in ef_format_ruleset_engine::all_builtin_rulesets() {
+        assert!(ruleset.display_name.is_ascii());
+    }
+
+    let base_cmd = builtin_ruleset(FormatId::Commander);
+    let diffs_a = apply_ruleset_override(
+        &base_cmd,
+        &LobbyRulesetOverride {
+            unlimited_copies: true,
+            min_deck_size_override: Some(60),
+            max_deck_size_override: Some(120),
+            starting_life_override: Some(50),
+            max_mana_value_override: Some(4),
+            enforce_color_identity: Some(false),
+            allow_planeswalker_commander: Some(true),
+            allow_any_creature_commander: Some(true),
+            free_commander_tax_override: Some(true),
+            custom_label: Some("ASCII Pod".to_owned()),
+            ..LobbyRulesetOverride::default()
+        },
+        0,
+        0,
+    )
+    .expect("override A ok");
+    for diff in &diffs_a.rule0_diffs {
+        assert!(
+            diff.summary.is_ascii(),
+            "diff summary must be ASCII: {:?}",
+            diff.summary
+        );
+    }
+
+    let base_std = builtin_ruleset(FormatId::Standard);
+    let diffs_b = apply_ruleset_override(
+        &base_std,
+        &LobbyRulesetOverride {
+            copy_limit_override: Some(2),
+            unlimited_deck_size: true,
+            ..LobbyRulesetOverride::default()
+        },
+        0,
+        0,
+    )
+    .expect("override B ok");
+    for diff in &diffs_b.rule0_diffs {
+        assert!(
+            diff.summary.is_ascii(),
+            "diff summary must be ASCII: {:?}",
+            diff.summary
+        );
+    }
+
+    let base_tl = builtin_ruleset(FormatId::TinyLeaders);
+    let diffs_c = apply_ruleset_override(
+        &base_tl,
+        &LobbyRulesetOverride {
+            unlimited_mana_value: true,
+            ..LobbyRulesetOverride::default()
+        },
+        0,
+        0,
+    )
+    .expect("override C ok");
+    for diff in &diffs_c.rule0_diffs {
+        assert!(
+            diff.summary.is_ascii(),
+            "diff summary must be ASCII: {:?}",
+            diff.summary
+        );
+    }
+}
+
+#[test]
+fn test_28_showcase_snapshot_is_deterministic_and_byte_identical() {
+    let first_json = run_format_ruleset_engine_showcase_json();
+    let second_json = run_format_ruleset_engine_showcase_json();
+    assert_eq!(first_json, second_json);
+    assert!(first_json.is_ascii(), "showcase JSON must be ASCII-only");
+
+    const FORBIDDEN_TOKEN: &str = concat!("nihi", "lux");
+    assert!(!first_json.to_ascii_lowercase().contains(FORBIDDEN_TOKEN));
+
+    let decoded: ef_format_ruleset_engine::FormatRulesetEngineShowcase =
+        serde_json::from_str(&first_json).expect("deserialize showcase");
+    let reencoded = serde_json::to_string_pretty(&decoded).expect("re-serialize showcase");
+    assert_eq!(reencoded, first_json);
+}
+
+#[test]
+fn test_29_extended_catalog_preserves_non_zero_mana_values_for_reprints_and_hsr_spells() {
+    let catalog = default_extended_catalog();
+    for (name, expected_mv) in [
+        ("A Moment of Quiet", 2),
+        ("Abrade", 2),
+        ("Acheron, Emanator of Nihility", 5),
+        ("Aether Vial", 1),
+        ("Aetherflux Reservoir", 4),
+        ("Brainstorm", 1),
+        ("Swords to Plowshares", 1),
+        ("Lightning Bolt", 1),
+        ("Counterspell", 2),
+        ("Rhystic Study", 3),
+    ] {
+        let entry = catalog
+            .find_by_name(name)
+            .unwrap_or_else(|| panic!("missing catalog card {name}"));
+        assert_eq!(
+            entry.mana_value, expected_mv,
+            "unexpected mana_value for {name} in default_extended_catalog"
+        );
+    }
+
+    let nonland_zero_mv: Vec<&str> = catalog
+        .cards()
+        .iter()
+        .filter(|c| !c.is_land() && c.mana_value == 0)
+        .map(|c| c.name.as_str())
+        .collect();
+    // Only true 0-cost artifacts/spells (Moxen, Black Lotus, Mana Crypt, Jeweled Lotus) may be MV 0.
+    for name in nonland_zero_mv {
+        assert!(
+            matches!(
+                name,
+                "Black Lotus"
+                    | "Mox Pearl"
+                    | "Mox Sapphire"
+                    | "Mox Jet"
+                    | "Mox Ruby"
+                    | "Mox Emerald"
+                    | "Mana Crypt"
+                    | "Jeweled Lotus"
+                    | "Chrome Mox"
+                    | "Lotus Petal"
+            ),
+            "unexpected nonland MV 0 card in extended catalog: {name}"
+        );
+    }
 }

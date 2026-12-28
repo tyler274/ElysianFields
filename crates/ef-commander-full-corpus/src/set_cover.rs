@@ -16,6 +16,9 @@ use crate::ratchet::ratio_bps;
 /// Standard 4-player Commander pod seat count.
 pub const COMMANDER_POD_SEATS: usize = 4;
 
+/// Hard upper bound on catalog card count materialized or packed by set cover.
+pub const MAX_SET_COVER_CARD_COUNT: usize = 200_000;
+
 /// Maximum deck slots per Commander deck (1 commander + 99 singleton library cards).
 const DECK_SIZE: usize = COMMANDER_TOTAL_DECK_SIZE;
 
@@ -694,12 +697,13 @@ pub fn build_catalog_entries_from_scale(
     chunk_size: usize,
 ) -> Vec<CatalogCardEntry> {
     let seed = seed_archetype_cards();
-    let effective_chunk = chunk_size.max(1);
-    let mut entries = Vec::with_capacity(target_card_count);
+    let target = target_card_count.min(MAX_SET_COVER_CARD_COUNT);
+    let effective_chunk = chunk_size.clamp(1, MAX_SET_COVER_CARD_COUNT);
+    let mut entries = Vec::with_capacity(target);
     let mut processed = 0_usize;
 
-    while processed < target_card_count {
-        let batch_len = effective_chunk.min(target_card_count - processed);
+    while processed < target {
+        let batch_len = effective_chunk.min(target - processed);
         let chunk = generate_catalog_chunk(&seed, processed, batch_len);
         for (offset, card) in chunk.cards.iter().enumerate() {
             let ordinal = processed + offset;
@@ -759,6 +763,14 @@ pub fn build_commander_set_cover(
 ) -> Result<SetCoverReport, FullCorpusError> {
     if entries.is_empty() {
         return Err(FullCorpusError::EmptyCatalog);
+    }
+    if entries.len() > MAX_SET_COVER_CARD_COUNT {
+        return Err(FullCorpusError::InvalidPodConfig {
+            reason: format!(
+                "catalog entry count {} exceeds cap {MAX_SET_COVER_CARD_COUNT}",
+                entries.len()
+            ),
+        });
     }
     if config.chunk_size == 0 {
         return Err(FullCorpusError::InvalidPodConfig {
@@ -948,8 +960,9 @@ pub fn build_commander_set_cover(
                 }
             }
 
-            total_deck_slots_assigned += deck_ordinals.len();
-            overlap_deck_slots += overlap_count;
+            total_deck_slots_assigned =
+                total_deck_slots_assigned.saturating_add(deck_ordinals.len());
+            overlap_deck_slots = overlap_deck_slots.saturating_add(overlap_count);
 
             seats.push(CommanderDeckSlot {
                 seat: seat_idx as u8,
@@ -1093,8 +1106,16 @@ pub fn build_commander_set_cover(
                 pod.seats[2].card_ordinals.len(),
                 pod.seats[3].card_ordinals.len(),
             ];
-            let new_maindeck_cards = pod.seats.iter().map(|s| s.newly_covered_count).sum();
-            let overlap_maindeck_cards = pod.seats.iter().map(|s| s.overlap_count).sum();
+            let new_maindeck_cards = pod
+                .seats
+                .iter()
+                .map(|s| s.newly_covered_count)
+                .fold(0_usize, usize::saturating_add);
+            let overlap_maindeck_cards = pod
+                .seats
+                .iter()
+                .map(|s| s.overlap_count)
+                .fold(0_usize, usize::saturating_add);
             PodSummary {
                 pod_index: pod.pod_index,
                 commanders,
@@ -1111,7 +1132,7 @@ pub fn build_commander_set_cover(
         })
         .collect();
 
-    let mut digest_buf = String::with_capacity(pods.len() * 20 + 64);
+    let mut digest_buf = String::with_capacity(pods.len().saturating_mul(20).saturating_add(64));
     digest_buf.push_str(&format!(
         "T:{total_cards}|U:{total_unique_cards_covered}|P:{}|O:{overlap_deck_slots}|C:{total_companion_slots_assigned}|",
         pods.len()

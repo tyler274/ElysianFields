@@ -59,7 +59,7 @@ pub enum XmageOracleError {
         /// Unresolved zone token.
         zone: String,
     },
-    /// Phase or step token could not be mapped to a CR 500–514 phase/step.
+    /// Phase or step token could not be mapped to a CR 500-514 phase/step.
     #[error("{format} unknown phase `{phase}` at line {line}")]
     UnknownPhase {
         /// Source format name.

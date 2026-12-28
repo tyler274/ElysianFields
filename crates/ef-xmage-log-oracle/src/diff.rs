@@ -68,8 +68,8 @@ pub fn compare_traces(reference: &OracleTrace, candidate: &OracleTrace) -> Oracl
 
 /// Compares two materialized [`TraceSnapshot`]s in deterministic canonical order.
 ///
-/// Order: `life` → `zone_counts` → `permanent_counts` → `counters` → `power_toughness`
-/// → `eliminated` → `winner`.
+/// Order: `life` -> `zone_counts` -> `permanent_counts` -> `counters` -> `power_toughness`
+/// -> `eliminated` -> `winner`.
 #[must_use]
 pub fn compare_snapshots(
     reference_id: &str,
@@ -83,7 +83,7 @@ pub fn compare_snapshots(
     // 1. Life totals
     let players: BTreeSet<&String> = reference.life.keys().chain(candidate.life.keys()).collect();
     for player in players {
-        fields_checked += 1;
+        fields_checked = fields_checked.saturating_add(1);
         let exp = reference.life.get(player).copied();
         let act = candidate.life.get(player).copied();
         if exp != act {
@@ -104,7 +104,7 @@ pub fn compare_snapshots(
         .chain(candidate.zone_counts.keys())
         .collect();
     for key in zones {
-        fields_checked += 1;
+        fields_checked = fields_checked.saturating_add(1);
         let exp = reference.zone_counts.get(key).copied().unwrap_or(0);
         let act = candidate.zone_counts.get(key).copied().unwrap_or(0);
         if exp != act {
@@ -128,7 +128,7 @@ pub fn compare_snapshots(
         .chain(candidate.permanent_counts.keys())
         .collect();
     for key in perms {
-        fields_checked += 1;
+        fields_checked = fields_checked.saturating_add(1);
         let exp = reference.permanent_counts.get(key).copied().unwrap_or(0);
         let act = candidate.permanent_counts.get(key).copied().unwrap_or(0);
         if exp != act {
@@ -152,7 +152,7 @@ pub fn compare_snapshots(
         .chain(candidate.counters.keys())
         .collect();
     for key in counter_keys {
-        fields_checked += 1;
+        fields_checked = fields_checked.saturating_add(1);
         let exp = reference.counters.get(key).copied().unwrap_or(0);
         let act = candidate.counters.get(key).copied().unwrap_or(0);
         if exp != act {
@@ -176,7 +176,7 @@ pub fn compare_snapshots(
         .chain(candidate.power_toughness.keys())
         .collect();
     for key in pt_keys {
-        fields_checked += 1;
+        fields_checked = fields_checked.saturating_add(1);
         let exp = reference.power_toughness.get(key).copied();
         let act = candidate.power_toughness.get(key).copied();
         if exp != act {
@@ -194,7 +194,7 @@ pub fn compare_snapshots(
     }
 
     // 6. Eliminations
-    fields_checked += 1;
+    fields_checked = fields_checked.saturating_add(1);
     if reference.eliminated != candidate.eliminated {
         divergences.push(StateDivergence {
             kind: DivergenceKind::Elimination,
@@ -209,7 +209,7 @@ pub fn compare_snapshots(
     }
 
     // 7. Winner
-    fields_checked += 1;
+    fields_checked = fields_checked.saturating_add(1);
     if reference.winner != candidate.winner {
         divergences.push(StateDivergence {
             kind: DivergenceKind::Winner,

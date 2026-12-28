@@ -46,7 +46,13 @@ impl TraceSourceKind {
     }
 }
 
-/// Normalized turn phase or step aligned with CR 500–514.
+/// Maximum input bytes accepted by text log and XMage DSL parsers.
+pub const MAX_ORACLE_INPUT_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum card copies expanded by `PlaceCard` / `addCard` during transpilation.
+pub const MAX_PLACE_CARD_COPIES: u32 = 1024;
+
+/// Normalized turn phase or step aligned with CR 500-514.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TracePhase {
@@ -519,7 +525,10 @@ impl OracleTrace {
         self.players
             .iter()
             .enumerate()
-            .map(|(idx, name)| (name.clone(), PlayerId((idx + 1) as u32)))
+            .map(|(idx, name)| {
+                let id = u32::try_from(idx.saturating_add(1)).unwrap_or(u32::MAX);
+                (name.clone(), PlayerId(id))
+            })
             .collect()
     }
 
@@ -623,7 +632,8 @@ impl OracleTrace {
                 } => {
                     let key = (player.clone(), card_name.clone(), counter_kind.clone());
                     let cur = i64::from(snap.counters.get(&key).copied().unwrap_or(0));
-                    let next = cur.saturating_add(i64::from(*delta)).max(0) as u32;
+                    let next = u32::try_from(cur.saturating_add(i64::from(*delta)).max(0))
+                        .unwrap_or(u32::MAX);
                     snap.counters.insert(key, next);
                 }
                 TraceEvent::DrawCards { player, count } => {
@@ -735,6 +745,13 @@ impl OracleTrace {
                     card_name,
                     count,
                 } => {
+                    if *count > MAX_PLACE_CARD_COPIES {
+                        return Err(XmageOracleError::ScenarioConversion {
+                            detail: format!(
+                                "card `{card_name}` count {count} exceeds max {MAX_PLACE_CARD_COPIES}"
+                            ),
+                        });
+                    }
                     let pid = resolve_player(player)?;
                     for _ in 0..*count {
                         let oid = ObjectId(next_obj_id);

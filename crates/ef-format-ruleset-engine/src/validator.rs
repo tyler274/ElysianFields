@@ -1,6 +1,6 @@
 //! Complete deck and per-card legality validator over [`EffectiveRuleset`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ef_mtg_deckbuilder::{
     CardCatalogSnapshot, CatalogCardEntry, DeckList, Rarity, is_basic_land_name,
@@ -529,7 +529,10 @@ pub fn validate_deck_against_ruleset(
     let mainboard_count = deck.mainboard_count();
     let sideboard_count = deck.sideboard_count();
     let commander_count = deck.commander_count();
-    let companion_count = deck.companion.iter().map(|e| e.quantity as usize).sum();
+    let companion_count: usize = deck
+        .companion
+        .iter()
+        .fold(0usize, |acc, e| acc.saturating_add(e.quantity as usize));
 
     let mut deck_issues = Vec::new();
     let mut card_issues = Vec::new();
@@ -538,41 +541,93 @@ pub fn validate_deck_against_ruleset(
     let mut rule0_house_banned_hits = Vec::new();
     let mut rule0_relaxed_hits = Vec::new();
 
-    // Determine commander entries and optional Oathbreaker signature spell.
+    // Precompute normalized banlist/restricted sets once to prevent O(N*M) validation DoS.
+    let house_banned_norm: BTreeSet<String> = ruleset
+        .house_banned_cards
+        .iter()
+        .map(|s| normalize_card_name(s))
+        .collect();
+    let banned_norm: BTreeSet<String> = ruleset
+        .ruleset
+        .banned_cards
+        .iter()
+        .map(|s| normalize_card_name(s))
+        .collect();
+    let house_restricted_norm: BTreeSet<String> = ruleset
+        .house_restricted_cards
+        .iter()
+        .map(|s| normalize_card_name(s))
+        .collect();
+    let restricted_norm: BTreeSet<String> = ruleset
+        .ruleset
+        .restricted_cards
+        .iter()
+        .map(|s| normalize_card_name(s))
+        .collect();
+    let base_banned_norm: BTreeSet<String> = ruleset
+        .base_banned_cards
+        .iter()
+        .map(|s| normalize_card_name(s))
+        .collect();
+    let unbanned_norm: BTreeSet<String> = ruleset
+        .unbanned_cards
+        .iter()
+        .map(|s| normalize_card_name(s))
+        .collect();
+
+    // Determine commander entries and optional Oathbreaker signature spell with bounded expansion
+    // so adversarial `quantity: u32::MAX` payloads fail closed in O(1) time and memory.
+    let max_commanders = match ruleset.ruleset.commander.mode {
+        CommanderMode::SingleOrPartner => 2,
+        CommanderMode::PlaneswalkerPlusSignatureSpell
+        | CommanderMode::SingleOrPlaneswalker
+        | CommanderMode::UncommonCreature => 1,
+        CommanderMode::None | CommanderMode::Unrestricted => usize::MAX,
+    };
+    let expansion_cap = max_commanders.saturating_add(1).min(4);
     let mut commander_entries: Vec<(String, Option<&CatalogCardEntry>)> = Vec::new();
+    let mut commander_total_qty: usize = 0;
     let mut signature_spell_entry: Option<(String, Option<&CatalogCardEntry>)> = None;
 
     for entry in &deck.commander {
-        for _ in 0..entry.quantity {
-            commander_entries.push((entry.name.clone(), catalog.find_by_name(&entry.name)));
+        commander_total_qty = commander_total_qty.saturating_add(entry.quantity as usize);
+        let remaining = expansion_cap.saturating_sub(commander_entries.len());
+        let to_push = (entry.quantity as usize).min(remaining);
+        if to_push > 0 {
+            let found = catalog.find_by_name(&entry.name);
+            for _ in 0..to_push {
+                commander_entries.push((entry.name.clone(), found));
+            }
         }
     }
 
     if ruleset.ruleset.commander.requires_signature_spell() {
-        if let Some(comp) = deck.companion.first() {
+        let non_empty_companions: Vec<_> =
+            deck.companion.iter().filter(|e| e.quantity > 0).collect();
+        if let Some(comp) = non_empty_companions.first() {
             signature_spell_entry = Some((comp.name.clone(), catalog.find_by_name(&comp.name)));
-        } else if commander_entries.len() == 2 {
+            if non_empty_companions.len() > 1 || companion_count > 1 {
+                deck_issues.push(DeckIssue::TooManyCommanders {
+                    max: 1,
+                    actual: companion_count,
+                });
+            }
+        } else if commander_total_qty == 2 && commander_entries.len() == 2 {
             signature_spell_entry = Some(commander_entries.remove(1));
+            commander_total_qty = commander_total_qty.saturating_sub(1);
         }
     }
 
     // Commander count & eligibility checks.
     let mut commander_identity = ColorIdentity::EMPTY;
     if ruleset.ruleset.commander.requires_commander() {
-        if commander_entries.is_empty() {
+        if commander_total_qty == 0 {
             deck_issues.push(DeckIssue::MissingCommander);
         } else {
-            let max_commanders = match ruleset.ruleset.commander.mode {
-                CommanderMode::SingleOrPartner => 2,
-                CommanderMode::PlaneswalkerPlusSignatureSpell
-                | CommanderMode::SingleOrPlaneswalker
-                | CommanderMode::UncommonCreature => 1,
-                CommanderMode::None | CommanderMode::Unrestricted => usize::MAX,
-            };
-            if commander_entries.len() > max_commanders {
+            if commander_total_qty > max_commanders {
                 deck_issues.push(DeckIssue::TooManyCommanders {
                     max: max_commanders,
-                    actual: commander_entries.len(),
+                    actual: commander_total_qty,
                 });
             }
             for (cmd_name, cmd_opt) in &commander_entries {
@@ -679,6 +734,9 @@ pub fn validate_deck_against_ruleset(
     let mut commander_only_names: BTreeMap<String, ()> = BTreeMap::new();
 
     for entry in &deck.commander {
+        if entry.quantity == 0 {
+            continue;
+        }
         let key = normalize_card_name(&entry.name);
         let slot = totals
             .entry(key.clone())
@@ -692,6 +750,9 @@ pub fn validate_deck_against_ruleset(
         .chain(deck.deck.iter())
         .chain(deck.sideboard.iter())
     {
+        if entry.quantity == 0 {
+            continue;
+        }
         let key = normalize_card_name(&entry.name);
         let slot = totals
             .entry(key.clone())
@@ -715,11 +776,17 @@ pub fn validate_deck_against_ruleset(
             .as_ref()
             .is_some_and(|(sig, _)| normalize_card_name(sig) == norm_name);
 
-        let max_allowed = max_copies_for_card(&display_name, entry_opt, ruleset);
-        let is_house_banned = ruleset.is_house_banned(&display_name);
-        let is_banned = ruleset.ruleset.is_banned(&display_name);
-        let is_house_restricted = ruleset.is_house_restricted(&display_name);
-        let is_format_restricted = ruleset.ruleset.is_restricted(&display_name);
+        let is_house_banned = house_banned_norm.contains(&norm_name);
+        let is_banned = banned_norm.contains(&norm_name);
+        let is_house_restricted = house_restricted_norm.contains(&norm_name);
+        let is_format_restricted = restricted_norm.contains(&norm_name);
+        let max_allowed = if is_basic_land(&display_name, entry_opt) {
+            None
+        } else if is_format_restricted || is_house_restricted {
+            Some(ruleset.ruleset.deck_size.copy_limit.map_or(1, |c| c.min(1)))
+        } else {
+            ruleset.ruleset.deck_size.copy_limit
+        };
 
         let mut primary_status = CardLegalityStatus::Legal;
         let mut badge = CardRule0Badge::Standard;
@@ -740,9 +807,57 @@ pub fn validate_deck_against_ruleset(
                 card_name: display_name.clone(),
             });
         } else if let Some(card) = entry_opt {
-            // Check Rule-0 unban provenance for legal cards that were banned in base format.
-            let (b, n) =
-                rule0_badge_for_legal_card(&card.name, Some(card), commander_identity, ruleset);
+            // Check Rule-0 unban provenance in O(log N) using precomputed normalized sets.
+            let (b, n) = if is_house_restricted {
+                (
+                    CardRule0Badge::HouseRestricted,
+                    Some("House restricted to 1 copy via Rule-0".to_owned()),
+                )
+            } else if base_banned_norm.contains(&norm_name) && !is_banned {
+                if unbanned_norm.contains(&norm_name) {
+                    (
+                        CardRule0Badge::UnbannedByRule0,
+                        Some("Unbanned via Lobby Rule-0 override".to_owned()),
+                    )
+                } else if ruleset.banlist_disabled {
+                    (
+                        CardRule0Badge::BanlistDisabled,
+                        Some("Allowed because lobby banlist is OFF".to_owned()),
+                    )
+                } else {
+                    (CardRule0Badge::Standard, None)
+                }
+            } else if !commander_identity.is_empty()
+                && !card.color_identity.is_subset_of(commander_identity)
+            {
+                if !ruleset
+                    .ruleset
+                    .commander
+                    .color_identity
+                    .enforce_color_identity
+                {
+                    (
+                        CardRule0Badge::ColorIdentityRelaxed,
+                        Some("Allowed because color identity enforcement is OFF".to_owned()),
+                    )
+                } else if ruleset
+                    .ruleset
+                    .commander
+                    .color_identity
+                    .hybrid_counts_as_either_color
+                    && !hybrid_pairs_for_card(card).is_empty()
+                    && matches_color_identity(card, commander_identity, true)
+                {
+                    (
+                        CardRule0Badge::HybridRelaxed,
+                        Some("Allowed because hybrid counts as either color".to_owned()),
+                    )
+                } else {
+                    (CardRule0Badge::Standard, None)
+                }
+            } else {
+                (CardRule0Badge::Standard, None)
+            };
             badge = b;
             note = n;
             if matches!(

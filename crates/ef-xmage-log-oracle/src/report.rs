@@ -152,8 +152,8 @@ pub fn run_xmage_log_oracle_showcase_result() -> Result<XmageLogOracleReport, Xm
 
     for (trace, transpiled) in all_traces {
         let digest = trace.canonical_digest()?;
-        total_events += trace.event_count();
-        total_assertions += trace.assertion_count();
+        total_events = total_events.saturating_add(trace.event_count());
+        total_assertions = total_assertions.saturating_add(trace.assertion_count());
         digest_buf.extend_from_slice(&digest.to_le_bytes());
         summaries.push(FixtureParitySummary {
             trace_id: trace.id.clone(),
