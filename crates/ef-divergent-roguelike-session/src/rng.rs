@@ -46,8 +46,11 @@ impl RunRng {
         if min >= max {
             return min;
         }
-        let span = max - min + 1;
-        min + (self.next_u64() % span)
+        let diff = max - min;
+        if diff == u64::MAX {
+            return self.next_u64();
+        }
+        min + (self.next_u64() % (diff + 1))
     }
 
     /// Deterministically shuffles a slice in place using Fisher-Yates.

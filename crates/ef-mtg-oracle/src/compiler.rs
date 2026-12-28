@@ -44,7 +44,7 @@ pub enum OracleIr {
         /// Post-subgame penalty applied to losing players.
         penalty_rule: String,
     },
-    /// Modal spell or ability choice list (`Choose one — • ...`).
+    /// Modal spell or ability choice list (`Choose one - * ...`).
     ModalSpec {
         /// Available mode option lines.
         options: Vec<String>,
@@ -119,9 +119,20 @@ pub struct CompiledOracleCard {
     pub metrics: CoverageMetrics,
 }
 
+/// Maximum permitted raw byte length for [`ingest_atomic_cards_json`] payloads (64 MiB).
+pub const MAX_ATOMIC_CARDS_JSON_BYTES: usize = 64 * 1024 * 1024;
+
 /// Typed errors emitted by the offline Oracle compiler and MTGJSON `AtomicCards` ingestor.
 #[derive(Debug, Error)]
 pub enum OracleError {
+    /// Input JSON payload exceeded [`MAX_ATOMIC_CARDS_JSON_BYTES`].
+    #[error("AtomicCards JSON payload length {bytes} exceeds limit {max}")]
+    PayloadTooLarge {
+        /// Observed byte length.
+        bytes: usize,
+        /// Configured byte ceiling.
+        max: usize,
+    },
     /// Input JSON failed structural deserialization.
     #[error("invalid MTGJSON AtomicCards payload: {0}")]
     InvalidJson(#[from] serde_json::Error),
@@ -205,6 +216,12 @@ pub struct AtomicCardsDoc {
 
 /// Ingests an offline MTGJSON v5 `AtomicCards` JSON subset into compiled universal cards.
 pub fn ingest_atomic_cards_json(raw: &str) -> Result<Vec<CompiledOracleCard>, OracleError> {
+    if raw.len() > MAX_ATOMIC_CARDS_JSON_BYTES {
+        return Err(OracleError::PayloadTooLarge {
+            bytes: raw.len(),
+            max: MAX_ATOMIC_CARDS_JSON_BYTES,
+        });
+    }
     let doc: AtomicCardsDoc = serde_json::from_str(raw)?;
     let mut compiled = Vec::with_capacity(doc.data.len());
 
@@ -336,7 +353,7 @@ fn classify_clause(line: &str) -> OracleIr {
         };
     }
 
-    // 2. Modal single-line shorthand (`Choose one — ...`).
+    // 2. Modal single-line shorthand (`Choose one - ...`).
     if is_modal_header(clean)
         && let Some((_, rest)) = split_dash(clean)
     {
@@ -414,11 +431,11 @@ fn is_modal_header(line: &str) -> bool {
 }
 
 fn is_bullet_line(line: &str) -> bool {
-    line.starts_with('•') || line.starts_with("- ") || line.starts_with("* ")
+    line.starts_with('\u{2022}') || line.starts_with("- ") || line.starts_with("* ")
 }
 
 fn strip_bullet_prefix(line: &str) -> &str {
-    line.trim_start_matches('•')
+    line.trim_start_matches('\u{2022}')
         .trim_start_matches("- ")
         .trim_start_matches("* ")
         .trim()
@@ -561,7 +578,7 @@ fn parse_triggered_ability(clean: &str, lower: &str) -> Option<(String, String)>
         let (trigger, effect) = clean.split_once(", ").unwrap_or((clean, ""));
         return Some((trigger.trim().to_owned(), effect.trim().to_owned()));
     }
-    // Saga chapter headers such as `I — ...`, `II — ...`, `I, II — ...`, `III — ...`.
+    // Saga chapter headers such as `I - ...`, `II - ...`, `I, II - ...`, `III - ...`.
     if let Some((left, right)) = split_dash(clean)
         && is_saga_chapter_prefix(left)
     {
@@ -654,9 +671,12 @@ fn is_keyword_clause(clean: &str, lower: &str) -> bool {
     if !items.is_empty()
         && items.iter().all(|item| {
             let trimmed = item.trim_end_matches('.');
-            KEYWORDS
-                .iter()
-                .any(|kw| trimmed == *kw || trimmed.starts_with(&format!("{kw} ")))
+            KEYWORDS.iter().any(|kw| {
+                trimmed == *kw
+                    || trimmed
+                        .strip_prefix(kw)
+                        .is_some_and(|rest| rest.starts_with(' '))
+            })
         })
     {
         return true;
@@ -749,7 +769,7 @@ fn strip_reminder_text(line: &str) -> String {
     let mut depth = 0usize;
     for ch in line.chars() {
         match ch {
-            '(' => depth += 1,
+            '(' => depth = depth.saturating_add(1),
             ')' => depth = depth.saturating_sub(1),
             _ if depth == 0 => out.push(ch),
             _ => {}

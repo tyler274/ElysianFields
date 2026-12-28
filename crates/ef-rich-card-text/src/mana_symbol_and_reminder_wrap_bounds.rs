@@ -274,7 +274,7 @@ pub fn wrap_tokens_bounded(
                 max_used = cur_width;
             }
         } else {
-            let next_idx = lines.len() as u16;
+            let next_idx = u16::try_from(lines.len()).unwrap_or(u16::MAX);
             lines.push(BoundedWrapLine {
                 line_index: next_idx,
                 width_milli_px: cur_width,
@@ -299,7 +299,7 @@ pub fn wrap_tokens_bounded(
     }
 
     if cur_tokens > 0 && lines.len() < usize::from(max_lines) {
-        let idx = lines.len() as u16;
+        let idx = u16::try_from(lines.len()).unwrap_or(u16::MAX);
         lines.push(BoundedWrapLine {
             line_index: idx,
             width_milli_px: cur_width,
@@ -380,7 +380,7 @@ pub fn wrap_oracle_text_bounded(
             let mut depth = 0u32;
             while i < chars.len() {
                 if chars[i] == '(' {
-                    depth += 1;
+                    depth = depth.saturating_add(1);
                 } else if chars[i] == ')' {
                     depth = depth.saturating_sub(1);
                     if depth == 0 {
@@ -398,7 +398,7 @@ pub fn wrap_oracle_text_bounded(
                 if folded.truncated {
                     truncated_reminders = truncated_reminders.saturating_add(1);
                 }
-                let char_len = folded.text.chars().count() as u32;
+                let char_len = u32::try_from(folded.text.chars().count()).unwrap_or(u32::MAX);
                 let width_milli_px = char_len.saturating_mul(char_width_milli_px);
                 tokens.push(WrapToken::Reminder {
                     text: folded.text,
@@ -412,7 +412,9 @@ pub fn wrap_oracle_text_bounded(
             i += 1;
         }
         let word: String = chars[start..i].iter().collect();
-        let width_milli_px = (word.chars().count() as u32).saturating_mul(char_width_milli_px);
+        let width_milli_px = u32::try_from(word.chars().count())
+            .unwrap_or(u32::MAX)
+            .saturating_mul(char_width_milli_px);
         tokens.push(WrapToken::Word {
             text: word,
             width_milli_px,

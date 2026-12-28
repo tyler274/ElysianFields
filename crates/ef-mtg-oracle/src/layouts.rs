@@ -467,7 +467,7 @@ pub struct CardFace {
     /// Optional parsed typed mana cost derived from `mana_cost`.
     #[serde(default)]
     pub parsed_mana_cost: Option<ManaCost>,
-    /// Printed type line text (for example, `"Legendary Creature — Human Wizard"`).
+    /// Printed type line text (for example, `"Legendary Creature - Human Wizard"`).
     pub type_line: String,
     /// Optional structured type line parsed from `type_line`.
     #[serde(default)]

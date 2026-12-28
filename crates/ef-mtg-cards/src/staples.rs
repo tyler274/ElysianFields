@@ -274,7 +274,7 @@ fn beast_within() -> CardBlueprint {
         type_line: CardTypeLine::new(Vec::new(), vec![CardType::Instant], Vec::new()),
         power_toughness: None,
         oracle_text:
-            "Destroy target permanent. Its controller creates a 3/3 green Beast creature token."
+            "Destroy target nonland permanent. Its controller creates a 3/3 green Beast creature token."
                 .to_owned(),
         keywords: Vec::new(),
         effects: vec![EffectNode::Sequence(vec![

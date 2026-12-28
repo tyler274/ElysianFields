@@ -2,7 +2,7 @@
 //! Reusable MTG/HSR oracle text & inline mana-symbol rich-text typesetter.
 //!
 //! Provides:
-//! - Complete inline symbol parsing (`{W}`, `{U}`, `{B}`, `{R}`, `{G}`, `{C}`, `{0}`–`{20}`,
+//! - Complete inline symbol parsing (`{W}`, `{U}`, `{B}`, `{R}`, `{G}`, `{C}`, `{0}`-`{20}`,
 //!   `{X}`, `{Y}`, `{Z}`, hybrid, twobrid, Phyrexian, hybrid Phyrexian, `{T}`, `{Q}`, `{E}`,
 //!   `{S}`, `{CHAOS}`, `{P}`, `{A}`, and unknown-token fallback) styled with WCAG AAA
 //!   colorblind pip metadata from `ef-crossplatform-perf-hud`.
@@ -13,6 +13,8 @@
 //! - Ordered, deduplicated hover mechanic ID extraction for glossary tooltip hand-off.
 //! - XML-escaped HTML + inline SVG rendering.
 
+pub mod ascii_fallback;
+pub mod colorblind_and_keyword_spans;
 pub mod layout;
 pub mod mana_font;
 pub mod mana_symbol_and_reminder_wrap_bounds;
@@ -24,6 +26,18 @@ use ef_crossplatform_perf_hud::ColorblindPalette;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use ascii_fallback::{
+    ASCII_FLAVOR_DIVIDER, ASCII_MODAL_BULLET, ASCII_SAGA_DASH, format_loyalty_badge_ascii,
+    format_modal_bullet_ascii, format_saga_chapters_ascii, format_symbol_ascii, is_pure_ascii,
+    render_laid_out_box_ascii, render_rich_text_ascii, render_span_ascii, render_spans_ascii,
+    replace_inline_symbols_ascii, sanitize_to_ascii,
+};
+pub use colorblind_and_keyword_spans::{
+    ColorblindBadgeRow, GlyphCoverageEntry, KeywordLinkSpan, MAX_KEYWORD_SPAN_DEPTH,
+    MAX_KEYWORD_SPANS, ManaFontCoverageReport, ManaTokenCategory, NestedKeywordSpanSet,
+    audit_mana_font_coverage, build_colorblind_parity_table, clamp_and_order_pair,
+    clamp_span_depth_cap, extract_nested_keyword_spans, validate_span_ranges_ordered,
+};
 pub use layout::{
     DEFAULT_FLAVOR_DIVIDER_MILLI_PX, DEFAULT_FONT_STEP_MILLI_PT, DEFAULT_LINE_HEIGHT_BPS,
     DEFAULT_MAX_FONT_MILLI_PT, DEFAULT_MIN_FONT_MILLI_PT, DEFAULT_PARAGRAPH_GAP_BPS,
@@ -120,6 +134,13 @@ impl RichCardTypesetter {
         render_rich_text_html_svg(&oracle_spans, flavor_text, self.palette)
     }
 
+    /// Renders oracle text and optional flavor text as pure ASCII for Bevy's embedded
+    /// ASCII `default_font` (zero non-ASCII tofu boxes).
+    #[must_use]
+    pub fn render_ascii(&self, oracle_text: &str, flavor_text: Option<&str>) -> String {
+        render_rich_text_ascii(oracle_text, flavor_text)
+    }
+
     /// Serializes a laid-out text box snapshot as compact JSON.
     pub fn layout_json(&self, layout: &LaidOutTextBox) -> Result<String, RichCardTextError> {
         serde_json::to_string(layout)
@@ -169,11 +190,11 @@ pub fn showcase_rich_card_text() -> RichCardTextShowcaseSummary {
         Questing Beast can't be blocked by creatures with power 2 or less.\n\n\
         Combat damage that would be dealt by creatures you control can't be prevented.\n\n\
         Whenever Questing Beast deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.\n\n\
-        Landfall — Whenever a land enters the battlefield under your control, pay {G/W/P} or {2/G} and {T} to gain {E}{E}. (Reminders stay italicized.)";
+        Landfall \u{2014} Whenever a land enters the battlefield under your control, pay {G/W/P} or {2/G} and {T} to gain {E}{E}. (Reminders stay italicized.)";
     let verbose_layout = typesetter.fit(verbose_oracle, None);
 
-    let saga_oracle = "I, II — Creatures you control gain \"Landfall — Add {G}.\"\n\n\
-        III — Create a 1/1 Construct token with vigilance. (Count artifacts you control.)";
+    let saga_oracle = "I, II \u{2014} Creatures you control gain \"Landfall \u{2014} Add {G}.\"\n\n\
+        III \u{2014} Create a 1/1 Construct token with vigilance. (Count artifacts you control.)";
     let saga_layout = typesetter.fit(saga_oracle, None);
 
     let sample_tokens = [
