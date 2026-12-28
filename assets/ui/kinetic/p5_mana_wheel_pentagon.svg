@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<circle cx="100" cy="100" r="88" fill="#0E0D12" stroke="#E3B23C" stroke-width="4.5"/>
+  <circle cx="100" cy="100" r="62" fill="none" stroke="#F7F3EA" stroke-width="2.5" opacity="0.5"/>
+  <polygon points="100,38 159,80.8 136.4,150.2 63.6,150.2 41,80.8" fill="none" stroke="#E3B23C" stroke-width="4"/>
+  <polyline points="100,38 136.4,150.2 41,80.8 159,80.8 63.6,150.2 100,38" fill="none" stroke="#D91E2A" stroke-width="3.5"/>
+  <polygon points="100,80 105.3,92.7 119,93.8 108.6,102.8 111.8,116.2 100,109 88.2,116.2 91.4,102.8 81,93.8 94.7,92.7" fill="#E3B23C" stroke="#0E0D12" stroke-width="2"/>
+  <circle cx="100" cy="38" r="20" fill="#0E0D12" stroke="#E3B23C" stroke-width="3.5"/>
+  <circle cx="100" cy="38" r="12" fill="#F4F0E0" stroke="#C8B888" stroke-width="2.5"/>
+  <circle cx="159" cy="80.8" r="20" fill="#0E0D12" stroke="#E3B23C" stroke-width="3.5"/>
+  <circle cx="159" cy="80.8" r="12" fill="#2E7AC4" stroke="#8AD1FF" stroke-width="2.5"/>
+  <circle cx="136.4" cy="150.2" r="20" fill="#0E0D12" stroke="#E3B23C" stroke-width="3.5"/>
+  <circle cx="136.4" cy="150.2" r="12" fill="#4A2C63" stroke="#A888C8" stroke-width="2.5"/>
+  <circle cx="63.6" cy="150.2" r="20" fill="#0E0D12" stroke="#E3B23C" stroke-width="3.5"/>
+  <circle cx="63.6" cy="150.2" r="12" fill="#D91E2A" stroke="#FF9A80" stroke-width="2.5"/>
+  <circle cx="41" cy="80.8" r="20" fill="#0E0D12" stroke="#E3B23C" stroke-width="3.5"/>
+  <circle cx="41" cy="80.8" r="12" fill="#2E9A5D" stroke="#8AE6A8" stroke-width="2.5"/>
+</svg>

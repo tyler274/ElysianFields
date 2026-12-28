@@ -18,7 +18,7 @@ Pure-Rust manifest linker (`DAB-1870`) unifying three offline-first crates into 
 
 ## Starter Seed Mapping
 
-`starter_unified_registry()` deterministically links all 16 clean-room starter briefs from `ef-asset-prompt-forge` into 12 archetype records ready for read-only offline mirror linking against `$HOYOVERSE_MODEL_MIRROR`.
+`starter_unified_registry()` deterministically links all 16 clean-room starter briefs from `ef-asset-prompt-forge` into 12 archetype records ready for read-only offline mirror linking against `/home/luluco/code/hoyoverse-model-mirror/`.
 
 ## CLI Usage (`ef-asset-swap`)
 
@@ -30,10 +30,10 @@ ef-asset-swap audit --mode dev --format text
 ef-asset-swap audit --mode commercial --format json
 
 # Link starter archetypes strictly read-only against the local offline PMX mirror
-ef-asset-swap link-mirror --mirror-root "$HOYOVERSE_MODEL_MIRROR" --format text
+ef-asset-swap link-mirror --mirror-root /home/luluco/code/hoyoverse-model-mirror --format text
 
 # Include SHA-256 digests of resolved offline .pmx files
-ef-asset-swap link-mirror --mirror-root "$HOYOVERSE_MODEL_MIRROR" --hash --format json
+ef-asset-swap link-mirror --mirror-root /home/luluco/code/hoyoverse-model-mirror --hash --format json
 ```
 
 ## Verification
@@ -41,8 +41,8 @@ ef-asset-swap link-mirror --mirror-root "$HOYOVERSE_MODEL_MIRROR" --hash --forma
 Run via the workspace Nix dev shell with `CARGO_BUILD_JOBS=2` and `-j 2`:
 
 ```bash
-CARGO_BUILD_JOBS=2 nix develop "$NIX_DEV_FLAKE" -c cargo fmt -p ef-asset-swap-orchestrator -- --check
-CARGO_BUILD_JOBS=2 nix develop "$NIX_DEV_FLAKE" -c cargo clippy --offline -j 2 -p ef-asset-swap-orchestrator --all-targets -- -D warnings
-CARGO_BUILD_JOBS=2 nix develop "$NIX_DEV_FLAKE" -c cargo check --offline -j 2 --target wasm32-unknown-unknown --lib -p ef-asset-swap-orchestrator
-CARGO_BUILD_JOBS=2 nix develop "$NIX_DEV_FLAKE" -c cargo test --offline -j 2 -p ef-asset-swap-orchestrator
+CARGO_BUILD_JOBS=2 nix develop /home/luluco/code/hsr_by_brando -c cargo fmt -p ef-asset-swap-orchestrator -- --check
+CARGO_BUILD_JOBS=2 nix develop /home/luluco/code/hsr_by_brando -c cargo clippy --offline -j 2 -p ef-asset-swap-orchestrator --all-targets -- -D warnings
+CARGO_BUILD_JOBS=2 nix develop /home/luluco/code/hsr_by_brando -c cargo check --offline -j 2 --target wasm32-unknown-unknown --lib -p ef-asset-swap-orchestrator
+CARGO_BUILD_JOBS=2 nix develop /home/luluco/code/hsr_by_brando -c cargo test --offline -j 2 -p ef-asset-swap-orchestrator
 ```

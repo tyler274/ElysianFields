@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="240" height="120">
+<g transform="rotate(-5 120 60)">
+    <polygon points="22,22 214,14 228,58 206,104 18,98 10,56" fill="#0D0E12"/>
+    <polygon points="28,28 210,20 220,60 200,96 24,90 18,54" fill="#FF2E7E"/>
+    <polygon points="22,20 204,14 214,54 194,90 18,84 12,48" fill="#1AD6E8"/>
+    <polygon points="30,24 200,18 208,54 190,84 26,78 20,48" fill="#B8F229" stroke="#0D0E12" stroke-width="4.5"/>
+    <polygon points="38,32 188,26 196,54 182,76 34,70 28,48" fill="#FAF8F2" stroke="#0D0E12" stroke-width="2.5"/>
+    <polygon points="69.2,47.1 59.7,53.9 63.4,64.9 54,58 44.6,64.9 48.3,53.9 38.8,47.1 50.5,47.1 54,36 57.5,47.1" fill="#FF2E7E" stroke="#0D0E12" stroke-width="2"/>
+    <circle cx="176" cy="40" r="4" fill="#0D0E12"/>
+    <circle cx="186" cy="46" r="2.8" fill="#1AD6E8"/>
+    <circle cx="174" cy="54" r="3" fill="#FF2E7E"/>
+    <line x1="78" y1="45" x2="158" y2="42" stroke="#0D0E12" stroke-width="5" stroke-linecap="round"/>
+    <line x1="78" y1="59" x2="138" y2="57" stroke="#0D0E12" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

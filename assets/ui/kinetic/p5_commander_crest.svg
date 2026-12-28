@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<defs>
+    <linearGradient id="crest-red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E52835"/>
+      <stop offset="100%" stop-color="#730A13"/>
+    </linearGradient>
+    <linearGradient id="crest-gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6D576"/>
+      <stop offset="100%" stop-color="#9A6D1C"/>
+    </linearGradient>
+  </defs>
+  <polygon points="100,12 126,34 156,22 146,56 178,76 154,140 100,190 46,140 22,76 54,56 44,22 74,34" fill="#0E0D12"/>
+  <polygon points="100,24 120,42 144,34 136,62 164,78 144,132 100,176 56,132 36,78 64,62 56,34 80,42" fill="url(#crest-gold)"/>
+  <polygon points="100,36 150,76 134,128 100,164 66,128 50,76" fill="url(#crest-red)" stroke="#0E0D12" stroke-width="4"/>
+  <polyline points="58,92 100,126 142,92" fill="none" stroke="#F7F3EA" stroke-width="7" stroke-linejoin="miter"/>
+  <polyline points="66,112 100,142 134,112" fill="none" stroke="#0E0D12" stroke-width="6" stroke-linejoin="miter"/>
+  <polygon points="119.8,62.2 110,82 119.8,101.8 100,92 80.2,101.8 90,82 80.2,62.2 100,72" fill="#F7F3EA" stroke="#0E0D12" stroke-width="2.5"/>
+  <polygon points="100,66 112,82 100,98 88,82" fill="#D91E2A"/>
+  <polygon points="100,72 106,82 100,92 94,82" fill="#E3B23C"/>
+</svg>

@@ -1,0 +1,10 @@
+# G140 G73 Suite Audit
+
+Audit and hardening pass on `crates/ef-arena-bevy-gui/src/g73_suite.rs`:
+
+- **Seat clamping consistency**: Added `clamp_seat(seat: u8) -> (usize, StackSeatId)` so out-of-range seat indices consistently map to index `3` / `StackSeatId(3)` across `toggle_step_stop`, `evaluate_seat_auto_pass`, `toggle_full_control`, and `evaluate_next_priority_seat` instead of mixing clamped indices with raw `StackSeatId(seat)`.
+- **New-match transient reset**: Added `ArenaFullSuiteResource::reset_for_new_match` to clear the LIFO stack, pending CR 603.3b triggers, active stack phase, turn tracker, and transient status banner while preserving per-seat priority preferences, cosmetics, deck vault, progression, Elo, and sideboard state.
+- **Monotonic spectator sync & overflow safety**: Added `last_spectator_tick` and `last_spectator_timestamp_secs` so `sync_from_live_table` stays strictly monotonic across match restarts (`turn_number` dropping back to `1`). Replaced unchecked `s.seat_id + 1` in `spawn_spectator_hud_panel` with `u16::from(s.seat_id) + 1`, switched `win_probs` summation and bookmark/deck counters to saturating arithmetic, and converted `hand.len()` via `u32::try_from(...).unwrap_or(u32::MAX)`.
+- **Accurate mutation status & eviction-safe bookmarks**: Updated `add_demo_spectator_bookmark` to attach to the latest ingested live frame when available and report skipped status when `add_bookmark` returns `None`. Guarded `demo_enqueue_triggers`, `advance_demo_tournament`, and `sideboard_choose_play_draw` so status messages reflect actual `Ok`/`Err` outcomes.
+- **Pure-ASCII diagnostics & clip hygiene**: Added `scrub_ascii_text` (printable ASCII `0x20..=0x7E`, mapping other characters to `'?'`) for runtime queries, IDs, pet summaries, and error displays emitted by `g73_suite.rs`, and added `Overflow::clip()` to `spawn_voice_quip_panel` and `spawn_scryfall_search_panel`.
+- **Non-finite floats & B0004**: Confirmed `g73_suite.rs` performs no dynamic floating-point math (all layout/font values are finite constants) and emits valid `Node` parent/child hierarchies with zero `B0004` violations.

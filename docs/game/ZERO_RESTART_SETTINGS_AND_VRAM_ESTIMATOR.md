@@ -130,3 +130,33 @@ The **Recommended** button runs `recommend_settings(profile, target_fps)`:
 Hosts write to a sibling temp file, flush/sync, and atomically rename into place.
 `GameSettingsV1::load_from_string()` fails closed on malformed JSON, schema mismatch,
 FNV-1a checksum mismatch, non-finite numbers, or out-of-range fields.
+
+## Optional `bevy-plugin` Integration (`LiveSettingsBevyPlugin`)
+
+Enabling the optional `bevy-plugin` Cargo feature (`--features bevy-plugin`) compiles
+`src/bevy_plugin.rs` against Bevy `0.20.1` (`features = ["std"]` only, zero extra
+external crates, `wasm32-unknown-unknown`-clean, and headless-safe under
+`MinimalPlugins`):
+
+- **Ordered `LiveSettingsSystems`**:
+  `HandleInput -> TickRevertTimer -> RecomputeVramEstimate -> ApplyLiveSettings`.
+- **Messages (`bevy::ecs::message::Message`)**:
+  - `SettingsCommandEvent`: `StagePreview`, `ApplyStaged`, `ApplyImmediate`,
+    `ApplyPreset`, `RecommendForTargetFps`, `ConfirmDisplay`, `CancelDisplay`,
+    `SelectTab`, `SetSplitCompareEnabled`, `SetSplitRatio`, `SetOverlayOpen`,
+    `ResetDefaults`.
+  - `SettingsChangedEvent`: emits newly active `GameSettingsV1`, per-field
+    `SettingChangePlan` list (`requires_app_restart == false`), `reverted`/`confirmed`
+    flags, and live `VramBudgetBreakdown` + `FpsImpactEstimate`.
+- **Split-Screen UI View Model (`SplitScreenSettingsUiModel`)**:
+  - Left viewport metadata (`active_settings` vs `preview_settings`, clamped
+    `split_ratio` in `[0.15, 0.85]`).
+  - Right 7-tab panel (`Graphics`, `Display`, `Audio`, `Weather`, `Accessibility`,
+    `Keybinds`, `HUD`).
+  - Persistent 9-segment `VramBarView`, bottleneck badge (`Balanced`, `GPU Bound`,
+    `CPU Bound`, `VRAM Thrash`), warning banner, per-setting hover delta tooltips, and
+    15-second `RevertBannerView`.
+
+Verification results are recorded on the swarm delivery log after running offline
+`fmt`, `clippy` (with and without `bevy-plugin`), `wasm32` check (with and without
+`bevy-plugin`), `cargo test --features bevy-plugin`, and `scripts/check_wall.py`.
