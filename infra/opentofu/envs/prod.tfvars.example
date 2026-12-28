@@ -1,0 +1,22 @@
+# Production configuration (scalable multi-instance Cloud Run; GPU LLM remains opt-in).
+project_id                = "your-gcp-project-id"
+region                    = "us-central1"
+environment               = "prod"
+starter_tier_mode         = false
+min_instance_count        = 0
+max_instance_count        = 10
+artifact_repository_id    = "ef-game-gateway"
+gateway_image             = "us-central1-docker.pkg.dev/your-gcp-project-id/ef-game-gateway/ef-ws-multiplayer-gateway:v1.0.0"
+downloads_bucket_name     = "your-gcp-project-id-ef-downloads-prod"
+downloads_public_read     = true
+downloads_allowed_origins = ["https://play.example.invalid"]
+enable_cloud_cdn          = true
+downloads_base_url        = "https://downloads.example.invalid"
+ai_backend                = "gemini_api"
+gemini_api_key_secret_id  = "ef-gemini-api-key"
+# Flip to true only on a billed GCP project with L4 GPU quota approved.
+enable_gpu_llm            = false
+gpu_llm_image             = "us-central1-docker.pkg.dev/your-gcp-project-id/ef-game-gateway/ef-local-llm-gpu:v1.0.0"
+gpu_llm_max_instances     = 2
+github_repository         = "your-org/your-repo"
+enable_uptime_check       = true

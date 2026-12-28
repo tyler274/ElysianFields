@@ -1,0 +1,19 @@
+# Starter / Free-tier friendly configuration (single region, scale-to-zero, max 1 instance, no GPU).
+project_id                = "your-gcp-project-id"
+region                    = "us-central1"
+environment               = "starter"
+starter_tier_mode         = true
+min_instance_count        = 0
+max_instance_count        = 1
+artifact_repository_id    = "ef-game-gateway"
+gateway_image             = "us-central1-docker.pkg.dev/your-gcp-project-id/ef-game-gateway/ef-ws-multiplayer-gateway:latest"
+downloads_bucket_name     = "your-gcp-project-id-ef-downloads-starter"
+downloads_public_read     = false
+downloads_allowed_origins = ["https://example.invalid"]
+enable_cloud_cdn          = false
+downloads_base_url        = "https://storage.googleapis.com/your-gcp-project-id-ef-downloads-starter"
+ai_backend                = "offline_fallback"
+gemini_api_key_secret_id  = "ef-gemini-api-key"
+enable_gpu_llm            = false
+github_repository         = "your-org/your-repo"
+enable_uptime_check       = true
