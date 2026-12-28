@@ -2,7 +2,7 @@
 //! `Invitation` invariants, multi-practice independence, consent-gated
 //! transfers, disconnection, rejoining, and idempotent account deletion.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ef_core::{IdempotencyKey, PhysicianId};
 use serde::{Deserialize, Serialize};
@@ -157,7 +157,7 @@ struct InvitationRecord {
     expected_dob: DateOfBirth,
     status: InvitationStatus,
     wrong_dob_attempts: u8,
-    verified_accounts: HashSet<MobileAccountId>,
+    verified_accounts: BTreeSet<MobileAccountId>,
     link_tokens: Vec<InviteToken>,
     short_codes: Vec<InviteShortCode>,
     resend_count: u32,
@@ -210,7 +210,7 @@ struct PairRecord {
 impl PairRecord {
     fn standing(
         &self,
-        invitations: &HashMap<InvitationId, InvitationRecord>,
+        invitations: &BTreeMap<InvitationId, InvitationRecord>,
     ) -> ConnectedCareState {
         if self.active_connection.is_some() {
             return ConnectedCareState::Connected;
@@ -244,11 +244,11 @@ impl PairRecord {
 pub struct ConnectedCareBridge {
     next_seq: u64,
     pairs: BTreeMap<PairKey, PairRecord>,
-    invitations: HashMap<InvitationId, InvitationRecord>,
+    invitations: BTreeMap<InvitationId, InvitationRecord>,
     token_index: HashMap<InviteToken, InvitationId>,
     code_index: HashMap<InviteShortCode, InvitationId>,
-    connections: HashMap<ConnectionId, ConnectionRecord>,
-    transfers: HashMap<TransferId, TransferEnvelope>,
+    connections: BTreeMap<ConnectionId, ConnectionRecord>,
+    transfers: BTreeMap<TransferId, TransferEnvelope>,
     transfer_idempotency: HashMap<(ConnectionId, IdempotencyKey), TransferId>,
     deleted_accounts: HashMap<MobileAccountId, AccountIncarnation>,
     audit_log: Vec<AuditEvent>,
@@ -327,7 +327,7 @@ impl ConnectedCareBridge {
             expected_dob: request.expected_dob,
             status: InvitationStatus::OpenUnlocked,
             wrong_dob_attempts: 0,
-            verified_accounts: HashSet::new(),
+            verified_accounts: BTreeSet::new(),
             link_tokens: vec![link_token.clone()],
             short_codes: vec![short_code.clone()],
             resend_count: 0,
@@ -407,7 +407,7 @@ impl ConnectedCareBridge {
                 .invitations
                 .get_mut(&inv_id)
                 .ok_or_else(|| BridgeError::NoOpenInvitation { pair: pair.clone() })?;
-            inv.resend_count += 1;
+            inv.resend_count = inv.resend_count.saturating_add(1);
             inv.link_tokens.push(new_token.clone());
             inv.short_codes.push(new_code.clone());
             inv.resend_count
@@ -970,6 +970,14 @@ impl ConnectedCareBridge {
                         practice_id: practice_id.as_str().to_owned(),
                     });
                 }
+                DisconnectActor::AccountDeletionReplay { account_id, .. }
+                    if &conn.account_id != account_id =>
+                {
+                    return Err(BridgeError::UnauthorizedSender {
+                        connection_id: connection_id.clone(),
+                        sender: account_id.clone(),
+                    });
+                }
                 _ => {}
             }
 
@@ -1058,7 +1066,7 @@ impl ConnectedCareBridge {
             .map(|c| c.id.clone())
             .collect();
 
-        let mut connections_ended = 0;
+        let mut connections_ended = 0usize;
         for conn_id in active_conn_ids {
             if self
                 .end_connection(
@@ -1071,7 +1079,7 @@ impl ConnectedCareBridge {
                 )
                 .is_ok()
             {
-                connections_ended += 1;
+                connections_ended = connections_ended.saturating_add(1);
             }
         }
 
@@ -1083,15 +1091,15 @@ impl ConnectedCareBridge {
             .map(|inv| inv.pair.clone())
             .collect();
 
-        let mut invitations_cancelled = 0;
+        let mut invitations_cancelled = 0usize;
         for pair in open_pairs_for_account {
             if self.cancel_invitation(&pair, occurred_at.clone()).is_ok() {
-                invitations_cancelled += 1;
+                invitations_cancelled = invitations_cancelled.saturating_add(1);
             }
         }
 
         // Scrub all non-delivered / staged transfer payloads for this account.
-        let mut transfers_scrubbed = 0;
+        let mut transfers_scrubbed = 0usize;
         for xfer in self.transfers.values_mut() {
             if &xfer.sender_account == account_id
                 && !matches!(
@@ -1104,7 +1112,7 @@ impl ConnectedCareBridge {
                 xfer.status = TransferStatus::ScrubbedOnAccountDeletion {
                     scrubbed_at: occurred_at.clone(),
                 };
-                transfers_scrubbed += 1;
+                transfers_scrubbed = transfers_scrubbed.saturating_add(1);
             }
         }
 
@@ -1153,11 +1161,12 @@ impl ConnectedCareBridge {
     /// Audits all structural invariants across the entire bridge store.
     pub fn audit_all_invariants(&self) -> Result<InvariantAuditReport, Vec<InvariantViolation>> {
         let mut violations = Vec::new();
-        let mut open_counts: HashMap<&PairKey, usize> = HashMap::new();
+        let mut open_counts: BTreeMap<&PairKey, usize> = BTreeMap::new();
 
         for inv in self.invitations.values() {
             if inv.is_open() {
-                *open_counts.entry(&inv.pair).or_insert(0) += 1;
+                let count = open_counts.entry(&inv.pair).or_insert(0);
+                *count = count.saturating_add(1);
             }
 
             // LockedAfterFiveWrongDob consistency.
@@ -1301,12 +1310,14 @@ impl ConnectedCareBridge {
     }
 
     fn next_id(&mut self) -> u64 {
-        self.next_seq += 1;
+        self.next_seq = self.next_seq.saturating_add(1);
         self.next_seq
     }
 
     fn push_audit(&mut self, occurred_at: String, kind: AuditEventKind) {
-        let sequence = self.audit_log.len() as u64 + 1;
+        let sequence = u64::try_from(self.audit_log.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
         self.audit_log.push(AuditEvent {
             sequence,
             occurred_at,

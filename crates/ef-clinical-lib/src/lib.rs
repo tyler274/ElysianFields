@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Headless clinical reference library nightly pipeline, 100 ms shared PubMed refresher,
 //! and shared execution guardrails (`EF-HARNESS-0002`, `EF-HARNESS-0003`).
 //!

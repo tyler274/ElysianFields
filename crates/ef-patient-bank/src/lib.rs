@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Deterministic synthetic 468-patient FHIR R4 cohort bank (`EF-HARNESS-0004` / `SCN-M3-0016`).
 //!
 //! 100% synthetic with zero PHI, zero rendering dependencies (`bevy` forbidden),

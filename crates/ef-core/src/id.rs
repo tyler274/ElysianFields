@@ -17,10 +17,17 @@ macro_rules! define_string_id {
             /// Parses and validates a non-empty identifier without control characters.
             pub fn new(raw: impl Into<String>) -> Result<Self, IdError> {
                 let value = raw.into();
-                if value.trim().is_empty() {
+                if value.trim().is_empty()
+                    || crate::spoiler_norm::strip_control_and_invisible(&value)
+                        .trim()
+                        .is_empty()
+                {
                     return Err(IdError::Empty { kind: $label });
                 }
-                if value.chars().any(char::is_control) {
+                if value
+                    .chars()
+                    .any(crate::spoiler_norm::is_control_or_invisible_char)
+                {
                     return Err(IdError::ControlCharacter { kind: $label });
                 }
                 Ok(Self(value))

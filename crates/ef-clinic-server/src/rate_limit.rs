@@ -29,6 +29,9 @@ pub enum RateLimitDecision {
     Exceeded { retry_after_secs: u64 },
 }
 
+/// Hard maximum distinct client IP buckets retained in memory.
+pub const MAX_RATE_LIMIT_IPS: usize = 10_000;
+
 /// Single-owner per-IP sliding-window ingress rate limiter.
 #[derive(Debug, Clone)]
 pub struct IpSlidingWindowLimiter {
@@ -50,6 +53,12 @@ impl IpSlidingWindowLimiter {
         self.config
     }
 
+    /// Returns the number of currently tracked client IP buckets.
+    #[must_use]
+    pub fn tracked_ips(&self) -> usize {
+        self.windows.len()
+    }
+
     /// Updates the rate-limit configuration and clears stale counters.
     pub fn reconfigure(&mut self, config: RateLimitConfig) {
         self.config = config;
@@ -65,6 +74,23 @@ impl IpSlidingWindowLimiter {
         }
 
         let window_secs = self.config.window_secs.max(1);
+        if !self.windows.contains_key(client_ip) && self.windows.len() >= MAX_RATE_LIMIT_IPS {
+            self.windows.retain(|_, q| {
+                while let Some(&oldest) = q.front() {
+                    if now_secs >= oldest.saturating_add(window_secs) {
+                        let _ = q.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+                !q.is_empty()
+            });
+            if self.windows.len() >= MAX_RATE_LIMIT_IPS {
+                return RateLimitDecision::Exceeded {
+                    retry_after_secs: window_secs,
+                };
+            }
+        }
         let queue = self.windows.entry(client_ip.to_owned()).or_default();
 
         while let Some(&oldest) = queue.front() {

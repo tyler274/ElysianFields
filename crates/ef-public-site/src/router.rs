@@ -19,6 +19,9 @@ use crate::legal::LegalArchiveRegistry;
 /// Maximum request body accepted by standalone public site endpoints (`64 KiB`).
 pub const PUBLIC_MAX_BODY_BYTES: usize = 65_536;
 
+/// Maximum distinct client IP buckets retained in [`PublicIngressGuard`].
+pub const MAX_INGRESS_BUCKETS: usize = 10_000;
+
 /// Deployment mode controlling whether staging-only observability routes exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeploymentMode {
@@ -167,6 +170,14 @@ impl PublicIngressGuard {
         if body_len > self.max_body_bytes {
             return Err(413);
         }
+        if !self.buckets.contains_key(client_ip) && self.buckets.len() >= MAX_INGRESS_BUCKETS {
+            let window_ms = self.window_ms;
+            self.buckets
+                .retain(|_, (started_ms, _)| now_ms.saturating_sub(*started_ms) < window_ms);
+            if self.buckets.len() >= MAX_INGRESS_BUCKETS {
+                return Err(429);
+            }
+        }
         let entry = self
             .buckets
             .entry(client_ip.to_owned())
@@ -177,7 +188,7 @@ impl PublicIngressGuard {
         if entry.1 >= self.max_requests_per_window {
             return Err(429);
         }
-        entry.1 += 1;
+        entry.1 = entry.1.saturating_add(1);
         Ok(())
     }
 }
@@ -558,12 +569,13 @@ impl PublicSiteRouter {
                     .unwrap_or_else(|_| "{\"error\":\"serialization\"}".to_owned());
                 PublicResponse::text(status, "application/json", "no-store", json)
             }
-            Err(err) => PublicResponse::text(
-                400,
-                "application/json",
-                "no-store",
-                format!("{{\"error\":\"{}\"}}", escape_html(&err.to_string())),
-            ),
+            Err(err) => {
+                let json = serde_json::to_string(&serde_json::json!({
+                    "error": err.to_string(),
+                }))
+                .unwrap_or_else(|_| "{\"error\":\"invalid request\"}".to_owned());
+                PublicResponse::text(400, "application/json", "no-store", json)
+            }
         }
     }
 
@@ -662,10 +674,16 @@ impl PublicSiteRouter {
             xml.push_str(&format!("  <url><loc>{static_route}</loc></url>\n"));
         }
         for legal_route in self.legal.routes() {
-            xml.push_str(&format!("  <url><loc>{legal_route}</loc></url>\n"));
+            xml.push_str(&format!(
+                "  <url><loc>{}</loc></url>\n",
+                escape_html(legal_route)
+            ));
         }
         for state_slug in self.dei_shards.keys() {
-            xml.push_str(&format!("  <url><loc>/recovery/{state_slug}</loc></url>\n"));
+            xml.push_str(&format!(
+                "  <url><loc>/recovery/{}</loc></url>\n",
+                escape_html(state_slug)
+            ));
         }
         xml.push_str("</urlset>\n");
         xml

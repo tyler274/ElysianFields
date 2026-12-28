@@ -22,8 +22,15 @@ use serde::de::DeserializeOwned;
 use crate::transport::{ClinicTransport, TransportError, TransportResponseMeta};
 use crate::wire::{
     ChatSnapshotWire, ClinicEndpoint, PatientWorkspaceDetail, PutDraftRequest, SignInRequest,
-    VerifySignInRequest, decode_sse_frame,
+    VerifySignInRequest, decode_sse_frame, percent_encode_query,
 };
+
+/// Maximum HTTP/1.1 response size accepted from the backend socket (16 MiB).
+pub const MAX_HTTP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+fn has_crlf_or_nul(value: &str) -> bool {
+    value.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0))
+}
 
 /// Raw HTTP/1.1 response received over a live TCP socket.
 #[derive(Debug, Clone)]
@@ -96,6 +103,41 @@ impl LiveHttpClinicTransport {
         body: Option<&[u8]>,
         extra_headers: &[(&str, &str)],
     ) -> Result<LiveHttpResponse, TransportError> {
+        if has_crlf_or_nul(method)
+            || method.trim().is_empty()
+            || method.bytes().any(|b| b.is_ascii_whitespace())
+        {
+            return Err(TransportError::Unavailable {
+                message: "invalid HTTP method".to_owned(),
+            });
+        }
+        if has_crlf_or_nul(target)
+            || target.is_empty()
+            || target.bytes().any(|b| b.is_ascii_whitespace())
+        {
+            return Err(TransportError::Unavailable {
+                message: "invalid HTTP request target".to_owned(),
+            });
+        }
+        if let Some(session) = bearer
+            && has_crlf_or_nul(session.as_str())
+        {
+            return Err(TransportError::Unavailable {
+                message: "invalid bearer token header value".to_owned(),
+            });
+        }
+        for (name, value) in extra_headers {
+            if has_crlf_or_nul(name)
+                || has_crlf_or_nul(value)
+                || name.trim().is_empty()
+                || name.bytes().any(|b| b.is_ascii_whitespace() || b == b':')
+            {
+                return Err(TransportError::Unavailable {
+                    message: "invalid HTTP header name or value".to_owned(),
+                });
+            }
+        }
+
         let mut stream = TcpStream::connect_timeout(&self.addr, self.timeout).map_err(|err| {
             TransportError::Unavailable {
                 message: format!("failed to connect to {}: {err}", self.addr),
@@ -130,10 +172,16 @@ impl LiveHttpClinicTransport {
 
         let mut raw_resp = Vec::new();
         stream
+            .take((MAX_HTTP_RESPONSE_BYTES as u64).saturating_add(1))
             .read_to_end(&mut raw_resp)
             .map_err(|err| TransportError::Unavailable {
                 message: format!("failed to read HTTP response from {target}: {err}"),
             })?;
+        if raw_resp.len() > MAX_HTTP_RESPONSE_BYTES {
+            return Err(TransportError::Unavailable {
+                message: format!("HTTP response exceeded maximum {MAX_HTTP_RESPONSE_BYTES} bytes"),
+            });
+        }
 
         parse_http1_response(&raw_resp)
     }
@@ -431,8 +479,8 @@ impl ClinicTransport for LiveHttpClinicTransport {
         if let Some((ref ws_id, ref chat_id)) = self.active_chat {
             url.push_str(&format!(
                 "&workspace_id={}&chat_id={}",
-                ws_id.as_str(),
-                chat_id.as_str()
+                percent_encode_query(ws_id.as_str()),
+                percent_encode_query(chat_id.as_str())
             ));
         }
 
@@ -607,6 +655,13 @@ fn decode_chunked_body(mut input: &[u8]) -> Result<Vec<u8>, TransportError> {
         if input.len() < size {
             return Err(TransportError::Unavailable {
                 message: "truncated chunked HTTP body".to_owned(),
+            });
+        }
+        if out.len().saturating_add(size) > MAX_HTTP_RESPONSE_BYTES {
+            return Err(TransportError::Unavailable {
+                message: format!(
+                    "chunked HTTP body exceeded maximum {MAX_HTTP_RESPONSE_BYTES} bytes"
+                ),
             });
         }
         out.extend_from_slice(&input[..size]);

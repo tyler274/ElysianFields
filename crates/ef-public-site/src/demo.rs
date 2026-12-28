@@ -55,6 +55,15 @@ pub enum DemoTurnOutcome {
     },
 }
 
+/// Maximum active isolated visitor sessions held in memory by [`SyntheticDemoEngine`].
+pub const MAX_DEMO_SESSIONS: usize = 1_024;
+
+/// Maximum permitted `visitor_id` byte length.
+pub const MAX_VISITOR_ID_LEN: usize = 128;
+
+/// Maximum permitted demo prompt byte length.
+pub const MAX_DEMO_PROMPT_LEN: usize = 2_048;
+
 /// Errors produced by synthetic demo validation.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DemoError {
@@ -62,6 +71,12 @@ pub enum DemoError {
     EmptyVisitorId,
     #[error("demo prompt must not be empty")]
     EmptyPrompt,
+    #[error("visitor_id exceeds maximum {MAX_VISITOR_ID_LEN} bytes")]
+    VisitorIdTooLong,
+    #[error("demo prompt exceeds maximum {MAX_DEMO_PROMPT_LEN} bytes")]
+    PromptTooLong,
+    #[error("active demo session limit ({MAX_DEMO_SESSIONS}) reached")]
+    SessionLimitReached,
 }
 
 /// Per-visitor isolated in-memory state.
@@ -127,9 +142,19 @@ impl SyntheticDemoEngine {
         if visitor_trimmed.is_empty() {
             return Err(DemoError::EmptyVisitorId);
         }
+        if visitor_trimmed.len() > MAX_VISITOR_ID_LEN {
+            return Err(DemoError::VisitorIdTooLong);
+        }
         let prompt_trimmed = prompt.trim();
         if prompt_trimmed.is_empty() {
             return Err(DemoError::EmptyPrompt);
+        }
+        if prompt_trimmed.len() > MAX_DEMO_PROMPT_LEN {
+            return Err(DemoError::PromptTooLong);
+        }
+        if !self.sessions.contains_key(visitor_trimmed) && self.sessions.len() >= MAX_DEMO_SESSIONS
+        {
+            return Err(DemoError::SessionLimitReached);
         }
 
         let session = self
@@ -141,7 +166,7 @@ impl SyntheticDemoEngine {
                 turns: Vec::new(),
             });
 
-        let used_turns = session.turns.len() as u32;
+        let used_turns = u32::try_from(session.turns.len()).unwrap_or(u32::MAX);
         if used_turns >= self.max_turns_per_visitor {
             return Ok(DemoTurnOutcome::BudgetExhausted {
                 max_turns: self.max_turns_per_visitor,
@@ -163,7 +188,7 @@ impl SyntheticDemoEngine {
             citation.citation_id, citation.quote
         );
 
-        let turn_number = used_turns + 1;
+        let turn_number = used_turns.saturating_add(1);
         let record = DemoTurnRecord {
             turn_number,
             prompt: prompt_trimmed.to_owned(),
@@ -174,7 +199,7 @@ impl SyntheticDemoEngine {
 
         Ok(DemoTurnOutcome::Answered {
             record,
-            turns_remaining: self.max_turns_per_visitor - turn_number,
+            turns_remaining: self.max_turns_per_visitor.saturating_sub(turn_number),
         })
     }
 

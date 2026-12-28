@@ -17,7 +17,7 @@ pub const UNDECIDED_FALLBACK_SECS: u64 = 900;
 /// Default Undo window duration (`15 s`) before deferred downstream record updates execute.
 pub const DEFAULT_UNDO_WINDOW_SECS: u64 = 15;
 
-/// Canonical conversation matching states from Chapter 1 §1.2.
+/// Canonical conversation matching states from Chapter 1 sec. 1.2.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ConversationMatchState {

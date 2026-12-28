@@ -65,7 +65,7 @@ impl TurnStateAdapter for ChatEngine {
         attempt_id: AttemptId,
         now_secs: u64,
     ) -> Result<(), HarnessError> {
-        let mut segments = Vec::with_capacity(1 + answer.citations.len());
+        let mut segments = Vec::with_capacity(answer.citations.len().saturating_add(1));
         segments.push(AnswerSegment::Text { text: answer.text });
         for cited in answer.citations {
             segments.push(AnswerSegment::Citation {
@@ -175,6 +175,11 @@ impl AgentTool for ReadRecordsTool<'_> {
     }
 
     fn execute(&self, call: &ToolCall) -> Result<ToolOutput, ToolError> {
+        self.store
+            .require_clinical_access(&self.practice_id, &self.physician_id, &call.workspace_id)
+            .map_err(|err| ToolError::AccessDenied {
+                message: err.to_string(),
+            })?;
         let raw_keys = call
             .arguments
             .get("source_keys")

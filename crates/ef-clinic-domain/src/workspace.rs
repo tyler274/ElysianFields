@@ -200,7 +200,7 @@ pub enum CitationFetchOutcome {
     },
 }
 
-/// Non-modal cited-source reading panel state machine from Chapter 2 §2.3.
+/// Non-modal cited-source reading panel state machine from Chapter 2 sec. 2.3.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CitationPanelState {
     Idle,

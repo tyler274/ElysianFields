@@ -37,8 +37,12 @@ impl EmailAddress {
     /// Normalizes an input email (trim + ASCII lowercase) and rejects blank or invalid values.
     pub fn parse(raw: &str) -> Result<Self, AuthError> {
         let normalized = raw.trim().to_ascii_lowercase();
-        if normalized.is_empty()
-            || !normalized.contains('@')
+        let Some((local, domain)) = normalized.split_once('@') else {
+            return Err(AuthError::BlankOrMalformedCredentials);
+        };
+        if local.is_empty()
+            || domain.is_empty()
+            || domain.contains('@')
             || normalized
                 .chars()
                 .any(|c| c.is_control() || c.is_whitespace())
@@ -608,7 +612,7 @@ pub enum WorkspaceOpenView {
     LinkedPatient(WorkspaceId),
 }
 
-/// Tab view state machine from Chapter 1 §1.4.
+/// Tab view state machine from Chapter 1 sec. 1.4.
 ///
 /// Encoding held session and open view directly inside enum variants prevents
 /// invalid states such as `SessionEndedPrompt` holding patient content or

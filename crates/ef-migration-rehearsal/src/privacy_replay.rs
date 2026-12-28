@@ -152,10 +152,11 @@ pub fn rehearse_deletion_and_restore_replay() -> Result<PrivacyReplayRehearsalRe
         .map_err(|e| RehearsalError::DomainFailure {
             reason: e.to_string(),
         })?;
-    assert_eq!(
-        bridge.clinic_standing(&pair).state,
-        ConnectedCareState::Connected
-    );
+    if bridge.clinic_standing(&pair).state != ConnectedCareState::Connected {
+        return Err(RehearsalError::DomainFailure {
+            reason: "connected care link did not reach Connected state before backup".to_owned(),
+        });
+    }
 
     // 2. Capture pre-deletion backup snapshots (simulating point-in-time DB backup before user deleted account).
     let mut restored_auth = auth.clone();
@@ -247,7 +248,14 @@ pub fn rehearse_deletion_and_restore_replay() -> Result<PrivacyReplayRehearsalRe
     })?;
     let _term_1 = bridge.terminate_account_links(&bridge_acct, bridge_inc, "2026-06-15T01:00:02Z");
     let term_2 = bridge.terminate_account_links(&bridge_acct, bridge_inc, "2026-06-15T01:00:03Z");
-    assert_eq!(term_2.connections_ended, 0);
+    if term_2.connections_ended != 0 {
+        return Err(RehearsalError::DomainFailure {
+            reason: format!(
+                "expected idempotent second termination to end 0 links, got {}",
+                term_2.connections_ended
+            ),
+        });
+    }
 
     // 5. Verify non-resurrection and fail-closed journal unavailability.
     let session_rejected_after_restore = matches!(
@@ -260,7 +268,11 @@ pub fn rehearse_deletion_and_restore_replay() -> Result<PrivacyReplayRehearsalRe
     let connected_care_state_after_replay = bridge.clinic_standing(&pair).state;
 
     // Verify incarnation fence blocks recreating or validating at deleted incarnation.
-    assert!(account.incarnation == AccountIncarnation::first());
+    if account.incarnation != AccountIncarnation::first() {
+        return Err(RehearsalError::DomainFailure {
+            reason: "unexpected non-initial account incarnation in privacy rehearsal".to_owned(),
+        });
+    }
 
     journal.set_unavailable(Some("object store bucket unreachable".to_owned()));
     let mut target_fail_closed = MobilePrivacyTarget {

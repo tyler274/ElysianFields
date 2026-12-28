@@ -537,6 +537,9 @@ impl MobileService {
         if !req.body.is_empty()
             && let Ok(parsed) = serde_json::from_slice::<SignOutBody>(&req.body)
         {
+            if parsed.owed_sessions.len() > 64 {
+                return MobileHttpResponse::bad_request("too many owed_sessions");
+            }
             sessions.extend(parsed.owed_sessions);
         }
         let revoked_count = sessions.len();
@@ -587,13 +590,27 @@ impl MobileService {
     }
 
     fn handle_ingest_records(&mut self, req: &MobileHttpRequest) -> MobileHttpResponse {
-        if let Err(resp) = self.authenticate(req) {
-            return resp;
-        }
+        let account_id = match self.authenticate(req) {
+            Ok(id) => id,
+            Err(resp) => return resp,
+        };
         let body: IngestRecordsBody = match serde_json::from_slice(&req.body) {
             Ok(b) => b,
             Err(err) => return MobileHttpResponse::bad_request(err.to_string()),
         };
+        for item in &body.items {
+            if let IncomingBatchItem::Valid(record) = item
+                && record.account_id != account_id
+            {
+                return MobileHttpResponse::json(
+                    403,
+                    &serde_json::json!({
+                        "error": "account_fence_mismatch",
+                        "detail": "cannot ingest records for another account",
+                    }),
+                );
+            }
+        }
         let report = self
             .records
             .ingest_batch_with_savepoints(body.items.clone());

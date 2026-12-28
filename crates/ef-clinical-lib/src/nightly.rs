@@ -104,7 +104,21 @@ pub struct CandidateVersionId(String);
 impl CandidateVersionId {
     pub fn new(raw: impl Into<String>) -> Result<Self, NightlyError> {
         let val = raw.into();
-        if val.trim().is_empty() || val.contains("..") || val.contains('/') || val.contains('\\') {
+        let bytes = val.as_bytes();
+        let has_encoded = bytes.len() >= 3
+            && bytes.windows(3).any(|w| {
+                w[0] == b'%'
+                    && ((w[1] == b'2' && matches!(w[2], b'e' | b'E' | b'f' | b'F'))
+                        || (w[1] == b'5' && matches!(w[2], b'c' | b'C')))
+            });
+        if val.trim().is_empty()
+            || val == "."
+            || val.contains("..")
+            || val.contains('/')
+            || val.contains('\\')
+            || has_encoded
+            || val.chars().any(|c| c.is_control() || c.is_whitespace())
+        {
             return Err(NightlyError::InvalidIdentifier {
                 field: "candidate_version_id",
             });
@@ -593,7 +607,8 @@ impl ClinicalLibraryNightly {
             target.active = true;
         }
         self.active_version = Some(handle.version_id);
-        *self.db_writes_by_run.entry(handle.run_id).or_insert(0) += 1;
+        let writes = self.db_writes_by_run.entry(handle.run_id).or_insert(0);
+        *writes = writes.saturating_add(1);
         Ok(())
     }
 
@@ -718,9 +733,10 @@ impl ClinicalLibraryNightly {
     }
 
     fn record_db_write(&mut self, lease: &SlotLease) {
-        *self
+        let writes = self
             .db_writes_by_run
             .entry(lease.run_id.clone())
-            .or_insert(0) += 1;
+            .or_insert(0);
+        *writes = writes.saturating_add(1);
     }
 }

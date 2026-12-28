@@ -387,17 +387,26 @@ impl MessageReplyEngine {
             return Ok(false);
         }
 
-        if let Some(ref concern) = completion.flagged_concern {
-            conv.flagged_concern = Some(concern.clone());
-        }
-
         // OnlyTheReviewAnswers: auto-responders NEVER mark patient messages answered.
         let has_human_sent = conv
             .sent_history
             .iter()
             .any(|msg| msg.kind == PracticeReplyKind::HumanPracticeReply);
+        let will_answer_human = completion.answered_by_human_reply && has_human_sent;
 
-        if completion.answered_by_human_reply && has_human_sent {
+        // Validate proposed reply markup before mutating flagged_concern or reply state.
+        if !will_answer_human
+            && let Some(ref text) = completion.proposed_reply_text
+            && contains_internal_citation_markup(text)
+        {
+            return Err(ReplyError::InternalMarkupForbidden);
+        }
+
+        if let Some(ref concern) = completion.flagged_concern {
+            conv.flagged_concern = Some(concern.clone());
+        }
+
+        if will_answer_human {
             for msg in &mut conv.messages {
                 if msg.status == PatientMessageStatus::Open {
                     msg.status = PatientMessageStatus::Answered;
@@ -405,9 +414,6 @@ impl MessageReplyEngine {
             }
             conv.reply_state = ReplyState::None;
         } else if let Some(text) = completion.proposed_reply_text {
-            if contains_internal_citation_markup(&text) {
-                return Err(ReplyError::InternalMarkupForbidden);
-            }
             conv.reply_version_seq = conv.reply_version_seq.saturating_add(1);
             conv.reply_state = ReplyState::Ready {
                 version: conv.reply_version_seq,

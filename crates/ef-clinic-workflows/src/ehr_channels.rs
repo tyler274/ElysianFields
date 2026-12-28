@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use crate::today::{ChannelHealthStatus, TodayChannelBanner, derive_channel_banner};
 
-/// Verbatim 42 CFR § 2.32(a) statutory redisclosure prohibition notice.
+/// Verbatim 42 CFR sec. 2.32(a) statutory redisclosure prohibition notice.
 pub const PART2_STATUTORY_REDISCLOSURE_NOTICE_2_32_A: &str = "This record which has been disclosed to you is protected by federal confidentiality rules (42 CFR part 2). These rules prohibit you from using or disclosing this record, or testimony that describes the information contained in this record, in any civil, criminal, administrative, or legislative proceedings by any federal, state, or local authority, against the patient, unless authorized by the consent of the patient, except as provided at 42 CFR 2.12(c)(5) and 2.65.";
 
 /// Closed 16 clinical record buckets matching `contracts/m3-boundaries-and-states.schema.json`.
@@ -65,7 +65,7 @@ impl ConfidentialityTag {
     /// Enforces export/redisclosure gating:
     /// - `Standard`: permitted in general clinical exports.
     /// - `Part2Sud`: requires explicit written 42 CFR Part 2 consent.
-    /// - `Part2SudCounselingNotes`: requires BOTH Part 2 consent AND separate specific counseling-notes consent (42 CFR § 2.31(b)).
+    /// - `Part2SudCounselingNotes`: requires BOTH Part 2 consent AND separate specific counseling-notes consent (42 CFR sec. 2.31(b)).
     #[must_use]
     pub const fn permitted_in_export(
         self,
@@ -82,7 +82,7 @@ impl ConfidentialityTag {
     }
 }
 
-/// Verbatim 42 CFR § 2.32(a)/(b) notice attached to every `Part2Sud` and `Part2SudCounselingNotes` record.
+/// Verbatim 42 CFR sec. 2.32(a)/(b) notice attached to every `Part2Sud` and `Part2SudCounselingNotes` record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part2DisclosureNotice {
     pub statutory_notice_2_32_a: String,
@@ -217,9 +217,15 @@ pub fn build_smart_authorize_request(
             reason: "FHIR base URL must use https://".to_owned(),
         });
     }
-    if pkce_code_verifier.len() < 43 {
+    if pkce_code_verifier.len() < 43
+        || pkce_code_verifier.len() > 128
+        || !pkce_code_verifier
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
+    {
         return Err(IngestionError::InvalidSmartConfig {
-            reason: "PKCE code_verifier must be at least 43 characters".to_owned(),
+            reason: "PKCE code_verifier must be 43..=128 RFC 7636 unreserved ASCII characters"
+                .to_owned(),
         });
     }
 
@@ -260,8 +266,15 @@ pub fn build_smart_authorize_request(
 #[must_use]
 pub fn is_same_origin_bundle_next(fhir_base_url: &str, next_url: &str) -> bool {
     fn https_origin(u: &str) -> Option<&str> {
+        if u.bytes().any(|b| b < 0x20 || b == 0x7f || b == b'\\') {
+            return None;
+        }
         let rest = u.strip_prefix("https://")?;
-        let end = rest.find('/').unwrap_or(rest.len());
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..end];
+        if authority.is_empty() || authority.contains('@') {
+            return None;
+        }
         Some(&u[..("https://".len() + end)])
     }
     match (https_origin(fhir_base_url), https_origin(next_url)) {
@@ -409,7 +422,7 @@ impl KipuApiAuthMode {
 }
 
 /// Ingests a KipuEMR behavioral health record with mandatory `casefile_id` binding and
-/// 42 CFR Part 2 (`Standard` / `Part2Sud` / `Part2SudCounselingNotes`) classification + § 2.32 notice.
+/// 42 CFR Part 2 (`Standard` / `Part2Sud` / `Part2SudCounselingNotes`) classification + sec. 2.32 notice.
 pub fn ingest_kipu_record(
     expected_casefile_id: &str,
     native_json_bytes: &[u8],
@@ -553,7 +566,7 @@ pub fn ingest_ccda_r21_xml(
         };
         let section_slice = &after_start[..end_rel + "</section>".len()];
         cursor = &after_start[end_rel + "</section>".len()..];
-        section_idx += 1;
+        section_idx = section_idx.saturating_add(1);
         let source_id = format!("ccda-section-{section_idx}");
 
         if section_slice.contains("nullFlavor=") {
@@ -665,12 +678,12 @@ pub fn ingest_hl7_v2_message(
             reason: "empty HL7 v2 message".to_owned(),
         });
     };
-    if !msh.starts_with("MSH") || msh.len() < 8 {
+    let msh_chars: Vec<char> = msh.chars().collect();
+    if !msh.starts_with("MSH") || msh_chars.len() < 8 {
         return Err(IngestionError::MalformedPayload {
             reason: "HL7 v2 message must begin with MSH segment and encoding characters".to_owned(),
         });
     }
-    let msh_chars: Vec<char> = msh.chars().collect();
     let field_sep = msh_chars[3];
     let comp_sep = msh_chars[4];
     let rep_sep = msh_chars[5];
@@ -711,7 +724,7 @@ pub fn ingest_hl7_v2_message(
         if tag == "MSH" {
             continue;
         }
-        let source_id = format!("hl7-{tag}-{}", idx + 1);
+        let source_id = format!("hl7-{tag}-{}", idx.saturating_add(1));
 
         // Isolate OBX ED (encapsulated binary data) as FailedPart without dropping valid siblings.
         if tag == "OBX" && fields.get(2).copied() == Some("ED") {
@@ -771,6 +784,54 @@ pub struct ValidatedShlink {
     pub exp: Option<u64>,
 }
 
+fn is_non_public_shlink_host(host: &str) -> bool {
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() || trimmed == "localhost" || trimmed.ends_with(".localhost") {
+        return true;
+    }
+    let bare = trimmed
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                let o = v4.octets();
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.is_multicast()
+                    || (o[0] == 100 && (64..=127).contains(&o[1]))
+            }
+            std::net::IpAddr::V6(v6) => {
+                let segs = v6.segments();
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    let o = mapped.octets();
+                    return mapped.is_loopback()
+                        || mapped.is_private()
+                        || mapped.is_link_local()
+                        || mapped.is_unspecified()
+                        || mapped.is_broadcast()
+                        || mapped.is_multicast()
+                        || (o[0] == 100 && (64..=127).contains(&o[1]));
+                }
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || (segs[0] & 0xfe00) == 0xfc00
+                    || (segs[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    trimmed.starts_with("127.")
+        || trimmed.starts_with("0.")
+        || trimmed.starts_with("10.")
+        || trimmed.starts_with("192.168.")
+        || trimmed.starts_with("169.254.")
+}
+
 /// Validates a `shlink:/` payload (HTTPS-only public host, exact 32-byte key, flags, expiration).
 pub fn validate_shlink_payload(
     uri_prefix: &str,
@@ -785,23 +846,33 @@ pub fn validate_shlink_payload(
             reason: "URI must begin with shlink:/".to_owned(),
         });
     }
+    if url.bytes().any(|b| b < 0x20 || b == 0x7f || b == b'\\') {
+        return Err(IngestionError::InvalidShlink {
+            reason: "destination URL contains disallowed control character or backslash".to_owned(),
+        });
+    }
     let Some(rest) = url.strip_prefix("https://") else {
         return Err(IngestionError::InvalidShlink {
             reason: "destination URL must use https://".to_owned(),
         });
     };
-    let host = rest
-        .split(['/', ':', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if host.is_empty()
-        || host == "localhost"
-        || host.starts_with("127.")
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
-        || host == "[::1]"
-    {
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(IngestionError::InvalidShlink {
+            reason: "destination URL authority must not contain userinfo".to_owned(),
+        });
+    }
+    let host_raw = if authority.starts_with('[') {
+        match authority.find(']') {
+            Some(end) => &authority[..=end],
+            None => "",
+        }
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    let host = host_raw.to_ascii_lowercase();
+    if is_non_public_shlink_host(&host) {
         return Err(IngestionError::InvalidShlink {
             reason: "destination host must be a public HTTPS endpoint".to_owned(),
         });
@@ -874,170 +945,14 @@ impl ClinicChannelAdapter {
     }
 }
 
-/// Computes lowercase hex FIPS 180-4 SHA-256 digest using pure Rust (zero external dependencies).
-#[must_use]
-pub fn sha256_hex(data: &[u8]) -> String {
-    let digest = sha256_bytes(data);
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        let hi = HEX_DIGITS[usize::from(byte >> 4)];
-        let lo = HEX_DIGITS[usize::from(byte & 0x0f)];
-        hex.push(char::from(hi));
-        hex.push(char::from(lo));
-    }
-    hex
-}
+/// Canonical FIPS 180-4 SHA-256 digests re-exported from `ef-core`.
+pub use ef_core::digest::{sha256 as sha256_bytes, sha256_hex};
 
 /// Computes RFC 7636 PKCE `S256` code challenge (`BASE64URL-NO-PAD(SHA256(verifier))`).
 #[must_use]
 pub fn pkce_s256_challenge(code_verifier: &str) -> String {
     let digest = sha256_bytes(code_verifier.as_bytes());
     base64url_no_pad(&digest)
-}
-
-const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
-
-const SHA256_K: [u32; 64] = [
-    0x428a_2f98,
-    0x7137_4491,
-    0xb5c0_fbcf,
-    0xe9b5_dba5,
-    0x3956_c25b,
-    0x59f1_11f1,
-    0x923f_82a4,
-    0xab1c_5ed5,
-    0xd807_aa98,
-    0x1283_5b01,
-    0x2431_85be,
-    0x550c_7dc3,
-    0x72be_5d74,
-    0x80de_b1fe,
-    0x9bdc_06a7,
-    0xc19b_f174,
-    0xe49b_69c1,
-    0xefbe_4786,
-    0x0fc1_9dc6,
-    0x240c_a1cc,
-    0x2de9_2c6f,
-    0x4a74_84aa,
-    0x5cb0_a9dc,
-    0x76f9_88da,
-    0x983e_5152,
-    0xa831_c66d,
-    0xb003_27c8,
-    0xbf59_7fc7,
-    0xc6e0_0bf3,
-    0xd5a7_9147,
-    0x06ca_6351,
-    0x1429_2967,
-    0x27b7_0a85,
-    0x2e1b_2138,
-    0x4d2c_6dfc,
-    0x5338_0d13,
-    0x650a_7354,
-    0x766a_0abb,
-    0x81c2_c92e,
-    0x9272_2c85,
-    0xa2bf_e8a1,
-    0xa81a_664b,
-    0xc24b_8b70,
-    0xc76c_51a3,
-    0xd192_e819,
-    0xd699_0624,
-    0xf40e_3585,
-    0x106a_a070,
-    0x19a4_c116,
-    0x1e37_6c08,
-    0x2748_774c,
-    0x34b0_bcb5,
-    0x391c_0cb3,
-    0x4ed8_aa4a,
-    0x5b9c_ca4f,
-    0x682e_6ff3,
-    0x748f_82ee,
-    0x78a5_636f,
-    0x84c8_7814,
-    0x8cc7_0208,
-    0x90be_fffa,
-    0xa450_6ceb,
-    0xbef9_a3f7,
-    0xc671_78f2,
-];
-
-fn sha256_bytes(data: &[u8]) -> [u8; 32] {
-    let mut h: [u32; 8] = [
-        0x6a09_e667,
-        0xbb67_ae85,
-        0x3c6e_f372,
-        0xa54f_f53a,
-        0x510e_527f,
-        0x9b05_688c,
-        0x1f83_d9ab,
-        0x5be0_cd19,
-    ];
-
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut padded = Vec::with_capacity(data.len() + 72);
-    padded.extend_from_slice(data);
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in padded.as_chunks::<64>().0 {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            let b = &chunk[i * 4..i * 4 + 4];
-            w[i] = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let temp1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(SHA256_K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(maj);
-
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-    }
-
-    let mut out = [0u8; 32];
-    for (idx, word) in h.iter().enumerate() {
-        out[idx * 4..idx * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    out
 }
 
 fn base64url_no_pad(bytes: &[u8]) -> String {

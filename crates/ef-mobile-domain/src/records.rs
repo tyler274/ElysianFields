@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use crate::account::{AccountIncarnation, MobileAccountId};
 
-/// Verbatim 42 CFR § 2.32(a) prohibition-on-redisclosure notice.
+/// Verbatim 42 CFR Sec. 2.32(a) prohibition-on-redisclosure notice.
 pub const PART2_REDISCLOSURE_NOTICE: &str = "42 CFR Part 2 prohibits unauthorized disclosure of these records without specific written consent of the person to whom it pertains, or as otherwise permitted by 42 CFR Part 2.";
 
 /// Closed 16-bucket clinical record classification from `m3-boundaries-and-states.schema.json`.
@@ -155,17 +155,23 @@ pub enum RecordImportError {
     PortalNotFound { portal_id: String },
 }
 
+/// Maximum allowed byte length of a `shlink:/` URI before decoding.
+pub const MAX_SHL_URI_BYTES: usize = 16 * 1024;
+
 impl SmartHealthLinkPayload {
     /// Strictly validates a `shlink:/<base64url-json>` URI before any network fetch.
     ///
     /// Enforces:
-    /// - `shlink:/` scheme prefix
-    /// - Valid JSON payload with public `https://` destination (rejects `http://`, localhost, loopback)
+    /// - `shlink:/` scheme prefix and bounded length ([`MAX_SHL_URI_BYTES`])
+    /// - Valid JSON payload with public `https://` destination (rejects `http://`, localhost, loopback, private IPs)
     /// - Exact 32-byte key (base64url-encoded 32 raw bytes)
     /// - Unexpired `exp` timestamp when present
     pub fn parse_uri(raw_uri: &str, now_secs: u64) -> Result<Self, RecordImportError> {
-        let encoded = raw_uri
-            .trim()
+        let trimmed = raw_uri.trim();
+        if trimmed.len() > MAX_SHL_URI_BYTES {
+            return Err(RecordImportError::MalformedShlPayload);
+        }
+        let encoded = trimmed
             .strip_prefix("shlink:/")
             .ok_or(RecordImportError::InvalidShlScheme)?;
         if encoded.is_empty() {
@@ -462,25 +468,74 @@ impl PatientRecordStore {
     }
 }
 
+fn is_non_public_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let oct = ip.octets();
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || (oct[0] == 100 && (64..=127).contains(&oct[1]))
+        || (oct[0] == 192 && oct[1] == 0 && oct[2] == 0)
+        || (oct[0] == 198 && (oct[1] == 18 || oct[1] == 19))
+        || oct[0] >= 240
+}
+
+fn is_non_public_ipv6(ip: std::net::Ipv6Addr) -> bool {
+    if let Some(mapped) = ip.to_ipv4_mapped() {
+        return is_non_public_ipv4(mapped);
+    }
+    let seg0 = ip.segments()[0];
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || (seg0 & 0xfe00) == 0xfc00
+        || (seg0 & 0xffc0) == 0xfe80
+}
+
 fn validate_public_https_url(url: &str) -> Result<(), RecordImportError> {
+    if url
+        .chars()
+        .any(|c| ef_core::spoiler_norm::is_control_or_invisible_char(c) || c.is_whitespace())
+        || ef_core::spoiler_norm::has_forbidden_percent_encoding(url)
+    {
+        return Err(RecordImportError::InsecureShlDestination);
+    }
     let rest = url
         .strip_prefix("https://")
         .ok_or(RecordImportError::InsecureShlDestination)?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    if authority.is_empty() || authority.contains('@') || authority.contains('\\') {
+        return Err(RecordImportError::InsecureShlDestination);
+    }
+    let raw_host = if let Some(after_bracket) = authority.strip_prefix('[') {
+        let Some((ipv6_str, _)) = after_bracket.split_once(']') else {
+            return Err(RecordImportError::InsecureShlDestination);
+        };
+        ipv6_str
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    let host = raw_host.to_ascii_lowercase();
     if host.is_empty()
         || host == "localhost"
-        || host == "127.0.0.1"
-        || host == "::1"
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
+        || host.ends_with(".localhost")
         || host.ends_with(".local")
-        || !host.contains('.')
     {
+        return Err(RecordImportError::InsecureShlDestination);
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        let non_public = match ip {
+            std::net::IpAddr::V4(v4) => is_non_public_ipv4(v4),
+            std::net::IpAddr::V6(v6) => is_non_public_ipv6(v6),
+        };
+        if non_public {
+            return Err(RecordImportError::InsecureShlDestination);
+        }
+        return Ok(());
+    }
+    if !host.contains('.') {
         return Err(RecordImportError::InsecureShlDestination);
     }
     Ok(())

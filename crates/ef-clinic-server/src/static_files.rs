@@ -10,6 +10,9 @@ use ef_core::{CachePolicy, Subpath};
 
 use crate::http::{HttpMethod, HttpResponse};
 
+/// Maximum static asset byte size served into memory (`64 MiB`).
+pub const MAX_STATIC_ASSET_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Attempts to serve a static file from `web_dir` for a validated `subpath` under `/elysianfields`.
 ///
 /// Resolves root (`/`) and trailing-slash subdirectory requests (e.g. `/mobile/`) to their
@@ -80,6 +83,10 @@ pub fn serve_static_asset(
     }
     if !metadata.is_file() {
         return None;
+    }
+    if metadata.len() > MAX_STATIC_ASSET_BYTES {
+        let max_bytes = usize::try_from(MAX_STATIC_ASSET_BYTES).unwrap_or(usize::MAX);
+        return Some(HttpResponse::payload_too_large(max_bytes));
     }
 
     let bytes = fs::read(&canonical_target).ok()?;

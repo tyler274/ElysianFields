@@ -27,7 +27,7 @@ pub struct BankValidationSummary {
     pub flagship_min_note_bytes: usize,
 }
 
-/// Validation errors reported when a synthetic cohort bank violates M3 §4.2 invariants.
+/// Validation errors reported when a synthetic cohort bank violates M3 sec. 4.2 invariants.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum BankValidationError {
     #[error("unexpected cohort patient count: expected {expected}, got {actual}")]
@@ -58,7 +58,7 @@ pub enum BankValidationError {
     ManifestDigestMismatch { path: String },
 }
 
-/// Validates every M3 §4.2 / `SCN-M3-0016` invariant across a [`RenderedRuntimeBank`].
+/// Validates every M3 sec. 4.2 / `SCN-M3-0016` invariant across a [`RenderedRuntimeBank`].
 pub fn validate_rendered_bank(
     bank: &RenderedRuntimeBank,
 ) -> Result<BankValidationSummary, Vec<BankValidationError>> {
@@ -80,12 +80,12 @@ pub fn validate_rendered_bank(
 
     for (patient_id, bundle) in &bank.patients {
         match bundle.patient.tier {
-            ComplexityTier::Light => light += 1,
-            ComplexityTier::Moderate => moderate += 1,
-            ComplexityTier::Complex => complex += 1,
+            ComplexityTier::Light => light = light.saturating_add(1),
+            ComplexityTier::Moderate => moderate = moderate.saturating_add(1),
+            ComplexityTier::Complex => complex = complex.saturating_add(1),
         }
         if bundle.patient.flagship.is_some() {
-            flagship += 1;
+            flagship = flagship.saturating_add(1);
         }
 
         // Verify all 11 FHIR R4 clinical resource families exist.
@@ -115,7 +115,7 @@ pub fn validate_rendered_bank(
             }
         }
         if let (Some(s), Some(d)) = (sbp, dbp)
-            && s <= d
+            && (!s.is_finite() || !d.is_finite() || s <= d)
         {
             errors.push(BankValidationError::PhysiologicalViolation {
                 patient_id: patient_id.clone(),
@@ -127,13 +127,17 @@ pub fn validate_rendered_bank(
             .iter()
             .any(|c| c.icd10_code.starts_with("E11"));
         if let Some(a1c) = hba1c {
-            if has_diabetes && a1c < 6.5 {
+            if !a1c.is_finite() {
+                errors.push(BankValidationError::PhysiologicalViolation {
+                    patient_id: patient_id.clone(),
+                    detail: format!("non-finite HbA1c value {a1c}"),
+                });
+            } else if has_diabetes && a1c < 6.5 {
                 errors.push(BankValidationError::PhysiologicalViolation {
                     patient_id: patient_id.clone(),
                     detail: format!("diabetic patient has HbA1c {a1c} < 6.5"),
                 });
-            }
-            if !has_diabetes && a1c >= 6.5 {
+            } else if !has_diabetes && a1c >= 6.5 {
                 errors.push(BankValidationError::PhysiologicalViolation {
                     patient_id: patient_id.clone(),
                     detail: format!("non-diabetic patient has HbA1c {a1c} >= 6.5"),
@@ -146,7 +150,9 @@ pub fn validate_rendered_bank(
         let mut found_isolated_corrupt_pdf = false;
         for doc in &bundle.documents {
             for sec in &doc.sections {
-                total_note_bytes += sec.heading.len() + sec.body.len();
+                total_note_bytes = total_note_bytes
+                    .saturating_add(sec.heading.len())
+                    .saturating_add(sec.body.len());
                 for line in sec.body.lines() {
                     let trimmed = line.trim();
                     if trimmed.len() >= 40 && !seen_long_lines.insert(trimmed.to_owned()) {
@@ -196,6 +202,30 @@ pub fn validate_rendered_bank(
                 path: expected_path,
             });
         }
+    }
+
+    // Verify calendar digest and overall manifest SHA-256 integrity.
+    let calendar_path = "calendar/appointments.json";
+    let cal_bytes = serde_json::to_vec(&bank.calendar).expect("calendar serializable");
+    let actual_cal_digest = sha256_hex(&cal_bytes);
+    if bank.manifest.file_digests.get(calendar_path) != Some(&actual_cal_digest) {
+        errors.push(BankValidationError::ManifestDigestMismatch {
+            path: calendar_path.to_owned(),
+        });
+    }
+
+    let mut manifest_preimage = Vec::new();
+    for (path, digest) in &bank.manifest.file_digests {
+        manifest_preimage.extend_from_slice(path.as_bytes());
+        manifest_preimage.push(b'=');
+        manifest_preimage.extend_from_slice(digest.as_bytes());
+        manifest_preimage.push(b'\n');
+    }
+    let expected_bank_sha256 = sha256_hex(&manifest_preimage);
+    if bank.manifest.bank_sha256 != expected_bank_sha256 {
+        errors.push(BankValidationError::ManifestDigestMismatch {
+            path: "manifest.json".to_owned(),
+        });
     }
 
     if light != COHORT_LIGHT_COUNT
@@ -278,26 +308,21 @@ impl RuntimeBankLoader {
         let mut unchanged_records = 0usize;
 
         for (patient_id, bundle) in &bank.patients {
-            let digest = bank
-                .manifest
-                .file_digests
-                .get(&format!("patients/{patient_id}.json"))
-                .cloned()
-                .unwrap_or_else(|| sha256_hex(&serde_json::to_vec(bundle).expect("serializable")));
+            let digest = sha256_hex(&serde_json::to_vec(bundle).expect("serializable"));
 
             match self.bundles.get(patient_id) {
                 Some((existing_digest, _)) if existing_digest == &digest => {
-                    unchanged_records += 1;
+                    unchanged_records = unchanged_records.saturating_add(1);
                 }
                 Some(_) => {
                     self.bundles
                         .insert(patient_id.clone(), (digest, bundle.clone()));
-                    changed_records += 1;
+                    changed_records = changed_records.saturating_add(1);
                 }
                 None => {
                     self.bundles
                         .insert(patient_id.clone(), (digest, bundle.clone()));
-                    inserted_records += 1;
+                    inserted_records = inserted_records.saturating_add(1);
                 }
             }
         }
@@ -344,6 +369,10 @@ impl RuntimeBankLoader {
         max_inclusive: f64,
         as_of_date: &str,
     ) -> Vec<String> {
+        if !min_inclusive.is_finite() || !max_inclusive.is_finite() || min_inclusive > max_inclusive
+        {
+            return Vec::new();
+        }
         let mut matches = Vec::new();
         for (patient_id, (_, bundle)) in &self.bundles {
             let hit = bundle
@@ -351,6 +380,7 @@ impl RuntimeBankLoader {
                 .iter()
                 .any(|obs| {
                     obs.loinc_code == loinc_code
+                        && obs.value.is_finite()
                         && obs.value >= min_inclusive
                         && obs.value <= max_inclusive
                 });
@@ -370,10 +400,13 @@ impl RuntimeBankLoader {
                 .or_default()
                 .push(patient_id.clone());
             for cond in &bundle.conditions {
-                self.condition_index
+                let entry = self
+                    .condition_index
                     .entry(cond.icd10_code.clone())
-                    .or_default()
-                    .push(patient_id.clone());
+                    .or_default();
+                if entry.last() != Some(patient_id) {
+                    entry.push(patient_id.clone());
+                }
             }
         }
     }

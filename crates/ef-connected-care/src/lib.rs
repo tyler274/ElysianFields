@@ -4,6 +4,8 @@
 //! Mobile account and a medical practice in Curie Clinic. Holds zero clinical
 //! chart dependencies from either product and zero rendering dependencies.
 
+#![forbid(unsafe_code)]
+
 pub mod bridge;
 pub mod envelope;
 pub mod error;

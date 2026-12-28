@@ -11,6 +11,9 @@ use crate::hash::sha256_hex;
 /// Mandatory minimum spacing between concurrent NCBI/PubMed request starts (`>= 100 ms`).
 pub const PUBMED_MIN_SPACING_MS: u64 = 100;
 
+/// Maximum retained timestamps in [`SharedPubMedRateLimiter::granted_starts_ms`].
+pub const MAX_GRANTED_START_HISTORY: usize = 4_096;
+
 /// Shared deterministic rate limiter enforcing `>= 100 ms` start spacing across all concurrent
 /// NCBI/PubMed callers.
 #[derive(Debug, Clone)]
@@ -51,6 +54,15 @@ impl SharedPubMedRateLimiter {
             Some(prev) => requested_at_ms.max(prev.saturating_add(self.min_spacing_ms)),
         };
         guard.last_start_ms = Some(granted);
+        if guard.granted_starts_ms.len() >= MAX_GRANTED_START_HISTORY {
+            let overflow = guard
+                .granted_starts_ms
+                .len()
+                .saturating_add(1)
+                .saturating_sub(MAX_GRANTED_START_HISTORY)
+                .min(guard.granted_starts_ms.len());
+            let _ = guard.granted_starts_ms.drain(0..overflow);
+        }
         guard.granted_starts_ms.push(granted);
         Ok(granted)
     }
@@ -119,7 +131,7 @@ pub enum PubMedRefreshDecision {
         content_sha256: String,
     },
     DeletedEmpty,
-    /// Records lacking `publication_types` classify explicitly as unreadable — never empty!
+    /// Records lacking `publication_types` classify explicitly as unreadable - never empty!
     UnreadableMissingPublicationType {
         pmid: String,
     },

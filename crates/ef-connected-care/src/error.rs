@@ -77,7 +77,7 @@ pub enum BridgeError {
     Part2ConsentScopeMismatch,
 
     #[error(
-        "42 CFR Part 2 item '{item_id}' is missing the verbatim 42 CFR § 2.32(a) prohibition on redisclosure notice"
+        "42 CFR Part 2 item '{item_id}' is missing the verbatim 42 CFR sec. 2.32(a) prohibition on redisclosure notice"
     )]
     Part2VerbatimNoticeMissing { item_id: String },
 

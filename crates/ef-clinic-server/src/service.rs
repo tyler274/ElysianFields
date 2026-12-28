@@ -526,7 +526,7 @@ impl ClinicService {
         let conversation_id = format!("conv-{}-msg-1", workspace_id.as_str());
         let message_id = format!("msg-{}-1", workspace_id.as_str());
         let message_body = format!(
-            "Hi Dr. Curie, this is {patient_display_name}. My post-lunch blood sugar was 186 mg/dL today—should I change my Metformin dose before Friday's visit?"
+            "Hi Dr. Curie, this is {patient_display_name}. My post-lunch blood sugar was 186 mg/dL today - should I change my Metformin dose before Friday's visit?"
         );
         self.apply_seed_reply_conversation(
             &conversation_id,

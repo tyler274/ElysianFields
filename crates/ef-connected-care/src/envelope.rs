@@ -8,7 +8,7 @@ use crate::types::{
     ConfidentialityTag, ConnectionId, ConsentRecordId, MobileAccountId, TransferId,
 };
 
-/// Verbatim 42 CFR § 2.32(a) statutory prohibition on redisclosure required on
+/// Verbatim 42 CFR sec. 2.32(a) statutory prohibition on redisclosure required on
 /// every Part 2 SUD record or SUD counseling note crossing Connected Care.
 pub const VERBATIM_PART2_REDISCLOSURE_NOTICE: &str = "This record which has been disclosed to you is protected by federal confidentiality rules (42 CFR part 2). These rules prohibit you from using or disclosing this record, or testimony that describes the information contained in this record, in any civil, criminal, administrative, or legislative proceedings by any federal, state, or local authority, against the patient, unless authorized by the consent of the patient, except as provided at 42 CFR 2.12(c)(5) or as authorized by a court in accordance with 42 CFR 2.64 or 2.65. In addition, the federal rules prohibit you from making any other use or disclosure of this record unless at least one of the following applies: (i) Further use or disclosure is expressly permitted by the written consent of the individual whose information is being disclosed in this record or as otherwise permitted by 42 CFR part 2. (ii) A general authorization for the release of medical or other information is NOT sufficient to permit further use or disclosure for any purpose.";
 
@@ -95,7 +95,7 @@ pub struct TransferEnvelope {
 }
 
 /// Single-owner validator enforcing explicit item presence, 42 CFR Part 2
-/// written consent, and verbatim § 2.32(a) notices before any transfer is staged.
+/// written consent, and verbatim sec. 2.32(a) notices before any transfer is staged.
 pub fn validate_transfer_consent(
     submission: &TransferSubmission,
     expected_practice: &PracticeId,

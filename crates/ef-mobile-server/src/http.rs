@@ -65,7 +65,11 @@ impl MobileHttpRequest {
             .strip_prefix("Bearer ")
             .or_else(|| raw.strip_prefix("bearer "))?;
         let tok = rest.trim();
-        if tok.is_empty() { None } else { Some(tok) }
+        if tok.is_empty() || tok.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            None
+        } else {
+            Some(tok)
+        }
     }
 
     #[must_use]
@@ -200,7 +204,15 @@ impl MobileHttpResponse {
     pub fn to_http1_bytes(&self) -> Vec<u8> {
         let mut head = format!("HTTP/1.1 {} {}\r\n", self.status, self.reason);
         for (k, v) in &self.headers {
-            let _ = write!(head, "{k}: {v}\r\n");
+            let safe_k: String = k
+                .chars()
+                .filter(|c| !matches!(c, '\r' | '\n' | '\0' | ':'))
+                .collect();
+            let safe_v: String = v
+                .chars()
+                .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+                .collect();
+            let _ = write!(head, "{safe_k}: {safe_v}\r\n");
         }
         let _ = write!(
             head,

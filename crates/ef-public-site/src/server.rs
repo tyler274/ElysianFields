@@ -228,17 +228,46 @@ fn handle_tcp_connection(
     }
 }
 
+const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
+const MAX_REQUEST_HEADERS: usize = 64;
+
+enum LineRead {
+    Eof,
+    Line(String),
+    Invalid,
+}
+
+fn read_line_bounded<R: BufRead>(reader: &mut R, max_bytes: usize) -> LineRead {
+    let mut buf = Vec::new();
+    match reader
+        .take((max_bytes as u64).saturating_add(1))
+        .read_until(b'\n', &mut buf)
+    {
+        Ok(0) | Err(_) => LineRead::Eof,
+        Ok(_) if buf.len() > max_bytes => LineRead::Invalid,
+        Ok(_) => match String::from_utf8(buf) {
+            Ok(line) => LineRead::Line(line),
+            Err(_) => LineRead::Invalid,
+        },
+    }
+}
+
 fn read_request(stream: &TcpStream, client_ip: String) -> ReadOutcome {
     let Ok(cloned) = stream.try_clone() else {
         return ReadOutcome::Closed;
     };
     let mut reader = BufReader::new(cloned);
 
-    let mut request_line = String::new();
-    match reader.read_line(&mut request_line) {
-        Ok(0) | Err(_) => return ReadOutcome::Closed,
-        Ok(_) => {}
-    }
+    let request_line = match read_line_bounded(&mut reader, MAX_HEADER_LINE_BYTES) {
+        LineRead::Eof => return ReadOutcome::Closed,
+        LineRead::Invalid => {
+            return ReadOutcome::BadRequest {
+                method: "UNKNOWN".to_owned(),
+                target: "/".to_owned(),
+            };
+        }
+        LineRead::Line(line) => line,
+    };
 
     let trimmed = request_line.trim_end_matches(['\r', '\n']);
     let mut parts = trimmed.split_whitespace();
@@ -258,33 +287,61 @@ fn read_request(stream: &TcpStream, client_ip: String) -> ReadOutcome {
     let method = if is_head { "GET" } else { raw_method };
 
     let mut headers = BTreeMap::new();
+    let mut header_count = 0usize;
+    let mut parsed_content_length: Option<usize> = None;
     loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        let header_line = line.trim_end_matches(['\r', '\n']);
-        if header_line.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = header_line.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
-        }
-    }
-
-    let content_length = match headers.get("content-length") {
-        None => 0usize,
-        Some(raw) => match raw.parse::<usize>() {
-            Ok(n) => n,
-            Err(_) => {
+        let line = match read_line_bounded(&mut reader, MAX_HEADER_LINE_BYTES) {
+            LineRead::Eof => break,
+            LineRead::Invalid => {
                 return ReadOutcome::BadRequest {
                     method: raw_method.to_owned(),
                     target: target.to_owned(),
                 };
             }
-        },
-    };
+            LineRead::Line(line) => line,
+        };
+        let header_line = line.trim_end_matches(['\r', '\n']);
+        if header_line.is_empty() {
+            break;
+        }
+        header_count = header_count.saturating_add(1);
+        if header_count > MAX_REQUEST_HEADERS {
+            return ReadOutcome::BadRequest {
+                method: raw_method.to_owned(),
+                target: target.to_owned(),
+            };
+        }
+        if let Some((k, v)) = header_line.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_owned();
+            if key == "transfer-encoding" {
+                return ReadOutcome::BadRequest {
+                    method: raw_method.to_owned(),
+                    target: target.to_owned(),
+                };
+            }
+            if key == "content-length" {
+                let Ok(n) = val.parse::<usize>() else {
+                    return ReadOutcome::BadRequest {
+                        method: raw_method.to_owned(),
+                        target: target.to_owned(),
+                    };
+                };
+                if let Some(prev) = parsed_content_length
+                    && prev != n
+                {
+                    return ReadOutcome::BadRequest {
+                        method: raw_method.to_owned(),
+                        target: target.to_owned(),
+                    };
+                }
+                parsed_content_length = Some(n);
+            }
+            headers.insert(key, val);
+        }
+    }
+
+    let content_length = parsed_content_length.unwrap_or(0);
 
     if content_length > PUBLIC_MAX_BODY_BYTES {
         return ReadOutcome::PayloadTooLarge {
@@ -326,6 +383,10 @@ fn simple_text_response(status: u16, body: &str) -> PublicResponse {
     }
 }
 
+fn strip_crlf(raw: &str) -> String {
+    raw.chars().filter(|&ch| ch != '\r' && ch != '\n').collect()
+}
+
 fn serialize_http1(resp: &PublicResponse, suppress_body: bool) -> Vec<u8> {
     let body_bytes = resp.body.as_bytes();
     let mut head = format!(
@@ -335,7 +396,7 @@ fn serialize_http1(resp: &PublicResponse, suppress_body: bool) -> Vec<u8> {
     );
     let _ = write!(head, "Content-Type: {}\r\n", resp.content_type);
     for (k, v) in &resp.headers {
-        let _ = write!(head, "{k}: {v}\r\n");
+        let _ = write!(head, "{}: {}\r\n", strip_crlf(k), strip_crlf(v));
     }
     let _ = write!(
         head,

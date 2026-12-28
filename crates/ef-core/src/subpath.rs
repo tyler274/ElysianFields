@@ -136,7 +136,12 @@ impl LoopbackApiOverride {
     /// Parses an optional `?api=` override; accepts strictly `http://` or `https://`
     /// targeting `127.0.0.1`, `localhost`, or `[::1]` with zero userinfo or control chars.
     pub fn parse(raw: &str) -> Result<Self, SubpathError> {
-        if raw.is_empty() || raw.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+        if raw.is_empty()
+            || raw.chars().any(|ch| {
+                crate::spoiler_norm::is_control_or_invisible_char(ch) || ch.is_whitespace()
+            })
+            || crate::spoiler_norm::has_forbidden_percent_encoding(raw)
+        {
             return Err(SubpathError::NonLoopbackOverrideRejected);
         }
         let rest = raw
@@ -157,7 +162,7 @@ impl LoopbackApiOverride {
                 return Err(SubpathError::NonLoopbackOverrideRejected);
             }
             if let Some(port) = remainder.strip_prefix(':')
-                && (port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()))
+                && !is_valid_tcp_port(port)
             {
                 return Err(SubpathError::NonLoopbackOverrideRejected);
             }
@@ -168,7 +173,7 @@ impl LoopbackApiOverride {
                 None => (authority, None),
             };
             if let Some(port) = port_opt
-                && (port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()))
+                && !is_valid_tcp_port(port)
             {
                 return Err(SubpathError::NonLoopbackOverrideRejected);
             }
@@ -189,19 +194,35 @@ impl LoopbackApiOverride {
     }
 }
 
+fn is_valid_tcp_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
 fn validate_no_external_or_traversal(raw: &str) -> Result<(), SubpathError> {
-    if raw.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+    if raw
+        .chars()
+        .any(|ch| crate::spoiler_norm::is_control_or_invisible_char(ch) || ch.is_whitespace())
+    {
         return Err(SubpathError::InvalidCharacters);
     }
     let lower = raw.to_ascii_lowercase();
     if lower.starts_with("http://")
         || lower.starts_with("https://")
         || lower.starts_with("javascript:")
+        || lower.starts_with("vbscript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("file:")
         || lower.starts_with("//")
     {
         return Err(SubpathError::ExternalUrlNotAllowed);
     }
-    if lower.contains("..") || lower.contains("%2e%2e") || lower.contains('\\') {
+    if lower.contains("..")
+        || lower.contains('\\')
+        || crate::spoiler_norm::has_forbidden_percent_encoding(&lower)
+    {
         return Err(SubpathError::PathTraversal);
     }
     Ok(())

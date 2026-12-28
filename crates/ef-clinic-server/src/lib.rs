@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Headless Curie Clinic HTTP/1.1 + SSE service.
 //!
 //! Strictly free of rendering engine dependencies (`bevy` is forbidden).

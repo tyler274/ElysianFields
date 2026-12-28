@@ -17,7 +17,7 @@ fn scn_m3_0016_byte_deterministic_468_patient_bank_validation_and_idempotent_imp
     assert_eq!(ledger_a.per_patient_recipes.len(), COHORT_TOTAL_PATIENTS);
     assert_eq!(ledger_a, ledger_b);
 
-    // 2. Validate every M3 §4.2 invariant across all 468 patients.
+    // 2. Validate every M3 sec. 4.2 invariant across all 468 patients.
     let summary = validate_rendered_bank(&bank_a).expect("cohort validation must pass");
     assert_eq!(summary.total_patients, COHORT_TOTAL_PATIENTS);
     assert_eq!(summary.light_count, COHORT_LIGHT_COUNT);

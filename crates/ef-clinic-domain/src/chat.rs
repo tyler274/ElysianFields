@@ -236,7 +236,7 @@ pub enum ExchangeStep {
     },
 }
 
-/// Explicit tagged step trace (`Read` vs `Unavailable` — never silently dropped).
+/// Explicit tagged step trace (`Read` vs `Unavailable` - never silently dropped).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExchangeSteps {
@@ -443,9 +443,10 @@ impl ChatEngine {
             });
         }
 
-        // Queue if delivery == SendNext and another exchange is active.
+        // Queue if delivery == SendNext and another exchange is active in the same chat.
         if payload.delivery == Some(DeliveryMode::SendNext)
-            && let Some(active_id) = self.active_work_item_id()
+            && let Some(active_id) =
+                self.active_work_item_id(&payload.patient_workspace_id, &payload.chat_id)
         {
             self.queued_follow_ups.push_back(payload.text);
             return Ok(CommandAcceptance {
@@ -455,8 +456,14 @@ impl ChatEngine {
             });
         }
 
-        // Submitting a newer message supersedes earlier turns' resume / try_again handles.
+        // Submitting a newer message supersedes earlier turns' resume / try_again handles
+        // strictly within the same workspace and chat.
         for exchange in self.exchanges.values_mut() {
+            if exchange.workspace_id != payload.patient_workspace_id
+                || exchange.chat_id != payload.chat_id
+            {
+                continue;
+            }
             match &mut exchange.answer {
                 AnswerState::Stopped { resume } => *resume = None,
                 AnswerState::CutOff { try_again } | AnswerState::CouldntFinish { try_again } => {
@@ -508,17 +515,30 @@ impl ChatEngine {
         &mut self,
         payload: StopWorkPayload,
     ) -> Result<CommandAcceptance, ChatCommandError> {
+        let authorized = self.exchanges.get(&payload.work_item_id).is_some_and(|ex| {
+            ex.workspace_id == payload.patient_workspace_id && ex.chat_id == payload.chat_id
+        });
+        if !authorized {
+            return Err(ChatCommandError::NotFound {
+                work_item_id: payload.work_item_id.as_str().to_owned(),
+            });
+        }
+        let is_working = self
+            .exchanges
+            .get(&payload.work_item_id)
+            .is_some_and(|ex| matches!(ex.answer, AnswerState::Working { .. }));
+        if !is_working {
+            return Err(ChatCommandError::Conflict {
+                message: "no matching active turn to stop".to_owned(),
+            });
+        }
         let new_run_id = self.mint_run_id()?;
+        let event_id = self.alloc_event_id();
         let Some(exchange) = self.exchanges.get_mut(&payload.work_item_id) else {
             return Err(ChatCommandError::NotFound {
                 work_item_id: payload.work_item_id.as_str().to_owned(),
             });
         };
-        if !matches!(exchange.answer, AnswerState::Working { .. }) {
-            return Err(ChatCommandError::Conflict {
-                message: "no matching active turn to stop".to_owned(),
-            });
-        }
 
         exchange.current_run_id = new_run_id.clone();
         exchange.lease = None;
@@ -531,7 +551,6 @@ impl ChatEngine {
         };
 
         let returned_messages: Vec<String> = self.queued_follow_ups.drain(..).collect();
-        let event_id = self.alloc_event_id();
         self.event_log.push(ChatStreamEvent::Cancelled {
             event_id,
             work_item_id: payload.work_item_id.clone(),
@@ -550,6 +569,14 @@ impl ChatEngine {
         payload: ResumeWorkPayload,
         now_secs: u64,
     ) -> Result<CommandAcceptance, ChatCommandError> {
+        let authorized = self.exchanges.get(&payload.work_item_id).is_some_and(|ex| {
+            ex.workspace_id == payload.patient_workspace_id && ex.chat_id == payload.chat_id
+        });
+        if !authorized {
+            return Err(ChatCommandError::NotFound {
+                work_item_id: payload.work_item_id.as_str().to_owned(),
+            });
+        }
         let next_run_id = self.mint_run_id()?;
         let Some(exchange) = self.exchanges.get_mut(&payload.work_item_id) else {
             return Err(ChatCommandError::NotFound {
@@ -799,11 +826,19 @@ impl ChatEngine {
         &self.event_log
     }
 
-    fn active_work_item_id(&self) -> Option<WorkItemId> {
+    fn active_work_item_id(
+        &self,
+        workspace_id: &WorkspaceId,
+        chat_id: &ChatId,
+    ) -> Option<WorkItemId> {
         self.exchange_order.iter().rev().find_map(|id| {
             self.exchanges
                 .get(id)
-                .filter(|ex| matches!(ex.answer, AnswerState::Working { .. }))
+                .filter(|ex| {
+                    &ex.workspace_id == workspace_id
+                        && &ex.chat_id == chat_id
+                        && matches!(ex.answer, AnswerState::Working { .. })
+                })
                 .map(|ex| ex.work_item_id.clone())
         })
     }

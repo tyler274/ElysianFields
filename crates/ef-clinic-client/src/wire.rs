@@ -278,15 +278,19 @@ pub fn decode_sse_frame(raw_frame: &str) -> Result<ChatStreamEvent, SseWireError
 /// and frame-ancestors protection.
 #[must_use]
 pub fn is_strict_wasm_csp(policy: &str) -> bool {
-    policy.contains("default-src 'self'")
-        && policy.contains("script-src 'self' 'wasm-unsafe-eval'")
-        && policy.contains("font-src 'self'")
-        && policy.contains("frame-ancestors 'none'")
-        && !policy.contains("'unsafe-inline'")
-        && !policy.contains("'unsafe-eval'")
+    if policy.chars().any(char::is_control) {
+        return false;
+    }
+    let lower = policy.to_ascii_lowercase();
+    lower.contains("default-src 'self'")
+        && lower.contains("script-src 'self' 'wasm-unsafe-eval'")
+        && lower.contains("font-src 'self'")
+        && lower.contains("frame-ancestors 'none'")
+        && !lower.contains("'unsafe-inline'")
+        && !lower.contains("'unsafe-eval'")
 }
 
-fn percent_encode_query(raw: &str) -> String {
+pub(crate) fn percent_encode_query(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
@@ -304,7 +308,7 @@ fn percent_decode_query(raw: &str) -> String {
     let mut idx = 0usize;
     while idx < bytes.len() {
         if bytes[idx] == b'%'
-            && idx + 2 < bytes.len()
+            && idx.saturating_add(2) < bytes.len()
             && let (Some(hi), Some(lo)) = (hex_nibble(bytes[idx + 1]), hex_nibble(bytes[idx + 2]))
         {
             out.push((hi << 4) | lo);

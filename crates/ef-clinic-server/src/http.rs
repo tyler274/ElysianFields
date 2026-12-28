@@ -267,7 +267,9 @@ impl HttpResponse {
     pub fn to_http1_bytes(&self, suppress_body: bool) -> Vec<u8> {
         let mut head = format!("HTTP/1.1 {} {}\r\n", self.status, self.reason);
         for (name, value) in &self.headers {
-            let _ = write!(head, "{name}: {value}\r\n");
+            let safe_name = strip_header_crlf(name);
+            let safe_value = strip_header_crlf(value);
+            let _ = write!(head, "{safe_name}: {safe_value}\r\n");
         }
         let _ = write!(
             head,
@@ -339,6 +341,18 @@ pub const fn stream_event_id(event: &ChatStreamEvent) -> Option<u64> {
 fn format_sse_frame(event_id: u64, event_name: &str, event: &ChatStreamEvent) -> String {
     let json = serde_json::to_string(event).unwrap_or_else(|_| "{}".to_owned());
     format!("id: {event_id}\nevent: {event_name}\ndata: {json}\n\n")
+}
+
+fn strip_header_crlf(raw: &str) -> std::borrow::Cow<'_, str> {
+    if raw.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
+        std::borrow::Cow::Owned(
+            raw.chars()
+                .filter(|&c| c != '\r' && c != '\n' && c != '\0')
+                .collect(),
+        )
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
 }
 
 const fn status_reason(status: u16) -> &'static str {

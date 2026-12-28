@@ -9,9 +9,9 @@ use thiserror::Error;
 pub enum ChromeStorageArea {
     /// Volatile in-memory session storage (`chrome.storage.session`).
     SessionMemoryOnly,
-    /// Persistent local disk storage (`chrome.storage.local`) — forbidden for credentials.
+    /// Persistent local disk storage (`chrome.storage.local`) - forbidden for credentials.
     LocalDisk,
-    /// Cloud-synced storage (`chrome.storage.sync`) — forbidden for credentials.
+    /// Cloud-synced storage (`chrome.storage.sync`) - forbidden for credentials.
     SyncCloud,
 }
 

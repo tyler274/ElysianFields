@@ -128,85 +128,158 @@ fn handle_conn(
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
 
-    let Some(req) = parse_request(&stream) else {
-        return;
+    let mut resp = match parse_request(&stream) {
+        Ok(Some(req)) => {
+            let incoming_id = req.header(REQUEST_ID_HEADER).map(str::to_owned);
+            let method_label = req.method.as_str().to_owned();
+            let raw_target = req.target.clone();
+            let mut resp = match service.lock() {
+                Ok(mut guard) => guard.handle_request(&req),
+                Err(_) => {
+                    MobileHttpResponse::json(500, &serde_json::json!({ "error": "lock_poisoned" }))
+                }
+            };
+            let request_id = resp
+                .header(REQUEST_ID_HEADER)
+                .and_then(HttpRequestId::parse)
+                .unwrap_or_else(|| {
+                    let id = HttpRequestId::parse_or_generate(incoming_id.as_deref(), "mobile");
+                    resp.set_header(REQUEST_ID_HEADER, id.as_str());
+                    id
+                });
+            let status = resp.status;
+            let timestamp_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let latency_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+            access_logs.record(ZeroPhiAccessEvent {
+                timestamp_secs,
+                service: "ef-mobile-server".to_owned(),
+                request_id,
+                method: method_label,
+                route_template: ZeroPhiRouteTemplate::from_target(&raw_target),
+                status,
+                latency_us,
+            });
+            resp
+        }
+        Ok(None) => return,
+        Err(err_resp) => err_resp,
     };
-    let incoming_id = req.header(REQUEST_ID_HEADER).map(str::to_owned);
-    let method_label = req.method.as_str().to_owned();
-    let raw_target = req.target.clone();
-    let mut resp = match service.lock() {
-        Ok(mut guard) => guard.handle_request(&req),
-        Err(_) => MobileHttpResponse::json(500, &serde_json::json!({ "error": "lock_poisoned" })),
-    };
-    let request_id = resp
-        .header(REQUEST_ID_HEADER)
-        .and_then(HttpRequestId::parse)
-        .unwrap_or_else(|| {
-            let id = HttpRequestId::parse_or_generate(incoming_id.as_deref(), "mobile");
-            resp.set_header(REQUEST_ID_HEADER, id.as_str());
-            id
-        });
-    let status = resp.status;
+    if resp.header(REQUEST_ID_HEADER).is_none() {
+        let id = HttpRequestId::parse_or_generate(None, "mobile");
+        resp.set_header(REQUEST_ID_HEADER, id.as_str());
+    }
 
     let _ = stream.write_all(&resp.to_http1_bytes());
     let _ = stream.flush();
     let _ = stream.shutdown(Shutdown::Write);
-
-    let timestamp_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let latency_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-    access_logs.record(ZeroPhiAccessEvent {
-        timestamp_secs,
-        service: "ef-mobile-server".to_owned(),
-        request_id,
-        method: method_label,
-        route_template: ZeroPhiRouteTemplate::from_target(&raw_target),
-        status,
-        latency_us,
-    });
 }
 
-fn parse_request(stream: &TcpStream) -> Option<MobileHttpRequest> {
-    let cloned = stream.try_clone().ok()?;
-    let mut reader = BufReader::new(cloned);
+const MAX_HEADER_LINE_BYTES: usize = 16 * 1024;
+const MAX_HEADER_COUNT: usize = 128;
+
+fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> Option<Result<String, ()>> {
     let mut line = String::new();
-    if reader.read_line(&mut line).ok()? == 0 {
+    let mut handle = reader.by_ref().take((max_bytes + 1) as u64);
+    let n = handle.read_line(&mut line).ok()?;
+    if n == 0 {
         return None;
     }
+    if line.len() > max_bytes {
+        return Some(Err(()));
+    }
+    Some(Ok(line))
+}
+
+fn parse_request(stream: &TcpStream) -> Result<Option<MobileHttpRequest>, MobileHttpResponse> {
+    let cloned = match stream.try_clone() {
+        Ok(c) => c,
+        Err(_) => return Ok(None),
+    };
+    let mut reader = BufReader::new(cloned);
+    let line = match read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES) {
+        Some(Ok(l)) => l,
+        Some(Err(())) => {
+            return Err(MobileHttpResponse::bad_request("request line too large"));
+        }
+        None => return Ok(None),
+    };
     let mut parts = line.trim_end_matches(['\r', '\n']).split_whitespace();
-    let method = MobileHttpMethod::parse(parts.next()?)?;
-    let target = parts.next()?.to_owned();
+    let Some(method_raw) = parts.next() else {
+        return Ok(None);
+    };
+    let Some(method) = MobileHttpMethod::parse(method_raw) else {
+        return Err(MobileHttpResponse::method_not_allowed());
+    };
+    let Some(target) = parts.next().map(str::to_owned) else {
+        return Err(MobileHttpResponse::bad_request("missing request target"));
+    };
 
     let mut headers = BTreeMap::new();
+    let mut content_length: Option<usize> = None;
     loop {
-        let mut h = String::new();
-        if reader.read_line(&mut h).ok()? == 0 {
-            break;
-        }
+        let h = match read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES) {
+            Some(Ok(l)) => l,
+            Some(Err(())) => {
+                return Err(MobileHttpResponse::bad_request("header line too large"));
+            }
+            None => break,
+        };
         let trimmed = h.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
         }
+        if headers.len() >= MAX_HEADER_COUNT {
+            return Err(MobileHttpResponse::bad_request("too many headers"));
+        }
         if let Some((k, v)) = trimmed.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_owned();
+            if key == "content-length" {
+                if val.is_empty() || !val.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(MobileHttpResponse::bad_request("invalid content-length"));
+                }
+                let parsed = match val.parse::<usize>() {
+                    Ok(n) => n,
+                    Err(err) => {
+                        return Err(MobileHttpResponse::bad_request(format!(
+                            "invalid content-length: {err}"
+                        )));
+                    }
+                };
+                if let Some(prev) = content_length
+                    && prev != parsed
+                {
+                    return Err(MobileHttpResponse::bad_request(
+                        "conflicting content-length",
+                    ));
+                }
+                content_length = Some(parsed);
+            }
+            headers.insert(key, val);
         }
     }
 
-    let len = headers
-        .get("content-length")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(MOBILE_MAX_BODY_BYTES);
+    let len = content_length.unwrap_or(0);
+    if len > MOBILE_MAX_BODY_BYTES {
+        return Err(MobileHttpResponse::json(
+            413,
+            &serde_json::json!({
+                "error": "payload_too_large",
+                "max_bytes": MOBILE_MAX_BODY_BYTES,
+            }),
+        ));
+    }
     let mut body = vec![0u8; len];
-    if len > 0 {
-        reader.read_exact(&mut body).ok()?;
+    if len > 0 && reader.read_exact(&mut body).is_err() {
+        return Err(MobileHttpResponse::bad_request("incomplete request body"));
     }
 
-    Some(MobileHttpRequest {
+    Ok(Some(MobileHttpRequest {
         method,
         target,
         headers,
         body,
-    })
+    }))
 }
