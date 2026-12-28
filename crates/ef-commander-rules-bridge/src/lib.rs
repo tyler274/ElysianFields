@@ -8,6 +8,7 @@
 
 pub mod bridge;
 pub mod combat;
+pub mod cr602_modal_mana;
 pub mod mana;
 pub mod rules_action_and_priority_bounds;
 pub mod stack;
@@ -24,6 +25,12 @@ pub use combat::{
     AttackerDecl, BlockerOrder, CombatKeyword, CombatRuleError, CreatureCombatSnapshot,
     MultiBlockerCombatResult, PlayerCombatHit, resolve_multi_blocker_combat, validate_attackers,
     validate_blocker_orders,
+};
+pub use cr602_modal_mana::BridgeAbilityQuery;
+pub use ef_mtg_rules::layers::{
+    CommanderReplacementDecision, LayerCycleBreak, LayerDependencyEdge, LayerOrderPlan,
+    OrderedReplacementEntry, ReplacementCategory, ReplacementChainOutcome, ReplacementChoiceStep,
+    ReplacementDestination,
 };
 pub use mana::{
     CastCostRequest, CostModifier, MAX_FLEX_SOLVER_BRANCHES, ManaCost, ManaSolverError, ManaSymbol,

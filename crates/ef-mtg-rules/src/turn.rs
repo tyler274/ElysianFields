@@ -306,3 +306,124 @@ impl PriorityState {
         PriorityOutcome::NextPlayer(next)
     }
 }
+
+/// Hard cap on pending LIFO extra turns (CR 500.7).
+pub const MAX_EXTRA_TURNS: usize = 64;
+
+/// Deterministic LIFO Extra Turn scheduler (CR 500.7: most recently created extra turn first).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraTurnQueue {
+    stack: Vec<PlayerId>,
+}
+
+impl ExtraTurnQueue {
+    /// Creates an empty extra-turn queue.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Number of queued extra turns awaiting execution.
+    #[must_use]
+    pub fn pending_count(&self) -> usize {
+        self.stack.len()
+    }
+
+    /// Schedules an extra turn for `player` on top of the LIFO stack.
+    ///
+    /// Returns `false` if the queue has reached `MAX_EXTRA_TURNS`.
+    pub fn schedule_extra_turn(&mut self, player: PlayerId) -> bool {
+        if self.stack.len() >= MAX_EXTRA_TURNS {
+            return false;
+        }
+        self.stack.push(player);
+        true
+    }
+
+    /// Returns the player who takes the next turn: pops the most recently scheduled extra
+    /// turn if present, otherwise returns `normal_next`.
+    pub fn next_turn_player(&mut self, normal_next: PlayerId) -> PlayerId {
+        self.stack.pop().unwrap_or(normal_next)
+    }
+
+    /// Removes all queued extra turns belonging to an eliminated player.
+    pub fn remove_player(&mut self, player: PlayerId) {
+        self.stack.retain(|&p| p != player);
+    }
+
+    /// Clears all pending extra turns.
+    pub fn clear(&mut self) {
+        self.stack.clear();
+    }
+}
+
+/// Hard cap on nested turn-control overrides per player (CR 718).
+pub const MAX_TURN_CONTROLLERS: usize = 32;
+
+/// Single CR 718 turn-control override entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnControlOverride {
+    pub target_player: PlayerId,
+    pub controller: PlayerId,
+}
+
+/// Deterministic stack of CR 718 turn-control overrides (latest override wins; cleared at EOT).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnControlStack {
+    overrides: Vec<TurnControlOverride>,
+}
+
+impl TurnControlStack {
+    /// Creates an empty turn-control stack.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Number of active override entries.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.overrides.len()
+    }
+
+    /// Returns `true` when no turn-control overrides are active.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.overrides.is_empty()
+    }
+
+    /// Pushes a CR 718 turn-control override for `target_player` controlled by `controller`.
+    ///
+    /// Returns `false` if the stack has reached `MAX_TURN_CONTROLLERS`.
+    pub fn push_turn_controller(&mut self, target_player: PlayerId, controller: PlayerId) -> bool {
+        if self.overrides.len() >= MAX_TURN_CONTROLLERS {
+            return false;
+        }
+        self.overrides.push(TurnControlOverride {
+            target_player,
+            controller,
+        });
+        true
+    }
+
+    /// Returns the effective decision-maker for `target_player` (latest override wins).
+    #[must_use]
+    pub fn effective_controller(&self, target_player: PlayerId) -> PlayerId {
+        self.overrides
+            .iter()
+            .rev()
+            .find(|o| o.target_player == target_player)
+            .map_or(target_player, |o| o.controller)
+    }
+
+    /// Cleans up all CR 718 overrides targeting `target_player` at end of turn.
+    pub fn end_turn_cleanup(&mut self, target_player: PlayerId) {
+        self.overrides.retain(|o| o.target_player != target_player);
+    }
+
+    /// Removes overrides involving an eliminated player (either as target or controller).
+    pub fn remove_player(&mut self, player: PlayerId) {
+        self.overrides
+            .retain(|o| o.target_player != player && o.controller != player);
+    }
+}

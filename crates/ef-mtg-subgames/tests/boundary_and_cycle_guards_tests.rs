@@ -173,5 +173,5 @@ fn replacement_dag_is_order_independent_detects_cycles_and_enforces_budget() {
             remaining_nodes: vec![1, 2],
         }
     );
-    assert_eq!(SUBGAME_GUARDS_KANI_HARNESS_COUNT, 2);
+    assert_eq!(SUBGAME_GUARDS_KANI_HARNESS_COUNT, 3);
 }

@@ -12,6 +12,7 @@ use ef_mtg_importer::{
 use ef_mtg_oracle::{CardLayout, compile_oracle_text};
 use serde::{Deserialize, Serialize};
 
+use crate::catalog_shard_and_lookup_bounds::MAX_LOOKUP_PAGE_LEN;
 use crate::generator::{
     CANONICAL_AUDIT_CARD_COUNT, CANONICAL_CHUNK_SIZE, generate_catalog_chunk, seed_archetype_cards,
 };
@@ -190,7 +191,7 @@ pub fn run_catalog_scale_audit(
     ratchet: &CatalogRatchet,
 ) -> CatalogScaleReport {
     let started = Timer::start();
-    let effective_chunk = chunk_size.max(1);
+    let effective_chunk = chunk_size.clamp(1, MAX_LOOKUP_PAGE_LEN);
 
     // Exercise the streaming MTGJSON AtomicCards loader directly against the
     // committed ef-mtg-bulk archetype corpus.
@@ -222,7 +223,7 @@ pub fn run_catalog_scale_audit(
     let mut covered_layouts: BTreeSet<CardLayout> = BTreeSet::new();
     let mut covered_families: BTreeSet<MechanicBindingKind> = BTreeSet::new();
     let mut outlier_agg = OutlierAggregator::new();
-    let mut chunk_digests = Vec::with_capacity(total_cards.div_ceil(effective_chunk));
+    let mut chunk_digests = Vec::with_capacity(total_cards.div_ceil(effective_chunk).min(1_024));
 
     let mut stream_hasher = Fnv1a64::new();
     let mut clean_parse_count = 0usize;

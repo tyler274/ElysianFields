@@ -30,9 +30,9 @@ struct LayoutTemplate {
 }
 
 /// Ordered template bank covering all 23 official [`CardLayout`] variants and
-/// all 12 `MechanicBindingKind` families (including intentional P0–P3 outliers).
+/// all 12 `MechanicBindingKind` families (including intentional P0-P3 outliers).
 const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
-    // 1. Normal — Trigger + ManaAbility
+    // 1. Normal - Trigger + ManaAbility
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Astral Relay Beacon",
@@ -46,11 +46,11 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &[],
     },
-    // 2. Normal — TapAbility + Trigger
+    // 2. Normal - TapAbility + Trigger
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Starchart Surveyor",
-        type_line: "Creature — Human Scout",
+        type_line: "Creature \u{2014} Human Scout",
         mana_cost: Some("{1}{U}"),
         oracle_text: "{T}: Draw a card, then discard a card.\nWhenever you draw your second card each turn, put a +1/+1 counter on this creature.",
         back_face: None,
@@ -60,11 +60,11 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &[],
     },
-    // 3. Normal — AuraOrEquipment + ContinuousLayer
+    // 3. Normal - AuraOrEquipment + ContinuousLayer
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Starlight Greaves",
-        type_line: "Artifact — Equipment",
+        type_line: "Artifact \u{2014} Equipment",
         mana_cost: Some("{2}"),
         oracle_text: "Equipped creature gets +2/+1 and has haste.\nEquip {2}",
         back_face: None,
@@ -74,7 +74,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &["Equip"],
     },
-    // 4. Normal — AltCost (Flashback)
+    // 4. Normal - AltCost (Flashback)
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Echoing Recall",
@@ -88,11 +88,11 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &["Flashback"],
     },
-    // 5. Normal — ReplacementEffect + AuraOrEquipment
+    // 5. Normal - ReplacementEffect + AuraOrEquipment
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Aegis Veil Ward",
-        type_line: "Enchantment — Aura",
+        type_line: "Enchantment \u{2014} Aura",
         mana_cost: Some("{1}{W}"),
         oracle_text: "If damage would be dealt to enchanted creature, prevent that damage instead.",
         back_face: None,
@@ -102,7 +102,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &["Enchant"],
     },
-    // 6. Normal — P2 Subgame outlier
+    // 6. Normal - P2 Subgame outlier
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Infinite Tale",
@@ -116,7 +116,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &[],
     },
-    // 7. Normal — P0 Restart game outlier
+    // 7. Normal - P0 Restart game outlier
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Temporal Reset Engine",
@@ -130,7 +130,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
         defense: None,
         keywords: &[],
     },
-    // 8. Normal — P3 Coin flip outlier
+    // 8. Normal - P3 Coin flip outlier
     LayoutTemplate {
         layout: CardLayout::Normal,
         stem: "Tidebreaker Wager",
@@ -176,12 +176,12 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Flip,
         stem: "Lantern Fox",
-        type_line: "Creature — Fox Monk",
+        type_line: "Creature \u{2014} Fox Monk",
         mana_cost: Some("{2}{W}"),
         oracle_text: "Whenever you cast a Spirit spell, gain 1 life.",
         back_face: Some((
             "Lantern Ascendant",
-            "Legendary Creature — Fox Spirit",
+            "Legendary Creature \u{2014} Fox Spirit",
             "Flying\n{T}: Add {W}.",
         )),
         power: Some("2"),
@@ -194,12 +194,12 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::TransformDfc,
         stem: "Cinderframe Pilot // Complete Ignition",
-        type_line: "Legendary Creature — Soldier",
+        type_line: "Legendary Creature \u{2014} Soldier",
         mana_cost: Some("{2}{R}"),
         oracle_text: "When this creature attacks, transform it.",
         back_face: Some((
             "Complete Ignition",
-            "Legendary Creature — Elemental",
+            "Legendary Creature \u{2014} Elemental",
             "Haste\nDeal 2 damage to each opponent.",
         )),
         power: Some("3"),
@@ -226,12 +226,12 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Adventure,
         stem: "Trailhead Knight // Quick Survey",
-        type_line: "Creature — Human Knight",
+        type_line: "Creature \u{2014} Human Knight",
         mana_cost: Some("{1}{W}"),
         oracle_text: "Vigilance\nFirst strike",
         back_face: Some((
             "Quick Survey",
-            "Instant — Adventure",
+            "Instant \u{2014} Adventure",
             "Scry 2, then draw a card.",
         )),
         power: Some("2"),
@@ -244,12 +244,12 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Meld,
         stem: "Fragment of Concord",
-        type_line: "Artifact Creature — Construct",
+        type_line: "Artifact Creature \u{2014} Construct",
         mana_cost: Some("{3}"),
         oracle_text: "At the beginning of your upkeep, you gain 1 life.",
         back_face: Some((
             "Lattice Sovereign",
-            "Legendary Artifact Creature — Construct",
+            "Legendary Artifact Creature \u{2014} Construct",
             "Flying\nVigilance",
         )),
         power: Some("2"),
@@ -262,7 +262,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Leveler,
         stem: "Academy Initiate",
-        type_line: "Creature — Human Wizard",
+        type_line: "Creature \u{2014} Human Wizard",
         mana_cost: Some("{1}{U}"),
         oracle_text: "Level up {2}\n{T}: Draw a card.",
         back_face: None,
@@ -276,9 +276,9 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Saga,
         stem: "Chronicle of Jarilo",
-        type_line: "Enchantment — Saga",
+        type_line: "Enchantment \u{2014} Saga",
         mana_cost: Some("{1}{W}"),
-        oracle_text: "I — Search your library for a Plains card.\nII — Creatures you control get +1/+1 until end of turn.",
+        oracle_text: "I \u{2014} Search your library for a Plains card.\nII \u{2014} Creatures you control get +1/+1 until end of turn.",
         back_face: None,
         power: None,
         toughness: None,
@@ -290,7 +290,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Class,
         stem: "Scholar Class",
-        type_line: "Enchantment — Class",
+        type_line: "Enchantment \u{2014} Class",
         mana_cost: Some("{1}{U}"),
         oracle_text: "Whenever you draw a card, gain 1 life.",
         back_face: None,
@@ -304,7 +304,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Case,
         stem: "Case of the Brass Lock",
-        type_line: "Enchantment — Case",
+        type_line: "Enchantment \u{2014} Case",
         mana_cost: Some("{2}{B}"),
         oracle_text: "When this Case enters, draw a card.\nAt the beginning of your end step, you lose 1 life.",
         back_face: None,
@@ -318,10 +318,10 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Room,
         stem: "Observatory // Vault",
-        type_line: "Enchantment — Room",
+        type_line: "Enchantment \u{2014} Room",
         mana_cost: Some("{1}{U}"),
         oracle_text: "When you unlock this door, scry 2.",
-        back_face: Some(("Vault", "Enchantment — Room", "{T}: Add {C}.")),
+        back_face: Some(("Vault", "Enchantment \u{2014} Room", "{T}: Add {C}.")),
         power: None,
         toughness: None,
         loyalty: None,
@@ -332,7 +332,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Prototype,
         stem: "Clockwork Behemoth",
-        type_line: "Artifact Creature — Construct",
+        type_line: "Artifact Creature \u{2014} Construct",
         mana_cost: Some("{7}"),
         oracle_text: "Prototype {2}{G}\nTrample",
         back_face: None,
@@ -346,7 +346,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Mutate,
         stem: "Reef Symbiote",
-        type_line: "Creature — Beast",
+        type_line: "Creature \u{2014} Beast",
         mana_cost: Some("{3}{G}"),
         oracle_text: "Mutate {1}{G}{U}\nWhenever this creature mutates, destroy target artifact.",
         back_face: None,
@@ -360,7 +360,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Planeswalker,
         stem: "Trailblaze Archivist",
-        type_line: "Legendary Planeswalker — Archivist",
+        type_line: "Legendary Planeswalker \u{2014} Archivist",
         mana_cost: Some("{2}{U}{W}"),
         oracle_text: "+1: Scry 1.\n-2: Draw a card.",
         back_face: None,
@@ -374,7 +374,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Battle,
         stem: "Invasion of Belobog",
-        type_line: "Battle — Siege",
+        type_line: "Battle \u{2014} Siege",
         mana_cost: Some("{3}{R}"),
         oracle_text: "When this Battle enters, it deals 3 damage to any target.",
         back_face: Some((
@@ -420,7 +420,7 @@ const LAYOUT_TEMPLATES: &[LayoutTemplate] = &[
     LayoutTemplate {
         layout: CardLayout::Plane,
         stem: "Fields of Glass",
-        type_line: "Plane — Mirror",
+        type_line: "Plane \u{2014} Mirror",
         mana_cost: None,
         oracle_text: "Whenever a player casts a spell, that player gains 1 life.",
         back_face: None,

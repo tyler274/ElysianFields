@@ -923,10 +923,9 @@ impl CommanderRulesBridge {
         }
 
         if perm.is_commander
-            && matches!(
-                destination,
-                ZoneKind::Graveyard | ZoneKind::Exile | ZoneKind::Hand | ZoneKind::Library
-            )
+            && let Some(dest) = zone_to_replacement_destination(destination)
+            && ef_mtg_rules::layers::commander_zone_change_replacement(perm.owner, dest, true)
+                .redirected_to_command_zone
         {
             return Some(self.emit_command_zone_choice(
                 object_id,
@@ -958,7 +957,8 @@ impl CommanderRulesBridge {
         choice
     }
 
-    /// Resolves a pending CR 903.9a owner decision (`MoveToCommandZone` vs `StayInZone`).
+    /// Resolves a pending CR 903.9a/b owner decision (`MoveToCommandZone` vs `StayInZone`)
+    /// via `ef_mtg_rules::layers::commander_zone_change_replacement`.
     pub fn resolve_command_zone_choice(
         &mut self,
         choice_id: u64,
@@ -973,7 +973,16 @@ impl CommanderRulesBridge {
         };
         let choice = self.pending_command_choices.remove(pos);
 
-        if decision == CommandZoneDecision::MoveToCommandZone {
+        let redirected = zone_to_replacement_destination(choice.destination).is_some_and(|dest| {
+            ef_mtg_rules::layers::commander_zone_change_replacement(
+                choice.owner,
+                dest,
+                decision == CommandZoneDecision::MoveToCommandZone,
+            )
+            .redirected_to_command_zone
+        });
+
+        if redirected {
             if let Some(p) = self.players.get_mut(&choice.owner) {
                 match choice.destination {
                     ZoneKind::Graveyard => p.graveyard.retain(|&id| id != choice.commander_id),
@@ -990,6 +999,106 @@ impl CommanderRulesBridge {
         } else {
             Ok(choice.destination)
         }
+    }
+
+    /// Evaluates CR 903.9a/b commander zone-change replacement routing for a battlefield
+    /// permanent without mutating bridge state.
+    #[must_use]
+    pub fn evaluate_commander_zone_replacement(
+        &self,
+        commander_id: ObjectId,
+        destination: ZoneKind,
+        owner_chooses_command_zone: bool,
+    ) -> Option<ef_mtg_rules::layers::CommanderReplacementDecision> {
+        let perm = self.permanents.get(&commander_id)?;
+        if !perm.is_commander {
+            return None;
+        }
+        let dest = zone_to_replacement_destination(destination)?;
+        Some(ef_mtg_rules::layers::commander_zone_change_replacement(
+            perm.owner,
+            dest,
+            owner_chooses_command_zone,
+        ))
+    }
+
+    /// Evaluates CR 613.8 dependency-aware continuous effects against a bridge permanent.
+    pub fn evaluate_permanent_layers_cr613(
+        &self,
+        object_id: ObjectId,
+        effects: &[ef_mtg_rules::layers::ContinuousEffect],
+        explicit_edges: &[ef_mtg_rules::layers::LayerDependencyEdge],
+        skip_if_source_stripped: bool,
+    ) -> Result<
+        (
+            ef_mtg_rules::layers::EffectiveCharacteristics,
+            ef_mtg_rules::layers::LayerOrderPlan,
+        ),
+        BridgeError,
+    > {
+        let perm = self
+            .permanents
+            .get(&object_id)
+            .ok_or(BridgeError::UnknownPermanent(object_id))?;
+        let (power, toughness) = self
+            .effective_stats(object_id)
+            .unwrap_or((perm.base_power, perm.base_toughness));
+        let type_name = match perm.kind {
+            HostKind::Creature => "Creature",
+            HostKind::Land => "Land",
+            HostKind::Other => "Permanent",
+        };
+        let keywords: BTreeSet<ef_mtg_rules::KeywordAbility> = self
+            .effective_keywords(object_id)
+            .into_iter()
+            .filter_map(map_combat_keyword_to_rules)
+            .collect();
+        let base = ef_mtg_rules::layers::BaseCharacteristics {
+            object_id: perm.object_id,
+            name: perm.name.clone(),
+            controller: perm.controller,
+            types: vec![type_name.to_owned()],
+            colors: ef_mtg_rules::ColorIdentity::EMPTY,
+            keywords,
+            power,
+            toughness,
+            counters: BTreeMap::new(),
+            text_tags: Vec::new(),
+        };
+        Ok(ef_mtg_rules::layers::evaluate_layers_with_dependencies(
+            &base,
+            effects,
+            explicit_edges,
+            skip_if_source_stripped,
+        ))
+    }
+
+    /// Topologically sorts CR 613 continuous effects using `ef_mtg_rules::layers`.
+    #[must_use]
+    pub fn sort_layer_effects_cr613(
+        effects: &[ef_mtg_rules::layers::ContinuousEffect],
+        explicit_edges: &[ef_mtg_rules::layers::LayerDependencyEdge],
+    ) -> ef_mtg_rules::layers::LayerOrderPlan {
+        ef_mtg_rules::layers::sort_layer_effects_with_dependencies(effects, explicit_edges)
+    }
+
+    /// Resolves a CR 614-616 replacement effect chain for a pod event deterministically.
+    #[must_use]
+    pub fn resolve_replacement_chain_cr614_616(
+        &self,
+        affected_player: PlayerId,
+        initial_destination: ef_mtg_rules::layers::ReplacementDestination,
+        candidates: &[ef_mtg_rules::layers::OrderedReplacementEntry],
+        player_choice_queue: &[u64],
+        already_applied: &BTreeSet<u64>,
+    ) -> ef_mtg_rules::layers::ReplacementChainOutcome {
+        ef_mtg_rules::layers::resolve_replacement_chain(
+            affected_player,
+            initial_destination,
+            candidates,
+            player_choice_queue,
+            already_applied,
+        )
     }
 
     /// Returns effective `(power, toughness)` of a permanent including attachment bonuses.
@@ -1423,5 +1532,40 @@ impl CommanderRulesBridge {
             .values()
             .filter(|a| a.kind == AttachmentKind::Aura)
             .count()
+    }
+}
+
+const fn zone_to_replacement_destination(
+    zone: ZoneKind,
+) -> Option<ef_mtg_rules::layers::ReplacementDestination> {
+    use ef_mtg_rules::layers::ReplacementDestination;
+    match zone {
+        ZoneKind::Battlefield => Some(ReplacementDestination::Battlefield),
+        ZoneKind::Graveyard => Some(ReplacementDestination::Graveyard),
+        ZoneKind::Exile => Some(ReplacementDestination::Exile),
+        ZoneKind::Hand => Some(ReplacementDestination::Hand),
+        ZoneKind::Library => Some(ReplacementDestination::Library),
+        ZoneKind::Command => Some(ReplacementDestination::CommandZone),
+        ZoneKind::Stack => None,
+    }
+}
+
+const fn map_combat_keyword_to_rules(kw: CombatKeyword) -> Option<ef_mtg_rules::KeywordAbility> {
+    use ef_mtg_rules::KeywordAbility;
+    match kw {
+        CombatKeyword::Flying => Some(KeywordAbility::Flying),
+        CombatKeyword::Reach => Some(KeywordAbility::Reach),
+        CombatKeyword::Menace => Some(KeywordAbility::Menace),
+        CombatKeyword::Trample => Some(KeywordAbility::Trample),
+        CombatKeyword::Deathtouch => Some(KeywordAbility::Deathtouch),
+        CombatKeyword::FirstStrike => Some(KeywordAbility::FirstStrike),
+        CombatKeyword::Lifelink => Some(KeywordAbility::Lifelink),
+        CombatKeyword::Vigilance => Some(KeywordAbility::Vigilance),
+        CombatKeyword::Haste => Some(KeywordAbility::Haste),
+        CombatKeyword::Defender => Some(KeywordAbility::Defender),
+        CombatKeyword::DoubleStrike
+        | CombatKeyword::Indestructible
+        | CombatKeyword::Hexproof
+        | CombatKeyword::Ward(_) => None,
     }
 }

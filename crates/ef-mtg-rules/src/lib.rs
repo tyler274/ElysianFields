@@ -11,10 +11,12 @@ pub mod autopass_and_token_scale_guards;
 pub mod combat;
 pub mod commander;
 pub mod dfc;
+pub mod extended_mechanics;
 pub mod ids;
 pub mod layers;
 pub mod mana;
 pub mod planeswalker;
+pub mod random_and_choices;
 pub mod saga;
 pub mod stack;
 pub mod state;
@@ -44,16 +46,24 @@ pub use commander::{
     CommanderTracker, DeckValidationError, LETHAL_COMMANDER_DAMAGE, validate_commander_deck,
 };
 pub use dfc::{DfcFace, DfcFaceSpec, DfcState, TransformOutcome, transform_permanent};
+pub use extended_mechanics::{BattleCardState, BlinkOutcome, BlitzedMarker, ExiledCounterMap};
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
     BaseCharacteristics, ContinuousEffect, EffectModification, EffectiveCharacteristics, Layer,
     PtSublayer, evaluate_layers,
 };
-pub use mana::{Color, ColorIdentity, ManaCost, ManaError, ManaPool, ManaSymbol, ManaUnit};
+pub use mana::{
+    Color, ColorIdentity, ManaAutoPaymentPolicy, ManaCost, ManaError, ManaPool, ManaSymbol,
+    ManaUnit,
+};
 pub use planeswalker::{
-    LoyaltyAbilitySpec, LoyaltyActivationContext, LoyaltyActivationError, LoyaltyChangeOutcome,
-    PlaneswalkerState, PlaneswalkerZeroLoyaltySba, RULE_PLANESWALKER_ZERO_LOYALTY,
-    apply_planeswalker_zero_loyalty_sbas, check_planeswalker_zero_loyalty_sbas,
+    EmblemDescriptor, EmblemRegistry, LoyaltyAbilitySpec, LoyaltyActivationContext,
+    LoyaltyActivationError, LoyaltyChangeOutcome, PlaneswalkerState, PlaneswalkerZeroLoyaltySba,
+    RULE_PLANESWALKER_ZERO_LOYALTY, apply_planeswalker_zero_loyalty_sbas,
+    check_planeswalker_zero_loyalty_sbas,
+};
+pub use random_and_choices::{
+    ChoiceAmountQueue, DEFAULT_DIE_ROLL_SEED, DayNightState, DieRollQueue, MAX_QUEUED_OVERRIDES,
 };
 pub use saga::{
     RULE_SAGA_SACRIFICE, SagaChapterTrigger, SagaSacrificeSba, SagaState,

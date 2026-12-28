@@ -350,7 +350,7 @@ pub struct StaticLayerEffect {
     pub raw_rule: String,
 }
 
-/// Replacement or prevention pattern family (CR 614–616).
+/// Replacement or prevention pattern family (CR 614-616).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplacementKind {
@@ -378,7 +378,7 @@ pub enum ReplacementKind {
     GenericInstead,
 }
 
-/// Structured replacement or prevention effect template (CR 614–616).
+/// Structured replacement or prevention effect template (CR 614-616).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplacementTemplate {
     /// Classified replacement/prevention family.
@@ -431,7 +431,7 @@ pub struct ModalMode {
     pub compiled_effect: Box<CompiledEffectSummary>,
 }
 
-/// Modal choice specification (`Choose one — • ...`, CR 700.2).
+/// Modal choice specification (`Choose one - * ...`, CR 700.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModalChoice {
     /// Header selection instruction (for example, `"Choose one"`).
@@ -516,7 +516,7 @@ pub enum CompiledRule {
         /// Compiler confidence in basis points (`0..=10_000`).
         confidence_bps: u32,
     },
-    /// Replacement or prevention effect (CR 614–616).
+    /// Replacement or prevention effect (CR 614-616).
     Replacement {
         /// Structured replacement template.
         template: ReplacementTemplate,

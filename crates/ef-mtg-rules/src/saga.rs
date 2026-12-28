@@ -6,12 +6,15 @@
 //! - CR 714.3a: A Saga enters the battlefield with a lore counter on it.
 //! - CR 714.3b: As a player's precombat main phase begins, that player puts a lore counter on
 //!   each Saga they control (turn-based action).
+//! - CR 714.3 / CR 702.155: A Saga with Read Ahead may enter with `1..=final_chapter` lore
+//!   counters, triggering only the chosen chapter and skipping earlier chapters.
 //! - CR 704.5s / CR 714.4: Once lore counters meet or exceed the final chapter number and no
 //!   chapter ability sourced by the Saga remains on the stack, its controller sacrifices it.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::ids::{ObjectId, PlayerId};
 use crate::state::GameState;
@@ -19,6 +22,42 @@ use crate::turn::Phase;
 
 /// Comprehensive Rules citation for final-chapter Saga sacrifice SBA.
 pub const RULE_SAGA_SACRIFICE: &str = "CR 704.5s / CR 714.4";
+
+/// Comprehensive Rules citation for Saga Read Ahead initial-chapter entry.
+pub const RULE_SAGA_READ_AHEAD: &str = "CR 714.3 / CR 702.155";
+
+/// Typed validation errors for Saga Read Ahead entry (CR 714.3 / CR 702.155).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Error)]
+pub enum SagaError {
+    /// Saga definition has zero chapters and cannot enter with Read Ahead.
+    #[error("saga has zero chapters and cannot select a read ahead chapter")]
+    EmptySagaChapters,
+    /// Chosen Read Ahead chapter is outside `1..=chapter_count`.
+    #[error("read ahead chapter {chosen} is out of range for saga with {chapter_count} chapters")]
+    InvalidReadAheadChapter {
+        /// Invalid chapter chosen by the controller.
+        chosen: u32,
+        /// Final chapter numeral printed on the Saga.
+        chapter_count: u32,
+    },
+    /// Read Ahead may only be chosen as the Saga enters with zero existing lore counters.
+    #[error("read ahead requires zero existing lore counters, found {current_lore}")]
+    AlreadyEntered {
+        /// Existing lore counter count on the Saga.
+        current_lore: u32,
+    },
+}
+
+/// Outcome of entering the battlefield with Read Ahead (CR 714.3 / CR 702.155).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadAheadEntryOutcome {
+    /// Single chapter trigger emitted for the chosen initial chapter.
+    pub triggered: SagaChapterTrigger,
+    /// Earlier chapters strictly less than the chosen chapter that were skipped.
+    pub skipped_chapters: Vec<u32>,
+    /// Comprehensive Rules citation (`"CR 714.3 / CR 702.155"`).
+    pub rule: &'static str,
+}
 
 /// Emitted chapter trigger produced when lore counters advance on a Saga (CR 714.2b).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +167,54 @@ impl SagaState {
         controller: PlayerId,
     ) -> Vec<SagaChapterTrigger> {
         self.advance_lore(object_id, controller, 1)
+    }
+
+    /// Enters the battlefield using Read Ahead (CR 714.3 / CR 702.155), placing
+    /// `initial_chapter` lore counters (`1..=chapter_count`), triggering only that
+    /// chapter, and skipping earlier chapters `1..initial_chapter`.
+    ///
+    /// Sets `final_chapter_on_stack = true` when `initial_chapter == chapter_count`
+    /// so CR 704.5s / CR 714.4 will not sacrifice the Saga before that final chapter
+    /// leaves the stack.
+    pub fn enter_with_read_ahead(
+        &mut self,
+        object_id: ObjectId,
+        controller: PlayerId,
+        initial_chapter: u32,
+    ) -> Result<ReadAheadEntryOutcome, SagaError> {
+        if self.chapter_count == 0 {
+            return Err(SagaError::EmptySagaChapters);
+        }
+        if self.lore_counters > 0 {
+            return Err(SagaError::AlreadyEntered {
+                current_lore: self.lore_counters,
+            });
+        }
+        if initial_chapter == 0 || initial_chapter > self.chapter_count {
+            return Err(SagaError::InvalidReadAheadChapter {
+                chosen: initial_chapter,
+                chapter_count: self.chapter_count,
+            });
+        }
+
+        self.lore_counters = initial_chapter;
+        let triggered = SagaChapterTrigger {
+            object_id,
+            controller,
+            chapter: initial_chapter,
+            label: self.chapter_label(initial_chapter),
+        };
+        if initial_chapter == self.chapter_count {
+            self.final_chapter_on_stack = true;
+        }
+        self.triggered_chapters.push(triggered.clone());
+        let skipped_chapters = (1..initial_chapter).collect();
+
+        Ok(ReadAheadEntryOutcome {
+            triggered,
+            skipped_chapters,
+            rule: RULE_SAGA_READ_AHEAD,
+        })
     }
 
     /// Adds one lore counter as the controller's precombat main phase begins (CR 714.3b).

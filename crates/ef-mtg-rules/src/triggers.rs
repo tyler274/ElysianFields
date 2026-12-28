@@ -4,11 +4,14 @@
 //! typed replacement/prevention effect application (including Commander death/exile
 //! redirection to the command zone under CR 903.9a).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::combat::CommanderStatus;
 use crate::ids::{AbilityId, ObjectId, PlayerId};
 use crate::stack::{Stack, StackItem, StackItemKind};
+use crate::state::GameState;
 use crate::turn::TurnOrder;
 use crate::zones::ZoneKind;
 
@@ -330,4 +333,239 @@ pub fn apply_commander_hand_or_library_replacement(
         },
         _ => ReplacementOutcome::Unchanged(event),
     }
+}
+
+/// Deterministic turn-scoped event counters for CR 603 intervening-if checks,
+/// Morbid, Raid, Storm count, and life-loss/damage-dealt watchers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnWatchers {
+    /// Number of creatures that died this turn (CR 700.4; powers Morbid).
+    pub creatures_died_this_turn: u32,
+    /// Players who declared at least one attacker this turn (powers Raid).
+    pub players_attacked_this_turn: BTreeSet<PlayerId>,
+    /// Total spells cast across all players this turn (powers Storm count).
+    pub spells_cast_total_this_turn: u32,
+    /// Per-player spells cast this turn.
+    pub spells_cast_by_player: BTreeMap<PlayerId, u32>,
+    /// Per-player noncreature spells cast this turn (powers Prowess/Flurry).
+    pub noncreature_spells_by_player: BTreeMap<PlayerId, u32>,
+    /// Cumulative life lost per player this turn (powers Bloodthirst/Spectacle).
+    pub life_lost_by_player: BTreeMap<PlayerId, u32>,
+    /// Cumulative damage dealt to each player this turn.
+    pub damage_dealt_to_player: BTreeMap<PlayerId, u32>,
+}
+
+impl TurnWatchers {
+    /// Creates an empty watcher state for a new turn.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Clears all turn-scoped counters when advancing to the next turn.
+    pub fn reset_for_new_turn(&mut self) {
+        self.creatures_died_this_turn = 0;
+        self.players_attacked_this_turn.clear();
+        self.spells_cast_total_this_turn = 0;
+        self.spells_cast_by_player.clear();
+        self.noncreature_spells_by_player.clear();
+        self.life_lost_by_player.clear();
+        self.damage_dealt_to_player.clear();
+    }
+
+    /// Records a creature dying (battlefield -> graveyard) this turn.
+    pub fn record_creature_died(&mut self) {
+        self.creatures_died_this_turn = self.creatures_died_this_turn.saturating_add(1);
+    }
+
+    /// Records a player declaring an attacker this turn.
+    pub fn record_player_attacked(&mut self, player: PlayerId) {
+        let _ = self.players_attacked_this_turn.insert(player);
+    }
+
+    /// Records a spell cast by `caster` this turn.
+    pub fn record_spell_cast(&mut self, caster: PlayerId, is_creature: bool) {
+        self.spells_cast_total_this_turn = self.spells_cast_total_this_turn.saturating_add(1);
+        let entry = self.spells_cast_by_player.entry(caster).or_insert(0);
+        *entry = entry.saturating_add(1);
+        if !is_creature {
+            let nc = self.noncreature_spells_by_player.entry(caster).or_insert(0);
+            *nc = nc.saturating_add(1);
+        }
+    }
+
+    /// Records `amount` life lost by `player` this turn.
+    pub fn record_life_lost(&mut self, player: PlayerId, amount: u32) {
+        if amount == 0 {
+            return;
+        }
+        let entry = self.life_lost_by_player.entry(player).or_insert(0);
+        *entry = entry.saturating_add(amount);
+    }
+
+    /// Records `amount` damage dealt to `player` this turn.
+    pub fn record_damage_dealt(&mut self, player: PlayerId, amount: u32) {
+        if amount == 0 {
+            return;
+        }
+        let entry = self.damage_dealt_to_player.entry(player).or_insert(0);
+        *entry = entry.saturating_add(amount);
+    }
+
+    /// Returns `true` if at least one creature died this turn (Morbid).
+    #[must_use]
+    pub const fn morbid_met(&self) -> bool {
+        self.creatures_died_this_turn > 0
+    }
+
+    /// Returns `true` if `player` attacked with a creature this turn (Raid).
+    #[must_use]
+    pub fn raid_met(&self, player: PlayerId) -> bool {
+        self.players_attacked_this_turn.contains(&player)
+    }
+
+    /// Returns Storm copy count for a spell currently being cast (`total_cast - 1`).
+    #[must_use]
+    pub const fn storm_copies_for_cast(&self) -> u32 {
+        self.spells_cast_total_this_turn.saturating_sub(1)
+    }
+
+    /// Returns total spells cast by `player` this turn.
+    #[must_use]
+    pub fn spells_cast_by(&self, player: PlayerId) -> u32 {
+        self.spells_cast_by_player
+            .get(&player)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Returns cumulative life lost by `player` this turn.
+    #[must_use]
+    pub fn life_lost_by(&self, player: PlayerId) -> u32 {
+        self.life_lost_by_player.get(&player).copied().unwrap_or(0)
+    }
+
+    /// Returns cumulative damage dealt to `player` this turn.
+    #[must_use]
+    pub fn damage_dealt_to(&self, player: PlayerId) -> u32 {
+        self.damage_dealt_to_player
+            .get(&player)
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
+/// Composable intervening-if predicate checked at trigger creation and resolution (CR 603.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InterveningIfCondition {
+    /// True iff at least one creature died this turn (Morbid).
+    Morbid,
+    /// True iff `player` attacked with at least one creature this turn (Raid).
+    Raid { player: PlayerId },
+    /// True iff total spells cast this turn is at least `min_spells`.
+    MinSpellsCastThisTurn(u32),
+    /// True iff `player` lost at least `min_amount` life this turn.
+    PlayerLostLifeThisTurn { player: PlayerId, min_amount: u32 },
+    /// True iff `player` currently has life `>= min_life`.
+    PlayerLifeAtLeast { player: PlayerId, min_life: i32 },
+    /// True iff `player` currently has life `<= max_life`.
+    PlayerLifeAtMost { player: PlayerId, max_life: i32 },
+    /// True iff `object_id` is still on the battlefield.
+    PermanentStillOnBattlefield(ObjectId),
+    /// Logical conjunction of all nested conditions.
+    All(Vec<InterveningIfCondition>),
+    /// Logical disjunction of nested conditions.
+    Any(Vec<InterveningIfCondition>),
+}
+
+/// Resolution verdict when checking an intervening-if trigger on resolution (CR 603.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InterveningIfResolution {
+    /// Condition still holds on resolution; execute trigger effect.
+    Resolve,
+    /// Condition ceased to hold before resolution; remove trigger without effect.
+    FizzledOnResolution,
+}
+
+/// Evaluates an intervening-if condition against live game state and turn watchers.
+#[must_use]
+pub fn evaluate_intervening_if(
+    condition: &InterveningIfCondition,
+    state: &GameState,
+    watchers: &TurnWatchers,
+) -> bool {
+    match condition {
+        InterveningIfCondition::Morbid => watchers.morbid_met(),
+        InterveningIfCondition::Raid { player } => watchers.raid_met(*player),
+        InterveningIfCondition::MinSpellsCastThisTurn(min_spells) => {
+            watchers.spells_cast_total_this_turn >= *min_spells
+        }
+        InterveningIfCondition::PlayerLostLifeThisTurn { player, min_amount } => {
+            watchers.life_lost_by(*player) >= *min_amount
+        }
+        InterveningIfCondition::PlayerLifeAtLeast { player, min_life } => state
+            .players
+            .get(player)
+            .is_some_and(|p| p.life >= *min_life),
+        InterveningIfCondition::PlayerLifeAtMost { player, max_life } => state
+            .players
+            .get(player)
+            .is_some_and(|p| p.life <= *max_life),
+        InterveningIfCondition::PermanentStillOnBattlefield(obj) => {
+            state.permanents.contains_key(obj)
+        }
+        InterveningIfCondition::All(items) => items
+            .iter()
+            .all(|item| evaluate_intervening_if(item, state, watchers)),
+        InterveningIfCondition::Any(items) => items
+            .iter()
+            .any(|item| evaluate_intervening_if(item, state, watchers)),
+    }
+}
+
+/// CR 603.4 trigger-creation check: returns `true` iff the trigger should be put on the stack.
+#[must_use]
+pub fn should_trigger_on_event(
+    condition: &InterveningIfCondition,
+    state: &GameState,
+    watchers: &TurnWatchers,
+) -> bool {
+    evaluate_intervening_if(condition, state, watchers)
+}
+
+/// CR 603.4 trigger-resolution check: returns [`InterveningIfResolution::Resolve`] iff
+/// the intervening-if condition still holds when the trigger attempts to resolve.
+#[must_use]
+pub fn resolve_triggered_with_intervening_if(
+    condition: &InterveningIfCondition,
+    state: &GameState,
+    watchers: &TurnWatchers,
+) -> InterveningIfResolution {
+    if evaluate_intervening_if(condition, state, watchers) {
+        InterveningIfResolution::Resolve
+    } else {
+        InterveningIfResolution::FizzledOnResolution
+    }
+}
+
+/// Filters simultaneous pending triggers through optional CR 603.4 intervening-if conditions.
+///
+/// Triggers with no matching entry in `conditions` pass through unconditionally.
+#[must_use]
+pub fn filter_pending_triggers_with_intervening_if(
+    triggers: Vec<PendingTrigger>,
+    conditions: &BTreeMap<AbilityId, InterveningIfCondition>,
+    state: &GameState,
+    watchers: &TurnWatchers,
+) -> Vec<PendingTrigger> {
+    triggers
+        .into_iter()
+        .filter(|trig| {
+            conditions
+                .get(&trig.ability_id)
+                .is_none_or(|cond| should_trigger_on_event(cond, state, watchers))
+        })
+        .collect()
 }

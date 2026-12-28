@@ -148,8 +148,8 @@ where
                                         ),
                                     });
                                 }
-                                cards_read += 1;
-                                faces_read += faces.len();
+                                cards_read = cards_read.saturating_add(1);
+                                faces_read = faces_read.saturating_add(faces.len());
                                 on_card(AtomicStreamCard {
                                     name: trimmed_name,
                                     faces,
@@ -320,6 +320,51 @@ pub fn atomic_card_to_raw_import(
     })
 }
 
+const MAX_STREAM_NESTING_DEPTH: usize = 64;
+const MAX_STREAM_STRING_BYTES: usize = 1024 * 1024;
+const MAX_STREAM_ENTRY_BYTES: usize = 4 * 1024 * 1024;
+
+fn push_bounded_byte(
+    out: &mut Vec<u8>,
+    byte: u8,
+    max_bytes: usize,
+    kind: &str,
+) -> Result<(), CatalogScaleError> {
+    if out.len() >= max_bytes {
+        return Err(CatalogScaleError::InvalidStream {
+            reason: format!("{kind} exceeded maximum size of {max_bytes} bytes"),
+        });
+    }
+    out.push(byte);
+    Ok(())
+}
+
+fn push_expected_closer(stack: &mut Vec<u8>, opener: u8) -> Result<(), CatalogScaleError> {
+    if stack.len() >= MAX_STREAM_NESTING_DEPTH {
+        return Err(CatalogScaleError::InvalidStream {
+            reason: format!("JSON nesting depth exceeded maximum of {MAX_STREAM_NESTING_DEPTH}"),
+        });
+    }
+    let closer = if opener == b'[' { b']' } else { b'}' };
+    stack.push(closer);
+    Ok(())
+}
+
+fn pop_matching_closer(stack: &mut Vec<u8>, byte: u8) -> Result<(), CatalogScaleError> {
+    match stack.pop() {
+        Some(expected) if expected == byte => Ok(()),
+        Some(expected) => Err(CatalogScaleError::InvalidStream {
+            reason: format!(
+                "mismatched JSON closing delimiter: expected '{}', got '{}'",
+                expected as char, byte as char
+            ),
+        }),
+        None => Err(CatalogScaleError::InvalidStream {
+            reason: format!("unexpected JSON closing delimiter '{}'", byte as char),
+        }),
+    }
+}
+
 fn describe_byte(byte: Option<u8>) -> String {
     match byte {
         Some(b) if b.is_ascii_graphic() => format!("'{}'", b as char),
@@ -433,7 +478,7 @@ impl<R: Read> JsonStreamScanner<R> {
                 reason: format!("expected '\"', got {}", describe_byte(open)),
             });
         }
-        out.push(b'"');
+        push_bounded_byte(out, b'"', MAX_STREAM_STRING_BYTES, "JSON string")?;
         let mut escaped = false;
         loop {
             let Some(b) = self.next_byte()? else {
@@ -441,7 +486,7 @@ impl<R: Read> JsonStreamScanner<R> {
                     reason: "unterminated JSON string".to_owned(),
                 });
             };
-            out.push(b);
+            push_bounded_byte(out, b, MAX_STREAM_STRING_BYTES, "JSON string")?;
             if escaped {
                 escaped = false;
             } else if b == b'\\' {
@@ -478,17 +523,17 @@ impl<R: Read> JsonStreamScanner<R> {
         }
         let mut out = Vec::with_capacity(512);
         out.push(b'[');
-        let mut depth = 1usize;
+        let mut stack = vec![b']'];
         let mut in_string = false;
         let mut escaped = false;
 
-        while depth > 0 {
+        while !stack.is_empty() {
             let Some(b) = self.next_byte()? else {
                 return Err(CatalogScaleError::InvalidStream {
                     reason: "unterminated JSON array in \"data\"".to_owned(),
                 });
             };
-            out.push(b);
+            push_bounded_byte(&mut out, b, MAX_STREAM_ENTRY_BYTES, "card face array")?;
             if in_string {
                 if escaped {
                     escaped = false;
@@ -500,10 +545,8 @@ impl<R: Read> JsonStreamScanner<R> {
             } else {
                 match b {
                     b'"' => in_string = true,
-                    b'[' | b'{' => depth += 1,
-                    b']' | b'}' => {
-                        depth -= 1;
-                    }
+                    b'[' | b'{' => push_expected_closer(&mut stack, b)?,
+                    b']' | b'}' => pop_matching_closer(&mut stack, b)?,
                     _ => {}
                 }
             }
@@ -523,11 +566,11 @@ impl<R: Read> JsonStreamScanner<R> {
             }
             Some(b'{' | b'[') => {
                 let open = self.next_byte()?.unwrap_or(b'{');
-                let mut depth = 1usize;
+                let mut stack = Vec::new();
+                push_expected_closer(&mut stack, open)?;
                 let mut in_string = false;
                 let mut escaped = false;
-                let _ = open;
-                while depth > 0 {
+                while !stack.is_empty() {
                     let Some(b) = self.next_byte()? else {
                         return Err(CatalogScaleError::InvalidStream {
                             reason: "unterminated nested JSON container".to_owned(),
@@ -544,8 +587,8 @@ impl<R: Read> JsonStreamScanner<R> {
                     } else {
                         match b {
                             b'"' => in_string = true,
-                            b'{' | b'[' => depth += 1,
-                            b'}' | b']' => depth -= 1,
+                            b'{' | b'[' => push_expected_closer(&mut stack, b)?,
+                            b'}' | b']' => pop_matching_closer(&mut stack, b)?,
                             _ => {}
                         }
                     }

@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::checkpoint::{CheckpointHasher, MultiSetIngestPlan, SetIngestStatus};
+use crate::manifest_entry_and_collector_bounds::MAX_SET_COLLECTOR_TOTAL;
 
 /// Errors emitted while validating checkpoints, running batches, or enforcing ratchets.
 #[derive(Debug, Error)]
@@ -259,8 +260,25 @@ pub fn run_multi_set_ingest_plan(
             continue;
         }
 
+        let max_cards = usize::try_from(MAX_SET_COLLECTOR_TOTAL).unwrap_or(usize::MAX);
+        if cards_total > max_cards {
+            return Err(IngestError::InvalidPlan {
+                reason: format!(
+                    "set `{set_code}` cards_total ({cards_total}) exceeds maximum {MAX_SET_COLLECTOR_TOTAL}"
+                ),
+            });
+        }
+
         let set_import = build_offline_set_import(&set_code, cards_total);
-        let remaining_cards = &set_import.cards[already_processed..cards_total];
+        let remaining_cards = set_import
+            .cards
+            .get(already_processed..cards_total)
+            .ok_or_else(|| IngestError::InvalidPlan {
+                reason: format!(
+                    "set `{set_code}` slice {already_processed}..{cards_total} out of bounds for {} cards",
+                    set_import.cards.len()
+                ),
+            })?;
         let newly_processed_cards = remaining_cards.len();
 
         let remaining_import = NormalizedSetImport {
@@ -332,7 +350,7 @@ pub fn run_multi_set_ingest_plan(
             SetIngestStatus::Completed,
         )?;
 
-        total_cards_processed += cards_total;
+        total_cards_processed = total_cards_processed.saturating_add(cards_total);
         coverage_sum += coverage_pct;
         lfs_total_bytes_to_upload = lfs_total_bytes_to_upload.saturating_add(lfs_bytes_to_upload);
         lfs_total_unchanged_oids = lfs_total_unchanged_oids.saturating_add(lfs_unchanged_oids);
@@ -463,7 +481,14 @@ fn build_offline_set_import(set_code: &str, cards_total: usize) -> NormalizedSet
     }
 }
 
-fn sanitize_set_slug(set_code: &str) -> String {
+/// Normalizes a set code into a lowercase ASCII path slug.
+///
+/// NOTE: This mapping is intentionally lossy and NOT injective: distinct set
+/// codes such as `"A/B"`, `"A.B"`, and `"A-B"` all map to `"a-b"`, and `"_"`
+/// collides with `"set-_"`. Callers using slugs as unique storage keys should
+/// disambiguate or reject colliding slugs before writing files.
+#[must_use]
+pub fn sanitize_set_slug(set_code: &str) -> String {
     let mut slug: String = set_code
         .chars()
         .map(|ch| {
@@ -490,7 +515,7 @@ fn build_synthetic_lfs_audit(
     let shared_frame_sha = sha256_hex(shared_frame_bytes);
     let shared_frame_size = shared_frame_bytes.len() as u64;
 
-    let mut entries = Vec::with_capacity(cards.len() + 1);
+    let mut entries = Vec::with_capacity(cards.len().saturating_add(1));
     entries.push(LfsAssetEntry {
         relative_path: format!("assets/generated_cards/{set_slug}/shared_frame.png"),
         size_bytes: shared_frame_size,

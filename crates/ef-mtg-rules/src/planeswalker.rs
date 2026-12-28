@@ -255,3 +255,181 @@ pub fn apply_planeswalker_zero_loyalty_sbas(
     }
     moved
 }
+
+/// Battle card subtypes (CR 310).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BattleSubtype {
+    /// Siege battle protected by an opponent (CR 310.11).
+    Siege,
+}
+
+/// Typed errors emitted by Battle state transitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum BattleError {
+    /// A Siege battle cannot be protected by its own controller (CR 310.11a).
+    #[error("siege protector {protector} cannot equal controller {controller}")]
+    ProtectorMatchesController {
+        controller: PlayerId,
+        protector: PlayerId,
+    },
+}
+
+/// Outcome returned when damage is dealt to a Battle (CR 310.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleDamageOutcome {
+    pub object_id: ObjectId,
+    pub previous_defense: u32,
+    pub remaining_defense: u32,
+    pub triggered_flip_cast: bool,
+}
+
+/// Tracks a Battle permanent's defense counters, protector, and flip trigger state (CR 310).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BattleState {
+    pub object_id: ObjectId,
+    pub subtype: BattleSubtype,
+    pub controller: PlayerId,
+    pub protector: PlayerId,
+    pub defense_counters: u32,
+    pub back_face_ready_to_cast: bool,
+}
+
+impl BattleState {
+    /// Creates a new Siege battle, rejecting `protector == controller` (CR 310.11a).
+    pub fn new_siege(
+        object_id: ObjectId,
+        controller: PlayerId,
+        protector: PlayerId,
+        starting_defense: u32,
+    ) -> Result<Self, BattleError> {
+        if protector == controller {
+            return Err(BattleError::ProtectorMatchesController {
+                controller,
+                protector,
+            });
+        }
+        Ok(Self {
+            object_id,
+            subtype: BattleSubtype::Siege,
+            controller,
+            protector,
+            defense_counters: starting_defense,
+            back_face_ready_to_cast: starting_defense == 0,
+        })
+    }
+
+    /// Returns `true` when defense counters have dropped to `0`.
+    #[must_use]
+    pub const fn defeated(&self) -> bool {
+        self.defense_counters == 0
+    }
+
+    /// Removes `damage` defense counters, flagging `back_face_ready_to_cast` on transition to `0`.
+    pub fn apply_damage(&mut self, damage: u32) -> BattleDamageOutcome {
+        let previous = self.defense_counters;
+        self.defense_counters = self.defense_counters.saturating_sub(damage);
+        let triggered_flip_cast = previous > 0 && self.defense_counters == 0;
+        if triggered_flip_cast {
+            self.back_face_ready_to_cast = true;
+        }
+        BattleDamageOutcome {
+            object_id: self.object_id,
+            previous_defense: previous,
+            remaining_defense: self.defense_counters,
+            triggered_flip_cast,
+        }
+    }
+
+    /// Updates the Siege protector, enforcing `new_protector != controller`.
+    pub fn change_protector(&mut self, new_protector: PlayerId) -> Result<(), BattleError> {
+        if new_protector == self.controller {
+            return Err(BattleError::ProtectorMatchesController {
+                controller: self.controller,
+                protector: new_protector,
+            });
+        }
+        self.protector = new_protector;
+        Ok(())
+    }
+}
+
+/// Hard ceiling on emblems tracked per registry preventing unbounded allocation.
+pub const MAX_EMBLEMS_PER_REGISTRY: usize = 256;
+
+/// Command-zone Emblem descriptor representing a permanent non-removable effect (CR 114).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmblemDescriptor {
+    pub emblem_id: ObjectId,
+    pub owner: PlayerId,
+    pub controller: PlayerId,
+    pub source_card: String,
+    pub effect_summary: String,
+    /// Always `true` under CR 114.2 (emblems reside exclusively in the command zone).
+    pub in_command_zone: bool,
+}
+
+impl EmblemDescriptor {
+    /// Creates a new command-zone emblem owned and controlled by `owner`.
+    #[must_use]
+    pub fn new_command_zone(
+        emblem_id: ObjectId,
+        owner: PlayerId,
+        source_card: impl Into<String>,
+        effect_summary: impl Into<String>,
+    ) -> Self {
+        Self {
+            emblem_id,
+            owner,
+            controller: owner,
+            source_card: source_card.into(),
+            effect_summary: effect_summary.into(),
+            in_command_zone: true,
+        }
+    }
+}
+
+/// Bounded registry of active command-zone Emblems (CR 114).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmblemRegistry {
+    emblems: Vec<EmblemDescriptor>,
+}
+
+impl EmblemRegistry {
+    /// Creates an empty emblem registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Number of active emblems.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.emblems.len()
+    }
+
+    /// Returns `true` when no emblems exist.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.emblems.is_empty()
+    }
+
+    /// Adds an emblem to the command zone, returning `false` if at `MAX_EMBLEMS_PER_REGISTRY`.
+    pub fn push(&mut self, mut emblem: EmblemDescriptor) -> bool {
+        if self.emblems.len() >= MAX_EMBLEMS_PER_REGISTRY {
+            return false;
+        }
+        emblem.in_command_zone = true;
+        self.emblems.push(emblem);
+        true
+    }
+
+    /// Lists all active emblems controlled by `player`.
+    #[must_use]
+    pub fn for_controller(&self, player: PlayerId) -> Vec<&EmblemDescriptor> {
+        self.emblems
+            .iter()
+            .filter(|e| e.controller == player)
+            .collect()
+    }
+}

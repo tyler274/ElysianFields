@@ -14,7 +14,7 @@ use thiserror::Error;
 pub const DEFAULT_MAX_REPLACEMENT_STEPS: usize = 64;
 
 /// Number of unconditional zero-escape Kani proof harnesses in this module.
-pub const SUBGAME_GUARDS_KANI_HARNESS_COUNT: usize = 2;
+pub const SUBGAME_GUARDS_KANI_HARNESS_COUNT: usize = 3;
 
 /// Protected parent-game asset snapshot captured before entering a subgame.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,5 +394,44 @@ mod kani_proofs {
         let ba = canonical_tiebreak_cmp_pure(b_rank, b_id, a_rank, a_id);
         assert!(ab == ba.reverse());
         assert!((ab == Ordering::Equal) == (a_rank == b_rank && a_id == b_id));
+    }
+
+    /// Unconditional proof (zero assumption escapes):
+    /// `validate_subgame_boundary` directly rejects starter-card removal whenever
+    /// `proposed_starter_removals` intersects `parent_starter_cards`.
+    #[kani::proof]
+    fn proof_validate_subgame_boundary_blocks_starter_removal() {
+        let starter_id: u64 = kani::any();
+        let candidate_id: u64 = kani::any();
+        let parent = SubgameBoundarySnapshot {
+            parent_starter_cards: BTreeSet::from([starter_id]),
+            parent_learned_designs: BTreeSet::new(),
+            parent_ante_escrow_ids: BTreeSet::new(),
+            parent_ownership_ids: BTreeSet::from([starter_id]),
+        };
+        let transition = SubgameBoundaryTransition {
+            entering_ownership_ids: Vec::new(),
+            exiting_ownership_ids: Vec::new(),
+            proposed_starter_removals: vec![candidate_id],
+            proposed_design_removals: Vec::new(),
+            proposed_ante_cross_transfers: Vec::new(),
+        };
+        let res = validate_subgame_boundary(&parent, &transition);
+        if candidate_id == starter_id {
+            assert!(matches!(
+                res,
+                Err(SubgameBoundaryError::StarterDeckMutationBlocked { card_ids })
+                    if card_ids.len() == 1 && card_ids[0] == starter_id
+            ));
+        } else {
+            assert!(matches!(
+                res,
+                Ok(SubgameBoundaryAudit {
+                    parent_starters_preserved: 1,
+                    boundary_isolated: true,
+                    ..
+                })
+            ));
+        }
     }
 }

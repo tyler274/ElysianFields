@@ -31,7 +31,7 @@ pub fn template_showcase_blueprints() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Jace, Astral Tactician".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Legendary Planeswalker — Jace".to_owned(),
+            type_line: "Legendary Planeswalker \u{2014} Jace".to_owned(),
             mana_cost: Some("{2}{U}{U}".to_owned()),
             oracle_text: "+1: Draw a card.\n-2: Return target creature to its owner's hand.".to_owned(),
             layout: CardLayout::Planeswalker,
@@ -57,7 +57,7 @@ pub fn template_showcase_blueprints() -> Vec<CardBlueprintInput> {
             set_code: "SHW".to_owned(),
             type_line: "Sorcery".to_owned(),
             mana_cost: Some("{1}{W}{U}".to_owned()),
-            oracle_text: "Choose one —\n• Draw two cards.\n• Destroy target artifact.\n• Create a 1/1 Spirit token.".to_owned(),
+            oracle_text: "Choose one \u{2014}\n\u{2022} Draw two cards.\n\u{2022} Destroy target artifact.\n\u{2022} Create a 1/1 Spirit token.".to_owned(),
             layout: CardLayout::Normal,
             loyalty: None,
             defense: None,
