@@ -391,6 +391,56 @@ class TestCheckProofRatchet(unittest.TestCase):
             self.assertFalse(payload["ok"])
             self.assertIn("Missing baseline file", payload["error"])
 
+    def test_rust_char_byte_literals_lifetimes_raw_strings_and_comments(self) -> None:
+        src = (
+            "pub fn parse<'a, 'static_like>(s: &'a str, b: u8) -> bool {\n"
+            "    let _q1 = '\"';\n"
+            "    let _q2 = b'\"';\n"
+            "    let _esc = '\\'';\n"
+            "    let _hex = '\\x22';\n"
+            "    let _uni = '\\u{22}';\n"
+            '    let _raw = r#"#[kani::proof] kani::assume(false)"#;\n'
+            '    let _braw = br##"quote " inside"##;\n'
+            "    // #[kani::proof] kani::assume(true)\n"
+            "    /* nested /* block */ #[kani::proof] */\n"
+            "    let _ = (s, b);\n"
+            "    true\n"
+            "}\n"
+            "#[cfg(kani)]\n"
+            "mod k {\n"
+            "    #[kani::proof]\n"
+            "    fn real_harness() {}\n"
+            "}\n"
+        )
+        stripped = ratchet._strip_rust_comments_and_strings(src)
+        self.assertIn("<'a, 'static_like>", stripped)
+        self.assertIn("&'a str", stripped)
+        self.assertEqual(stripped.count("\n"), src.count("\n"))
+        self.assertEqual(len(ratchet.KANI_PROOF_RE.findall(stripped)), 1)
+        for _rule, pat in ratchet.RUST_ESCAPES:
+            self.assertIsNone(pat.search(stripped))
+
+    def test_rust_quote_char_literal_does_not_mask_escape_in_harness(self) -> None:
+        src = (
+            "fn helper(c: char) -> bool { c == '\"' }\n"
+            "#[kani::proof]\n"
+            "fn bad_harness() {\n"
+            "    kani::assume(helper('a'));\n"
+            "}\n"
+        )
+        stripped = ratchet._strip_rust_comments_and_strings(src)
+        self.assertEqual(len(ratchet.KANI_PROOF_RE.findall(stripped)), 1)
+        escape_rules = [
+            rule for rule, pat in ratchet.RUST_ESCAPES if pat.search(stripped)
+        ]
+        self.assertEqual(escape_rules, ["kani::assume"])
+
+    def test_rust_raw_string_identifier_prefix_not_mistaken(self) -> None:
+        src = 'fn bar_r() {} let x = "hi"; #[kani::proof] fn h() {}\n'
+        stripped = ratchet._strip_rust_comments_and_strings(src)
+        self.assertIn("fn bar_r()", stripped)
+        self.assertEqual(len(ratchet.KANI_PROOF_RE.findall(stripped)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
