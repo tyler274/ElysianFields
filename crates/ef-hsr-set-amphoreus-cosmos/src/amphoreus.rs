@@ -1,4 +1,4 @@
-//! Pack 1 (`AMP`): Amphoreus — *Flame-Chase of the Chrysos Heirs*.
+//! Pack 1 (`AMP`): Amphoreus - *Flame-Chase of the Chrysos Heirs*.
 
 use ef_design_workbench::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, EncounterBlueprint,
@@ -690,12 +690,12 @@ fn amphoreus_cards() -> Vec<CardBlueprint> {
             abilities: vec![AbilitySpec::Modal {
                 choose_count: 1,
                 modes: vec![
-                    "I — Scry 2.".to_owned(),
-                    "II — Draw a card.".to_owned(),
-                    "III — Create a 2/2 Spirit token with flying.".to_owned(),
+                    "I - Scry 2.".to_owned(),
+                    "II - Draw a card.".to_owned(),
+                    "III - Create a 2/2 Spirit token with flying.".to_owned(),
                 ],
             }],
-            rules_text: "I — Scry 2. II — Draw a card. III — Create a 2/2 Spirit token with flying.",
+            rules_text: "I - Scry 2. II - Draw a card. III - Create a 2/2 Spirit token with flying.",
             flavor_text: "What myth forgets, brass keeps warm.",
             art_prompt: "illuminated frieze of twelve titanic silhouettes wrapped in starlight scroll",
             vfx_cue: None,

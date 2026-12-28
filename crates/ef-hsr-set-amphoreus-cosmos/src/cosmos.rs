@@ -1,4 +1,4 @@
-//! Pack 2 (`COS`): Cosmic Paths & Astral Express — *Paths of the Aeons*.
+//! Pack 2 (`COS`): Cosmic Paths & Astral Express - *Paths of the Aeons*.
 
 use ef_design_workbench::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, EncounterBlueprint,
@@ -101,7 +101,7 @@ fn cosmic_cards() -> Vec<CardBlueprint> {
                 effect_tags: vec!["control".to_owned(), "stun".to_owned()],
             }],
             rules_text: "Flying. {2}{U}{B}: Tap target creature an opponent controls and put a stun counter on it.",
-            flavor_text: "Survive or be destroyed—there is no other choice.",
+            flavor_text: "Survive or be destroyed - there is no other choice.",
             art_prompt: "bespectacled veteran summoning swirling indigo gravity sphere from silver cane",
             vfx_cue: Some("vfx.cos.welt.synthetic_black_hole"),
             path: Some(PathIdentity::Nihility),
@@ -126,7 +126,7 @@ fn cosmic_cards() -> Vec<CardBlueprint> {
                 effect_tags: vec!["shield".to_owned()],
             }],
             rules_text: "Vigilance. When March 7th, Six-Phased Blade enters, put a shield counter on target creature you control.",
-            flavor_text: "Hold still—this snapshot is going to sparkle!",
+            flavor_text: "Hold still - this snapshot is going to sparkle!",
             art_prompt: "pink-haired traveler drawing crystalline ice bow framed by iridescent camera prism",
             vfx_cue: Some("vfx.cos.march7.six_phased_flash"),
             path: Some(PathIdentity::Preservation),

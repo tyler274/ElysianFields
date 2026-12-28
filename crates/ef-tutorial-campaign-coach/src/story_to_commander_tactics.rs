@@ -348,7 +348,14 @@ fn fold_confusable(ch: char) -> Option<char> {
     let code = ch as u32;
     if matches!(
         code,
-        0x200B..=0x200F | 0x202A..=0x202E | 0x2060 | 0x2066..=0x2069 | 0xFEFF | 0x00AD | 0x0300..=0x036F
+        0x00AD
+            | 0x0300..=0x036F
+            | 0x061C
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2069
+            | 0xFEFF
     ) {
         return None;
     }
@@ -361,6 +368,9 @@ fn fold_confusable(ch: char) -> Option<char> {
         let lower = base.to_ascii_lowercase();
         return match lower {
             'a'..='z' => Some(lower),
+            '!' | '|' => Some('i'),
+            '$' => Some('s'),
+            '@' => Some('a'),
             '1' => Some('i'),
             '0' => Some('o'),
             '3' => Some('e'),

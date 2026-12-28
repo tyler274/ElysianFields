@@ -105,10 +105,23 @@ pub fn build_narrator_callout(
     }
 }
 
+const fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x00AD
+            | 0x061C
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2069
+            | 0xFEFF
+    )
+}
+
 fn sanitize_ascii_label(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
-        .filter(|ch| !ch.is_control())
+        .filter(|&ch| !ch.is_control() && !is_invisible_format_char(ch))
         .map(|ch| {
             if ch.is_ascii_graphic() || ch == ' ' {
                 ch

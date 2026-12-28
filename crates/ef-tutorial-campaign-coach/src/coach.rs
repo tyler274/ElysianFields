@@ -635,7 +635,7 @@ impl TutorialCoachSession {
                 lesson: lesson_kind,
                 active_step_id: step.step_id,
                 attempted_action_id: trimmed.to_owned(),
-                recovery_message: format!("No worries — {} {}", step.recovery_hint, reason),
+                recovery_message: format!("No worries - {} {}", step.recovery_hint, reason),
                 escalated_hint,
                 safe_undo_offer,
                 state_digest: self.state_digest(),

@@ -1,4 +1,4 @@
-//! Herta Space Station (`HSS`) — "Curio Vault & Simulated Rift" design pack.
+//! Herta Space Station (`HSS`) - "Curio Vault & Simulated Rift" design pack.
 
 use ef_design_workbench::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, EncounterBlueprint,
@@ -25,7 +25,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "001",
             id: "hss-cv-001-herta-puppet-genius",
-            name: "Herta — Puppet Genius",
+            name: "Herta \u{2014} Puppet Genius",
             mana_cost: cost(2, &[Color::Blue, Color::Black, Color::Red]),
             color_identity: id_of(&[Color::Blue, Color::Black, Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -46,7 +46,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
                     effect_tags: vec!["draw", "curio"].into_iter().map(str::to_owned).collect(),
                 },
             ],
-            rules_text: "Time to twirl — Once each turn, whenever an opposing creature drops to half toughness or less, Herta — Puppet Genius deals 1 damage to each creature your opponents control. {2}{U}, {T}: Look at the top two cards of your library. Put one into your hand and the other on the bottom.",
+            rules_text: "Time to twirl \u{2014} Once each turn, whenever an opposing creature drops to half toughness or less, Herta \u{2014} Puppet Genius deals 1 damage to each creature your opponents control. {2}{U}, {T}: Look at the top two cards of your library. Put one into your hand and the other on the bottom.",
             flavor_text: "You're lucky to catch my puppet on a good day. The real me is busy.",
             art_prompt: "porcelain doll genius floating above glowing holographic star rings inside sleek orbital gallery",
             vfx_cue: Some("vfx.hss.herta.kururin_diamond_spin"),
@@ -58,7 +58,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "002",
             id: "hss-cv-002-stelle-galactic-baseballer",
-            name: "Stelle — Galactic Baseballer",
+            name: "Stelle \u{2014} Galactic Baseballer",
             mana_cost: cost(2, &[Color::Black, Color::Red]),
             color_identity: id_of(&[Color::Black, Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -74,8 +74,8 @@ fn hss_cards() -> Vec<CardBlueprint> {
                     "Deal 2 damage to each creature target opponent controls.".to_owned(),
                 ],
             }],
-            rules_text: "Haste. Whenever Stelle — Galactic Baseballer attacks, choose one — Deal 3 damage to target creature or planeswalker; or deal 2 damage to each creature defending player controls.",
-            flavor_text: "Rules are made to be broken — ideally with a forged alloy bat.",
+            rules_text: "Haste. Whenever Stelle \u{2014} Galactic Baseballer attacks, choose one \u{2014} Deal 3 damage to target creature or planeswalker; or deal 2 damage to each creature defending player controls.",
+            flavor_text: "Rules are made to be broken \u{2014} ideally with a forged alloy bat.",
             art_prompt: "silver-haired trailblazer mid-swing with crystalline baseball bat radiating golden-black energy in metallic corridor",
             vfx_cue: Some("vfx.hss.stelle.stardust_home_run"),
             path: Some(PathIdentity::Destruction),
@@ -86,7 +86,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "003",
             id: "hss-cv-003-asta-lead-astronomer",
-            name: "Asta — Lead Astronomer",
+            name: "Asta \u{2014} Lead Astronomer",
             mana_cost: cost(2, &[Color::Red]),
             color_identity: id_of(&[Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -99,8 +99,8 @@ fn hss_cards() -> Vec<CardBlueprint> {
                 summary: "Create a Treasure token. Other creatures you control gain haste until end of turn.".to_owned(),
                 effect_tags: vec!["ramp", "haste"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Vigilance. When Asta — Lead Astronomer enters, create a Treasure token and creatures you control get +1/+0 and gain haste until end of turn.",
-            flavor_text: "A single chart of starlight costs more than a fleet — good thing I brought my card.",
+            rules_text: "Vigilance. When Asta \u{2014} Lead Astronomer enters, create a Treasure token and creatures you control get +1/+0 and gain haste until end of turn.",
+            flavor_text: "A single chart of starlight costs more than a fleet \u{2014} good thing I brought my card.",
             art_prompt: "pink-haired astronomer wielding crystalline brass telescope staff surrounded by orbiting star charts",
             vfx_cue: Some("vfx.hss.asta.astral_blessing_orbit"),
             path: Some(PathIdentity::Harmony),
@@ -111,7 +111,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "004",
             id: "hss-cv-004-arlan-security-chief",
-            name: "Arlan — Security Chief",
+            name: "Arlan \u{2014} Security Chief",
             mana_cost: cost(1, &[Color::White, Color::Red]),
             color_identity: id_of(&[Color::White, Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -122,10 +122,10 @@ fn hss_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![AbilitySpec::Activated {
                 cost: "Pay 2 life".to_owned(),
-                summary: "Arlan — Security Chief gets +2/+0 and gains first strike until end of turn.".to_owned(),
+                summary: "Arlan \u{2014} Security Chief gets +2/+0 and gains first strike until end of turn.".to_owned(),
                 effect_tags: vec!["aggro", "buff"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Pay 2 life: Arlan — Security Chief gets +2/+0 and gains first strike until end of turn. Activate only once each turn.",
+            rules_text: "Pay 2 life: Arlan \u{2014} Security Chief gets +2/+0 and gains first strike until end of turn. Activate only once each turn.",
             flavor_text: "If someone gets hurt on my watch, it should be me.",
             art_prompt: "determined young security officer holding crackling greatsword beside loyal white hound on station bridge",
             vfx_cue: Some("vfx.hss.arlan.shackle_breaker_arc"),
@@ -137,7 +137,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "005",
             id: "hss-cv-005-silver-wolf-aether-editor",
-            name: "Silver Wolf — Aether Editor",
+            name: "Silver Wolf \u{2014} Aether Editor",
             mana_cost: cost(1, &[Color::Blue, Color::Black]),
             color_identity: id_of(&[Color::Blue, Color::Black]),
             supertypes: &[CardSupertype::Legendary],
@@ -150,7 +150,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
                 summary: "Implant a weakness counter on target creature; it loses hexproof and takes 1 additional damage from noncombat sources.".to_owned(),
                 effect_tags: vec!["debuff", "weakness"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Hexproof. When Silver Wolf — Aether Editor enters, put a weakness counter on target creature. Creatures with weakness counters lose hexproof and ward.",
+            rules_text: "Hexproof. When Silver Wolf \u{2014} Aether Editor enters, put a weakness counter on target creature. Creatures with weakness counters lose hexproof and ward.",
             flavor_text: "This patch note is simple: your resistance stat is now zero.",
             art_prompt: "cybernetic hacker projecting pixelated holographic glitch grids inside dark orbital server room",
             vfx_cue: Some("vfx.hss.silver_wolf.aether_edit_glitch"),
@@ -162,7 +162,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "006",
             id: "hss-cv-006-kafka-whisper-of-elio",
-            name: "Kafka — Whisper of Elio",
+            name: "Kafka \u{2014} Whisper of Elio",
             mana_cost: cost(2, &[Color::Blue, Color::Black]),
             color_identity: id_of(&[Color::Blue, Color::Black]),
             supertypes: &[CardSupertype::Legendary],
@@ -172,11 +172,11 @@ fn hss_cards() -> Vec<CardBlueprint> {
             stats: Some((3, 3)),
             keywords: &["Deathtouch"],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever Kafka — Whisper of Elio attacks".to_owned(),
+                trigger: "Whenever Kafka \u{2014} Whisper of Elio attacks".to_owned(),
                 summary: "Target creature gets -2/-0 and loses 1 life for each debuff counter on it until end of turn.".to_owned(),
                 effect_tags: vec!["dot", "control"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Deathtouch. Whenever Kafka — Whisper of Elio attacks, tap target creature an opponent controls and put a stun counter on it.",
+            rules_text: "Deathtouch. Whenever Kafka \u{2014} Whisper of Elio attacks, tap target creature an opponent controls and put a stun counter on it.",
             flavor_text: "Listen carefully. Every step of this script was written before you stepped aboard.",
             art_prompt: "composed woman in plum overcoat drawing luminous violet threads through floating spider-silk shadows",
             vfx_cue: Some("vfx.hss.kafka.spirit_whisper_strings"),
@@ -446,7 +446,7 @@ fn hss_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "017",
             id: "hss-cv-017-peppy-station-mascot",
-            name: "Peppy — Station Mascot",
+            name: "Peppy \u{2014} Station Mascot",
             mana_cost: cost(1, &[Color::White]),
             color_identity: id_of(&[Color::White]),
             supertypes: &[CardSupertype::Legendary],
@@ -456,11 +456,11 @@ fn hss_cards() -> Vec<CardBlueprint> {
             stats: Some((1, 2)),
             keywords: &["Lifelink"],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever Peppy — Station Mascot attacks".to_owned(),
+                trigger: "Whenever Peppy \u{2014} Station Mascot attacks".to_owned(),
                 summary: "Scry 1 and gain 1 life.".to_owned(),
                 effect_tags: vec!["scry", "lifegain"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Lifelink. Whenever Peppy — Station Mascot attacks, scry 1.",
+            rules_text: "Lifelink. Whenever Peppy \u{2014} Station Mascot attacks, scry 1.",
             flavor_text: "Head of morale, deputy investigator, champion snack retriever.",
             art_prompt: "fluffy white space station dog wearing tiny brass collar badge on gleaming metallic deck",
             vfx_cue: Some("vfx.hss.peppy.paw_sparkle"),
@@ -810,10 +810,15 @@ fn hss_cards() -> Vec<CardBlueprint> {
 fn hss_precon() -> PreconBlueprint {
     // 1 commander + 21 HSS cards + 16 legal staples + 62 basics = 100 cards (U/B/R identity).
     let mainboard = vec![
-        PreconCardSlot::with_printing(1, "Stelle — Galactic Baseballer", HSS_SET_CODE, "002"),
-        PreconCardSlot::with_printing(1, "Asta — Lead Astronomer", HSS_SET_CODE, "003"),
-        PreconCardSlot::with_printing(1, "Silver Wolf — Aether Editor", HSS_SET_CODE, "005"),
-        PreconCardSlot::with_printing(1, "Kafka — Whisper of Elio", HSS_SET_CODE, "006"),
+        PreconCardSlot::with_printing(
+            1,
+            "Stelle \u{2014} Galactic Baseballer",
+            HSS_SET_CODE,
+            "002",
+        ),
+        PreconCardSlot::with_printing(1, "Asta \u{2014} Lead Astronomer", HSS_SET_CODE, "003"),
+        PreconCardSlot::with_printing(1, "Silver Wolf \u{2014} Aether Editor", HSS_SET_CODE, "005"),
+        PreconCardSlot::with_printing(1, "Kafka \u{2014} Whisper of Elio", HSS_SET_CODE, "006"),
         PreconCardSlot::with_printing(1, "Doomsday Beast", HSS_SET_CODE, "007"),
         PreconCardSlot::with_printing(1, "Curio: Society Ticket", HSS_SET_CODE, "008"),
         PreconCardSlot::with_printing(1, "Curio: Cheese of Amber", HSS_SET_CODE, "009"),
@@ -863,7 +868,7 @@ fn hss_precon() -> PreconBlueprint {
         precon_id: HSS_PRECON_ID.to_owned(),
         title: "Curio Vault & Simulated Rift".to_owned(),
         format: FormatId::Commander,
-        commanders: vec!["Herta — Puppet Genius".to_owned()],
+        commanders: vec!["Herta \u{2014} Puppet Genius".to_owned()],
         mainboard,
         archetype_tag: "erudition-curio-tempo".to_owned(),
         strategy_guide: "Deploy Curios for mana and card selection, weaken key blockers with Silver Wolf and Kafka, then sweep the board with Herta follow-ups and Stellaron Ignition.".to_owned(),
@@ -974,7 +979,7 @@ pub fn herta_space_station_pack() -> DesignPack {
         header: PackHeader {
             pack_id: HSS_PACK_ID.to_owned(),
             set_code: HSS_SET_CODE.to_owned(),
-            title: "Herta Space Station — Curio Vault & Simulated Rift".to_owned(),
+            title: "Herta Space Station \u{2014} Curio Vault & Simulated Rift".to_owned(),
             planet_arc: "Herta Space Station".to_owned(),
             version: "0.1.0".to_owned(),
             author_lane: "lane-hss-curio-vault".to_owned(),

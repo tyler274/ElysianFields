@@ -6,6 +6,7 @@
 
 mod helpers;
 pub mod penacony;
+pub mod set_collector_number_and_rarity_bounds;
 pub mod xianzhou_luofu;
 
 use ef_design_workbench::{DesignBalanceReport, DesignPack, SpoilerPolicy, merge_design_packs};
@@ -13,6 +14,12 @@ use serde::{Deserialize, Serialize};
 
 pub use penacony::{
     PENACONY_PACK_ID, PENACONY_PRECON_ID, PENACONY_SET_CODE, penacony_reverie_pack,
+};
+pub use set_collector_number_and_rarity_bounds::{
+    LUOFU_PENACONY_PACK_CARD_COUNT, MAX_SET_COLLECTOR_SIZE, RarityDistribution,
+    SET_BOUNDS_KANI_HARNESS_COUNT, SetBoundsError, clamp_set_size_pure,
+    parse_collector_number_ascii, validate_collector_number_pure,
+    validate_pack_collector_and_rarity,
 };
 pub use xianzhou_luofu::{
     XIANZHOU_LUOFU_PACK_ID, XIANZHOU_LUOFU_PRECON_ID, XIANZHOU_LUOFU_SET_CODE, xianzhou_luofu_pack,

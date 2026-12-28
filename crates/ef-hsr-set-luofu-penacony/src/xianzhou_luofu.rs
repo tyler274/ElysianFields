@@ -1,4 +1,4 @@
-//! Xianzhou Luofu (`XLF`) — "Ambrosial Arbor & Cloud Knights" modular design pack.
+//! Xianzhou Luofu (`XLF`) - "Ambrosial Arbor & Cloud Knights" modular design pack.
 
 use ef_design_workbench::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, EncounterBlueprint,

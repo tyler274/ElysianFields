@@ -1,4 +1,4 @@
-//! Penacony (`PNC`) — "Reverie of the Watchmaker" modular design pack.
+//! Penacony (`PNC`) - "Reverie of the Watchmaker" modular design pack.
 
 use ef_design_workbench::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, EncounterBlueprint,

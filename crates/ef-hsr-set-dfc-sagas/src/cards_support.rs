@@ -1,6 +1,6 @@
-//! Dual lands (`016`–`021`), Path artifacts & equipment (`022`–`026`),
-//! Mardu Superbreak support (`027`–`035`), and Grixis Stellaron support
-//! (`036`–`044`) for the `EFX` expansion.
+//! Dual lands (`016`-`021`), Path artifacts & equipment (`022`-`026`),
+//! Mardu Superbreak support (`027`-`035`), and Grixis Stellaron support
+//! (`036`-`044`) for the `EFX` expansion.
 
 use ef_design_workbench::{AbilitySpec, CardBlueprint, CardSupertype, CardType, SpellEffectTiming};
 use ef_hsr_sets::{CardRarity, ElementalType, PathIdentity};
@@ -8,7 +8,7 @@ use ef_mtg_rules::{Color, CommanderLegality};
 
 use crate::builders::{CardSeed, id_of, mana};
 
-/// Returns the 29 supporting blueprints (`016`–`044`) completing the 48-blueprint `EFX` set.
+/// Returns the 29 supporting blueprints (`016`-`044`) completing the 48-blueprint `EFX` set.
 pub(crate) fn support_cards() -> Vec<CardBlueprint> {
     vec![
         // ---- Dual / Expansion Lands (6 cards = 016..=021) ----
@@ -251,7 +251,7 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![
                 AbilitySpec::Static {
-                    summary: "Equipped creature gets +2/+2 and gains \"Whenever this creature deals combat damage, target opponent loses 1 life.\"".to_owned(),
+                    summary: "Equipped creature gets +2/+2 and gains \"Whenever this creature attacks, each opponent loses 1 life.\"".to_owned(),
                     layer_hint: Some(7),
                 },
                 AbilitySpec::Activated {
@@ -319,8 +319,8 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![AbilitySpec::Activated {
                 cost: "{2}, {T}".to_owned(),
-                summary: "Scry 2; if you transformed a permanent this turn, draw a card.".to_owned(),
-                effect_tags: vec!["scry".to_owned(), "dfc".to_owned()],
+                summary: "Scry 2; if you control a transformed permanent or a Saga, draw a card.".to_owned(),
+                effect_tags: vec!["scry".to_owned(), "dfc".to_owned(), "draw".to_owned()],
             }],
             rules_text: "{2}, {T}: Scry 2. If you control a transformed permanent or a Saga, draw a card."
                 .to_owned(),
@@ -349,8 +349,8 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             loyalty: None,
             keywords: &[],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever one or more creatures you control deal combat damage to a tapped creature or opponent".to_owned(),
-                summary: "Deal 1 bonus Superbreak damage to that opponent once per turn.".to_owned(),
+                trigger: "Whenever you attack an opponent with the most life".to_owned(),
+                summary: "Deal 2 Superbreak damage to that opponent.".to_owned(),
                 effect_tags: vec!["superbreak".to_owned(), "burn".to_owned()],
             }],
             rules_text: "Whenever you attack an opponent with the most life, Superbreak Igniter deals 2 damage to that opponent."
@@ -412,8 +412,8 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             loyalty: None,
             keywords: &["Flying", "Vigilance"],
             abilities: vec![AbilitySpec::Etb {
-                summary: "Gain 2 life and put a +1/+1 counter on target attacking or equipped creature.".to_owned(),
-                effect_tags: vec!["lifegain".to_owned(), "counters".to_owned()],
+                summary: "Gain 2 life.".to_owned(),
+                effect_tags: vec!["lifegain".to_owned()],
             }],
             rules_text: "Flying, vigilance. When Glamoth Skybreaker enters, you gain 2 life."
                 .to_owned(),
@@ -443,7 +443,7 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![AbilitySpec::SpellEffect {
                 timing: SpellEffectTiming::Instant,
-                summary: "Deal 3 damage to target creature or planeswalker; you gain 2 life.".to_owned(),
+                summary: "Deal 3 damage to any target; if a creature dealt damage this way dies this turn, you gain 2 life.".to_owned(),
                 effect_tags: vec!["removal".to_owned(), "lifegain".to_owned()],
             }],
             rules_text: "Firefly's Ember Echo deals 3 damage to any target. If a creature dealt damage this way dies this turn, you gain 2 life."
@@ -474,7 +474,7 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![AbilitySpec::SpellEffect {
                 timing: SpellEffectTiming::Sorcery,
-                summary: "Creatures you control get +2/+0 and gain first strike until end of turn; untap all attacking creatures.".to_owned(),
+                summary: "Creatures you control get +2/+0 and gain first strike and lifelink until end of turn.".to_owned(),
                 effect_tags: vec!["finisher".to_owned(), "superbreak".to_owned()],
             }],
             rules_text: "Creatures you control get +2/+0 and gain first strike and lifelink until end of turn."
@@ -565,10 +565,16 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             stats: None,
             loyalty: None,
             keywords: &[],
-            abilities: vec![AbilitySpec::Static {
-                summary: "Enchanted creature gets +1/+2 and has vigilance.".to_owned(),
-                layer_hint: Some(7),
-            }],
+            abilities: vec![
+                AbilitySpec::Static {
+                    summary: "Enchanted creature gets +1/+2 and has vigilance.".to_owned(),
+                    layer_hint: Some(7),
+                },
+                AbilitySpec::Etb {
+                    summary: "Put a shield counter on enchanted creature.".to_owned(),
+                    effect_tags: vec!["shield".to_owned(), "protection".to_owned()],
+                },
+            ],
             rules_text: "Enchant creature. Enchanted creature gets +1/+2 and has vigilance. When it enters, put a shield counter on enchanted creature."
                 .to_owned(),
             flavor_text: "Forged light enough for dreamers, strong enough for orbital reentry."
@@ -690,12 +696,12 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &["Haste"],
             abilities: vec![AbilitySpec::Triggered {
                 trigger: "Whenever Silver Wolf deals combat damage to a player".to_owned(),
-                summary: "Exile the top card of that player's library; you may cast it this turn using mana of any type.".to_owned(),
+                summary: "Exile the top card of that player's library; you may cast it until the end of your next turn.".to_owned(),
                 effect_tags: vec!["theft".to_owned(), "impulse".to_owned()],
             }],
             rules_text: "Haste. Whenever Silver Wolf, Reality Hacker deals combat damage to a player, exile the top card of that player's library. You may cast it until the end of your next turn."
                 .to_owned(),
-            flavor_text: "Let's implant a weakness—and maybe lower their frame rate while we're at it."
+            flavor_text: "Let's implant a weakness -- and maybe lower their frame rate while we're at it."
                 .to_owned(),
             art_prompt: "Cyberpunk hacker blowing bubblegum while projecting neon violet geometric glitch windows over a starfield."
                 .to_owned(),
@@ -819,7 +825,7 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             }],
             rules_text: "Counter target spell unless its controller pays {2}. Surveil 1."
                 .to_owned(),
-            flavor_text: "Firewall patched—ten seconds after they already downloaded the vault."
+            flavor_text: "Firewall patched -- ten seconds after they already downloaded the vault."
                 .to_owned(),
             art_prompt: "Geometric cyan hex-grid shattering beneath a sharp violet cursor arc."
                 .to_owned(),
@@ -845,7 +851,7 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![AbilitySpec::SpellEffect {
                 timing: SpellEffectTiming::Instant,
-                summary: "Deal 3 damage to each creature and planeswalker with a counter on it, or 2 damage to each opponent.".to_owned(),
+                summary: "Deal 3 damage to target creature or planeswalker and 2 damage to each opponent.".to_owned(),
                 effect_tags: vec!["burn".to_owned(), "dot".to_owned()],
             }],
             rules_text: "Boom! Finale deals 3 damage to target creature or planeswalker and 2 damage to each opponent."
@@ -907,8 +913,8 @@ pub(crate) fn support_cards() -> Vec<CardBlueprint> {
             keywords: &[],
             abilities: vec![AbilitySpec::SpellEffect {
                 timing: SpellEffectTiming::Sorcery,
-                summary: "Each opponent sacrifices a creature or planeswalker; you draw a card for each permanent sacrificed this way.".to_owned(),
-                effect_tags: vec!["edict".to_owned(), "draw".to_owned()],
+                summary: "Each opponent sacrifices a creature or planeswalker; you draw a card, then surveil 2.".to_owned(),
+                effect_tags: vec!["edict".to_owned(), "draw".to_owned(), "surveil".to_owned()],
             }],
             rules_text: "Each opponent sacrifices a creature or planeswalker. You draw a card, then surveil 2."
                 .to_owned(),

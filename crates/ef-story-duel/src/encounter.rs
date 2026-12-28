@@ -185,50 +185,18 @@ impl StoryEncounterSpec {
     /// spoiler firewall.
     pub fn validate_spoiler_firewall(&self) -> Result<(), Vec<Stage3dValidationError>> {
         let mut errors = Vec::new();
-        let primary_act = self.build_firewall_projection(&self.stage3d_volume_id);
+        let all_hooks: Vec<&Stage3dCueHook> = self.cue_hooks.iter().collect();
+        let primary_act =
+            self.build_firewall_projection_for_hooks(&self.stage3d_volume_id, &all_hooks);
         if let Err(primary_errors) = check_spoiler_firewall(&primary_act) {
             errors.extend(primary_errors);
         }
 
         for hook in &self.cue_hooks {
             if hook.volume_id != self.stage3d_volume_id {
-                let hook_act = Stage3dAct {
-                    schema_version: STAGE3D_SCHEMA_VERSION.to_owned(),
-                    volume_id: hook.volume_id.clone(),
-                    book_title: self.title.clone(),
-                    act_number: hook.act_number,
-                    act_title: self.encounter_id.clone(),
-                    narrator_persona: "narrator".to_owned(),
-                    narrator_voice_id: "narrator-default".to_owned(),
-                    distribution_profile: DistributionProfile::NonCommercial,
-                    cast: Vec::new(),
-                    scenes: Vec::new(),
-                    beats: vec![BeatEntry {
-                        audio_cue_id: hook.audio_cue_id.clone(),
-                        chapter_id: self.encounter_id.clone(),
-                        scene_id: self.encounter_id.clone(),
-                        speaker: "narrator".to_owned(),
-                        is_frame_narrator: true,
-                        kind: BeatKind::StageDirection,
-                        stage_zone: StageZone::OffstageNarrator,
-                        stereo_pan: 0.0,
-                        camera_shot: CameraShot::NarratorOverlook,
-                        lighting_mood: "neutral".to_owned(),
-                        mood: Mood::Neutral,
-                        intensity: 0,
-                        pace: Pace::Normal,
-                        pause_ms: 0,
-                        nv_tags: Vec::new(),
-                        facial_expression: "neutral".to_owned(),
-                        blendshape_hint: BTreeMap::new(),
-                        vocal_fx: VocalFx::None,
-                        text: hook.caption_preview.clone(),
-                        omnivoice_performance_text: None,
-                        qwen_performance_text: None,
-                        qwen_instruct: None,
-                    }],
-                    sound_events: vec![hook.to_sound_event()],
-                };
+                // Include full cast/scenes projection alongside the cross-volume hook so
+                // an early-volume hook on a late-volume encounter cannot bypass seat checks.
+                let hook_act = self.build_firewall_projection_for_hooks(&hook.volume_id, &[hook]);
                 if let Err(hook_errors) = check_spoiler_firewall(&hook_act) {
                     errors.extend(hook_errors);
                 }
@@ -242,7 +210,11 @@ impl StoryEncounterSpec {
         }
     }
 
-    fn build_firewall_projection(&self, volume_id: &str) -> Stage3dAct {
+    fn build_firewall_projection_for_hooks(
+        &self,
+        volume_id: &str,
+        hooks: &[&Stage3dCueHook],
+    ) -> Stage3dAct {
         let cast = self
             .seats
             .iter()
@@ -264,7 +236,7 @@ impl StoryEncounterSpec {
             .map(|seat| SceneEntry {
                 scene_id: format!("seat-{}", seat.seat_id.0),
                 chapter_id: self.encounter_id.clone(),
-                title: format!("{} — {}", seat.display_name, seat.commander_name),
+                title: format!("{} - {}", seat.display_name, seat.commander_name),
                 pov: seat.display_name.clone(),
                 location: self.encounter_id.clone(),
                 lighting_mood: "neutral".to_owned(),
@@ -272,8 +244,7 @@ impl StoryEncounterSpec {
             })
             .collect();
 
-        let beats = self
-            .cue_hooks
+        let beats = hooks
             .iter()
             .map(|hook| BeatEntry {
                 audio_cue_id: hook.audio_cue_id.clone(),
@@ -301,11 +272,7 @@ impl StoryEncounterSpec {
             })
             .collect();
 
-        let sound_events = self
-            .cue_hooks
-            .iter()
-            .map(Stage3dCueHook::to_sound_event)
-            .collect();
+        let sound_events = hooks.iter().map(|hook| hook.to_sound_event()).collect();
 
         Stage3dAct {
             schema_version: STAGE3D_SCHEMA_VERSION.to_owned(),

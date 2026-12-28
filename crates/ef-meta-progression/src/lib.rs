@@ -1,4 +1,4 @@
-//! Ranked ladder, Roguelike Ascension A0–A20, cosmetics unlock ledger,
+//! Ranked ladder, Roguelike Ascension A0-A20, cosmetics unlock ledger,
 //! wildcard reward integration, and tamper-evident versioned saves.
 #![forbid(unsafe_code)]
 

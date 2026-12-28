@@ -130,8 +130,9 @@ impl PlaneMapViewModel {
 
         if let Some(tally) = vote_tally {
             for &target in tally.votes().values() {
-                *vote_counts.entry(target).or_insert(0) += 1;
-                total_votes_cast += 1;
+                let count = vote_counts.entry(target).or_insert(0);
+                *count = count.saturating_add(1);
+                total_votes_cast = total_votes_cast.saturating_add(1);
             }
             winning_vote_node = tally.resolve_in_mode(&run.mode);
         }
@@ -345,9 +346,15 @@ impl DivergentHudModel {
                     .copied()
                     .unwrap_or(EquationStatus::Dormant);
                 match status {
-                    EquationStatus::Dormant => dormant_equation_count += 1,
-                    EquationStatus::Active => active_equation_count += 1,
-                    EquationStatus::Expanded => expanded_equation_count += 1,
+                    EquationStatus::Dormant => {
+                        dormant_equation_count = dormant_equation_count.saturating_add(1);
+                    }
+                    EquationStatus::Active => {
+                        active_equation_count = active_equation_count.saturating_add(1);
+                    }
+                    EquationStatus::Expanded => {
+                        expanded_equation_count = expanded_equation_count.saturating_add(1);
+                    }
                 }
                 EquationCardModel {
                     id: eq.id.clone(),
@@ -416,7 +423,7 @@ impl DivergentHudModel {
     pub fn to_accesskit_node(&self) -> AccessKitNode {
         let mut node = AccessKitNode::new(Role::Region);
         node.set_label(format!(
-            "Divergent HUD — {} — {}",
+            "Divergent HUD - {} - {}",
             self.protocol.label, self.phase_badge
         ));
         node.set_description(format!(
@@ -513,7 +520,7 @@ pub enum StreakStepState {
 /// Single rung in the Currency Wars streak bonus ladder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreakLadderEntry {
-    /// Short rung label (e.g. `"2–3"`, `"4"`, `"5+"`).
+    /// Short rung label (e.g. `"2-3"`, `"4"`, `"5+"`).
     pub label: String,
     /// Minimum consecutive wins or losses required.
     pub min_streak: u32,
@@ -575,23 +582,23 @@ impl StreakLadderView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StarMergeBadge {
-    /// Zero matching `1★` copies owned.
+    /// Zero matching `1*` copies owned.
     None,
-    /// One matching `1★` copy owned.
+    /// One matching `1*` copy owned.
     SingleOwned {
-        /// Matching `1★` count on board/bench.
+        /// Matching `1*` count on board/bench.
         owned_one_stars: usize,
     },
-    /// Two matching `1★` copies owned — buying completes a `2★` merge!
+    /// Two matching `1*` copies owned - buying completes a `2*` merge!
     PairOwned {
-        /// Matching `1★` count on board/bench.
+        /// Matching `1*` count on board/bench.
         owned_one_stars: usize,
     },
-    /// Two `1★` and at least two `2★` copies owned — buying cascades to `3★`!
+    /// Two `1*` and at least two `2*` copies owned - buying cascades to `3*`!
     ReadyToCascade {
-        /// Matching `1★` count on board/bench.
+        /// Matching `1*` count on board/bench.
         owned_one_stars: usize,
-        /// Matching `2★` count on board/bench.
+        /// Matching `2*` count on board/bench.
         owned_two_stars: usize,
     },
 }
@@ -605,8 +612,8 @@ impl StarMergeBadge {
         for unit in &board.units {
             if unit.unit_id == unit_id {
                 match unit.star {
-                    StarRank::One => owned_one_stars += 1,
-                    StarRank::Two => owned_two_stars += 1,
+                    StarRank::One => owned_one_stars = owned_one_stars.saturating_add(1),
+                    StarRank::Two => owned_two_stars = owned_two_stars.saturating_add(1),
                     StarRank::Three => {}
                 }
             }
@@ -822,7 +829,7 @@ impl CurrencyShopViewModel {
             ShopLockState::Locked => "Locked",
         };
         node.set_label(format!(
-            "Currency Wars Shop — {}g — {}",
+            "Currency Wars Shop - {}g - {}",
             self.gold, lock_label
         ));
         let interest_text = match (
@@ -1135,7 +1142,7 @@ pub enum BetrayalStingerState {
 ///
 /// Guarantees that a Loyalist viewer never receives covert raccoon allegiance,
 /// exact suspicion scores, stolen gold totals, or contraband curio lists for
-/// another seat — only the coarse public [`SuspicionTier`].
+/// another seat - only the coarse public [`SuspicionTier`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrashyRaccoonHudModel {
     /// Seat ID for which this HUD snapshot is redacted.
@@ -1185,19 +1192,34 @@ impl TrashyRaccoonHudModel {
 
     fn from_redacted_with_extraction(view: &RedactedPvPvEView, already_extracted: bool) -> Self {
         let viewer_seat = view.viewer.0;
-        let seats: Vec<SeatAllegianceCard> = view
-            .seats
-            .iter()
-            .map(|(&player, allegiance)| SeatAllegianceCard {
-                seat_id: player.0,
-                viewer_relation: if player.0 == viewer_seat {
-                    SeatViewerRelation::SelfSeat
-                } else {
-                    SeatViewerRelation::OtherSeat
-                },
-                role: SeatDisplayRole::from_redacted(allegiance),
-            })
-            .collect();
+        let seats: Vec<SeatAllegianceCard> =
+            view.seats
+                .iter()
+                .map(|(&player, allegiance)| {
+                    let is_self = player.0 == viewer_seat;
+                    // Defense-in-depth fog-of-war guard: never surface another seat's
+                    // covert allegiance, exact suspicion, stolen gold, or contraband curios
+                    // even if given a tampered or misconstructed RedactedPvPvEView.
+                    let role =
+                        match allegiance {
+                            RedactedAllegianceView::SelfCovertRaccoon {
+                                suspicion_tier, ..
+                            } if !is_self => SeatDisplayRole::LoyalistOrUnproven {
+                                suspicion_tier: *suspicion_tier,
+                            },
+                            other => SeatDisplayRole::from_redacted(other),
+                        };
+                    SeatAllegianceCard {
+                        seat_id: player.0,
+                        viewer_relation: if is_self {
+                            SeatViewerRelation::SelfSeat
+                        } else {
+                            SeatViewerRelation::OtherSeat
+                        },
+                        role,
+                    }
+                })
+                .collect();
 
         let viewer_role = seats
             .iter()
@@ -1244,7 +1266,7 @@ impl TrashyRaccoonHudModel {
             LobbyRuleBadge::PureCoOpOnly { label }
             | LobbyRuleBadge::PvPvEBetrayalEnabled { label, .. } => label.as_str(),
         };
-        node.set_label(format!("Trashy Raccoon Raid HUD — {rule_label}"));
+        node.set_label(format!("Trashy Raccoon Raid HUD - {rule_label}"));
 
         let seat_summaries: Vec<String> = self
             .seats
@@ -1330,7 +1352,12 @@ fn compute_extraction_progress(
             stolen_gold,
             contraband_curios,
             ..
-        }) => stolen_gold.saturating_add(u32::try_from(contraband_curios.len()).unwrap_or(0) * 10),
+        }) => {
+            let curio_bonus = u32::try_from(contraband_curios.len())
+                .unwrap_or(u32::MAX)
+                .saturating_mul(10);
+            stolen_gold.saturating_add(curio_bonus)
+        }
         Some(SeatDisplayRole::PublicOvertRaccoon { stash_value, .. }) => *stash_value,
         Some(SeatDisplayRole::PublicSyndicate { syndicate_id, .. }) => seats
             .iter()
@@ -1596,7 +1623,7 @@ impl RoguelikeOnboardingHints {
                     OnboardingHintCard {
                         topic: HintTopic::StarMerge,
                         headline: "Star-Merge (Tip)".to_owned(),
-                        body: "3x 1-star → 2-star; 3x 2-star → 3-star.".to_owned(),
+                        body: "3x 1-star -> 2-star; 3x 2-star -> 3-star.".to_owned(),
                         suggested_action_label: "Show Hint".to_owned(),
                     },
                     OnboardingHintCard {

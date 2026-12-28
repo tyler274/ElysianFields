@@ -1,6 +1,6 @@
-//! Double-Faced Transform Commanders (`001a`–`004b`), Planeswalker Commanders
-//! (`005`–`007`), Iconic Lore Sagas (`008`–`011`), and Modal Commands & Spells
-//! (`012`–`015`) for the `EFX` expansion.
+//! Double-Faced Transform Commanders (`001a`-`004b`), Planeswalker Commanders
+//! (`005`-`007`), Iconic Lore Sagas (`008`-`011`), and Modal Commands & Spells
+//! (`012`-`015`) for the `EFX` expansion.
 
 use ef_design_workbench::{AbilitySpec, CardBlueprint, CardSupertype, CardType};
 use ef_hsr_sets::{CardRarity, ElementalType, PathIdentity};
@@ -8,8 +8,8 @@ use ef_mtg_rules::{Color, CommanderLegality, ManaSymbol};
 
 use crate::builders::{CardSeed, id_of, mana, mana_symbols};
 
-/// Returns the 19 flagship blueprints (`001a`–`004b` DFC pairs, `005`–`007`
-/// Planeswalker Commanders, `008`–`011` Lore Sagas, `012`–`015` Modal Commands).
+/// Returns the 19 flagship blueprints (`001a`-`004b` DFC pairs, `005`-`007`
+/// Planeswalker Commanders, `008`-`011` Lore Sagas, `012`-`015` Modal Commands).
 pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
     vec![
         // ---- Double-Faced Transform Commanders (4 pairs = 8 blueprints) ----
@@ -39,7 +39,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
             ],
             rules_text: "Vigilance. When Stelle enters, scry 2, then draw a card if you control a nonbasic land. At the beginning of your end step, if you control four or more permanent types, transform Stelle into Stelle, Harmony Resonant. (Front face of Stelle, Galactic Trailblazer // Stelle, Harmony Resonant.)"
                 .to_owned(),
-            flavor_text: "Rules are made to be broken—right after we see which ones stop us from reaching the station."
+            flavor_text: "Rules are made to be broken -- right after we see which ones stop us from reaching the station."
                 .to_owned(),
             art_prompt: "Trailblazer holding a silver bat atop an Astral Express platform with golden harmonic threads unfurling behind her."
                 .to_owned(),
@@ -144,9 +144,9 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     effect_tags: vec!["burn".to_owned(), "superbreak".to_owned()],
                 },
                 AbilitySpec::Triggered {
-                    trigger: "At the beginning of your end step, if you dealt 6 or more combat damage this turn".to_owned(),
-                    summary: "Untap SAM and gain 3 life; otherwise transform it back if it has no ember counters.".to_owned(),
-                    effect_tags: vec!["superbreak".to_owned(), "lifegain".to_owned()],
+                    trigger: "At the beginning of your end step, if an opponent lost 4 or more life this turn".to_owned(),
+                    summary: "Draw a card.".to_owned(),
+                    effect_tags: vec!["superbreak".to_owned(), "draw".to_owned()],
                 },
             ],
             rules_text: "Flying, haste. Whenever SAM attacks, it deals 2 damage to each opponent and each planeswalker they control. At the beginning of your end step, draw a card if an opponent lost 4 or more life this turn. (Back face of Firefly, Dreamscape Stowaway // SAM, Scorched Earth Armor.)"
@@ -259,7 +259,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
             ],
             rules_text: "Vigilance. When March 7th enters, put a shield counter on target creature you control. {2}{W}{U}: Draw a card, then transform March 7th, Six-Phased Scout into March 7th, Swordmaster Prodigy. (Front face of March 7th, Six-Phased Scout // March 7th, Swordmaster Prodigy.)"
                 .to_owned(),
-            flavor_text: "One quick snapshot for the album—okay, two, because the ice shards caught the light!"
+            flavor_text: "One quick snapshot for the album -- okay, two, because the ice shards caught the light!"
                 .to_owned(),
             art_prompt: "Cheerful archer drawing a crystalline six-phased ice bow surrounded by drifting Polaroid frames."
                 .to_owned(),
@@ -468,7 +468,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     effect_tags: vec!["token".to_owned(), "saga".to_owned()],
                 },
             ],
-            rules_text: "I — Tap up to two target creatures and put a stun counter on each. II — Put a shield counter on each creature you control. III — Create a 4/4 white and blue Construct artifact creature token with vigilance."
+            rules_text: "I - Tap up to two target creatures and put a stun counter on each. II - Put a shield counter on each creature you control. III - Create a 4/4 white and blue Construct artifact creature token with vigilance."
                 .to_owned(),
             flavor_text: "When the Eternal Freeze took the outer gates, the architects forged warmth out of memory and steel."
                 .to_owned(),
@@ -511,7 +511,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     effect_tags: vec!["token".to_owned(), "saga".to_owned()],
                 },
             ],
-            rules_text: "I — Mill three cards, then return a creature or land card from your graveyard to your hand. II — Put two +1/+1 counters on target creature you control and you gain 2 life. III — Create two 1/1 black and green Saproling creature tokens with deathtouch."
+            rules_text: "I - Mill three cards, then return a creature or land card from your graveyard to your hand. II - Put two +1/+1 counters on target creature you control and you gain 2 life. III - Create two 1/1 black and green Saproling creature tokens with deathtouch."
                 .to_owned(),
             flavor_text: "Its golden boughs promise eternity to every hand willing to lose its shape."
                 .to_owned(),
@@ -554,7 +554,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     effect_tags: vec!["reanimate".to_owned(), "saga".to_owned()],
                 },
             ],
-            rules_text: "I — Each opponent loses 1 life and you create a Treasure token. II — Draw two cards, then discard a card. III — Return target creature card with mana value 3 or less from your graveyard to the battlefield."
+            rules_text: "I - Each opponent loses 1 life and you create a Treasure token. II - Draw two cards, then discard a card. III - Return target creature card with mana value 3 or less from your graveyard to the battlefield."
                 .to_owned(),
             flavor_text: "People dream because they fear waking; the Trailblaze wakes because others still dream."
                 .to_owned(),
@@ -597,7 +597,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     effect_tags: vec!["impulse".to_owned(), "saga".to_owned()],
                 },
             ],
-            rules_text: "I — Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. II — Creatures you control get +1/+0 and gain haste until end of turn. III — Exile the top two cards of your library. You may play them until the end of your next turn."
+            rules_text: "I - Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. II - Creatures you control get +1/+0 and gain haste until end of turn. III - Exile the top two cards of your library. You may play them until the end of your next turn."
                 .to_owned(),
             flavor_text: "Twelve coreflames named before the dusk fell, each burning brighter than its heir."
                 .to_owned(),
@@ -634,7 +634,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     "Scry 2, then draw a card.".to_owned(),
                 ],
             }],
-            rules_text: "Choose two — Counter target noncreature spell unless its controller pays {2}; or tap target creature and put a stun counter on it; or blink target creature you control; or scry 2, then draw a card."
+            rules_text: "Choose two - Counter target noncreature spell unless its controller pays {2}; or tap target creature and put a stun counter on it; or blink target creature you control; or scry 2, then draw a card."
                 .to_owned(),
             flavor_text: "Every destination has two doors: the one marked on the ticket and the one the Express carves."
                 .to_owned(),
@@ -676,7 +676,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     "Gain control of target creature until end of turn; untap it and it gains haste.".to_owned(),
                 ],
             }],
-            rules_text: "Choose three — Stellaron Hunters' Ultimatum deals 4 damage to each opponent and each planeswalker they control; target opponent discards two cards; draw three cards, then discard a card; or gain control of target creature until end of turn, untap it, and it gains haste."
+            rules_text: "Choose three - Stellaron Hunters' Ultimatum deals 4 damage to each opponent and each planeswalker they control; target opponent discards two cards; draw three cards, then discard a card; or gain control of target creature until end of turn, untap it, and it gains haste."
                 .to_owned(),
             flavor_text: "Elio gave them one page. They signed it in thunder, ember, and borrowed steel."
                 .to_owned(),
@@ -709,7 +709,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     "Scry 3 and create a Treasure token.".to_owned(),
                 ],
             }],
-            rules_text: "Choose one — Discard your hand, then draw cards equal to the number discarded; or scry 3 and create a Treasure token."
+            rules_text: "Choose one - Discard your hand, then draw cards equal to the number discarded plus one; or scry 3 and create a Treasure token."
                 .to_owned(),
             flavor_text: "Bad blessing roll? Spend fifty Cosmic Fragments and pretend this timeline never compiled."
                 .to_owned(),
@@ -744,7 +744,7 @@ pub(crate) fn flagship_cards() -> Vec<CardBlueprint> {
                     "Return target permanent card with mana value 3 or less from your graveyard to your hand.".to_owned(),
                 ],
             }],
-            rules_text: "Choose two — Search your library for a basic land card and put it onto the battlefield tapped; put a +1/+1 counter on each creature you control; create two 1/1 white Passenger tokens; or return target permanent card with mana value 3 or less from your graveyard to your hand."
+            rules_text: "Choose two - Search your library for a basic land card and put it onto the battlefield tapped; put a +1/+1 counter on each creature you control; create two 1/1 white Passenger tokens; or return target permanent card with mana value 3 or less from your graveyard to your hand."
                 .to_owned(),
             flavor_text: "All aboard! Pom-Pom checked the tickets twice, and the cosmos doesn't wait."
                 .to_owned(),
