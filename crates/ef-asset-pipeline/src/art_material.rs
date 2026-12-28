@@ -9,6 +9,7 @@ use ef_cloth_hair_sim::{
 use serde::{Deserialize, Serialize};
 
 use crate::error::AssetPipelineError;
+use crate::storytold_bridge::validate_logical_asset_key;
 
 /// Target GPU texture compression profile recorded in atlas and material manifests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -446,6 +447,15 @@ pub fn validate_material_manifest(manifest: &MaterialManifest) -> MaterialValida
                 &mut issues,
                 MaterialIssueCode::EmptyAssetKey,
                 format!("PBR channel '{:?}' has empty asset_key", ch.channel),
+            );
+        } else if let Err(err) = validate_logical_asset_key(&ch.asset_key) {
+            push_issue(
+                &mut issues,
+                MaterialIssueCode::EmptyAssetKey,
+                format!(
+                    "PBR channel '{:?}' has unsafe asset_key '{}': {err}",
+                    ch.channel, ch.asset_key
+                ),
             );
         }
         if ch.srgb != ch.channel.expects_srgb() {

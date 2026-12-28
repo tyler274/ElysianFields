@@ -1,6 +1,8 @@
 //! Headless pure-Rust asset validation, glTF/VRM skinning checks, deterministic PoT
 //! atlas packing, PBR/hosiery sidecars, audio loop/stem graphs, and typed Craft-suite plans.
 
+#![forbid(unsafe_code)]
+
 pub mod art_material;
 pub mod audio_graph;
 pub mod error;

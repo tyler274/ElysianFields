@@ -39,11 +39,11 @@ impl EmoteId {
     #[must_use]
     pub fn voice_line_cue(&self) -> &str {
         match self {
-            Self::HelloTrailblazer => "Rules are made to be broken — hello, Trailblazer!",
+            Self::HelloTrailblazer => "Rules are made to be broken - hello, Trailblazer!",
             Self::GoodGame => "That was a trailblazing match. Good game!",
             Self::Thinking => "Divining the optimal line...",
             Self::NicePlay => "Impressive calculation. Nice play!",
-            Self::WatchOut => "Anomaly detected on the stack — watch out!",
+            Self::WatchOut => "Anomaly detected on the stack - watch out!",
             Self::Oops => "Aha... slight miscalculation.",
             Self::PhaseTwoCue => "Phase two commences. Brace yourselves.",
             Self::Custom(text) => text.as_str(),
@@ -104,6 +104,22 @@ pub struct EmoteWheel {
     muted_by: BTreeMap<PlayerId, BTreeSet<PlayerId>>,
     /// Viewers who have muted every sender.
     muted_all: BTreeSet<PlayerId>,
+}
+
+fn has_control_or_invisible(text: &str) -> bool {
+    text.chars().any(|ch| {
+        ch.is_control()
+            || matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    })
 }
 
 impl EmoteWheel {
@@ -194,7 +210,7 @@ impl EmoteWheel {
         }
         if let EmoteId::Custom(ref text) = emote {
             let trimmed_len = text.trim().chars().count();
-            if trimmed_len == 0 {
+            if trimmed_len == 0 || has_control_or_invisible(text) {
                 return Err(EmoteError::EmptyCustomEmote);
             }
             if trimmed_len > MAX_CUSTOM_EMOTE_LEN {

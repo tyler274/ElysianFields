@@ -20,6 +20,13 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod swap_rollback_and_slot_bounds;
+pub use swap_rollback_and_slot_bounds::{
+    AssetSwapSlot, BoundedAssetSwapTable, MAX_SWAP_SLOTS_CAP, SWAP_BOUNDS_KANI_HARNESS_COUNT,
+    SwapBoundsError, SwapSlotCommitOutcome, clamp_swap_slot_cap_pure, count_reserved_slots_pure,
+    execute_atomic_swap_pure, release_swap_slot_pure, reserve_swap_slot_pure,
+};
+
 pub use ef_asset_prompt_forge::{
     AssetDomain, AssetLifecycleRecord, AssetLifecycleRegistry, AssetOriginState,
     BuildDistributionMode, COMMERCIAL_NARRATOR_FALLBACK_UUID, ReplacementBrief,
@@ -394,6 +401,50 @@ impl UnifiedAssetSwapRegistry {
         if record.character_id.trim().is_empty() {
             return Err(OrchestratorError::EmptyCharacterId);
         }
+        let lower_id = record.character_id.to_ascii_lowercase();
+        if record.character_id.contains("..")
+            || record.character_id.contains('/')
+            || record.character_id.contains('\\')
+            || record.character_id.chars().any(|ch| {
+                ch.is_control()
+                    || matches!(
+                        ch as u32,
+                        0x00AD
+                            | 0x061C
+                            | 0x180E
+                            | 0x200B..=0x200F
+                            | 0x202A..=0x202E
+                            | 0x2060..=0x2069
+                            | 0xFEFF
+                    )
+            })
+            || record.character_id.chars().any(|ch| {
+                matches!(
+                    ch,
+                    '\u{2044}'
+                        | '\u{2215}'
+                        | '\u{2216}'
+                        | '\u{29F5}'
+                        | '\u{FE68}'
+                        | '\u{FF0F}'
+                        | '\u{FF3C}'
+                )
+            })
+            || lower_id.contains("%2e")
+            || lower_id.contains("%2f")
+            || lower_id.contains("%5c")
+            || lower_id.contains("%00")
+            || lower_id.contains("%25")
+            || lower_id.contains("%3a")
+            || lower_id.contains("%40")
+        {
+            return Err(OrchestratorError::CleanRoomViolation {
+                character_id: record.character_id,
+                field: "character_id",
+                detail: "character_id must not contain path separators, '..', control chars, or encoded traversal sequences"
+                    .to_owned(),
+            });
+        }
         if self.records.contains_key(&record.character_id) {
             return Err(OrchestratorError::DuplicateCharacterId(record.character_id));
         }
@@ -445,22 +496,26 @@ impl UnifiedAssetSwapRegistry {
 
             let needle = normalize_viewer_slug(&record.model.mirror_slug);
             let game_entries = index.find_by_game(record.franchise);
-            let matched = game_entries
-                .iter()
-                .copied()
-                .find(|entry| !entry.is_skin && entry.slug == needle)
-                .or_else(|| {
-                    game_entries
-                        .iter()
-                        .copied()
-                        .find(|entry| !entry.is_skin && entry.matches_query(&needle))
-                })
-                .or_else(|| {
-                    game_entries
-                        .iter()
-                        .copied()
-                        .find(|entry| entry.matches_query(&needle))
-                });
+            let matched = if needle.is_empty() {
+                None
+            } else {
+                game_entries
+                    .iter()
+                    .copied()
+                    .find(|entry| !entry.is_skin && entry.slug == needle)
+                    .or_else(|| {
+                        game_entries
+                            .iter()
+                            .copied()
+                            .find(|entry| !entry.is_skin && entry.matches_query(&needle))
+                    })
+                    .or_else(|| {
+                        game_entries
+                            .iter()
+                            .copied()
+                            .find(|entry| entry.matches_query(&needle))
+                    })
+            };
 
             match matched {
                 Some(entry) => {
@@ -611,10 +666,13 @@ impl UnifiedAssetSwapRegistry {
         let voice_profile = voice_profile_for_mode(mode);
         let voice_manifest = self.build_voice_manifest();
         let voice_audit_report = audit_catalog(&voice_manifest, voice_profile);
-        let lifecycle_readiness = self
-            .build_lifecycle_registry()
-            .map(|r| r.readiness_report())
-            .unwrap_or_else(|_| AssetLifecycleRegistry::new().readiness_report());
+        let (lifecycle_readiness, lifecycle_build_error) = match self.build_lifecycle_registry() {
+            Ok(reg) => (reg.readiness_report(), None),
+            Err(err) => (
+                AssetLifecycleRegistry::new().readiness_report(),
+                Some(err.to_string()),
+            ),
+        };
 
         let mut domain_counts: BTreeMap<AssetSlotDomain, (usize, usize, usize, usize, usize)> =
             BTreeMap::new();
@@ -624,6 +682,16 @@ impl UnifiedAssetSwapRegistry {
 
         let mut characters = Vec::with_capacity(self.records.len());
         let mut blocking_items = Vec::new();
+        if let Some(detail) = lifecycle_build_error {
+            blocking_items.push(SwapBlockingItem {
+                character_id: "registry".to_owned(),
+                clean_room_name: "Registry".to_owned(),
+                domain: AssetSlotDomain::Model3D,
+                asset_id: "lifecycle-registry".to_owned(),
+                code: "lifecycle_registry_error".to_owned(),
+                reason: to_ascii_display(&detail),
+            });
+        }
         let mut advisories = Vec::new();
 
         let mut commercial_ready_characters = 0usize;

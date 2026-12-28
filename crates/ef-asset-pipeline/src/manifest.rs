@@ -122,14 +122,20 @@ pub fn validate_asset_manifest(
         }
     }
 
-    let mesh_issues: usize = mesh_reports.iter().map(|r| r.issues.len()).sum();
-    let material_issues: usize = material_reports.iter().map(|r| r.issues.len()).sum();
+    let mesh_issues = mesh_reports
+        .iter()
+        .map(|r| r.issues.len())
+        .fold(0_usize, usize::saturating_add);
+    let material_issues = material_reports
+        .iter()
+        .map(|r| r.issues.len())
+        .fold(0_usize, usize::saturating_add);
     let atlas_issues = usize::from(atlas_error.is_some());
     let total_issues = mesh_issues
-        + material_issues
-        + atlas_issues
-        + audio_report.issues.len()
-        + craft_errors.len();
+        .saturating_add(material_issues)
+        .saturating_add(atlas_issues)
+        .saturating_add(audio_report.issues.len())
+        .saturating_add(craft_errors.len());
 
     AssetValidationSummary {
         schema_version: manifest.schema_version.clone(),
