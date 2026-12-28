@@ -162,8 +162,22 @@ const SHELL_METACHARS: &[char] = &[
     ';', '|', '&', '`', '$', '(', ')', '<', '>', '{', '}', '*', '?', '\'', '"', '!', '\\',
 ];
 
+const fn is_invisible_or_bidi(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 /// Validates a logical relative asset key, rejecting empty strings, control chars,
-/// null bytes, newlines, absolute prefixes, shell metacharacters, and `..` traversal.
+/// invisible/bidi chars, null bytes, newlines, absolute prefixes, shell metacharacters,
+/// URI schemes, percent-encoded sequences, and `..` traversal.
 pub fn validate_logical_asset_key(key: &str) -> Result<(), AssetPipelineError> {
     if key.is_empty() || key.trim().is_empty() {
         return Err(invalid_key(key, "key must not be empty"));
@@ -180,10 +194,37 @@ pub fn validate_logical_asset_key(key: &str) -> Result<(), AssetPipelineError> {
     if has_windows_drive_prefix(key) {
         return Err(invalid_key(key, "drive-qualified paths are not permitted"));
     }
-    if key.chars().any(char::is_control) {
+    if key
+        .chars()
+        .any(|ch| ch.is_control() || is_invisible_or_bidi(ch))
+    {
         return Err(invalid_key(
             key,
-            "control characters (including null bytes and newlines) are not permitted",
+            "control or invisible/bidi characters are not permitted",
+        ));
+    }
+    if key.chars().any(is_alt_path_separator) {
+        return Err(invalid_key(
+            key,
+            "alternate Unicode path separators are not permitted",
+        ));
+    }
+    let lower = key.to_ascii_lowercase();
+    if lower.contains("://")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("javascript:")
+        || lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+        || lower.contains("%3a")
+        || lower.contains("%25")
+    {
+        return Err(invalid_key(
+            key,
+            "URI schemes and percent-encoded traversal or NUL sequences are not permitted",
         ));
     }
     if key.chars().any(|ch| SHELL_METACHARS.contains(&ch)) {
@@ -221,11 +262,14 @@ pub fn build_craft_plan(req: &CraftJobRequest) -> Result<ToolInvocationPlan, Ass
     }
     for (param_key, param_val) in &req.parameters {
         validate_identifier(&req.job_id, param_key, "parameter key")?;
-        if param_val.chars().any(char::is_control) {
+        if param_val
+            .chars()
+            .any(|ch| ch.is_control() || is_invisible_or_bidi(ch))
+        {
             return Err(AssetPipelineError::InvalidCraftRequest {
                 job_id: req.job_id.clone(),
                 reason: format!(
-                    "parameter '{param_key}' value contains forbidden control characters"
+                    "parameter '{param_key}' value contains forbidden control or invisible characters"
                 ),
             });
         }
@@ -328,6 +372,13 @@ fn validate_identifier(job_id: &str, value: &str, field: &str) -> Result<(), Ass
         });
     }
     Ok(())
+}
+
+fn is_alt_path_separator(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2044}' | '\u{2215}' | '\u{2216}' | '\u{29F5}' | '\u{FE68}' | '\u{FF0F}' | '\u{FF3C}'
+    )
 }
 
 fn has_windows_drive_prefix(key: &str) -> bool {

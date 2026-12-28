@@ -533,7 +533,7 @@ fn validate_skin_samples(spec: &GltfVrmAssetSpec, issues: &mut Vec<MeshValidatio
                 issues,
                 MeshIssueCode::SkinWeightSumMismatch,
                 format!(
-                    "skin sample {sample_idx} weights sum to {weight_sum:.6}, expected 1.0 ± {WEIGHT_SUM_TOLERANCE}"
+                    "skin sample {sample_idx} weights sum to {weight_sum:.6}, expected 1.0 +/- {WEIGHT_SUM_TOLERANCE}"
                 ),
                 Some(sample_idx),
             );

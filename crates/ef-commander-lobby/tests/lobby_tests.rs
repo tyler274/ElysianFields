@@ -593,3 +593,58 @@ fn simulate_commander_lobby_session_is_deterministic_and_passes_all_invariants()
     let decoded = serde_json::from_value(roundtrip).unwrap();
     assert_eq!(first, decoded);
 }
+
+#[test]
+fn builtin_emote_cues_are_ascii_safe() {
+    let builtin = [
+        EmoteId::HelloTrailblazer,
+        EmoteId::GoodGame,
+        EmoteId::Thinking,
+        EmoteId::NicePlay,
+        EmoteId::WatchOut,
+        EmoteId::Oops,
+        EmoteId::PhaseTwoCue,
+    ];
+    for emote in &builtin {
+        let cue = emote.voice_line_cue();
+        assert!(
+            cue.is_ascii(),
+            "emote {emote:?} voice_line_cue must be ASCII-only, got: {cue:?}"
+        );
+    }
+    assert_eq!(
+        EmoteId::HelloTrailblazer.voice_line_cue(),
+        "Rules are made to be broken - hello, Trailblazer!"
+    );
+    assert_eq!(
+        EmoteId::WatchOut.voice_line_cue(),
+        "Anomaly detected on the stack - watch out!"
+    );
+}
+
+#[test]
+fn lobby_simulation_summary_snapshot_is_deterministic_and_ascii_safe() {
+    let summary = simulate_commander_lobby_session();
+    let json = serde_json::to_string_pretty(&summary).expect("serialize lobby summary");
+    assert!(json.is_ascii(), "lobby summary JSON must be ASCII-only");
+
+    let expected = serde_json::json!({
+        "room_id": "astral-pod-01",
+        "player_count": 4,
+        "final_phase": "in_match",
+        "rule0_consensus": true,
+        "redaction_verified": true,
+        "timer_events": [
+            { "rope_warning": { "seat": 1, "remaining_secs": 10 } },
+            { "extension_consumed": { "seat": 1, "remaining_extensions": 0, "new_rope_secs": 30 } }
+        ],
+        "emote_deliveries": 2,
+        "reconnect_missed_events": 5,
+        "spectator_delay": {
+            "hidden_before_delay": true,
+            "visible_at_delay": true
+        }
+    });
+    let actual: serde_json::Value = serde_json::from_str(&json).expect("parse lobby summary JSON");
+    assert_eq!(actual, expected);
+}

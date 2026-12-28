@@ -344,11 +344,10 @@ fn validate_edges(
             edge.from_stem_id, edge.to_stem_id, edge.phase_index
         );
 
-        if !seen_edges.insert((
-            edge.from_stem_id.as_str(),
-            edge.to_stem_id.as_str(),
-            edge.phase_index,
-        )) {
+        let from_id = edge.from_stem_id.trim();
+        let to_id = edge.to_stem_id.trim();
+
+        if !seen_edges.insert((from_id, to_id, edge.phase_index)) {
             push_issue(
                 issues,
                 AudioIssueCode::DuplicateTransitionEdge,
@@ -357,7 +356,7 @@ fn validate_edges(
             );
         }
 
-        if edge.from_stem_id == edge.to_stem_id {
+        if from_id == to_id {
             push_issue(
                 issues,
                 AudioIssueCode::EdgeSelfLoop,
@@ -366,7 +365,7 @@ fn validate_edges(
             );
         }
 
-        if !stem_map.contains_key(edge.from_stem_id.as_str()) {
+        if !stem_map.contains_key(from_id) {
             push_issue(
                 issues,
                 AudioIssueCode::EdgeUnknownStem,
@@ -377,7 +376,7 @@ fn validate_edges(
                 ),
             );
         }
-        if !stem_map.contains_key(edge.to_stem_id.as_str()) {
+        if !stem_map.contains_key(to_id) {
             push_issue(
                 issues,
                 AudioIssueCode::EdgeUnknownStem,
@@ -389,7 +388,7 @@ fn validate_edges(
             );
         }
         if let Some(stinger) = &edge.stinger_stem_id
-            && !stem_map.contains_key(stinger.as_str())
+            && !stem_map.contains_key(stinger.trim())
         {
             push_issue(
                 issues,
