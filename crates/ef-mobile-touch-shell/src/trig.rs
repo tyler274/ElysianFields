@@ -4,30 +4,30 @@
 /// Integer basis-point unit (`1.0 == 10_000 bps`).
 pub const BPS_ONE: i32 = 10_000;
 
-/// Full circle in decidegrees (`360.0° == 3600 ddeg`).
+/// Full circle in decidegrees (`360.0 deg == 3600 ddeg`).
 pub const FULL_CIRCLE_DDEG: i32 = 3_600;
 
-/// Quarter-circle sine lookup table in basis points (`0..=90°`, step `5°`, 19 entries).
+/// Quarter-circle sine lookup table in basis points (`0..=90 deg`, step `5 deg`, 19 entries).
 const SIN_LUT_5DEG: [i32; 19] = [
-    0,      // 0°
-    872,    // 5°
-    1_736,  // 10°
-    2_588,  // 15°
-    3_420,  // 20°
-    4_226,  // 25°
-    5_000,  // 30°
-    5_736,  // 35°
-    6_428,  // 40°
-    7_071,  // 45°
-    7_660,  // 50°
-    8_192,  // 55°
-    8_660,  // 60°
-    9_063,  // 65°
-    9_397,  // 70°
-    9_659,  // 75°
-    9_848,  // 80°
-    9_962,  // 85°
-    10_000, // 90°
+    0,      // 0 deg
+    872,    // 5 deg
+    1_736,  // 10 deg
+    2_588,  // 15 deg
+    3_420,  // 20 deg
+    4_226,  // 25 deg
+    5_000,  // 30 deg
+    5_736,  // 35 deg
+    6_428,  // 40 deg
+    7_071,  // 45 deg
+    7_660,  // 50 deg
+    8_192,  // 55 deg
+    8_660,  // 60 deg
+    9_063,  // 65 deg
+    9_397,  // 70 deg
+    9_659,  // 75 deg
+    9_848,  // 80 deg
+    9_962,  // 85 deg
+    10_000, // 90 deg
 ];
 
 /// Integer floor square root using Newton's method on `u128`.
@@ -51,7 +51,11 @@ pub fn isqrt_u128(n: u128) -> u64 {
 pub fn distance_px(ax: i32, ay: i32, bx: i32, by: i32) -> u32 {
     let dx = i64::from(bx) - i64::from(ax);
     let dy = i64::from(by) - i64::from(ay);
-    let dist_sq = (dx.saturating_mul(dx) as u128).saturating_add(dy.saturating_mul(dy) as u128);
+    let adx = u128::from(dx.unsigned_abs());
+    let ady = u128::from(dy.unsigned_abs());
+    let dist_sq = adx
+        .saturating_mul(adx)
+        .saturating_add(ady.saturating_mul(ady));
     let d = isqrt_u128(dist_sq);
     u32::try_from(d).unwrap_or(u32::MAX)
 }
@@ -63,7 +67,7 @@ pub fn normalize_ddeg(ddeg: i32) -> u16 {
 }
 
 /// Mirrors a screen-space decidegree angle horizontally across the vertical axis.
-/// (`0° -> 180°`, `90° -> 90°`, `270° -> 270°`, `210° -> 330°`.)
+/// (`0 deg -> 180 deg`, `90 deg -> 90 deg`, `270 deg -> 270 deg`, `210 deg -> 330 deg`.)
 #[must_use]
 pub fn mirror_ddeg_horizontal(ddeg: u16) -> u16 {
     normalize_ddeg(1_800 - i32::from(ddeg))
@@ -98,7 +102,7 @@ pub fn sin_bps(ddeg: i32) -> i32 {
 /// Deterministic cosine in basis points (`-10_000..=10_000`) for decidegree angle.
 #[must_use]
 pub fn cos_bps(ddeg: i32) -> i32 {
-    sin_bps(ddeg + 900)
+    sin_bps(ddeg.rem_euclid(FULL_CIRCLE_DDEG) + 900)
 }
 
 /// Deterministic screen-space `atan2(dy, dx)` returning decidegrees in `0..3600`.

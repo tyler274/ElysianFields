@@ -74,6 +74,16 @@ impl FramePacerMode {
             Self::Balanced60 | Self::Performance120 => Self::Performance120,
         }
     }
+
+    /// ASCII-only HUD label for the active frame pacing tier.
+    #[must_use]
+    pub const fn hud_label(self) -> &'static str {
+        match self {
+            Self::BatterySaver30 => "30 FPS SAVER",
+            Self::Balanced60 => "60 FPS BALANCED",
+            Self::Performance120 => "120 FPS PERF",
+        }
+    }
 }
 
 /// Device thermal severity reported or inferred from integer temperature.
@@ -94,7 +104,7 @@ pub struct PowerInput {
     pub charging: bool,
     /// Whether the OS low-power mode toggle is active.
     pub low_power_os_flag: bool,
-    /// Chassis/SoC temperature in tenths of °C (e.g., `385` = 38.5°C).
+    /// Chassis/SoC temperature in tenths of deg C (e.g., `385` = 38.5 deg C).
     pub temperature_deci_c: i32,
     /// Display hardware maximum refresh rate in Hz (e.g., `60`, `90`, `120`).
     pub device_max_refresh_hz: u16,
@@ -105,17 +115,17 @@ pub struct PowerInput {
 /// Hysteresis thresholds for thermal throttling and recovery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FramePacerConfig {
-    /// Temperature (deci-°C) entering `Fair` thermal state (`400` = 40.0°C).
+    /// Temperature (deci-deg C) entering `Fair` thermal state (`400` = 40.0 deg C).
     pub fair_enter_deci_c: i32,
-    /// Temperature (deci-°C) clearing `Fair` back to `Nominal` (`370` = 37.0°C).
+    /// Temperature (deci-deg C) clearing `Fair` back to `Nominal` (`370` = 37.0 deg C).
     pub fair_exit_deci_c: i32,
-    /// Temperature (deci-°C) entering `Serious` thermal state (`450` = 45.0°C).
+    /// Temperature (deci-deg C) entering `Serious` thermal state (`450` = 45.0 deg C).
     pub serious_enter_deci_c: i32,
-    /// Temperature (deci-°C) clearing `Serious` back to `Fair` (`420` = 42.0°C).
+    /// Temperature (deci-deg C) clearing `Serious` back to `Fair` (`420` = 42.0 deg C).
     pub serious_exit_deci_c: i32,
-    /// Temperature (deci-°C) entering `Critical` thermal state (`490` = 49.0°C).
+    /// Temperature (deci-deg C) entering `Critical` thermal state (`490` = 49.0 deg C).
     pub critical_enter_deci_c: i32,
-    /// Temperature (deci-°C) clearing `Critical` back to `Serious` (`460` = 46.0°C).
+    /// Temperature (deci-deg C) clearing `Critical` back to `Serious` (`460` = 46.0 deg C).
     pub critical_exit_deci_c: i32,
     /// Battery % below/equal which `BatterySaver30` is enforced when discharging.
     pub low_battery_saver_pct: u8,

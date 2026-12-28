@@ -3,15 +3,25 @@
 //! per-frame upload budgets, fence-pinned LRU eviction, and formal verification
 //! readiness hooks.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod budget;
 pub mod eviction;
 pub mod fv_hooks;
 pub mod io_backends;
+pub mod streaming_budget_and_mip_residency_bounds;
 pub mod virtual_texture;
 
 use ef_render_viewport_plan::PlatformRenderTarget;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    AdvanceGpuFenceEvent, AssetResidencyTelemetry, AssetStreamingBevyPlugin,
+    AssetStreamingBudgetResource, AssetStreamingConfig, AssetStreamingState,
+    AssetStreamingSystemSet, EnqueuePageUploadEvent, ScheduleAsyncIoProbeEvent,
+};
 
 pub use budget::{
     BudgetDrainResult, DESKTOP_MAX_UPLOAD_BYTES_PER_FRAME, FrameUploadBudget,
@@ -28,6 +38,13 @@ pub use io_backends::{
     AsyncPageIoBackend, DeterministicPlatformIoModel, IoBackendDescriptor, IoBackendKind,
     OfflinePackArchive, PageIoCompletion, PageIoRequest, all_backend_descriptors,
     default_backend_for_target, fnv1a_64,
+};
+pub use streaming_budget_and_mip_residency_bounds::{
+    MAX_IN_FLIGHT_IO_QUEUE_CAP, MAX_STREAMING_BUDGET_BYTES, MIN_IN_FLIGHT_IO_QUEUE_CAP,
+    MIN_STREAMING_BUDGET_BYTES, STREAMING_BOUNDS_KANI_HARNESS_COUNT, StreamingBoundsError,
+    StreamingResidencyBudgetGuard, clamp_io_queue_cap_pure, clamp_mip_target_pure,
+    clamp_streaming_budget_bytes_pure, complete_io_pure, enqueue_io_pure,
+    try_reserve_residency_pure,
 };
 pub use virtual_texture::{
     FEEDBACK_RECORD_WORDS, FeedbackEntry, MAX_TRACKED_MIPS, MIN_ANISO_BORDER_PX_8X_16X,

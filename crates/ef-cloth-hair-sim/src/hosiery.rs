@@ -303,6 +303,13 @@ pub fn evaluate_fishnet_coverage(
 
     let u = u_in / sx;
     let v = v_in / sy;
+    if !u.is_finite() || !v.is_finite() {
+        return FishnetSample {
+            coverage: 0.0,
+            knot_bulge_normal_offset: 0.0,
+            ambient_occlusion: 1.0,
+        };
+    }
 
     let (dist_to_cord, knot_dist, mean_cov) = match params.pattern {
         PatternKind::SolidWeave => (0.0, pitch, 1.0),
@@ -436,6 +443,9 @@ fn wrap_centered(x: f32, period: f32) -> f32 {
 #[inline]
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let span = edge1 - edge0;
+    if !span.is_finite() || !x.is_finite() {
+        return 0.0;
+    }
     if span <= 1.0e-8 {
         return if x >= edge1 { 1.0 } else { 0.0 };
     }
@@ -447,7 +457,7 @@ fn delimiters_balanced(src: &str, open: char, close: char) -> bool {
     let mut depth: i32 = 0;
     for ch in src.chars() {
         if ch == open {
-            depth += 1;
+            depth = depth.saturating_add(1);
         } else if ch == close {
             depth -= 1;
             if depth < 0 {

@@ -7,6 +7,9 @@ use crate::memory::{SimError, SimulationArenaBudget};
 /// Fixed simulation timestep (120 Hz).
 pub const FIXED_DT: f32 = 1.0 / 120.0;
 
+/// Maximum substeps allowed per deterministic solver step.
+pub const MAX_SUBSTEPS: usize = 64;
+
 const EPS_LEN: f32 = 1.0e-6;
 const EPS_WEIGHT: f32 = 1.0e-12;
 const IDENTITY_QUAT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -64,29 +67,31 @@ impl BodyCapsule {
         let min_dist = radius + safe_margin;
 
         let ab = sub3(self.center_b, self.center_a);
+        if !is_finite3(point) {
+            if is_finite3(self.center_a) && is_finite3(ab) && min_dist.is_finite() {
+                let candidate = add3(self.center_a, scale3(fallback_normal(ab), min_dist));
+                if is_finite3(candidate) {
+                    return candidate;
+                }
+            }
+            return [0.0, 0.0, 0.0];
+        }
+
         let ab_len_sq = dot3(ab, ab);
-        let t = if ab_len_sq > EPS_WEIGHT {
+        let t = if ab_len_sq.is_finite() && ab_len_sq > EPS_WEIGHT {
             (dot3(sub3(point, self.center_a), ab) / ab_len_sq).clamp(0.0, 1.0)
         } else {
             0.0
         };
         let closest = add3(self.center_a, scale3(ab, t));
 
-        if !is_finite3(point) {
-            return if is_finite3(closest) {
-                add3(closest, [0.0, min_dist, 0.0])
-            } else {
-                [0.0, 0.0, 0.0]
-            };
-        }
-
         let delta = sub3(point, closest);
         let dist_sq = dot3(delta, delta);
-        if dist_sq >= min_dist * min_dist {
+        if dist_sq.is_finite() && dist_sq >= min_dist * min_dist {
             return point;
         }
 
-        if dist_sq > EPS_WEIGHT {
+        if dist_sq.is_finite() && dist_sq > EPS_WEIGHT {
             let dist = dist_sq.sqrt();
             add3(closest, scale3(delta, min_dist / dist))
         } else {
@@ -99,13 +104,18 @@ impl BodyCapsule {
     pub fn signed_distance(&self, point: [f32; 3]) -> f32 {
         let ab = sub3(self.center_b, self.center_a);
         let ab_len_sq = dot3(ab, ab);
-        let t = if ab_len_sq > EPS_WEIGHT {
+        let t = if ab_len_sq.is_finite() && ab_len_sq > EPS_WEIGHT {
             (dot3(sub3(point, self.center_a), ab) / ab_len_sq).clamp(0.0, 1.0)
         } else {
             0.0
         };
         let closest = add3(self.center_a, scale3(ab, t));
-        len3(sub3(point, closest)) - self.radius.max(0.0)
+        let radius = if self.radius.is_finite() {
+            self.radius.max(0.0)
+        } else {
+            0.0
+        };
+        len3(sub3(point, closest)) - radius
     }
 }
 
@@ -242,8 +252,8 @@ impl HairSolver {
         capsules: &[BodyCapsule],
         substeps: usize,
     ) -> Result<(), SimError> {
-        if substeps == 0 {
-            return Err(SimError::InvalidInput("substeps must be at least 1"));
+        if substeps == 0 || substeps > MAX_SUBSTEPS {
+            return Err(SimError::InvalidInput("substeps must be in 1..=64"));
         }
         if !is_finite3(gravity) {
             return Err(SimError::InvalidInput("gravity must be finite"));
@@ -379,11 +389,10 @@ fn solve_distance_constraint(
     }
 
     let delta = sub3(nodes[idx_b].pos, nodes[idx_a].pos);
-    let dist_sq = dot3(delta, delta);
-    if !dist_sq.is_finite() || dist_sq <= EPS_WEIGHT {
+    let dist = len3(delta);
+    if !dist.is_finite() || dist <= EPS_LEN {
         return;
     }
-    let dist = dist_sq.sqrt();
     let constraint = dist - rest_length;
     let d_lambda = (-constraint - alpha_tilde * *lambda) / w_sum;
     if !d_lambda.is_finite() {
@@ -479,7 +488,13 @@ pub(crate) fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 #[inline]
 pub(crate) fn len3(a: [f32; 3]) -> f32 {
-    dot3(a, a).sqrt()
+    if !is_finite3(a) {
+        return f32::NAN;
+    }
+    let x = f64::from(a[0]);
+    let y = f64::from(a[1]);
+    let z = f64::from(a[2]);
+    (x * x + y * y + z * z).sqrt() as f32
 }
 
 fn fallback_normal(axis: [f32; 3]) -> [f32; 3] {
@@ -502,12 +517,21 @@ fn normalize_quat_or_identity(q: [f32; 4]) -> [f32; 4] {
     if !is_finite4(q) {
         return IDENTITY_QUAT;
     }
-    let norm_sq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-    if !norm_sq.is_finite() || norm_sq <= EPS_WEIGHT {
+    let x = f64::from(q[0]);
+    let y = f64::from(q[1]);
+    let z = f64::from(q[2]);
+    let w = f64::from(q[3]);
+    let norm_sq = x * x + y * y + z * z + w * w;
+    if !norm_sq.is_finite() || norm_sq <= f64::from(EPS_WEIGHT) {
         return IDENTITY_QUAT;
     }
-    let inv = 1.0 / norm_sq.sqrt();
-    [q[0] * inv, q[1] * inv, q[2] * inv, q[3] * inv]
+    let inv = 1.0_f64 / norm_sq.sqrt();
+    [
+        (x * inv) as f32,
+        (y * inv) as f32,
+        (z * inv) as f32,
+        (w * inv) as f32,
+    ]
 }
 
 fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {

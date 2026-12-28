@@ -190,6 +190,7 @@ impl FencePinnedLruPool {
 
     /// Record a usage touch on a live slot to refresh its LRU position.
     pub fn touch_slot(&mut self, slot: PhysicalSlot, frame: u64) -> Result<(), StreamingError> {
+        let _ = self.get_live_record(slot)?;
         let seq = self.next_seq()?;
         let rec = self.get_live_record_mut(slot)?;
         rec.last_used_frame = rec.last_used_frame.max(frame);
@@ -237,6 +238,19 @@ impl FencePinnedLruPool {
         // Strict deterministic LRU order: oldest frame, oldest access sequence, lowest slot index.
         candidates.sort_unstable();
         candidates.truncate(needed_slots);
+
+        // Pre-validate every candidate before mutating any slot so overflow fails atomically.
+        for &(_frame, _seq, slot_index) in &candidates {
+            let rec = &self.slots[slot_index as usize];
+            if rec.page.is_none() {
+                return Err(StreamingError::SlotNotOccupied { slot_index });
+            }
+            if rec.generation.checked_add(1).is_none() {
+                return Err(StreamingError::ArithmeticOverflow {
+                    context: "slot generation counter".to_owned(),
+                });
+            }
+        }
 
         let mut evicted = Vec::with_capacity(needed_slots);
         for (_frame, _seq, slot_index) in candidates {
@@ -429,5 +443,30 @@ impl FencePinnedLruPool {
             });
         }
         Ok(rec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evict_lru_is_atomic_on_generation_overflow() {
+        let mut pool = FencePinnedLruPool::new(2).expect("pool of 2");
+        let p0 = PageKey::new(1, 0, 0, 0);
+        let p1 = PageKey::new(1, 0, 1, 0);
+        let s0 = pool.allocate_slot(p0, 1, 5).expect("s0");
+        let s1 = pool.allocate_slot(p1, 2, 5).expect("s1");
+
+        pool.slots[s1.slot_index as usize].generation = u32::MAX;
+        let snapshot = pool.clone();
+
+        assert!(matches!(
+            pool.evict_lru(10, 2),
+            Err(StreamingError::ArithmeticOverflow { .. })
+        ));
+        assert_eq!(pool, snapshot);
+        assert!(pool.verify_slot_live(s0).is_ok());
+        assert!(pool.verify_no_use_after_free().is_ok());
     }
 }

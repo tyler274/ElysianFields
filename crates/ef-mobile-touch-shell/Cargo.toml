@@ -9,7 +9,16 @@ description = "Deterministic pure-integer mobile touch gesture state machine, on
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy", "bevy/touch"]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_state",
+] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

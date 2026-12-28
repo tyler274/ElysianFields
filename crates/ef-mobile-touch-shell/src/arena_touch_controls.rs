@@ -320,9 +320,10 @@ impl ExplainerDrawerController {
                 if self.state == ExplainerDrawerState::Closed {
                     return;
                 }
-                if delta_y_px <= -self.drag_detent_threshold_px {
+                let threshold = self.drag_detent_threshold_px.max(0);
+                if delta_y_px <= threshold.saturating_neg() {
                     self.state = self.state.expand_one();
-                } else if delta_y_px >= self.drag_detent_threshold_px {
+                } else if delta_y_px >= threshold {
                     self.state = self.state.collapse_one();
                     if self.state == ExplainerDrawerState::Closed {
                         self.active_card_id = None;
@@ -896,11 +897,9 @@ fn scale_bps(value: u32, bps: u64) -> u32 {
 }
 
 fn squared_distance(ax: i32, ay: i32, bx: i32, by: i32) -> u64 {
-    let dx = i64::from(bx) - i64::from(ax);
-    let dy = i64::from(by) - i64::from(ay);
-    let dx2 = u64::try_from(dx.saturating_mul(dx)).unwrap_or(u64::MAX);
-    let dy2 = u64::try_from(dy.saturating_mul(dy)).unwrap_or(u64::MAX);
-    dx2.saturating_add(dy2)
+    let dx = (i64::from(bx) - i64::from(ax)).unsigned_abs();
+    let dy = (i64::from(by) - i64::from(ay)).unsigned_abs();
+    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
 }
 
 fn find_nearest_target(

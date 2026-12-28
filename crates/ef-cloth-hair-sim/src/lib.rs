@@ -1,16 +1,26 @@
+#![forbid(unsafe_code)]
 //! Headless deterministic 120 Hz XPBD Cosserat hair, panel garment cloth,
 //! and strain-coupled stockings/fishnets optical simulation crate.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod cloth;
 pub mod hair;
 pub mod hosiery;
 pub mod hosiery_and_ipc_stability_bounds;
 pub mod memory;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    ClothHairAnchorEntity, ClothHairSimPlugin, ClothHairSimResource, ClothHairTickStats,
+    ClothHairWindEvent,
+};
 pub use cloth::{
     ClothEdgeConstraint, ClothSolver, ClothVertex, GarmentPanel, compute_triangle_area_stretch,
 };
-pub use hair::{BodyCapsule, FIXED_DT, HairNode, HairSolver, HairStrand, HairSupportZone};
+pub use hair::{
+    BodyCapsule, FIXED_DT, HairNode, HairSolver, HairStrand, HairSupportZone, MAX_SUBSTEPS,
+};
 pub use hosiery::{
     FishnetSample, HOSIERY_WGSL_SHADER, HosieryOpticalParams, HosieryPreset, HosierySample,
     PatternKind, evaluate_fishnet_coverage, evaluate_hosiery_transmittance,

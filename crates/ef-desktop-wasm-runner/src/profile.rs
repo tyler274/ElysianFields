@@ -187,6 +187,17 @@ impl WindowResolution {
                     value: raw.to_owned(),
                     reason: "expected `<width>x<height>`".to_owned(),
                 })?;
+        if w_str.is_empty()
+            || !w_str.bytes().all(|b| b.is_ascii_digit())
+            || h_str.is_empty()
+            || !h_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(RunnerError::InvalidFlagValue {
+                flag: "--resolution".to_owned(),
+                value: raw.to_owned(),
+                reason: "width and height must be unsigned ASCII decimal integers".to_owned(),
+            });
+        }
         let width = w_str
             .parse::<u32>()
             .map_err(|err| RunnerError::InvalidFlagValue {
