@@ -1014,6 +1014,7 @@ class PathLocalManifestTests(unittest.TestCase):
                     pr_kv["touched_crates"],
                     "-p ef-boundaries -p ef-leaf -p ef-mid -p ef-new",
                 )
+                self.assertEqual(pr_kv["native_shards"], "[0]")
 
                 push_out = repo / "push.out"
                 with (
@@ -1032,6 +1033,7 @@ class PathLocalManifestTests(unittest.TestCase):
                     self.assertEqual(ci_scope.cmd_select(mock.Mock()), 0)
                 push_kv = dict(line.split("=", 1) for line in push_out.read_text().splitlines())
                 self.assertEqual(push_kv["touched_crates"], "")
+                self.assertEqual(push_kv["native_shards"], "[1,2,3,4]")
             finally:
                 os.chdir(old_cwd)
 
@@ -1104,6 +1106,72 @@ class PathLocalManifestTests(unittest.TestCase):
                 workspace_root=REPO_ROOT,
             ),
             "",
+        )
+
+    def test_workspace_shard_partitions_headless_crates_completely_and_balanced(self) -> None:
+        all_headless = ci_scope.headless_workspace_crates(REPO_ROOT)
+        desktop = set(ci_scope.desktop_workspace_crates(REPO_ROOT))
+        self.assertGreater(len(all_headless), 10)
+        self.assertTrue(desktop.isdisjoint(all_headless))
+
+        total = 4
+        shards = [ci_scope.workspace_shard_crates(i, total, REPO_ROOT) for i in range(1, total + 1)]
+        sizes = [len(s) for s in shards]
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+        seen: set[str] = set()
+        for shard in shards:
+            self.assertEqual(shard, sorted(shard))
+            self.assertTrue(seen.isdisjoint(shard))
+            seen.update(shard)
+        self.assertEqual(seen, set(all_headless))
+
+        # Determinism check.
+        self.assertEqual(
+            shards,
+            [ci_scope.workspace_shard_crates(i, total, REPO_ROOT) for i in range(1, total + 1)],
+        )
+
+        # Invalid shard indices / totals fail closed.
+        for bad_shard, bad_total in ((0, 4), (5, 4), (1, 0), (-1, 4)):
+            with self.assertRaises(ValueError):
+                ci_scope.workspace_shard_crates(bad_shard, bad_total, REPO_ROOT)
+
+    def test_workspace_shard_cli_and_matrix_result_gate(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = ci_scope.main(["workspace-shard", "--shard", "2", "--total", "4"])
+        self.assertEqual(rc, 0)
+        tokens = buf.getvalue().strip().split()
+        self.assertGreater(len(tokens), 0)
+        self.assertEqual(len(tokens) % 2, 0)
+        self.assertTrue(all(tokens[i] == "-p" for i in range(0, len(tokens), 2)))
+
+        self.assertEqual(ci_scope.main(["workspace-shard", "--shard", "5", "--total", "4"]), 2)
+
+        # Verify result gate handles matrix-aggregated rust-native result cleanly.
+        needs_ok = {
+            "scope": {
+                "result": "success",
+                "outputs": {"full": "true", "native": "true", "wasm": "true", "client_only": "false"},
+            },
+            "lightweight": {"result": "success"},
+            "rust-native": {"result": "success"},
+            "rust-wasm": {"result": "success"},
+            "cargo-deny": {"result": "success"},
+            "deploy-client": {"result": "success"},
+        }
+        self.assertEqual(
+            ci_scope.verify_result(needs_ok, event_name="push", ref_name="refs/heads/main"),
+            [],
+        )
+        needs_fail = dict(needs_ok, **{"rust-native": {"result": "failure"}})
+        self.assertIn(
+            "rust-native: expected success, got failure",
+            ci_scope.verify_result(needs_fail, event_name="push", ref_name="refs/heads/main"),
         )
 
 

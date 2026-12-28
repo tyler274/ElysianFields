@@ -377,6 +377,87 @@ class CiTimingsTests(unittest.TestCase):
             self.assertIn("BUDGET BREACH", md)
             self.assertIn("active critical path (pr_feedback_secs)", md)
 
+    def test_sharded_rust_native_names_normalize_to_rust_native_budget(self) -> None:
+        for name in (
+            "Rust native",
+            "rust-native",
+            "Rust native (shard 1/4)",
+            "Rust native (shard 4/4)",
+            "rust-native (shard 2/4)",
+        ):
+            self.assertEqual(ci_timings.normalize_job_key(name), "rust-native")
+
+    def test_parallel_rust_native_shards_enforce_per_shard_and_critical_path_budgets(self) -> None:
+        def _ts(offset_secs: int) -> str:
+            mins, secs = divmod(offset_secs, 60)
+            hours, mins = divmod(mins, 60)
+            return f"2026-12-28T{hours:02d}:{mins:02d}:{secs:02d}Z"
+
+        def _run_case(shard_durations: list[int]) -> tuple[int, str]:
+            run_payload = {
+                "id": 3001,
+                "run_attempt": 1,
+                "display_title": "Sharded Main CI",
+                "head_sha": "0123456789abcdef0123456789abcdef01234567",
+                "event": "push",
+                "status": "completed",
+                "conclusion": "success",
+                "run_started_at": _ts(0),
+            }
+            jobs = [
+                {
+                    "name": f"Rust native (shard {idx}/4)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(10),
+                    "completed_at": _ts(10 + dur),
+                    "steps": [],
+                }
+                for idx, dur in enumerate(shard_durations, start=1)
+            ]
+            jobs_payload = {"total_count": len(jobs), "jobs": jobs}
+
+            def api(endpoint: str) -> dict:
+                if endpoint.endswith("/runs/3001") or endpoint.endswith("/attempts/1"):
+                    return run_payload
+                if "/jobs?" in endpoint:
+                    return jobs_payload
+                raise KeyError(f"unexpected endpoint: {endpoint}")
+
+            with tempfile.TemporaryDirectory() as tmp:
+                out_html = Path(tmp) / "report.html"
+                out_md = Path(tmp) / "summary.md"
+                rc = ci_timings.main(
+                    [
+                        "run",
+                        "--repo",
+                        "tyler274/ElysianFields",
+                        "--run-id",
+                        "3001",
+                        "--attempt",
+                        "1",
+                        "--budgets",
+                        str(BUDGETS_PATH),
+                        "--check-budgets",
+                        "--output",
+                        str(out_html),
+                        "--summary",
+                        str(out_md),
+                    ],
+                    api=api,
+                )
+                return rc, out_md.read_text(encoding="utf-8")
+
+        rc_ok, md_ok = _run_case([210, 195, 220, 180])
+        self.assertEqual(rc_ok, 0)
+        self.assertIn("BUDGET PASS", md_ok)
+        self.assertIn("Active execution: **220.0s", md_ok)
+
+        rc_bad, md_bad = _run_case([210, 195, 390, 180])
+        self.assertEqual(rc_bad, 1)
+        self.assertIn("BUDGET BREACH", md_bad)
+        self.assertIn("Rust native (shard 3/4)", md_bad)
+
 
 if __name__ == "__main__":
     unittest.main()

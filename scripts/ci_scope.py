@@ -432,6 +432,46 @@ def desktop_workspace_crates(workspace_root: Path | None = None) -> list[str]:
     return selected
 
 
+def headless_workspace_crates(workspace_root: Path | None = None) -> list[str]:
+    """Return sorted workspace package names excluding native desktop GUI crates."""
+    root = workspace_root or Path(__file__).resolve().parent.parent
+    manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    members = manifest.get("workspace", {}).get("members", [])
+
+    selected: list[str] = []
+    for member in members:
+        probe_path = member.rstrip("/") + "/Cargo.toml"
+        if is_desktop_path(probe_path):
+            continue
+        crate_toml = root / member / "Cargo.toml"
+        if not crate_toml.is_file():
+            continue
+        pkg = tomllib.loads(crate_toml.read_text(encoding="utf-8")).get("package", {})
+        name = pkg.get("name")
+        if isinstance(name, str) and name:
+            selected.append(name)
+    return sorted(set(selected))
+
+
+def workspace_shard_crates(
+    shard: int,
+    total: int,
+    workspace_root: Path | None = None,
+) -> list[str]:
+    """Return the deterministic round-robin headless crate partition for `shard` of `total`.
+
+    Shards are 1-indexed (`1 <= shard <= total`). Across all shards `1..=total`,
+    the partitions are pairwise disjoint, differ in size by at most 1 crate, and
+    union to 100% of `headless_workspace_crates(workspace_root)`.
+    """
+    if total < 1:
+        raise ValueError(f"total shards must be >= 1, got {total}")
+    if shard < 1 or shard > total:
+        raise ValueError(f"shard index must be in 1..={total}, got {shard}")
+    crates = headless_workspace_crates(workspace_root)
+    return [name for idx, name in enumerate(crates) if (idx % total) + 1 == shard]
+
+
 def parse_name_status_z(raw: bytes) -> list[str]:
     """Parse `git diff --name-status -z -M`, preserving old and new paths on renames."""
     if not raw:
@@ -1059,9 +1099,11 @@ def cmd_select(_args: argparse.Namespace) -> int:
         base_cargo_lock=base_cargo_lock,
         head_cargo_lock=head_cargo_lock,
     )
+    native_shards = "[0]" if (event_name == "pull_request" and touched_crates) else "[1,2,3,4]"
 
     lines = [f"{key}={_bool_str(scope[key])}" for key in SCOPE_KEYS]
     lines.append(f"touched_crates={touched_crates}")
+    lines.append(f"native_shards={native_shards}")
     output_path = os.environ.get("GITHUB_OUTPUT", "").strip()
     if output_path:
         with Path(output_path).open("a", encoding="utf-8") as handle:
@@ -1191,6 +1233,17 @@ def cmd_desktop_crates(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_workspace_shard(args: argparse.Namespace) -> int:
+    try:
+        crates = workspace_shard_crates(args.shard, args.total)
+    except ValueError as exc:
+        print(f"ci_scope: {exc}", file=sys.stderr)
+        return 2
+    if crates:
+        print(" ".join(f"-p {name}" for name in crates))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ci_scope.py",
@@ -1215,6 +1268,12 @@ def build_parser() -> argparse.ArgumentParser:
         "desktop-crates",
         help="Emit Cargo `-p <crate>` arguments for native desktop GUI crates.",
     )
+    shard_parser = sub.add_parser(
+        "workspace-shard",
+        help="Emit Cargo `-p <crate>` arguments for one deterministic headless workspace shard.",
+    )
+    shard_parser.add_argument("--shard", type=int, required=True, help="1-based shard index.")
+    shard_parser.add_argument("--total", type=int, required=True, help="Total number of shards.")
     return parser
 
 
@@ -1233,6 +1292,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_headless_workspace_excludes(args)
     if args.command == "desktop-crates":
         return cmd_desktop_crates(args)
+    if args.command == "workspace-shard":
+        return cmd_workspace_shard(args)
     parser.error(f"unknown command: {args.command}")
     return 2
 
