@@ -362,10 +362,10 @@ fn fold_confusable_ascii(ch: char) -> Option<char> {
         0x00AD
             | 0x0300..=0x036F
             | 0x061C
+            | 0x180E
             | 0x200B..=0x200F
             | 0x202A..=0x202E
-            | 0x2060
-            | 0x2066..=0x2069
+            | 0x2060..=0x2069
             | 0xFEFF
     ) {
         return None;
@@ -440,7 +440,7 @@ pub fn chapter_contains_gated_spoiler(text: &str, book_index: u8) -> bool {
     let mut key = String::with_capacity(text.len());
     let mut has_bidi = false;
     for ch in text.chars() {
-        if matches!(ch as u32, 0x202E | 0x2067) {
+        if matches!(ch as u32, 0x061C | 0x200F | 0x202B | 0x202E | 0x2067) {
             has_bidi = true;
         }
         if let Some(folded) = fold_confusable_ascii(ch) {

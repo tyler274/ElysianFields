@@ -1,4 +1,4 @@
-//! CR 508–510 multi-blocker combat resolution, extended keywords, and attachment tracking.
+//! CR 508-510 multi-blocker combat resolution, extended keywords, and attachment tracking.
 //!
 //! Covers:
 //! - Full keyword set: flying, reach, menace, trample, deathtouch, first strike,
@@ -83,10 +83,13 @@ impl CreatureCombatSnapshot {
     /// Returns the highest Ward generic tax on this creature, if any.
     #[must_use]
     pub fn ward_cost(&self) -> Option<u32> {
-        self.keywords.iter().find_map(|k| match k {
-            CombatKeyword::Ward(n) => Some(*n),
-            _ => None,
-        })
+        self.keywords
+            .iter()
+            .filter_map(|k| match k {
+                CombatKeyword::Ward(n) => Some(*n),
+                _ => None,
+            })
+            .max()
     }
 
     /// Returns `true` if the creature deals damage in the first-strike sub-step.
@@ -258,9 +261,13 @@ pub fn validate_blocker_orders(
 ) -> Result<(), CombatRuleError> {
     let target_defender: BTreeMap<ObjectId, PlayerId> =
         attackers.iter().map(|d| (d.attacker, d.defender)).collect();
+    let mut seen_attackers = BTreeSet::new();
     let mut seen_blockers = BTreeSet::new();
 
     for order in orders {
+        if !seen_attackers.insert(order.attacker) {
+            return Err(CombatRuleError::DuplicateAttacker(order.attacker));
+        }
         let Some(&defender) = target_defender.get(&order.attacker) else {
             return Err(CombatRuleError::UnknownAttacker(order.attacker));
         };
@@ -563,7 +570,8 @@ fn run_substep(
         if let Some(c) = creatures.get_mut(&target) {
             c.marked_damage = c.marked_damage.saturating_add(amount);
         }
-        *result.creature_damage_totals.entry(target).or_insert(0) += amount;
+        let total = result.creature_damage_totals.entry(target).or_insert(0);
+        *total = total.saturating_add(amount);
         if deathtouch && amount > 0 {
             let _ = deathtouch_damaged.insert(target);
         }
@@ -574,7 +582,8 @@ fn run_substep(
 
     // Apply player damage simultaneously and record commander damage (CR 903.10a).
     for hit in player_hits {
-        *result.player_life_lost.entry(hit.defender).or_insert(0) += hit.amount;
+        let loss = result.player_life_lost.entry(hit.defender).or_insert(0);
+        *loss = loss.saturating_add(hit.amount);
         if hit.is_commander {
             let _ = commander_tracker.record_commander_combat_damage(
                 hit.defender,
@@ -587,7 +596,8 @@ fn run_substep(
 
     // Apply lifelink gains.
     for (player, amount) in lifelink_gains {
-        *result.player_life_gained.entry(player).or_insert(0) += amount;
+        let gain = result.player_life_gained.entry(player).or_insert(0);
+        *gain = gain.saturating_add(amount);
     }
 }
 

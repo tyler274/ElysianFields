@@ -16,7 +16,7 @@ use crate::arena::{
     ArenaError, GpuArenaAllocator, GpuArenaKind, checked_reservoir_ring_bytes, high_water_ratio_bps,
 };
 
-/// Bytes in one mebibyte (1024 × 1024).
+/// Bytes in one mebibyte (1024 x 1024).
 pub const BYTES_PER_MIB: u64 = 1024 * 1024;
 
 /// Required byte alignment for uniform parameter blocks bound to shaders.
@@ -211,7 +211,7 @@ pub fn audit_hosiery_uniform_alignment() -> HosieryUniformAlignmentAudit {
         let spec = weave.default_spec();
         if let Ok(block) = build_hosiery_uniform_block(&spec, spec.max_screen_coverage_px) {
             let bytes = block.as_bytes();
-            if bytes[36..48] != [0_u8; 12] {
+            if bytes.len() != HOSIERY_UNIFORM_BLOCK_SIZE || bytes.get(36..48) != Some(&[0_u8; 12]) {
                 all_padding_zeroed = false;
             }
             match arena.alloc(
@@ -267,7 +267,7 @@ pub fn run_multi_frame_soak(frame_count: u32) -> Result<SoakAuditResult, ArenaEr
 
     let persistent_a = arena.alloc(4096, 256, false)?;
     let persistent_b = arena.alloc(HOSIERY_UNIFORM_BLOCK_SIZE as u64, 16, false)?;
-    total_allocs += 2;
+    total_allocs = total_allocs.saturating_add(2);
 
     let mut first_frame_peak_bytes = 0_u64;
     let mut final_frame_peak_bytes = 0_u64;
@@ -279,13 +279,13 @@ pub fn run_multi_frame_soak(frame_count: u32) -> Result<SoakAuditResult, ArenaEr
         let t1 = arena.alloc(8192, 256, true)?;
         let t2 = arena.alloc(1024, 64, true)?;
         let t3 = arena.alloc(HOSIERY_UNIFORM_BLOCK_SIZE as u64, 16, true)?;
-        total_allocs += 3;
+        total_allocs = total_allocs.saturating_add(3);
 
         let frame_peak = arena.live_bytes();
         if frame_idx == 0 {
             first_frame_peak_bytes = frame_peak;
         }
-        if frame_idx + 1 == frame_count {
+        if frame_idx.saturating_add(1) == frame_count {
             final_frame_peak_bytes = frame_peak;
         }
 
@@ -299,7 +299,7 @@ pub fn run_multi_frame_soak(frame_count: u32) -> Result<SoakAuditResult, ArenaEr
             arena.free(t2)?;
             arena.free(t1)?;
         }
-        total_frees += 3;
+        total_frees = total_frees.saturating_add(3);
 
         arena.end_frame()?;
         if arena.check_conservation().is_err() {
@@ -309,7 +309,7 @@ pub fn run_multi_frame_soak(frame_count: u32) -> Result<SoakAuditResult, ArenaEr
 
     arena.free(persistent_b)?;
     arena.free(persistent_a)?;
-    total_frees += 2;
+    total_frees = total_frees.saturating_add(2);
 
     if arena.check_conservation().is_err() {
         conservation_verified = false;
@@ -486,10 +486,14 @@ fn compute_audit_digest(
             *h = h.wrapping_mul(0x0100_0000_01b3_u64);
         }
     };
+    let mix_str = |h: &mut u64, value: &str| {
+        mix(h, &(value.len() as u64).to_le_bytes());
+        mix(h, value.as_bytes());
+    };
 
     for p in platforms {
-        mix(&mut hash, p.target.label().as_bytes());
-        mix(&mut hash, p.profile_label.as_bytes());
+        mix_str(&mut hash, p.target.label());
+        mix_str(&mut hash, &p.profile_label);
         mix(&mut hash, &(p.pass_count as u64).to_le_bytes());
         mix(&mut hash, &p.planned_vram_mb.to_le_bytes());
         mix(&mut hash, &p.budget_vram_mb.to_le_bytes());
@@ -498,7 +502,7 @@ fn compute_audit_digest(
         mix(&mut hash, &[u8::from(p.all_arenas_within_budget)]);
         mix(&mut hash, &[u8::from(p.conservation_verified)]);
         for a in &p.arenas {
-            mix(&mut hash, a.arena_kind.label().as_bytes());
+            mix_str(&mut hash, a.arena_kind.label());
             mix(&mut hash, &a.capacity_bytes.to_le_bytes());
             mix(&mut hash, &a.peak_live_bytes.to_le_bytes());
             mix(&mut hash, &a.high_water_ratio_bps.to_le_bytes());

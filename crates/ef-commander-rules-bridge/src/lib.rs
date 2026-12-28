@@ -9,6 +9,7 @@
 pub mod bridge;
 pub mod combat;
 pub mod mana;
+pub mod rules_action_and_priority_bounds;
 pub mod stack;
 
 #[cfg(test)]
@@ -16,8 +17,8 @@ mod tests;
 
 pub use bridge::{
     ActivateAbilitySpec, AttachmentBonus, BridgeError, BridgePlayer, BridgeSbaEvent, CastSpellSpec,
-    CommandZoneDecision, CommanderRulesBridge, DealEnforcement, PendingCommandZoneChoice,
-    PermanentRecord, PoliticsChatEntry, StackResolutionReport,
+    CommandZoneDecision, CommanderRulesBridge, DealEnforcement, MAX_CHAT_LOG_ENTRIES,
+    PendingCommandZoneChoice, PermanentRecord, PoliticsChatEntry, StackResolutionReport,
 };
 pub use combat::{
     AttackerDecl, BlockerOrder, CombatKeyword, CombatRuleError, CreatureCombatSnapshot,
@@ -25,8 +26,14 @@ pub use combat::{
     validate_blocker_orders,
 };
 pub use mana::{
-    CastCostRequest, CostModifier, ManaCost, ManaSolverError, ManaSymbol, PHYREXIAN_LIFE_COST,
-    PaymentPlan, PhyrexianPolicy, apply_payment_plan, pay_spell_cost, solve_payment_plan,
+    CastCostRequest, CostModifier, MAX_FLEX_SOLVER_BRANCHES, ManaCost, ManaSolverError, ManaSymbol,
+    PHYREXIAN_LIFE_COST, PaymentPlan, PhyrexianPolicy, apply_payment_plan, pay_spell_cost,
+    solve_payment_plan,
+};
+pub use rules_action_and_priority_bounds::{
+    MAX_POD_SEATS, MIN_POD_SEATS, PriorityPassOutcome, RULES_BRIDGE_BOUNDS_KANI_HARNESS_COUNT,
+    RulesPriorityBoundsError, next_priority_seat_pure, step_priority_pass_pure,
+    validate_legal_action_index_pure,
 };
 pub use stack::{
     QueuedTrigger, StackEffect, StackEngine, StackEntry, StackEntryKind, StackPopOutcome, TargetRef,

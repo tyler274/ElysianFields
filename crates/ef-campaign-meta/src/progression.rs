@@ -31,9 +31,9 @@ pub enum WorldArc {
     XianzhouLuofu,
     /// Book 3 Dreamscape arc on Penacony.
     Penacony,
-    /// Books 4A–4B memory-loop arc on Amphoreus.
+    /// Books 4A-4B memory-loop arc on Amphoreus.
     Amphoreus,
-    /// Books 5A–5B meta-finale arc on Planarcadia.
+    /// Books 5A-5B meta-finale arc on Planarcadia.
     Planarcadia,
 }
 
@@ -599,7 +599,9 @@ pub fn advance_chapter(
     }
 
     let stage3d_acts_added = chapter.stage3d_act_slot_ids.len();
-    state.total_stage3d_acts_unlocked += stage3d_acts_added;
+    state.total_stage3d_acts_unlocked = state
+        .total_stage3d_acts_unlocked
+        .saturating_add(stage3d_acts_added);
 
     let unlocked_aspect = chapter
         .unlocks_aspect
@@ -631,7 +633,7 @@ pub fn advance_chapter(
 
 /// Validates every chapter node against `ef_stage3d_core::check_spoiler_firewall`.
 ///
-/// Books 0–4B (`HertaSpaceStation`, `JariloVI`, `XianzhouLuofu`, `Penacony`,
+/// Books 0-4B (`HertaSpaceStation`, `JariloVI`, `XianzhouLuofu`, `Penacony`,
 /// `Amphoreus`, and any node tagged `book_number <= 4`) are mapped to strict
 /// early volume identifiers so late-arc identity reveals fail closed.
 pub fn verify_campaign_spoiler_firewall(

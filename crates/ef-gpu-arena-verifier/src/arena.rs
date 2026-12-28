@@ -373,6 +373,9 @@ fn validate_free_slot(
     }
 }
 
+/// Conservative upper bound on tracked slot entries per heap-backed arena to prevent OOM.
+pub const MAX_ARENA_SLOTS: usize = 1_048_576;
+
 /// Fixed-budget GPU slab/ring allocator tracking exact byte conservation,
 /// alignment padding retention, generation-tagged handles, and frame-transient lifetimes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,7 +401,7 @@ impl GpuArenaAllocator {
         capacity_bytes: u64,
         max_slots: usize,
     ) -> Result<Self, ArenaError> {
-        if max_slots == 0 || max_slots > u32::MAX as usize {
+        if max_slots == 0 || max_slots > MAX_ARENA_SLOTS {
             return Err(ArenaError::InvalidCapacity {
                 arena: kind,
                 capacity_bytes,
@@ -868,26 +871,26 @@ impl GpuArenaAllocator {
             .unwrap_or(self.free_spans.len());
         self.free_spans.insert(pos, incoming);
 
-        if pos + 1 < self.free_spans.len() {
-            let cur_end = self.free_spans[pos]
+        if pos + 1 < self.free_spans.len()
+            && let Some(cur_end) = self.free_spans[pos]
                 .offset
-                .saturating_add(self.free_spans[pos].len);
-            if cur_end == self.free_spans[pos + 1].offset {
-                let next_len = self.free_spans[pos + 1].len;
-                self.free_spans[pos].len = self.free_spans[pos].len.saturating_add(next_len);
-                let _ = self.free_spans.remove(pos + 1);
-            }
+                .checked_add(self.free_spans[pos].len)
+            && cur_end == self.free_spans[pos + 1].offset
+        {
+            let next_len = self.free_spans[pos + 1].len;
+            self.free_spans[pos].len = self.free_spans[pos].len.saturating_add(next_len);
+            let _ = self.free_spans.remove(pos + 1);
         }
 
-        if pos > 0 {
-            let prev_end = self.free_spans[pos - 1]
+        if pos > 0
+            && let Some(prev_end) = self.free_spans[pos - 1]
                 .offset
-                .saturating_add(self.free_spans[pos - 1].len);
-            if prev_end == self.free_spans[pos].offset {
-                let cur_len = self.free_spans[pos].len;
-                self.free_spans[pos - 1].len = self.free_spans[pos - 1].len.saturating_add(cur_len);
-                let _ = self.free_spans.remove(pos);
-            }
+                .checked_add(self.free_spans[pos - 1].len)
+            && prev_end == self.free_spans[pos].offset
+        {
+            let cur_len = self.free_spans[pos].len;
+            self.free_spans[pos - 1].len = self.free_spans[pos - 1].len.saturating_add(cur_len);
+            let _ = self.free_spans.remove(pos);
         }
     }
 }
@@ -1405,12 +1408,17 @@ impl<const MAX_SLOTS: usize, const MAX_SPANS: usize> BoundedArena<MAX_SLOTS, MAX
         }
 
         let merges_prev = pos > 0
-            && self.free_spans[pos - 1]
-                .offset
-                .saturating_add(self.free_spans[pos - 1].len)
-                == incoming.offset;
+            && matches!(
+                self.free_spans[pos - 1]
+                    .offset
+                    .checked_add(self.free_spans[pos - 1].len),
+                Some(end) if end == incoming.offset
+            );
         let merges_next = pos < self.free_span_len
-            && incoming.offset.saturating_add(incoming.len) == self.free_spans[pos].offset;
+            && matches!(
+                incoming.offset.checked_add(incoming.len),
+                Some(end) if end == self.free_spans[pos].offset
+            );
 
         if merges_prev && merges_next {
             let next_len = self.free_spans[pos].len;
