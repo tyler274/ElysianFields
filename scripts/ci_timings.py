@@ -22,10 +22,11 @@ from urllib.parse import quote
 
 DEFAULT_BUDGETS_PATH = Path("docs/ci/budgets.json")
 
-# Default full-workspace native shard topology (12 headless shards + 1 desktop/release shard).
-DEFAULT_NATIVE_SHARD_COUNT = 12
-DESKTOP_SHARD_ID = 13
-TARGETED_HEADLESS_SPLIT_THRESHOLD = 10
+# Default full-workspace native shard topology (16 headless shards + 1 desktop/release shard).
+DEFAULT_NATIVE_SHARD_COUNT = 16
+DESKTOP_SHARD_ID = 17
+TARGETED_HEADLESS_SPLIT_THRESHOLD = 8
+TARGETED_HEADLESS_TRIPLE_THRESHOLD = 16
 
 # Map GitHub Actions display job names to canonical `per_job_budgets` keys.
 JOB_KEY_ALIASES: dict[str, str] = {

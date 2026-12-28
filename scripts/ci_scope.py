@@ -148,10 +148,11 @@ HEADLESS_SERVER_CRATES: frozenset[str] = frozenset(
     }
 )
 
-# Default native shard topology (12 headless shards + dedicated shard 13 for desktop/release).
-DEFAULT_NATIVE_SHARD_COUNT = 12
-DESKTOP_SHARD_ID = 13
-TARGETED_HEADLESS_SPLIT_THRESHOLD = 10
+# Default native shard topology (16 headless shards + dedicated shard 17 for desktop/release).
+DEFAULT_NATIVE_SHARD_COUNT = 16
+DESKTOP_SHARD_ID = 17
+TARGETED_HEADLESS_SPLIT_THRESHOLD = 8
+TARGETED_HEADLESS_TRIPLE_THRESHOLD = 16
 
 # Shared foundational crates whose edits must trigger full `--workspace` validation
 # on PRs so every downstream consumer is checked.
@@ -1067,6 +1068,26 @@ def _bool_str(value: bool) -> str:
     return "true" if value else "false"
 
 
+def select_targeted_headless_shards(
+    event_name: str,
+    touched_crates: str,
+    workspace_root: Path | None = None,
+) -> int:
+    """Return the shard count (`1`, `2`, or `3`) for targeted headless PR runs."""
+    if event_name != "pull_request" or not touched_crates.strip():
+        return 1
+    pkgs = sorted({tok for tok in touched_crates.split() if tok and tok != "-p"})
+    if not pkgs:
+        return 1
+    desktop = set(desktop_workspace_crates(workspace_root))
+    headless_count = sum(1 for pkg in pkgs if pkg not in desktop)
+    if headless_count > TARGETED_HEADLESS_TRIPLE_THRESHOLD:
+        return 3
+    if headless_count > TARGETED_HEADLESS_SPLIT_THRESHOLD:
+        return 2
+    return 1
+
+
 def select_native_shards(
     event_name: str,
     touched_crates: str,
@@ -1074,10 +1095,11 @@ def select_native_shards(
 ) -> str:
     """Return the JSON shard matrix for `Rust native`.
 
-    - Full-workspace runs (`push`, `merge_group`, or empty `touched_crates`): `[1..13]`.
-    - Targeted PR touching desktop-only crates (`headless == 0`): `[13]`.
-    - Targeted PR touching `1..=10` headless crates: `[0]` (plus `13` if desktop touched).
-    - Targeted PR touching `> 10` headless crates: `[1,2]` (plus `13` if desktop touched).
+    - Full-workspace runs (`push`, `merge_group`, or empty `touched_crates`): `[1..17]`.
+    - Targeted PR touching desktop-only crates (`headless == 0`): `[17]`.
+    - Targeted PR touching `1..=8` headless crates: `[0]` (plus `17` if desktop touched).
+    - Targeted PR touching `9..=16` headless crates: `[1,2]` (plus `17` if desktop touched).
+    - Targeted PR touching `> 16` headless crates: `[1,2,3]` (plus `17` if desktop touched).
     """
     full_matrix = json.dumps(list(range(1, DESKTOP_SHARD_ID + 1)), separators=(",", ":"))
     if event_name != "pull_request" or not touched_crates.strip():
@@ -1092,7 +1114,9 @@ def select_native_shards(
     headless_count = len(pkgs) - desktop_count
 
     shards: list[int] = []
-    if headless_count > TARGETED_HEADLESS_SPLIT_THRESHOLD:
+    if headless_count > TARGETED_HEADLESS_TRIPLE_THRESHOLD:
+        shards.extend((1, 2, 3))
+    elif headless_count > TARGETED_HEADLESS_SPLIT_THRESHOLD:
         shards.extend((1, 2))
     elif headless_count > 0:
         shards.append(0)
@@ -1150,10 +1174,14 @@ def cmd_select(_args: argparse.Namespace) -> int:
         head_cargo_lock=head_cargo_lock,
     )
     native_shards = select_native_shards(event_name, touched_crates, workspace_root=repo_root)
+    targeted_headless_shards = select_targeted_headless_shards(
+        event_name, touched_crates, workspace_root=repo_root
+    )
 
     lines = [f"{key}={_bool_str(scope[key])}" for key in SCOPE_KEYS]
     lines.append(f"touched_crates={touched_crates}")
     lines.append(f"native_shards={native_shards}")
+    lines.append(f"targeted_headless_shards={targeted_headless_shards}")
     output_path = os.environ.get("GITHUB_OUTPUT", "").strip()
     if output_path:
         with Path(output_path).open("a", encoding="utf-8") as handle:
@@ -1166,6 +1194,7 @@ def cmd_select(_args: argparse.Namespace) -> int:
                 f"## CI scope\n\n- Reason: {reason}\n"
                 + "".join(f"- `{k}`: `{_bool_str(scope[k])}`\n" for k in SCOPE_KEYS)
                 + f"- `touched_crates`: `{touched_crates or '--workspace'}`\n"
+                + f"- `targeted_headless_shards`: `{targeted_headless_shards}`\n"
             )
 
     for line in lines:
