@@ -6,15 +6,13 @@
 //! floats, zero unordered maps, zero wall-clock calls, zero RNG, and
 //! `wasm32-unknown-unknown`-clean.
 
+use ef_core::digest::FNV1A_OFFSET_BASIS_64;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::mastery::{MAX_MASTERY_LEVEL, MasteryLane, MasteryTrackState, XP_PER_LEVEL};
 use crate::quests::{ActiveQuest, QuestCadence};
 use crate::{fnv1a_64, fnv1a_64_update};
-
-/// Domain separator for deterministic claim receipt digests.
-const CLAIM_RECEIPT_SEED: u64 = 0xcbf2_9ce4_8422_2325_u64;
 
 /// Bitmask covering all valid Mastery Pass tiers `1..=MAX_MASTERY_LEVEL`.
 ///
@@ -226,7 +224,7 @@ pub fn quest_claim_receipt_digest(record: &QuestProgressRecord) -> u64 {
         QuestCadence::Daily => 1_u8,
         QuestCadence::Weekly => 2_u8,
     };
-    let mut hash = CLAIM_RECEIPT_SEED;
+    let mut hash = FNV1A_OFFSET_BASIS_64;
     hash = fnv1a_64_update(hash, &[cadence_tag]);
     hash = fnv1a_64_update(hash, &record.quest_id_hash.to_le_bytes());
     hash = fnv1a_64_update(hash, &record.period_index.to_le_bytes());
@@ -456,7 +454,7 @@ impl MasteryClaimLedger {
             MasteryLane::Free => 1_u8,
             MasteryLane::Astral => 2_u8,
         };
-        let mut hash = CLAIM_RECEIPT_SEED;
+        let mut hash = FNV1A_OFFSET_BASIS_64;
         hash = fnv1a_64_update(hash, &[lane_tag, tier]);
         hash = fnv1a_64_update(hash, &self.claimed_free_mask.to_le_bytes());
         fnv1a_64_update(hash, &self.claimed_astral_mask.to_le_bytes())

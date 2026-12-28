@@ -1,4 +1,4 @@
-//! Penacony Set 2 (`PE2`, 30 cards — Enemy Color Pairs) and shared planar set identifiers.
+//! Penacony Set 2 (`PE2`, 30 cards - Enemy Color Pairs) and shared planar set identifiers.
 //!
 //! Completes the ten two-color guild cycle alongside the 246-card Penacony Set 1 (`PEN`)
 //! allied-pair draft set by introducing five enemy-pair designated commanders (`W/B`, `B/G`,

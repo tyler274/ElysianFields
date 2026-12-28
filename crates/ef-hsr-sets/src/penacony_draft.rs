@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 use ef_mtg_rules::{CardDef, CardDefId, Color, ColorIdentity, CommanderLegality};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -32,8 +33,8 @@ pub const PENACONY_DRAFT_LEFTOVER_CARDS: usize = 1;
 /// Default target deck size (including the commander) for drafted Commander decks.
 pub const PENACONY_DRAFT_DECK_SIZE: usize = 60;
 
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
+/// Hard upper bound on `target_deck_size` to prevent oversized filler allocations.
+const MAX_DRAFT_DECK_SIZE: usize = 250;
 
 /// Configuration parameters for a deterministic Commander Draft pod.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,24 +148,13 @@ pub struct DraftPodReport {
     pub draft_hash: u64,
 }
 
-#[derive(Clone, Copy)]
-struct SplitMix64 {
-    state: u64,
+use ef_core::prng::SplitMix64;
+
+trait SplitMixShuffleExt {
+    fn shuffle<T>(&mut self, items: &mut [T]);
 }
 
-impl SplitMix64 {
-    const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    const fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
+impl SplitMixShuffleExt for SplitMix64 {
     fn shuffle<T>(&mut self, items: &mut [T]) {
         if items.len() <= 1 {
             return;
@@ -184,15 +174,12 @@ struct Fnv1a {
 impl Fnv1a {
     const fn new() -> Self {
         Self {
-            hash: FNV_OFFSET_BASIS,
+            hash: FNV1A_OFFSET_BASIS_64,
         }
     }
 
     fn write_bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.hash ^= u64::from(byte);
-            self.hash = self.hash.wrapping_mul(FNV_PRIME);
-        }
+        self.hash = fnv1a_64_update(self.hash, bytes);
     }
 
     fn write_u64(&mut self, value: u64) {
@@ -353,9 +340,9 @@ fn validate_config(config: DraftConfig) -> Result<usize, DraftError> {
             reason: "packs_per_seat, pack_size, and picks_per_turn must be at least 1".to_owned(),
         });
     }
-    if config.target_deck_size < 2 {
+    if config.target_deck_size < 2 || config.target_deck_size > MAX_DRAFT_DECK_SIZE {
         return Err(DraftError::InvalidConfig {
-            reason: "target_deck_size must be at least 2".to_owned(),
+            reason: format!("target_deck_size must be in 2..={MAX_DRAFT_DECK_SIZE}"),
         });
     }
     config
@@ -566,6 +553,12 @@ pub fn simulate_penacony_draft_with_config(
 
         let cmd_colors: Vec<Color> = cmd_id.colors().collect();
         let mut basic_filler_count = 0usize;
+        if deck_main_cards.len() < main_target && cmd_colors.is_empty() {
+            return Err(DraftError::DeckLegalityViolation {
+                seat: seat_idx,
+                reason: "cannot fill basic lands for colorless commander".to_owned(),
+            });
+        }
         while deck_main_cards.len() < main_target {
             let color = cmd_colors[basic_filler_count % cmd_colors.len()];
             deck_main_cards.push(basic_land_for(color, basic_filler_count));

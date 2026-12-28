@@ -22,6 +22,7 @@ pub mod ante;
 pub mod ascendancy;
 pub mod bench;
 pub mod collection;
+pub mod escrow_conservation_guards;
 pub mod formal_proofs;
 pub mod intaglio_escrow_and_starter_protection;
 pub mod model;
@@ -42,6 +43,13 @@ pub use bench::{
     mint_forged_card_from_gemcut, optical_metrics_to_bps,
 };
 pub use collection::{ForgeError, PlayerVault, StarterDeckRecord, VaultError, forge_card_at_bench};
+pub use escrow_conservation_guards::{
+    AntePolicyToggle, AssetProtectionClass, ESCROW_BPS_DENOM, EscrowGuardError,
+    MAX_NPC_BROKER_FEE_BPS, NpcEscrowSplit, RaidMaterialLedger, SettlementOperation,
+    WagerConsentRecord, assert_operation_allowed_on_assets, assert_starter_and_design_permanence,
+    can_lock_escrow_seat_pure, compute_npc_escrow_split, is_asset_operation_permitted,
+    validate_ante_negotiation_consensus,
+};
 pub use formal_proofs::LAPIDARY_KANI_HARNESS_COUNT;
 pub use intaglio_escrow_and_starter_protection::{
     AnteEscrowOutcome, EscrowSettlementSummary, ExtractionRaidOutcome,

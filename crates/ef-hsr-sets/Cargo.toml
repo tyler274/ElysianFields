@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Headless pure-Rust HSR extended MTG mechanics (Paths, Elements, Weakness Break, Ultimates, Boss Phase Sagas) and playable planetary card sets."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-mtg-rules = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

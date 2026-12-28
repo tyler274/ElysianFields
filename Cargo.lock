@@ -3250,6 +3250,7 @@ dependencies = [
 name = "ef-divergent-universe-equations"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-roguelike-core",
  "serde",
  "serde_json",
@@ -3778,6 +3779,7 @@ dependencies = [
 name = "ef-hsr-planar-expansion"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-hsr-sets",
  "ef-mtg-card-factory",
  "ef-mtg-cards",
@@ -3843,6 +3845,7 @@ dependencies = [
 name = "ef-hsr-sets"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-rules",
  "serde",
  "serde_json",
@@ -3854,6 +3857,7 @@ name = "ef-hsr-story-campaign-complete"
 version = "0.1.0"
 dependencies = [
  "ef-audio-director",
+ "ef-core",
  "ef-hsr-planar-expansion",
  "ef-hsr-sets",
  "ef-stage3d-theater-player",
@@ -3896,6 +3900,7 @@ dependencies = [
 name = "ef-inscryption-genre-bridge"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-interactive-duel",
  "ef-playable-shell",
  "ef-pvpve-betrayal-engine",
@@ -4631,8 +4636,10 @@ dependencies = [
 name = "ef-pvpve-betrayal-engine"
 version = "0.1.0"
 dependencies = [
+ "bevy-gemcut-core",
  "ef-commander-lobby",
  "ef-currency-wars",
+ "ef-lapidary-extraction",
  "ef-mtg-rules",
  "ef-roguelike-pvpve",
  "serde",
@@ -4692,6 +4699,7 @@ dependencies = [
 name = "ef-quests-mastery-pass"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4838,7 +4846,9 @@ dependencies = [
 name = "ef-roguelike-pvpve"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-currency-wars",
+ "ef-lapidary-extraction",
  "ef-mtg-politics",
  "ef-mtg-rules",
  "ef-roguelike-core",

@@ -168,10 +168,10 @@ impl ActiveQuest {
         }
     }
 
-    /// Returns `true` when progress has reached the completion threshold.
+    /// Returns `true` when `target > 0` and progress has reached the completion threshold.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
-        self.progress >= self.target
+        self.target > 0 && self.progress >= self.target
     }
 
     /// Applies positive progress clamped to `0..=self.target`.
@@ -428,7 +428,7 @@ impl QuestState {
 }
 
 fn deterministic_index(seed: u64, period: u64, salt: u64, extra: &[u8], len: usize) -> usize {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut hash = ef_core::digest::FNV1A_OFFSET_BASIS_64;
     hash = fnv1a_64_update(hash, &seed.to_le_bytes());
     hash = fnv1a_64_update(hash, &period.to_le_bytes());
     hash = fnv1a_64_update(hash, &salt.to_le_bytes());

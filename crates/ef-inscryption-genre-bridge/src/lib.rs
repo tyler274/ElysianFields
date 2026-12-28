@@ -4,9 +4,15 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cross_genre_handoff_invariants;
 pub mod error;
 pub mod report;
 pub mod router;
+
+pub use cross_genre_handoff_invariants::{
+    CrossGenreCarryoverState, HandoffInvariantReceipt, HandoffMode, HandoffPrivacySetting,
+    HandoffRequest, apply_cross_genre_handoff, handoff_state_fnv1a,
+};
 
 pub use error::GenreBridgeError;
 pub use report::{

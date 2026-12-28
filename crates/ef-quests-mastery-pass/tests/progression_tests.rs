@@ -524,3 +524,75 @@ fn t28_showcase_runs_deterministically_and_verifies_roundtrip() {
     let json = showcase_quests_mastery_pass_json().expect("showcase json");
     assert!(json.contains("\"roundtrip_verified\": true"));
 }
+
+#[test]
+fn t29_catalog_and_showcase_are_ascii_safe_and_deterministic() {
+    for template in default_daily_quest_templates()
+        .into_iter()
+        .chain(default_weekly_quest_templates())
+    {
+        assert!(
+            template.id.is_ascii(),
+            "non-ASCII quest id: {:?}",
+            template.id
+        );
+        assert!(
+            template.title.is_ascii(),
+            "non-ASCII quest title: {:?}",
+            template.title
+        );
+    }
+
+    for ach in default_achievement_catalog() {
+        assert!(ach.id.is_ascii(), "non-ASCII achievement id: {:?}", ach.id);
+        assert!(
+            ach.title.is_ascii(),
+            "non-ASCII achievement title: {:?}",
+            ach.title
+        );
+        assert!(
+            ach.description.is_ascii(),
+            "non-ASCII achievement description: {:?}",
+            ach.description
+        );
+    }
+
+    for tier in default_mastery_track() {
+        for cosmetic in [
+            tier.free_reward.cosmetic_unlock_id,
+            tier.astral_reward.cosmetic_unlock_id,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            assert!(
+                cosmetic.is_ascii(),
+                "non-ASCII cosmetic unlock id: {cosmetic:?}"
+            );
+        }
+    }
+
+    let first = showcase_quests_mastery_pass().expect("showcase 1");
+    let second = showcase_quests_mastery_pass().expect("showcase 2");
+    assert_eq!(first, second);
+
+    let first_json = showcase_quests_mastery_pass_json().expect("showcase json 1");
+    let second_json = showcase_quests_mastery_pass_json().expect("showcase json 2");
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "showcase JSON contains non-ASCII chars"
+    );
+
+    let store_a = fresh_store();
+    let store_b = fresh_store();
+    let env_a = store_a.encode_envelope().expect("env a");
+    let env_b = store_b.encode_envelope().expect("env b");
+    assert_eq!(env_a, env_b);
+    assert!(
+        env_a.payload_json.is_ascii(),
+        "envelope payload JSON contains non-ASCII chars"
+    );
+    let restored = ProgressionStore::decode_and_verify_envelope(&env_a).expect("decode env");
+    assert_eq!(restored, store_a);
+}

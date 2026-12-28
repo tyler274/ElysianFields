@@ -24,6 +24,10 @@ const CONTRABAND_CURIO_POOL: [&str; 5] = [
 const CURIO_STASH_VALUE: u32 = 10;
 const CURIO_PLANT_SUSPICION: u8 = 30;
 const RUMMAGE_NODE_MIX: u64 = 0x9e37_79b9_7f4a_7c15;
+const MAX_CURIO_ID_BYTES: usize = 128;
+
+/// Maximum permitted raw JSON byte length for [`PvPvERaidState::from_snapshot_json`] (1 MiB).
+pub const MAX_PVPVE_SNAPSHOT_BYTES: usize = 1024 * 1024;
 
 /// Complete deterministic state for an experimental PvPvE betrayal raid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +210,12 @@ impl PvPvERaidState {
 
     /// Restores an authoritative raid state from a JSON snapshot.
     pub fn from_snapshot_json(json: &str) -> Result<Self, serde_json::Error> {
+        if json.len() > MAX_PVPVE_SNAPSHOT_BYTES {
+            return Err(serde::de::Error::custom(format!(
+                "PvPvE snapshot byte length {} exceeds limit {MAX_PVPVE_SNAPSHOT_BYTES}",
+                json.len()
+            )));
+        }
         serde_json::from_str(json)
     }
 
@@ -437,6 +447,17 @@ impl PvPvERaidState {
                 target: victim,
             });
         }
+        if curio_id.trim().is_empty()
+            || curio_id.len() > MAX_CURIO_ID_BYTES
+            || curio_id
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+        {
+            return Err(PvPvEError::InvalidTransition {
+                player: actor,
+                action: "slip_negative_curio",
+            });
+        }
 
         let mut events = Vec::new();
         let new_suspicion = match self.seats.get_mut(&actor) {
@@ -581,17 +602,35 @@ impl PvPvERaidState {
                 bounty_gold,
                 stash_value,
             }) => {
-                let new_id = self.next_syndicate_id;
+                let mut new_id = self.next_syndicate_id.max(1);
                 if max_syndicate_size < 2 {
                     return Err(PvPvEError::SyndicateFull {
                         syndicate_id: new_id,
                         max_size: max_syndicate_size,
                     });
                 }
+                let mut attempts = 0usize;
+                while self.seats.values().any(|allegiance| {
+                    matches!(
+                        allegiance,
+                        Allegiance::RaccoonSyndicate {
+                            syndicate_id, ..
+                        } if *syndicate_id == new_id
+                    )
+                }) {
+                    if attempts >= usize::from(u8::MAX) {
+                        return Err(PvPvEError::SyndicateFull {
+                            syndicate_id: new_id,
+                            max_size: max_syndicate_size,
+                        });
+                    }
+                    new_id = if new_id == u8::MAX { 1 } else { new_id + 1 };
+                    attempts = attempts.saturating_add(1);
+                }
                 let inviter_hp = *personal_hp;
                 let inviter_bounty = *bounty_gold;
                 let inviter_stash = *stash_value;
-                self.next_syndicate_id = self.next_syndicate_id.saturating_add(1);
+                self.next_syndicate_id = if new_id == u8::MAX { 1 } else { new_id + 1 };
                 self.seats.insert(
                     inviter,
                     Allegiance::RaccoonSyndicate {
@@ -693,6 +732,12 @@ impl PvPvERaidState {
         actor: PlayerId,
         extraction_stash_target: u32,
     ) -> Result<Vec<PvPvEEvent>, PvPvEError> {
+        if self.extraction_winners.is_some() {
+            return Err(PvPvEError::InvalidTransition {
+                player: actor,
+                action: "attempt_dumpster_extraction",
+            });
+        }
         let (winners, stash_value) = match self.seats.get(&actor) {
             Some(Allegiance::OvertRaccoon { stash_value, .. }) => (vec![actor], *stash_value),
             Some(Allegiance::RaccoonSyndicate { syndicate_id, .. }) => {

@@ -209,6 +209,11 @@ pub fn settle_ante_escrow_pool(
     if pool.settled {
         return Err(IntaglioEscrowError::EscrowAlreadySettled);
     }
+    if pool.seat_count < MIN_ESCROW_SEATS || pool.seat_count > MAX_ESCROW_SEATS {
+        return Err(IntaglioEscrowError::InvalidSeatCount {
+            count: pool.seat_count,
+        });
+    }
 
     let mut final_balances = pool.post_lock_balances;
     match outcome {

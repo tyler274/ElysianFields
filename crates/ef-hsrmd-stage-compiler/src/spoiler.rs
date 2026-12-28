@@ -65,10 +65,10 @@ fn fold_alias_char(ch: char) -> Option<char> {
         0x00AD
             | 0x0300..=0x036F
             | 0x061C
+            | 0x180E
             | 0x200B..=0x200F
             | 0x202A..=0x202E
-            | 0x2060
-            | 0x2066..=0x2069
+            | 0x2060..=0x2069
             | 0xFEFF
     ) {
         return None;
@@ -138,7 +138,7 @@ fn collapse_consecutive_chars(text: &str) -> String {
 
 fn has_rtl_bidi_control(text: &str) -> bool {
     text.chars()
-        .any(|ch| matches!(ch as u32, 0x202B | 0x202E | 0x2067))
+        .any(|ch| matches!(ch as u32, 0x061C | 0x200F | 0x202B | 0x202E | 0x2067))
 }
 
 fn window_matches_restricted_hash(ascii_key: &str) -> bool {
@@ -163,6 +163,7 @@ fn window_matches_restricted_hash(ascii_key: &str) -> bool {
 #[must_use]
 pub fn contains_restricted_alias(text: &str, extra_forbidden_hashes: &[u64]) -> bool {
     if window_matches_restricted_hash(text)
+        || contains_forbidden_token_hash(text, &[LATE_V4_FORBIDDEN_ALIAS_HASH])
         || contains_forbidden_token_hash(text, extra_forbidden_hashes)
     {
         return true;

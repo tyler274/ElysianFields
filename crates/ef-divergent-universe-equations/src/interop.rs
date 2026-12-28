@@ -61,7 +61,7 @@ impl EquationActivation {
 }
 
 impl AscensionLevel {
-    /// Maps this `A0`–`A20` Ascension tier to the equivalent `ef_roguelike_core::ThresholdProtocol` (`0..=8`).
+    /// Maps this `A0`-`A20` Ascension tier to the equivalent `ef_roguelike_core::ThresholdProtocol` (`0..=8`).
     #[must_use]
     pub fn to_threshold_protocol(self) -> ThresholdProtocol {
         ThresholdProtocol::new(self.modifiers().threshold_protocol_equiv).unwrap_or_default()

@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-hsr-sets.workspace = true
 ef-mtg-card-factory.workspace = true
 ef-mtg-cards.workspace = true

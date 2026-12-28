@@ -92,7 +92,7 @@ const XLU_SEEDS: &[PlanarSeed] = &[
         summary: "General of the Cloud Knights. Accumulates Lightning-Lord hits that crash down in a massive multi-strike follow-up.",
     },
     PlanarSeed {
-        name: "Dan Heng · Imbibitor Lunae",
+        name: "Dan Heng \u{00B7} Imbibitor Lunae",
         rarity: CardRarity::Mythic,
         role: CardRole::Companion,
         path: PathIdentity::Destruction,

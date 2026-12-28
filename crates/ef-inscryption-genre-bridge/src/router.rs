@@ -25,10 +25,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::GenreBridgeError;
 
 /// Canonical FNV-1a 64-bit offset basis.
-pub const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+pub const FNV1A_64_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Canonical FNV-1a 64-bit prime.
-pub const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01b3;
+pub const FNV1A_64_PRIME: u64 = ef_core::digest::FNV1A_PRIME_64;
 
 /// Default deterministic seed used across showcase and fallback bridge sessions.
 pub const DEFAULT_BRIDGE_SEED: u64 = 2026_1226;
@@ -43,7 +43,7 @@ pub enum GenreNode {
     Stage3dActedPlay,
     /// Branching Slay-the-Spire style Divergent Universe map (`ef-roguelike-run-engine`).
     RoguelikeStsMap,
-    /// 2–4p Co-Op & Trashy Raccoon 1v3 betrayal raid lobby (`ef-pvpve-betrayal-engine`).
+    /// 2-4p Co-Op & Trashy Raccoon 1v3 betrayal raid lobby (`ef-pvpve-betrayal-engine`).
     PvPvEBetrayalLobby,
     /// Guided Herta Space Station onboarding coach (`ef-interactive-duel` + `ef-playable-shell`).
     TutorialCoach,
@@ -147,7 +147,7 @@ pub enum DormantCartridgeStatus {
     Unmounted,
 }
 
-/// Serializable entry describing one directed edge in the 6×6 transition legality matrix.
+/// Serializable entry describing one directed edge in the 6x6 transition legality matrix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransitionRule {
     /// Origin genre node.
@@ -241,7 +241,7 @@ pub const fn base_transition_latency_ms(from: GenreNode, to: GenreNode) -> u64 {
     }
 }
 
-/// Returns the complete 6×6 transition legality matrix (36 directed entries).
+/// Returns the complete 6x6 transition legality matrix (36 directed entries).
 #[must_use]
 pub fn transition_matrix() -> Vec<TransitionRule> {
     let mut rules = Vec::with_capacity(GenreNode::ALL.len() * GenreNode::ALL.len());
@@ -306,10 +306,15 @@ impl RunContext {
     /// Creates a new validated [`RunContext`] with instant-skip disabled by default.
     pub fn new(player_id: impl Into<String>, seed: u64) -> Result<Self, GenreBridgeError> {
         let player_id = player_id.into();
-        if player_id.trim().is_empty() {
+        if player_id
+            .chars()
+            .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+            || player_id.trim().is_empty()
+        {
             return Err(GenreBridgeError::InvalidContextField {
                 field: "player_id",
-                reason: "player_id must not be empty".to_owned(),
+                reason: "player_id must not be empty or contain control/invisible characters"
+                    .to_owned(),
             });
         }
         Ok(Self {
@@ -338,57 +343,54 @@ impl RunContext {
     /// Computes a deterministic 64-bit FNV-1a digest over every field of this context.
     #[must_use]
     pub fn digest(&self) -> u64 {
-        let mut h = FNV1A_64_OFFSET_BASIS;
-        fnv1a_str(&mut h, &self.player_id);
-        fnv1a_u64(&mut h, self.seed);
-        fnv1a_u32(&mut h, self.max_unlocked_book);
-        fnv1a_str(&mut h, &self.active_deck_id);
-        fnv1a_u8(
-            &mut h,
-            u8::from(matches!(self.audio_mode, AudioDistributionMode::Commercial)),
-        );
-        fnv1a_u8(&mut h, u8::from(self.skip_transitions_instant));
-        fnv1a_u64(&mut h, self.total_transition_latency_ms);
-        fnv1a_u64(&mut h, self.transition_count);
-        fnv1a_u64(&mut h, self.cleared_volumes.len() as u64);
+        let mut h = ef_core::digest::Fnv1a64Hasher::new();
+        h.write_str(&self.player_id);
+        h.write_u64(self.seed);
+        h.write_u32(self.max_unlocked_book);
+        h.write_str(&self.active_deck_id);
+        h.write_u8(u8::from(matches!(
+            self.audio_mode,
+            AudioDistributionMode::Commercial
+        )));
+        h.write_u8(u8::from(self.skip_transitions_instant));
+        h.write_u64(self.total_transition_latency_ms);
+        h.write_u64(self.transition_count);
+        h.write_u64(self.cleared_volumes.len() as u64);
         for &v in &self.cleared_volumes {
-            fnv1a_u8(&mut h, v);
+            h.write_u8(v);
         }
-        fnv1a_u64(&mut h, self.completed_lessons.len() as u64);
+        h.write_u64(self.completed_lessons.len() as u64);
         for lesson in &self.completed_lessons {
-            fnv1a_str(&mut h, lesson);
+            h.write_str(lesson);
         }
-        fnv1a_u8(&mut h, self.roguelike_ascension);
-        fnv1a_u32(&mut h, self.roguelike_shards);
-        fnv1a_u64(&mut h, self.roguelike_nodes_cleared as u64);
-        fnv1a_u8(&mut h, u8::from(self.roguelike_boss_cleared));
+        h.write_u8(self.roguelike_ascension);
+        h.write_u32(self.roguelike_shards);
+        h.write_u64(self.roguelike_nodes_cleared as u64);
+        h.write_u8(u8::from(self.roguelike_boss_cleared));
         match self.last_pvpve_phase {
             Some(phase) => {
-                fnv1a_u8(&mut h, 1);
-                fnv1a_str(&mut h, &format!("{phase:?}"));
+                h.write_u8(1);
+                h.write_str(&format!("{phase:?}"));
             }
-            None => fnv1a_u8(&mut h, 0),
+            None => h.write_u8(0),
         }
         match &self.last_stage3d_act_id {
             Some(act_id) => {
-                fnv1a_u8(&mut h, 1);
-                fnv1a_str(&mut h, act_id);
+                h.write_u8(1);
+                h.write_str(act_id);
             }
-            None => fnv1a_u8(&mut h, 0),
+            None => h.write_u8(0),
         }
-        fnv1a_u64(&mut h, self.curio_tags.len() as u64);
+        h.write_u64(self.curio_tags.len() as u64);
         for tag in &self.curio_tags {
-            fnv1a_str(&mut h, tag);
+            h.write_str(tag);
         }
-        fnv1a_u64(&mut h, self.save_checksum_fnv1a64);
-        fnv1a_u8(
-            &mut h,
-            u8::from(matches!(
-                self.dormant_clinic_status,
-                DormantCartridgeStatus::Unmounted
-            )),
-        );
-        h
+        h.write_u64(self.save_checksum_fnv1a64);
+        h.write_u8(u8::from(matches!(
+            self.dormant_clinic_status,
+            DormantCartridgeStatus::Unmounted
+        )));
+        h.finish()
     }
 }
 
@@ -416,12 +418,12 @@ impl GenreSnapshot {
         context: &RunContext,
         history_len: usize,
     ) -> u64 {
-        let mut h = FNV1A_64_OFFSET_BASIS;
-        fnv1a_u64(&mut h, snapshot_id);
-        fnv1a_str(&mut h, active_node.slug());
-        fnv1a_u64(&mut h, context.digest());
-        fnv1a_u64(&mut h, history_len as u64);
-        h
+        let mut h = ef_core::digest::Fnv1a64Hasher::new();
+        h.write_u64(snapshot_id);
+        h.write_str(active_node.slug());
+        h.write_u64(context.digest());
+        h.write_u64(history_len as u64);
+        h.finish()
     }
 
     /// Returns `true` iff this snapshot's stored digest matches its contents.
@@ -626,16 +628,18 @@ impl GenreRouter {
                 target: snapshot.active_node,
             });
         }
-        self.active_node = snapshot.active_node;
-        self.context = snapshot.context.clone();
-        self.history.truncate(snapshot.history_len);
-        self.active_session = match snapshot.active_node.play_mode() {
+        let next_session = match snapshot.active_node.play_mode() {
             Some(mode) => Some(
                 InteractiveSession::new(mode, snapshot.context.seed)
                     .map_err(|err| GenreBridgeError::InteractiveDuel(err.to_string()))?,
             ),
             None => None,
         };
+        self.active_node = snapshot.active_node;
+        self.context = snapshot.context.clone();
+        self.history.truncate(snapshot.history_len);
+        self.active_session = next_session;
+        self.last_error = None;
         Ok(())
     }
 
@@ -686,10 +690,12 @@ impl GenreRouter {
         let context_digest_before = self.context.digest();
         let instant_skip_used = self.context.skip_transitions_instant;
         let latency_ms = if instant_skip_used {
-            let _ = self
-                .shell
-                .apply_command(ShellCommand::skip_instant())
-                .map_err(|err| GenreBridgeError::Shell(err.to_string()))?;
+            if let Err(err) = self.shell.apply_command(ShellCommand::skip_instant()) {
+                self.rollback_internal(&snapshot, saved_shell, saved_session);
+                let wrapped = GenreBridgeError::Shell(scrub_ascii_diag(&err.to_string()));
+                self.last_error = Some(wrapped.to_string());
+                return Err(wrapped);
+            }
             0
         } else {
             base_transition_latency_ms(from, target)
@@ -746,7 +752,7 @@ impl GenreRouter {
             }
             Err(err) => {
                 self.rollback_internal(&snapshot, saved_shell, saved_session);
-                self.last_error = Some(err.to_string());
+                self.last_error = Some(scrub_ascii_diag(&err.to_string()));
                 Err(err)
             }
         }
@@ -961,26 +967,14 @@ impl GenreRouter {
     }
 }
 
-pub(crate) fn fnv1a_u8(hash: &mut u64, byte: u8) {
-    *hash ^= u64::from(byte);
-    *hash = hash.wrapping_mul(FNV1A_64_PRIME);
-}
-
-pub(crate) fn fnv1a_u32(hash: &mut u64, value: u32) {
-    for b in value.to_le_bytes() {
-        fnv1a_u8(hash, b);
-    }
-}
-
-pub(crate) fn fnv1a_u64(hash: &mut u64, value: u64) {
-    for b in value.to_le_bytes() {
-        fnv1a_u8(hash, b);
-    }
-}
-
-pub(crate) fn fnv1a_str(hash: &mut u64, value: &str) {
-    fnv1a_u64(hash, value.len() as u64);
-    for b in value.as_bytes() {
-        fnv1a_u8(hash, *b);
-    }
+pub(crate) fn scrub_ascii_diag(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_ascii() && (0x20..=0x7e).contains(&(c as u8)) {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect()
 }

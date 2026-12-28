@@ -299,6 +299,17 @@ struct PendingAnnotations {
 )]
 pub fn parse_hsrmd(input: &str) -> Result<HsrmdDocument, HsrmdCompilerError> {
     let normalized = input.replace("\r\n", "\n");
+    for (line_idx, line) in normalized.split('\n').enumerate() {
+        if line
+            .chars()
+            .any(|ch| matches!(ch as u32, 0x00..=0x08 | 0x0B..=0x0C | 0x0E..=0x1F | 0x7F..=0x9F))
+        {
+            return Err(HsrmdCompilerError::InvalidFrontmatter {
+                line: line_idx + 1,
+                reason: "disallowed control character in HSR-MD script".to_owned(),
+            });
+        }
+    }
     let lines: Vec<&str> = normalized.split('\n').collect();
 
     let (frontmatter, body_start_idx) = parse_frontmatter(&lines)?;

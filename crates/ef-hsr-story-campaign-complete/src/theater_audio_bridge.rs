@@ -185,7 +185,9 @@ pub fn compile_boss_bridge_binding(
     mixer.step_ms(1_200);
     let recovered_music_gain_db = mixer.effective_music_gain_db();
 
-    if (ducked_music_gain_db - DEFAULT_DUCK_ATTENUATION_DB).abs() > 0.05 {
+    if !ducked_music_gain_db.is_finite()
+        || (ducked_music_gain_db - DEFAULT_DUCK_ATTENUATION_DB).abs() > 0.05
+    {
         return Err(CampaignCompleteError::CatalogInvariantViolation {
             reason: format!(
                 "expected ducking near {DEFAULT_DUCK_ATTENUATION_DB} dB, measured {ducked_music_gain_db}"
@@ -195,7 +197,7 @@ pub fn compile_boss_bridge_binding(
 
     // 2. VFX summon choreography across Cinematic / FastTurbo / InstantTacticalSkip.
     let vfx_kind = select_boss_choreography(volume);
-    let seed_object = u64::from(volume.sequence_index) + 1;
+    let seed_object = u64::from(volume.sequence_index).saturating_add(1);
     let choreo_cinematic =
         compile_choreography(vfx_kind, seed_object, AnimationPaceMode::Cinematic);
     let choreo_turbo = compile_choreography(vfx_kind, seed_object, AnimationPaceMode::FastTurbo);
@@ -281,7 +283,7 @@ pub fn compile_boss_bridge_binding(
                 }
             })?;
         if resolved.fallback_applied {
-            commercial_fallback_count += 1;
+            commercial_fallback_count = commercial_fallback_count.saturating_add(1);
         }
         resolved_voice_ids.push(resolved.resolved_profile_id);
         voice_resolution_modes.push(resolved.mode);

@@ -1,4 +1,4 @@
-//! Validated Ascension `A0`–`A20` difficulty scaling modifiers.
+//! Validated Ascension `A0`-`A20` difficulty scaling modifiers.
 
 use std::fmt;
 
@@ -16,9 +16,9 @@ pub const MAX_THRESHOLD_PROTOCOL_EQUIV: u8 = 8;
 /// Boss encounter escalation tier unlocked across higher Ascension levels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum BossPhaseMode {
-    /// Baseline boss encounter rules (`A0`–`A9`).
+    /// Baseline boss encounter rules (`A0`-`A9`).
     Standard,
-    /// Augmented phase mechanics and faster cycle pressure (`A10`–`A19`).
+    /// Augmented phase mechanics and faster cycle pressure (`A10`-`A19`).
     Empowered,
     /// Apex multi-phase encounter rules (`A20`).
     Overdriven,

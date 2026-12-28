@@ -1,4 +1,4 @@
-//! Complete Book 1–5B (`v1.0`–`v4.8`) story campaign and 51-act stage-play catalog
+//! Complete Book 1-5B (`v1.0`-`v4.8`) story campaign and 51-act stage-play catalog
 //! linked directly to all 416 unique HSR planar cards (`ef-hsr-sets` + `ef-hsr-planar-expansion`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -123,7 +123,7 @@ pub struct CampaignVolumeSpec {
     pub sequence_index: u8,
     /// One-based book ordinal aligned with `ef_stage3d_theater_player::volume_book_ordinal`.
     pub book_ordinal: u32,
-    /// Strict spoiler tier (`1..=4` for Books 1–4B & early novellas; `5` for Books 5A–5B & `n5-1`).
+    /// Strict spoiler tier (`1..=4` for Books 1-4B & early novellas; `5` for Books 5A-5B & `n5-1`).
     pub spoiler_tier: u8,
     /// Primary soundtrack world album.
     pub world_album: WorldAlbum,
@@ -161,7 +161,7 @@ impl CampaignVolumeSpec {
     }
 }
 
-/// Verified complete Book 1–5B (`v1.0`–`v4.8`) campaign catalog covering 51 acts and 416 cards.
+/// Verified complete Book 1-5B (`v1.0`-`v4.8`) campaign catalog covering 51 acts and 416 cards.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CampaignCatalog {
     /// All 23 volumes in deterministic sequence order (7 main books + 16 novellas).
@@ -753,7 +753,7 @@ fn collect_all_planar_cards() -> Result<(Vec<PlanarCardRef>, usize, usize), Camp
     let expansion_records = build_hsr_planar_expansion();
 
     let mut seen = BTreeSet::new();
-    let mut cards = Vec::with_capacity(base_records.len() + expansion_records.len());
+    let mut cards = Vec::with_capacity(base_records.len().saturating_add(expansion_records.len()));
 
     for record in &base_records {
         let card_id = record.spec.id.0.clone();
@@ -907,7 +907,7 @@ fn build_volume(
     })
 }
 
-/// Builds and validates the complete Book 1–5B (`v1.0`–`v4.8`) campaign catalog
+/// Builds and validates the complete Book 1-5B (`v1.0`-`v4.8`) campaign catalog
 /// uniting 7 main books (35 acts), 16 novellas (16 acts), all 416 unique HSR planar cards,
 /// and all 5 canonical `ef-story-campaign-ux` encounters.
 ///
@@ -1021,7 +1021,10 @@ pub fn build_campaign_catalog() -> Result<CampaignCatalog, CampaignCompleteError
         .iter()
         .filter(|vol| vol.kind == VolumeKind::Novella)
         .count();
-    let total_act_count: usize = volumes.iter().map(|vol| vol.acts.len()).sum();
+    let total_act_count: usize = volumes
+        .iter()
+        .map(|vol| vol.acts.len())
+        .fold(0_usize, usize::saturating_add);
 
     if main_book_count != MAIN_BOOK_COUNT
         || novella_count != NOVELLA_COUNT

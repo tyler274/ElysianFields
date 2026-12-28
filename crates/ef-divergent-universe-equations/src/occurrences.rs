@@ -114,13 +114,20 @@ pub fn select_weighted_outcome<'a>(
     entries: &'a [OutcomeTableEntry],
     rng: &mut SplitMix64,
 ) -> Option<(usize, &'a OccurrenceOutcome)> {
-    let total_weight: u64 = entries.iter().map(|entry| u64::from(entry.weight)).sum();
+    let total_weight: u64 = entries.iter().fold(0u64, |acc, entry| {
+        acc.saturating_add(u64::from(entry.weight))
+    });
     if total_weight == 0 {
         return None;
     }
 
-    let bound = usize::try_from(total_weight).unwrap_or(usize::MAX);
-    let roll = rng.gen_range(bound) as u64;
+    let threshold = total_weight.wrapping_neg() % total_weight;
+    let roll = loop {
+        let value = rng.next_u64();
+        if value >= threshold {
+            break value % total_weight;
+        }
+    };
     let mut cursor = 0u64;
     for (idx, entry) in entries.iter().enumerate() {
         if entry.weight == 0 {

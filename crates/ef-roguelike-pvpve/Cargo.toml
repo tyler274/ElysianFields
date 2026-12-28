@@ -7,7 +7,9 @@ publish.workspace = true
 description = "Headless experimental PvPvE roguelike betrayal layer enabling dynamic co-op defection, trash-can rummaging, suspicion redaction, and heist win conditions."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-currency-wars = { workspace = true }
+ef-lapidary-extraction = { path = "../ef-lapidary-extraction" }
 ef-mtg-politics = { workspace = true }
 ef-mtg-rules = { workspace = true }
 ef-roguelike-core = { workspace = true }

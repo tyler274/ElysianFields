@@ -1595,7 +1595,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         None,
         "Tap for colorless mana, or pay 1 life to generate aligned harmony mana.",
     ),
-    // ===== UNCOMMON BICOLOR (10 — 2 per allied pair) =====
+    // ===== UNCOMMON BICOLOR (10 - 2 per allied pair) =====
     u(
         "Asked to Leave",
         Bucket::Wu,
@@ -2004,7 +2004,7 @@ const PENACONY_SEEDS: &[CardSeed] = &[
         true,
         "Legendary stage amplifying anthem and sing triggers twice.",
     ),
-    // ===== RARE BICOLOR (10 — 2 per allied pair) =====
+    // ===== RARE BICOLOR (10 - 2 per allied pair) =====
     r(
         "Artistry of Annihilation",
         Bucket::Br,

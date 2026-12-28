@@ -10,6 +10,7 @@ description = "Slay-the-Spire x HSR Divergent Universe run-deck, 12-Path Equatio
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-roguelike-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

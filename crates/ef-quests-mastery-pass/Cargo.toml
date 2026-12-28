@@ -10,6 +10,7 @@ description = "Deterministic daily/weekly quests, 50-level Trailblaze Mastery tr
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
