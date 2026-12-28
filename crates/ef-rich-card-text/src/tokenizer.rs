@@ -33,9 +33,9 @@ pub enum RichTextSpan {
     InlineSymbol(Box<InlineSymbol>),
     /// Planeswalker loyalty activation badge (`[+1]`, `[0]`, `[-3]`, `[-X]`).
     LoyaltyBadge(i16),
-    /// Saga chapter header badge (e.g. `I —` -> `[1]`, `I, II —` -> `[1, 2]`).
+    /// Saga chapter header badge (e.g. `I -` -> `[1]`, `I, II -` -> `[1, 2]`).
     SagaChapterBadge(Vec<u8>),
-    /// Modal spell bullet (`• `).
+    /// Modal spell bullet (`* `).
     ModalBullet,
     /// Single newline within a paragraph.
     LineBreak,
@@ -50,7 +50,7 @@ pub struct KeywordDefinition {
     pub phrase: &'static str,
     /// Canonical mechanic identifier consumed by hover tooltip engines.
     pub mechanic_id: &'static str,
-    /// When `true`, only tagged when used as an ability word prefix before a dash (`—`/`–`/`-`).
+    /// When `true`, only tagged when used as an ability word prefix before a dash (`-`/`-`/`-`).
     pub ability_word_only: bool,
 }
 
@@ -853,11 +853,11 @@ pub fn format_loyalty_badge(value: i16) -> String {
     }
 }
 
-/// Formats a Saga chapter list (e.g. `[1, 2]`) as `"I, II —"`.
+/// Formats a Saga chapter list (e.g. `[1, 2]`) as `"I, II -"`.
 #[must_use]
 pub fn format_saga_chapters(chapters: &[u8]) -> String {
     let numerals: Vec<&'static str> = chapters.iter().copied().map(chapter_to_roman).collect();
-    format!("{} —", numerals.join(", "))
+    format!("{} \u{2014}", numerals.join(", "))
 }
 
 /// Tokenizes oracle text into styled [`RichTextSpan`] entries using the specified colorblind palette.
@@ -1010,7 +1010,7 @@ fn tokenize_inline(input: &str, palette: ColorblindPalette, out: &mut Vec<RichTe
         }
 
         // Modal bullet appearing mid-line (rare, e.g. collapsed mode text).
-        if let Some(after_bullet) = slice.strip_prefix("• ") {
+        if let Some(after_bullet) = slice.strip_prefix("\u{2022} ") {
             if idx > plain_start {
                 push_plain(out, &input[plain_start..idx]);
             }
@@ -1062,7 +1062,7 @@ fn find_matching_paren(slice: &str) -> Option<usize> {
     let mut depth = 0_u32;
     for (byte_idx, ch) in slice.char_indices() {
         if ch == '(' {
-            depth += 1;
+            depth = depth.saturating_add(1);
         } else if ch == ')' {
             depth = depth.saturating_sub(1);
             if depth == 0 {
@@ -1102,7 +1102,7 @@ fn match_known_keyword(slice: &str) -> Option<(usize, &'static KeywordDefinition
 
 fn starts_with_ability_dash(after: &str) -> bool {
     let trimmed = after.trim_start();
-    trimmed.starts_with('—') || trimmed.starts_with('–') || trimmed.starts_with("- ")
+    trimmed.starts_with('\u{2014}') || trimmed.starts_with('\u{2013}') || trimmed.starts_with("- ")
 }
 
 fn try_parse_loyalty_prefix(line: &str) -> Option<(i16, &str)> {
@@ -1113,9 +1113,13 @@ fn try_parse_loyalty_prefix(line: &str) -> Option<(i16, &str)> {
         "0" => 0,
         "-X" | "-x" => LOYALTY_MINUS_X,
         "+X" | "+x" => LOYALTY_PLUS_X,
-        s if s.starts_with('+') || s.starts_with('-') || s.starts_with('−') => {
-            let normalized = s.replace('−', "-");
-            normalized.parse::<i16>().ok()?
+        s if s.starts_with('+') || s.starts_with('-') || s.starts_with('\u{2212}') => {
+            let normalized = s.replace('\u{2212}', "-");
+            let parsed = normalized.parse::<i16>().ok()?;
+            if parsed == LOYALTY_MINUS_X || parsed == LOYALTY_PLUS_X {
+                return None;
+            }
+            parsed
         }
         _ => return None,
     };
@@ -1129,8 +1133,8 @@ fn try_parse_loyalty_prefix(line: &str) -> Option<(i16, &str)> {
 
 fn try_parse_saga_prefix(line: &str) -> Option<(Vec<u8>, &str)> {
     let dash_pos = line
-        .find('—')
-        .or_else(|| line.find('–'))
+        .find('\u{2014}')
+        .or_else(|| line.find('\u{2013}'))
         .or_else(|| line.find(" - "))?;
     // Guard against matching dashes deep in a normal sentence.
     if dash_pos > 20 {
@@ -1161,8 +1165,8 @@ fn try_parse_saga_prefix(line: &str) -> Option<(Vec<u8>, &str)> {
 }
 
 fn try_parse_modal_bullet(line: &str) -> Option<&str> {
-    line.strip_prefix("• ")
-        .or_else(|| line.strip_prefix('•').map(str::trim_start))
+    line.strip_prefix("\u{2022} ")
+        .or_else(|| line.strip_prefix('\u{2022}').map(str::trim_start))
 }
 
 fn parse_roman_chapter(token: &str) -> Option<u8> {

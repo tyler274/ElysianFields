@@ -141,7 +141,16 @@ pub const fn is_valid_keyword_param_pure(value: u32) -> bool {
 
 const fn is_forbidden_char(ch: char) -> bool {
     (ch.is_control() && ch != '\n' && ch != '\r' && ch != '\t')
-        || matches!(ch, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        || matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
 }
 
 /// Validates byte length, line count, control/bidi characters, and balanced

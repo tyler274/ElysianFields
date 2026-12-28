@@ -346,3 +346,22 @@ fn registry_filters_by_color_identity_per_commander_rules() {
     assert!(!allowed.contains("Swamp"));
     assert_eq!(allowed.len(), 6);
 }
+
+#[test]
+fn beast_within_oracle_text_matches_nonland_permanent_filter() {
+    let registry = evergreen_staples();
+    let bp = registry
+        .get(&CardDefId::new("mtg-beast-within"))
+        .expect("beast within staple present");
+    assert!(bp.oracle_text.contains("nonland permanent"));
+    assert!(matches!(
+        bp.effects.as_slice(),
+        [EffectNode::Sequence(steps)]
+            if matches!(
+                steps.first(),
+                Some(EffectNode::DestroyTarget {
+                    filter: TargetFilter::NonlandPermanent
+                })
+            )
+    ));
+}

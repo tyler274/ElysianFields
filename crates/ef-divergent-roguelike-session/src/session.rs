@@ -42,6 +42,9 @@ pub const DEFAULT_STARTING_HP: i32 = 40;
 /// Default bot-step budget for node duel execution via `ef-commander-live-session`.
 pub const DEFAULT_MAX_DUEL_BOT_STEPS: usize = 120;
 
+/// Hard cap on retained action log entries to bound memory against repeated non-advancing calls.
+const MAX_ACTION_LOG_ENTRIES: usize = 4_096;
+
 /// Per-player state within a [`DivergentRunSession`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerSeat {
@@ -327,6 +330,14 @@ impl DivergentRunSession {
                 hp: config.starting_hp,
             });
         }
+        if config.wallet_mode == WalletMode::Individual {
+            let count = u64::try_from(config.players.len()).unwrap_or(u64::MAX);
+            if config.starting_fragments.checked_mul(count).is_none() {
+                return Err(RunError::FragmentOverflow {
+                    amount: config.starting_fragments,
+                });
+            }
+        }
         let mut seen = BTreeSet::new();
         let mut players = Vec::with_capacity(config.players.len());
         let mut player_ids = Vec::with_capacity(config.players.len());
@@ -495,7 +506,7 @@ impl DivergentRunSession {
         let occ_id = node.occurrence_id.clone();
 
         self.current_node = Some(target);
-        self.action_log.push(format!("move:{target}:{kind:?}"));
+        self.push_log(format!("move:{target}:{kind:?}"));
         self.phase = match kind {
             NodeKind::Combat | NodeKind::Elite | NodeKind::ActBoss => {
                 RunPhase::InCombat { node: target }
@@ -562,8 +573,13 @@ impl DivergentRunSession {
                 (3, _) => DeckId::PenaconyReverie,
                 _ => DeckId::BelobogCitadel,
             };
+            let opp_seat = if seat_configs[0].seat == PlayerId(99) {
+                PlayerId(98)
+            } else {
+                PlayerId(99)
+            };
             seat_configs.push(SeatConfig {
-                seat: PlayerId(99),
+                seat: opp_seat,
                 display_name: format!("Encounter {:?}", kind),
                 role: SeatRole::Bot,
                 deck: opp_deck,
@@ -620,15 +636,15 @@ impl DivergentRunSession {
             _ => 20,
         };
         let scale_pct = 100 + 65 * (i32::try_from(party_count).unwrap_or(1) - 1);
-        let scaled_hp = (base_hp * scale_pct) / 100;
+        let scaled_hp = base_hp.saturating_mul(scale_pct) / 100;
         let reduction_pct = combined_mod.enemy_hp_reduction_pct.clamp(0, 60);
-        let enemy_effective_hp = ((scaled_hp * (100 - reduction_pct)) / 100).max(10);
+        let enemy_effective_hp = ((scaled_hp.saturating_mul(100 - reduction_pct)) / 100).max(10);
 
         let party_attack = avg_deck_power
             .saturating_add(combined_mod.damage_bonus)
             .saturating_add(combined_mod.draw_bonus)
-            .saturating_add(i32::try_from(turns_played).unwrap_or(0) * 2)
-            .saturating_add(i32::try_from(party_count).unwrap_or(1) * 14);
+            .saturating_add(i32::try_from(turns_played).unwrap_or(0).saturating_mul(2))
+            .saturating_add(i32::try_from(party_count).unwrap_or(1).saturating_mul(14));
         let party_defense = combined_mod
             .shield_bonus
             .saturating_add(combined_mod.heal_bonus);
@@ -644,22 +660,31 @@ impl DivergentRunSession {
         } else {
             10 + i32::from(node_id.act) * 4
         };
-        let damage_taken = (raw_damage - combined_mod.shield_bonus / 3).max(0);
+        let damage_taken = raw_damage
+            .saturating_sub(combined_mod.shield_bonus / 3)
+            .max(0);
         let heal_after = if won {
             (combined_mod.heal_bonus / 2).max(0)
         } else {
             0
         };
         for p in &mut self.players {
-            p.hp = (p.hp - damage_taken + heal_after).clamp(0, p.max_hp);
+            p.hp =
+                p.hp.saturating_sub(damage_taken)
+                    .saturating_add(heal_after)
+                    .clamp(0, p.max_hp.max(0));
         }
 
         let mut fragments_earned = 0_u64;
         let mut fragments_taxed = 0_u64;
-        let lead_seat = self.players[0].seat;
+        let lead_seat = self
+            .players
+            .first()
+            .ok_or(RunError::InvalidPlayerCount { count: 0 })?
+            .seat;
         if won {
-            self.duels_won += 1;
-            self.nodes_cleared += 1;
+            self.duels_won = self.duels_won.saturating_add(1);
+            self.nodes_cleared = self.nodes_cleared.saturating_add(1);
             if let Some(node) = self
                 .star_map
                 .act_mut(node_id.act)
@@ -737,7 +762,7 @@ impl DivergentRunSession {
             if won { "Victory" } else { "Defeat" },
             fragments_earned
         );
-        self.action_log.push(format!(
+        self.push_log(format!(
             "duel:{node_id}:won={won}:turns={turns_played}:digest={duel_digest:x}:+{fragments_earned}:tax={fragments_taxed}"
         ));
 
@@ -763,7 +788,7 @@ impl DivergentRunSession {
         self.rng.shuffle(&mut pool);
         pool.truncate(3);
         let offer_id = self.next_offer_id;
-        self.next_offer_id += 1;
+        self.next_offer_id = self.next_offer_id.saturating_add(1);
         self.active_draft = Some(BlessingDraftOffer {
             offer_id,
             options: pool,
@@ -805,9 +830,9 @@ impl DivergentRunSession {
         offer.options = pool;
         offer.rerolls_used = offer.rerolls_used.saturating_add(1);
         offer.reroll_cost = offer.reroll_cost.saturating_add(15);
-        self.action_log
-            .push(format!("blessing_reroll:{player}:cost={cost}"));
-        Ok(offer.clone())
+        let cloned = offer.clone();
+        self.push_log(format!("blessing_reroll:{player}:cost={cost}"));
+        Ok(cloned)
     }
 
     /// Selects one Blessing from the active 3-pick draft offer and recomputes Resonance/Equations.
@@ -843,8 +868,7 @@ impl DivergentRunSession {
 
         self.active_draft = None;
         self.phase = RunPhase::MapSelection;
-        self.action_log
-            .push(format!("blessing_pick:{player}:{}", picked.id));
+        self.push_log(format!("blessing_pick:{player}:{}", picked.id));
         Ok(BlessingPickOutcome {
             picked,
             resonances,
@@ -902,9 +926,11 @@ impl DivergentRunSession {
                 .into_iter()
                 .filter(|b| b.path == path)
                 .collect();
-            let chosen = matching[self.rng.next_usize(matching.len())].clone();
-            self.player_mut(player)?.blessings.push(chosen.clone());
-            granted_blessing = Some(chosen);
+            let idx = self.rng.next_usize(matching.len());
+            if let Some(chosen) = matching.get(idx).cloned() {
+                self.player_mut(player)?.blessings.push(chosen.clone());
+                granted_blessing = Some(chosen);
+            }
         }
 
         let mut granted_curio = None;
@@ -918,26 +944,31 @@ impl DivergentRunSession {
                 .into_iter()
                 .filter(|c| c.polarity == CurioPolarity::Negative)
                 .collect();
-            let chosen = neg[self.rng.next_usize(neg.len())].clone();
-            self.apply_curio_to_player(player, chosen.clone())?;
-            granted_curio = Some(chosen);
+            let idx = self.rng.next_usize(neg.len());
+            if let Some(chosen) = neg.get(idx).cloned() {
+                self.apply_curio_to_player(player, chosen.clone())?;
+                granted_curio = Some(chosen);
+            }
         }
 
         let mut upgraded_card = None;
         let mut removed_card = None;
         {
             let seat = self.player_mut(player)?;
-            seat.hp = (seat.hp + choice.hp_delta).clamp(1, seat.max_hp);
+            seat.hp = seat
+                .hp
+                .saturating_add(choice.hp_delta)
+                .clamp(1, seat.max_hp.max(1));
             if choice.upgrades_card
                 && let Some(card) = seat.deck.iter_mut().find(|c| !c.upgraded)
             {
                 card.upgrade()?;
-                seat.upgrades_used += 1;
+                seat.upgrades_used = seat.upgrades_used.saturating_add(1);
                 upgraded_card = Some(card.clone());
             }
             if choice.removes_card && seat.deck.len() > MIN_DECK_SIZE {
                 let removed = seat.deck.pop();
-                seat.removals_used += 1;
+                seat.removals_used = seat.removals_used.saturating_add(1);
                 removed_card = removed;
             }
         }
@@ -949,10 +980,9 @@ impl DivergentRunSession {
         {
             node.cleared = true;
         }
-        self.nodes_cleared += 1;
+        self.nodes_cleared = self.nodes_cleared.saturating_add(1);
         self.phase = RunPhase::MapSelection;
-        self.action_log
-            .push(format!("occurrence:{node_id}:{occ_id}:{}", choice.id));
+        self.push_log(format!("occurrence:{node_id}:{occ_id}:{}", choice.id));
 
         Ok(OccurrenceOutcome {
             occurrence_id: occ_id,
@@ -997,12 +1027,18 @@ impl DivergentRunSession {
                 len: shop.curios.len(),
             })?;
         let price = discounted_price(curio.price, discount);
+        if curio.fragment_delta_on_pick > 0 {
+            let bonus = u64::try_from(curio.fragment_delta_on_pick).unwrap_or(0);
+            if self.ledger.total_minted.checked_add(bonus).is_none() {
+                return Err(RunError::FragmentOverflow { amount: bonus });
+            }
+        }
         self.ledger.spend(player, price)?;
         if let Some(shop_mut) = self.active_shop.as_mut() {
             shop_mut.curios.remove(curio_index);
         }
         self.apply_curio_to_player(player, curio.clone())?;
-        self.action_log.push(format!(
+        self.push_log(format!(
             "shop_buy_curio:{player}:{}:price={price}",
             curio.id
         ));
@@ -1049,12 +1085,14 @@ impl DivergentRunSession {
             })?;
         let price = discounted_price(card.shop_price, discount);
         self.ledger.spend(player, price)?;
-        if let Some(shop_mut) = self.active_shop.as_mut() {
-            shop_mut.card_packs[pack_index].cards.remove(card_index);
-            shop_mut.card_packs[pack_index].opened = true;
+        if let Some(shop_mut) = self.active_shop.as_mut()
+            && let Some(pack_mut) = shop_mut.card_packs.get_mut(pack_index)
+        {
+            pack_mut.cards.remove(card_index);
+            pack_mut.opened = true;
         }
         self.player_mut(player)?.deck.push(card.clone());
-        self.action_log.push(format!(
+        self.push_log(format!(
             "shop_buy_card:{player}:{}:price={price}",
             card.card_id
         ));
@@ -1097,10 +1135,19 @@ impl DivergentRunSession {
         let price = discounted_price(base_price, discount);
         self.ledger.spend(player, price)?;
         let seat = self.player_mut(player)?;
-        seat.deck[card_index].upgrade()?;
-        seat.upgrades_used += 1;
-        let upgraded = seat.deck[card_index].clone();
-        self.action_log.push(format!(
+        let deck_len = seat.deck.len();
+        let target_card = seat
+            .deck
+            .get_mut(card_index)
+            .ok_or(RunError::IndexOutOfBounds {
+                kind: "deck",
+                index: card_index,
+                len: deck_len,
+            })?;
+        target_card.upgrade()?;
+        let upgraded = target_card.clone();
+        seat.upgrades_used = seat.upgrades_used.saturating_add(1);
+        self.push_log(format!(
             "shop_upgrade:{player}:{}:price={price}",
             upgraded.card_id
         ));
@@ -1147,8 +1194,8 @@ impl DivergentRunSession {
         self.ledger.spend(player, price)?;
         let seat = self.player_mut(player)?;
         let removed = seat.deck.remove(card_index);
-        seat.removals_used += 1;
-        self.action_log.push(format!(
+        seat.removals_used = seat.removals_used.saturating_add(1);
+        self.push_log(format!(
             "shop_remove:{player}:{}:price={price}",
             removed.card_id
         ));
@@ -1174,9 +1221,9 @@ impl DivergentRunSession {
             node.cleared = true;
         }
         self.active_shop = None;
-        self.nodes_cleared += 1;
+        self.nodes_cleared = self.nodes_cleared.saturating_add(1);
         self.phase = RunPhase::MapSelection;
-        self.action_log.push(format!("leave_shop:{node_id}"));
+        self.push_log(format!("leave_shop:{node_id}"));
         Ok(())
     }
 
@@ -1190,10 +1237,12 @@ impl DivergentRunSession {
         }
         let seat = self.player_mut(player)?;
         let before = seat.hp;
-        seat.hp = seat.hp.saturating_add(amount.max(0)).min(seat.max_hp);
-        let healed = seat.hp - before;
-        self.action_log
-            .push(format!("respite_heal:{player}:+{healed}"));
+        let target = before.saturating_add(amount.max(0)).min(seat.max_hp);
+        if target > before {
+            seat.hp = target;
+        }
+        let healed = seat.hp.saturating_sub(before);
+        self.push_log(format!("respite_heal:{player}:+{healed}"));
         Ok(healed)
     }
 
@@ -1221,9 +1270,8 @@ impl DivergentRunSession {
             })?;
         card.upgrade()?;
         let upgraded = card.clone();
-        seat.upgrades_used += 1;
-        self.action_log
-            .push(format!("respite_upgrade:{player}:{}", upgraded.card_id));
+        seat.upgrades_used = seat.upgrades_used.saturating_add(1);
+        self.push_log(format!("respite_upgrade:{player}:{}", upgraded.card_id));
         Ok(upgraded)
     }
 
@@ -1254,9 +1302,8 @@ impl DivergentRunSession {
             });
         }
         let removed = seat.deck.remove(card_index);
-        seat.removals_used += 1;
-        self.action_log
-            .push(format!("respite_remove:{player}:{}", removed.card_id));
+        seat.removals_used = seat.removals_used.saturating_add(1);
+        self.push_log(format!("respite_remove:{player}:{}", removed.card_id));
         Ok(removed)
     }
 
@@ -1291,7 +1338,7 @@ impl DivergentRunSession {
             src.blessings.remove(blessing_index)
         };
         self.player_mut(to_player)?.blessings.push(traded.clone());
-        self.action_log.push(format!(
+        self.push_log(format!(
             "respite_trade:{from_player}->{to_player}:{}",
             traded.id
         ));
@@ -1312,7 +1359,7 @@ impl DivergentRunSession {
             });
         }
         self.ledger.transfer(from_player, to_player, amount)?;
-        self.action_log.push(format!(
+        self.push_log(format!(
             "respite_frag_transfer:{from_player}->{to_player}:{amount}"
         ));
         Ok(())
@@ -1336,9 +1383,9 @@ impl DivergentRunSession {
         {
             node.cleared = true;
         }
-        self.nodes_cleared += 1;
+        self.nodes_cleared = self.nodes_cleared.saturating_add(1);
         self.phase = RunPhase::MapSelection;
-        self.action_log.push(format!("leave_respite:{node_id}"));
+        self.push_log(format!("leave_respite:{node_id}"));
         Ok(())
     }
 
@@ -1369,7 +1416,13 @@ impl DivergentRunSession {
             .into_iter()
             .filter(|c| c.polarity == CurioPolarity::Positive)
             .collect();
-        let curio = pos_curios[self.rng.next_usize(pos_curios.len())].clone();
+        let idx = self.rng.next_usize(pos_curios.len());
+        let curio = pos_curios
+            .get(idx)
+            .cloned()
+            .ok_or(RunError::MapInvariantViolated {
+                detail: "positive curio catalog is empty".to_owned(),
+            })?;
         self.apply_curio_to_player(player, curio.clone())?;
 
         if let Some(node) = self
@@ -1379,9 +1432,9 @@ impl DivergentRunSession {
         {
             node.cleared = true;
         }
-        self.nodes_cleared += 1;
+        self.nodes_cleared = self.nodes_cleared.saturating_add(1);
         self.open_blessing_draft(player);
-        self.action_log.push(format!(
+        self.push_log(format!(
             "vault:{node_id}:+{fragments_gained}:interest={interest_accrued}:curio={}",
             curio.id
         ));
@@ -1473,10 +1526,15 @@ impl DivergentRunSession {
             .into_iter()
             .filter(|b| b.path == path)
             .collect();
-        let chosen = matching[self.rng.next_usize(matching.len())].clone();
+        let idx = self.rng.next_usize(matching.len());
+        let chosen = matching
+            .get(idx)
+            .cloned()
+            .ok_or(RunError::MapInvariantViolated {
+                detail: format!("blessing catalog empty for path {:?}", path),
+            })?;
         self.player_mut(player)?.blessings.push(chosen.clone());
-        self.action_log
-            .push(format!("grant_blessing:{player}:{}", chosen.id));
+        self.push_log(format!("grant_blessing:{player}:{}", chosen.id));
         Ok(chosen)
     }
 
@@ -1490,6 +1548,12 @@ impl DivergentRunSession {
         }
         self.player_mut(player)?.curios.push(curio);
         Ok(())
+    }
+
+    fn push_log(&mut self, entry: String) {
+        if self.action_log.len() < MAX_ACTION_LOG_ENTRIES {
+            self.action_log.push(entry);
+        }
     }
 
     fn ensure_player_exists(&self, player: PlayerId) -> Result<(), RunError> {

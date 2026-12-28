@@ -1,5 +1,7 @@
 //! Headless typed card effect AST, offline MTGJSON v5 subset importer, and staple registry.
 
+#![forbid(unsafe_code)]
+
 pub mod ast;
 pub mod catalog_integrity_audit;
 pub mod mtgjson;

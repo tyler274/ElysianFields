@@ -78,7 +78,7 @@ fn build_card(
 #[must_use]
 pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
     vec![
-        // 1. Shahrazad — CR 727 recursive subgame
+        // 1. Shahrazad - CR 727 recursive subgame
         build_card(
             "shahrazad",
             "Shahrazad",
@@ -99,7 +99,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 2. Humility — CR 613 Layer 6 + Layer 7b
+        // 2. Humility - CR 613 Layer 6 + Layer 7b
         build_card(
             "humility",
             "Humility",
@@ -120,7 +120,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 3. Opalescence — CR 613 Layer 4 + Layer 7b (pairs with Humility)
+        // 3. Opalescence - CR 613 Layer 4 + Layer 7b (pairs with Humility)
         build_card(
             "opalescence",
             "Opalescence",
@@ -141,7 +141,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 4. Blood Moon — CR 613 Layer 4
+        // 4. Blood Moon - CR 613 Layer 4
         build_card(
             "blood-moon",
             "Blood Moon",
@@ -162,7 +162,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 5. Urborg, Tomb of Yawgmoth — CR 613.8 dependency with Blood Moon
+        // 5. Urborg, Tomb of Yawgmoth - CR 613.8 dependency with Blood Moon
         build_card(
             "urborg-tomb-of-yawgmoth",
             "Urborg, Tomb of Yawgmoth",
@@ -183,7 +183,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 6. Doubling Season — CR 614 replacement multiplier
+        // 6. Doubling Season - CR 614 replacement multiplier
         build_card(
             "doubling-season",
             "Doubling Season",
@@ -204,7 +204,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 7. Hardened Scales — CR 616 player-ordered replacement
+        // 7. Hardened Scales - CR 616 player-ordered replacement
         build_card(
             "hardened-scales",
             "Hardened Scales",
@@ -225,7 +225,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 8. Trinisphere — CR 601.2f minimum cost floor
+        // 8. Trinisphere - CR 601.2f minimum cost floor
         build_card(
             "trinisphere",
             "Trinisphere",
@@ -246,7 +246,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 9. Panglacial Wurm — casting while searching library
+        // 9. Panglacial Wurm - casting while searching library
         build_card(
             "panglacial-wurm",
             "Panglacial Wurm",
@@ -256,7 +256,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Panglacial Wurm",
                 mana_cost: Some("{5}{G}{G}"),
-                type_line: "Creature — Wurm",
+                type_line: "Creature \u{2014} Wurm",
                 supertypes: &[],
                 types: &[CardType::Creature],
                 subtypes: &["Wurm"],
@@ -267,7 +267,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &["Trample"],
             }],
         ),
-        // 10. Painter's Servant — CR 613 Layer 5 global color addition
+        // 10. Painter's Servant - CR 613 Layer 5 global color addition
         build_card(
             "painters-servant",
             "Painter's Servant",
@@ -277,7 +277,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Painter's Servant",
                 mana_cost: Some("{2}"),
-                type_line: "Artifact Creature — Scarecrow",
+                type_line: "Artifact Creature \u{2014} Scarecrow",
                 supertypes: &[],
                 types: &[CardType::Artifact, CardType::Creature],
                 subtypes: &["Scarecrow"],
@@ -288,7 +288,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 11. Rest in Peace — ETB trigger + graveyard replacement
+        // 11. Rest in Peace - ETB trigger + graveyard replacement
         build_card(
             "rest-in-peace",
             "Rest in Peace",
@@ -309,7 +309,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 12. Teferi's Protection — CR 702.26 mass phasing + life lock
+        // 12. Teferi's Protection - CR 702.26 mass phasing + life lock
         build_card(
             "teferis-protection",
             "Teferi's Protection",
@@ -330,7 +330,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &["Phasing"],
             }],
         ),
-        // 13. Bonecrusher Giant — Adventure layout
+        // 13. Bonecrusher Giant - Adventure layout
         build_card(
             "bonecrusher-giant",
             "Bonecrusher Giant",
@@ -341,7 +341,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Bonecrusher Giant",
                     mana_cost: Some("{2}{R}"),
-                    type_line: "Creature — Giant",
+                    type_line: "Creature \u{2014} Giant",
                     supertypes: &[],
                     types: &[CardType::Creature],
                     subtypes: &["Giant"],
@@ -354,7 +354,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Stomp",
                     mana_cost: Some("{1}{R}"),
-                    type_line: "Instant — Adventure",
+                    type_line: "Instant \u{2014} Adventure",
                     supertypes: &[],
                     types: &[CardType::Instant],
                     subtypes: &["Adventure"],
@@ -366,7 +366,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 },
             ],
         ),
-        // 14. Delver of Secrets — TransformDfc layout
+        // 14. Delver of Secrets - TransformDfc layout
         build_card(
             "delver-of-secrets",
             "Delver of Secrets",
@@ -377,7 +377,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Delver of Secrets",
                     mana_cost: Some("{U}"),
-                    type_line: "Creature — Human Wizard",
+                    type_line: "Creature \u{2014} Human Wizard",
                     supertypes: &[],
                     types: &[CardType::Creature],
                     subtypes: &["Human", "Wizard"],
@@ -390,7 +390,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Insectile Aberration",
                     mana_cost: None,
-                    type_line: "Creature — Human Insect",
+                    type_line: "Creature \u{2014} Human Insect",
                     supertypes: &[],
                     types: &[CardType::Creature],
                     subtypes: &["Human", "Insect"],
@@ -402,7 +402,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 },
             ],
         ),
-        // 15. Valki // Tibalt — ModalDfc layout
+        // 15. Valki // Tibalt - ModalDfc layout
         build_card(
             "valki-tibalt",
             "Valki // Tibalt",
@@ -413,7 +413,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Valki, God of Lies",
                     mana_cost: Some("{1}{B}"),
-                    type_line: "Legendary Creature — God",
+                    type_line: "Legendary Creature \u{2014} God",
                     supertypes: &[Supertype::Legendary],
                     types: &[CardType::Creature],
                     subtypes: &["God"],
@@ -426,11 +426,11 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Tibalt, Cosmic Impostor",
                     mana_cost: Some("{5}{B}{R}"),
-                    type_line: "Legendary Planeswalker — Tibalt",
+                    type_line: "Legendary Planeswalker \u{2014} Tibalt",
                     supertypes: &[Supertype::Legendary],
                     types: &[CardType::Planeswalker],
                     subtypes: &["Tibalt"],
-                    oracle_text: "As Tibalt enters, you get an emblem with \"You may play cards exiled with Tibalt, Cosmic Impostor, and you may spend mana as though it were mana of any color to cast those spells.\"\n+2: Exile the top card of each player's library.\n−3: Exile target artifact or creature.",
+                    oracle_text: "As Tibalt enters, you get an emblem with \"You may play cards exiled with Tibalt, Cosmic Impostor, and you may spend mana as though it were mana of any color to cast those spells.\"\n+2: Exile the top card of each player's library.\n\u{2212}3: Exile target artifact or creature.",
                     power_toughness: None,
                     loyalty: Some("5"),
                     defense: None,
@@ -438,7 +438,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 },
             ],
         ),
-        // 16. Urza's Saga — Saga layout
+        // 16. Urza's Saga - Saga layout
         build_card(
             "urzas-saga",
             "Urza's Saga",
@@ -448,18 +448,18 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Urza's Saga",
                 mana_cost: None,
-                type_line: "Enchantment Land — Urza's Saga",
+                type_line: "Enchantment Land \u{2014} Urza's Saga",
                 supertypes: &[],
                 types: &[CardType::Enchantment, CardType::Land],
                 subtypes: &["Urza's", "Saga"],
-                oracle_text: "I — Urza's Saga gains \"{T}: Add {C}.\"\nII — Urza's Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token.\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
+                oracle_text: "I \u{2014} Urza's Saga gains \"{T}: Add {C}.\"\nII \u{2014} Urza's Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token.\"\nIII \u{2014} Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
                 power_toughness: None,
                 loyalty: None,
                 defense: None,
                 keywords: &[],
             }],
         ),
-        // 17. Gemrazer — Mutate layout (CR 729)
+        // 17. Gemrazer - Mutate layout (CR 729)
         build_card(
             "gemrazer",
             "Gemrazer",
@@ -469,7 +469,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Gemrazer",
                 mana_cost: Some("{3}{G}"),
-                type_line: "Creature — Beast",
+                type_line: "Creature \u{2014} Beast",
                 supertypes: &[],
                 types: &[CardType::Creature],
                 subtypes: &["Beast"],
@@ -480,7 +480,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &["Mutate", "Reach", "Trample"],
             }],
         ),
-        // 18. Fire // Ice — Split layout
+        // 18. Fire // Ice - Split layout
         build_card(
             "fire-ice",
             "Fire // Ice",
@@ -516,7 +516,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 },
             ],
         ),
-        // 19. Willbender — CR 708 Morph face-down permanent
+        // 19. Willbender - CR 708 Morph face-down permanent
         build_card(
             "willbender",
             "Willbender",
@@ -526,7 +526,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Willbender",
                 mana_cost: Some("{1}{U}"),
-                type_line: "Creature — Human Wizard",
+                type_line: "Creature \u{2014} Human Wizard",
                 supertypes: &[],
                 types: &[CardType::Creature],
                 subtypes: &["Human", "Wizard"],
@@ -537,7 +537,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &["Morph"],
             }],
         ),
-        // 20. Jace, the Mind Sculptor — Planeswalker layout
+        // 20. Jace, the Mind Sculptor - Planeswalker layout
         build_card(
             "jace-the-mind-sculptor",
             "Jace, the Mind Sculptor",
@@ -547,18 +547,18 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Jace, the Mind Sculptor",
                 mana_cost: Some("{2}{U}{U}"),
-                type_line: "Legendary Planeswalker — Jace",
+                type_line: "Legendary Planeswalker \u{2014} Jace",
                 supertypes: &[Supertype::Legendary],
                 types: &[CardType::Planeswalker],
                 subtypes: &["Jace"],
-                oracle_text: "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+                oracle_text: "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n\u{2212}1: Return target creature to its owner's hand.\n\u{2212}12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
                 power_toughness: None,
                 loyalty: Some("3"),
                 defense: None,
                 keywords: &[],
             }],
         ),
-        // 21. Invasion of Ikoria — Battle layout (CR 310)
+        // 21. Invasion of Ikoria - Battle layout (CR 310)
         build_card(
             "invasion-of-ikoria",
             "Invasion of Ikoria",
@@ -569,7 +569,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Invasion of Ikoria",
                     mana_cost: Some("{X}{G}{G}"),
-                    type_line: "Battle — Siege",
+                    type_line: "Battle \u{2014} Siege",
                     supertypes: &[],
                     types: &[CardType::Battle],
                     subtypes: &["Siege"],
@@ -582,7 +582,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 FaceSpec {
                     name: "Zilortha, Apex of Ikoria",
                     mana_cost: None,
-                    type_line: "Legendary Creature — Dinosaur",
+                    type_line: "Legendary Creature \u{2014} Dinosaur",
                     supertypes: &[Supertype::Legendary],
                     types: &[CardType::Creature],
                     subtypes: &["Dinosaur"],
@@ -594,7 +594,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 },
             ],
         ),
-        // 22. Sol Ring — mana ability staple
+        // 22. Sol Ring - mana ability staple
         build_card(
             "sol-ring",
             "Sol Ring",
@@ -615,7 +615,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 23. Rhystic Study — opponent spell trigger + tax
+        // 23. Rhystic Study - opponent spell trigger + tax
         build_card(
             "rhystic-study",
             "Rhystic Study",
@@ -636,7 +636,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 24. Sylvan Library — draw step replacement / trigger
+        // 24. Sylvan Library - draw step replacement / trigger
         build_card(
             "sylvan-library",
             "Sylvan Library",
@@ -657,7 +657,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 25. Chaos Warp — shuffle + polymorphic reveal
+        // 25. Chaos Warp - shuffle + polymorphic reveal
         build_card(
             "chaos-warp",
             "Chaos Warp",
@@ -678,7 +678,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
                 keywords: &[],
             }],
         ),
-        // 26. Clone — CR 707 Layer 1 copy effect
+        // 26. Clone - CR 707 Layer 1 copy effect
         build_card(
             "clone",
             "Clone",
@@ -688,7 +688,7 @@ pub fn wild_showcase_catalog() -> Vec<CompiledOracleCard> {
             &[FaceSpec {
                 name: "Clone",
                 mana_cost: Some("{3}{U}"),
-                type_line: "Creature — Shapeshifter",
+                type_line: "Creature \u{2014} Shapeshifter",
                 supertypes: &[],
                 types: &[CardType::Creature],
                 subtypes: &["Shapeshifter"],

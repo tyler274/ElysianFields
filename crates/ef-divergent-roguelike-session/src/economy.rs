@@ -278,6 +278,138 @@ pub fn curio_by_id(id: &str) -> Option<CurioDef> {
     curio_catalog().into_iter().find(|c| c.id == id)
 }
 
+/// Lifecycle hook at which a Curio's risk/reward trade-off is evaluated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CurioTriggerEvent {
+    /// Curio acquired from a shop, vault, or occurrence.
+    OnPickup,
+    /// Combat node begins.
+    OnCombatStart,
+    /// Cosmic Fragments are awarded after clearing a node.
+    OnRewardPayout,
+    /// Player visits a Curio Shop.
+    OnShopVisit,
+    /// Checkpoint interest accrues at a vault or act boss.
+    OnCheckpoint,
+}
+
+/// Deterministic boon-vs-downside audit produced when a Curio triggers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CurioTriggerOutcome {
+    /// Triggering curio catalog ID.
+    pub curio_id: String,
+    /// Triggering curio polarity.
+    pub polarity: CurioPolarity,
+    /// Event that evaluated this curio.
+    pub event: CurioTriggerEvent,
+    /// Net Cosmic Fragments yielded (negative only on pickup penalty).
+    pub net_fragments: i64,
+    /// Cosmic Fragments deducted as reward tax (integer bps, never negative).
+    pub tax_fragments: u64,
+    /// Interest rate bonus in basis points (checkpoint event).
+    pub interest_bps: u32,
+    /// Shop discount in basis points (shop visit event).
+    pub shop_discount_bps: u32,
+    /// Active duel modifier contributed on combat start.
+    pub duel_modifier: DuelModifier,
+    /// Whether this curio carries fragile loss risk.
+    pub is_fragile: bool,
+    /// Pure-ASCII boon summary.
+    pub boon_summary: String,
+    /// Pure-ASCII downside summary.
+    pub downside_summary: String,
+}
+
+/// Evaluates a Curio's integer risk/reward trigger for `event` without mutating state.
+#[must_use]
+pub fn evaluate_curio_trigger(
+    curio: &CurioDef,
+    event: CurioTriggerEvent,
+    gross_fragments: u64,
+) -> CurioTriggerOutcome {
+    let mut net_fragments = 0_i64;
+    let mut tax_fragments = 0_u64;
+    let mut interest_bps = 0_u32;
+    let mut shop_discount_bps = 0_u32;
+    let mut duel_modifier = DuelModifier::default();
+
+    match event {
+        CurioTriggerEvent::OnPickup => {
+            net_fragments = curio.fragment_delta_on_pick;
+        }
+        CurioTriggerEvent::OnCombatStart => {
+            duel_modifier = curio.duel_mod;
+        }
+        CurioTriggerEvent::OnRewardPayout => {
+            let clamped_bps = u128::from(curio.tax_bps.min(9_000));
+            let tax_u128 = (u128::from(gross_fragments) * clamped_bps) / 10_000;
+            let tax = u64::try_from(tax_u128).unwrap_or(gross_fragments);
+            tax_fragments = tax;
+            let net = gross_fragments.saturating_sub(tax);
+            net_fragments = i64::try_from(net).unwrap_or(i64::MAX);
+        }
+        CurioTriggerEvent::OnShopVisit => {
+            shop_discount_bps = curio.shop_discount_bps.min(5_000);
+        }
+        CurioTriggerEvent::OnCheckpoint => {
+            interest_bps = curio.interest_bps;
+        }
+    }
+
+    let boon_summary = match curio.polarity {
+        CurioPolarity::Positive => format!(
+            "Boon: +{} frags on pick, +{} bps interest, {} bps shop discount.",
+            curio.fragment_delta_on_pick.max(0),
+            curio.interest_bps,
+            curio.shop_discount_bps
+        ),
+        CurioPolarity::Negative => {
+            if curio.duel_mod.damage_bonus > 0 {
+                format!(
+                    "Boon: +{} desperate damage bonus.",
+                    curio.duel_mod.damage_bonus
+                )
+            } else {
+                "Boon: unlocks chaotic event risk path.".to_owned()
+            }
+        }
+        CurioPolarity::Weighted => format!(
+            "Weighted Boon: +{} frags on pick, +{} DMG, +{} SHD, +{} HEL.",
+            curio.fragment_delta_on_pick.max(0),
+            curio.duel_mod.damage_bonus,
+            curio.duel_mod.shield_bonus,
+            curio.duel_mod.heal_bonus
+        ),
+    };
+
+    let downside_summary = if curio.tax_bps > 0 || curio.fragment_delta_on_pick < 0 || curio.fragile
+    {
+        format!(
+            "Risk: {} bps reward tax, {} pickup penalty, fragile={}.",
+            curio.tax_bps,
+            curio.fragment_delta_on_pick.min(0),
+            curio.fragile
+        )
+    } else {
+        format!("Cost: {} fragments in shop.", curio.price)
+    };
+
+    CurioTriggerOutcome {
+        curio_id: curio.id.clone(),
+        polarity: curio.polarity,
+        event,
+        net_fragments,
+        tax_fragments,
+        interest_bps,
+        shop_discount_bps,
+        duel_modifier,
+        is_fragile: curio.fragile,
+        boon_summary,
+        downside_summary,
+    }
+}
+
 /// A draftable, upgradeable, and removable card inside a player's roguelike run decklist.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunCard {
@@ -646,8 +778,9 @@ impl CurrencyLedger {
         gross_amount: u64,
         tax_bps: u32,
     ) -> Result<(u64, u64), RunError> {
-        let clamped_bps = u64::from(tax_bps.min(9_000));
-        let tax = gross_amount.saturating_mul(clamped_bps) / 10_000;
+        let clamped_bps = u128::from(tax_bps.min(9_000));
+        let tax_u128 = (u128::from(gross_amount) * clamped_bps) / 10_000;
+        let tax = u64::try_from(tax_u128).unwrap_or(gross_amount);
         let net = gross_amount.saturating_sub(tax);
         let new_minted =
             self.total_minted
@@ -763,7 +896,10 @@ impl CurrencyLedger {
                     needed: amount,
                     available: from_balance,
                 })?;
-        let to_balance = self.player_balances[&to];
+        let to_balance = *self
+            .player_balances
+            .get(&to)
+            .ok_or(RunError::UnknownPlayer { player: to })?;
         let next_to = to_balance
             .checked_add(amount)
             .ok_or(RunError::FragmentOverflow { amount })?;
@@ -779,8 +915,9 @@ impl CurrencyLedger {
         bonus_interest_bps: u32,
     ) -> Result<u64, RunError> {
         let balance = self.balance_for(player);
-        let rate_bps = 1000_u64.saturating_add(u64::from(bonus_interest_bps));
-        let raw_interest = balance.saturating_mul(rate_bps) / 10_000;
+        let rate_bps = 1000_u128 + u128::from(bonus_interest_bps);
+        let raw_interest_u128 = (u128::from(balance) * rate_bps) / 10_000;
+        let raw_interest = u64::try_from(raw_interest_u128).unwrap_or(u64::MAX);
         let max_interest = BASE_MAX_INTEREST.saturating_add(u64::from(bonus_interest_bps) / 25);
         let interest = raw_interest.min(max_interest);
         if interest > 0 {
@@ -793,9 +930,17 @@ impl CurrencyLedger {
     /// Verifies exact ledger conservation: `wallets + spent + taxed == minted`.
     pub fn verify_conservation(&self) -> Result<(), RunError> {
         let wallets = self.total_wallet_balance();
-        let accounted = wallets
-            .saturating_add(self.total_spent)
-            .saturating_add(self.total_taxed);
+        let Some(accounted) = wallets
+            .checked_add(self.total_spent)
+            .and_then(|v| v.checked_add(self.total_taxed))
+        else {
+            return Err(RunError::ConservationViolated {
+                wallets,
+                spent: self.total_spent,
+                taxed: self.total_taxed,
+                minted: self.total_minted,
+            });
+        };
         if accounted != self.total_minted {
             return Err(RunError::ConservationViolated {
                 wallets,
@@ -814,7 +959,8 @@ pub fn discounted_price(base_price: u64, discount_bps: u32) -> u64 {
     if base_price == 0 {
         return 0;
     }
-    let clamped = u64::from(discount_bps.min(5_000));
-    let discount = base_price.saturating_mul(clamped) / 10_000;
+    let clamped = u128::from(discount_bps.min(5_000));
+    let discount_u128 = (u128::from(base_price) * clamped) / 10_000;
+    let discount = u64::try_from(discount_u128).unwrap_or(base_price);
     base_price.saturating_sub(discount).max(1)
 }

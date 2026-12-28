@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 
 use ef_commander_live_session::DeckId;
 use ef_divergent_roguelike_session::{
-    ACT_COUNT, BASE_BLESSING_REROLL_COST, BASE_REMOVAL_PRICE, CurioPolarity, CurrencyLedger,
-    DivergentRunSession, HsrPath, MIN_DECK_SIZE, NodeKind, PathResonanceTier, REMOVAL_PRICE_STEP,
-    RunConfig, RunError, RunPhase, StarMapGenerator, WalletMode, blessing_catalog, card_catalog,
-    curio_by_id, curio_catalog, discounted_price, equation_catalog, evaluate_active_equations,
-    evaluate_path_resonances, occurrence_catalog, showcase_divergent_roguelike,
-    showcase_divergent_roguelike_json,
+    ACT_COUNT, BASE_BLESSING_REROLL_COST, BASE_REMOVAL_PRICE, CurioPolarity, CurioTriggerEvent,
+    CurrencyLedger, DivergentRunSession, HsrPath, MIN_DECK_SIZE, NodeKind, PathResonanceTier,
+    REMOVAL_PRICE_STEP, RunConfig, RunError, RunPhase, StarMapGenerator, WalletMode,
+    blessing_catalog, card_catalog, curio_by_id, curio_catalog, discounted_price, equation_by_id,
+    equation_catalog, evaluate_active_equations, evaluate_curio_trigger, evaluate_path_resonances,
+    occurrence_catalog, showcase_divergent_roguelike, showcase_divergent_roguelike_json,
 };
 use ef_mtg_rules::PlayerId;
 
@@ -468,7 +468,152 @@ fn multiple_divergent_equations_can_activate_simultaneously() {
     assert!(names.contains("Harmonious Dreamscape"));
     assert!(names.contains("Silverlane Tactician"));
     assert!(names.contains("Jester's Blitz"));
-    assert_eq!(equation_catalog().len(), 8);
+    assert!(names.contains("Dawn Vanguard"));
+    assert_eq!(equation_catalog().len(), 12);
+    assert_eq!(blessing_catalog().len(), 54);
+    assert_eq!(HsrPath::ALL.len(), 9);
+}
+
+#[test]
+fn all_twelve_equations_activate_individually_with_metadata_and_gate_secondary() {
+    let blessings = blessing_catalog();
+    let equations = equation_catalog();
+    assert_eq!(equations.len(), 12);
+
+    let unique_ids: BTreeSet<&str> = equations.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(unique_ids.len(), 12, "all 12 equation IDs must be unique");
+
+    for eq in &equations {
+        assert!(
+            !eq.trigger_condition.is_empty(),
+            "missing trigger: {}",
+            eq.id
+        );
+        assert!(!eq.scaling_rule.is_empty(), "missing scaling: {}", eq.id);
+        assert!(!eq.counterplay.is_empty(), "missing counterplay: {}", eq.id);
+        assert_eq!(equation_by_id(&eq.id).as_ref(), Some(eq));
+
+        let primary_only: Vec<_> = blessings
+            .iter()
+            .filter(|b| b.path == eq.primary.0)
+            .take(eq.primary.1)
+            .cloned()
+            .collect();
+        assert_eq!(primary_only.len(), eq.primary.1);
+        assert!(
+            !evaluate_active_equations(&primary_only)
+                .iter()
+                .any(|active| active.id == eq.id),
+            "equation {} must not activate without secondary path",
+            eq.id
+        );
+
+        let mut both = primary_only;
+        both.extend(
+            blessings
+                .iter()
+                .filter(|b| b.path == eq.secondary.0)
+                .take(eq.secondary.1)
+                .cloned(),
+        );
+        let active = evaluate_active_equations(&both);
+        assert!(
+            active.iter().any(|a| a.id == eq.id),
+            "equation {} failed to activate with {:?}",
+            eq.id,
+            (eq.primary, eq.secondary)
+        );
+        assert!(
+            eq.modifier.damage_bonus > 0 || eq.modifier.shield_bonus > 0,
+            "equation {} must grant measurable combat modifier",
+            eq.id
+        );
+    }
+
+    assert!(equation_by_id("eq_nonexistent").is_none());
+}
+
+#[test]
+fn curio_triggers_report_boons_downsides_and_exact_tax_math() {
+    let piston = curio_by_id("curio_rubert_empire_piston").expect("piston exists");
+    let pickup = evaluate_curio_trigger(&piston, CurioTriggerEvent::OnPickup, 0);
+    assert_eq!(pickup.net_fragments, 40);
+    assert!(pickup.is_fragile);
+    assert!(pickup.boon_summary.contains("Weighted Boon"));
+    assert!(pickup.downside_summary.contains("1200 bps"));
+
+    let combat = evaluate_curio_trigger(&piston, CurioTriggerEvent::OnCombatStart, 0);
+    assert_eq!(combat.duel_modifier.damage_bonus, 14);
+    assert_eq!(combat.duel_modifier.enemy_hp_reduction_pct, 10);
+
+    let payout = evaluate_curio_trigger(&piston, CurioTriggerEvent::OnRewardPayout, 200);
+    assert_eq!(payout.tax_fragments, 24);
+    assert_eq!(payout.net_fragments, 176);
+
+    let abacus = curio_by_id("curio_gilded_abacus").expect("abacus exists");
+    let shop = evaluate_curio_trigger(&abacus, CurioTriggerEvent::OnShopVisit, 0);
+    assert_eq!(shop.shop_discount_bps, 1000);
+    let cp = evaluate_curio_trigger(&abacus, CurioTriggerEvent::OnCheckpoint, 0);
+    assert_eq!(cp.interest_bps, 500);
+
+    let cog = curio_by_id("curio_rotten_cog").expect("cog exists");
+    let cog_pick = evaluate_curio_trigger(&cog, CurioTriggerEvent::OnPickup, 0);
+    assert_eq!(cog_pick.net_fragments, -15);
+    assert!(cog_pick.is_fragile);
+
+    for curio in curio_catalog() {
+        for event in [
+            CurioTriggerEvent::OnPickup,
+            CurioTriggerEvent::OnCombatStart,
+            CurioTriggerEvent::OnRewardPayout,
+            CurioTriggerEvent::OnShopVisit,
+            CurioTriggerEvent::OnCheckpoint,
+        ] {
+            let outcome = evaluate_curio_trigger(&curio, event, 100);
+            assert!(outcome.boon_summary.is_ascii());
+            assert!(outcome.downside_summary.is_ascii());
+        }
+    }
+}
+
+#[test]
+fn roguelike_catalogs_and_design_doc_enforce_spoiler_firewall() {
+    let banned = ["ni", "hilux"].concat();
+    let assert_clean = |label: &str, text: &str| {
+        assert!(
+            !text.to_ascii_lowercase().contains(&banned),
+            "spoiler firewall leak in {label}: {text:?}"
+        );
+    };
+
+    for b in blessing_catalog() {
+        assert_clean("blessing.name", &b.name);
+        assert_clean("blessing.summary", &b.summary);
+    }
+    for eq in equation_catalog() {
+        assert_clean("equation.name", &eq.name);
+        assert_clean("equation.summary", &eq.summary);
+        assert_clean("equation.trigger", &eq.trigger_condition);
+        assert_clean("equation.scaling", &eq.scaling_rule);
+        assert_clean("equation.counterplay", &eq.counterplay);
+    }
+    for c in curio_catalog() {
+        assert_clean("curio.name", &c.name);
+        assert_clean("curio.summary", &c.summary);
+    }
+    for occ in occurrence_catalog() {
+        assert_clean("occ.title", &occ.title);
+        assert_clean("occ.flavor", &occ.flavor);
+        for ch in &occ.choices {
+            assert_clean("occ.choice.label", &ch.label);
+            assert_clean("occ.choice.summary", &ch.summary);
+        }
+    }
+    assert_clean("showcase.json", &showcase_divergent_roguelike_json());
+
+    let doc = include_str!("../../../docs/game/DIVERGENT_ROGUELIKE_AND_PVPVE_DESIGN.md");
+    assert!(doc.is_ascii(), "design doc must be pure ASCII");
+    assert_clean("design_doc", doc);
 }
 
 #[test]
@@ -720,6 +865,9 @@ fn roguelike_labels_maps_and_showcase_are_ascii_safe() {
         assert_ascii("equation.id", &eq.id);
         assert_ascii("equation.name", &eq.name);
         assert_ascii("equation.summary", &eq.summary);
+        assert_ascii("equation.trigger_condition", &eq.trigger_condition);
+        assert_ascii("equation.scaling_rule", &eq.scaling_rule);
+        assert_ascii("equation.counterplay", &eq.counterplay);
     }
     for curio in curio_catalog() {
         assert_ascii("curio.id", &curio.id);

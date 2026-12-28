@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The eight canonical Honkai: Star Rail Paths available in Divergent Universe runs.
+/// The nine canonical Honkai: Star Rail Paths available in Divergent Universe runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HsrPath {
@@ -24,11 +24,13 @@ pub enum HsrPath {
     Abundance,
     /// Follow-up chaos, reroll luck, and wildcard bursts.
     Elation,
+    /// Memory shards, freeze control, and card recollection.
+    Remembrance,
 }
 
 impl HsrPath {
-    /// All eight Paths in canonical deterministic order.
-    pub const ALL: [Self; 8] = [
+    /// All nine Paths in canonical deterministic order.
+    pub const ALL: [Self; 9] = [
         Self::Preservation,
         Self::Destruction,
         Self::Hunt,
@@ -37,6 +39,7 @@ impl HsrPath {
         Self::Nihility,
         Self::Abundance,
         Self::Elation,
+        Self::Remembrance,
     ];
 
     /// Display name for UI, logs, and showcase output.
@@ -51,6 +54,7 @@ impl HsrPath {
             Self::Nihility => "Nihility",
             Self::Abundance => "Abundance",
             Self::Elation => "Elation",
+            Self::Remembrance => "Remembrance",
         }
     }
 }
@@ -162,8 +166,27 @@ pub struct DivergentEquation {
     pub secondary: (HsrPath, usize),
     /// Gameplay summary.
     pub summary: String,
+    /// Activation trigger condition for combat and economy evaluation.
+    #[serde(default)]
+    pub trigger_condition: String,
+    /// Scaling profile describing how the equation transforms run tempo.
+    #[serde(default)]
+    pub scaling_rule: String,
+    /// Intended counterplay or drawback balancing this equation.
+    #[serde(default)]
+    pub counterplay: String,
     /// Passive duel modifier activated once both thresholds are met.
     pub modifier: DuelModifier,
+}
+
+impl DivergentEquation {
+    /// Returns whether `counts` satisfies both the primary and secondary Path thresholds.
+    #[must_use]
+    pub fn matches_counts(&self, counts: &BTreeMap<HsrPath, usize>) -> bool {
+        let p_count = counts.get(&self.primary.0).copied().unwrap_or(0);
+        let s_count = counts.get(&self.secondary.0).copied().unwrap_or(0);
+        p_count >= self.primary.1 && s_count >= self.secondary.1
+    }
 }
 
 /// A 3-pick Blessing draft offer presented after combat or events.
@@ -179,10 +202,10 @@ pub struct BlessingDraftOffer {
     pub rerolls_used: u32,
 }
 
-/// Returns the built-in catalog of 48 Path Blessings (6 per Path across all 8 Paths).
+/// Returns the built-in catalog of 54 Path Blessings (6 per Path across all 9 Paths).
 #[must_use]
 pub fn blessing_catalog() -> Vec<BlessingDef> {
-    let mut out = Vec::with_capacity(48);
+    let mut out = Vec::with_capacity(54);
     for path in HsrPath::ALL {
         let slug = path.display_name().to_lowercase();
         let (title_a, title_b, title_c, title_d, title_e, title_f) = match path {
@@ -249,6 +272,14 @@ pub fn blessing_catalog() -> Vec<BlessingDef> {
                 "Just Keep Crying",
                 "Clockwork Jest",
                 "Confetti Gambit",
+            ),
+            HsrPath::Remembrance => (
+                "Frostglass Index",
+                "Recalled Vow",
+                "Echoes of Dissolution",
+                "Crystal Archive",
+                "Winter Memory Shard",
+                "Glacial Chronicle",
             ),
         };
         let specs = [
@@ -369,10 +400,18 @@ const fn modifier_for(path: HsrPath, tier: i32, variant: i32) -> DuelModifier {
             fragment_bonus_pct: 5 * tier,
             enemy_hp_reduction_pct: variant * 2 * tier,
         },
+        HsrPath::Remembrance => DuelModifier {
+            damage_bonus: tier,
+            shield_bonus: 2 * tier,
+            draw_bonus: 2 * tier,
+            heal_bonus: variant * tier,
+            fragment_bonus_pct: 0,
+            enemy_hp_reduction_pct: 2 * tier,
+        },
     }
 }
 
-/// Returns the built-in catalog of 8 Dual-Path Divergent Equations.
+/// Returns the built-in catalog of 12 signature Dual-Path Divergent Equations.
 #[must_use]
 pub fn equation_catalog() -> Vec<DivergentEquation> {
     vec![
@@ -382,6 +421,11 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             primary: (HsrPath::Destruction, 3),
             secondary: (HsrPath::Preservation, 2),
             summary: "3 Destruction + 2 Preservation: Massive shield-converted blast damage."
+                .to_owned(),
+            trigger_condition: "Start of encounter or while player holds active shield.".to_owned(),
+            scaling_rule: "Converts armor buffer into +12 DMG and +10 Shield with -8% enemy HP."
+                .to_owned(),
+            counterplay: "Boss shield-strip or single-hit bleed drains armor buffer before HP."
                 .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 12,
@@ -399,6 +443,10 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             secondary: (HsrPath::Erudition, 2),
             summary: "3 Hunt + 2 Erudition: Calculated focus fire and bonus card velocity."
                 .to_owned(),
+            trigger_condition: "First targeted strike each turn against a single foe.".to_owned(),
+            scaling_rule: "Scales burst tempo with +14 DMG, +5 Draw, and -10% enemy HP.".to_owned(),
+            counterplay: "Multi-target pressure, taunt redirect, or low-HP threshold shields."
+                .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 14,
                 shield_bonus: 2,
@@ -414,6 +462,11 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             primary: (HsrPath::Harmony, 3),
             secondary: (HsrPath::Elation, 2),
             summary: "3 Harmony + 2 Elation: Encore turns and generous fragment windfalls."
+                .to_owned(),
+            trigger_condition: "Whenever a follow-up or encore action resolves.".to_owned(),
+            scaling_rule: "Balanced tempo surge (+8 DMG, +6 Shield, +4 Draw, +25% Fragments)."
+                .to_owned(),
+            counterplay: "Action-tax or silence effects break encore chains and punish greed."
                 .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 8,
@@ -431,6 +484,10 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             secondary: (HsrPath::Abundance, 2),
             summary: "3 Nihility + 2 Abundance: Corrosive attrition paired with steady recovery."
                 .to_owned(),
+            trigger_condition: "End of each combat round with an active enemy debuff.".to_owned(),
+            scaling_rule: "Long-fight attrition granting -14% enemy HP and +10 Heal.".to_owned(),
+            counterplay: "Cleanse phases or fast DPS races that finish before decay ramps."
+                .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 6,
                 shield_bonus: 6,
@@ -446,6 +503,10 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             primary: (HsrPath::Preservation, 3),
             secondary: (HsrPath::Abundance, 2),
             summary: "3 Preservation + 2 Abundance: Fortress sustain across prolonged boss fights."
+                .to_owned(),
+            trigger_condition: "On taking boss AoE or ending a turn undamaged.".to_owned(),
+            scaling_rule: "Maximum defensive floor with +14 Shield and +12 Heal.".to_owned(),
+            counterplay: "Enrage timers, percent-HP attrition, or low speed-clear damage ceiling."
                 .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 4,
@@ -463,6 +524,10 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             secondary: (HsrPath::Nihility, 2),
             summary: "3 Destruction + 2 Nihility: Shatters enemy effective HP under entropy burn."
                 .to_owned(),
+            trigger_condition: "Striking an enemy below 65% effective HP.".to_owned(),
+            scaling_rule: "Glass-cannon shred delivering +15 DMG and -12% enemy HP.".to_owned(),
+            counterplay: "Zero shield or heal floor leaves the squad open to spike counterattacks."
+                .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 15,
                 shield_bonus: 0,
@@ -478,6 +543,11 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             primary: (HsrPath::Erudition, 3),
             secondary: (HsrPath::Harmony, 2),
             summary: "3 Erudition + 2 Harmony: Relentless draw engine and coordinated tempo."
+                .to_owned(),
+            trigger_condition: "Drawing 2 or more cards in a single turn cycle.".to_owned(),
+            scaling_rule: "Highest card-velocity engine (+7 Draw, +9 DMG, +12% Fragments)."
+                .to_owned(),
+            counterplay: "Hand-limit pressure, discard effects, and draw-punish encounters."
                 .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 9,
@@ -495,6 +565,10 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
             secondary: (HsrPath::Hunt, 2),
             summary: "3 Elation + 2 Hunt: Explosive critical chains and treasure-heavy payouts."
                 .to_owned(),
+            trigger_condition: "Triggering a critical or bonus follow-up payout.".to_owned(),
+            scaling_rule: "Volatile chain payout granting +13 DMG and +30% Fragments.".to_owned(),
+            counterplay: "Zero mitigation stalls momentum whenever follow-up chains whiff."
+                .to_owned(),
             modifier: DuelModifier {
                 damage_bonus: 13,
                 shield_bonus: 0,
@@ -504,7 +578,101 @@ pub fn equation_catalog() -> Vec<DivergentEquation> {
                 enemy_hp_reduction_pct: 6,
             },
         },
+        DivergentEquation {
+            id: "eq_frostglass_archivist".to_owned(),
+            name: "Frostglass Archivist".to_owned(),
+            primary: (HsrPath::Remembrance, 3),
+            secondary: (HsrPath::Erudition, 2),
+            summary:
+                "3 Remembrance + 2 Erudition: Frozen memory shards accelerate draw and shatter."
+                    .to_owned(),
+            trigger_condition: "Applying Dissociation/Freeze or triggering extra card draw."
+                .to_owned(),
+            scaling_rule: "Control-draw synergy (+6 Draw, +8 Shield, +7 DMG, -10% enemy HP)."
+                .to_owned(),
+            counterplay: "Freeze-immune boss phases reduce shatter uptime.".to_owned(),
+            modifier: DuelModifier {
+                damage_bonus: 7,
+                shield_bonus: 8,
+                draw_bonus: 6,
+                heal_bonus: 2,
+                fragment_bonus_pct: 8,
+                enemy_hp_reduction_pct: 10,
+            },
+        },
+        DivergentEquation {
+            id: "eq_amber_chronicler".to_owned(),
+            name: "Amber Chronicler".to_owned(),
+            primary: (HsrPath::Remembrance, 3),
+            secondary: (HsrPath::Preservation, 2),
+            summary:
+                "3 Remembrance + 2 Preservation: Crystallized memory fortifies shields and sustain."
+                    .to_owned(),
+            trigger_condition: "Absorbing damage with shields across consecutive turns.".to_owned(),
+            scaling_rule: "Durable barrier scaling (+13 Shield, +8 Heal, +3 Draw, -6% enemy HP)."
+                .to_owned(),
+            counterplay: "Burst shield-breakers prevent carry-over crystal stacks.".to_owned(),
+            modifier: DuelModifier {
+                damage_bonus: 6,
+                shield_bonus: 13,
+                draw_bonus: 3,
+                heal_bonus: 8,
+                fragment_bonus_pct: 6,
+                enemy_hp_reduction_pct: 6,
+            },
+        },
+        DivergentEquation {
+            id: "eq_prophecy_of_ashes".to_owned(),
+            name: "Prophecy of Ashes".to_owned(),
+            primary: (HsrPath::Elation, 3),
+            secondary: (HsrPath::Nihility, 2),
+            summary:
+                "3 Elation + 2 Nihility: Prophecy gamble shredding enemy HP for high bounties."
+                    .to_owned(),
+            trigger_condition: "Elation/Prophecy proc resolving against a debuffed target."
+                .to_owned(),
+            scaling_rule: "High-risk doom prophecy (-16% enemy HP, +11 DMG, +28% Fragments)."
+                .to_owned(),
+            counterplay: "Zero sustain plus reward-tax curios make greed lines unforgiving."
+                .to_owned(),
+            modifier: DuelModifier {
+                damage_bonus: 11,
+                shield_bonus: 0,
+                draw_bonus: 4,
+                heal_bonus: 0,
+                fragment_bonus_pct: 28,
+                enemy_hp_reduction_pct: 16,
+            },
+        },
+        DivergentEquation {
+            id: "eq_dawn_vanguard".to_owned(),
+            name: "Dawn Vanguard".to_owned(),
+            primary: (HsrPath::Hunt, 3),
+            secondary: (HsrPath::Harmony, 2),
+            summary:
+                "3 Hunt + 2 Harmony: Synchronized advance strikes and coordinated squad buffs."
+                    .to_owned(),
+            trigger_condition: "Opening turn strike paired with an ally buff resolution."
+                .to_owned(),
+            scaling_rule: "Front-loaded vanguard (+12 DMG, +5 Draw, +4 Shield, +14% Fragments)."
+                .to_owned(),
+            counterplay: "Prolonged attrition fights dull front-loaded vanguard tempo.".to_owned(),
+            modifier: DuelModifier {
+                damage_bonus: 12,
+                shield_bonus: 4,
+                draw_bonus: 5,
+                heal_bonus: 4,
+                fragment_bonus_pct: 14,
+                enemy_hp_reduction_pct: 7,
+            },
+        },
     ]
+}
+
+/// Looks up a [`DivergentEquation`] by its stable catalog identifier.
+#[must_use]
+pub fn equation_by_id(id: &str) -> Option<DivergentEquation> {
+    equation_catalog().into_iter().find(|eq| eq.id == id)
 }
 
 /// Counts how many blessings belong to each [`HsrPath`].
@@ -575,10 +743,6 @@ pub fn evaluate_active_equations(blessings: &[BlessingDef]) -> Vec<DivergentEqua
     let counts = count_blessings_by_path(blessings);
     equation_catalog()
         .into_iter()
-        .filter(|eq| {
-            let p_count = counts.get(&eq.primary.0).copied().unwrap_or(0);
-            let s_count = counts.get(&eq.secondary.0).copied().unwrap_or(0);
-            p_count >= eq.primary.1 && s_count >= eq.secondary.1
-        })
+        .filter(|eq| eq.matches_counts(&counts))
         .collect()
 }

@@ -186,6 +186,35 @@ impl ActMap {
             });
         }
         for (&id, node) in &self.nodes {
+            if id.act != self.act {
+                return Err(RunError::MapInvariantViolated {
+                    detail: format!("node {id} act does not match map act {}", self.act),
+                });
+            }
+            for &next in &node.next {
+                if !self.nodes.contains_key(&next) {
+                    return Err(RunError::MapInvariantViolated {
+                        detail: format!("node {id} has dangling outgoing edge to {next}"),
+                    });
+                }
+                if next.act != self.act || next.floor <= id.floor {
+                    return Err(RunError::MapInvariantViolated {
+                        detail: format!("node {id} has non-forward outgoing edge to {next}"),
+                    });
+                }
+            }
+            for &prev in &node.prev {
+                if !self.nodes.contains_key(&prev) {
+                    return Err(RunError::MapInvariantViolated {
+                        detail: format!("node {id} has dangling incoming edge from {prev}"),
+                    });
+                }
+                if prev.act != self.act || prev.floor >= id.floor {
+                    return Err(RunError::MapInvariantViolated {
+                        detail: format!("node {id} has non-backward incoming edge from {prev}"),
+                    });
+                }
+            }
             if !from_start.contains(&id) {
                 return Err(RunError::MapInvariantViolated {
                     detail: format!("node {id} unreachable from start"),

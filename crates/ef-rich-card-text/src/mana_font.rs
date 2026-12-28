@@ -757,6 +757,10 @@ fn sanitize_local_font_base_url(input: &str) -> String {
         || lower.starts_with("//")
         || lower.starts_with("data:")
         || lower.contains("cdn.")
+        || lower.split('/').any(|seg| seg == "..")
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
     {
         return "/fonts".to_string();
     }

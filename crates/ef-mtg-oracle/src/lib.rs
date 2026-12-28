@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Headless universal MTG card layout model, Oracle-to-IR compiler, and 26 wild showcase cards.
 
 pub mod compiler;
@@ -7,8 +8,9 @@ pub mod oracle_text_bounds_and_keywords;
 pub mod showcase_cards;
 
 pub use compiler::{
-    AtomicCardEntry, AtomicCardsDoc, CompiledOracleCard, CoverageMetrics, OracleError, OracleIr,
-    compile_oracle_text, ingest_atomic_cards_json,
+    AtomicCardEntry, AtomicCardsDoc, CompiledOracleCard, CoverageMetrics,
+    MAX_ATOMIC_CARDS_JSON_BYTES, OracleError, OracleIr, compile_oracle_text,
+    ingest_atomic_cards_json,
 };
 pub use layouts::{
     CardFace, CardLayout, CopyOverlay, DayNightGlobal, FaceDownCharacteristics, FaceDownState,

@@ -58,7 +58,7 @@ pub struct TextBoxConstraints {
 }
 
 impl TextBoxConstraints {
-    /// Standard MTG/HSR full-inspect oracle text box (`320 px × 200 px`).
+    /// Standard MTG/HSR full-inspect oracle text box (`320 px x 200 px`).
     #[must_use]
     pub const fn standard_card_oracle_box() -> Self {
         Self {
@@ -249,10 +249,14 @@ fn layout_at_font_size(
     palette: ColorblindPalette,
 ) -> LaidOutTextBox {
     let font_milli_px = milli_pt_to_milli_px(font_milli_pt);
-    let line_height_milli_px =
-        (u64::from(font_milli_px) * u64::from(constraints.line_height_bps) / 10_000) as u32;
-    let paragraph_gap_milli_px =
-        (u64::from(font_milli_px) * u64::from(constraints.paragraph_gap_bps) / 10_000) as u32;
+    let line_height_milli_px = u32::try_from(
+        u64::from(font_milli_px).saturating_mul(u64::from(constraints.line_height_bps)) / 10_000,
+    )
+    .unwrap_or(u32::MAX);
+    let paragraph_gap_milli_px = u32::try_from(
+        u64::from(font_milli_px).saturating_mul(u64::from(constraints.paragraph_gap_bps)) / 10_000,
+    )
+    .unwrap_or(u32::MAX);
     let inner_width = constraints.inner_width_milli_px();
     let pad_x = constraints.padding_x_milli_px;
     let pad_y = constraints.padding_y_milli_px;
@@ -506,7 +510,10 @@ fn is_whitespace_span(span: &RichTextSpan) -> bool {
 }
 
 fn measure_symbol_milli_px(symbol: &InlineSymbol, font_milli_px: u32) -> u32 {
-    (u64::from(font_milli_px) * u64::from(symbol.width_milli_em()) / 1_000) as u32
+    u32::try_from(
+        u64::from(font_milli_px).saturating_mul(u64::from(symbol.width_milli_em())) / 1_000,
+    )
+    .unwrap_or(u32::MAX)
 }
 
 fn measure_reminder_milli_px(text: &str, font_milli_px: u32) -> u32 {
@@ -524,7 +531,13 @@ fn measure_reminder_milli_px(text: &str, font_milli_px: u32) -> u32 {
         }
         if let Some(ch) = slice.chars().next() {
             let cw = char_width_milli_em(ch);
-            let px = (u64::from(font_milli_px) * u64::from(cw) * 960 / 1_000_000) as u32;
+            let px = u32::try_from(
+                u64::from(font_milli_px)
+                    .saturating_mul(u64::from(cw))
+                    .saturating_mul(960)
+                    / 1_000_000,
+            )
+            .unwrap_or(u32::MAX);
             total = total.saturating_add(px);
             idx += ch.len_utf8();
         } else {
@@ -538,8 +551,14 @@ fn measure_text_milli_px(text: &str, font_milli_px: u32, weight_milli: u32) -> u
     let em_sum: u64 = text
         .chars()
         .map(|ch| u64::from(char_width_milli_em(ch)))
-        .sum();
-    (em_sum * u64::from(font_milli_px) * u64::from(weight_milli) / 1_000_000) as u32
+        .fold(0u64, u64::saturating_add);
+    u32::try_from(
+        em_sum
+            .saturating_mul(u64::from(font_milli_px))
+            .saturating_mul(u64::from(weight_milli))
+            / 1_000_000,
+    )
+    .unwrap_or(u32::MAX)
 }
 
 const fn char_width_milli_em(ch: char) -> u32 {
@@ -547,8 +566,8 @@ const fn char_width_milli_em(ch: char) -> u32 {
         ' ' | '\t' => 260,
         'i' | 'l' | 't' | 'f' | 'j' | 'r' | 'I' | '.' | ',' | ':' | ';' | '!' | '|' | '\''
         | '(' | ')' | '[' | ']' => 320,
-        'm' | 'w' | 'M' | 'W' | '—' | '–' | '•' => 760,
-        'A'..='Z' | '0'..='9' | '+' | '-' | '−' | '/' | '=' => 590,
+        'm' | 'w' | 'M' | 'W' | '\u{2014}' | '\u{2013}' | '\u{2022}' => 760,
+        'A'..='Z' | '0'..='9' | '+' | '-' | '\u{2212}' | '/' | '=' => 590,
         _ => 490,
     }
 }

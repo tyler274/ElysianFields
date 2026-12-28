@@ -6,6 +6,11 @@ use thiserror::Error;
 
 use crate::ast::{CardBlueprint, CardType, CardTypeLine, EffectNode, Supertype, TargetFilter};
 
+/// Maximum byte length allowed for a single `{...}` mana symbol token.
+const MAX_MANA_TOKEN_BYTES: usize = 32;
+/// Maximum number of mana symbols allowed in a single mana cost string.
+const MAX_MANA_SYMBOLS: usize = 64;
+
 /// Subset of an MTGJSON v5 set payload accepted offline by the card compiler.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MtgJsonSet {
@@ -33,7 +38,7 @@ pub struct MtgJsonCard {
     /// Single-letter color identity codes (`"W"`, `"U"`, `"B"`, `"R"`, `"G"`).
     #[serde(default, alias = "color_identity")]
     pub color_identity: Vec<String>,
-    /// Printed type line such as `"Legendary Creature — Elf Druid"`.
+    /// Printed type line such as `"Legendary Creature - Elf Druid"`.
     #[serde(alias = "type_line")]
     pub type_line: String,
     /// Optional oracle rules text.
@@ -177,12 +182,27 @@ pub fn parse_mana_cost(card_name: &str, raw: &str) -> Result<ManaCost, CardImpor
             });
         }
 
+        if symbols.len() >= MAX_MANA_SYMBOLS {
+            return Err(CardImportError::InvalidManaCost {
+                card_name: card_name.to_owned(),
+                raw: raw.to_owned(),
+                reason: format!("exceeds maximum of {MAX_MANA_SYMBOLS} mana symbols"),
+            });
+        }
+
         let mut token = String::new();
         let mut closed = false;
         for inner in chars.by_ref() {
             if inner == '}' {
                 closed = true;
                 break;
+            }
+            if token.len().saturating_add(inner.len_utf8()) > MAX_MANA_TOKEN_BYTES {
+                return Err(CardImportError::InvalidManaCost {
+                    card_name: card_name.to_owned(),
+                    raw: raw.to_owned(),
+                    reason: format!("mana symbol exceeds {MAX_MANA_TOKEN_BYTES} bytes"),
+                });
             }
             token.push(inner);
         }
@@ -206,7 +226,10 @@ fn parse_mana_symbol(
     raw: &str,
     token: &str,
 ) -> Result<ManaSymbol, CardImportError> {
-    if let Ok(generic) = token.parse::<u32>() {
+    if !token.is_empty()
+        && token.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(generic) = token.parse::<u32>()
+    {
         return Ok(ManaSymbol::Generic(generic));
     }
 
@@ -444,6 +467,9 @@ fn extract_number_between(haystack: &str, prefix: &str, suffix: &str) -> Option<
     let rest = &haystack[start..];
     let end = rest.find(suffix)?;
     let num_str = rest[..end].trim();
+    if num_str.is_empty() || !num_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     num_str.parse::<u32>().ok()
 }
 
