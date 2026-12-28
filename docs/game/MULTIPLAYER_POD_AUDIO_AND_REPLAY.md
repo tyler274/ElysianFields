@@ -233,9 +233,9 @@ Decoding fails closed at every stage: header bounds, magic, backward (`SchemaToo
 All three G42 crates verify 100% offline with `CARGO_NET_OFFLINE=true`:
 
 ```bash
-export PATH="$HOME/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin:$PATH"
+export PATH="/home/luluco/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin:$PATH"
 export CARGO_NET_OFFLINE=true
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target-g42}"
+export CARGO_TARGET_DIR=/home/luluco/code/.ef-worktrees/target-g42
 
 cargo fmt -p ef-multiplayer-pod-server -p ef-spatial-audio-director -p ef-replay-theater-format -- --check
 cargo clippy -p ef-multiplayer-pod-server -p ef-spatial-audio-director -p ef-replay-theater-format --all-targets --offline -- -D warnings

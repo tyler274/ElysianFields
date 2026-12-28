@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260">
+<defs>
+    <linearGradient id="meta-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6D884"/>
+      <stop offset="50%" stop-color="#D4A23A"/>
+      <stop offset="100%" stop-color="#8E6520"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="388" height="248" rx="6" fill="#12101A" stroke="url(#meta-gold)" stroke-width="4"/>
+  <rect x="18" y="18" width="364" height="224" rx="2" fill="none" stroke="#D4A23A" stroke-width="2"/>
+  <rect x="26" y="26" width="348" height="208" fill="none" stroke="#F2E9D5" stroke-width="1" opacity="0.55"/>
+  <g transform="translate(0,0) scale(1,1)">
+    <path d="M12,56 L12,12 L56,12" fill="none" stroke="#D4A23A" stroke-width="4"/>
+    <path d="M12,38 C28,38 38,28 38,12" fill="none" stroke="#F2E9D5" stroke-width="2"/>
+    <polygon points="12,12 24,12 12,24" fill="#E3B23C"/>
+    <polygon points="28,28 36,20 44,28 36,36" fill="#2C6BA8" stroke="#D4A23A" stroke-width="1.5"/>
+    <circle cx="58" cy="12" r="3" fill="#D4A23A"/>
+    <circle cx="12" cy="58" r="3" fill="#D4A23A"/>
+  </g>
+  <g transform="translate(400,0) scale(-1,1)">
+    <path d="M12,56 L12,12 L56,12" fill="none" stroke="#D4A23A" stroke-width="4"/>
+    <path d="M12,38 C28,38 38,28 38,12" fill="none" stroke="#F2E9D5" stroke-width="2"/>
+    <polygon points="12,12 24,12 12,24" fill="#E3B23C"/>
+    <polygon points="28,28 36,20 44,28 36,36" fill="#2C6BA8" stroke="#D4A23A" stroke-width="1.5"/>
+    <circle cx="58" cy="12" r="3" fill="#D4A23A"/>
+    <circle cx="12" cy="58" r="3" fill="#D4A23A"/>
+  </g>
+  <g transform="translate(0,260) scale(1,-1)">
+    <path d="M12,56 L12,12 L56,12" fill="none" stroke="#D4A23A" stroke-width="4"/>
+    <path d="M12,38 C28,38 38,28 38,12" fill="none" stroke="#F2E9D5" stroke-width="2"/>
+    <polygon points="12,12 24,12 12,24" fill="#E3B23C"/>
+    <polygon points="28,28 36,20 44,28 36,36" fill="#2C6BA8" stroke="#D4A23A" stroke-width="1.5"/>
+    <circle cx="58" cy="12" r="3" fill="#D4A23A"/>
+    <circle cx="12" cy="58" r="3" fill="#D4A23A"/>
+  </g>
+  <g transform="translate(400,260) scale(-1,-1)">
+    <path d="M12,56 L12,12 L56,12" fill="none" stroke="#D4A23A" stroke-width="4"/>
+    <path d="M12,38 C28,38 38,28 38,12" fill="none" stroke="#F2E9D5" stroke-width="2"/>
+    <polygon points="12,12 24,12 12,24" fill="#E3B23C"/>
+    <polygon points="28,28 36,20 44,28 36,36" fill="#2C6BA8" stroke="#D4A23A" stroke-width="1.5"/>
+    <circle cx="58" cy="12" r="3" fill="#D4A23A"/>
+    <circle cx="12" cy="58" r="3" fill="#D4A23A"/>
+  </g>
+  <polygon points="200,4 220,16 200,28 180,16" fill="#12101A" stroke="#D4A23A" stroke-width="2.5"/>
+  <polygon points="200,9 209,16 200,23 191,16" fill="#2C6BA8"/>
+  <polygon points="200,232 220,244 200,256 180,244" fill="#12101A" stroke="#D4A23A" stroke-width="2.5"/>
+  <polygon points="200,237 209,244 200,251 191,244" fill="#2C6BA8"/>
+</svg>

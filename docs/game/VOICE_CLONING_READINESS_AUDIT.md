@@ -1,6 +1,6 @@
 # Voice Cloning Readiness Audit (`hsr_by_brando` Bridge)
 
-Read-only audit of `$HSR_REPO/audio/cast_manifest.yaml`
+Read-only audit of `/home/luluco/code/hsr_by_brando/audio/cast_manifest.yaml`
 produced by `ef-wiki-voices audit-hsr-manifest` (pure-Rust YAML subset parser
 in `crates/ef-wiki-voice-catalog/src/hsr_manifest_bridge.rs`, zero new Cargo
 dependencies, `#![forbid(unsafe_code)]`, `wasm32`-clean `--lib`, strictly
@@ -8,7 +8,7 @@ offline and pure ASCII).
 
 ## Live Manifest Audit Summary
 
-Source (read-only): `$HSR_REPO/audio/cast_manifest.yaml`
+Source (read-only): `/home/luluco/code/hsr_by_brando/audio/cast_manifest.yaml`
 (`schema_version: '1.0'`).
 
 | Metric | Count | Status |
@@ -81,7 +81,7 @@ Generate the ready-to-review YAML block offline with:
 
 ```text
 ef-wiki-voices audit-hsr-manifest \
-  --manifest "$HSR_REPO/audio/cast_manifest.yaml" \
+  --manifest /home/luluco/code/hsr_by_brando/audio/cast_manifest.yaml \
   --include-stubs \
   --format text
 ```

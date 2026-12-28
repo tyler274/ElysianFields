@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<defs>
+    <linearGradient id="bolt-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF0A8"/>
+      <stop offset="55%" stop-color="#E3B23C"/>
+      <stop offset="100%" stop-color="#D91E2A"/>
+    </linearGradient>
+  </defs>
+  <polygon points="26,100 62,24 176,34 168,166 56,176" fill="#0E0D12" stroke="#F7F3EA" stroke-width="4"/>
+  <polygon points="44,100 72,38 160,46 152,154 68,162" fill="#D91E2A"/>
+  <polyline points="42,58 78,100 42,142" fill="none" stroke="#F7F3EA" stroke-width="10" stroke-linecap="square"/>
+  <polyline points="74,58 110,100 74,142" fill="none" stroke="#0E0D12" stroke-width="10" stroke-linecap="square"/>
+  <polygon points="122,20 76,102 108,102 88,180 162,82 126,82" fill="url(#bolt-gold)" stroke="#0E0D12" stroke-width="4.5"/>
+  <polygon points="126,38 96,94 118,94 106,144 146,88 122,88" fill="#F7F3EA" opacity="0.65"/>
+</svg>
