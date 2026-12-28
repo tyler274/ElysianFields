@@ -15,6 +15,7 @@ use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 
 use crate::TournamentError;
+use crate::corpus_runner::SplitMixNextUsizeExt;
 use crate::corpus_runner::{
     DEFAULT_MAX_TURNS_PER_GAME, GameOutcomeKind, SplitMix64, simulate_bo3_with_scores,
     simulate_single_game,
@@ -23,6 +24,15 @@ use crate::formats::TournamentFormat;
 
 /// Standard minimum floor for Match Win Percentage when computing OMW%.
 pub const MIN_MWP_FLOOR: f32 = 0.33;
+
+/// Maximum players accepted by [`run_swiss_tournament`].
+pub const MAX_SWISS_PLAYERS: usize = 256;
+
+/// Maximum rounds accepted by [`run_swiss_tournament`].
+pub const MAX_SWISS_ROUNDS: usize = 64;
+
+/// Maximum recursive nodes explored by repeat-free Swiss backtracking.
+const MAX_SWISS_BACKTRACK_NODES: usize = 4_096;
 
 /// Configuration for [`run_swiss_tournament`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,10 +148,13 @@ pub fn run_swiss_tournament(
         other => return Err(TournamentError::UnsupportedSwissFormat(other)),
     };
 
-    if cfg.rounds == 0 {
+    if cfg.rounds == 0 || cfg.rounds > MAX_SWISS_ROUNDS {
         return Err(TournamentError::InvalidRoundCount(cfg.rounds));
     }
-    if cfg.player_count < table_size || !cfg.player_count.is_multiple_of(table_size) {
+    if cfg.player_count < table_size
+        || cfg.player_count > MAX_SWISS_PLAYERS
+        || !cfg.player_count.is_multiple_of(table_size)
+    {
         return Err(TournamentError::InvalidPlayerCount {
             format: cfg.format,
             player_count: cfg.player_count,
@@ -268,7 +281,7 @@ pub fn run_swiss_tournament(
                         if opp != pid {
                             rec.opponents.push(opp);
                             let count = rec.faced_counts.entry(opp).or_insert(0);
-                            *count += 1;
+                            *count = count.saturating_add(1);
                         }
                     }
                 }
@@ -282,14 +295,17 @@ pub fn run_swiss_tournament(
 
     // Verify final standing invariants.
     for row in &standings {
-        let total = row.wins + row.losses + row.draws;
+        let total = row
+            .wins
+            .saturating_add(row.losses)
+            .saturating_add(row.draws);
         if total as usize != cfg.rounds {
             invariant_violations.push(format!(
                 "player {}: played {total} matches, expected {}",
                 row.player_id, cfg.rounds
             ));
         }
-        let expected_pts = row.wins * 3 + row.draws;
+        let expected_pts = row.wins.saturating_mul(3).saturating_add(row.draws);
         if row.match_points != expected_pts {
             invariant_violations.push(format!(
                 "player {}: points {} != expected {expected_pts}",
@@ -405,12 +421,14 @@ fn pair_two_player_tables(
     records: &BTreeMap<PlayerId, MutableRecord>,
 ) -> Vec<Vec<PlayerId>> {
     let mut result = Vec::with_capacity(ordered.len() / 2);
-    if backtrack_pairs(ordered, records, true, &mut result) {
+    let mut budget = MAX_SWISS_BACKTRACK_NODES;
+    if backtrack_pairs(ordered, records, true, &mut budget, &mut result) {
         return result;
     }
     // Fallback when rounds exceed unique opponent count: allow rematches while keeping order.
     result.clear();
-    let _ = backtrack_pairs(ordered, records, false, &mut result);
+    let mut fallback_budget = MAX_SWISS_BACKTRACK_NODES;
+    let _ = backtrack_pairs(ordered, records, false, &mut fallback_budget, &mut result);
     result
 }
 
@@ -418,11 +436,16 @@ fn backtrack_pairs(
     remaining: &[PlayerId],
     records: &BTreeMap<PlayerId, MutableRecord>,
     forbid_rematches: bool,
+    remaining_nodes: &mut usize,
     out: &mut Vec<Vec<PlayerId>>,
 ) -> bool {
     if remaining.is_empty() {
         return true;
     }
+    if *remaining_nodes == 0 {
+        return false;
+    }
+    *remaining_nodes -= 1;
     let first = remaining[0];
     let first_rec = &records[&first];
     for idx in 1..remaining.len() {
@@ -437,7 +460,13 @@ fn backtrack_pairs(
             .filter_map(|(pos, p)| (pos != 0 && pos != idx).then_some(p))
             .collect();
         out.push(vec![first, candidate]);
-        if backtrack_pairs(&next_remaining, records, forbid_rematches, out) {
+        if backtrack_pairs(
+            &next_remaining,
+            records,
+            forbid_rematches,
+            remaining_nodes,
+            out,
+        ) {
             return true;
         }
         let _ = out.pop();

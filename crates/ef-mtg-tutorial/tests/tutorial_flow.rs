@@ -243,3 +243,84 @@ fn curriculum_contains_zero_early_arc_spoiler_names() {
     let late_arc_spoiler = ["nihi", "lux"].concat();
     assert!(!json.contains(&late_arc_spoiler));
 }
+
+#[test]
+fn curriculum_and_prompts_are_ascii_only() {
+    let curriculum = TutorialCurriculum::default_hss_curriculum();
+    for lesson_id in LessonId::ALL {
+        let lesson = curriculum.lesson(lesson_id).expect("lesson exists");
+        assert!(lesson.title.is_ascii(), "title not ASCII: {}", lesson.title);
+        assert!(
+            lesson.story_setting.is_ascii(),
+            "story_setting not ASCII: {}",
+            lesson.story_setting
+        );
+        assert!(
+            lesson.guide_speaker.is_ascii(),
+            "guide_speaker not ASCII: {}",
+            lesson.guide_speaker
+        );
+        for step in &lesson.steps {
+            assert!(step.step_id.is_ascii());
+            assert!(step.expected_action_tag.is_ascii());
+            assert!(step.recovery_hint.is_ascii());
+            assert!(step.prompt.headline.is_ascii());
+            assert!(
+                step.prompt.plain_language_explanation.is_ascii(),
+                "explanation not ASCII in {}: {}",
+                step.step_id,
+                step.prompt.plain_language_explanation
+            );
+            assert!(step.prompt.why_this_matters.is_ascii());
+            assert!(step.prompt.cr_reference.is_ascii());
+            assert!(step.prompt.suggested_action_label.is_ascii());
+            if let Some(cue) = &step.prompt.voice_cue_id {
+                assert!(cue.is_ascii());
+            }
+        }
+    }
+
+    let curriculum_json = serde_json::to_string(&curriculum).expect("serialize curriculum");
+    assert!(
+        curriculum_json.is_ascii(),
+        "serialized curriculum must contain only ASCII characters"
+    );
+
+    let mut director = GuidanceDirector::new(GuidanceLevel::ContextualHints);
+    director
+        .start_lesson(LessonId::CommanderAndPolitics)
+        .expect("start lesson");
+    let (_, recovery) = director
+        .on_player_event(PlayerEvent::WrongAction {
+            attempted_label: "Skip Tax".to_owned(),
+            reason: "commander tax applies.".to_owned(),
+        })
+        .expect("recovery prompt");
+    assert!(recovery.headline.is_ascii());
+    assert!(recovery.plain_language_explanation.is_ascii());
+    assert!(recovery.why_this_matters.is_ascii());
+
+    let (_, hesitation) = director
+        .on_player_event(PlayerEvent::Hesitated { elapsed_secs: 60 })
+        .expect("hesitation prompt");
+    assert!(hesitation.headline.is_ascii());
+    assert!(hesitation.plain_language_explanation.is_ascii());
+}
+
+#[test]
+fn curriculum_snapshot_is_byte_identical_and_ascii_safe() {
+    let first = TutorialCurriculum::default_hss_curriculum();
+    let second = TutorialCurriculum::default_hss_curriculum();
+    let first_json = serde_json::to_string_pretty(&first).expect("serialize first");
+    let second_json = serde_json::to_string_pretty(&second).expect("serialize second");
+    assert_eq!(first_json, second_json);
+    assert!(first_json.is_ascii());
+
+    let decoded: TutorialCurriculum =
+        serde_json::from_str(&first_json).expect("deserialize curriculum");
+    assert_eq!(decoded, first);
+    assert_eq!(
+        serde_json::to_string_pretty(&decoded).expect("re-serialize"),
+        first_json
+    );
+}

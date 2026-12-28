@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod coach;
+pub mod commander_mulligan_odds;
 pub mod digest;
 pub mod error;
 pub mod opening_hand_keep_score_bounds;
@@ -20,6 +21,15 @@ pub mod showcase;
 pub mod types;
 
 pub use coach::{MAX_HAND_SIZE, MAX_SCORE_BPS, MIN_HAND_SIZE, MulliganKeepCoach};
+pub use commander_mulligan_odds::{
+    BOTTOM_FLAG_COMBO_PIECE, BOTTOM_FLAG_INTERACTION, BOTTOM_FLAG_LAND,
+    BOTTOM_FLAG_PROTECT_MIN_LANDS, BOTTOM_FLAG_RAMP, BOTTOM_FLAG_UNIQUE_FIXER,
+    COMMANDER_MULLIGAN_KANI_HARNESS_COUNT, CommanderBottomPlan, CommanderDeckOddsProfile,
+    CommanderOpeningHandEval, FreeMulliganTracker, MULLIGAN_BPS_SCALE, MulliganActionLabel,
+    MulliganFormatPolicy, check_bottom_count_conservation, check_odds_and_combo_protection,
+    compute_bottom_priority_score, evaluate_commander_opening_hand, hypergeom_at_least_bps,
+    hypergeom_pmf, prob_to_bps, rule0_london_bottom_counts, select_commander_london_bottoms,
+};
 pub use digest::{fnv1a_64, json_digest};
 pub use error::CoachError;
 pub use opening_hand_keep_score_bounds::{

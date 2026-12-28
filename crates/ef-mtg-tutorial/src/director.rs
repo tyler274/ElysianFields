@@ -16,6 +16,9 @@ pub const DEFAULT_MASTERY_STREAK_THRESHOLD: u32 = 4;
 /// Wrong-move count that wakes [`GuidanceLevel::CoachOnDemand`] automatically.
 pub const COACH_ON_DEMAND_WRONG_MOVE_THRESHOLD: u32 = 2;
 
+/// Maximum permitted raw JSON byte length for [`GuidanceDirector::from_snapshot_json`] (1 MiB).
+pub const MAX_DIRECTOR_SNAPSHOT_BYTES: usize = 1024 * 1024;
+
 /// Typed errors emitted by [`GuidanceDirector`] operations.
 #[derive(Debug, Error)]
 pub enum DirectorError {
@@ -24,6 +27,14 @@ pub enum DirectorError {
     UnknownLesson {
         /// Missing lesson identifier.
         lesson: LessonId,
+    },
+    /// Serialized snapshot exceeded [`MAX_DIRECTOR_SNAPSHOT_BYTES`].
+    #[error("tutorial snapshot byte length {bytes} exceeds limit {max}")]
+    SnapshotTooLarge {
+        /// Observed byte length.
+        bytes: usize,
+        /// Configured byte ceiling.
+        max: usize,
     },
     /// Failed to serialize or deserialize a deterministic director snapshot.
     #[error("failed to serialize or restore tutorial snapshot: {0}")]
@@ -263,7 +274,26 @@ impl GuidanceDirector {
 
     /// Restores a director state from JSON produced by [`Self::to_snapshot_json`].
     pub fn from_snapshot_json(json: &str) -> Result<Self, DirectorError> {
-        Ok(serde_json::from_str(json)?)
+        if json.len() > MAX_DIRECTOR_SNAPSHOT_BYTES {
+            return Err(DirectorError::SnapshotTooLarge {
+                bytes: json.len(),
+                max: MAX_DIRECTOR_SNAPSHOT_BYTES,
+            });
+        }
+        let mut director: Self = serde_json::from_str(json)?;
+        if let Some(lesson_id) = director.current_lesson
+            && director.curriculum.lesson(lesson_id).is_none()
+        {
+            return Err(DirectorError::UnknownLesson { lesson: lesson_id });
+        }
+        let mut dedup = Vec::with_capacity(director.completed_lessons.len());
+        for lesson_id in director.completed_lessons {
+            if !dedup.contains(&lesson_id) {
+                dedup.push(lesson_id);
+            }
+        }
+        director.completed_lessons = dedup;
+        Ok(director)
     }
 
     fn handle_matched_goal(

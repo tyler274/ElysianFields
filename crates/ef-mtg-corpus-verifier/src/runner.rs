@@ -96,7 +96,11 @@ pub fn list_fixture_summaries(format_filter: Option<CorpusFormat>) -> Vec<Fixtur
             archetype: f.archetype.map(|a| a.as_str().to_owned()),
             importer_format: f.importer_format,
             is_negative: f.is_negative(),
-            expected_cards: f.expected_commanders + f.expected_mainboard + f.expected_sideboard,
+            expected_cards: f
+                .expected_commanders
+                .saturating_add(f.expected_mainboard)
+                .saturating_add(f.expected_sideboard)
+                .saturating_add(f.expected_companions),
         })
         .collect()
 }
@@ -165,21 +169,23 @@ fn verify_single_fixture(
 ) -> FixtureVerificationResult {
     let mut failures = Vec::new();
 
-    *coverage
+    let fmt_entry = coverage
         .formats_covered
         .entry(fixture.format.slug().to_owned())
-        .or_insert(0) += 1;
-    *coverage
+        .or_insert(0);
+    *fmt_entry = fmt_entry.saturating_add(1);
+    let imp_entry = coverage
         .importer_formats_covered
         .entry(fixture.importer_format.as_str().to_owned())
-        .or_insert(0) += 1;
+        .or_insert(0);
+    *imp_entry = imp_entry.saturating_add(1);
     if let Some(arch) = fixture.archetype {
         coverage.archetypes_covered.insert(arch.as_str().to_owned());
     }
     if fixture.is_negative() {
-        coverage.negative_fixtures_count += 1;
+        coverage.negative_fixtures_count = coverage.negative_fixtures_count.saturating_add(1);
     } else {
-        coverage.positive_fixtures_count += 1;
+        coverage.positive_fixtures_count = coverage.positive_fixtures_count.saturating_add(1);
     }
 
     let hint = if fixture.expect_auto_detect {
@@ -251,18 +257,30 @@ fn verify_single_fixture(
         ));
     }
 
-    let cmd_count = imported
-        .deck
-        .section_count(ef_decklist_import::DeckSection::Commander) as usize;
-    let main_count = imported
-        .deck
-        .section_count(ef_decklist_import::DeckSection::Mainboard) as usize;
-    let side_count = imported
-        .deck
-        .section_count(ef_decklist_import::DeckSection::Sideboard) as usize;
-    let comp_count = imported
-        .deck
-        .section_count(ef_decklist_import::DeckSection::Companion) as usize;
+    let cmd_count = usize::try_from(
+        imported
+            .deck
+            .section_count(ef_decklist_import::DeckSection::Commander),
+    )
+    .unwrap_or(usize::MAX);
+    let main_count = usize::try_from(
+        imported
+            .deck
+            .section_count(ef_decklist_import::DeckSection::Mainboard),
+    )
+    .unwrap_or(usize::MAX);
+    let side_count = usize::try_from(
+        imported
+            .deck
+            .section_count(ef_decklist_import::DeckSection::Sideboard),
+    )
+    .unwrap_or(usize::MAX);
+    let comp_count = usize::try_from(
+        imported
+            .deck
+            .section_count(ef_decklist_import::DeckSection::Companion),
+    )
+    .unwrap_or(usize::MAX);
 
     if cmd_count != fixture.expected_commanders {
         failures.push(format!(

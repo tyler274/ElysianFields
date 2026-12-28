@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::hash::Fnv1a64;
 use crate::synthesizer::{CrRuleExcerpt, SetImportReport, SynthesisTier, SynthesizedCardRule};
 
+/// Maximum number of parallel swarm lanes allocated by [`build_swarm_worklist`].
+pub const MAX_SWARM_LANES: usize = 256;
+
 /// Scheduling priority assigned to a swarm rule-completion task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,10 +92,10 @@ pub struct SwarmWorklist {
 /// Builds a deterministic, priority-sorted, round-robin sharded [`SwarmWorklist`].
 ///
 /// Cards classified as [`SynthesisTier::AutoComplete`] are skipped. `lane_count` is clamped
-/// to at least `1`.
+/// to `1..=MAX_SWARM_LANES`.
 #[must_use]
 pub fn build_swarm_worklist(report: &SetImportReport, lane_count: usize) -> SwarmWorklist {
-    let actual_lanes = lane_count.max(1);
+    let actual_lanes = lane_count.clamp(1, MAX_SWARM_LANES);
     let mut tasks: Vec<SwarmRuleTask> = report
         .cards
         .iter()
@@ -197,21 +200,18 @@ fn build_task_from_card(card: &SynthesizedCardRule) -> SwarmRuleTask {
         .join(", ");
     let crate_list = suggested_crates.join(", ");
 
+    let safe_card_name = sanitize_stub_text(&card.card_name);
+    let safe_set_code = sanitize_stub_text(&card.set_code);
+    let safe_clauses = sanitize_stub_text(&unresolved_clauses.join(" | "));
     let rust_stub = format!(
-        "/// Rule builder for `{}` ({}).\npub fn card_{slug}_effects() -> Vec<ef_mtg_cards::EffectNode> {{\n    // SWARM_TODO({}): {}\n    Vec::new()\n}}",
-        card.card_name,
-        cite_list,
+        "/// Rule builder for `{safe_card_name}` ({cite_list}).\npub fn card_{slug}_effects() -> Vec<ef_mtg_cards::EffectNode> {{\n    // SWARM_TODO({}): {safe_clauses}\n    Vec::new()\n}}",
         card.tier.as_str(),
-        unresolved_clauses.join(" | "),
     );
     let test_stub = format!(
-        "#[test]\n#[ignore = \"SWARM_TODO: complete {}\"]\nfn test_card_{slug}() {{\n    let _effects = card_{slug}_effects();\n}}",
-        card.card_name,
+        "#[test]\n#[ignore = \"SWARM_TODO: complete {safe_card_name}\"]\nfn test_card_{slug}() {{\n    let _effects = card_{slug}_effects();\n}}",
     );
     let worker_brief = format!(
-        "Implement rule semantics for `{}` (`{}`) [priority: {}]. Citations: {}. Crates: {}. Clauses: {}",
-        card.card_name,
-        card.set_code,
+        "Implement rule semantics for `{safe_card_name}` (`{safe_set_code}`) [priority: {}]. Citations: {}. Crates: {}. Clauses: {safe_clauses}",
         priority.as_str(),
         if cite_list.is_empty() {
             "none"
@@ -223,7 +223,6 @@ fn build_task_from_card(card: &SynthesizedCardRule) -> SwarmRuleTask {
         } else {
             &crate_list
         },
-        unresolved_clauses.join(" | "),
     );
 
     SwarmRuleTask {
@@ -277,6 +276,32 @@ fn classify_priority(
         return SwarmTaskPriority::High;
     }
     SwarmTaskPriority::Standard
+}
+
+fn sanitize_stub_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\r' | '\n' | '\t') {
+            out.push(' ');
+        } else if ch.is_control()
+            || matches!(
+                ch,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        {
+            continue;
+        } else if ch == '"' {
+            out.push('\'');
+        } else if ch == '\\' {
+            out.push('/');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 pub(crate) fn slugify_ident(input: &str) -> String {

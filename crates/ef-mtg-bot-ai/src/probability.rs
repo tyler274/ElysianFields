@@ -89,20 +89,11 @@ pub enum PublicZoneSource {
     Revealed,
 }
 
-/// Mirror of `ef_format_ruleset_engine::DecklistVisibility` for bot/odds tracking.
+/// Canonical decklist visibility policy reused from `ef_mtg_deckbuilder`.
 ///
-/// Maps 1:1 (`Closed` default vs `Open`) without introducing a cross-crate dependency
-/// from `ef-mtg-bot-ai` to the ruleset engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DecklistVisibilityMode {
-    /// Default closed-decklist mode: bots may observe only public zones.
-    #[default]
-    Closed,
-    /// Explicit open-decklist mode: total registered copies are known, while draw order
-    /// and hidden hand contents remain strictly excluded.
-    Open,
-}
+/// `Closed` (default) restricts bots to public zones; `Open` reveals total registered
+/// copy counts while keeping draw order and hidden hand contents strictly excluded.
+pub use ef_mtg_deckbuilder::DecklistVisibility as DecklistVisibilityMode;
 
 /// Known card entry supplied to [`OpponentSeenTracker::from_open_decklist`] in `Open` mode.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

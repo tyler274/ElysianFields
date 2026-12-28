@@ -13,6 +13,9 @@ pub const MANDATORY_LOOP_RULE_REF: &str = "CR 104.4b";
 /// Default bounded history size for [`LoopDetector`].
 pub const DEFAULT_LOOP_WINDOW: usize = 64;
 
+/// Hard upper bound on [`LoopDetector`] history window capacity.
+pub const MAX_LOOP_WINDOW: usize = 4_096;
+
 /// Compact deterministic fingerprint of game state for loop cycle detection.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LoopStateFingerprint {
@@ -41,7 +44,9 @@ impl LoopStateFingerprint {
         let mut zone_hash = FNV1A_OFFSET_BASIS;
         for (&zone_id, zone) in &engine.state.game.zones {
             zone_hash = fnv1a_update(zone_hash, &zone_id.0.to_le_bytes());
-            for &obj_id in zone.objects() {
+            let objects = zone.objects();
+            zone_hash = fnv1a_update(zone_hash, &(objects.len() as u64).to_le_bytes());
+            for &obj_id in objects {
                 zone_hash = fnv1a_update(zone_hash, &obj_id.0.to_le_bytes());
             }
         }
@@ -149,11 +154,12 @@ impl Default for LoopDetector {
 }
 
 impl LoopDetector {
-    /// Creates a new detector retaining at most `max_window` recent fingerprints.
+    /// Creates a new detector retaining at most `max_window` recent fingerprints,
+    /// clamped to `2..=MAX_LOOP_WINDOW`.
     #[must_use]
     pub fn new(max_window: usize) -> Self {
         Self {
-            max_window: max_window.max(2),
+            max_window: max_window.clamp(2, MAX_LOOP_WINDOW),
             history: VecDeque::new(),
         }
     }
@@ -189,7 +195,8 @@ impl LoopDetector {
             .position(|prev| prev == &fingerprint)
             .map(|rev_idx| rev_idx + 1);
 
-        if self.history.len() >= self.max_window {
+        let effective_cap = self.max_window.clamp(2, MAX_LOOP_WINDOW);
+        while self.history.len() >= effective_cap {
             let _ = self.history.pop_front();
         }
         self.history.push_back(fingerprint);

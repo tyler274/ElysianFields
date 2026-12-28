@@ -8,7 +8,7 @@ use ef_mtg_rules::{FormatRules, GameState, ObjectId, PlayerId, ZoneContents, Zon
 use ef_mtg_subgames::{SubgameConfig, SubgameError, SubgameLossPenalty, SubgameSession};
 use serde::{Deserialize, Serialize};
 
-use crate::{RulesAuditError, fnv1a_64_bytes};
+use crate::RulesAuditError;
 
 /// Default strict nesting cap exercised by the subgame audit.
 pub const DEFAULT_AUDIT_MAX_DEPTH: usize = 3;
@@ -145,7 +145,7 @@ pub fn run_subgames_audit() -> Result<SubgamesAuditReport, RulesAuditError> {
         passed_count,
         total_count,
         all_passed: passed_count == total_count,
-        checksum: fnv1a_64_bytes(digest.as_bytes()),
+        checksum: ef_core::digest::fnv1a_64(digest.as_bytes()),
     })
 }
 
@@ -494,6 +494,6 @@ fn make_case(
         passed,
         expected: expected.to_owned(),
         actual: actual.to_owned(),
-        checksum: fnv1a_64_bytes(payload.as_bytes()),
+        checksum: ef_core::digest::fnv1a_64(payload.as_bytes()),
     }
 }

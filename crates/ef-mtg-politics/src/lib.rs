@@ -14,6 +14,8 @@ pub mod ante_extraction;
 pub mod deals;
 pub mod goad;
 pub mod monarch;
+pub mod multiplayer_wager_enforcement;
+pub mod npc_escrow_and_consent_ledger;
 pub mod redaction;
 pub mod voting;
 pub mod wagers;
@@ -28,6 +30,17 @@ pub use ante_extraction::{
 pub use deals::{DealError, DealId, DealProposal, DealStatus, DealTerms, PoliticsBoard};
 pub use goad::{GoadEntry, GoadTracker};
 pub use monarch::{InitiativeError, InitiativeState, MonarchState, UndercityRoom};
+pub use multiplayer_wager_enforcement::{
+    FOUR_SEAT_MASK, MAX_ENFORCEMENT_FEE_BPS, MAX_WAGER_ESCROW_SLOTS, MultiplayerWagerError,
+    MultiplayerWagerLedger, WAGER_BPS_DENOM, WagerEscrowSlot, WagerEscrowState, WagerStakeItem,
+    can_lock_escrow_quorum_pure, compute_enforcement_settlement_pure, is_item_wagerable_pure,
+};
+pub use npc_escrow_and_consent_ledger::{
+    ConsentLedgerError, DEFAULT_BREACH_PENALTY_BPS, DealEscrowMode, EscrowDealRecord,
+    EscrowDealState, MAX_REPUTATION_BPS, MIN_REPUTATION_BPS, NpcEscrowConsentLedger,
+    SeatReputationRecord, StakeAssetClass, can_enter_escrow, can_lock_ante_wager,
+    compute_ledger_digest_64, has_unanimous_consent,
+};
 pub use redaction::{RedactedGameView, RedactedPlayerView, RedactedZoneView, redact_for_seat};
 pub use voting::{Ballot, VoteError, VoteOutcome, VoteProposal, VoteSession, VoteStyle};
 pub use wagers::{

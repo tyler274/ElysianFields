@@ -89,11 +89,12 @@ pub fn generate_rust_set_module(report: &SetImportReport) -> GeneratedRustBundle
         }
     }
 
+    let safe_set_code = sanitize_comment(&report.set_code);
+    let safe_set_name = sanitize_comment(&report.set_name);
     let mut module_code = String::new();
     let _ = writeln!(
         module_code,
-        "//! Generated rule builders for set `{}` ({}).",
-        report.set_code, report.set_name
+        "//! Generated rule builders for set `{safe_set_code}` ({safe_set_name}).",
     );
     let _ = writeln!(
         module_code,
@@ -139,8 +140,7 @@ pub fn generate_rust_set_module(report: &SetImportReport) -> GeneratedRustBundle
     let mut test_code = String::new();
     let _ = writeln!(
         test_code,
-        "//! Generated unit test scaffolds for set `{}` ({}).",
-        report.set_code, report.set_name
+        "//! Generated unit test scaffolds for set `{safe_set_code}` ({safe_set_name}).",
     );
     let _ = writeln!(test_code);
 
@@ -150,10 +150,10 @@ pub fn generate_rust_set_module(report: &SetImportReport) -> GeneratedRustBundle
         let slug = slugify_ident(&card.card_name);
         manifest_names.push(format!("{:?}", card.card_name));
 
+        let safe_card_name = sanitize_comment(&card.card_name);
         let _ = writeln!(
             module_code,
-            "/// Synthesized rule builder for `{}` (tier: `{}`).",
-            card.card_name,
+            "/// Synthesized rule builder for `{safe_card_name}` (tier: `{}`).",
             card.tier.as_str()
         );
         let _ = writeln!(module_code, "#[must_use]");
@@ -201,7 +201,7 @@ pub fn generate_rust_set_module(report: &SetImportReport) -> GeneratedRustBundle
                     let _ = writeln!(
                         module_code,
                         "    // CR {}: {}",
-                        cite.rule_id,
+                        sanitize_comment(&cite.rule_id),
                         sanitize_comment(&cite.summary)
                     );
                 }
@@ -209,7 +209,7 @@ pub fn generate_rust_set_module(report: &SetImportReport) -> GeneratedRustBundle
                     let _ = writeln!(
                         module_code,
                         "    // Suggested crates: {}",
-                        clause.suggested_crates.join(", ")
+                        sanitize_comment(&clause.suggested_crates.join(", "))
                     );
                 }
             }
@@ -406,5 +406,27 @@ fn format_target_filter(filter: TargetFilter) -> &'static str {
 }
 
 fn sanitize_comment(text: &str) -> String {
-    text.replace(['\r', '\n'], " ").replace('"', "'")
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(ch, '\r' | '\n' | '\t') {
+            out.push(' ');
+        } else if ch.is_control()
+            || matches!(
+                ch,
+                '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+        {
+            continue;
+        } else if ch == '"' {
+            out.push('\'');
+        } else if ch == '\\' {
+            out.push('/');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }

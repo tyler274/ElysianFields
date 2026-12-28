@@ -1,4 +1,4 @@
-//! 112 deterministic tournament & 4–6 player Commander stress fixtures spanning
+//! 112 deterministic tournament & 4-6 player Commander stress fixtures spanning
 //! `ef-mtg-cr`, `ef-mtg-rules`, `ef-mtg-mechanics`, `ef-mtg-subgames`, `ef-mtg-tournament`,
 //! and `ef-qa-corpus-extended`.
 
@@ -46,11 +46,11 @@ use ef_qa_corpus_extended::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::RulesAuditError;
 use crate::layers_and_replacements::{
     base_creature, eval_blood_moon_urborg, eval_full_seven_layers, eval_humility_opalescence,
 };
 use crate::subgames::{LoopGuardOutcome, evaluate_mandatory_loop_guard};
-use crate::{RulesAuditError, fnv1a_64_bytes};
 
 /// Minimum required deterministic fixture count.
 pub const MIN_REQUIRED_FIXTURES: usize = 108;
@@ -59,9 +59,9 @@ pub const MIN_REQUIRED_FIXTURES: usize = 108;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FixtureCategory {
-    /// CR 613 layers 1–7d, timestamps, dependencies, and cycle fallback.
+    /// CR 613 layers 1-7d, timestamps, dependencies, and cycle fallback.
     LayersAndDependencies,
-    /// CR 614–616 replacement DAG ordering, self-replacement, single-use, and prevention.
+    /// CR 614-616 replacement DAG ordering, self-replacement, single-use, and prevention.
     ReplacementsAndPrevention,
     /// CR 727 recursive subgames and CR 104.4b mandatory-loop draw guards.
     SubgamesAndLoops,
@@ -71,7 +71,7 @@ pub enum FixtureCategory {
     CoreRulesAndCombat,
     /// Tournament format specs and deterministic 2p Bo3 / 4p pod Swiss runs.
     TournamentAndSwiss,
-    /// 4–6 player Commander stress scenarios, CR text parsing, and fail-closed QA scorecards.
+    /// 4-6 player Commander stress scenarios, CR text parsing, and fail-closed QA scorecards.
     MultiplayerStressAndCr,
 }
 
@@ -149,7 +149,7 @@ Subgame
 A separate Magic game created by an effect inside a main game.
 ";
 
-/// Executes all 112 deterministic tournament & 4–6 player Commander audit fixtures.
+/// Executes all 112 deterministic tournament & 4-6 player Commander audit fixtures.
 pub fn run_all_fixtures() -> Result<FixtureSuiteReport, RulesAuditError> {
     let mut fixtures = Vec::with_capacity(112);
 
@@ -179,7 +179,7 @@ pub fn run_all_fixtures() -> Result<FixtureSuiteReport, RulesAuditError> {
         passed_fixtures,
         all_passed: passed_fixtures == total_fixtures && total_fixtures >= MIN_REQUIRED_FIXTURES,
         by_category,
-        suite_checksum: fnv1a_64_bytes(digest.as_bytes()),
+        suite_checksum: ef_core::digest::fnv1a_64(digest.as_bytes()),
     })
 }
 
@@ -201,7 +201,7 @@ fn fixture(
         passed,
         expected_summary: expected.to_owned(),
         actual_summary: actual.to_owned(),
-        checksum: fnv1a_64_bytes(payload.as_bytes()),
+        checksum: ef_core::digest::fnv1a_64(payload.as_bytes()),
     }
 }
 
@@ -280,7 +280,7 @@ fn run_layer_fixtures() -> Vec<FixtureResult> {
         ),
     ));
 
-    // Fixtures 6–12: parameterised layer combinations (copy, control, text, type, color, ability, switch).
+    // Fixtures 6-12: parameterised layer combinations (copy, control, text, type, color, ability, switch).
     for (idx, (id, ts_a, ts_b, exp_p, exp_t)) in [
         ("layers_06_set_base_ts_1_then_2", 1_u64, 2_u64, 7, 1),
         ("layers_07_set_base_ts_2_then_1", 2_u64, 1_u64, 1, 7),
@@ -587,7 +587,7 @@ fn run_layer_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 16: Multi-color addition & type removal in Layers 4–5
+    // 16: Multi-color addition & type removal in Layers 4-5
     {
         let base = base_creature(116, "Spirit", 1, 3, 3);
         let effs = vec![
@@ -754,7 +754,7 @@ fn run_replacement_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 9–10: Token doubling (1x and 2x)
+    // 9-10: Token doubling (1x and 2x)
     for (id, rules_n, start, exp) in [
         ("repl_09_token_double_once", 1_u64, 3_u32, 6_u32),
         ("repl_10_token_double_twice", 2_u64, 3_u32, 12_u32),
@@ -992,7 +992,7 @@ fn run_subgame_and_loop_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError
     let cat = FixtureCategory::SubgamesAndLoops;
     let mut out = Vec::with_capacity(16);
 
-    // 1–5: compute_life_loss matrix
+    // 1-5: compute_life_loss matrix
     for (id, life, penalty, exp) in [
         (
             "sub_01_halve_even_20",
@@ -1037,7 +1037,7 @@ fn run_subgame_and_loop_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError
         ));
     }
 
-    // 6–9: strict max_depth enforcement for depths 0, 1, 2, 3
+    // 6-9: strict max_depth enforcement for depths 0, 1, 2, 3
     for cap in 0..=3usize {
         let state = GameState::new_game(FormatRules::Standard, vec![PlayerId(1), PlayerId(2)])?;
         let mut session = SubgameSession::new();
@@ -1147,7 +1147,7 @@ fn run_subgame_and_loop_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError
         ));
     }
 
-    // 12–16: CR 104.4b loop guard matrix
+    // 12-16: CR 104.4b loop guard matrix
     for (id, fps, optional, max_steps, expected) in [
         (
             "sub_12_loop_self_cycle_draw",
@@ -1228,7 +1228,7 @@ fn run_mechanics_fixtures() -> Vec<FixtureResult> {
         &format!("{}/{} passed", suite.passed, suite.total),
     ));
 
-    // 2–3: Planeswalker loyalty & SBA
+    // 2-3: Planeswalker loyalty & SBA
     {
         let mut pw = PlaneswalkerState {
             object_id: ObjectId(2001),
@@ -1275,7 +1275,7 @@ fn run_mechanics_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 4–5: Saga chapters & stack hold
+    // 4-5: Saga chapters & stack hold
     {
         let mut saga = SagaState {
             object_id: ObjectId(2002),
@@ -1319,7 +1319,7 @@ fn run_mechanics_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 6–7: Battle damage & defeat
+    // 6-7: Battle damage & defeat
     {
         let mut battle = BattleState {
             object_id: ObjectId(2003),
@@ -1353,7 +1353,7 @@ fn run_mechanics_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 8–9: TDFC transform & MDFC cast back face
+    // 8-9: TDFC transform & MDFC cast back face
     {
         let mut tdfc = firefly_sam_transforming_dfc(ObjectId(2004));
         let back = transform_dfc(&mut tdfc).ok();
@@ -1390,7 +1390,7 @@ fn run_mechanics_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 10–11: Attachments (Aura graveyard SBA vs Equipment detach)
+    // 10-11: Attachments (Aura graveyard SBA vs Equipment detach)
     {
         let host = HostSnapshot {
             object_id: ObjectId(2006),
@@ -1488,7 +1488,7 @@ fn run_mechanics_fixtures() -> Vec<FixtureResult> {
         ));
     }
 
-    // 13–16: Alternate casting costs (flashback, foretell, adventure, kicker/escape)
+    // 13-16: Alternate casting costs (flashback, foretell, adventure, kicker/escape)
     {
         let mut pool = ManaPool::new();
         pool.add(ManaUnit::Colored(Color::Blue), 2);
@@ -1581,7 +1581,7 @@ fn run_core_rules_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError> {
     let cat = FixtureCategory::CoreRulesAndCombat;
     let mut out = Vec::with_capacity(16);
 
-    // 1–4: SBA checks (zero life, 10 poison, empty library draw, lethal commander damage)
+    // 1-4: SBA checks (zero life, 10 poison, empty library draw, lethal commander damage)
     {
         let mut s = GameState::new_game(FormatRules::Commander, vec![PlayerId(1), PlayerId(2)])?;
         if let Some(p) = s.players.get_mut(&PlayerId(1)) {
@@ -1663,7 +1663,7 @@ fn run_core_rules_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError> {
         ));
     }
 
-    // 5–6: Creature SBAs (zero toughness & lethal damage)
+    // 5-6: Creature SBAs (zero toughness & lethal damage)
     {
         let mut s = GameState::new_game(FormatRules::Standard, vec![PlayerId(1), PlayerId(2)])?;
         let _ = s.permanents.insert(
@@ -1729,7 +1729,7 @@ fn run_core_rules_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError> {
         ));
     }
 
-    // 7–11: Combat validation & resolution (flying, menace, deathtouch+trample, lifelink, commander dmg)
+    // 7-11: Combat validation & resolution (flying, menace, deathtouch+trample, lifelink, commander dmg)
     {
         let mut creatures = BTreeMap::new();
         let _ = creatures.insert(
@@ -2012,7 +2012,7 @@ fn run_core_rules_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError> {
         ));
     }
 
-    // 13–14: Commander deck validation (valid 100-card & invalid color identity)
+    // 13-14: Commander deck validation (valid 100-card & invalid color identity)
     {
         let cmdr = CardDef {
             id: CardDefId::new("cmdr_w"),
@@ -2081,7 +2081,7 @@ fn run_core_rules_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError> {
         ));
     }
 
-    // 15–16: ManaPool payment & Commander tax escalation
+    // 15-16: ManaPool payment & Commander tax escalation
     {
         let mut pool = ManaPool::new();
         pool.add(ManaUnit::Colored(Color::Green), 2);
@@ -2125,7 +2125,7 @@ fn run_tournament_swiss_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError
     let cat = FixtureCategory::TournamentAndSwiss;
     let mut out = Vec::with_capacity(16);
 
-    // 1–12: Format specification invariants across all 14 formats (grouped cleanly into 12 checks)
+    // 1-12: Format specification invariants across all 14 formats (grouped cleanly into 12 checks)
     let formats = all_tournament_formats();
     for (idx, &fmt) in formats.iter().take(12).enumerate() {
         let spec = format_spec(fmt);
@@ -2144,7 +2144,7 @@ fn run_tournament_swiss_fixtures() -> Result<Vec<FixtureResult>, RulesAuditError
         ));
     }
 
-    // 13–16: Deterministic Swiss tournament executions (2p Bo3 & 4p Commander pods)
+    // 13-16: Deterministic Swiss tournament executions (2p Bo3 & 4p Commander pods)
     for (id, format, player_count, rounds, seed) in [
         (
             "tourn_13_swiss_constructed_bo3",
@@ -2207,7 +2207,7 @@ fn run_multiplayer_and_cr_fixtures() -> Result<Vec<FixtureResult>, RulesAuditErr
     let cat = FixtureCategory::MultiplayerStressAndCr;
     let mut out = Vec::with_capacity(16);
 
-    // 1–2: Remaining two tournament formats (Oathbreaker4p, ConstructedBo3 exact specs)
+    // 1-2: Remaining two tournament formats (Oathbreaker4p, ConstructedBo3 exact specs)
     let oath = format_spec(TournamentFormat::Oathbreaker4p);
     out.push(fixture(
         "mp_01_oathbreaker_4p_spec",
@@ -2232,7 +2232,7 @@ fn run_multiplayer_and_cr_fixtures() -> Result<Vec<FixtureResult>, RulesAuditErr
         &format!("{} seats, Bo{}", bo3.seat_count, bo3.best_of),
     ));
 
-    // 3–6: 4, 5, and 6-player pod format invariants
+    // 3-6: 4, 5, and 6-player pod format invariants
     let star = format_spec(TournamentFormat::Commander5pStar);
     out.push(fixture(
         "mp_03_star_5p_commander",
@@ -2352,7 +2352,7 @@ fn run_multiplayer_and_cr_fixtures() -> Result<Vec<FixtureResult>, RulesAuditErr
         ));
     }
 
-    // 9–14: Comprehensive Rules parser verification across CR 104.4b, 613, 614, 615, 616, 727/730, 903.9a
+    // 9-14: Comprehensive Rules parser verification across CR 104.4b, 613, 614, 615, 616, 727/730, 903.9a
     let cr = ComprehensiveRules::parse(CR_AUDIT_EXCERPT)?;
     for (id, num, needle) in [
         (

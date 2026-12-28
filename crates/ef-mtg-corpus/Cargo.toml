@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Headless extended multiplayer format harnesses (CR 800-810, Oathbreaker), 20 Judge Scenarios, and deterministic 120-game simulated MTG corpus with FNV-1a corpus hashing."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-mtg-cards = { workspace = true }
 ef-mtg-cr = { workspace = true }
 ef-mtg-oracle = { workspace = true }

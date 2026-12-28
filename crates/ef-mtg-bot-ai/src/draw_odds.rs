@@ -687,7 +687,7 @@ pub fn hypergeom_cdf(pop_n: u32, successes_k: u32, draws_n: u32, max_hits: u32) 
         return 1.0;
     }
 
-    let left_terms = max_hits - min_possible + 1;
+    let left_terms = (max_hits - min_possible).saturating_add(1);
     let right_terms = max_possible - max_hits;
     if left_terms <= right_terms {
         let mut sum = 0.0;
@@ -727,7 +727,7 @@ pub fn hypergeom_survival(pop_n: u32, successes_k: u32, draws_n: u32, min_hits: 
         return 0.0;
     }
 
-    let right_terms = max_possible - min_hits + 1;
+    let right_terms = (max_possible - min_hits).saturating_add(1);
     let left_terms = min_hits - min_possible;
     if right_terms <= left_terms {
         let mut sum = 0.0;

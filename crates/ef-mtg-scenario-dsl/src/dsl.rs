@@ -19,7 +19,7 @@ use crate::loop_guard::{
 pub enum ScenarioCategory {
     /// LIFO stack ordering, APNAP triggers, Split Second, and priority passing.
     StackPriority,
-    /// CR 613 layers 1–7d, dependency graphs, and cycle fallback.
+    /// CR 613 layers 1-7d, dependency graphs, and cycle fallback.
     LayersAndDeps,
     /// CR 614/616 replacement effect ordering, self-replacement, and prevention shields.
     ReplacementChains,
@@ -411,7 +411,18 @@ impl ScenarioBuilder {
         let mut assertions_checked = 0usize;
         let mut last_loop_outcome = LoopDetectionOutcome::NoLoop;
 
+        let max_steps = crate::scenario_step_and_assertion_bounds::MAX_SCENARIO_STEPS as usize;
         for (step_index, step) in self.steps.iter().enumerate() {
+            if step_index >= max_steps {
+                assertions_checked = assertions_checked.saturating_add(1);
+                failures.push(ScenarioAssertionFailure {
+                    step_index,
+                    description: "scenario step cap".to_owned(),
+                    expected: format!("<= {max_steps} steps"),
+                    actual: format!("{} steps", self.steps.len()),
+                });
+                break;
+            }
             match step {
                 ScenarioStep::SetLife { player, life } => {
                     if let Some(pstate) = engine.state.game.players.get_mut(player) {
@@ -422,8 +433,18 @@ impl ScenarioBuilder {
                     engine.register_card_in_zone(meta.clone(), *zone, *owner);
                 }
                 ScenarioStep::AdvancePhase { steps } => {
-                    for _ in 0..*steps {
-                        let _ = engine.advance_phase();
+                    if *steps > max_steps {
+                        assertions_checked = assertions_checked.saturating_add(1);
+                        failures.push(ScenarioAssertionFailure {
+                            step_index,
+                            description: "advance phase step cap".to_owned(),
+                            expected: format!("<= {max_steps} phase transitions"),
+                            actual: format!("{steps} phase transitions"),
+                        });
+                    } else {
+                        for _ in 0..*steps {
+                            let _ = engine.advance_phase();
+                        }
                     }
                 }
                 ScenarioStep::ApplyAction { player, action } => {
@@ -709,21 +730,11 @@ pub fn find_object_zone(
         .map(|z| (z.kind(), z.owner()))
 }
 
-/// Computes a deterministic 64-bit FNV-1a hash of `bytes`.
-#[must_use]
-pub const fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
-    const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
-    let mut i = 0;
-    while i < bytes.len() {
-        hash ^= bytes[i] as u64;
-        hash = hash.wrapping_mul(FNV_PRIME);
-        i += 1;
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a byte-stream updater re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64_update as fnv1a_update;
 
 /// Canonical FNV-1a 64-bit offset basis.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
+pub const FNV1A_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Merges additional domain assertions (from subgames, layers, replacement DAG, or politics)
 /// into a [`ScenarioOutcome`] and recomputes its `passed` flag and `digest`.
@@ -742,12 +753,17 @@ pub fn merge_extra_assertions(
     h = fnv1a_update(h, &[u8::from(outcome.passed)]);
     for fail in &outcome.failures {
         h = fnv1a_update(h, &fail.step_index.to_le_bytes());
-        h = fnv1a_update(h, fail.description.as_bytes());
-        h = fnv1a_update(h, fail.expected.as_bytes());
-        h = fnv1a_update(h, fail.actual.as_bytes());
+        h = write_len_prefixed_field(h, &fail.description);
+        h = write_len_prefixed_field(h, &fail.expected);
+        h = write_len_prefixed_field(h, &fail.actual);
     }
     outcome.digest = h;
     outcome
+}
+
+fn write_len_prefixed_field(h: u64, s: &str) -> u64 {
+    let h = fnv1a_update(h, &(s.len() as u64).to_le_bytes());
+    fnv1a_update(h, s.as_bytes())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -762,20 +778,21 @@ fn compute_outcome_digest(
     engine: &GameEngine,
 ) -> u64 {
     let mut h = FNV1A_OFFSET_BASIS;
-    h = fnv1a_update(h, id.as_bytes());
-    h = fnv1a_update(h, b"|");
-    h = fnv1a_update(h, name.as_bytes());
-    h = fnv1a_update(h, b"|");
-    h = fnv1a_update(h, category.as_str().as_bytes());
+    h = write_len_prefixed_field(h, id);
+    h = write_len_prefixed_field(h, name);
+    h = write_len_prefixed_field(h, category.as_str());
+    h = fnv1a_update(h, &(cr_refs.len() as u64).to_le_bytes());
     for cr in cr_refs {
-        h = fnv1a_update(h, b"|");
-        h = fnv1a_update(h, cr.as_bytes());
+        h = write_len_prefixed_field(h, cr);
     }
     h = fnv1a_update(h, &[u8::from(passed)]);
     h = fnv1a_update(h, &assertions_checked.to_le_bytes());
+    h = fnv1a_update(h, &(failures.len() as u64).to_le_bytes());
     for fail in failures {
         h = fnv1a_update(h, &fail.step_index.to_le_bytes());
-        h = fnv1a_update(h, fail.description.as_bytes());
+        h = write_len_prefixed_field(h, &fail.description);
+        h = write_len_prefixed_field(h, &fail.expected);
+        h = write_len_prefixed_field(h, &fail.actual);
     }
     for (&pid, pstate) in &engine.state.game.players {
         h = fnv1a_update(h, &pid.0.to_le_bytes());

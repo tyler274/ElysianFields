@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Offline multi-format MTG set importer, automated Oracle-to-EffectNode rule synthesizer, CR-cited swarm worklist planner, Rust module codegen, and Git-LFS asset auditor."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-mtg-cards = { workspace = true }
 ef-mtg-cr = { workspace = true }

@@ -410,7 +410,7 @@ pub fn evaluate_permutation_matrix(
         }
     }
 
-    let total_permutations = pod_rotations.len() + pairwise_matchups.len();
+    let total_permutations = pod_rotations.len().saturating_add(pairwise_matchups.len());
     let all_invariants_passed = total_permutations > 0
         && hidden_zone_leaks == 0
         && color_identity_failures == 0

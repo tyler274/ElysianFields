@@ -2,7 +2,7 @@
 //!
 //! Runs across all 6 [`MultiplayerFormat`] variants (20 games each by default = 120 games),
 //! verifying life, zone/deck conservation, range-of-influence, team synchronization,
-//! politics, and CR 500–514 turn invariants on every step with zero wall-clock inputs
+//! politics, and CR 500-514 turn invariants on every step with zero wall-clock inputs
 //! inside any hash calculation.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,44 +21,30 @@ use crate::judge_scenarios::ScenarioResult;
 
 /// Default deterministic seed for the 120-game simulated corpus.
 pub const DEFAULT_CORPUS_SEED: u64 = 0x4546_4D54_4730_3031;
-/// Default number of simulated games per multiplayer format (6 × 20 = 120).
+/// Default number of simulated games per multiplayer format (6 x 20 = 120).
 pub const DEFAULT_GAMES_PER_FORMAT: usize = 20;
 /// Default maximum turns executed per simulated game before concluding cleanly.
 pub const DEFAULT_MAX_TURNS_PER_GAME: u32 = 24;
+/// Upper bound on formats permitted in a single [`run_corpus_suite`] invocation.
+pub const MAX_CORPUS_FORMATS_PER_RUN: usize = 16;
+/// Upper bound on simulated games per format to prevent unbounded allocation/runtime.
+pub const MAX_CORPUS_GAMES_PER_FORMAT: usize = 1_000;
+/// Upper bound on total simulated games across all formats in one suite run.
+pub const MAX_CORPUS_TOTAL_GAMES: usize = 6_000;
+/// Upper bound on turns simulated per game in one suite run.
+pub const MAX_CORPUS_TURNS_PER_GAME: u32 = 1_000;
 
-/// Standard 64-bit FNV-1a hash (deterministic across platforms and runs).
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0100_0000_01b3;
-    let mut hash = OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    hash
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
+
+use ef_core::prng::SplitMix64;
+
+trait SplitMixNextUsizeExt {
+    fn next_usize(&mut self, upper_exclusive: usize) -> usize;
 }
 
-/// Deterministic SplitMix64 PRNG for zero-dependency reproducible simulations.
-#[derive(Debug, Clone, Copy)]
-struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    const fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    const fn next_usize(&mut self, upper_exclusive: usize) -> usize {
+impl SplitMixNextUsizeExt for SplitMix64 {
+    fn next_usize(&mut self, upper_exclusive: usize) -> usize {
         if upper_exclusive <= 1 {
             return 0;
         }
@@ -141,8 +127,52 @@ pub struct CorpusSuiteReport {
 pub fn run_corpus_suite(config: &CorpusRunConfig) -> CorpusSuiteReport {
     let start = Instant::now();
     let total_games = config.formats.len().saturating_mul(config.games_per_format);
+    let mut config_violations = Vec::new();
+    if config.formats.len() > MAX_CORPUS_FORMATS_PER_RUN {
+        config_violations.push(format!(
+            "formats count {} exceeds limit {MAX_CORPUS_FORMATS_PER_RUN}",
+            config.formats.len()
+        ));
+    }
+    if config.games_per_format > MAX_CORPUS_GAMES_PER_FORMAT {
+        config_violations.push(format!(
+            "games_per_format {} exceeds limit {MAX_CORPUS_GAMES_PER_FORMAT}",
+            config.games_per_format
+        ));
+    }
+    if total_games > MAX_CORPUS_TOTAL_GAMES {
+        config_violations.push(format!(
+            "total_games {total_games} exceeds limit {MAX_CORPUS_TOTAL_GAMES}"
+        ));
+    }
+    if config.max_turns_per_game > MAX_CORPUS_TURNS_PER_GAME {
+        config_violations.push(format!(
+            "max_turns_per_game {} exceeds limit {MAX_CORPUS_TURNS_PER_GAME}",
+            config.max_turns_per_game
+        ));
+    }
+    if !config_violations.is_empty() {
+        let payload = format!(
+            "invalid_config|{}|{}|{}|{}",
+            config.seed,
+            config.formats.len(),
+            config.games_per_format,
+            config.max_turns_per_game
+        );
+        return CorpusSuiteReport {
+            games_played: 0,
+            format_counts: BTreeMap::new(),
+            invariant_violations: config_violations,
+            scenario_results: Vec::new(),
+            game_summaries: Vec::new(),
+            corpus_hash: fnv1a_64(payload.as_bytes()),
+            duration_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+            all_passed: false,
+        };
+    }
+
     let mut format_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut game_summaries = Vec::with_capacity(total_games);
+    let mut game_summaries = Vec::with_capacity(total_games.min(MAX_CORPUS_TOTAL_GAMES));
     let mut all_violations = Vec::new();
     let mut corpus_digest = String::new();
     let mut game_index = 0usize;
@@ -171,8 +201,8 @@ pub fn run_corpus_suite(config: &CorpusRunConfig) -> CorpusSuiteReport {
                 summary.game_hash,
             ));
             game_summaries.push(summary);
-            game_index += 1;
-            count_for_format += 1;
+            game_index = game_index.saturating_add(1);
+            count_for_format = count_for_format.saturating_add(1);
         }
         let _ = format_counts.insert(format.as_str().to_owned(), count_for_format);
     }
