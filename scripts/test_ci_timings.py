@@ -156,7 +156,7 @@ class CiTimingsTests(unittest.TestCase):
                     "--summary",
                     str(out_md),
                 ],
-                api=_fake_api(event="pull_request", native_secs=420, total_end_sec=430),
+                api=_fake_api(event="pull_request", native_secs=630, total_end_sec=640),
             )
             self.assertEqual(rc, 1)
             md = out_md.read_text(encoding="utf-8")
@@ -180,7 +180,7 @@ class CiTimingsTests(unittest.TestCase):
                     str(BUDGETS_PATH),
                     "--check-budgets",
                     "--test-extra-secs",
-                    "500",
+                    "900",
                     "--output",
                     str(out_html),
                     "--summary",
@@ -320,24 +320,24 @@ class CiTimingsTests(unittest.TestCase):
             "conclusion": None,
             "run_started_at": _ts(0),
         }
-        # Two consecutive jobs within per-job limits (320s + 320s = 640s > 600s pr_feedback_secs).
+        # Two consecutive jobs within per-job limits (500s + 450s = 950s > 900s pr_feedback_secs).
         jobs_payload = {
             "total_count": 2,
             "jobs": [
                 {
-                    "name": "Rust native",
+                    "name": "Rust native (shard 1/16)",
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": _ts(0),
-                    "completed_at": _ts(320),
+                    "completed_at": _ts(500),
                     "steps": [],
                 },
                 {
-                    "name": "Rust Wasm",
+                    "name": "Rust native (shard 2/16)",
                     "status": "completed",
                     "conclusion": "success",
-                    "started_at": _ts(320),
-                    "completed_at": _ts(640),
+                    "started_at": _ts(500),
+                    "completed_at": _ts(950),
                     "steps": [],
                 },
             ],
@@ -376,6 +376,115 @@ class CiTimingsTests(unittest.TestCase):
             md = out_md.read_text(encoding="utf-8")
             self.assertIn("BUDGET BREACH", md)
             self.assertIn("active critical path (pr_feedback_secs)", md)
+
+    def test_sharded_rust_native_names_normalize_to_rust_native_budget(self) -> None:
+        for name in (
+            "Rust native",
+            "rust-native",
+            "Rust native (shard 1/16)",
+            "Rust native (shard 16/16)",
+            "rust-native (shard 3/16)",
+            "Rust native (targeted 1/2)",
+            "Rust native (targeted 2/2)",
+            "Rust native (targeted 1/3)",
+            "Rust native (targeted 3/3)",
+            "rust-native (targeted 2/3)",
+            "Rust native (desktop & release)",
+            "rust-native (desktop & release)",
+        ):
+            self.assertEqual(ci_timings.normalize_job_key(name), "rust-native")
+
+    def test_parallel_rust_native_shards_enforce_per_shard_and_critical_path_budgets(self) -> None:
+        def _ts(offset_secs: int) -> str:
+            mins, secs = divmod(offset_secs, 60)
+            hours, mins = divmod(mins, 60)
+            return f"2026-12-28T{hours:02d}:{mins:02d}:{secs:02d}Z"
+
+        def _run_case(shard_durations: list[int], desktop_dur: int) -> tuple[int, str]:
+            run_payload = {
+                "id": 3001,
+                "run_attempt": 1,
+                "display_title": "Sharded Main CI",
+                "head_sha": "0123456789abcdef0123456789abcdef01234567",
+                "event": "push",
+                "status": "completed",
+                "conclusion": "success",
+                "run_started_at": _ts(0),
+            }
+            jobs = [
+                {
+                    "name": f"Rust native (shard {idx}/16)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(10),
+                    "completed_at": _ts(10 + dur),
+                    "steps": [],
+                }
+                for idx, dur in enumerate(shard_durations, start=1)
+            ]
+            jobs.append(
+                {
+                    "name": "Rust native (desktop & release)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(10),
+                    "completed_at": _ts(10 + desktop_dur),
+                    "steps": [],
+                }
+            )
+            jobs_payload = {"total_count": len(jobs), "jobs": jobs}
+
+            def api(endpoint: str) -> dict:
+                if endpoint.endswith("/runs/3001") or endpoint.endswith("/attempts/1"):
+                    return run_payload
+                if "/jobs?" in endpoint:
+                    return jobs_payload
+                raise KeyError(f"unexpected endpoint: {endpoint}")
+
+            with tempfile.TemporaryDirectory() as tmp:
+                out_html = Path(tmp) / "report.html"
+                out_md = Path(tmp) / "summary.md"
+                rc = ci_timings.main(
+                    [
+                        "run",
+                        "--repo",
+                        "tyler274/ElysianFields",
+                        "--run-id",
+                        "3001",
+                        "--attempt",
+                        "1",
+                        "--budgets",
+                        str(BUDGETS_PATH),
+                        "--check-budgets",
+                        "--output",
+                        str(out_html),
+                        "--summary",
+                        str(out_md),
+                    ],
+                    api=api,
+                )
+                return rc, out_md.read_text(encoding="utf-8")
+
+        durs_ok = [
+            210, 195, 220, 180, 205, 190, 215, 200,
+            198, 204, 192, 212, 188, 201, 196, 207,
+        ]
+        rc_ok, md_ok = _run_case(durs_ok, 240)
+        self.assertEqual(rc_ok, 0)
+        self.assertIn("BUDGET PASS", md_ok)
+        self.assertIn("Active execution: **240.0s", md_ok)
+
+        durs_bad = list(durs_ok)
+        durs_bad[2] = 630
+        rc_bad, md_bad = _run_case(durs_bad, 240)
+        self.assertEqual(rc_bad, 1)
+        self.assertIn("BUDGET BREACH", md_bad)
+        self.assertIn("Rust native (shard 3/16)", md_bad)
+
+        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 635)
+        self.assertEqual(rc_desk_bad, 1)
+        self.assertIn("BUDGET BREACH", md_desk_bad)
+        self.assertIn("Rust native (desktop & release)", md_desk_bad)
 
 
 if __name__ == "__main__":

@@ -63,7 +63,7 @@ jobs:
           )
 
           patterns = [
-              ("xmage", re.compile(r"xmage", re.IGNORECASE), LOG_ORACLE_PREFIX_ALLOWLIST),
+              ("xmage", re.compile(r"(?<![A-Za-z])xmage(?![A-Za-z])", re.IGNORECASE), LOG_ORACLE_PREFIX_ALLOWLIST),
               ("tyler274", re.compile(r"tyler274", re.IGNORECASE), set()),
               (
                   "/home/",

@@ -22,6 +22,12 @@ from urllib.parse import quote
 
 DEFAULT_BUDGETS_PATH = Path("docs/ci/budgets.json")
 
+# Default full-workspace native shard topology (16 headless shards + 1 desktop/release shard).
+DEFAULT_NATIVE_SHARD_COUNT = 16
+DESKTOP_SHARD_ID = 17
+TARGETED_HEADLESS_SPLIT_THRESHOLD = 8
+TARGETED_HEADLESS_TRIPLE_THRESHOLD = 16
+
 # Map GitHub Actions display job names to canonical `per_job_budgets` keys.
 JOB_KEY_ALIASES: dict[str, str] = {
     "scope": "scope",
@@ -129,6 +135,8 @@ def normalize_job_key(name: str) -> str:
     lowered = name.strip().lower()
     if lowered in JOB_KEY_ALIASES:
         return JOB_KEY_ALIASES[lowered]
+    if re.fullmatch(r"rust[ -]native\s*\((?:(?:shard|targeted)\s+[^)]+|desktop\s*&\s*release)\)", lowered):
+        return "rust-native"
     return lowered
 
 
