@@ -49,12 +49,8 @@ thiserror = { workspace = true }
 # headers (`wayland-client.pc`, `fontconfig.pc`) or pulling unmaintained `ttf-parser`.
 [target.'cfg(target_os = "linux")'.dependencies]
 bevy = { workspace = true, features = ["x11"] }
-fontique = { version = "0.11.1", default-features = false, features = ["fontconfig-dlopen"] }
-winit = { version = "0.30.13", default-features = false, features = [
-    "wayland",
-    "wayland-dlopen",
-    "wayland-csd-adwaita-notitle",
-] }
+fontique = { workspace = true }
+winit = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 ef-mobile-server = { path = "../ef-mobile-server" }

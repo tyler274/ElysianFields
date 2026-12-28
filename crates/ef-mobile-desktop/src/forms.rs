@@ -149,7 +149,9 @@ pub fn parse_email(raw: &str) -> Result<String, FormParseError> {
     if local.is_empty()
         || domain.is_empty()
         || domain.contains('@')
-        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+        || trimmed
+            .chars()
+            .any(|c| ef_core::spoiler_norm::is_control_or_invisible_char(c) || c.is_whitespace())
     {
         return Err(FormParseError::InvalidEmail);
     }

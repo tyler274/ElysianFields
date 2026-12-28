@@ -242,7 +242,14 @@ fn process_mobile_client_commands(
                 }
             }
             MobileClientCommand::SetSoftKeyboardInsetPx(bottom_inset_px) => {
-                composer.set_soft_keyboard_insets(SoftKeyboardInsets { bottom_inset_px });
+                let safe_inset = if bottom_inset_px.is_finite() {
+                    bottom_inset_px.clamp(0.0, 4_096.0)
+                } else {
+                    0.0
+                };
+                composer.set_soft_keyboard_insets(SoftKeyboardInsets {
+                    bottom_inset_px: safe_inset,
+                });
                 gate.request_redraw(RedrawReason::ScrollOrResize);
             }
             MobileClientCommand::SwitchTab(tab) => {
@@ -585,7 +592,10 @@ fn sync_mobile_a11y_entities_system(
         };
 
     let mut nav = accesskit::Node::new(accesskit::Role::Navigation);
-    nav.set_label(format!("{} — {}", chrome.app_brand, chrome.nav_account));
+    nav.set_label(format!(
+        "{} \u{2014} {}",
+        chrome.app_brand, chrome.nav_account
+    ));
     spawn_node(
         A11ySemanticKey::NavigationLandmark,
         NodeInteractivity::Structural,
@@ -609,7 +619,10 @@ fn sync_mobile_a11y_entities_system(
     );
 
     let mut share_btn = accesskit::Node::new(accesskit::Role::Button);
-    share_btn.set_label(format!("{} — {}", chrome.nav_connected_care, chrome.share));
+    share_btn.set_label(format!(
+        "{} \u{2014} {}",
+        chrome.nav_connected_care, chrome.share
+    ));
     spawn_node(
         A11ySemanticKey::ListRow(0),
         NodeInteractivity::Interactive,

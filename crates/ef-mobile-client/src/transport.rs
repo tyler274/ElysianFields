@@ -1,6 +1,6 @@
 //! Typed Curie Mobile client transport layer.
 //!
-//! Enforces the Chapter 2 §2.3 UI isolation boundary: Bevy UI screens read
+//! Enforces the Chapter 2 Section 2.3 UI isolation boundary: Bevy UI screens read
 //! synced health trends and patient records strictly through this typed transport
 //! and NEVER invoke native platform health bridges directly.
 
@@ -277,14 +277,14 @@ impl MobileClientTransport for LocalMobileTransport {
         active_session: Option<&MobileSessionId>,
         owed_sessions: &[MobileSessionId],
     ) -> Result<usize, MobileTransportError> {
-        let mut count = 0;
+        let mut count = 0_usize;
         if let Some(sess) = active_session {
             self.auth.revoke_session(sess);
-            count += 1;
+            count = count.saturating_add(1);
         }
         for sess in owed_sessions {
             self.auth.revoke_session(sess);
-            count += 1;
+            count = count.saturating_add(1);
         }
         Ok(count)
     }

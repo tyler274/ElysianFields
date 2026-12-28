@@ -342,12 +342,16 @@ fn build_demo_health_snapshot(
     seq: u64,
     now_secs: u64,
 ) -> (AccountFencedHealthBatch, Vec<IncomingBatchItem>) {
-    let step_offset = i64::try_from(seq.saturating_sub(1)).unwrap_or(0);
+    let step_offset = i64::try_from(seq.saturating_sub(1)).unwrap_or(i64::MAX);
     let recorded_at = now_secs.saturating_add(seq.saturating_mul(60));
-    let steps_milli = (8_240 + step_offset * 350) * 1_000;
-    let rhr_milli = (62 - (step_offset % 3)) * 1_000;
-    let bp_systolic_milli = (118 + (step_offset % 4)) * 1_000;
-    let sleep_milli = 7_400 + (step_offset % 3) * 150;
+    let steps_milli = step_offset
+        .saturating_mul(350)
+        .saturating_add(8_240)
+        .saturating_mul(1_000);
+    let rhr_milli = (62i64.saturating_sub(step_offset.rem_euclid(3))).saturating_mul(1_000);
+    let bp_systolic_milli =
+        (118i64.saturating_add(step_offset.rem_euclid(4))).saturating_mul(1_000);
+    let sleep_milli = 7_400i64.saturating_add(step_offset.rem_euclid(3).saturating_mul(150));
 
     let batch = AccountFencedHealthBatch {
         account_id: account_id.clone(),
@@ -1277,6 +1281,16 @@ pub fn process_desktop_actions_system(
                     );
                     continue;
                 };
+                let live_session_id = if live_worker.is_some() {
+                    let Some(session_id) = active_session_id(&mobile_state) else {
+                        desktop.set_status_message("Sign in before sending a doctor note.");
+                        gate.request_redraw(RedrawReason::UserInput);
+                        continue;
+                    };
+                    Some(session_id)
+                } else {
+                    None
+                };
                 let seq = desktop.next_transfer_seq;
                 desktop.next_transfer_seq = desktop.next_transfer_seq.saturating_add(1);
                 let Ok(idempotency_key) = IdempotencyKey::new(format!("desktop-note-{seq}")) else {
@@ -1298,12 +1312,9 @@ pub fn process_desktop_actions_system(
                     part2_notice: None,
                 }];
 
-                if let Some(worker) = live_worker.as_deref_mut() {
-                    let Some(session_id) = active_session_id(&mobile_state) else {
-                        desktop.set_status_message("Sign in before sending a doctor note.");
-                        gate.request_redraw(RedrawReason::UserInput);
-                        continue;
-                    };
+                if let Some(worker) = live_worker.as_deref_mut()
+                    && let Some(session_id) = live_session_id
+                {
                     let now_secs = mobile_state.clock_secs;
                     match worker.submit(LiveWorkerRequest::SendForMyDoctor {
                         session_id,

@@ -143,6 +143,9 @@ impl MobileLifecycleResource {
     }
 }
 
+/// Maximum retained entries per in-memory diagnostic/error ring buffer.
+pub const MAX_DIAGNOSTIC_LOG_ENTRIES: usize = 1_024;
+
 /// Bevy resource holding pure mobile domain state (independent of rendering entities).
 #[derive(Resource, Debug)]
 pub struct MobileAppShellResource {
@@ -152,6 +155,33 @@ pub struct MobileAppShellResource {
     pub viewport: ViewportInsets,
     pub errors: Vec<MobileRuntimeError>,
     pub diagnostic_events: Vec<String>,
+}
+
+impl MobileAppShellResource {
+    fn push_diagnostic(&mut self, event: String) {
+        if self.diagnostic_events.len() >= MAX_DIAGNOSTIC_LOG_ENTRIES {
+            let overflow = self
+                .diagnostic_events
+                .len()
+                .saturating_sub(MAX_DIAGNOSTIC_LOG_ENTRIES)
+                .saturating_add(1);
+            self.diagnostic_events
+                .drain(0..overflow.min(self.diagnostic_events.len()));
+        }
+        self.diagnostic_events.push(event);
+    }
+
+    fn push_error(&mut self, error: MobileRuntimeError) {
+        if self.errors.len() >= MAX_DIAGNOSTIC_LOG_ENTRIES {
+            let overflow = self
+                .errors
+                .len()
+                .saturating_sub(MAX_DIAGNOSTIC_LOG_ENTRIES)
+                .saturating_add(1);
+            self.errors.drain(0..overflow.min(self.errors.len()));
+        }
+        self.errors.push(error);
+    }
 }
 
 impl Default for MobileAppShellResource {
@@ -253,20 +283,18 @@ fn process_mobile_commands(
             MobileCommand::RequestHealthMetric { metric } => {
                 match HealthCoordinator::sync_metric(adapters.health_adapter.as_mut(), metric) {
                     Ok(outcome) => {
-                        shell
-                            .diagnostic_events
-                            .push(format!("health_sync:{metric:?}:{outcome:?}"));
+                        shell.push_diagnostic(format!("health_sync:{metric:?}:{outcome:?}"));
                         shell.last_health_outcome = Some(outcome);
                     }
                     Err(err) => {
-                        shell.errors.push(MobileRuntimeError::Health(err));
+                        shell.push_error(MobileRuntimeError::Health(err));
                     }
                 }
             }
             MobileCommand::UpdateViewport(spec) => match ViewportInsets::compute(&spec) {
                 Ok(insets) => {
                     shell.viewport = insets;
-                    shell.diagnostic_events.push(format!(
+                    shell.push_diagnostic(format!(
                         "viewport:{:?}:{}x{}",
                         insets.orientation,
                         insets.safe_content_rect.width,
@@ -274,12 +302,12 @@ fn process_mobile_commands(
                     ));
                 }
                 Err(err) => {
-                    shell.errors.push(MobileRuntimeError::Viewport(err));
+                    shell.push_error(MobileRuntimeError::Viewport(err));
                 }
             },
             MobileCommand::PersistScreenState => {
                 if let Err(err) = adapters.state_store.save_state(&shell.screen_state) {
-                    shell.errors.push(MobileRuntimeError::StatePersistence(err));
+                    shell.push_error(MobileRuntimeError::StatePersistence(err));
                 }
             }
         }
@@ -295,26 +323,22 @@ fn handle_lifecycle_event(
     let previous = lifecycle.controller.state();
     match lifecycle.controller.transition(event) {
         Ok(next) => {
-            shell
-                .diagnostic_events
-                .push(format!("lifecycle:{previous:?}->{next:?}"));
+            shell.push_diagnostic(format!("lifecycle:{previous:?}->{next:?}"));
             match next {
                 AppLifecycleState::BackgroundPaused | AppLifecycleState::ProcessTerminated => {
                     if let Err(err) = adapters.state_store.save_state(&shell.screen_state) {
-                        shell.errors.push(MobileRuntimeError::StatePersistence(err));
+                        shell.push_error(MobileRuntimeError::StatePersistence(err));
                     }
                 }
                 AppLifecycleState::Foreground if event == AppLifecycleEvent::ColdLaunch => {
                     match adapters.state_store.load_state() {
                         Ok(Some(restored)) => {
                             shell.screen_state = restored;
-                            shell
-                                .diagnostic_events
-                                .push("state_restored_after_cold_launch".to_owned());
+                            shell.push_diagnostic("state_restored_after_cold_launch".to_owned());
                         }
                         Ok(None) => {}
                         Err(err) => {
-                            shell.errors.push(MobileRuntimeError::StatePersistence(err));
+                            shell.push_error(MobileRuntimeError::StatePersistence(err));
                         }
                     }
                 }
@@ -322,7 +346,7 @@ fn handle_lifecycle_event(
             }
         }
         Err(err) => {
-            shell.errors.push(MobileRuntimeError::Lifecycle(err));
+            shell.push_error(MobileRuntimeError::Lifecycle(err));
         }
     }
 }
@@ -337,10 +361,8 @@ fn handle_deep_link(
         Ok(route) => route,
         Err(err) => {
             // Never log the raw URI in case it carried a malformed secret query parameter.
-            shell
-                .diagnostic_events
-                .push(format!("deep_link_rejected:{err}"));
-            shell.errors.push(MobileRuntimeError::DeepLink(err));
+            shell.push_diagnostic(format!("deep_link_rejected:{err}"));
+            shell.push_error(MobileRuntimeError::DeepLink(err));
             return;
         }
     };
@@ -350,7 +372,7 @@ fn handle_deep_link(
             let secret = match SecretValue::from_utf8(token.expose_secret()) {
                 Ok(secret) => secret,
                 Err(err) => {
-                    shell.errors.push(MobileRuntimeError::SecureStorage(err));
+                    shell.push_error(MobileRuntimeError::SecureStorage(err));
                     return;
                 }
             };
@@ -358,19 +380,17 @@ fn handle_deep_link(
                 .secure_storage
                 .store(SecureKey::SignInExchangeToken, &secret)
             {
-                shell.errors.push(MobileRuntimeError::SecureStorage(err));
+                shell.push_error(MobileRuntimeError::SecureStorage(err));
                 return;
             }
             shell.screen_state.route = screen;
             shell.auth_slot = AuthSessionSlot::SignInTokenStoredInKeychain;
-            shell
-                .diagnostic_events
-                .push(format!("deep_link_sign_in_routed:{launch_mode:?}"));
+            shell.push_diagnostic(format!("deep_link_sign_in_routed:{launch_mode:?}"));
         }
         DeepLinkResolution::Record { screen, record_id } => {
             shell.screen_state.route = screen;
             shell.screen_state.active_record_id = Some(record_id.clone());
-            shell.diagnostic_events.push(format!(
+            shell.push_diagnostic(format!(
                 "deep_link_record_routed:{}:{launch_mode:?}",
                 record_id.as_str()
             ));
@@ -378,9 +398,7 @@ fn handle_deep_link(
         DeepLinkResolution::Vitals { screen } => {
             shell.screen_state.route = screen;
             shell.screen_state.active_record_id = None;
-            shell
-                .diagnostic_events
-                .push(format!("deep_link_vitals_routed:{launch_mode:?}"));
+            shell.push_diagnostic(format!("deep_link_vitals_routed:{launch_mode:?}"));
         }
     }
 }
@@ -397,7 +415,7 @@ fn handle_notification(
             .controller
             .transition(AppLifecycleEvent::ColdLaunch);
         if let Err(err) = transition_result {
-            shell.errors.push(MobileRuntimeError::Lifecycle(err));
+            shell.push_error(MobileRuntimeError::Lifecycle(err));
             return;
         }
     }
@@ -405,7 +423,7 @@ fn handle_notification(
     let routed = NotificationRouter::route(payload);
     shell.screen_state.route = routed.screen;
     shell.screen_state.active_record_id = routed.active_record_id;
-    shell.diagnostic_events.push(format!(
+    shell.push_diagnostic(format!(
         "notification_routed:{}:{:?}",
         payload.id.as_str(),
         payload.launch_mode

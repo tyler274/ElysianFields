@@ -136,6 +136,10 @@ pub struct FfmpegCommandSpec {
     pub spec_summary: String,
 }
 
+fn is_forbidden_path_format_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_invisible_format_char(ch)
+}
+
 fn validate_media_path(path: &str) -> Result<String, VoiceCatalogError> {
     if path.is_empty() || path.trim().is_empty() {
         return Err(VoiceCatalogError::InvalidMediaPath {
@@ -143,16 +147,25 @@ fn validate_media_path(path: &str) -> Result<String, VoiceCatalogError> {
             reason: "path must not be empty".to_owned(),
         });
     }
-    if path.chars().any(char::is_control) {
+    if path
+        .chars()
+        .any(|c| c.is_control() || is_forbidden_path_format_char(c))
+    {
         return Err(VoiceCatalogError::InvalidMediaPath {
             path: to_ascii_display(path),
-            reason: "path must not contain control characters or NUL bytes".to_owned(),
+            reason: "path must not contain control or invisible/bidi characters".to_owned(),
         });
     }
     if path.starts_with('-') {
         return Err(VoiceCatalogError::InvalidMediaPath {
             path: to_ascii_display(path),
             reason: "path must not start with '-' (option injection guard)".to_owned(),
+        });
+    }
+    if path.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(VoiceCatalogError::InvalidMediaPath {
+            path: to_ascii_display(path),
+            reason: "path must not contain parent-directory traversal '..'".to_owned(),
         });
     }
     Ok(path.to_owned())

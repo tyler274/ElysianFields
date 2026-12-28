@@ -11,7 +11,7 @@ use crate::forms::MobileInputFocus;
 /// Canonical mobile-proportioned desktop window dimensions.
 pub const MOBILE_WINDOW_WIDTH: f32 = 420.0;
 pub const MOBILE_WINDOW_HEIGHT: f32 = 860.0;
-pub const MOBILE_WINDOW_TITLE: &str = "Elysian Fields — Curie Mobile";
+pub const MOBILE_WINDOW_TITLE: &str = "Elysian Fields - Curie Mobile";
 pub const DEFAULT_DEMO_EMAIL: &str = "patient.demo@example.invalid";
 
 /// Backend connectivity mode selected at launch.
@@ -168,11 +168,8 @@ impl MobileDesktopConfig {
                     config.mode = LaunchMode::LiveServer { addr, raw_url: raw };
                 }
                 "--email" => {
-                    let email = next_value(&mut iter, "--email")?;
-                    if email.trim().is_empty() || !email.contains('@') {
-                        return Err(ConfigError::InvalidEmail { value: email });
-                    }
-                    config.email = email.trim().to_owned();
+                    let raw = next_value(&mut iter, "--email")?;
+                    config.email = parse_cli_email(&raw)?;
                 }
                 "--locale" => {
                     let raw = next_value(&mut iter, "--locale")?;
@@ -214,12 +211,7 @@ impl MobileDesktopConfig {
                             raw_url: val.to_owned(),
                         };
                     } else if let Some(val) = arg.strip_prefix("--email=") {
-                        if val.trim().is_empty() || !val.contains('@') {
-                            return Err(ConfigError::InvalidEmail {
-                                value: val.to_owned(),
-                            });
-                        }
-                        config.email = val.trim().to_owned();
+                        config.email = parse_cli_email(val)?;
                     } else if let Some(val) = arg.strip_prefix("--locale=") {
                         let locale =
                             Locale::parse_bcp47(val).ok_or_else(|| ConfigError::InvalidLocale {
@@ -309,8 +301,32 @@ fn next_value(iter: &mut impl Iterator<Item = String>, flag: &str) -> Result<Str
     })
 }
 
-/// Parses `http://127.0.0.1:8089`, `https://...`, or `127.0.0.1:8089` into a [`SocketAddr`].
+fn parse_cli_email(raw: &str) -> Result<String, ConfigError> {
+    match crate::forms::parse_email(raw) {
+        Ok(email) => Ok(email),
+        Err(err) => Err(ConfigError::InvalidEmail {
+            value: format!("{raw} ({err})"),
+        }),
+    }
+}
+
+fn is_invisible_or_bidi_format(ch: char) -> bool {
+    ef_core::spoiler_norm::is_invisible_format_char(ch)
+}
+
+/// Parses `http://127.0.0.1:8089` or bare `127.0.0.1:8089` into a [`SocketAddr`].
+///
+/// Rejects `https://` fail-closed because this client speaks plain TCP without TLS.
 pub fn parse_server_addr(raw: &str) -> Result<SocketAddr, ConfigError> {
+    if raw
+        .chars()
+        .any(|ch| ch.is_control() || is_invisible_or_bidi_format(ch))
+    {
+        return Err(ConfigError::InvalidServerAddress {
+            value: raw.to_owned(),
+            detail: "address contains control or invisible/bidi format characters".to_owned(),
+        });
+    }
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(ConfigError::InvalidServerAddress {
@@ -318,11 +334,34 @@ pub fn parse_server_addr(raw: &str) -> Result<SocketAddr, ConfigError> {
             detail: "address is empty".to_owned(),
         });
     }
-    let without_scheme = trimmed
-        .strip_prefix("http://")
-        .or_else(|| trimmed.strip_prefix("https://"))
-        .unwrap_or(trimmed);
-    let authority = without_scheme.split('/').next().unwrap_or("").trim();
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(ConfigError::InvalidServerAddress {
+            value: raw.to_owned(),
+            detail: "address contains whitespace characters".to_owned(),
+        });
+    }
+    if trimmed
+        .get(..8)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
+    {
+        return Err(ConfigError::InvalidServerAddress {
+            value: raw.to_owned(),
+            detail: "https:// scheme is not supported because the plain TCP client cannot satisfy TLS; use http://host:port or bare host:port".to_owned(),
+        });
+    }
+    let without_scheme = if trimmed
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+    {
+        &trimmed[7..]
+    } else {
+        trimmed
+    };
+    let authority = without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim();
     if authority.is_empty() {
         return Err(ConfigError::InvalidServerAddress {
             value: raw.to_owned(),

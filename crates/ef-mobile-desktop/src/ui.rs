@@ -1080,7 +1080,11 @@ fn handle_form_keyboard_input_system(
                 gate.request_redraw(RedrawReason::UserInput);
             }
             Key::Character(text)
-                if !primary_mod && !text.is_empty() && !text.chars().all(char::is_control) =>
+                if !primary_mod
+                    && !text.is_empty()
+                    && !text
+                        .chars()
+                        .all(ef_core::spoiler_norm::is_control_or_invisible_char) =>
             {
                 let surface = active_surface_mut(focus, &mut desktop, &mut composer);
                 let _ = surface.apply(ComposerAction::InsertText(text.to_string()));
