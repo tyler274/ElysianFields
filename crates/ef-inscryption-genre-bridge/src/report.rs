@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::GenreBridgeError;
 use crate::router::{
-    DEFAULT_BRIDGE_SEED, DormantIsolationAudit, FNV1A_64_OFFSET_BASIS, GenreNode, GenreRouter,
-    fnv1a_str, fnv1a_u8, fnv1a_u64, transition_matrix,
+    DEFAULT_BRIDGE_SEED, DormantIsolationAudit, GenreNode, GenreRouter, transition_matrix,
 };
 
 /// Consolidated verification report emitted by [`run_inscryption_genre_bridge_showcase`].
@@ -27,9 +26,9 @@ pub struct InscryptionGenreBridgeReport {
     pub total_genre_nodes: usize,
     /// Live (non-dormant) genre nodes (`5`).
     pub live_genre_nodes: usize,
-    /// Count of legal directed edges inside the 6×6 transition matrix.
+    /// Count of legal directed edges inside the 6x6 transition matrix.
     pub legal_transition_edges: usize,
-    /// Count of blocked directed edges inside the 6×6 transition matrix.
+    /// Count of blocked directed edges inside the 6x6 transition matrix.
     pub blocked_transition_edges: usize,
     /// Ordered sequence of genre transitions exercised during the showcase tour.
     pub visited_nodes: Vec<GenreNode>,
@@ -76,7 +75,7 @@ pub fn run_inscryption_genre_bridge_showcase()
     let seed = DEFAULT_BRIDGE_SEED;
     let matrix = transition_matrix();
     let legal_transition_edges = matrix.iter().filter(|r| r.allowed).count();
-    let blocked_transition_edges = matrix.len() - legal_transition_edges;
+    let blocked_transition_edges = matrix.len().saturating_sub(legal_transition_edges);
 
     let mut router = GenreRouter::new("stelle-bridge", seed, GenreNode::TutorialCoach)?;
     let _ = router
@@ -154,19 +153,20 @@ pub fn run_inscryption_genre_bridge_showcase()
         && stage3d_report.skip_blocking_ms == 0
         && duel_report.all_passed;
 
-    let mut report_digest = FNV1A_64_OFFSET_BASIS;
-    fnv1a_u64(&mut report_digest, seed);
-    fnv1a_u64(&mut report_digest, GenreNode::ALL.len() as u64);
-    fnv1a_u64(&mut report_digest, legal_transition_edges as u64);
-    fnv1a_u64(&mut report_digest, blocked_transition_edges as u64);
+    let mut report_digest = ef_core::digest::Fnv1a64Hasher::new();
+    report_digest.write_u64(seed);
+    report_digest.write_u64(GenreNode::ALL.len() as u64);
+    report_digest.write_u64(legal_transition_edges as u64);
+    report_digest.write_u64(blocked_transition_edges as u64);
     for &node in &visited_nodes {
-        fnv1a_str(&mut report_digest, node.slug());
+        report_digest.write_str(node.slug());
     }
-    fnv1a_u64(&mut report_digest, pre_fault_digest);
-    fnv1a_u64(&mut report_digest, shell_report.report_digest);
-    fnv1a_u64(&mut report_digest, roguelike_report.replay_digest);
-    fnv1a_u64(&mut report_digest, stage3d_report.skip_digest);
-    fnv1a_u8(&mut report_digest, u8::from(all_checks_passed));
+    report_digest.write_u64(pre_fault_digest);
+    report_digest.write_u64(shell_report.report_digest);
+    report_digest.write_u64(roguelike_report.replay_digest);
+    report_digest.write_u64(stage3d_report.skip_digest);
+    report_digest.write_u8(u8::from(all_checks_passed));
+    let report_digest = report_digest.finish();
 
     Ok(InscryptionGenreBridgeReport {
         seed,

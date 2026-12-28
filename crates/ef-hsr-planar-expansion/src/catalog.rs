@@ -308,6 +308,9 @@ fn check_spoiler_firewall(card: &ExpansionCardRecord) -> Result<(), ExpansionErr
 }
 
 fn contains_forbidden_spoiler(text: &str) -> bool {
+    if ef_core::spoiler_norm::contains_gated_spoiler(text, 1) {
+        return true;
+    }
     let lowered: Vec<u8> = text
         .bytes()
         .filter(u8::is_ascii_alphanumeric)
@@ -367,7 +370,7 @@ fn compute_catalog_hash(
     max_unlocked_book: u8,
     factory_hash: u64,
 ) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut hash = FNV1A_OFFSET_BASIS_64;
     hash = fnv1a_update(hash, &base_count.to_le_bytes());
     hash = fnv1a_update(hash, &[max_unlocked_book]);
     hash = fnv1a_update(hash, &factory_hash.to_le_bytes());
@@ -393,14 +396,6 @@ fn compute_catalog_hash(
     hash
 }
 
-fn fnv1a_64_bytes(bytes: &[u8]) -> u64 {
-    fnv1a_update(0xcbf2_9ce4_8422_2325_u64, bytes)
-}
-
-fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3_u64);
-    }
-    hash
-}
+use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64, fnv1a_64 as fnv1a_64_bytes, fnv1a_64_update as fnv1a_update,
+};

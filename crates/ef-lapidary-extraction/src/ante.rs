@@ -301,7 +301,7 @@ impl AnteEscrow {
         let mut total_staked_items = 0usize;
 
         for (&seat_key, stake) in &proposal.stakes {
-            if !stake.opted_in {
+            if stake.seat != seat_key || !stake.opted_in {
                 return Err(AnteError::NonUnanimousConsent { seat: seat_key });
             }
 

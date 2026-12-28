@@ -17,6 +17,9 @@ use crate::{
 /// Current schema version written by [`SaveEnvelope`].
 pub const PROFILE_SCHEMA_VERSION: u32 = 1;
 
+/// Maximum serialized progression payload size accepted on decode (512 KiB).
+pub const MAX_PROGRESSION_SAVE_BYTES: usize = 512 * 1024;
+
 /// Tamper-evident JSON persistence envelope wrapping a serialized [`ProgressionStore`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveEnvelope {
@@ -32,7 +35,10 @@ impl SaveEnvelope {
     /// Computes the expected FNV-1a 64-bit digest for `(schema_version, payload_json)`.
     #[must_use]
     pub fn compute_digest(schema_version: u32, payload_json: &str) -> u64 {
-        let hash = fnv1a_64_update(0xcbf2_9ce4_8422_2325, &schema_version.to_le_bytes());
+        let hash = fnv1a_64_update(
+            ef_core::digest::FNV1A_OFFSET_BASIS_64,
+            &schema_version.to_le_bytes(),
+        );
         fnv1a_64_update(hash, payload_json.as_bytes())
     }
 }
@@ -60,8 +66,20 @@ impl ProgressionStore {
         day_index: u64,
     ) -> Result<Self, QuestsMasteryError> {
         let player_id = player_id.into();
-        if player_id.trim().is_empty() {
+        if player_id.trim().is_empty()
+            || ef_core::spoiler_norm::strip_control_and_invisible(&player_id)
+                .trim()
+                .is_empty()
+        {
             return Err(QuestsMasteryError::EmptyPlayerId);
+        }
+        if player_id
+            .chars()
+            .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+        {
+            return Err(QuestsMasteryError::InvariantViolation(
+                "player_id must not contain control or invisible characters".to_owned(),
+            ));
         }
         Ok(Self {
             player_id,
@@ -156,8 +174,21 @@ impl ProgressionStore {
 
     /// Verifies anti-duplicate, bounds, and consistency invariants across the store.
     pub fn validate_invariants(&self) -> Result<(), QuestsMasteryError> {
-        if self.player_id.trim().is_empty() {
+        if self.player_id.trim().is_empty()
+            || ef_core::spoiler_norm::strip_control_and_invisible(&self.player_id)
+                .trim()
+                .is_empty()
+        {
             return Err(QuestsMasteryError::EmptyPlayerId);
+        }
+        if self
+            .player_id
+            .chars()
+            .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+        {
+            return Err(QuestsMasteryError::InvariantViolation(
+                "player_id must not contain control or invisible characters".to_owned(),
+            ));
         }
 
         validate_quest_list(&self.quests.dailies, QuestCadence::Daily)?;
@@ -217,10 +248,23 @@ impl ProgressionStore {
                     unlock.achievement_id
                 )));
             }
-            if unlock.match_id.trim().is_empty() {
+            if unlock.match_id.trim().is_empty()
+                || ef_core::spoiler_norm::strip_control_and_invisible(&unlock.match_id)
+                    .trim()
+                    .is_empty()
+            {
                 return Err(QuestsMasteryError::EmptyMatchProvenance {
                     achievement_id: id.clone(),
                 });
+            }
+            if unlock
+                .match_id
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+            {
+                return Err(QuestsMasteryError::InvariantViolation(format!(
+                    "achievement `{id}` match_id must not contain control or invisible characters"
+                )));
             }
         }
 
@@ -236,6 +280,12 @@ impl ProgressionStore {
 
     /// Deserializes and validates a [`ProgressionStore`] from JSON.
     pub fn from_json(json: &str) -> Result<Self, QuestsMasteryError> {
+        if json.len() > MAX_PROGRESSION_SAVE_BYTES {
+            return Err(QuestsMasteryError::Serialization(format!(
+                "progression JSON payload {} bytes exceeds maximum {MAX_PROGRESSION_SAVE_BYTES}",
+                json.len()
+            )));
+        }
         let store: Self = serde_json::from_str(json)
             .map_err(|err| QuestsMasteryError::Serialization(err.to_string()))?;
         store.validate_invariants()?;
@@ -265,6 +315,12 @@ impl ProgressionStore {
             return Err(QuestsMasteryError::UnsupportedSchemaVersion {
                 version: envelope.schema_version,
             });
+        }
+        if envelope.payload_json.len() > MAX_PROGRESSION_SAVE_BYTES {
+            return Err(QuestsMasteryError::Serialization(format!(
+                "progression envelope payload {} bytes exceeds maximum {MAX_PROGRESSION_SAVE_BYTES}",
+                envelope.payload_json.len()
+            )));
         }
         let actual = SaveEnvelope::compute_digest(envelope.schema_version, &envelope.payload_json);
         if actual != envelope.digest {

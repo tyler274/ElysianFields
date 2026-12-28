@@ -19,12 +19,14 @@ use crate::occurrences::{
     ChoiceCost, OccurrenceEvent, OccurrenceId, OccurrenceOutcome, select_weighted_outcome,
 };
 use crate::paths::{PathId, PathResonanceStatus, SpoilerTier};
+use crate::rng::SplitMixExt;
 use crate::rng::{ReplayDigest, SplitMix64};
 
 /// Default base squad max HP before curio adjustments.
 pub const DEFAULT_BASE_MAX_HP: i32 = 100;
 /// Default starting cosmic fragment reserve before Ascension adjustments.
 pub const DEFAULT_STARTING_FRAGMENTS: u32 = 120;
+const MAX_OUTCOME_DEPTH: usize = 32;
 
 /// Lifecycle state of a Divergent Universe expedition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +64,7 @@ pub enum RunEvent {
     RunStarted {
         /// Seed initializing the SplitMix64 RNG and replay digest.
         seed: u64,
-        /// Configured Ascension tier (`A0`–`A20`).
+        /// Configured Ascension tier (`A0`-`A20`).
         ascension: u8,
         /// Configured spoiler tier.
         spoiler_tier: SpoilerTier,
@@ -129,7 +131,7 @@ pub enum RunEvent {
 pub struct RunSnapshot {
     /// Original run seed.
     pub seed: u64,
-    /// Ascension tier (`A0`–`A20`).
+    /// Ascension tier (`A0`-`A20`).
     pub ascension: AscensionLevel,
     /// Spoiler horizon governing displayed path names and occurrences.
     pub spoiler_tier: SpoilerTier,
@@ -192,7 +194,7 @@ pub struct DivergentRunState {
     pub seed: u64,
     /// Embedded SplitMix64 RNG advanced only by deterministic run actions.
     pub rng: SplitMix64,
-    /// Validated Ascension level (`A0`–`A20`).
+    /// Validated Ascension level (`A0`-`A20`).
     pub ascension: AscensionLevel,
     /// Spoiler horizon controlling displayed labels and allowed occurrences.
     pub spoiler_tier: SpoilerTier,
@@ -233,8 +235,9 @@ impl DivergentRunState {
         equations: Vec<DivergentEquation>,
     ) -> Self {
         let mods = ascension.modifiers();
-        let start_fragments_i32 = i32::try_from(DEFAULT_STARTING_FRAGMENTS).unwrap_or(i32::MAX)
-            + mods.starting_fragments_delta;
+        let start_fragments_i32 = i32::try_from(DEFAULT_STARTING_FRAGMENTS)
+            .unwrap_or(i32::MAX)
+            .saturating_add(mods.starting_fragments_delta);
         let fragments = u32::try_from(start_fragments_i32.max(0)).unwrap_or(0);
 
         let mut state = Self {
@@ -708,6 +711,13 @@ impl DivergentRunState {
     }
 
     fn apply_occurrence_outcome(&mut self, outcome: &OccurrenceOutcome) {
+        self.apply_occurrence_outcome_inner(outcome, 0);
+    }
+
+    fn apply_occurrence_outcome_inner(&mut self, outcome: &OccurrenceOutcome, depth: usize) {
+        if depth > MAX_OUTCOME_DEPTH {
+            return;
+        }
         match outcome {
             OccurrenceOutcome::GrantFragments(amount) => {
                 self.fragments = self.fragments.saturating_add(*amount);
@@ -812,7 +822,7 @@ impl DivergentRunState {
             }
             OccurrenceOutcome::Composite(items) => {
                 for item in items {
-                    self.apply_occurrence_outcome(item);
+                    self.apply_occurrence_outcome_inner(item, depth.saturating_add(1));
                 }
             }
             OccurrenceOutcome::Nothing => {}

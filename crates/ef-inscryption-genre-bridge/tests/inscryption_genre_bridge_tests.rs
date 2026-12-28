@@ -447,3 +447,68 @@ fn showcase_and_showcase_json_verify_all_subsystems_and_round_trip() {
         serde_json::from_str(&json).expect("deserialize showcase json");
     assert_eq!(parsed, r1);
 }
+
+#[test]
+fn genre_nodes_matrix_errors_and_showcase_json_are_ascii_only() {
+    for node in GenreNode::ALL {
+        assert!(node.slug().is_ascii());
+        assert!(node.label().is_ascii());
+    }
+
+    let matrix_json = serde_json::to_string_pretty(&transition_matrix()).expect("matrix json");
+    assert!(matrix_json.is_ascii());
+
+    let errors = [
+        GenreBridgeError::IllegalTransition {
+            from: GenreNode::TutorialCoach,
+            to: GenreNode::RoguelikeStsMap,
+        },
+        GenreBridgeError::DormantEntrypointBlocked {
+            from: GenreNode::TabletopMtgDuel,
+            target: GenreNode::ClinicMinigame,
+        },
+        GenreBridgeError::TransitionInterrupted {
+            from: GenreNode::TabletopMtgDuel,
+            to: GenreNode::Stage3dActedPlay,
+            stage: "audio_stem_handoff".to_owned(),
+            rolled_back: true,
+        },
+    ];
+    for err in errors {
+        let msg = err.to_string();
+        assert!(msg.is_ascii(), "error display must be ASCII-only: {msg}");
+    }
+
+    let showcase_json = run_inscryption_genre_bridge_showcase_json().expect("showcase json");
+    assert!(showcase_json.is_ascii());
+}
+
+#[test]
+fn showcase_and_router_snapshots_are_byte_identical_and_deterministic() {
+    let json_1 = run_inscryption_genre_bridge_showcase_json().expect("showcase json 1");
+    let json_2 = run_inscryption_genre_bridge_showcase_json().expect("showcase json 2");
+    assert_eq!(json_1, json_2);
+    assert!(json_1.is_ascii());
+
+    let parsed: InscryptionGenreBridgeReport =
+        serde_json::from_str(&json_1).expect("deserialize showcase");
+    let json_3 = serde_json::to_string_pretty(&parsed).expect("re-serialize showcase");
+    assert_eq!(json_3, json_1);
+
+    let mut router =
+        GenreRouter::new("stelle", DEFAULT_BRIDGE_SEED, GenreNode::TutorialCoach).expect("router");
+    let _ = router
+        .execute_active_mode_script()
+        .expect("tutorial script");
+    let _ = router
+        .transition_to(GenreNode::TabletopMtgDuel)
+        .expect("to duel");
+    let snap = router.capture_snapshot();
+    let snap_json_1 = serde_json::to_string_pretty(&snap).expect("serialize snapshot");
+    assert!(snap_json_1.is_ascii());
+    let snap_rt: ef_inscryption_genre_bridge::GenreSnapshot =
+        serde_json::from_str(&snap_json_1).expect("deserialize snapshot");
+    let snap_json_2 = serde_json::to_string_pretty(&snap_rt).expect("re-serialize snapshot");
+    assert_eq!(snap_json_1, snap_json_2);
+    assert!(snap_rt.verify_digest());
+}

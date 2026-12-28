@@ -112,7 +112,7 @@ fn showcase_commands() -> Vec<ReplayCommand> {
 }
 
 /// Executes a deterministic end-to-end showcase across all twelve Paths,
-/// 3-tier Equations, Curios, branching Occurrences, Ascension `A0`–`A20`,
+/// 3-tier Equations, Curios, branching Occurrences, Ascension `A0`-`A20`,
 /// and SplitMix64 replay parity.
 #[must_use]
 pub fn run_divergent_universe_showcase() -> DivergentUniverseShowcase {

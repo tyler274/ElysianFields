@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod achievements;
+pub mod lapidary_and_draft_tracks;
 pub mod mastery;
 pub mod quest_progress_and_reward_claim_bounds;
 pub mod quests;
@@ -18,6 +19,15 @@ use thiserror::Error;
 pub use achievements::{
     AchievementCategory, AchievementDefinition, AchievementState, AchievementUnlock,
     default_achievement_catalog,
+};
+pub use lapidary_and_draft_tracks::{
+    DraftMilestone, DraftMilestoneKind, INTAGLIO_XP_PER_LEVEL, IntaglioMasteryTier,
+    IntaglioRewardKind, LapidaryDraftProgressionState, LapidaryQuest, LapidaryQuestCadence,
+    LapidaryQuestKind, LapidaryTrackError, LapidaryTrackEvent, LearnedDesignReward,
+    MAX_INTAGLIO_MASTERY_LEVEL, SpectacleAchievement, SpectacleAchievementKind, apply_xp_monotonic,
+    competitive_power_bonus_bps, default_draft_and_pod_milestones, default_intaglio_mastery_track,
+    default_lapidary_daily_quests, default_lapidary_weekly_quests, default_spectacle_achievements,
+    mastery_level_for_xp, reward_gates_starter_deck,
 };
 pub use mastery::{
     MAX_MASTERY_LEVEL, MasteryLane, MasteryReward, MasteryTier, MasteryTrackState, XP_PER_LEVEL,
@@ -39,29 +49,8 @@ pub use store::{
     showcase_quests_mastery_pass, showcase_quests_mastery_pass_json,
 };
 
-const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV1A_64_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Computes a deterministic 64-bit FNV-1a digest over the provided bytes.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_64_OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-    hash
-}
-
-/// Extends an in-progress 64-bit FNV-1a digest with additional bytes.
-#[must_use]
-pub fn fnv1a_64_update(mut hash: u64, bytes: &[u8]) -> u64 {
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a helpers re-exported from `ef-core`.
+pub use ef_core::digest::{fnv1a_64, fnv1a_64_update};
 
 /// Reward currency and progression balances tracked on a player profile.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

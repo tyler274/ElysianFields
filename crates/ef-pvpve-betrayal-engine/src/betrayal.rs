@@ -90,6 +90,22 @@ pub fn derive_secret_token(session_id: &str, player: PlayerId, seed: u64) -> Str
     format!("raccoon-{hash:016x}")
 }
 
+fn has_control_or_invisible(text: &str) -> bool {
+    text.chars().any(|ch| {
+        ch.is_control()
+            || matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    })
+}
+
 /// Arms a secret Trashy Raccoon betrayal plan for `plan.betrayer`.
 ///
 /// Fails closed if the lobby is `PureCoOpOnly`, the session is terminal, the seat is missing
@@ -127,7 +143,7 @@ pub fn arm_betrayal_plan(
     }
 
     let token = secret_token.into();
-    if token.is_empty() {
+    if token.trim().is_empty() || has_control_or_invisible(&token) {
         return Err(RaidError::InvalidSecretToken { player_id });
     }
 

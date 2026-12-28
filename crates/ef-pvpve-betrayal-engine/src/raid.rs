@@ -359,9 +359,23 @@ impl PvPvERaidSession {
 
         let seat_count_u32 = u32::try_from(count).unwrap_or(u32::MAX);
         let initial_total_gold = seat_count_u32
-            .saturating_mul(starting_gold)
-            .saturating_add(initial_team_vault);
-        let initial_total_shards = seat_count_u32.saturating_mul(DEFAULT_SHARD_POOL_PER_SEAT);
+            .checked_mul(starting_gold)
+            .and_then(|seat_sum| seat_sum.checked_add(initial_team_vault))
+            .ok_or_else(|| RaidError::EconomyConservationViolation {
+                resource: "gold",
+                expected: u64::from(u32::MAX),
+                actual: u64::from(seat_count_u32)
+                    .saturating_mul(u64::from(starting_gold))
+                    .saturating_add(u64::from(initial_team_vault)),
+            })?;
+        let initial_total_shards = seat_count_u32
+            .checked_mul(DEFAULT_SHARD_POOL_PER_SEAT)
+            .ok_or_else(|| RaidError::EconomyConservationViolation {
+                resource: "shards",
+                expected: u64::from(u32::MAX),
+                actual: u64::from(seat_count_u32)
+                    .saturating_mul(u64::from(DEFAULT_SHARD_POOL_PER_SEAT)),
+            })?;
 
         let boss_max_hp = boss_plan.max_hp;
         let boss_hp = i32::try_from(boss_max_hp).unwrap_or(i32::MAX);
@@ -433,6 +447,13 @@ impl PvPvERaidSession {
                 action: "contribute_to_vault",
             });
         }
+        let next_vault = self.team_vault_gold.checked_add(amount).ok_or(
+            RaidError::EconomyConservationViolation {
+                resource: "gold",
+                expected: u64::from(self.initial_total_gold),
+                actual: u64::from(self.team_vault_gold).saturating_add(u64::from(amount)),
+            },
+        )?;
         let seat = self
             .seats
             .get_mut(&player_id)
@@ -448,7 +469,7 @@ impl PvPvERaidSession {
             });
         }
         seat.personal_gold -= amount;
-        self.team_vault_gold = self.team_vault_gold.saturating_add(amount);
+        self.team_vault_gold = next_vault;
         Ok(self.team_vault_gold)
     }
 

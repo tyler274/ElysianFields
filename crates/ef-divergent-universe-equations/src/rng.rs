@@ -4,52 +4,32 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-const SPLITMIX_INCREMENT: u64 = 0x9e37_79b9_7f4a_7c15;
-const SPLITMIX_MIX_1: u64 = 0xbf58_476d_1ce4_e5b9;
-const SPLITMIX_MIX_2: u64 = 0x94d0_49bb_1331_11eb;
-const DIGEST_INIT: u64 = 0xcbf2_9ce4_8422_2325;
+use ef_core::digest::FNV1A_OFFSET_BASIS_64;
+use ef_core::prng::SPLITMIX_INCREMENT;
+pub use ef_core::prng::mix64;
 const BASIS_POINTS_SCALE: u64 = 10_000;
 
-/// Single SplitMix64 finalizer step shared by RNG output and digest folding.
-#[must_use]
-pub const fn mix64(mut value: u64) -> u64 {
-    value = (value ^ (value >> 30)).wrapping_mul(SPLITMIX_MIX_1);
-    value = (value ^ (value >> 27)).wrapping_mul(SPLITMIX_MIX_2);
-    value ^ (value >> 31)
-}
+/// Canonical `SplitMix64` generator re-exported from `ef-core`.
+pub use ef_core::prng::SplitMix64;
 
-/// Deterministic SplitMix64 generator embedded inside run state so snapshots
-/// and replays reproduce identical rolls across native and `wasm32` targets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    /// Creates a new generator initialized from `seed`.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Returns the internal generator state for diagnostics or snapshots.
-    #[must_use]
-    pub const fn state(self) -> u64 {
-        self.state
-    }
-
-    /// Advances the generator and returns the next 64-bit output.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(SPLITMIX_INCREMENT);
-        mix64(self.state)
-    }
-
+/// Bias-free range, basis-point, and shuffle helpers over [`SplitMix64`].
+pub trait SplitMixExt {
     /// Returns a bias-free index in `0..upper_exclusive`.
     ///
     /// # Panics
     ///
     /// Panics when `upper_exclusive` is zero.
-    pub fn gen_range(&mut self, upper_exclusive: usize) -> usize {
+    fn gen_range(&mut self, upper_exclusive: usize) -> usize;
+
+    /// Rolls a deterministic basis-point value in `0..10_000`.
+    fn roll_bps(&mut self) -> u32;
+
+    /// Shuffles `items` in place with the Fisher-Yates algorithm.
+    fn shuffle<T>(&mut self, items: &mut [T]);
+}
+
+impl SplitMixExt for SplitMix64 {
+    fn gen_range(&mut self, upper_exclusive: usize) -> usize {
         assert!(
             upper_exclusive > 0,
             "SplitMix64::gen_range upper bound must be non-zero"
@@ -59,25 +39,22 @@ impl SplitMix64 {
         loop {
             let value = self.next_u64();
             if value >= threshold {
-                return usize::try_from(value % bound).expect("modulo result fits in usize");
+                return usize::try_from(value % bound).unwrap_or(0);
             }
         }
     }
 
-    /// Rolls a deterministic basis-point value in `0..10_000`.
-    pub fn roll_bps(&mut self) -> u32 {
+    fn roll_bps(&mut self) -> u32 {
         let threshold = BASIS_POINTS_SCALE.wrapping_neg() % BASIS_POINTS_SCALE;
         loop {
             let value = self.next_u64();
             if value >= threshold {
-                return u32::try_from(value % BASIS_POINTS_SCALE)
-                    .expect("basis point roll fits in u32");
+                return u32::try_from(value % BASIS_POINTS_SCALE).unwrap_or(0);
             }
         }
     }
 
-    /// Shuffles `items` in place with the Fisher-Yates algorithm.
-    pub fn shuffle<T>(&mut self, items: &mut [T]) {
+    fn shuffle<T>(&mut self, items: &mut [T]) {
         for i in (1..items.len()).rev() {
             let j = self.gen_range(i + 1);
             items.swap(i, j);
@@ -94,7 +71,7 @@ impl ReplayDigest {
     /// Returns the initial digest seeded with `run_seed`.
     #[must_use]
     pub const fn new(run_seed: u64) -> Self {
-        Self(mix64(DIGEST_INIT ^ run_seed))
+        Self(mix64(FNV1A_OFFSET_BASIS_64 ^ run_seed))
     }
 
     /// Returns the raw 64-bit digest value.

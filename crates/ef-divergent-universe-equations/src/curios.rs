@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::paths::PathId;
 use crate::rng::SplitMix64;
+use crate::rng::SplitMixExt;
 
 /// Strongly typed identifier for a Curio relic.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

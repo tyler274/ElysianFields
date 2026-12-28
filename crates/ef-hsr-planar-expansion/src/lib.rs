@@ -5,12 +5,26 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod catalog_integrity_audit;
+pub mod metadata;
 pub mod sets;
 
 pub use catalog::{
     ExpansionAuditReport, ExpansionError, build_hsr_planar_expansion, cards_for_set,
     filter_cards_for_book, run_hsr_planar_expansion_showcase, to_factory_blueprints,
     validate_expansion_against_base,
+};
+pub use catalog_integrity_audit::{
+    MAX_BOUNDED_BOOK_GATE, MAX_BOUNDED_MANA_VALUE, MAX_ORNAMENT_STAT_ABS, MIN_BOUNDED_BOOK_GATE,
+    PLANAR_AUDIT_KANI_HARNESS_COUNT, PlanarCatalogIntegrityReport, PlanarIntegrityViolation,
+    PlanarOrnamentAuditReport, PlanarOrnamentEntry, WUBRG_BIT_B, WUBRG_BIT_G, WUBRG_BIT_R,
+    WUBRG_BIT_U, WUBRG_BIT_W, WUBRG_MASK_ALL, audit_planar_expansion_catalog,
+    audit_planar_ornaments, color_identity_code_to_mask, is_bounded_card_stats,
+    is_valid_wubrg_mask, scrub_planar_text,
+};
+pub use metadata::{
+    ExpansionBalanceSummary, ExpansionCardMetadata, analyze_expansion_balance,
+    build_expansion_metadata, card_metadata,
 };
 pub use sets::{
     CARDS_PER_EXPANSION_SET, ExpansionCardRecord, ExpansionSetCode, TOTAL_EXPANSION_CARDS, aec_set,
@@ -327,5 +341,77 @@ mod tests {
         let decoded_report: ExpansionAuditReport =
             serde_json::from_str(&report_json).expect("deserialize report");
         assert_eq!(report, decoded_report);
+    }
+
+    #[test]
+    fn all_cards_errors_and_snapshots_are_ascii_only_and_deterministic() {
+        let cards_a = build_hsr_planar_expansion();
+        let cards_b = build_hsr_planar_expansion();
+        assert_eq!(cards_a, cards_b);
+
+        for set_code in ExpansionSetCode::ALL {
+            assert!(set_code.as_code().is_ascii());
+            assert!(set_code.id_prefix().is_ascii());
+            assert!(set_code.label().is_ascii());
+        }
+
+        for card in &cards_a {
+            for (field, value) in [
+                ("card_id", card.card_id.as_str()),
+                ("name", card.name.as_str()),
+                ("mana_cost", card.mana_cost.as_str()),
+                ("type_line", card.type_line.as_str()),
+                ("path_tag", card.path_tag.as_str()),
+                ("rules_text", card.rules_text.as_str()),
+            ] {
+                assert!(
+                    value.is_ascii(),
+                    "non-ASCII in {} field {field}: {value:?}",
+                    card.card_id
+                );
+            }
+        }
+
+        let errors = [
+            ExpansionError::DuplicateCardId {
+                card_id: "blb-001".to_owned(),
+                source_name: "internal".to_owned(),
+            },
+            ExpansionError::EmptyField {
+                card_id: "blb-001".to_owned(),
+                field: "rules_text".to_owned(),
+            },
+            ExpansionError::MissingPathTag {
+                card_id: "blb-001".to_owned(),
+            },
+            ExpansionError::InvalidManaCost {
+                card_id: "blb-001".to_owned(),
+                reason: "invalid".to_owned(),
+            },
+            ExpansionError::InvalidSpoilerGate {
+                card_id: "blb-001".to_owned(),
+                gate: 5,
+            },
+            ExpansionError::SpoilerFirewallBreach {
+                card_id: "blb-001".to_owned(),
+                field: "name".to_owned(),
+            },
+        ];
+        for err in errors {
+            let msg = err.to_string();
+            assert!(msg.is_ascii(), "non-ASCII error: {msg}");
+        }
+
+        let cards_json_a = serde_json::to_string(&cards_a).expect("cards json a");
+        let cards_json_b = serde_json::to_string(&cards_b).expect("cards json b");
+        assert!(cards_json_a.is_ascii());
+        assert_eq!(cards_json_a, cards_json_b);
+
+        let report_a = run_hsr_planar_expansion_showcase();
+        let report_b = run_hsr_planar_expansion_showcase();
+        let report_json_a = serde_json::to_string(&report_a).expect("report json a");
+        let report_json_b = serde_json::to_string(&report_b).expect("report json b");
+        assert!(report_json_a.is_ascii());
+        assert_eq!(report_json_a, report_json_b);
     }
 }

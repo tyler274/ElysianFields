@@ -2,8 +2,10 @@
 #![forbid(unsafe_code)]
 
 pub mod betrayal;
+pub mod betrayal_escrow_safety;
 pub mod raid;
 pub mod resolution;
+pub mod satchel_hook;
 
 use ef_mtg_rules::PlayerId;
 use ef_roguelike_pvpve::{BetrayalLobbyRule, DEFAULT_EXTRACTION_STASH_TARGET};
@@ -14,6 +16,13 @@ pub use betrayal::{
     MAX_LOOT_HEIST_PCT, MIN_LOOT_HEIST_PCT, arm_betrayal_plan, derive_secret_token,
     trigger_raccoon_betrayal,
 };
+pub use betrayal_escrow_safety::{
+    BETRAYAL_ESCROW_KANI_HARNESS_COUNT, BETRAYAL_REPUTATION_PENALTY, DEFAULT_STARTING_REPUTATION,
+    ESCROW_SEAT_COUNT, EscrowLootResult, EscrowSettlementError, EscrowSlotClass,
+    PodEscrowSettlementReceipt, SeatEscrowLedger, SeatExtractionOutcome, check_unanimous_ante_gate,
+    compute_escrow_settlement_digest, count_ante_opt_ins, resolve_loot_attempt_pure,
+    settle_pod_betrayal_escrow, settle_seat_escrow_pure,
+};
 pub use raid::{
     DEFAULT_BASE_BOSS_HP, DEFAULT_BASE_BOSS_TOUGHNESS, DEFAULT_INITIAL_TEAM_VAULT, DEFAULT_SEAT_HP,
     DEFAULT_SEAT_STARTING_GOLD, DEFAULT_SHARD_POOL_PER_SEAT, DamageOutcome, DamageTarget,
@@ -23,6 +32,9 @@ pub use raid::{
 pub use resolution::{
     BADGE_ARCH_RACCOON, BADGE_BOUNTY_HUNTER, BADGE_LOYAL_TRAILBLAZER, BADGE_TRASH_CAN_SURVIVOR,
     PlayerPayout, RaidPayoutReport, settle_raid,
+};
+pub use satchel_hook::{
+    BetrayalSatchelTransfer, settle_raid_extractions, trigger_raccoon_betrayal_with_satchels,
 };
 
 /// Deterministic end-to-end report produced by [`simulate_pvpve_raccoon_betrayal`].

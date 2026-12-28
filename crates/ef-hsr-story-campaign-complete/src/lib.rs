@@ -1,4 +1,4 @@
-//! Complete Book 1–5B (`v1.0`–`v4.8`) story campaign, 51-act stage-play progression,
+//! Complete Book 1-5B (`v1.0`-`v4.8`) story campaign, 51-act stage-play progression,
 //! strict Spoiler Firewall, 416-card planar linkage, and fail-closed audio/theater bridge.
 //!
 //! Pure-Rust, `#![forbid(unsafe_code)]`, deterministic, `serde`-serializable, and `wasm32`-clean.
@@ -7,6 +7,7 @@
 
 pub mod campaign_catalog;
 pub mod progression_and_spoiler;
+pub mod stage_atmosphere_director;
 pub mod theater_audio_bridge;
 
 pub use campaign_catalog::{
@@ -16,7 +17,7 @@ pub use campaign_catalog::{
     TOTAL_STAGE_PLAY_ACTS, VolumeKind, build_campaign_catalog,
 };
 use ef_audio_director::{DistributionProfile, MusicState};
-use ef_stage3d_theater_player::{FNV1A_OFFSET_BASIS, FNV1A_PRIME};
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, FNV1A_PRIME_64};
 use ef_voice_cast_bridge::{OfflineVoiceManifest, PronunciationLexicon};
 pub use progression_and_spoiler::{
     ActCompletionOutcome, CampaignProgressionState, LATE_V4_FORBIDDEN_ALIAS_HASH,
@@ -24,6 +25,18 @@ pub use progression_and_spoiler::{
     check_volume_metadata_spoiler_safe, contains_forbidden_token_hash, fnv1a_lower_str,
 };
 use serde::{Deserialize, Serialize};
+pub use stage_atmosphere_director::{
+    MAX_THUNDER_DISTANCE_M, STAGE_ATMOSPHERE_KANI_HARNESS_COUNT, STAGE_BPS_SCALE,
+    STAGE_MAX_RT60_MS, STAGE_MIN_RT60_MS, STAGE_REDUCED_MOTION_MAX_DELTA_BPS,
+    STAGE_REDUCED_MOTION_MAX_FLASH_BPS, STAGE_REDUCED_MOTION_MIN_COOLDOWN_MS,
+    STAGE_SPEED_OF_SOUND_MPS, StageAcousticMaterial, StageAtmosphereBundle,
+    StageRoomAcousticProfile, StageThunderCue, StageWeatherPreset, StageWeatherProfile,
+    StoryWorldStage, acoustics_for_stage, check_stage_firewall_and_acoustics,
+    check_stage_thunder_bounds, compute_stage_thunder_cue, resolve_all_stage_atmospheres,
+    resolve_stage_atmosphere_bundle, resolve_stage_narrator_voice_id,
+    sanitize_stage_caption_for_book, select_stage_for_act, text_passes_stage_spoiler_firewall,
+    weather_for_stage,
+};
 pub use theater_audio_bridge::{
     BossBridgeBinding, compile_all_boss_bindings, compile_boss_bridge_binding,
     probe_unbacked_commercial_block, report_is_fail_closed_blocked, verify_theater_player_baseline,
@@ -234,13 +247,9 @@ pub struct StoryCampaignCompleteReport {
     pub campaign_digest: u64,
 }
 
-fn fnv1a_update_str(mut hash: u64, text: &str) -> u64 {
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash ^= 0xff;
-    hash.wrapping_mul(FNV1A_PRIME)
+fn mix_delimited_str(hash: u64, text: &str) -> u64 {
+    let h = ef_core::digest::fnv1a_64_update(hash, text.as_bytes());
+    ef_core::digest::fnv1a_64_update(h, &[0xff])
 }
 
 fn compute_campaign_digest(
@@ -248,28 +257,28 @@ fn compute_campaign_digest(
     state: &CampaignProgressionState,
     commercial_bindings: &[BossBridgeBinding],
 ) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
+    let mut hash = FNV1A_OFFSET_BASIS_64;
     for vol in &catalog.volumes {
-        hash = fnv1a_update_str(hash, &vol.volume_id);
+        hash = mix_delimited_str(hash, &vol.volume_id);
         for act in &vol.acts {
-            hash = fnv1a_update_str(hash, &act.act_id);
+            hash = mix_delimited_str(hash, &act.act_id);
         }
     }
     for card in &catalog.cards {
-        hash = fnv1a_update_str(hash, &card.card_id);
+        hash = mix_delimited_str(hash, &card.card_id);
     }
     for binding in commercial_bindings {
-        hash = fnv1a_update_str(hash, &binding.act_id);
+        hash = mix_delimited_str(hash, &binding.act_id);
         hash ^= binding.vfx_cinematic_duration_ms;
-        hash = hash.wrapping_mul(FNV1A_PRIME);
+        hash = hash.wrapping_mul(FNV1A_PRIME_64);
     }
     hash ^= u64::from(state.total_xp_awarded);
-    hash = hash.wrapping_mul(FNV1A_PRIME);
+    hash = hash.wrapping_mul(FNV1A_PRIME_64);
     hash ^= state.unlocked_card_ids.len() as u64;
-    hash.wrapping_mul(FNV1A_PRIME)
+    hash.wrapping_mul(FNV1A_PRIME_64)
 }
 
-/// Executes the complete deterministic Book 1–5B (`v1.0`–`v4.8`) campaign showcase,
+/// Executes the complete deterministic Book 1-5B (`v1.0`-`v4.8`) campaign showcase,
 /// verifying 7 main books, 16 novellas, 51 stage-play acts, 416 unique planar cards,
 /// strict Spoiler Firewall enforcement, replayability, boss-phase music/VFX bridges,
 /// `0 ms` theater skip latency, and fail-closed Commercial voice licensing.
@@ -306,7 +315,7 @@ pub fn run_story_campaign_complete_showcase() -> StoryCampaignCompleteReport {
     let commercial_fallback_substitutions: usize = commercial_bindings
         .iter()
         .map(|binding| binding.commercial_fallback_count)
-        .sum();
+        .fold(0_usize, usize::saturating_add);
     let unbacked_probe = probe_unbacked_commercial_block();
     let unbacked_clone_blocked_fail_closed = report_is_fail_closed_blocked(&unbacked_probe);
 
@@ -329,13 +338,13 @@ pub fn run_story_campaign_complete_showcase() -> StoryCampaignCompleteReport {
         .iter()
         .filter(|vol| vol.kind == VolumeKind::MainBook)
         .map(|vol| vol.acts.len())
-        .sum();
+        .fold(0_usize, usize::saturating_add);
     let novella_act_count: usize = catalog
         .volumes
         .iter()
         .filter(|vol| vol.kind == VolumeKind::Novella)
         .map(|vol| vol.acts.len())
-        .sum();
+        .fold(0_usize, usize::saturating_add);
 
     let campaign_digest = compute_campaign_digest(&catalog, &progression, &commercial_bindings);
 

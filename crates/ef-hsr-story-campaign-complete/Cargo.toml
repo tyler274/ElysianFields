@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-audio-director.workspace = true
 ef-hsr-planar-expansion.workspace = true
 ef-hsr-sets.workspace = true

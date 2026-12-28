@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ef_stage3d_theater_player::{FNV1A_OFFSET_BASIS, FNV1A_PRIME, volume_book_ordinal};
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
+use ef_core::spoiler_norm::{contains_gated_spoiler, normalize_spoiler_scan_key};
+use ef_stage3d_theater_player::volume_book_ordinal;
 use serde::{Deserialize, Serialize};
 
 use crate::CampaignCompleteError;
@@ -18,21 +20,25 @@ pub const LATE_V4_FORBIDDEN_ALIAS_HASH: u64 = 0x7fe0_536e_9163_3bb8;
 /// Computes the case-insensitive 64-bit FNV-1a digest of an ASCII-lowercased string.
 #[must_use]
 pub fn fnv1a_lower_str(text: &str) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
+    let mut hash = FNV1A_OFFSET_BASIS_64;
     for byte in text.bytes() {
         let lower = byte.to_ascii_lowercase();
-        hash ^= u64::from(lower);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
+        hash = fnv1a_64_update(hash, &[lower]);
     }
     hash
 }
 
-/// Checks whether any normalized word or underscore-joined identifier segment in `text`
-/// matches a hash inside `forbidden_hashes`.
+/// Checks whether any normalized word, confusable-folded scan key, or underscore-joined
+/// identifier segment in `text` matches a hash inside `forbidden_hashes` or the canonical
+/// `ef_core::spoiler_norm` gated v4.x entity check.
 #[must_use]
 pub fn contains_forbidden_token_hash(text: &str, forbidden_hashes: &[u64]) -> bool {
     if forbidden_hashes.is_empty() {
         return false;
+    }
+
+    if forbidden_hashes.contains(&LATE_V4_FORBIDDEN_ALIAS_HASH) && contains_gated_spoiler(text, 0) {
+        return true;
     }
 
     // Check full underscore/alphanumeric identifiers (catches generic fixture tokens like
@@ -50,11 +56,13 @@ pub fn contains_forbidden_token_hash(text: &str, forbidden_hashes: &[u64]) -> bo
         }
     }
 
-    false
+    // Also compare confusable-folded scan key for non-ASCII homoglyph obfuscations.
+    let folded = normalize_spoiler_scan_key(text);
+    !folded.is_empty() && forbidden_hashes.contains(&fnv1a_lower_str(&folded))
 }
 
 /// Verifies that a volume's reader-facing metadata contains zero restricted late-version
-/// entity aliases whenever `volume.spoiler_tier <= 4` (Books 1–4B and early novellas).
+/// entity aliases whenever `volume.spoiler_tier <= 4` (Books 1-4B and early novellas).
 ///
 /// # Errors
 /// Returns [`CampaignCompleteError::SpoilerAliasLeak`] on the first offending field.
@@ -71,6 +79,7 @@ pub fn check_volume_metadata_spoiler_safe(
     hashes.extend_from_slice(extra_forbidden_hashes);
 
     for (field, value) in [
+        ("volume_id", volume.volume_id.as_str()),
         ("title", volume.title.as_str()),
         ("synopsis", volume.synopsis.as_str()),
         ("boss_name", volume.boss_name.as_str()),
@@ -84,6 +93,12 @@ pub fn check_volume_metadata_spoiler_safe(
     }
 
     for act in &volume.acts {
+        if contains_forbidden_token_hash(&act.act_id, &hashes) {
+            return Err(CampaignCompleteError::SpoilerAliasLeak {
+                volume_id: volume.volume_id.clone(),
+                field: format!("act:{}:act_id", act.act_id),
+            });
+        }
         if contains_forbidden_token_hash(&act.title, &hashes) {
             return Err(CampaignCompleteError::SpoilerAliasLeak {
                 volume_id: volume.volume_id.clone(),
@@ -97,6 +112,14 @@ pub fn check_volume_metadata_spoiler_safe(
                 volume_id: volume.volume_id.clone(),
                 field: format!("act:{}:boss_name", act.act_id),
             });
+        }
+        for speaker in &act.speaker_cast {
+            if contains_forbidden_token_hash(speaker, &hashes) {
+                return Err(CampaignCompleteError::SpoilerAliasLeak {
+                    volume_id: volume.volume_id.clone(),
+                    field: format!("act:{}:speaker_cast", act.act_id),
+                });
+            }
         }
     }
 
@@ -241,6 +264,20 @@ impl CampaignProgressionState {
         Ok(state)
     }
 
+    /// Atomically resets campaign progression back to a fresh Book 1 state.
+    ///
+    /// # Errors
+    /// Returns [`CampaignCompleteError`] without modifying `self` if Book 1 metadata
+    /// violates the Spoiler Firewall.
+    pub fn reset_to_book_one(
+        &mut self,
+        catalog: &CampaignCatalog,
+    ) -> Result<(), CampaignCompleteError> {
+        let fresh = Self::new_book_one(catalog)?;
+        *self = fresh;
+        Ok(())
+    }
+
     /// Inspects a volume's progression state, failing closed on unknown or future-book volumes.
     ///
     /// # Errors
@@ -281,7 +318,7 @@ impl CampaignProgressionState {
             .acts
             .iter()
             .map(|act| self.replay_counts.get(&act.act_id).copied().unwrap_or(0))
-            .sum();
+            .fold(0_u32, u32::saturating_add);
         let visible_card_count = volume
             .linked_card_ids
             .iter()
@@ -355,6 +392,25 @@ impl CampaignProgressionState {
             }
         }
 
+        // Pre-validate newly eligible downstream volumes before mutating state so a
+        // downstream Spoiler Firewall violation fails closed atomically.
+        let is_first_boss_clear = act.is_boss_act && !self.completed_acts.contains(&act.act_id);
+        let mut eligible_after_clear: Vec<&CampaignVolumeSpec> = Vec::new();
+        if is_first_boss_clear {
+            for candidate in &catalog.volumes {
+                if self.unlocked_volumes.contains(&candidate.volume_id) {
+                    continue;
+                }
+                let prereqs_met = candidate.prerequisite_volumes.iter().all(|prereq| {
+                    prereq == &volume.volume_id || self.completed_volumes.contains(prereq)
+                });
+                if prereqs_met {
+                    check_volume_metadata_spoiler_safe(candidate, &[])?;
+                    eligible_after_clear.push(candidate);
+                }
+            }
+        }
+
         let first_clear = self.completed_acts.insert(act.act_id.clone());
         let mut boss_defeated = false;
         let mut volume_completed = false;
@@ -369,26 +425,17 @@ impl CampaignProgressionState {
                 self.total_xp_awarded = self.total_xp_awarded.saturating_add(xp_awarded);
             }
 
-            // Recompute eligible downstream volumes after clearing this volume.
-            for candidate in &catalog.volumes {
-                if self.unlocked_volumes.contains(&candidate.volume_id) {
-                    continue;
+            // Unlock all pre-validated downstream volumes after clearing this volume.
+            for candidate in eligible_after_clear {
+                self.unlocked_volumes.insert(candidate.volume_id.clone());
+                newly_unlocked_volumes.push(candidate.volume_id.clone());
+                if candidate.book_ordinal > self.max_unlocked_book {
+                    self.max_unlocked_book = candidate.book_ordinal;
                 }
-                let prereqs_met = candidate
-                    .prerequisite_volumes
-                    .iter()
-                    .all(|prereq| self.completed_volumes.contains(prereq));
-                if prereqs_met {
-                    self.unlocked_volumes.insert(candidate.volume_id.clone());
-                    newly_unlocked_volumes.push(candidate.volume_id.clone());
-                    if candidate.book_ordinal > self.max_unlocked_book {
-                        self.max_unlocked_book = candidate.book_ordinal;
-                    }
-                    // Novellas unlock alongside their main book when prerequisites match.
-                    if candidate.kind == VolumeKind::MainBook {
-                        for card in catalog.visible_cards_for_book(self.max_unlocked_book) {
-                            self.unlocked_card_ids.insert(card.card_id.clone());
-                        }
+                // Novellas unlock alongside their main book when prerequisites match.
+                if candidate.kind == VolumeKind::MainBook {
+                    for card in catalog.visible_cards_for_book(self.max_unlocked_book) {
+                        self.unlocked_card_ids.insert(card.card_id.clone());
                     }
                 }
             }
@@ -482,23 +529,35 @@ impl CampaignProgressionState {
         for volume in &catalog.volumes {
             if volume.is_early_spoiler_firewalled() {
                 check_volume_metadata_spoiler_safe(volume, extra_forbidden_hashes)?;
-                early_volumes_checked += 1;
+                early_volumes_checked = early_volumes_checked.saturating_add(1);
             }
         }
 
-        let mut hashes = Vec::with_capacity(1 + extra_forbidden_hashes.len());
+        let mut hashes = Vec::with_capacity(1_usize.saturating_add(extra_forbidden_hashes.len()));
         hashes.push(LATE_V4_FORBIDDEN_ALIAS_HASH);
         hashes.extend_from_slice(extra_forbidden_hashes);
 
         for card in &catalog.cards {
             if card.spoiler_book_gate <= 4 {
+                if contains_forbidden_token_hash(&card.card_id, &hashes) {
+                    return Err(CampaignCompleteError::SpoilerAliasLeak {
+                        volume_id: format!("card:{}", card.card_id),
+                        field: "card_id".to_owned(),
+                    });
+                }
+                if contains_forbidden_token_hash(&card.set_code, &hashes) {
+                    return Err(CampaignCompleteError::SpoilerAliasLeak {
+                        volume_id: format!("card:{}", card.card_id),
+                        field: "set_code".to_owned(),
+                    });
+                }
                 if contains_forbidden_token_hash(&card.name, &hashes) {
                     return Err(CampaignCompleteError::SpoilerAliasLeak {
                         volume_id: format!("card:{}", card.card_id),
                         field: "name".to_owned(),
                     });
                 }
-                early_cards_checked += 1;
+                early_cards_checked = early_cards_checked.saturating_add(1);
             }
         }
 
