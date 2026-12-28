@@ -19,6 +19,31 @@ impl VisibleRange {
     }
 }
 
+fn sanitize_positive_min(value: f32, min: f32) -> f32 {
+    if value.is_finite() {
+        value.max(min)
+    } else {
+        min
+    }
+}
+
+fn sanitize_finite_nonneg(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+fn safe_mul_height(count: usize, row_height_px: f32) -> f32 {
+    let product = count as f32 * row_height_px;
+    if product.is_finite() {
+        product.max(0.0)
+    } else {
+        f32::MAX
+    }
+}
+
 /// Single-owner vertical virtualization window calculation shared by
 /// [`VirtualizedListView`] and [`VirtualizedTableView`].
 #[must_use]
@@ -29,9 +54,9 @@ pub fn compute_visible_range(
     row_height_px: f32,
     overscan_rows: usize,
 ) -> VisibleRange {
-    let safe_row_h = row_height_px.max(1.0);
-    let safe_viewport_h = viewport_height_px.max(safe_row_h);
-    let total_content_height_px = total_rows as f32 * safe_row_h;
+    let safe_row_h = sanitize_positive_min(row_height_px, 1.0);
+    let safe_viewport_h = sanitize_positive_min(viewport_height_px, safe_row_h);
+    let total_content_height_px = safe_mul_height(total_rows, safe_row_h);
 
     if total_rows == 0 {
         return VisibleRange {
@@ -43,11 +68,11 @@ pub fn compute_visible_range(
         };
     }
 
-    let max_scroll = (total_content_height_px - safe_viewport_h).max(0.0);
-    let clamped_scroll = scroll_offset_px.clamp(0.0, max_scroll);
+    let max_scroll = sanitize_finite_nonneg(total_content_height_px - safe_viewport_h);
+    let clamped_scroll = sanitize_finite_nonneg(scroll_offset_px).clamp(0.0, max_scroll);
 
     let first_visible = (clamped_scroll / safe_row_h).floor() as usize;
-    let visible_count = (safe_viewport_h / safe_row_h).ceil() as usize + 1;
+    let visible_count = ((safe_viewport_h / safe_row_h).ceil() as usize).saturating_add(1);
 
     let start_row = first_visible.saturating_sub(overscan_rows).min(total_rows);
     let end_row = first_visible
@@ -55,8 +80,8 @@ pub fn compute_visible_range(
         .saturating_add(overscan_rows)
         .min(total_rows);
 
-    let top_spacer_px = start_row as f32 * safe_row_h;
-    let bottom_spacer_px = (total_rows.saturating_sub(end_row)) as f32 * safe_row_h;
+    let top_spacer_px = safe_mul_height(start_row, safe_row_h);
+    let bottom_spacer_px = safe_mul_height(total_rows.saturating_sub(end_row), safe_row_h);
 
     VisibleRange {
         start_row,
@@ -91,8 +116,8 @@ impl VirtualizedListView {
         Self {
             total_rows,
             scroll_offset_px: 0.0,
-            viewport_height_px: viewport_height_px.max(1.0),
-            row_height_px: row_height_px.max(1.0),
+            viewport_height_px: sanitize_positive_min(viewport_height_px, 1.0),
+            row_height_px: sanitize_positive_min(row_height_px, 1.0),
             overscan_rows,
             focused_index: (total_rows > 0).then_some(0),
             selected_index: None,
@@ -123,17 +148,19 @@ impl VirtualizedListView {
     }
 
     pub fn set_viewport_height(&mut self, viewport_height_px: f32) {
-        self.viewport_height_px = viewport_height_px.max(1.0);
+        self.viewport_height_px = sanitize_positive_min(viewport_height_px, 1.0);
         self.clamp_scroll();
     }
 
     pub fn scroll_by(&mut self, delta_px: f32) {
-        self.scroll_offset_px += delta_px;
+        if delta_px.is_finite() {
+            self.scroll_offset_px = sanitize_finite_nonneg(self.scroll_offset_px) + delta_px;
+        }
         self.clamp_scroll();
     }
 
     pub fn scroll_to(&mut self, offset_px: f32) {
-        self.scroll_offset_px = offset_px;
+        self.scroll_offset_px = sanitize_finite_nonneg(offset_px);
         self.clamp_scroll();
     }
 
@@ -143,7 +170,7 @@ impl VirtualizedListView {
             return None;
         }
         let next = match self.focused_index {
-            Some(idx) => (idx + 1).min(self.total_rows - 1),
+            Some(idx) => idx.saturating_add(1).min(self.total_rows - 1),
             None => 0,
         };
         self.focused_index = Some(next);
@@ -212,9 +239,10 @@ impl VirtualizedListView {
     }
 
     fn clamp_scroll(&mut self) {
-        let max_scroll =
-            (self.total_rows as f32 * self.row_height_px - self.viewport_height_px).max(0.0);
-        self.scroll_offset_px = self.scroll_offset_px.clamp(0.0, max_scroll);
+        let total_height = safe_mul_height(self.total_rows, self.row_height_px);
+        let max_scroll = sanitize_finite_nonneg(total_height - self.viewport_height_px);
+        self.scroll_offset_px =
+            sanitize_finite_nonneg(self.scroll_offset_px).clamp(0.0, max_scroll);
     }
 }
 
@@ -271,7 +299,12 @@ impl VirtualizedTableView {
 
     #[must_use]
     pub fn total_width_px(&self) -> f32 {
-        self.columns.iter().map(|c| c.width_px.max(0.0)).sum()
+        let total: f32 = self
+            .columns
+            .iter()
+            .map(|c| sanitize_finite_nonneg(c.width_px))
+            .sum();
+        if total.is_finite() { total } else { f32::MAX }
     }
 
     #[must_use]
@@ -288,8 +321,16 @@ impl VirtualizedTableView {
     }
 
     pub fn scroll_horizontal_by(&mut self, delta_px: f32, viewport_width_px: f32) {
-        let max_x = (self.total_width_px() - viewport_width_px.max(1.0)).max(0.0);
-        self.horizontal_scroll_px = (self.horizontal_scroll_px + delta_px).clamp(0.0, max_x);
+        let max_x = sanitize_finite_nonneg(
+            self.total_width_px() - sanitize_positive_min(viewport_width_px, 1.0),
+        );
+        let base = sanitize_finite_nonneg(self.horizontal_scroll_px);
+        let next = if delta_px.is_finite() {
+            base + delta_px
+        } else {
+            base
+        };
+        self.horizontal_scroll_px = sanitize_finite_nonneg(next).clamp(0.0, max_x);
     }
 
     pub fn move_focus_next(&mut self) -> Option<usize> {

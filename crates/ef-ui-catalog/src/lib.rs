@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Shared Bevy `0.20.1` UI catalog serving both Curie Clinic and Curie Mobile.
 //!
 //! Provides WCAG 2.1 AA Light/Dark theme tokens, `ReducedMotion` & `IdleRedrawGate`,
@@ -7,6 +8,7 @@
 //! `ShortcutRouter`, and compile-time exhaustive 9-locale i18n strings.
 
 pub mod a11y;
+pub mod catalog_entry_and_contrast_bounds;
 pub mod composer;
 pub mod i18n;
 pub mod motion;
@@ -23,6 +25,14 @@ pub use a11y::{
     LivePoliteness, ModalScopeKind, NodeAvailability, NodeInteractivity, NodeVisibility,
     PoliteLiveQueue, ProjectedA11yNode, SelectionState, UnsupportedAriaRole,
 };
+pub use catalog_entry_and_contrast_bounds::{
+    CONTRAST_SCALE, CatalogUiBoundsError, DEFAULT_CATALOG_ENTRY_CAP, LUMINANCE_SCALE,
+    MAX_CATALOG_ENTRIES, MAX_CONTRAST_RATIO_X100, MAX_SWATCH_CHANNEL,
+    UI_CATALOG_BOUNDS_KANI_HARNESS_COUNT, WCAG_AA_LARGE_CONTRAST_X100,
+    WCAG_AA_NORMAL_CONTRAST_X100, clamp_catalog_entry_cap_pure, clamp_swatch_channel_pure,
+    clamp_swatch_color_pure, integer_contrast_ratio_x100_pure, integer_luminance_x10000_pure,
+    validate_catalog_entry_count_pure, validate_wcag_aa_contrast_pure,
+};
 pub use composer::{
     ComposerAction, ComposerOutcome, ComposerSurface, ImeCompositionState, MemoryTextAdapter,
     PlatformTextAdapter, SelectionRange, SoftKeyboardInsets, TextAdapterError,
@@ -38,7 +48,8 @@ pub use motion::{
 pub use plugin::{CatalogA11ySyncStatus, EfUiCatalogPlugin};
 pub use prefs::{
     DesktopOsFamily, DesktopPreferences, DesktopPrefsError, DesktopPrefsStore, DesktopZoom,
-    product_prefs_filename, resolve_desktop_prefs_path, resolve_prefs_dir_for_env,
+    MAX_DESKTOP_PREFS_BYTES, product_prefs_filename, resolve_desktop_prefs_path,
+    resolve_prefs_dir_for_env,
 };
 pub use shortcuts::{
     ActiveOverlay, EditingContext, FocusId, ModifierChord, OverlayKind, OverlayModality,
@@ -49,6 +60,7 @@ pub use theme::{
     ContrastAuditEntry, ContrastRequirement, ContrastViolation, SrgbColor, TextScale,
     TextScaleError, ThemeContrastPair, ThemeMode, ThemePairId, ThemeTokens, UiTheme,
     contrast_ratio, relative_luminance, verify_contrast_pairs, verify_theme_wcag_aa,
+    wcag_contrast_ratio_x100, wcag_relative_luminance_x10000,
 };
 pub use virtualized::{
     ColumnAlignment, TableColumn, VirtualizedListView, VirtualizedTableView, VisibleRange,

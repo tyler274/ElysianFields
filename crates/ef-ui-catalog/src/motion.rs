@@ -115,11 +115,11 @@ impl IdleRedrawGate {
     /// increments `idle_ticks_skipped` while keeping `frames_rendered` unchanged.
     pub fn consume_frame(&mut self) -> FrameDecision {
         if self.pending.is_empty() {
-            self.idle_ticks_skipped += 1;
+            self.idle_ticks_skipped = self.idle_ticks_skipped.saturating_add(1);
             return FrameDecision::SkipIdle;
         }
         let reasons = std::mem::take(&mut self.pending);
-        self.frames_rendered += 1;
+        self.frames_rendered = self.frames_rendered.saturating_add(1);
         FrameDecision::Render { reasons }
     }
 

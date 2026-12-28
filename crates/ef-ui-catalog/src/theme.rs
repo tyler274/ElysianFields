@@ -358,6 +358,18 @@ pub fn contrast_ratio(foreground: SrgbColor, background: SrgbColor) -> f64 {
     (lighter + 0.05) / (darker + 0.05)
 }
 
+/// Single-owner WCAG 2.1 sRGB-linearized relative luminance scaled to `0..=10_000`.
+#[must_use]
+pub fn wcag_relative_luminance_x10000(color: SrgbColor) -> u32 {
+    (relative_luminance(color) * 10_000.0).round() as u32
+}
+
+/// Single-owner WCAG 2.1 sRGB-linearized contrast ratio scaled to `100..=2_100`.
+#[must_use]
+pub fn wcag_contrast_ratio_x100(foreground: SrgbColor, background: SrgbColor) -> u32 {
+    (contrast_ratio(foreground, background) * 100.0).round() as u32
+}
+
 /// Verifies every pair in `pairs` meets WCAG 2.1 AA thresholds.
 pub fn verify_contrast_pairs(
     pairs: &[ThemeContrastPair],

@@ -374,20 +374,21 @@ impl A11yProjection {
         let mut seen_ids = HashSet::new();
         let mut key_counts: HashMap<&A11ySemanticKey, usize> = HashMap::new();
         let mut visible_ids = HashSet::new();
-        let mut interactive_nodes = 0;
+        let mut interactive_nodes = 0usize;
 
         for node in &self.nodes {
             if !seen_ids.insert(node.id) {
                 errors.push(A11yProjectionError::DuplicateNodeId { id: node.id });
             }
-            *key_counts.entry(&node.key).or_insert(0) += 1;
+            let count = key_counts.entry(&node.key).or_insert(0);
+            *count = count.saturating_add(1);
 
             if matches!(node.visibility, NodeVisibility::Visible) {
                 let _ = visible_ids.insert(node.id);
             }
 
             if matches!(node.interactivity, NodeInteractivity::Interactive) {
-                interactive_nodes += 1;
+                interactive_nodes = interactive_nodes.saturating_add(1);
                 if node.label.trim().is_empty() {
                     errors.push(A11yProjectionError::EmptyInteractiveLabel {
                         key: node.key.clone(),
@@ -673,6 +674,9 @@ impl Default for PoliteLiveQueue {
 }
 
 impl PoliteLiveQueue {
+    /// Upper bound on retained live-region announcement history.
+    pub const MAX_EMITTED_HISTORY: usize = 1024;
+
     #[must_use]
     pub const fn new(window: CoalescingWindow) -> Self {
         Self {
@@ -700,7 +704,7 @@ impl PoliteLiveQueue {
             }
             StreamBuffer::Buffering { text, chunks, .. } => {
                 text.push_str(chunk);
-                *chunks += 1;
+                *chunks = chunks.saturating_add(1);
             }
         }
         if self.should_flush(now_ms) {
@@ -790,9 +794,12 @@ impl PoliteLiveQueue {
         coalesced_chunks: usize,
     ) -> &LiveAnnouncement {
         let sequence = self.next_seq;
-        self.next_seq += 1;
+        self.next_seq = self.next_seq.saturating_add(1);
         if matches!(politeness, LivePoliteness::Polite) {
             self.last_polite_emit_ms = Some(now_ms);
+        }
+        if self.emitted.len() >= Self::MAX_EMITTED_HISTORY {
+            let _ = self.emitted.remove(0);
         }
         self.emitted.push(LiveAnnouncement {
             sequence,
