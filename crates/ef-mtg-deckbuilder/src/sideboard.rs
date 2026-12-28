@@ -177,7 +177,8 @@ fn pool_multiset(main: &[DeckEntry], side: &[DeckEntry]) -> BTreeMap<String, usi
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for entry in main.iter().chain(side.iter()) {
         let key = normalize_key(&entry.name);
-        *counts.entry(key).or_insert(0) += entry.quantity as usize;
+        let slot: &mut usize = counts.entry(key).or_insert(0);
+        *slot = slot.saturating_add(entry.quantity as usize);
     }
     counts
 }
@@ -190,8 +191,7 @@ fn remove_copies(
     let available: usize = entries
         .iter()
         .filter(|e| normalize_key(&e.name) == normalized_key)
-        .map(|e| e.quantity as usize)
-        .sum();
+        .fold(0usize, |acc, e| acc.saturating_add(e.quantity as usize));
     if available < requested {
         return Err(available);
     }

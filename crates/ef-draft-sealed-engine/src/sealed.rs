@@ -224,7 +224,8 @@ pub fn suggest_basic_lands(
     selected_cards: &[&DraftCardTemplate],
     target_deck_size: usize,
 ) -> BasicLandSuggestion {
-    let needed = target_deck_size.saturating_sub(selected_cards.len()) as u32;
+    let needed =
+        u32::try_from(target_deck_size.saturating_sub(selected_cards.len())).unwrap_or(u32::MAX);
     let mut suggestion = BasicLandSuggestion::default();
     if needed == 0 {
         return suggestion;
@@ -246,7 +247,7 @@ pub fn suggest_basic_lands(
         }
     }
 
-    let total_pips: u32 = pip_weights.iter().copied().sum();
+    let total_pips: u32 = pip_weights.iter().copied().fold(0_u32, u32::saturating_add);
     if total_pips == 0 {
         // Purely colorless build: distribute evenly across all five basics.
         for i in 0..needed {
@@ -263,7 +264,7 @@ pub fn suggest_basic_lands(
         }
         let color = DraftColor::ALL[idx];
         let numerator = u64::from(needed) * u64::from(weight);
-        let base = (numerator / u64::from(total_pips)) as u32;
+        let base = u32::try_from(numerator / u64::from(total_pips)).unwrap_or(u32::MAX);
         let rem = numerator % u64::from(total_pips);
         suggestion.set(color, base);
         allocated = allocated.saturating_add(base);
@@ -322,7 +323,9 @@ pub fn validate_sealed_deck(
         main_cards.push(card);
     }
 
-    let total_cards = main_cards.len() + basics.total() as usize;
+    let total_cards = main_cards
+        .len()
+        .saturating_add(usize::try_from(basics.total()).unwrap_or(usize::MAX));
     if total_cards < SEALED_MIN_DECK_SIZE {
         return Err(DraftEngineError::SealedDeckTooSmall {
             min: SEALED_MIN_DECK_SIZE,
@@ -472,7 +475,7 @@ fn assemble_build(
     let mut main_counts: BTreeMap<String, (u32, String, Option<String>)> = BTreeMap::new();
     let mut nonland_count = 0usize;
     let mut nonbasic_land_count = 0usize;
-    let mut basic_land_count = basics.total() as usize;
+    let mut basic_land_count = usize::try_from(basics.total()).unwrap_or(usize::MAX);
 
     for card in main_cards {
         if card.template.is_basic_land {

@@ -22,8 +22,9 @@ use ef_mtg_bot_ai::{
 use ef_mtg_deckbuilder::{
     BO1_MAX_WISHBOARD, CardCatalogSnapshot, DeckFormat, DeckLegalityReport, DeckList,
     HSR_STORY_DUEL_MAX_SIDEBOARD, LIMITED_MIN_MAINBOARD, LondonMulliganState, MulliganError,
-    MulliganPhase, STANDARD_MAX_SIDEBOARD, STANDARD_MIN_MAINBOARD, SideboardError, SideboardSwap,
-    SplitMix64, apply_sideboard_swap, is_basic_land_name, validate_deck_legality,
+    MulliganPhase, MulliganSplitMixExt, STANDARD_MAX_SIDEBOARD, STANDARD_MIN_MAINBOARD,
+    SideboardError, SideboardSwap, SplitMix64, apply_sideboard_swap, is_basic_land_name,
+    validate_deck_legality,
 };
 use ef_mtg_rules::{
     ActionLegality, ActionTarget, AttackerDeclaration, BeginningStep, CardDefId, CardKind, Color,

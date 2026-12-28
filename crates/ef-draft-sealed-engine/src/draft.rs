@@ -23,7 +23,7 @@ pub const DEFAULT_PACKS_PER_SEAT: usize = 3;
 /// Default number of cards per booster pack.
 pub const DEFAULT_PACK_SIZE: usize = STANDARD_PACK_SIZE;
 
-/// Total cards drafted per seat in a standard 8p × 3 × 15 draft.
+/// Total cards drafted per seat in a standard 8p x 3 x 15 draft.
 pub const DEFAULT_PICKS_PER_SEAT: usize = DEFAULT_PACKS_PER_SEAT * DEFAULT_PACK_SIZE;
 
 /// Total cards circulating in a standard 8-player Booster Draft pod (`360`).
@@ -195,8 +195,9 @@ impl SeatSignalTracker {
             };
             let power_bonus = i32::from(card.template.power_rating / 20);
             for color in card.template.color_mask.colors() {
-                *self.color_openness.entry(color).or_insert(0) +=
-                    (rarity_bonus + power_bonus) * weight_mult;
+                let entry = self.color_openness.entry(color).or_insert(0);
+                *entry =
+                    entry.saturating_add((rarity_bonus + power_bonus).saturating_mul(weight_mult));
             }
         }
     }
@@ -911,12 +912,15 @@ fn score_card_for_seat(
         BotStrategy::PathSynergy => {
             if let Some(path) = &tpl.path_tag {
                 let count = seat.drafted_path_counts.get(path).copied().unwrap_or(0);
-                score += (count as i32 * 8).clamp(0, 28);
+                score += i32::try_from(count)
+                    .unwrap_or(i32::MAX)
+                    .saturating_mul(8)
+                    .clamp(0, 28);
             }
         }
     }
 
-    // Favor smooth mana curve around 2–4 mana.
+    // Favor smooth mana curve around 2-4 mana.
     let curve_bonus = match tpl.mana_value {
         2..=3 => 6,
         4 => 3,

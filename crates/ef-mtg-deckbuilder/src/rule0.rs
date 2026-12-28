@@ -13,7 +13,7 @@ use crate::decklist::{
 
 /// Visibility policy controlling whether peers and spectators may inspect validated decklists.
 ///
-/// Mirrors `ef_format_ruleset_engine::DecklistVisibility` 1:1 with `#[serde(rename_all = "snake_case")]`.
+/// Canonical SSOT reused by `ef-format-ruleset-engine` and `ef-mtg-bot-ai`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DecklistVisibility {

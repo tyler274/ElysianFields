@@ -4035,6 +4035,7 @@ version = "0.1.0"
 dependencies = [
  "ef-arena-table-ux",
  "ef-arena-ux",
+ "ef-core",
  "ef-mtg-bot-ai",
  "ef-mtg-deckbuilder",
  "ef-mtg-politics",
@@ -4272,6 +4273,7 @@ dependencies = [
 name = "ef-mtg-deckbuilder"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-hsr-sets",
  "ef-mtg-rules",
  "serde",

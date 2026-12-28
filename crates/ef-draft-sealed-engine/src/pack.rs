@@ -7,7 +7,7 @@ use ef_hsr_planar_expansion::{ExpansionCardRecord, ExpansionSetCode, build_hsr_p
 use ef_hsr_sets::{CardRarity, CardRole, PathIdentity, PenaconyCardRecord, all_hsr_card_records};
 use ef_mtg_cards::{CardType, evergreen_staples, parse_mana_cost};
 use ef_mtg_catalog_scale::all_layouts_sample;
-use ef_mtg_deckbuilder::{CardCatalogSnapshot, CatalogCardEntry, SplitMix64};
+use ef_mtg_deckbuilder::{CardCatalogSnapshot, CatalogCardEntry, MulliganSplitMixExt, SplitMix64};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DraftEngineError;
@@ -350,7 +350,7 @@ impl DraftCardTemplate {
             color_pips: BTreeMap::new(),
             mana_value: 0,
             rarity: CardRarity::Common,
-            type_line: format!("Basic Land — {}", color.basic_land_name()),
+            type_line: format!("Basic Land - {}", color.basic_land_name()),
             oracle_text: format!("({{T}}: Add {{{color}}}.)"),
             path_tag: None,
             is_land: true,
@@ -566,7 +566,7 @@ impl CardPool {
             .collect();
         append_basic_lands(&mut templates);
         Self::from_templates(
-            format!("{} — {}", set.as_code(), set.label()),
+            format!("{} - {}", set.as_code(), sanitize_ascii_label(set.label())),
             PoolSource::HsrPlanarSet {
                 set_code: set.as_code().to_owned(),
             },
@@ -753,15 +753,15 @@ fn collect_mtg_templates() -> Vec<DraftCardTemplate> {
             compute_power_rating(rarity, mana_value, &face.type_line, &face.oracle_text, None);
         templates.push(DraftCardTemplate {
             card_id: format!("cat-{}", raw.collector_number),
-            name: raw.name,
+            name: sanitize_ascii_label(&raw.name),
             set_code: raw.set_code,
             collector_number: Some(raw.collector_number),
             color_mask: parsed_mask,
             color_pips,
             mana_value,
             rarity,
-            type_line: face.type_line.clone(),
-            oracle_text: face.oracle_text.clone(),
+            type_line: sanitize_ascii_label(&face.type_line),
+            oracle_text: sanitize_ascii_label(&face.oracle_text),
             path_tag: None,
             is_land,
             is_basic_land: false,
@@ -780,13 +780,13 @@ fn template_from_hsr_record(record: &PenaconyCardRecord) -> DraftCardTemplate {
     let is_land = spec.role == CardRole::Location;
     let type_prefix = if spec.is_legendary { "Legendary " } else { "" };
     let role_type = match spec.role {
-        CardRole::Trailblazer => "Creature — Trailblazer",
-        CardRole::Companion => "Creature — Companion",
-        CardRole::Boss => "Creature — Boss",
-        CardRole::Support => "Creature — Support",
-        CardRole::Location => "Land — Location",
-        CardRole::Relic => "Artifact — Relic",
-        CardRole::Event => "Sorcery — Event",
+        CardRole::Trailblazer => "Creature - Trailblazer",
+        CardRole::Companion => "Creature - Companion",
+        CardRole::Boss => "Creature - Boss",
+        CardRole::Support => "Creature - Support",
+        CardRole::Location => "Land - Location",
+        CardRole::Relic => "Artifact - Relic",
+        CardRole::Event => "Sorcery - Event",
     };
     let type_line = format!("{type_prefix}{role_type}");
     let mana_value = if is_land {
@@ -799,18 +799,20 @@ fn template_from_hsr_record(record: &PenaconyCardRecord) -> DraftCardTemplate {
             CardRarity::Mythic => 5,
         }
     };
-    let path_tag = Some(spec.path.label().to_owned());
+    let path_tag = Some(sanitize_ascii_label(spec.path.label()));
+    let name = sanitize_ascii_label(&spec.name);
+    let oracle_text = sanitize_ascii_label(&spec.rules_summary);
     let power_rating = compute_power_rating(
         spec.rarity,
         mana_value,
         &type_line,
-        &spec.rules_summary,
+        &oracle_text,
         path_tag.as_deref(),
     );
 
     DraftCardTemplate {
         card_id: spec.id.0.clone(),
-        name: spec.name.clone(),
+        name,
         set_code: spec.set.as_code().to_owned(),
         collector_number: Some(record.assets.collector_number.clone()),
         color_mask,
@@ -818,7 +820,7 @@ fn template_from_hsr_record(record: &PenaconyCardRecord) -> DraftCardTemplate {
         mana_value,
         rarity: spec.rarity,
         type_line,
-        oracle_text: spec.rules_summary.clone(),
+        oracle_text,
         path_tag,
         is_land,
         is_basic_land: false,
@@ -831,33 +833,62 @@ fn template_from_expansion_record(record: &ExpansionCardRecord) -> DraftCardTemp
     let fallback_mask = path_color_mask(&record.path_tag);
     let (color_mask, color_pips, mana_value) =
         parse_cost_details(&record.name, &record.mana_cost, fallback_mask);
-    let is_land = record.type_line.contains("Land");
-    let is_legendary = record.type_line.contains("Legendary");
+    let type_line = sanitize_ascii_label(&record.type_line);
+    let oracle_text = sanitize_ascii_label(&record.rules_text);
+    let path_tag = sanitize_ascii_label(&record.path_tag);
+    let is_land = type_line.contains("Land");
+    let is_legendary = type_line.contains("Legendary");
     let power_rating = compute_power_rating(
         record.rarity,
         mana_value,
-        &record.type_line,
-        &record.rules_text,
-        Some(&record.path_tag),
+        &type_line,
+        &oracle_text,
+        Some(&path_tag),
     );
 
     DraftCardTemplate {
         card_id: record.card_id.clone(),
-        name: record.name.clone(),
+        name: sanitize_ascii_label(&record.name),
         set_code: record.set_code.as_code().to_owned(),
         collector_number: Some(record.card_id.clone()),
         color_mask,
         color_pips,
         mana_value,
         rarity: record.rarity,
-        type_line: record.type_line.clone(),
-        oracle_text: record.rules_text.clone(),
-        path_tag: Some(record.path_tag.clone()),
+        type_line,
+        oracle_text,
+        path_tag: Some(path_tag),
         is_land,
         is_basic_land: false,
         is_legendary,
         power_rating,
     }
+}
+
+fn sanitize_ascii_label(input: &str) -> String {
+    if input.is_ascii() {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+            continue;
+        }
+        match ch {
+            '\u{2014}' | '\u{2013}' | '\u{2212}' => out.push('-'),
+            '\u{00B7}' | '\u{2022}' => out.push('|'),
+            '\u{00D7}' => out.push('x'),
+            '\u{2192}' => out.push_str("->"),
+            '\u{2190}' => out.push_str("<-"),
+            '\u{2018}' | '\u{2019}' => out.push('\''),
+            '\u{201C}' | '\u{201D}' => out.push('"'),
+            '\u{2026}' => out.push_str("..."),
+            '\u{2605}' | '\u{2606}' => out.push('*'),
+            _ => out.push(' '),
+        }
+    }
+    out
 }
 
 fn path_color_mask(path_tag: &str) -> ColorMask {

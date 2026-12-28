@@ -1031,13 +1031,15 @@ fn check_copy_limits(
     issues: &mut Vec<DeckLegalityIssue>,
 ) {
     let mut counts: BTreeMap<String, (String, u32, bool)> = BTreeMap::new();
+    let mut seen_unknown: BTreeMap<String, ()> = BTreeMap::new();
     for &section in sections {
         for entry in deck.section(section) {
             let key = entry.name.trim().to_ascii_lowercase();
             let catalog_hit = catalog.find_by_name(&entry.name);
             let is_basic = is_basic_land_name(&entry.name)
                 || catalog_hit.is_some_and(CatalogCardEntry::is_basic_land);
-            if catalog_hit.is_none() && !is_basic {
+            if catalog_hit.is_none() && !is_basic && seen_unknown.insert(key.clone(), ()).is_none()
+            {
                 issues.push(DeckLegalityIssue::UnknownCard {
                     card_name: entry.name.clone(),
                 });
