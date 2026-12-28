@@ -366,10 +366,10 @@ fn parse_type_line_parts(type_line: &str) -> (Vec<String>, Vec<CardType>, Vec<St
     let mut types = Vec::new();
     let mut subtypes = Vec::new();
 
-    // Support both em-dash (`—`), en-dash (`–`), and ASCII ` - ` / `--` separators.
-    let (left, right) = if let Some((l, r)) = type_line.split_once('—') {
+    // Support em-dash (`U+2014`), en-dash (`U+2013`), and ASCII ` - ` / `--` separators.
+    let (left, right) = if let Some((l, r)) = type_line.split_once('\u{2014}') {
         (l, Some(r))
-    } else if let Some((l, r)) = type_line.split_once('–') {
+    } else if let Some((l, r)) = type_line.split_once('\u{2013}') {
         (l, Some(r))
     } else if let Some((l, r)) = type_line.split_once(" - ") {
         (l, Some(r))

@@ -10,6 +10,8 @@ description = "Reusable 5-LOD MTG/HSR card frame composer, normalized basis-poin
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
+ef-procedural-card-art = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

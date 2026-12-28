@@ -1,68 +1,11 @@
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_PRIME,
+    Fnv1a64Hasher as Fnv1a64,
+};
+
 use crate::collection::Collection;
 use crate::manager::DeckCollectionManager;
 use crate::types::{DeckCard, VaultDeck, normalize_card_name};
-
-/// Standard FNV-1a 64-bit offset basis.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// Standard FNV-1a 64-bit prime multiplier.
-pub const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Streaming deterministic FNV-1a 64-bit hasher.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Fnv1a64 {
-    state: u64,
-}
-
-impl Default for Fnv1a64 {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Fnv1a64 {
-    /// Creates a new FNV-1a 64-bit hasher initialized with the standard offset basis.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            state: FNV1A_OFFSET_BASIS,
-        }
-    }
-
-    /// Feeds raw bytes into the digest.
-    pub fn write_bytes(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.state ^= u64::from(b);
-            self.state = self.state.wrapping_mul(FNV1A_PRIME);
-        }
-    }
-
-    /// Feeds a single byte delimiter.
-    pub fn write_u8(&mut self, value: u8) {
-        self.write_bytes(&[value]);
-    }
-
-    /// Feeds a little-endian `u32`.
-    pub fn write_u32(&mut self, value: u32) {
-        self.write_bytes(&value.to_le_bytes());
-    }
-
-    /// Feeds a little-endian `u64`.
-    pub fn write_u64(&mut self, value: u64) {
-        self.write_bytes(&value.to_le_bytes());
-    }
-
-    /// Feeds a length-prefixed UTF-8 string.
-    pub fn write_str(&mut self, value: &str) {
-        self.write_u64(value.len() as u64);
-        self.write_bytes(value.as_bytes());
-    }
-
-    /// Finalizes and returns the 64-bit hash.
-    #[must_use]
-    pub const fn finish(self) -> u64 {
-        self.state
-    }
-}
 
 fn write_cards(hasher: &mut Fnv1a64, cards: &[DeckCard]) {
     let mut canonical: Vec<&DeckCard> = cards.iter().collect();
@@ -136,6 +79,11 @@ pub fn fnv1a_collection_digest(collection: &Collection) -> u64 {
                 h.write_u32(cents);
             }
             None => h.write_u8(0),
+        }
+        match entry.provenance {
+            crate::provenance::CollectionCardProvenance::EarnedTradable => {}
+            crate::provenance::CollectionCardProvenance::SoulboundStarter => h.write_u8(11),
+            crate::provenance::CollectionCardProvenance::ForgedVariant => h.write_u8(12),
         }
     }
     h.finish()

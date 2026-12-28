@@ -6,7 +6,10 @@ use std::f32::consts::TAU;
 use ef_asset_pipeline::{AudioStemSpec, BossPhaseTransitionEdge, StemKind};
 use ef_hsr_sets::{ElementalType, PathIdentity};
 
-use crate::types::{CardAssetInput, CardAudioCueKind, sanitize_card_id};
+use crate::types::{
+    CardAssetInput, CardAudioCueKind, MAX_AUDIO_SAMPLE_RATE_HZ, MAX_SFX_DURATION_MS,
+    sanitize_card_id,
+};
 
 /// Maximum peak amplitude allowed by the limiter (`<= -1.0 dBTP`).
 pub const MAX_SAFE_PEAK_LINEAR: f32 = 0.891;
@@ -20,8 +23,9 @@ pub fn generate_card_sfx_wav(
     sample_rate_hz: u32,
     duration_ms: u32,
 ) -> Vec<u8> {
-    let sr = sample_rate_hz.max(1);
-    let frames = ((u64::from(sr) * u64::from(duration_ms.max(1))) / 1_000).max(1) as usize;
+    let sr = sample_rate_hz.clamp(1, MAX_AUDIO_SAMPLE_RATE_HZ);
+    let dur_ms = duration_ms.clamp(1, MAX_SFX_DURATION_MS);
+    let frames = ((u64::from(sr) * u64::from(dur_ms)) / 1_000).max(1) as usize;
     let base_hz = path_base_freq_hz(input.spec.path);
     let mod_ratio = input.spec.element.map_or(1.5, element_fm_ratio);
 
@@ -34,11 +38,12 @@ pub fn generate_card_sfx_wav(
         let t = idx as f32 * inv_sr;
         let u = (t / dur_s).clamp(0.0, 1.0);
         let raw = synthesize_sample(cue_kind, base_hz, mod_ratio, t, u);
-        let abs = raw.abs();
+        let safe_raw = if raw.is_finite() { raw } else { 0.0 };
+        let abs = safe_raw.abs();
         if abs > max_abs {
             max_abs = abs;
         }
-        samples.push(raw);
+        samples.push(safe_raw);
     }
 
     // Peak limiter normalizing strictly <= MAX_SAFE_PEAK_LINEAR (-1.0 dBTP).
@@ -53,14 +58,11 @@ pub fn generate_card_sfx_wav(
         gain
     };
 
-    let mut pcm = Vec::with_capacity(frames * 2);
-    for s in samples {
-        let clamped = (s * effective_gain).clamp(-MAX_SAFE_PEAK_LINEAR, MAX_SAFE_PEAK_LINEAR);
-        let q = (clamped * 32_767.0).round() as i16;
-        pcm.extend_from_slice(&q.to_le_bytes());
+    for s in &mut samples {
+        *s = (*s * effective_gain).clamp(-MAX_SAFE_PEAK_LINEAR, MAX_SAFE_PEAK_LINEAR);
     }
 
-    encode_pcm16_mono_wav(sr, &pcm)
+    ef_core::pcm::encode_wav_pcm_s16le(sr, 1, &samples)
 }
 
 /// Measures the peak sample amplitude in dBTP from a 16-bit PCM RIFF/WAVE buffer.
@@ -99,8 +101,9 @@ pub fn build_audio_graph(
     duration_ms: u32,
 ) -> (Vec<AudioStemSpec>, Vec<BossPhaseTransitionEdge>) {
     let safe_set = sanitize_card_id(set_code);
-    let sr = sample_rate_hz.max(1);
-    let frame_count = ((u64::from(sr) * u64::from(duration_ms.max(1))) / 1_000).max(1);
+    let sr = sample_rate_hz.clamp(1, MAX_AUDIO_SAMPLE_RATE_HZ);
+    let dur_ms = duration_ms.clamp(1, MAX_SFX_DURATION_MS);
+    let frame_count = ((u64::from(sr) * u64::from(dur_ms)) / 1_000).max(1);
 
     let mut stems = Vec::new();
     let mut edges = Vec::new();
@@ -247,29 +250,6 @@ pub fn cues_for_card(input: &CardAssetInput) -> Vec<CardAudioCueKind> {
             CardAudioCueKind::Ultimate,
         ]
     }
-}
-
-fn encode_pcm16_mono_wav(sample_rate_hz: u32, pcm_le_bytes: &[u8]) -> Vec<u8> {
-    let data_len = pcm_le_bytes.len() as u32;
-    let riff_size = 36_u32.saturating_add(data_len);
-    let byte_rate = sample_rate_hz.saturating_mul(2);
-
-    let mut out = Vec::with_capacity(44 + pcm_le_bytes.len());
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&riff_size.to_le_bytes());
-    out.extend_from_slice(b"WAVE");
-    out.extend_from_slice(b"fmt ");
-    out.extend_from_slice(&16_u32.to_le_bytes()); // PCM fmt chunk size
-    out.extend_from_slice(&1_u16.to_le_bytes()); // PCM linear format
-    out.extend_from_slice(&1_u16.to_le_bytes()); // mono
-    out.extend_from_slice(&sample_rate_hz.to_le_bytes());
-    out.extend_from_slice(&byte_rate.to_le_bytes());
-    out.extend_from_slice(&2_u16.to_le_bytes()); // block align (1 ch * 2 bytes)
-    out.extend_from_slice(&16_u16.to_le_bytes()); // bits per sample
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len.to_le_bytes());
-    out.extend_from_slice(pcm_le_bytes);
-    out
 }
 
 fn synthesize_sample(cue: CardAudioCueKind, base_hz: f32, mod_ratio: f32, t: f32, u: f32) -> f32 {

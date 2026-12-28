@@ -2396,6 +2396,7 @@ name = "ef-arena-client-ux"
 version = "0.1.0"
 dependencies = [
  "ef-arena-gui-state",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2405,6 +2406,8 @@ dependencies = [
 name = "ef-arena-deckbuilder-ui"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
+ "ef-decklist-import",
  "ef-mtg-deckbuilder",
  "ef-mtg-rules",
  "serde",
@@ -2448,6 +2451,7 @@ dependencies = [
  "ef-arena-telemetry-hud",
  "ef-bevy-renderer",
  "ef-bevy-table-3d",
+ "ef-core",
  "ef-ecs-verifier",
  "ef-gpu-ecs-swarms",
  "ef-live-client-loop",
@@ -2686,6 +2690,7 @@ version = "0.1.0"
 dependencies = [
  "ef-asset-pipeline",
  "ef-cloth-hair-sim",
+ "ef-core",
  "ef-hsr-sets",
  "ef-stage3d-core",
  "ef-vfx-summon",
@@ -2698,6 +2703,8 @@ dependencies = [
 name = "ef-card-renderer-core"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
+ "ef-procedural-card-art",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2707,6 +2714,7 @@ dependencies = [
 name = "ef-card-search-filter"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3085,6 +3093,7 @@ dependencies = [
 name = "ef-deck-collection-manager"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3094,6 +3103,7 @@ dependencies = [
 name = "ef-deck-share-diff-ux"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3104,6 +3114,7 @@ name = "ef-deck-upgrade-advisor"
 version = "0.1.0"
 dependencies = [
  "ef-commander-deck-compiler",
+ "ef-core",
  "ef-decklist-import",
  "ef-design-workbench",
  "ef-format-ruleset-engine",
@@ -3119,6 +3130,7 @@ dependencies = [
 name = "ef-decklist-import"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4032,6 +4044,7 @@ dependencies = [
 name = "ef-mana-autotapper-ux"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4067,6 +4080,7 @@ dependencies = [
 name = "ef-mechanic-explainer"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

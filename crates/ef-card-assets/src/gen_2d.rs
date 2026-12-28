@@ -12,7 +12,7 @@ use ef_asset_pipeline::{
 use ef_hsr_sets::{CardRarity, ElementalType, PathIdentity};
 
 use crate::error::CardAssetError;
-use crate::types::{CardAssetInput, fnv1a_64, sanitize_card_id};
+use crate::types::{CardAssetInput, MAX_CARD_IMAGE_DIM, fnv1a_64, sanitize_card_id};
 
 /// Canonical SVG canvas width in user units.
 pub const SVG_WIDTH: u32 = 300;
@@ -291,15 +291,15 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
     }
 
     // Prepend filter byte 0 (None) to each scanline.
-    let filtered_len =
-        (row_bytes + 1)
-            .checked_mul(height as usize)
-            .ok_or(CardAssetError::InvalidImageBuffer {
-                width,
-                height,
-                expected_len: usize::MAX,
-                actual_len: rgba.len(),
-            })?;
+    let filtered_len = row_bytes
+        .checked_add(1)
+        .and_then(|stride| stride.checked_mul(height as usize))
+        .ok_or(CardAssetError::InvalidImageBuffer {
+            width,
+            height,
+            expected_len: usize::MAX,
+            actual_len: rgba.len(),
+        })?;
     let mut raw_scanlines = Vec::with_capacity(filtered_len);
     for row in 0..height as usize {
         raw_scanlines.push(0);
@@ -333,7 +333,7 @@ pub fn render_card_thumbnail_png(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, CardAssetError> {
-    if width == 0 || height == 0 {
+    if width == 0 || height == 0 || width > MAX_CARD_IMAGE_DIM || height > MAX_CARD_IMAGE_DIM {
         return Err(CardAssetError::InvalidImageBuffer {
             width,
             height,
@@ -341,6 +341,15 @@ pub fn render_card_thumbnail_png(
             actual_len: 0,
         });
     }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or(CardAssetError::InvalidImageBuffer {
+            width,
+            height,
+            expected_len: usize::MAX,
+            actual_len: 0,
+        })?;
     let seed = fnv1a_64(input.spec.id.as_str().as_bytes())
         ^ u64::from(input.spec.color_identity.bits()).rotate_left(17)
         ^ (path_index(input.spec.path) as u64).rotate_left(31);
@@ -350,7 +359,7 @@ pub fn render_card_thumbnail_png(
     let inv_w = 1.0_f32 / width as f32;
     let inv_h = 1.0_f32 / height as f32;
 
-    let mut rgba = Vec::with_capacity((width as usize) * (height as usize) * 4);
+    let mut rgba = Vec::with_capacity(pixel_count);
     for y in 0..height {
         let v = (y as f32 + 0.5) * inv_h;
         for x in 0..width {
@@ -390,7 +399,7 @@ pub fn render_foil_mask_png(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, CardAssetError> {
-    if width == 0 || height == 0 {
+    if width == 0 || height == 0 || width > MAX_CARD_IMAGE_DIM || height > MAX_CARD_IMAGE_DIM {
         return Err(CardAssetError::InvalidImageBuffer {
             width,
             height,
@@ -398,13 +407,22 @@ pub fn render_foil_mask_png(
             actual_len: 0,
         });
     }
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or(CardAssetError::InvalidImageBuffer {
+            width,
+            height,
+            expected_len: usize::MAX,
+            actual_len: 0,
+        })?;
     let intensity = rarity_foil_opacity(input.spec.rarity);
     let seed = fnv1a_64(input.spec.id.as_str().as_bytes());
     let shift = ((seed >> 8) & 0xFF) as f32 / 255.0;
     let inv_w = 1.0_f32 / width as f32;
     let inv_h = 1.0_f32 / height as f32;
 
-    let mut rgba = Vec::with_capacity((width as usize) * (height as usize) * 4);
+    let mut rgba = Vec::with_capacity(pixel_count);
     for y in 0..height {
         let v = (y as f32 + 0.5) * inv_h;
         for x in 0..width {
@@ -597,18 +615,7 @@ fn write_png_chunk(out: &mut Vec<u8>, chunk_type: [u8; 4], data: &[u8]) {
 }
 
 fn escape_xml(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            _ => out.push(ch),
-        }
-    }
-    out
+    ef_core::spoiler_norm::escape_xml_safe(input)
 }
 
 fn truncate_chars(text: &str, max_chars: usize) -> String {
@@ -616,7 +623,7 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
         text.to_owned()
     } else {
         let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
-        out.push('…');
+        out.push('\u{2026}');
         out
     }
 }

@@ -57,10 +57,17 @@ pub enum CardRole {
 
 /// Normalizes a card name for case-insensitive deterministic matching.
 #[must_use]
+fn is_invisible_or_bidi_format(ch: char) -> bool {
+    ef_core::spoiler_norm::is_invisible_format_char(ch)
+}
+
 pub fn normalize_card_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut last_space = true;
     for ch in name.trim().chars() {
+        if ch.is_control() || is_invisible_or_bidi_format(ch) {
+            continue;
+        }
         let ch = match ch {
             '\u{2018}' | '\u{2019}' => '\'',
             '\u{201C}' | '\u{201D}' => '"',
@@ -280,14 +287,17 @@ impl VaultDeck {
         self.commanders
             .iter()
             .chain(self.mainboard.iter())
-            .map(|c| c.quantity)
-            .sum()
+            .fold(0u32, |acc, c| acc.saturating_add(c.quantity))
     }
 
     /// Total copies across commanders, mainboard, and sideboard.
     #[must_use]
     pub fn total_card_count(&self) -> u32 {
-        self.playable_card_count() + self.sideboard.iter().map(|c| c.quantity).sum::<u32>()
+        let side = self
+            .sideboard
+            .iter()
+            .fold(0u32, |acc, c| acc.saturating_add(c.quantity));
+        self.playable_card_count().saturating_add(side)
     }
 
     /// Total land count in the mainboard.
@@ -296,8 +306,7 @@ impl VaultDeck {
         self.mainboard
             .iter()
             .filter(|c| c.is_land())
-            .map(|c| c.quantity)
-            .sum()
+            .fold(0u32, |acc, c| acc.saturating_add(c.quantity))
     }
 
     /// Combined color identity inferred from commanders and mainboard cards.

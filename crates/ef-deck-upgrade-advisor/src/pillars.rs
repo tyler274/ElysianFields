@@ -21,6 +21,7 @@ use crate::types::{
 };
 
 const MAX_RECS_PER_PILLAR: usize = 5;
+const MAX_LISTED_COPIES_PER_PILLAR_ENTRY: u32 = 256;
 
 fn is_land_record(rec: &StapleCardRecord) -> bool {
     rec.kind == CardKind::Land
@@ -176,16 +177,20 @@ pub fn audit_commander_ratios_with_context(
         if let Some(resolved) = resolver.resolve(raw) {
             let display = resolved.record.catalog_entry.name.clone();
             for pillar in classify_card_pillars(&resolved.record) {
-                *counts.entry(pillar).or_insert(0) += entry.quantity;
+                let slot: &mut u32 = counts.entry(pillar).or_insert(0);
+                *slot = slot.saturating_add(entry.quantity);
                 let list = card_lists.entry(pillar).or_default();
-                for _ in 0..entry.quantity {
+                let listed = entry.quantity.min(MAX_LISTED_COPIES_PER_PILLAR_ENTRY);
+                for _ in 0..listed {
                     list.push(display.clone());
                 }
             }
         } else if is_known_basic_land_name(raw) {
-            *counts.entry(DeckPillar::Lands).or_insert(0) += entry.quantity;
+            let slot: &mut u32 = counts.entry(DeckPillar::Lands).or_insert(0);
+            *slot = slot.saturating_add(entry.quantity);
             let list = card_lists.entry(DeckPillar::Lands).or_default();
-            for _ in 0..entry.quantity {
+            let listed = entry.quantity.min(MAX_LISTED_COPIES_PER_PILLAR_ENTRY);
+            for _ in 0..listed {
                 list.push(raw.to_owned());
             }
         } else if !raw.is_empty() {

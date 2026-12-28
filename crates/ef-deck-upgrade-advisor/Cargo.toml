@@ -10,6 +10,7 @@ description = "Deterministic Commander decklist revision diff changelog, pillar-
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-commander-deck-compiler.workspace = true
 ef-decklist-import.workspace = true
 ef-format-ruleset-engine.workspace = true

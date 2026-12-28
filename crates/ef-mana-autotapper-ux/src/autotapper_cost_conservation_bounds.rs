@@ -180,9 +180,14 @@ fn build_colored_pip_list(req: MinimalAutotapRequest) -> Vec<u8> {
     pips
 }
 
+/// Maximum recursive search nodes explored by [`find_best_colored_assignment`]
+/// to prevent exponential backtracking hangs on dense multicolor manabases.
+const MAX_MINIMAL_SOLVER_NODES: usize = 4_096;
+
 /// Backtracking matcher that assigns distinct untapped sources to exact colored pips,
 /// preferring lowest-penalty sources (`BasicOrColorless` < `SingleNonBasic` < `DualLand`
 /// < `PainLand` < `UtilityLand`).
+#[allow(clippy::too_many_arguments)]
 fn find_best_colored_assignment(
     ordered: &[(usize, CompactManaSource)],
     pips: &[u8],
@@ -190,8 +195,14 @@ fn find_best_colored_assignment(
     claimed_mask: u32,
     current_penalty: u32,
     current_slots: &mut Vec<usize>,
+    remaining_nodes: &mut usize,
     best: &mut Option<(u32, u32, Vec<usize>)>,
 ) {
+    if *remaining_nodes == 0 {
+        return;
+    }
+    *remaining_nodes -= 1;
+
     if let Some((best_pen, _, _)) = best
         && current_penalty >= *best_pen
     {
@@ -217,6 +228,7 @@ fn find_best_colored_assignment(
             next_mask,
             current_penalty.saturating_add(src.kind.penalty()),
             current_slots,
+            remaining_nodes,
             best,
         );
         let _ = current_slots.pop();
@@ -268,8 +280,18 @@ pub fn solve_minimal_autotap(
 
     let pips = build_colored_pip_list(req);
     let mut scratch = Vec::with_capacity(pips.len());
+    let mut remaining_nodes = MAX_MINIMAL_SOLVER_NODES;
     let mut best: Option<(u32, u32, Vec<usize>)> = None;
-    find_best_colored_assignment(&ordered, &pips, 0, 0, 0, &mut scratch, &mut best);
+    find_best_colored_assignment(
+        &ordered,
+        &pips,
+        0,
+        0,
+        0,
+        &mut scratch,
+        &mut remaining_nodes,
+        &mut best,
+    );
 
     let Some((mut total_penalty, mut claimed_mask, mut chosen_slots)) = best else {
         return Err(AutotapBoundsError::InsufficientMana);
@@ -309,7 +331,7 @@ pub fn solve_minimal_autotap(
         .collect();
     tapped_source_ids.sort_unstable();
 
-    let mut bytes = Vec::with_capacity(tapped_source_ids.len() * 4 + 6);
+    let mut bytes = Vec::with_capacity(tapped_source_ids.len() * 4 + 8);
     bytes.extend_from_slice(&total_required.to_le_bytes());
     bytes.extend_from_slice(&commander_tax.to_le_bytes());
     bytes.extend_from_slice(&total_penalty.to_le_bytes());

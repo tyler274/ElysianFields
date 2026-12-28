@@ -8,6 +8,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["bevy/std", "bevy/bevy_state", "bevy/bevy_ui", "bevy/bevy_color"]
+
 [dependencies]
 bevy.workspace = true
 ef-arena-table-ux.workspace = true
@@ -21,3 +25,4 @@ ef-mtg-tutorial.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }

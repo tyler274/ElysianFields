@@ -21,7 +21,8 @@ use ef_ecs_verifier::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{PlayableSliceError, fnv1a_update};
+use crate::PlayableSliceError;
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 
 /// Marker component spawned in the playable-slice Bevy `ecs` wave verification world.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,14 +38,14 @@ struct SliceWaveExecutionLog {
 
 fn wave_spawn_system(mut commands: Commands, mut log: ResMut<SliceWaveExecutionLog>) {
     commands.spawn(SliceWaveTokenEntity);
-    log.spawn_systems_run += 1;
+    log.spawn_systems_run = log.spawn_systems_run.saturating_add(1);
 }
 
 fn wave_observe_system(
     query: Query<(), With<SliceWaveTokenEntity>>,
     mut log: ResMut<SliceWaveExecutionLog>,
 ) {
-    log.observer_systems_run += 1;
+    log.observer_systems_run = log.observer_systems_run.saturating_add(1);
     log.observed_after_barrier = query.iter().count();
 }
 
@@ -286,19 +287,13 @@ pub fn run_playable_schedule_audit() -> Result<PlayableScheduleAuditReport, Play
             .any(|c| c.kind == ConflictKind::ResidualDirtyRead)
         && unsynced_hazard_probe.wave_plan_verified_sound;
 
-    let mut audit_digest = 0xcbf2_9ce4_8422_2325_u64;
-    fnv1a_update(
-        &mut audit_digest,
-        &slice_schedule_audit.digest.to_le_bytes(),
-    );
-    fnv1a_update(&mut audit_digest, &render_graph_audit.digest.to_le_bytes());
-    fnv1a_update(&mut audit_digest, &client_loop_audit.digest.to_le_bytes());
-    fnv1a_update(
-        &mut audit_digest,
-        &unsynced_hazard_probe.digest.to_le_bytes(),
-    );
-    fnv1a_update(
-        &mut audit_digest,
+    let mut audit_digest = FNV1A_OFFSET_BASIS_64;
+    audit_digest = fnv1a_64_update(audit_digest, &slice_schedule_audit.digest.to_le_bytes());
+    audit_digest = fnv1a_64_update(audit_digest, &render_graph_audit.digest.to_le_bytes());
+    audit_digest = fnv1a_64_update(audit_digest, &client_loop_audit.digest.to_le_bytes());
+    audit_digest = fnv1a_64_update(audit_digest, &unsynced_hazard_probe.digest.to_le_bytes());
+    audit_digest = fnv1a_64_update(
+        audit_digest,
         &[
             u8::from(all_schedules_conflict_free),
             u8::from(hazard_detector_verified),

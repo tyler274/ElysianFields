@@ -288,7 +288,7 @@ pub fn diff_decks(
             .then_with(|| lhs.to_section.cmp(&rhs.to_section))
     });
     for (idx, row) in rows.iter_mut().enumerate() {
-        row.line_number = (idx as u32).saturating_add(1);
+        row.line_number = u32::try_from(idx).unwrap_or(u32::MAX).saturating_add(1);
     }
 
     let mana_curve_delta = std::array::from_fn(|bucket| {
@@ -459,7 +459,7 @@ fn avg_mv_x100(mana_value_sum: u64, nonland_count: u32) -> u32 {
     }
     let count = u64::from(nonland_count);
     let scaled = mana_value_sum.saturating_mul(100).saturating_add(count / 2);
-    (scaled / count) as u32
+    u32::try_from(scaled / count).unwrap_or(u32::MAX)
 }
 
 fn implied_bracket(game_changers: u32, declared: Option<u8>) -> u8 {

@@ -799,3 +799,182 @@ fn deterministic_digest_replay_and_showcase_pass() {
     let json = run_arena_deckbuilder_ui_showcase_json().expect("showcase JSON");
     assert!(json.contains("\"all_checks_passed\": true"));
 }
+
+#[test]
+fn catalog_views_labels_and_showcase_json_are_ascii_only() {
+    let catalog = sample_deckbuilder_catalog();
+    for card in catalog.cards() {
+        for field in [
+            card.id.as_str(),
+            card.name.as_str(),
+            card.set_code.as_str(),
+            card.type_line.as_str(),
+            card.oracle_text.as_str(),
+        ] {
+            assert!(
+                field.is_ascii(),
+                "catalog card `{}` contains non-ASCII text: {field}",
+                card.name
+            );
+        }
+    }
+
+    for format in FormatId::ALL {
+        assert!(format.as_str().is_ascii());
+    }
+
+    let mut state = make_admin_state(FormatId::Commander);
+    fill_legal_sunday_commander(&mut state);
+    state.apply(DeckbuilderInput::AddCard {
+        section: DeckPaneSection::Mainboard,
+        card_name: "Mana Crypt".to_owned(),
+        quantity: 1,
+    });
+    for row in state.collection_rows() {
+        assert!(row.name.is_ascii());
+        assert!(row.type_line.is_ascii());
+        assert!(row.color_identity_label.is_ascii());
+    }
+
+    let view = state.active_deck_view();
+    assert!(view.count_indicator.label.is_ascii());
+    for issue in &state.legality.issues {
+        assert!(issue.message.is_ascii());
+        if let Some(card_name) = &issue.card_name {
+            assert!(card_name.is_ascii());
+        }
+    }
+
+    let avg_mv = state.analytics.format_avg_mv();
+    assert!(avg_mv.is_ascii());
+
+    let reject_actions =
+        make_player_state(FormatId::Commander).apply(DeckbuilderInput::SetRule0Toggle {
+            toggle: Rule0Toggle::DisableBanlist,
+            enabled: true,
+        });
+    for action in reject_actions {
+        if let DeckbuilderAction::RejectedNonAdmin {
+            attempted_action,
+            message,
+        } = action
+        {
+            assert!(attempted_action.is_ascii());
+            assert!(message.is_ascii());
+        }
+    }
+
+    let json = run_arena_deckbuilder_ui_showcase_json().expect("showcase JSON");
+    assert!(json.is_ascii(), "showcase JSON must be ASCII-only");
+}
+
+#[test]
+fn showcase_and_deck_state_snapshots_are_byte_identical_and_deterministic() {
+    let json_a = run_arena_deckbuilder_ui_showcase_json().expect("showcase JSON a");
+    let json_b = run_arena_deckbuilder_ui_showcase_json().expect("showcase JSON b");
+    assert_eq!(json_a, json_b);
+    assert!(json_a.is_ascii());
+
+    let report_a = run_arena_deckbuilder_ui_showcase();
+    let report_rt: ef_arena_deckbuilder_ui::DeckbuilderShowcaseReport =
+        serde_json::from_str(&json_a).expect("deserialize showcase report");
+    assert_eq!(report_rt, report_a);
+    let json_c = serde_json::to_string_pretty(&report_rt).expect("re-serialize showcase report");
+    assert_eq!(json_c, json_a);
+
+    let mut state = make_admin_state(FormatId::Commander);
+    fill_legal_sunday_commander(&mut state);
+    let digest_before = state.digest();
+    let state_json_1 = serde_json::to_string_pretty(&state).expect("serialize state");
+    assert!(state_json_1.is_ascii());
+    let restored: DeckbuilderState =
+        serde_json::from_str(&state_json_1).expect("deserialize state");
+    let state_json_2 = serde_json::to_string_pretty(&restored).expect("re-serialize state");
+    assert_eq!(state_json_1, state_json_2);
+    assert_eq!(restored.digest(), digest_before);
+}
+
+#[test]
+fn structural_legality_diagnostics_use_accurate_error_badges() {
+    use ef_arena_deckbuilder_ui::DiagnosticSeverity;
+
+    let empty = make_admin_state(FormatId::Commander);
+    assert!(!empty.legality.is_legal);
+    assert_eq!(empty.legality.error_count, 2);
+
+    let missing_cmdr = empty
+        .legality
+        .issues
+        .iter()
+        .find(|i| i.message.contains("requires a designated commander"))
+        .expect("missing commander diagnostic");
+    assert_eq!(missing_cmdr.severity, DiagnosticSeverity::Error);
+    assert_eq!(missing_cmdr.badge, CardLegalityBadge::MissingCommander);
+    assert_eq!(missing_cmdr.badge.label(), "MISSING CMDR");
+    assert_eq!(missing_cmdr.badge.tone(), BadgeTone::Red);
+    assert!(missing_cmdr.badge.is_illegal());
+
+    let deck_too_small = empty
+        .legality
+        .issues
+        .iter()
+        .find(|i| i.message.contains("requires at least 100"))
+        .expect("deck size too small diagnostic");
+    assert_eq!(deck_too_small.severity, DiagnosticSeverity::Error);
+    assert_eq!(deck_too_small.badge, CardLegalityBadge::DeckSizeViolation);
+    assert_eq!(deck_too_small.badge.label(), "DECK SIZE");
+    assert_eq!(deck_too_small.badge.tone(), BadgeTone::Red);
+    assert!(deck_too_small.badge.is_illegal());
+
+    // Oversized deck also emits DECK SIZE error badge (not RESTRICTED).
+    let mut oversized = make_admin_state(FormatId::Commander);
+    fill_legal_sunday_commander(&mut oversized);
+    oversized.apply(DeckbuilderInput::AddCard {
+        section: DeckPaneSection::Mainboard,
+        card_name: "Plains".to_owned(),
+        quantity: 2,
+    });
+    let deck_too_large = oversized
+        .legality
+        .issues
+        .iter()
+        .find(|i| i.message.contains("allows at most 100"))
+        .expect("deck size too large diagnostic");
+    assert_eq!(deck_too_large.severity, DiagnosticSeverity::Error);
+    assert_eq!(deck_too_large.badge, CardLegalityBadge::DeckSizeViolation);
+    assert!(deck_too_large.badge.is_illegal());
+
+    // Ineligible commander and incompatible partners emit INVALID CMDR (not BANNED / LEGAL).
+    let mut ineligible = make_admin_state(FormatId::Commander);
+    ineligible.apply(DeckbuilderInput::SetCommander {
+        card_name: "Sol Ring".to_owned(),
+    });
+    let ineligible_issue = ineligible
+        .legality
+        .issues
+        .iter()
+        .find(|i| i.message.contains("not eligible to be a commander"))
+        .expect("ineligible commander diagnostic");
+    assert_eq!(ineligible_issue.severity, DiagnosticSeverity::Error);
+    assert_eq!(ineligible_issue.badge, CardLegalityBadge::InvalidCommander);
+    assert_eq!(ineligible_issue.badge.label(), "INVALID CMDR");
+    assert_eq!(ineligible_issue.badge.tone(), BadgeTone::Red);
+    assert!(ineligible_issue.badge.is_illegal());
+
+    let mut bad_partners = make_admin_state(FormatId::Commander);
+    bad_partners.apply(DeckbuilderInput::SetCommander {
+        card_name: "Sunday, Harmonious Choir".to_owned(),
+    });
+    bad_partners.apply(DeckbuilderInput::SetPartnerCommander {
+        card_name: "Topaz, Debt Collector".to_owned(),
+    });
+    let partner_issue = bad_partners
+        .legality
+        .issues
+        .iter()
+        .find(|i| i.message.contains("cannot be paired as partner"))
+        .expect("incompatible partners diagnostic");
+    assert_eq!(partner_issue.severity, DiagnosticSeverity::Error);
+    assert_eq!(partner_issue.badge, CardLegalityBadge::InvalidCommander);
+    assert!(partner_issue.badge.is_illegal());
+}

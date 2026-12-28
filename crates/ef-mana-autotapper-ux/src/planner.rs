@@ -127,8 +127,13 @@ impl AutoTapPlanner {
             }
         }
 
-        // 1. Strict colorless (`C`).
-        for _ in 0..colorless_needed {
+        // 1. Strict colorless (`C`), bounded against adversarial counts and OOM tails.
+        const MAX_PLANNER_UNIT_STEPS: u32 = 4_096;
+        const MAX_UNPAID_EXPANDED_SYMBOLS: u32 = 64;
+
+        let mut colorless_remaining = colorless_needed;
+        let mut colorless_steps = 0_u32;
+        while colorless_remaining > 0 && colorless_steps < MAX_PLANNER_UNIT_STEPS {
             if !pay_single_color(
                 ManaColor::C,
                 request,
@@ -140,7 +145,18 @@ impl AutoTapPlanner {
                 &mut total_life_cost,
                 "strict colorless cost",
             ) {
-                unpaid_symbols.push(ManaSymbol::Colorless(1));
+                break;
+            }
+            colorless_remaining -= 1;
+            colorless_steps += 1;
+        }
+        if colorless_remaining > 0 {
+            if colorless_remaining <= MAX_UNPAID_EXPANDED_SYMBOLS {
+                for _ in 0..colorless_remaining {
+                    unpaid_symbols.push(ManaSymbol::Colorless(1));
+                }
+            } else {
+                unpaid_symbols.push(ManaSymbol::Colorless(colorless_remaining));
             }
         }
 
@@ -224,12 +240,16 @@ impl AutoTapPlanner {
         }
 
         // 5. Generic + X mana: spend floating first, then lowest-penalty remaining sources.
-        for _ in 0..generic_needed {
+        let mut generic_remaining = generic_needed;
+        let mut generic_steps = 0_u32;
+        while generic_remaining > 0 && generic_steps < MAX_PLANNER_UNIT_STEPS {
             if spend_generic_floating(
                 &mut remaining_floating,
                 &mut floating_spent,
                 &request.hand_color_demand,
             ) {
+                generic_remaining -= 1;
+                generic_steps += 1;
                 continue;
             }
             if let Some((idx, produced, penalty)) =
@@ -246,8 +266,19 @@ impl AutoTapPlanner {
                     penalty_score: penalty,
                     reason: format!("generic payment ({})", describe_source(source)),
                 });
+                generic_remaining -= 1;
+                generic_steps += 1;
             } else {
-                unpaid_symbols.push(ManaSymbol::Generic(1));
+                break;
+            }
+        }
+        if generic_remaining > 0 {
+            if generic_remaining <= MAX_UNPAID_EXPANDED_SYMBOLS {
+                for _ in 0..generic_remaining {
+                    unpaid_symbols.push(ManaSymbol::Generic(1));
+                }
+            } else {
+                unpaid_symbols.push(ManaSymbol::Generic(generic_remaining));
             }
         }
 
@@ -499,7 +530,7 @@ fn pick_best_generic_source(
             let demand = if c == ManaColor::C {
                 0
             } else {
-                request.hand_color_demand.get(c) + 1
+                request.hand_color_demand.get(c).saturating_add(1)
             };
             (demand, c)
         })?;

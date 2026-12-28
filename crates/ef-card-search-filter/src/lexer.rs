@@ -152,7 +152,9 @@ fn read_quoted(cursor: &mut Cursor<'_>) -> Result<(String, QuerySpan), QuerySynt
             }
             other => {
                 let _ = idx;
-                out.push(other);
+                if !ef_core::spoiler_norm::is_control_or_invisible_char(other) {
+                    out.push(other);
+                }
             }
         }
     }
@@ -222,7 +224,9 @@ fn read_atom(cursor: &mut Cursor<'_>) -> Result<Token, QuerySyntaxError> {
         if is_atom_stop(ch) || is_op_start(ch) {
             break;
         }
-        if let Some((_, c)) = cursor.bump() {
+        if let Some((_, c)) = cursor.bump()
+            && !ef_core::spoiler_norm::is_control_or_invisible_char(c)
+        {
             head.push(c);
         }
     }
@@ -251,7 +255,9 @@ fn read_atom(cursor: &mut Cursor<'_>) -> Result<Token, QuerySyntaxError> {
                     if is_atom_stop(ch) {
                         break;
                     }
-                    if let Some((_, c)) = cursor.bump() {
+                    if let Some((_, c)) = cursor.bump()
+                        && !ef_core::spoiler_norm::is_control_or_invisible_char(c)
+                    {
                         val.push(c);
                     }
                 }

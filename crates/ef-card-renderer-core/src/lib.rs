@@ -2,7 +2,9 @@
 //! Reusable multi-LOD MTG/HSR card renderer and frame composer shared across
 //! desktop Bevy UI, 3D card quads, and browser WASM targets.
 
+pub mod ascii_fallback;
 pub mod card_frame_layout_and_text_fit_bounds;
+pub mod hover_fit;
 pub mod layout;
 pub mod model;
 pub mod svg;
@@ -10,11 +12,20 @@ pub mod svg;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use ascii_fallback::{
+    TooltipCardSnapshot, build_tooltip_card_snapshot, format_loyalty_cost_ascii,
+    format_mana_cost_ascii, format_mana_pip_ascii, format_oracle_text_ascii, format_saga_row_ascii,
+    is_pure_ascii, sanitize_card_text_ascii, sanitize_scene_for_ascii,
+};
 pub use card_frame_layout_and_text_fit_bounds::{
     CardFrameBoundsError, CardFrameBoxSet, CardFrameLayoutReport, ORACLE_FONT_MAX_TENTHS_PT,
     ORACLE_FONT_MIN_TENTHS_PT, ORACLE_FONT_STEP_TENTHS_PT, canonical_card_frame_boxes,
     compute_frame_layout_report, estimate_oracle_capacity_chars_pure, rects_overlap_pure,
     select_oracle_font_tenths_pt_pure, validate_frame_boxes_non_overlapping,
+};
+pub use hover_fit::{
+    HoverCardFitSummary, HoverPipBadgeAscii, HoverReminderFoldAscii, build_hover_card_fit_summary,
+    fold_hover_reminders_ascii, hover_pip_badge_ascii,
 };
 pub use layout::{
     BPS_SCALE, CardLayoutScene, CardRenderLod, IconKind, LayerRole, RectBps, SceneIconCall,
@@ -35,16 +46,8 @@ pub enum CardRenderError {
     Serialization(String),
 }
 
-/// Deterministic 64-bit FNV-1a hash used for layout digests and golden checks.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Per-LOD snapshot included in [`CardRendererShowcase`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +82,7 @@ pub fn showcase_card_renderer_core() -> CardRendererShowcase {
         color_identity: vec![ManaColor::White, ManaColor::Blue],
         frame_style: CardFrameStyle::HybridSplit(ManaColor::White, ManaColor::Blue),
         hsr_path_accent: Some(HsrPathAccent::Preservation),
-        typeline: "Legendary Creature — Explorer".to_string(),
+        typeline: "Legendary Creature \u{2014} Explorer".to_string(),
         rarity: CardRarity::Mythic,
         set_code: "EFX".to_string(),
         collector_number: "001/250".to_string(),
@@ -124,7 +127,7 @@ pub fn showcase_card_renderer_core() -> CardRendererShowcase {
     for lod in CardRenderLod::ALL {
         let scene = compose_card_layout(&sample, lod);
         let svg = render_card_svg_from_scene(&sample, &scene);
-        total_svg_bytes += svg.len();
+        total_svg_bytes = total_svg_bytes.saturating_add(svg.len());
         combined_bytes.extend_from_slice(&scene.digest_fnv1a.to_le_bytes());
         entries.push(LodShowcaseEntry {
             lod,

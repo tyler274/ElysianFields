@@ -37,11 +37,17 @@ fn validate_cards(cards: &[DeckCard]) -> Result<(), ManagerError> {
     Ok(())
 }
 
+fn sanitize_metadata(raw: &str) -> String {
+    ef_core::spoiler_norm::strip_control_and_invisible(raw)
+        .trim()
+        .to_string()
+}
+
 fn validate_draft(draft: &DeckDraft) -> Result<(), ManagerError> {
-    if draft.name.trim().is_empty() {
+    if sanitize_metadata(&draft.name).is_empty() {
         return Err(ManagerError::EmptyDeckName);
     }
-    if draft.format.trim().is_empty() {
+    if sanitize_metadata(&draft.format).is_empty() {
         return Err(ManagerError::EmptyFormat);
     }
     validate_cards(&draft.commanders)?;
@@ -51,7 +57,7 @@ fn validate_draft(draft: &DeckDraft) -> Result<(), ManagerError> {
 }
 
 fn normalize_tag(tag: &str) -> Result<String, ManagerError> {
-    let trimmed = tag.trim().to_lowercase();
+    let trimmed = sanitize_metadata(tag).to_lowercase();
     if trimmed.is_empty() {
         return Err(ManagerError::EmptyTag);
     }
@@ -134,8 +140,8 @@ impl DeckCollectionManager {
 
         let deck = VaultDeck {
             id: id.clone(),
-            name: draft.name.trim().to_string(),
-            format: draft.format.trim().to_lowercase(),
+            name: sanitize_metadata(&draft.name),
+            format: sanitize_metadata(&draft.format).to_lowercase(),
             description: draft.description,
             commanders: draft.commanders,
             mainboard: draft.mainboard,
@@ -171,8 +177,8 @@ impl DeckCollectionManager {
             .decks
             .get_mut(id)
             .ok_or_else(|| ManagerError::DeckNotFound(id.to_string()))?;
-        deck.name = draft.name.trim().to_string();
-        deck.format = draft.format.trim().to_lowercase();
+        deck.name = sanitize_metadata(&draft.name);
+        deck.format = sanitize_metadata(&draft.format).to_lowercase();
         deck.description = draft.description;
         deck.commanders = draft.commanders;
         deck.mainboard = draft.mainboard;
@@ -198,7 +204,14 @@ impl DeckCollectionManager {
         let rev = self.bump_revision();
 
         let name = match new_name {
-            Some(n) if !n.trim().is_empty() => n.trim().to_string(),
+            Some(n) => {
+                let clean = sanitize_metadata(n);
+                if clean.is_empty() {
+                    format!("{} (Copy)", source.name)
+                } else {
+                    clean
+                }
+            }
             _ => format!("{} (Copy)", source.name),
         };
         let cloned = VaultDeck {
@@ -434,6 +447,16 @@ impl DeckCollectionManager {
 
     /// Restores a vault manager from JSON produced by [`Self::to_json`].
     pub fn from_json(json: &str) -> Result<Self, ManagerError> {
-        serde_json::from_str(json).map_err(|e| ManagerError::DeserializeError(e.to_string()))
+        let mut manager: Self = serde_json::from_str(json)
+            .map_err(|e| ManagerError::DeserializeError(e.to_string()))?;
+        for id in manager.decks.keys() {
+            if let Some(seq) = id.strip_prefix("deck-").and_then(|s| s.parse::<u64>().ok()) {
+                let next_needed = seq.saturating_add(1);
+                if manager.next_deck_seq < next_needed {
+                    manager.next_deck_seq = next_needed;
+                }
+            }
+        }
+        Ok(manager)
     }
 }

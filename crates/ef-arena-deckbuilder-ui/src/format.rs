@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use ef_core::spoiler_norm::strip_control_and_invisible;
 use serde::{Deserialize, Serialize};
 
 /// Target constructed or Commander format selectable in the deckbuilder.
@@ -368,5 +369,7 @@ impl FormatBanlistAnnotations {
 /// Normalizes a card name for case-insensitive set/map lookups.
 #[must_use]
 pub fn normalize_card_key(name: &str) -> String {
-    name.trim().to_ascii_lowercase()
+    strip_control_and_invisible(name)
+        .trim()
+        .to_ascii_lowercase()
 }

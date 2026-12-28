@@ -1,7 +1,6 @@
 //! Deterministic 64-bit FNV-1a hashing helpers for cross-platform digests.
 
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 
 /// Incremental 64-bit FNV-1a hasher producing identical results on native and Wasm targets.
 #[derive(Debug, Clone, Copy)]
@@ -20,16 +19,13 @@ impl Fnv1a64 {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            state: FNV_OFFSET_BASIS,
+            state: FNV1A_OFFSET_BASIS_64,
         }
     }
 
     /// Feeds raw bytes into the digest.
     pub fn write_bytes(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.state ^= u64::from(b);
-            self.state = self.state.wrapping_mul(FNV_PRIME);
-        }
+        self.state = fnv1a_64_update(self.state, bytes);
     }
 
     /// Feeds a length-prefixed UTF-8 string into the digest to avoid boundary collisions.
@@ -65,10 +61,5 @@ impl Fnv1a64 {
     }
 }
 
-/// Computes the 64-bit FNV-1a hash of a byte slice.
-#[must_use]
-pub fn fnv1a_64_bytes(bytes: &[u8]) -> u64 {
-    let mut hasher = Fnv1a64::new();
-    hasher.write_bytes(bytes);
-    hasher.finish()
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64 as fnv1a_64_bytes;

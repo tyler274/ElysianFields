@@ -1,7 +1,7 @@
 //! Offline MTG and HSR mechanic explainer and contextual hover glossary engine.
 //!
 //! Pure-Rust, zero-network, `wasm32-unknown-unknown`-compatible engine providing:
-//! - 99 structured [`MechanicEntry`] definitions spanning evergreen/combat keywords,
+//! - 104 structured [`MechanicEntry`] definitions spanning evergreen/combat keywords,
 //!   Commander & core rules, popular non-evergreen Commander mechanics, and
 //!   Elysian Fields / HSR mechanics.
 //! - Three explanation verbosity levels via [`ExplainDepth`]:
@@ -15,17 +15,30 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ascii_fallback;
 pub mod catalog;
 pub mod explainer;
 pub mod interactions;
+pub mod nested_commander_explainer;
 pub mod rejections;
 pub mod showcase;
 pub mod tooltip_depth_and_cr_citation_bounds;
 pub mod types;
 
+pub use ascii_fallback::{
+    AsciiInteractionTip, AsciiRejectionCoachSnapshot, AsciiTooltipCard, AsciiTooltipStackSnapshot,
+    explain_rejection_coach_ascii, is_pure_ascii, sanitize_explainer_text_ascii,
+    to_ascii_interaction_tip, to_ascii_rejection_coach, to_ascii_tooltip_card,
+    to_ascii_tooltip_stack,
+};
 pub use catalog::{all_mechanics, mechanic_count};
 pub use explainer::{DEFAULT_MAX_TOOLTIPS, MechanicExplainer};
 pub use interactions::{all_interaction_tips, match_interaction_tips};
+pub use nested_commander_explainer::{
+    ExpandedExplainerEntry, ExplainerNodeId, MAX_NESTED_EXPLAINER_DEPTH, ManaFontRef,
+    NUM_COMMANDER_EXPLAINER_NODES, NestedExplainerNode, NestedExplainerTree, expand_explainer_tree,
+    is_dag_strictly_acyclic, lookup_rule_card, lookup_rule_card_by_index, lookup_rule_card_by_key,
+};
 pub use rejections::{all_rejection_codes, explain_rejection_code};
 pub use showcase::{
     ExplainerShowcase, showcase_mechanic_explainer, showcase_mechanic_explainer_json,

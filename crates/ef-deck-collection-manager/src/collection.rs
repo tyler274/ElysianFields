@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::digest::{Fnv1a64, fnv1a_collection_digest};
+use crate::provenance::{
+    CollectionCardProvenance, StarterDeckFloorError, can_stake_or_trade, legal_starter_deck_count,
+};
 use crate::types::{VaultDeck, normalize_card_name};
 
 /// Inventory record for a single card in the player's collection.
@@ -15,6 +18,8 @@ pub struct CollectionEntry {
     pub set_code: Option<String>,
     #[serde(default)]
     pub unit_price_cents: Option<u32>,
+    #[serde(default)]
+    pub provenance: CollectionCardProvenance,
 }
 
 /// Deterministic card ownership ledger keyed by normalized card name.
@@ -52,6 +57,7 @@ impl Collection {
             foil_qty: 0,
             set_code: None,
             unit_price_cents: None,
+            provenance: CollectionCardProvenance::EarnedTradable,
         });
         entry.card_name = card_name;
         entry.owned_qty = owned_qty;
@@ -73,8 +79,84 @@ impl Collection {
             foil_qty: 0,
             set_code: None,
             unit_price_cents: None,
+            provenance: CollectionCardProvenance::EarnedTradable,
         });
         entry.owned_qty = entry.owned_qty.saturating_add(delta);
+    }
+
+    /// Adds copies of a card tagged with an explicit [`CollectionCardProvenance`].
+    ///
+    /// If the card is already marked [`CollectionCardProvenance::SoulboundStarter`],
+    /// its soulbound tag is sticky and is never downgraded.
+    pub fn add_copies_with_provenance(
+        &mut self,
+        card_name: impl Into<String>,
+        delta: u32,
+        provenance: CollectionCardProvenance,
+    ) {
+        if delta == 0 {
+            return;
+        }
+        let card_name = card_name.into();
+        let key = normalize_card_name(&card_name);
+        let entry = self.entries.entry(key).or_insert_with(|| CollectionEntry {
+            card_name,
+            owned_qty: 0,
+            foil_qty: 0,
+            set_code: None,
+            unit_price_cents: None,
+            provenance,
+        });
+        entry.owned_qty = entry.owned_qty.saturating_add(delta);
+        if provenance.is_soulbound() {
+            entry.provenance = CollectionCardProvenance::SoulboundStarter;
+        } else if !entry.provenance.is_soulbound() {
+            entry.provenance = provenance;
+        }
+    }
+
+    /// Sets provenance for an existing entry; `SoulboundStarter` is sticky and
+    /// cannot be downgraded to a transferable provenance.
+    pub fn set_provenance(&mut self, card_name: &str, provenance: CollectionCardProvenance) {
+        let key = normalize_card_name(card_name);
+        if let Some(entry) = self.entries.get_mut(&key)
+            && (provenance.is_soulbound() || !entry.provenance.is_soulbound())
+        {
+            entry.provenance = provenance;
+        }
+    }
+
+    /// Returns the recorded provenance for a card name, defaulting to
+    /// [`CollectionCardProvenance::EarnedTradable`] if absent.
+    #[must_use]
+    pub fn provenance(&self, card_name: &str) -> CollectionCardProvenance {
+        let key = normalize_card_name(card_name);
+        self.entries
+            .get(&key)
+            .map_or(CollectionCardProvenance::EarnedTradable, |e| e.provenance)
+    }
+
+    /// Counts how many starter decks in `starter_decks` are fully covered by `self`.
+    #[must_use]
+    pub fn legal_starter_deck_count(&self, starter_decks: &[VaultDeck]) -> usize {
+        legal_starter_deck_count(self, starter_decks)
+    }
+
+    /// Checks whether `qty` copies of `card_name` may be staked or traded without
+    /// violating soulbound starter immunity or the `>= 1` legal starter deck floor.
+    pub fn can_stake_or_trade(
+        &self,
+        card_name: &str,
+        qty: u32,
+        starter_decks: &[VaultDeck],
+    ) -> Result<(), StarterDeckFloorError> {
+        can_stake_or_trade(
+            self,
+            card_name,
+            qty,
+            self.provenance(card_name),
+            starter_decks,
+        )
     }
 
     /// Returns total owned copies for a card name (case-insensitive).
@@ -106,7 +188,9 @@ impl Collection {
     /// Total physical copies owned across all entries.
     #[must_use]
     pub fn total_copies(&self) -> u32 {
-        self.entries.values().map(|e| e.owned_qty).sum()
+        self.entries
+            .values()
+            .fold(0u32, |acc, e| acc.saturating_add(e.owned_qty))
     }
 
     /// Deterministic FNV-1a 64-bit digest over collection state.
@@ -271,7 +355,7 @@ fn format_cents(cents: u64) -> String {
 }
 
 fn csv_escape(value: &str) -> String {
-    if value.contains(',') || value.contains('"') || value.contains('\n') {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_string()

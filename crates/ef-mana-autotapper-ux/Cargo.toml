@@ -10,6 +10,7 @@ description = "Smart mana auto-tapper and hover payment preview planner with pur
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -26,6 +26,7 @@ pub mod deck_diff_conservation_and_export_bounds;
 pub mod diff;
 pub mod digest;
 pub mod error;
+pub mod privacy_and_lapidary_export;
 pub mod showcase;
 pub mod types;
 
@@ -43,6 +44,15 @@ pub use deck_diff_conservation_and_export_bounds::{
 pub use diff::{diff_decks, render_diff_text, verify_diff_digest};
 pub use digest::{fnv1a_64, json_digest};
 pub use error::ShareDiffError;
+pub use privacy_and_lapidary_export::{
+    DeckSharePrivacyMode, DeckTextExportFormat, ExportLegalityMode, GemCutTier, IntaglioGrade,
+    LapidaryCardUpgrade, LapidaryDeckDiffSummary, LapidaryDiffKind, LapidaryUpgradeDiffBadge,
+    MAX_ROGUELIKE_UPGRADE_BPS, PRIVACY_SHARE_PREFIX, PRIVACY_SHARE_VERSION, PrivacySafeDeckExport,
+    PrivacyShareError, REDACTED_DECK_LABEL, compute_upgrade_power_delta_bps,
+    decode_privacy_share_code, diff_lapidary_upgrades, effective_upgrade_power_bps,
+    encode_privacy_share_code, filter_cards_for_privacy, format_deck_delta_text,
+    format_privacy_deck_text, project_deck_for_privacy, should_include_card_in_export,
+};
 pub use showcase::{
     ShowcaseDeckShareDiff, showcase_deck_share_diff, showcase_deck_share_diff_json,
 };

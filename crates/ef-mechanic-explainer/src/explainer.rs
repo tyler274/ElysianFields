@@ -209,6 +209,27 @@ impl MechanicExplainer {
         explain_rejection_code(code, context)
     }
 
+    /// Builds a deterministic pure-ASCII tooltip stack snapshot for Bevy default-font UI.
+    #[must_use]
+    pub fn explain_card_ascii_snapshot(
+        &self,
+        request: &CardExplainRequest,
+    ) -> crate::ascii_fallback::AsciiTooltipStackSnapshot {
+        let stack = self.explain_card(request);
+        crate::ascii_fallback::to_ascii_tooltip_stack(&stack)
+    }
+
+    /// Builds a deterministic pure-ASCII "Why Can't I Play This?" coach snapshot with
+    /// hydrated related mechanic definitions at [`ExplainDepth::Standard`].
+    #[must_use]
+    pub fn explain_rejection_coach_snapshot(
+        &self,
+        code: RejectionCode,
+        context: Option<&str>,
+    ) -> crate::ascii_fallback::AsciiRejectionCoachSnapshot {
+        crate::ascii_fallback::build_coach_snapshot_with_explainer(self, code, context)
+    }
+
     /// Performs ranked, case-insensitive offline search across all mechanics.
     ///
     /// An empty or whitespace-only query returns all mechanics sorted by category then name.
@@ -387,7 +408,8 @@ fn find_word_boundary(haystack: &str, needle_raw: &str) -> Option<usize> {
         if left_ok && right_ok {
             return Some(pos);
         }
-        start = pos + 1;
+        let step = haystack[pos..].chars().next().map_or(1, char::len_utf8);
+        start = pos + step;
     }
     None
 }

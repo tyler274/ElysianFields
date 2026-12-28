@@ -261,6 +261,18 @@ pub enum HsrPathAccent {
 }
 
 impl HsrPathAccent {
+    /// Complete ordered list of all 8 canonical HSR Path accents.
+    pub const ALL: [Self; 8] = [
+        Self::Preservation,
+        Self::Hunt,
+        Self::Erudition,
+        Self::Harmony,
+        Self::Nihility,
+        Self::Abundance,
+        Self::Destruction,
+        Self::Remembrance,
+    ];
+
     /// Human-readable Path label.
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -326,6 +338,16 @@ pub enum CardFrameStyle {
 }
 
 impl CardFrameStyle {
+    /// Pure-ASCII DFC transform badge tag (`"[F]"` or `"[B]"`), or `None` for single-faced cards.
+    #[must_use]
+    pub const fn badge_tag(&self) -> Option<&'static str> {
+        match self {
+            Self::DoubleFaced { is_back: false, .. } => Some("[F]"),
+            Self::DoubleFaced { is_back: true, .. } => Some("[B]"),
+            _ => None,
+        }
+    }
+
     /// Stable identifier used in layout digests, scene labels, and diagnostics.
     #[must_use]
     pub fn key(&self) -> String {
@@ -439,8 +461,14 @@ impl PowerToughnessState {
     /// Remaining toughness after marked damage.
     #[must_use]
     pub const fn effective_toughness(self) -> i32 {
-        self.current_toughness
-            .saturating_sub(self.damage_marked as i32)
+        let eff = (self.current_toughness as i64) - (self.damage_marked as i64);
+        if eff < i32::MIN as i64 {
+            i32::MIN
+        } else if eff > i32::MAX as i64 {
+            i32::MAX
+        } else {
+            eff as i32
+        }
     }
 
     /// Visual color classification for power.
@@ -945,5 +973,12 @@ impl CardRenderModel {
     #[must_use]
     pub const fn has_pt(&self) -> bool {
         self.power_toughness.is_some()
+    }
+
+    /// Builds a deterministic pure-ASCII [`crate::TooltipCardSnapshot`] ready for
+    /// Bevy default-font mounting.
+    #[must_use]
+    pub fn tooltip_snapshot(&self) -> crate::TooltipCardSnapshot {
+        crate::build_tooltip_card_snapshot(self)
     }
 }

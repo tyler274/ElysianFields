@@ -824,3 +824,51 @@ fn color_operator_colorless_edge_cases() {
     // `c!=m` matches non-multicolor cards (10 out of 12).
     assert_eq!(names("c!=m").len(), 10);
 }
+
+#[test]
+fn showcase_catalog_and_snapshot_are_ascii_safe_and_deterministic() {
+    let catalog = sample_catalog();
+    assert_eq!(catalog.len(), 12);
+    for card in &catalog {
+        assert!(card.name.is_ascii(), "non-ASCII card name: {:?}", card.name);
+        assert!(
+            card.type_line.is_ascii(),
+            "non-ASCII type_line: {:?}",
+            card.type_line
+        );
+        assert!(
+            card.oracle_text.is_ascii(),
+            "non-ASCII oracle_text: {:?}",
+            card.oracle_text
+        );
+        assert!(
+            card.mana_cost.is_ascii(),
+            "non-ASCII mana_cost: {:?}",
+            card.mana_cost
+        );
+    }
+
+    let first = showcase_card_search_filter();
+    let second = showcase_card_search_filter();
+    assert_eq!(first, second);
+
+    let first_json = showcase_card_search_filter_json();
+    let second_json = showcase_card_search_filter_json();
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "showcase JSON contains non-ASCII chars"
+    );
+
+    let res = search_cards(&catalog, &first.sample_query, SortOrder::ManaValueAsc)
+        .expect("showcase query runs cleanly");
+    let snap = res.to_snapshot();
+    let snap_json = snap.to_json().expect("serialize snapshot");
+    assert!(
+        snap_json.is_ascii(),
+        "snapshot JSON contains non-ASCII chars"
+    );
+    let restored = SearchSnapshot::from_json(&snap_json).expect("snapshot round-trips");
+    assert_eq!(restored, snap);
+    assert_eq!(restored.digest, first.digest);
+}

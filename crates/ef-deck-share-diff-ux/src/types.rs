@@ -635,6 +635,9 @@ pub fn normalize_card_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut prev_space = false;
     for ch in name.trim().chars() {
+        if ef_core::spoiler_norm::is_control_or_invisible_char(ch) {
+            continue;
+        }
         if ch.is_ascii_whitespace() {
             if !prev_space && !out.is_empty() {
                 out.push(' ');
@@ -645,15 +648,22 @@ pub fn normalize_card_name(name: &str) -> String {
             prev_space = false;
         }
     }
+    if out.ends_with(' ') {
+        out.pop();
+    }
     out
 }
 
-/// Trims outer whitespace and collapses internal ASCII whitespace runs.
+/// Trims outer whitespace, strips control/invisible/bidi chars, and collapses
+/// internal ASCII whitespace runs.
 #[must_use]
 pub(crate) fn collapse_whitespace(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut prev_space = false;
     for ch in name.trim().chars() {
+        if ef_core::spoiler_norm::is_control_or_invisible_char(ch) {
+            continue;
+        }
         if ch.is_ascii_whitespace() {
             if !prev_space && !out.is_empty() {
                 out.push(' ');
@@ -663,6 +673,9 @@ pub(crate) fn collapse_whitespace(name: &str) -> String {
             out.push(ch);
             prev_space = false;
         }
+    }
+    if out.ends_with(' ') {
+        out.pop();
     }
     out
 }

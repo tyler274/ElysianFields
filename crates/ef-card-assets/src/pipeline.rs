@@ -21,8 +21,7 @@ use crate::gen_3d::{
 };
 use crate::gen_audio::{build_audio_graph, cues_for_card, generate_card_sfx_wav};
 use crate::types::{
-    CardAssetBuildConfig, CardAssetInput, FNV_OFFSET_BASIS, SummonProxyKind, fnv1a_64_update,
-    sanitize_card_id,
+    CardAssetBuildConfig, CardAssetInput, FNV_OFFSET_BASIS, SummonProxyKind, sanitize_card_id,
 };
 
 /// Combined per-card metadata sidecar emitted under `sidecars/<id>.json`.
@@ -191,31 +190,31 @@ pub fn generate_card_assets_for_inputs(
     let mut total_wav_bytes = 0_usize;
     let mut total_sidecar_bytes = 0_usize;
     let mut set_hash = FNV_OFFSET_BASIS;
-    fnv1a_64_update(&mut set_hash, safe_set.as_bytes());
+    set_hash = ef_core::digest::fnv1a_64_update(set_hash, safe_set.as_bytes());
 
     for input in inputs {
         let safe_id = sanitize_card_id(input.spec.id.as_str());
         let mut card_hash = FNV_OFFSET_BASIS;
-        fnv1a_64_update(&mut card_hash, safe_id.as_bytes());
+        card_hash = ef_core::digest::fnv1a_64_update(card_hash, safe_id.as_bytes());
 
         // 2D: SVG + thumbnail PNG + optional foil mask PNG.
         let svg_rel = format!("svg/{safe_id}.svg");
         let svg = render_card_svg(input);
         write_bytes(out_dir, &svg_rel, svg.as_bytes())?;
-        fnv1a_64_update(&mut card_hash, svg.as_bytes());
+        card_hash = ef_core::digest::fnv1a_64_update(card_hash, svg.as_bytes());
         let svg_bytes = svg.len();
 
         let png_rel = format!("png/{safe_id}.png");
         let png = render_card_thumbnail_png(input, config.thumb_width, config.thumb_height)?;
         write_bytes(out_dir, &png_rel, &png)?;
-        fnv1a_64_update(&mut card_hash, &png);
+        card_hash = ef_core::digest::fnv1a_64_update(card_hash, &png);
         let mut png_bytes = png.len();
 
         let foil_png_path = if config.write_foil_maps {
             let foil_rel = format!("png/{safe_id}_foil.png");
             let foil_png = render_foil_mask_png(input, config.thumb_width, config.thumb_height)?;
             write_bytes(out_dir, &foil_rel, &foil_png)?;
-            fnv1a_64_update(&mut card_hash, &foil_png);
+            card_hash = ef_core::digest::fnv1a_64_update(card_hash, &foil_png);
             png_bytes += foil_png.len();
             Some(foil_rel)
         } else {
@@ -226,7 +225,7 @@ pub fn generate_card_assets_for_inputs(
         let slab_rel = format!("glb/{safe_id}_slab.glb");
         let slab_glb = generate_card_slab_glb(input);
         write_bytes(out_dir, &slab_rel, &slab_glb)?;
-        fnv1a_64_update(&mut card_hash, &slab_glb);
+        card_hash = ef_core::digest::fnv1a_64_update(card_hash, &slab_glb);
         let mut glb_bytes = slab_glb.len();
 
         let (summon_rig_glb_path, summon_rig_spec) =
@@ -248,7 +247,7 @@ pub fn generate_card_assets_for_inputs(
                 }
                 let rig_rel = format!("glb/{safe_id}_summon.glb");
                 write_bytes(out_dir, &rig_rel, &rig_glb)?;
-                fnv1a_64_update(&mut card_hash, &rig_glb);
+                card_hash = ef_core::digest::fnv1a_64_update(card_hash, &rig_glb);
                 glb_bytes += rig_glb.len();
                 (Some(rig_rel), Some(rig_spec))
             } else {
@@ -267,7 +266,7 @@ pub fn generate_card_assets_for_inputs(
                 config.sfx_duration_ms,
             );
             write_bytes(out_dir, &wav_rel, &wav)?;
-            fnv1a_64_update(&mut card_hash, &wav);
+            card_hash = ef_core::digest::fnv1a_64_update(card_hash, &wav);
             wav_bytes += wav.len();
             wav_paths.push(wav_rel);
         }
@@ -305,14 +304,14 @@ pub fn generate_card_assets_for_inputs(
         })?;
         let sidecar_rel = format!("sidecars/{safe_id}.json");
         write_bytes(out_dir, &sidecar_rel, &sidecar_json)?;
-        fnv1a_64_update(&mut card_hash, &sidecar_json);
+        card_hash = ef_core::digest::fnv1a_64_update(card_hash, &sidecar_json);
 
         total_svg_bytes += svg_bytes;
         total_png_bytes += png_bytes;
         total_glb_bytes += glb_bytes;
         total_wav_bytes += wav_bytes;
         total_sidecar_bytes += sidecar_json.len();
-        fnv1a_64_update(&mut set_hash, &card_hash.to_le_bytes());
+        set_hash = ef_core::digest::fnv1a_64_update(set_hash, &card_hash.to_le_bytes());
 
         cards.push(GeneratedCardBundle {
             card_id: input.spec.id.as_str().to_owned(),
@@ -340,13 +339,13 @@ pub fn generate_card_assets_for_inputs(
             context: "atlas_layout".to_owned(),
             source,
         })?;
-    fnv1a_64_update(&mut set_hash, &atlas_bytes);
+    set_hash = ef_core::digest::fnv1a_64_update(set_hash, &atlas_bytes);
     let plan_bytes =
         serde_json::to_vec(&craft_plans).map_err(|source| CardAssetError::Serialization {
             context: "craft_plans".to_owned(),
             source,
         })?;
-    fnv1a_64_update(&mut set_hash, &plan_bytes);
+    set_hash = ef_core::digest::fnv1a_64_update(set_hash, &plan_bytes);
 
     let report = SetAssetBuildReport {
         set_code: safe_set,

@@ -755,6 +755,8 @@ impl ArenaClientUxState {
                     self.lobby_browser.password_prompt = None;
                 } else if self.lobby_browser.create_modal_open {
                     self.lobby_browser.create_modal_open = false;
+                } else if self.blocker_order.open {
+                    self.blocker_order.close();
                 } else if self.zone_drawer.open {
                     self.zone_drawer.close();
                 } else if self.card_inspector.pinned_card.is_some() {
@@ -773,6 +775,9 @@ impl ArenaClientUxState {
     /// Synchronizes stack items, priority seat, and phase-stop indicator directly from a
     /// `GuiTableView` snapshot so `ef-arena-bevy-gui` can mount this state with minimal glue.
     pub fn sync_from_table_view(&mut self, table: &GuiTableView) {
+        if self.local_seat != table.local_player.seat {
+            self.zone_drawer.end_tutor_search();
+        }
         self.local_seat = table.local_player.seat;
         self.stack_inspector.local_seat = table.local_player.seat;
         self.zone_drawer.local_seat = table.local_player.seat;
@@ -805,7 +810,7 @@ impl ArenaClientUxState {
             expires_at_tick: self.current_tick.saturating_add(DEFAULT_UX_TOAST_TTL_TICKS),
         };
         self.next_toast_id = self.next_toast_id.saturating_add(1);
-        if self.toasts.len() >= MAX_UX_TOASTS {
+        while self.toasts.len() >= MAX_UX_TOASTS {
             self.toasts.remove(0);
         }
         self.toasts.push(toast.clone());

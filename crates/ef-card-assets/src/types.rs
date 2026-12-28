@@ -219,12 +219,23 @@ impl Default for CardAssetBuildConfig {
     }
 }
 
+/// Hard upper bound on generated card image dimensions in pixels.
+pub const MAX_CARD_IMAGE_DIM: u32 = 4_096;
+/// Hard upper bound on synthesized audio sample rate in Hz.
+pub const MAX_AUDIO_SAMPLE_RATE_HZ: u32 = 192_000;
+/// Hard upper bound on synthesized SFX cue duration in milliseconds.
+pub const MAX_SFX_DURATION_MS: u32 = 30_000;
+
 impl CardAssetBuildConfig {
     /// Validates all numeric bounds before starting generation.
     pub fn validate(&self) -> Result<(), CardAssetError> {
-        if self.thumb_width == 0 || self.thumb_height == 0 {
+        if self.thumb_width == 0
+            || self.thumb_height == 0
+            || self.thumb_width > MAX_CARD_IMAGE_DIM
+            || self.thumb_height > MAX_CARD_IMAGE_DIM
+        {
             return Err(CardAssetError::InvalidConfig {
-                reason: "thumb_width and thumb_height must both be > 0".to_owned(),
+                reason: format!("thumb_width and thumb_height must be in 1..={MAX_CARD_IMAGE_DIM}"),
             });
         }
         if self.max_atlas_dim == 0 || !self.max_atlas_dim.is_power_of_two() {
@@ -235,14 +246,14 @@ impl CardAssetBuildConfig {
                 ),
             });
         }
-        if self.audio_sample_rate_hz == 0 {
+        if self.audio_sample_rate_hz == 0 || self.audio_sample_rate_hz > MAX_AUDIO_SAMPLE_RATE_HZ {
             return Err(CardAssetError::InvalidConfig {
-                reason: "audio_sample_rate_hz must be > 0".to_owned(),
+                reason: format!("audio_sample_rate_hz must be in 1..={MAX_AUDIO_SAMPLE_RATE_HZ}"),
             });
         }
-        if self.sfx_duration_ms == 0 {
+        if self.sfx_duration_ms == 0 || self.sfx_duration_ms > MAX_SFX_DURATION_MS {
             return Err(CardAssetError::InvalidConfig {
-                reason: "sfx_duration_ms must be > 0".to_owned(),
+                reason: format!("sfx_duration_ms must be in 1..={MAX_SFX_DURATION_MS}"),
             });
         }
         Ok(())
@@ -289,25 +300,8 @@ pub fn resolve_hosiery_preset(key: &str) -> Option<HosieryPreset> {
     }
 }
 
-/// Computes a deterministic 64-bit FNV-1a digest over `bytes`.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    fnv1a_64_update(&mut hash, bytes);
-    hash
-}
-
-/// Initial FNV-1a 64-bit offset basis.
-pub(crate) const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
-
-/// Updates an incremental 64-bit FNV-1a digest with `bytes`.
-pub(crate) fn fnv1a_64_update(hash: &mut u64, bytes: &[u8]) {
-    for &byte in bytes {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(FNV_PRIME);
-    }
-}
+/// Canonical 64-bit FNV-1a helpers re-exported from `ef-core`.
+pub use ef_core::digest::{FNV1A_OFFSET_BASIS_64 as FNV_OFFSET_BASIS, fnv1a_64};
 
 /// Reinhard-tonemaps an HDR linear RGBA color into sRGB `[u8; 3]`.
 #[must_use]

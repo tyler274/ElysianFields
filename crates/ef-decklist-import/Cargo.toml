@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Universal auto-detecting MTG Commander decklist importer and deterministic round-trip exporter for standard internet decklist formats."
 
 [dependencies]
+ef-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

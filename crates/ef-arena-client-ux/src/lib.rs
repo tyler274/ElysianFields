@@ -14,6 +14,7 @@
 
 pub mod combat_modal;
 pub mod digest;
+pub mod draw_odds_and_autopass_ux;
 pub mod error;
 pub mod inspector;
 pub mod lobby_browser;
@@ -29,6 +30,11 @@ pub use combat_modal::{
     CombatDamagePreview, ConfirmedBlockerOrder,
 };
 pub use digest::{fnv1a_64, json_digest};
+pub use draw_odds_and_autopass_ux::{
+    AutoPassUxBanner, AutoPassUxInputs, AutoPassUxStatus, DRAW_ODDS_BPS_SCALE, DrawOddsError,
+    MAX_HYPERGEOM_POPULATION, checked_comb_u128, decide_auto_pass_status_pure,
+    evaluate_auto_pass_ux_banner, gcd_u128, hypergeometric_at_least_bps, hypergeometric_exact_bps,
+};
 pub use error::ArenaClientUxError;
 pub use inspector::{
     CardFaceView, CardInspectorPanel, CommanderDamageSummary, InspectableCardView, InspectedFace,
