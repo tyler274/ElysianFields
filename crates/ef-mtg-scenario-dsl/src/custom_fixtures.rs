@@ -1,5 +1,5 @@
 //! Clean-room custom fixture steps, rollback checkpoints, and state assertions
-//! for XMage-style conformance scenarios running against `ef_mtg_rules::GameState`.
+//! for reference-style conformance scenarios running against `ef_mtg_rules::GameState`.
 //!
 //! Covers: `CustomTargetDestroy`, `CustomTargetDamage`, `CustomCardWithAbility`,
 //! `SetChoiceAmount`, `DisableManaAutoPayment`, `SetDieRollResult`, `RollbackTurns`

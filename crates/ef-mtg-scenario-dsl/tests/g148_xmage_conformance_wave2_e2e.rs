@@ -1,5 +1,5 @@
 //! Wave 2 clean-room E2E suite adding 90 live-executed custom-fixture scenarios
-//! (expanding the live-executed XMage-style suite from 110 -> 200 scenarios).
+//! (expanding the live-executed reference-style suite from 110 -> 200 scenarios).
 
 #![forbid(unsafe_code)]
 
@@ -369,7 +369,7 @@ fn executes_90_deterministic_wave2_conformance_scenarios() {
     assert_eq!(summary_a.total_rollbacks, 12);
     assert_eq!(summary_a.suite_digest, summary_b.suite_digest);
     println!(
-        "XMAGE_WAVE2_90: scenarios={} total_combined={} passed={} failed={} steps={} assertions={} rollbacks={} digest={:016x}",
+        "REF_WAVE2_90: scenarios={} total_combined={} passed={} failed={} steps={} assertions={} rollbacks={} digest={:016x}",
         summary_a.total_scenarios,
         110 + summary_a.total_scenarios,
         summary_a.passed_scenarios,

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Deterministic 56-scenario live XMage-style conformance execution suite covering
+//! Deterministic 56-scenario live reference-style conformance execution suite covering
 //! direct damage, lifegain/drain, ramp/draw/discard/mill, removal/exile/wipes,
 //! combat trades, counters, tokens, tap/untap, stack LIFO, and 4-player Commander.
 
@@ -450,7 +450,7 @@ fn build_56_scenarios() -> Vec<ConformanceScenario> {
 }
 
 #[test]
-fn executes_56_deterministic_xmage_conformance_scenarios() {
+fn executes_56_deterministic_reference_conformance_scenarios() {
     let scenarios = build_56_scenarios();
     assert!(scenarios.len() >= 50);
 
@@ -467,7 +467,7 @@ fn executes_56_deterministic_xmage_conformance_scenarios() {
     assert_eq!(s1.failed_scenarios, 0);
     assert!(s1.total_assertions >= 100);
     println!(
-        "XMAGE_LIVE_EXEC_56: scenarios={} passed={} failed={} steps={} assertions={} ir_effects={} digest={:016x}",
+        "REF_LIVE_EXEC_56: scenarios={} passed={} failed={} steps={} assertions={} ir_effects={} digest={:016x}",
         s1.total_scenarios,
         s1.passed_scenarios,
         s1.failed_scenarios,

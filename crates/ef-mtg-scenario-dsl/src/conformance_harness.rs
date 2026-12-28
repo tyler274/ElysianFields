@@ -1,4 +1,4 @@
-//! Real XMage-style conformance execution harness wiring parsed scenario traces
+//! Real reference-style conformance execution harness wiring parsed scenario traces
 //! into `ef_mtg_rules::GameState` and `ef_mtg_oracle::execute_card_effect_ir`.
 //!
 //! Verifies real life totals, zone counts, permanent presence, tapped state,

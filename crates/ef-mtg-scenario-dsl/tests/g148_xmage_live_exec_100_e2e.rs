@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Extended 54-scenario live XMage-style execution suite (bringing total across G148.51 +
+//! Extended 54-scenario live reference-style execution suite (bringing total across G148.51 +
 //! G148.55 to 110 executed scenarios, zero greenwashing): mill, graveyard return, tapped vs
 //! untapped land ramp, mass bounce (`overload_all`), 3-deep LIFO stack interaction chains,
 //! 4-player Commander multi-target chains, and multi-card IR chains, plus negative assertion
@@ -356,7 +356,7 @@ fn executes_54_round2_scenarios_reaching_110_total_end_to_end() {
     );
     assert_eq!(s1.failed_scenarios, 0);
     println!(
-        "XMAGE_LIVE_EXEC_R2_54: scenarios=54 total_combined=110 passed={} failed={} steps={} assertions={} ir_effects={} digest={:016x}",
+        "REF_LIVE_EXEC_R2_54: scenarios=54 total_combined=110 passed={} failed={} steps={} assertions={} ir_effects={} digest={:016x}",
         s1.passed_scenarios,
         s1.failed_scenarios,
         s1.total_steps,

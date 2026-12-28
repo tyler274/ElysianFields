@@ -1,5 +1,5 @@
 //! G148.16 E2E tests for `ef-mtg-scenario-dsl::conformance_harness`: executes
-//! XMage-style scenarios end-to-end against `GameState` and `execute_card_effect_ir`,
+//! reference-style scenarios end-to-end against `GameState` and `execute_card_effect_ir`,
 //! asserting real life totals, zone counts, permanent presence, tapped state,
 //! exile counts, and effective P/T.
 
@@ -9,7 +9,7 @@ use ef_mtg_rules::{FormatRules, PlayerId, ZoneKind};
 use ef_mtg_scenario_dsl::{ConformanceScenario, ConformanceStep, run_conformance_suite};
 
 #[test]
-fn executes_real_xmage_style_scenarios_against_gamestate_and_ir_executor() {
+fn executes_real_reference_style_scenarios_against_gamestate_and_ir_executor() {
     let p0 = PlayerId(0);
     let p1 = PlayerId(1);
 
