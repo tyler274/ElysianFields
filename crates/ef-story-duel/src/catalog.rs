@@ -33,7 +33,7 @@ fn identity_pair(first: Color, second: Color) -> ColorIdentity {
 fn herta_space_station_doomsday_beast() -> StoryEncounterSpec {
     StoryEncounterSpec {
         encounter_id: "hss-act-00-doomsday-beast".to_owned(),
-        title: "Act 0: Herta Space Station — The Awakening & Doomsday Beast".to_owned(),
+        title: "Act 0: Herta Space Station - The Awakening & Doomsday Beast".to_owned(),
         mode: EncounterMode::GuidedTutorial,
         format: FormatRules::HsrStoryDuel,
         seats: vec![
@@ -111,7 +111,7 @@ fn herta_space_station_doomsday_beast() -> StoryEncounterSpec {
                 audio_cue_id: "hss-00-boss-phase-2".to_owned(),
                 music_track_id: Some("hoyo-dawn-of-disaster".to_owned()),
                 boss_phase: Some(2),
-                caption_preview: "Phase 2 — The core ignites; brace for the Dawn of Disaster!"
+                caption_preview: "Phase 2 - The core ignites; brace for the Dawn of Disaster!"
                     .to_owned(),
             },
             Stage3dCueHook {
@@ -147,7 +147,7 @@ fn herta_space_station_doomsday_beast() -> StoryEncounterSpec {
 fn jarilo_cocolia() -> StoryEncounterSpec {
     StoryEncounterSpec {
         encounter_id: "jarilo-act-01-cocolia".to_owned(),
-        title: "Act 1: Jarilo-VI — Under the Eternal Freeze".to_owned(),
+        title: "Act 1: Jarilo-VI - Under the Eternal Freeze".to_owned(),
         mode: EncounterMode::SinglePlayerStory,
         format: FormatRules::HsrStoryDuel,
         seats: vec![
@@ -190,7 +190,7 @@ fn jarilo_cocolia() -> StoryEncounterSpec {
                 music_track_id: None,
                 boss_phase: None,
                 caption_preview:
-                    "Hold mana open or press the line—Cocolia's winter ward is ready to snap."
+                    "Hold mana open or press the line - Cocolia's winter ward is ready to snap."
                         .to_owned(),
             },
             Stage3dCueHook {
@@ -225,7 +225,7 @@ fn jarilo_cocolia() -> StoryEncounterSpec {
                 music_track_id: Some("hoyo-wildfire".to_owned()),
                 boss_phase: Some(2),
                 caption_preview:
-                    "Phase 2 — Wildfire rises as the flaming lance answers Stelle's resolve!"
+                    "Phase 2 - Wildfire rises as the flaming lance answers Stelle's resolve!"
                         .to_owned(),
             },
             Stage3dCueHook {
@@ -261,7 +261,7 @@ fn jarilo_cocolia() -> StoryEncounterSpec {
 fn astral_express_parlor_pod() -> StoryEncounterSpec {
     StoryEncounterSpec {
         encounter_id: "parlor-pod-01-astral-express".to_owned(),
-        title: "Astral Express Parlor Table — 4-Player Commander Pod".to_owned(),
+        title: "Astral Express Parlor Table - 4-Player Commander Pod".to_owned(),
         mode: EncounterMode::MultiplayerCommanderPod { seat_count: 4 },
         format: FormatRules::Commander,
         seats: vec![
@@ -320,7 +320,7 @@ fn astral_express_parlor_pod() -> StoryEncounterSpec {
                 music_track_id: None,
                 boss_phase: None,
                 caption_preview:
-                    "One full orbit around the table—alliances and threats take shape.".to_owned(),
+                    "One full orbit around the table - alliances and threats take shape.".to_owned(),
             },
             Stage3dCueHook {
                 trigger: StoryBeatTrigger::OnTurnNumber(20),

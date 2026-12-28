@@ -1,4 +1,4 @@
-//! Jarilo-VI / Belobog (`BLB`) — "Architects of the Eternal Freeze" design pack.
+//! Jarilo-VI / Belobog (`BLB`) - "Architects of the Eternal Freeze" design pack.
 
 use ef_design_workbench::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, EncounterBlueprint,
@@ -25,7 +25,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "001",
             id: "blb-ef-001-bronya-supreme-guardian",
-            name: "Bronya — Supreme Guardian",
+            name: "Bronya \u{2014} Supreme Guardian",
             mana_cost: cost(1, &[Color::White, Color::Blue, Color::Red]),
             color_identity: id_of(&[Color::White, Color::Blue, Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -58,7 +58,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "002",
             id: "blb-ef-002-seele-wildfire-phantom",
-            name: "Seele — Wildfire Phantom",
+            name: "Seele \u{2014} Wildfire Phantom",
             mana_cost: cost(1, &[Color::Black, Color::Red]),
             color_identity: id_of(&[Color::Black, Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -68,12 +68,12 @@ fn blb_cards() -> Vec<CardBlueprint> {
             stats: Some((3, 2)),
             keywords: &["Haste"],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever a creature dealt damage by Seele — Wildfire Phantom dies".to_owned(),
+                trigger: "Whenever a creature dealt damage by Seele \u{2014} Wildfire Phantom dies".to_owned(),
                 summary: "Untap Seele and gain +1/+0 until end of turn (Resurgence).".to_owned(),
                 effect_tags: vec!["resurgence", "aggro"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Haste. Resurgence — Whenever a creature dealt damage by Seele — Wildfire Phantom this turn dies, untap her and she gets +1/+0 until end of turn.",
-            flavor_text: "Disappear among the sea of butterflies — illusions of the past.",
+            rules_text: "Haste. Resurgence \u{2014} Whenever a creature dealt damage by Seele \u{2014} Wildfire Phantom this turn dies, untap her and she gets +1/+0 until end of turn.",
+            flavor_text: "Disappear among the sea of butterflies \u{2014} illusions of the past.",
             art_prompt: "violet-and-indigo scythe warrior blinking across misty Underworld street leaving glowing butterfly afterimages",
             vfx_cue: Some("vfx.blb.seele.butterfly_resurgence"),
             path: Some(PathIdentity::Hunt),
@@ -84,7 +84,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "003",
             id: "blb-ef-003-gepard-silvermane-bulwark",
-            name: "Gepard — Silvermane Bulwark",
+            name: "Gepard \u{2014} Silvermane Bulwark",
             mana_cost: cost(2, &[Color::White, Color::Blue]),
             color_identity: id_of(&[Color::White, Color::Blue]),
             supertypes: &[CardSupertype::Legendary],
@@ -97,7 +97,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
                 summary: "Put a shield counter on each other creature you control.".to_owned(),
                 effect_tags: vec!["shield", "protect"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Vigilance. When Gepard — Silvermane Bulwark enters, put a shield counter on another target creature you control.",
+            rules_text: "Vigilance. When Gepard \u{2014} Silvermane Bulwark enters, put a shield counter on another target creature you control.",
             flavor_text: "A will forged in ice never falters.",
             art_prompt: "plated blonde captain planting crystalline shield-case into drifting snow raising translucent ice wall",
             vfx_cue: Some("vfx.blb.gepard.frigid_waterfall_ward"),
@@ -135,7 +135,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "005",
             id: "blb-ef-005-serval-feverish-mechanic",
-            name: "Serval — Feverish Mechanic",
+            name: "Serval \u{2014} Feverish Mechanic",
             mana_cost: cost(1, &[Color::Blue, Color::Red]),
             color_identity: id_of(&[Color::Blue, Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -145,12 +145,12 @@ fn blb_cards() -> Vec<CardBlueprint> {
             stats: Some((2, 3)),
             keywords: &["Haste"],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever Serval — Feverish Mechanic attacks".to_owned(),
+                trigger: "Whenever Serval \u{2014} Feverish Mechanic attacks".to_owned(),
                 summary: "Deal 1 damage to each tapped creature your opponents control.".to_owned(),
                 effect_tags: vec!["shock", "aoe"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Haste. Whenever Serval — Feverish Mechanic attacks, she deals 1 damage to each tapped creature your opponents control.",
-            flavor_text: "Crank the amplifier to eleven — let the snow remember rock and roll.",
+            rules_text: "Haste. Whenever Serval \u{2014} Feverish Mechanic attacks, she deals 1 damage to each tapped creature your opponents control.",
+            flavor_text: "Crank the amplifier to eleven \u{2014} let the snow remember rock and roll.",
             art_prompt: "electric guitarist mechanic strumming glowing blue-gold arc guitar inside warm brass workshop",
             vfx_cue: Some("vfx.blb.serval.mechanic_chord_bolt"),
             path: Some(PathIdentity::Erudition),
@@ -161,7 +161,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "006",
             id: "blb-ef-006-natasha-underworld-doctor",
-            name: "Natasha — Underworld Doctor",
+            name: "Natasha \u{2014} Underworld Doctor",
             mana_cost: cost(2, &[Color::Green, Color::White]),
             color_identity: id_of(&[Color::Green, Color::White]),
             supertypes: &[CardSupertype::Legendary],
@@ -187,7 +187,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "007",
             id: "blb-ef-007-sampo-cold-feet-broker",
-            name: "Sampo — Cold Feet Broker",
+            name: "Sampo \u{2014} Cold Feet Broker",
             mana_cost: cost(1, &[Color::Blue, Color::Black]),
             color_identity: id_of(&[Color::Blue, Color::Black]),
             supertypes: &[CardSupertype::Legendary],
@@ -197,12 +197,12 @@ fn blb_cards() -> Vec<CardBlueprint> {
             stats: Some((2, 2)),
             keywords: &[],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever Sampo — Cold Feet Broker deals combat damage to a player".to_owned(),
+                trigger: "Whenever Sampo \u{2014} Cold Feet Broker deals combat damage to a player".to_owned(),
                 summary: "Create a Treasure token and surveil 1.".to_owned(),
                 effect_tags: vec!["treasure", "surveil"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Whenever Sampo — Cold Feet Broker deals combat damage to a player, create a Treasure token and surveil 1.",
-            flavor_text: "Customer satisfaction guaranteed — escape routes priced separately.",
+            rules_text: "Whenever Sampo \u{2014} Cold Feet Broker deals combat damage to a player, create a Treasure token and surveil 1.",
+            flavor_text: "Customer satisfaction guaranteed \u{2014} escape routes priced separately.",
             art_prompt: "grinning smuggler slipping glowing blue wind-bomb vials across frosted alleyway market stall",
             vfx_cue: Some("vfx.blb.sampo.surprise_present"),
             path: Some(PathIdentity::Nihility),
@@ -213,7 +213,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "008",
             id: "blb-ef-008-cocolia-mother-of-deception",
-            name: "Cocolia — Mother of Deception",
+            name: "Cocolia \u{2014} Mother of Deception",
             mana_cost: cost(3, &[Color::Blue, Color::Black]),
             color_identity: id_of(&[Color::Blue, Color::Black]),
             supertypes: &[CardSupertype::Legendary],
@@ -223,12 +223,12 @@ fn blb_cards() -> Vec<CardBlueprint> {
             stats: Some((4, 5)),
             keywords: &["Flying"],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever Cocolia — Mother of Deception attacks".to_owned(),
+                trigger: "Whenever Cocolia \u{2014} Mother of Deception attacks".to_owned(),
                 summary: "Tap target creature an opponent controls and put a stun counter on it.".to_owned(),
                 effect_tags: vec!["freeze", "boss"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Flying. Whenever Cocolia — Mother of Deception attacks, tap target creature defending player controls and put a stun counter on it.",
-            flavor_text: "Frost preserves everything — even the illusion that we can endure unchanged.",
+            rules_text: "Flying. Whenever Cocolia \u{2014} Mother of Deception attacks, tap target creature defending player controls and put a stun counter on it.",
+            flavor_text: "Frost preserves everything \u{2014} even the illusion that we can endure unchanged.",
             art_prompt: "regal crystalline ice avatar levitating above shattered Everwinter summit calling spears of pale frost",
             vfx_cue: Some("vfx.blb.cocolia.everwinter_judgment"),
             path: Some(PathIdentity::Remembrance),
@@ -265,7 +265,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "010",
             id: "blb-ef-010-hook-pitch-dark-moles",
-            name: "Hook — Pitch-Dark Moles Boss",
+            name: "Hook \u{2014} Pitch-Dark Moles Boss",
             mana_cost: cost(1, &[Color::Red]),
             color_identity: id_of(&[Color::Red]),
             supertypes: &[CardSupertype::Legendary],
@@ -275,11 +275,11 @@ fn blb_cards() -> Vec<CardBlueprint> {
             stats: Some((2, 2)),
             keywords: &["Haste"],
             abilities: vec![AbilitySpec::Triggered {
-                trigger: "Whenever Hook — Pitch-Dark Moles Boss attacks".to_owned(),
+                trigger: "Whenever Hook \u{2014} Pitch-Dark Moles Boss attacks".to_owned(),
                 summary: "Deal 1 damage to target opponent.".to_owned(),
                 effect_tags: vec!["burn"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "Haste. Whenever Hook — Pitch-Dark Moles Boss attacks, she deals 1 damage to defending player.",
+            rules_text: "Haste. Whenever Hook \u{2014} Pitch-Dark Moles Boss attacks, she deals 1 damage to defending player.",
             flavor_text: "Respect the cap, honor the rules, and watch out for Diggertron!",
             art_prompt: "cheerful child captain with oversized brass claw gauntlet sparking embers inside cavern tunnel",
             vfx_cue: Some("vfx.blb.hook.diggertron_spark"),
@@ -291,7 +291,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "011",
             id: "blb-ef-011-pela-intelligence-officer",
-            name: "Pela — Intelligence Officer",
+            name: "Pela \u{2014} Intelligence Officer",
             mana_cost: cost(1, &[Color::Blue]),
             color_identity: id_of(&[Color::Blue]),
             supertypes: &[CardSupertype::Legendary],
@@ -304,7 +304,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
                 summary: "Scry 1. Target creature gets -1/-0 until end of turn.".to_owned(),
                 effect_tags: vec!["debuff", "scry"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "When Pela — Intelligence Officer enters, scry 1 and target creature gets -1/-0 until end of turn.",
+            rules_text: "When Pela \u{2014} Intelligence Officer enters, scry 1 and target creature gets -1/-0 until end of turn.",
             flavor_text: "Every armor plate has a decimal flaw waiting to be logged.",
             art_prompt: "bespectacled blue-haired officer checking floating drone ledger on snowy parade ground",
             vfx_cue: None,
@@ -316,7 +316,7 @@ fn blb_cards() -> Vec<CardBlueprint> {
         CardSeed {
             num: "012",
             id: "blb-ef-012-lynx-snowland-explorer",
-            name: "Lynx — Snowland Explorer",
+            name: "Lynx \u{2014} Snowland Explorer",
             mana_cost: cost(1, &[Color::Green]),
             color_identity: id_of(&[Color::Green]),
             supertypes: &[CardSupertype::Legendary],
@@ -329,8 +329,8 @@ fn blb_cards() -> Vec<CardBlueprint> {
                 summary: "You gain 2 life.".to_owned(),
                 effect_tags: vec!["lifegain"].into_iter().map(str::to_owned).collect(),
             }],
-            rules_text: "When Lynx — Snowland Explorer enters, you gain 2 life.",
-            flavor_text: "Pack two tins of cured fish and three spare wool socks — always.",
+            rules_text: "When Lynx \u{2014} Snowland Explorer enters, you gain 2 life.",
+            flavor_text: "Pack two tins of cured fish and three spare wool socks \u{2014} always.",
             art_prompt: "young winter explorer pitching warm tent beside glowing snow lantern under aurora sky",
             vfx_cue: None,
             path: Some(PathIdentity::Abundance),
@@ -808,12 +808,17 @@ fn blb_cards() -> Vec<CardBlueprint> {
 fn blb_precon() -> PreconBlueprint {
     // 1 commander + 19 BLB cards + 15 legal staples + 65 basics = 100 cards (W/U/R identity).
     let mainboard = vec![
-        PreconCardSlot::with_printing(1, "Gepard — Silvermane Bulwark", BLB_SET_CODE, "003"),
+        PreconCardSlot::with_printing(1, "Gepard \u{2014} Silvermane Bulwark", BLB_SET_CODE, "003"),
         PreconCardSlot::with_printing(1, "Clara & Svarog", BLB_SET_CODE, "004"),
-        PreconCardSlot::with_printing(1, "Serval — Feverish Mechanic", BLB_SET_CODE, "005"),
+        PreconCardSlot::with_printing(1, "Serval \u{2014} Feverish Mechanic", BLB_SET_CODE, "005"),
         PreconCardSlot::with_printing(1, "Engine of Creation", BLB_SET_CODE, "009"),
-        PreconCardSlot::with_printing(1, "Hook — Pitch-Dark Moles Boss", BLB_SET_CODE, "010"),
-        PreconCardSlot::with_printing(1, "Pela — Intelligence Officer", BLB_SET_CODE, "011"),
+        PreconCardSlot::with_printing(
+            1,
+            "Hook \u{2014} Pitch-Dark Moles Boss",
+            BLB_SET_CODE,
+            "010",
+        ),
+        PreconCardSlot::with_printing(1, "Pela \u{2014} Intelligence Officer", BLB_SET_CODE, "011"),
         PreconCardSlot::with_printing(1, "Silvermane Guard", BLB_SET_CODE, "013"),
         PreconCardSlot::with_printing(1, "Silvermane Cannoneer", BLB_SET_CODE, "014"),
         PreconCardSlot::with_printing(1, "Automaton Beetle", BLB_SET_CODE, "015"),
@@ -853,7 +858,7 @@ fn blb_precon() -> PreconBlueprint {
         precon_id: BLB_PRECON_ID.to_owned(),
         title: "Architects of the Eternal Freeze".to_owned(),
         format: FormatId::Commander,
-        commanders: vec!["Bronya — Supreme Guardian".to_owned()],
+        commanders: vec!["Bronya \u{2014} Supreme Guardian".to_owned()],
         mainboard,
         archetype_tag: "preservation-harmony-tokens".to_owned(),
         strategy_guide: "Fortify behind Gepard and The Architects' Wall, leverage Bronya's turn-advance untaps on Clara & Svarog or Engine of Creation, and close with Wildfire Uprising.".to_owned(),
@@ -864,8 +869,8 @@ fn blb_precon() -> PreconBlueprint {
 fn blb_encounters() -> Vec<EncounterBlueprint> {
     vec![EncounterBlueprint {
         encounter_id: BLB_ENCOUNTER_ID.to_owned(),
-        title: "Everwinter Summit — Cocolia Boss Encounter".to_owned(),
-        boss_name: "Cocolia — Mother of Deception".to_owned(),
+        title: "Everwinter Summit \u{2014} Cocolia Boss Encounter".to_owned(),
+        boss_name: "Cocolia \u{2014} Mother of Deception".to_owned(),
         phases: vec![
             EncounterPhase {
                 phase_number: 1,
@@ -955,7 +960,7 @@ pub fn belobog_jarilo_pack() -> DesignPack {
         header: PackHeader {
             pack_id: BLB_PACK_ID.to_owned(),
             set_code: BLB_SET_CODE.to_owned(),
-            title: "Jarilo-VI — Architects of the Eternal Freeze".to_owned(),
+            title: "Jarilo-VI \u{2014} Architects of the Eternal Freeze".to_owned(),
             planet_arc: "Jarilo-VI / Belobog".to_owned(),
             version: "0.1.0".to_owned(),
             author_lane: "lane-blb-eternal-freeze".to_owned(),

@@ -10,6 +10,9 @@ use thiserror::Error;
 use crate::bot::{BotDecision, BotPersona, choose_bot_decision};
 use crate::encounter::{EncounterMode, StoryBeatTrigger, StoryEncounterSpec};
 
+/// Upper bound on turns allowed in a single headless pod simulation run.
+pub const MAX_SIMULATION_TURNS: u32 = 10_000;
+
 /// Deterministic scripted event injected into a pod rehearsal at the start of a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +77,20 @@ pub enum PodError {
     /// `max_turns` must be strictly positive.
     #[error("max_turns must be at least 1")]
     ZeroMaxTurns,
+    /// `max_turns` exceeds [`MAX_SIMULATION_TURNS`].
+    #[error("max_turns {requested} exceeds cap {max_allowed}")]
+    MaxTurnsExceeded {
+        /// Requested turn limit.
+        requested: u32,
+        /// Hard maximum allowed per simulation run.
+        max_allowed: u32,
+    },
+    /// Encounter declares two or more seats with the same [`PlayerId`].
+    #[error("duplicate seat_id {seat_id:?} in encounter specification")]
+    DuplicateSeatId {
+        /// Duplicated seat identifier.
+        seat_id: PlayerId,
+    },
     /// Underlying rules engine rejected turn-order construction.
     #[error(transparent)]
     TurnOrder(#[from] TurnOrderError),
@@ -84,7 +101,7 @@ pub enum PodError {
 
 /// Runs a headless deterministic turn-loop simulation for `spec` up to `max_turns`.
 ///
-/// Steps advance through CR 500–514 phases and rotate APNAP priority across all
+/// Steps advance through CR 500-514 phases and rotate APNAP priority across all
 /// active seats using [`choose_bot_decision`]. State-based actions are checked
 /// and applied after every priority resolution and step transition.
 ///
@@ -315,10 +332,24 @@ fn validate_spec_preflight(spec: &StoryEncounterSpec, max_turns: u32) -> Result<
     if max_turns == 0 {
         return Err(PodError::ZeroMaxTurns);
     }
+    if max_turns > MAX_SIMULATION_TURNS {
+        return Err(PodError::MaxTurnsExceeded {
+            requested: max_turns,
+            max_allowed: MAX_SIMULATION_TURNS,
+        });
+    }
     if spec.seats.len() < 2 {
         return Err(PodError::TooFewSeats {
             count: spec.seats.len(),
         });
+    }
+    let mut seen_seats = BTreeSet::new();
+    for seat in &spec.seats {
+        if !seen_seats.insert(seat.seat_id) {
+            return Err(PodError::DuplicateSeatId {
+                seat_id: seat.seat_id,
+            });
+        }
     }
     if let EncounterMode::MultiplayerCommanderPod { seat_count } = spec.mode
         && usize::from(seat_count) != spec.seats.len()

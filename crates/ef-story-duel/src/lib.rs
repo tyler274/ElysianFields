@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Headless single-player story encounter catalog, 4-player Commander pod orchestrator,
 //! and deterministic bot AI.
 //!
@@ -24,5 +26,6 @@ pub use encounter_script_and_checkpoint_bounds::{
     validate_script_step_bounds_pure,
 };
 pub use pod::{
-    PodError, PodScriptEvent, PodSimulationReport, run_pod_turn_loop, run_pod_turn_loop_with_events,
+    MAX_SIMULATION_TURNS, PodError, PodScriptEvent, PodSimulationReport, run_pod_turn_loop,
+    run_pod_turn_loop_with_events,
 };

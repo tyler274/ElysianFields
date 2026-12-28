@@ -80,6 +80,21 @@ impl Default for MatchmakerConfig {
 /// Computes the widened rating band allowed after waiting `wait_secs`.
 #[must_use]
 pub const fn effective_rating_band(wait_secs: u32, config: &MatchmakerConfig) -> i32 {
+    let base = if config.initial_rating_band < 0 {
+        0
+    } else {
+        config.initial_rating_band
+    };
+    let step = if config.band_widen_per_step < 0 {
+        0
+    } else {
+        config.band_widen_per_step
+    };
+    let cap = if config.max_rating_band < 0 {
+        0
+    } else {
+        config.max_rating_band
+    };
     let interval = if config.widen_interval_secs == 0 {
         1
     } else {
@@ -91,14 +106,8 @@ pub const fn effective_rating_band(wait_secs: u32, config: &MatchmakerConfig) ->
     } else {
         steps as i32
     };
-    let grown = config
-        .initial_rating_band
-        .saturating_add(steps_i32.saturating_mul(config.band_widen_per_step));
-    if grown > config.max_rating_band {
-        config.max_rating_band
-    } else {
-        grown
-    }
+    let grown = base.saturating_add(steps_i32.saturating_mul(step));
+    if grown > cap { cap } else { grown }
 }
 
 /// Computes the widened latency tolerance (ms) allowed after waiting `wait_secs`.
@@ -309,7 +318,7 @@ impl MatchmakerQueue {
         let wait_anchor = a.wait_secs.max(b.wait_secs);
         let band = effective_rating_band(wait_anchor, &self.config);
         let rating_gap = a.rating.abs_diff(b.rating);
-        if rating_gap > band.unsigned_abs() {
+        if band < 0 || rating_gap > band as u32 {
             return Err(MatchRejectionReason::RatingBandExceeded);
         }
         let lat_cap = effective_latency_cap_ms(wait_anchor, &self.config);

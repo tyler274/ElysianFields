@@ -271,13 +271,23 @@ fn is_early_volume(volume_id: &str) -> bool {
 fn is_ignored_spoiler_format_char(ch: char) -> bool {
     matches!(
         ch,
-        '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
     )
 }
 
 fn has_rtl_bidi_control(text: &str) -> bool {
-    text.chars()
-        .any(|ch| matches!(ch, '\u{202B}' | '\u{202E}' | '\u{2067}'))
+    text.chars().any(|ch| {
+        matches!(
+            ch,
+            '\u{061C}' | '\u{200F}' | '\u{202B}' | '\u{202E}' | '\u{2067}'
+        )
+    })
 }
 
 fn check_text_field(
@@ -317,6 +327,9 @@ fn validate_repo_relative_posix_path(path: &str) -> Option<&'static str> {
     if path.chars().any(char::is_control) {
         return Some("path must not contain control characters");
     }
+    if path.chars().any(is_ignored_spoiler_format_char) {
+        return Some("path must not contain invisible or bidi format characters");
+    }
     if path.contains('\\') {
         return Some("backslashes are forbidden; use POSIX forward slashes");
     }
@@ -330,7 +343,18 @@ fn validate_repo_relative_posix_path(path: &str) -> Option<&'static str> {
         return Some("Windows drive-letter paths are forbidden");
     }
     let lower = path.to_ascii_lowercase();
-    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+    if lower.starts_with("blob:") || lower.starts_with("file:") || lower.starts_with("javascript:")
+    {
+        return Some("URI schemes are forbidden in asset paths");
+    }
+    if lower.contains("%2e")
+        || lower.contains("%2f")
+        || lower.contains("%5c")
+        || lower.contains("%00")
+        || lower.contains("%25")
+        || lower.contains("%3a")
+        || lower.contains("%40")
+    {
         return Some("percent-encoded path separators or traversal are forbidden");
     }
     if path.split('/').any(|segment| segment == "..") {

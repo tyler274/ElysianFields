@@ -269,7 +269,7 @@ fn heavy_repeated_undo_has_zero_punishment_on_mastery() {
 
     assert_eq!(session.total_undos_performed(), 25);
 
-    // Complete cleanly afterward — zero punishment means still 100% Mastered!
+    // Complete cleanly afterward - zero punishment means still 100% Mastered!
     for action in [
         "play_land",
         "tap_land_for_mana",

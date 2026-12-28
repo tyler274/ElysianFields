@@ -183,11 +183,9 @@ impl RaccoonBetrayalDirector {
 
         let contract = DefectionContract::assign_for_seed(&session_id_str, seed);
 
-        let squad_hp: u32 = session
-            .seats
-            .values()
-            .map(|seat| u32::try_from(seat.hp.max(0)).unwrap_or(0))
-            .sum();
+        let squad_hp: u32 = session.seats.values().fold(0u32, |acc, seat| {
+            acc.saturating_add(u32::try_from(seat.hp.max(0)).unwrap_or(0))
+        });
         let mut pvpve_state =
             PvPvERaidState::new(rule, seats.iter().copied(), initial_team_vault, squad_hp);
         pvpve_state.seats.insert(
@@ -450,7 +448,7 @@ impl RaccoonBetrayalDirector {
             return Ok((0, None, None));
         }
 
-        self.session.team_vault_gold -= actual;
+        self.session.team_vault_gold = self.session.team_vault_gold.saturating_sub(actual);
         if let Some(seat) = self.session.seats.get_mut(&actor) {
             seat.personal_gold = seat.personal_gold.saturating_add(actual);
         }
@@ -591,7 +589,7 @@ impl RaccoonBetrayalDirector {
                 if vote_yes {
                     yes_voters.push(voter);
                 } else {
-                    no_votes += 1;
+                    no_votes = no_votes.saturating_add(1);
                 }
             }
         }
@@ -608,15 +606,15 @@ impl RaccoonBetrayalDirector {
                 self.pvpve_state.chaos_meter = self.pvpve_state.chaos_meter.saturating_add(2);
                 (VoteOutcome::FailedNoQuorum, 0, 2, None)
             } else if target == self.traitor_seat && !self.revealed {
-                // True emergency reveal! Seize conserved bounty from traitor to caller, expose
-                // traitor via Heel-Turn, and apply non-lethal containment shock.
+                // True emergency reveal! Trigger Heel-Turn before mutating gold so errors
+                // cannot leave partial bounty transfers behind.
+                let cue = self.trigger_mid_boss_heel_turn(true)?;
                 let seized = self.transfer_gold_conserved(
                     self.traitor_seat,
                     caller,
                     TRUE_VOTE_BOUNTY_SEIZE_GOLD,
                     true,
                 );
-                let cue = self.trigger_mid_boss_heel_turn(true)?;
                 if let Some(seat) = self.session.seats.get_mut(&self.traitor_seat) {
                     let dmg = i32::try_from(EMERGENCY_VOTE_CONTAINMENT_DAMAGE).unwrap_or(10);
                     seat.hp = seat.hp.saturating_sub(dmg).max(1);
@@ -631,16 +629,17 @@ impl RaccoonBetrayalDirector {
                 )
             } else if target == self.traitor_seat && self.revealed {
                 // Already revealed traitor gets voted for containment damage (may eliminate).
+                // Resolve the containment strike before seizing gold so errors stay atomic.
                 let dmg = EMERGENCY_VOTE_CONTAINMENT_DAMAGE;
+                if self.is_seat_alive(self.traitor_seat) {
+                    let _ = self.session.attack_seat(caller, self.traitor_seat, dmg)?;
+                }
                 let seized = self.transfer_gold_conserved(
                     self.traitor_seat,
                     caller,
                     TRUE_VOTE_BOUNTY_SEIZE_GOLD / 2,
                     true,
                 );
-                if self.is_seat_alive(self.traitor_seat) {
-                    let _ = self.session.attack_seat(caller, self.traitor_seat, dmg)?;
-                }
                 self.vote_ejected_seats.insert(target);
                 self.sync_pvpve_snapshot();
                 if self.session.phase.is_terminal() {
@@ -906,7 +905,7 @@ impl RaccoonBetrayalDirector {
             return 0;
         }
         if let Some(src) = self.session.seats.get_mut(&from) {
-            src.personal_gold -= moved;
+            src.personal_gold = src.personal_gold.saturating_sub(moved);
         }
         if let Some(dst) = self.session.seats.get_mut(&to) {
             dst.personal_gold = dst.personal_gold.saturating_add(moved);
@@ -925,8 +924,9 @@ impl RaccoonBetrayalDirector {
             .seats
             .values()
             .filter(|s| s.alive && !s.is_betrayer)
-            .map(|s| u32::try_from(s.hp.max(0)).unwrap_or(0))
-            .sum();
+            .fold(0u32, |acc, s| {
+                acc.saturating_add(u32::try_from(s.hp.max(0)).unwrap_or(0))
+            });
         self.pvpve_state
             .emitted_cues
             .clone_from(&self.session.emitted_cues);

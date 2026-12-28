@@ -10,6 +10,7 @@
 mod amphoreus;
 mod builders;
 mod cosmos;
+pub mod set_collector_number_and_rarity_bounds;
 
 use std::collections::BTreeMap;
 
@@ -21,6 +22,11 @@ pub use amphoreus::{
 };
 pub use cosmos::{
     COSMIC_PATHS_PACK_ID, COSMIC_PATHS_PRECON_ID, COSMIC_PATHS_SET_CODE, cosmic_paths_pack,
+};
+pub use set_collector_number_and_rarity_bounds::{
+    GOVERNED_SET_CODES, MAX_SET_SIZE, MIN_SET_SIZE, RarityDistribution, SetCollectorBoundError,
+    SetRarityTier, validate_collector_number_in_bounds_pure, validate_rarity_distribution_pure,
+    validate_sequential_collector_numbers_pure, validate_set_rarity_summary_pure,
 };
 
 /// Deterministic showcase snapshot covering both `AMP` and `COS` design packs.

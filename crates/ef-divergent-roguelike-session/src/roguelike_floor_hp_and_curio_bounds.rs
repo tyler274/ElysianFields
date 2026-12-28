@@ -50,6 +50,8 @@ pub enum RoguelikeBoundError {
     },
     /// Curio identifier was empty or whitespace-only.
     EmptyCurioId,
+    /// Curio identifier contained control or invisible/bidi characters.
+    InvalidCurioId,
     /// Curio identifier already exists in the bounded inventory.
     DuplicateCurioId { curio_id: String },
     /// Inventory already reached its clamped curio cap.
@@ -232,6 +234,21 @@ pub fn try_insert_unique_curio(
     let trimmed = curio_id.trim();
     if trimmed.is_empty() {
         return Err(RoguelikeBoundError::EmptyCurioId);
+    }
+    if curio_id.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    }) {
+        return Err(RoguelikeBoundError::InvalidCurioId);
     }
     let eff_cap = clamp_curio_cap_pure(requested_cap);
     if inventory.contains(trimmed) {

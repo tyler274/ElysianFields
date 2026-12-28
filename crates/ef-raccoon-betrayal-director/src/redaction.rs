@@ -19,11 +19,11 @@ pub struct DirectorSeatView {
     pub alive: bool,
     /// Coarse suspicion bucket visible to the entire table (never leaks exact covert value).
     pub suspicion_tier: SuspicionTier,
-    /// Exact suspicion integer score — strictly `None` for other seats prior to reveal.
+    /// Exact suspicion integer score - strictly `None` for other seats prior to reveal.
     pub exact_suspicion: Option<u8>,
-    /// Publicly revealed traitor flag — strictly `false` prior to betrayal reveal.
+    /// Publicly revealed traitor flag - strictly `false` prior to betrayal reveal.
     pub is_revealed_traitor: bool,
-    /// Viewer's private knowledge of their own role — strictly `None` for every other seat.
+    /// Viewer's private knowledge of their own role - strictly `None` for every other seat.
     pub self_role_known: Option<bool>,
     /// Current personal gold balance.
     pub personal_gold: u32,
@@ -58,11 +58,11 @@ pub struct DirectorRedactedView {
     pub bounty_escrow_gold: u32,
     /// Table chaos meter increased by failed or false emergency votes.
     pub chaos_meter: u32,
-    /// Publicly revealed traitor seat — strictly `None` before reveal.
+    /// Publicly revealed traitor seat - strictly `None` before reveal.
     pub revealed_traitor: Option<PlayerId>,
-    /// Private hidden defection contract — strictly `None` for non-traitor viewers prior to reveal.
+    /// Private hidden defection contract - strictly `None` for non-traitor viewers prior to reveal.
     pub private_contract: Option<DefectionContract>,
-    /// Private objective status notes — strictly empty for non-traitor viewers prior to reveal.
+    /// Private objective status notes - strictly empty for non-traitor viewers prior to reveal.
     pub private_objective_notes: Vec<String>,
     /// Per-seat redacted projections keyed deterministically by `PlayerId`.
     pub seats: BTreeMap<PlayerId, DirectorSeatView>,

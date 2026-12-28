@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+pub mod betrayal_bounty_and_truce_timer_bounds;
 pub mod contracts;
 pub mod director;
 pub mod error;
@@ -15,6 +16,12 @@ pub mod soak;
 
 pub use audio::{
     AudioShiftCue, CUE_COOP_RAID_STEM, CUE_FINAL_HEIST_SHIFT, CUE_HEEL_TURN_SHIFT, MusicPhase,
+};
+pub use betrayal_bounty_and_truce_timer_bounds::{
+    BETRAYAL_BOUNTY_KANI_HARNESS_COUNT, BetrayalBoundsError, BountyPoolSplit, MAX_RAID_SEATS,
+    MAX_TRUCE_COOLDOWN_TURNS, clamp_truce_turns_pure, split_bounty_pool_exact_pure,
+    split_bounty_shares_vec, tick_truce_cooldown_pure, validate_betrayal_target_pure,
+    validate_truce_protection_pure,
 };
 pub use contracts::{
     ContractProgress, ContractTriggerEvent, DefectionContract, DefectionContractKind,

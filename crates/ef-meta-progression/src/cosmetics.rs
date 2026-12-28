@@ -8,7 +8,7 @@ use ef_mtg_deckbuilder::{Rarity, WildcardLedger};
 use serde::{Deserialize, Serialize};
 
 use crate::MetaProgressionError;
-use crate::ascension::unlock_next_ascension;
+use crate::ascension::{MAX_ASCENSION, unlock_next_ascension};
 use crate::ladder::LadderRating;
 
 /// Cosmetic item slot category.
@@ -150,16 +150,17 @@ impl MetaProfile {
 
     /// Applies progression, shard, and wildcard rewards for clearing `cleared_level`.
     pub fn grant_ascension_clear_rewards(&mut self, cleared_level: u8) -> AscensionRewardGrant {
+        let eff_level = cleared_level.min(MAX_ASCENSION);
         let previous_max_ascension = self.max_ascension;
-        let new_max_ascension = unlock_next_ascension(previous_max_ascension, cleared_level);
+        let new_max_ascension = unlock_next_ascension(previous_max_ascension, eff_level);
         self.max_ascension = new_max_ascension;
 
-        let shards_awarded = 150u32.saturating_add(u32::from(cleared_level).saturating_mul(25));
-        let (wildcard_rarity, wildcard_count) = if cleared_level >= 15 {
+        let shards_awarded = 150u32.saturating_add(u32::from(eff_level).saturating_mul(25));
+        let (wildcard_rarity, wildcard_count) = if eff_level >= 15 {
             (Rarity::Mythic, 1)
-        } else if cleared_level >= 10 {
+        } else if eff_level >= 10 {
             (Rarity::Rare, 2)
-        } else if cleared_level >= 5 {
+        } else if eff_level >= 5 {
             (Rarity::Rare, 1)
         } else {
             (Rarity::Uncommon, 2)
@@ -169,7 +170,7 @@ impl MetaProfile {
         self.grant_wildcard_reward(wildcard_rarity, wildcard_count);
 
         AscensionRewardGrant {
-            cleared_level,
+            cleared_level: eff_level,
             previous_max_ascension,
             new_max_ascension,
             shards_awarded,
@@ -181,8 +182,12 @@ impl MetaProfile {
     /// Computes a deterministic bonus shard grant derived from campaign progress.
     #[must_use]
     pub fn campaign_milestone_shards(campaign: &CampaignState) -> u32 {
-        let chapter_bonus = (campaign.completed_chapters.len() as u32).saturating_mul(40);
-        let world_bonus = (campaign.completed_worlds.len() as u32).saturating_mul(200);
+        let chapter_bonus = u32::try_from(campaign.completed_chapters.len())
+            .unwrap_or(u32::MAX)
+            .saturating_mul(40);
+        let world_bonus = u32::try_from(campaign.completed_worlds.len())
+            .unwrap_or(u32::MAX)
+            .saturating_mul(200);
         chapter_bonus.saturating_add(world_bonus)
     }
 

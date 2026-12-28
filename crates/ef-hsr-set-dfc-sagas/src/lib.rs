@@ -16,15 +16,24 @@
 mod builders;
 mod cards_dfc_pw_sagas;
 mod cards_support;
+pub mod dfc_transform_and_saga_chapter_bounds;
 
-use std::collections::BTreeMap;
+pub use dfc_transform_and_saga_chapter_bounds::{
+    DEFAULT_SAGA_FINAL_CHAPTER, DFC_SAGA_BOUNDS_KANI_HARNESS_COUNT, DfcCardState, DfcFace,
+    DfcSagaBoundsError, MAX_SAGA_FINAL_CHAPTER, MIN_SAGA_CHAPTER, SagaProgressState,
+    advance_saga_lore_pure, clamp_saga_final_chapter_pure, transform_dfc_face_pure,
+};
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use ef_design_workbench::{
-    DesignBalanceReport, DesignPack, EncounterBlueprint, EncounterPhase, PackHeader,
-    PreconBlueprint, PreconCardSlot, RelicBlueprint, RelicKind, SpoilerPolicy, merge_design_packs,
+    AbilitySpec, CardBlueprint, DesignBalanceReport, DesignPack, EncounterBlueprint,
+    EncounterPhase, PackHeader, PreconBlueprint, PreconCardSlot, RelicBlueprint, RelicKind,
+    SpoilerPolicy, merge_design_packs,
 };
 use ef_format_ruleset_engine::FormatId;
 use ef_hsr_sets::{CardRarity, PathIdentity};
+use ef_mtg_rules::CommanderLegality;
 use serde::{Deserialize, Serialize};
 
 /// Globally unique pack identifier for the `EFX` expansion.
@@ -442,4 +451,128 @@ pub fn showcase_hsr_dfc_sagas() -> HsrDfcSagasShowcase {
 pub fn showcase_hsr_dfc_sagas_json() -> String {
     serde_json::to_string_pretty(&showcase_hsr_dfc_sagas())
         .expect("EFX showcase payload must serialize cleanly")
+}
+
+/// Deterministic archetype/synergy metadata entry for a single `EFX` card blueprint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EfxCardMeta {
+    /// Card definition ID (e.g., `efx-001a`).
+    pub card_id: String,
+    /// Collector slot within `EFX`.
+    pub collector_number: String,
+    /// Pure-ASCII display name.
+    pub name: String,
+    /// Total mana value (CR 202.3; `0` for lands; matches front face for DFC back faces).
+    pub mana_value: u32,
+    /// Canonical WUBRG color-identity code (`"C"` when colorless).
+    pub color_identity: String,
+    /// Whether this blueprint can legally serve as a Commander (CR 903.3).
+    pub commander_eligible: bool,
+    /// Optional HSR Path identity label.
+    pub path_tag: Option<String>,
+    /// Minimum narrative book required under the Spoiler Firewall (`1..=4`).
+    pub min_spoiler_book: u8,
+    /// Sorted, deduplicated archetype and synergy tags derived from card structure.
+    pub synergy_tags: Vec<String>,
+}
+
+fn canonical_color_identity_code(card: &CardBlueprint) -> String {
+    let mut out = String::new();
+    for color in card.color_identity.colors() {
+        out.push(color.code());
+    }
+    if out.is_empty() { "C".to_owned() } else { out }
+}
+
+fn derive_synergy_tags(card: &CardBlueprint) -> Vec<String> {
+    let mut tags: BTreeSet<String> = BTreeSet::new();
+    for ability in &card.abilities {
+        match ability {
+            AbilitySpec::Etb { effect_tags, .. } => {
+                tags.insert("etb".to_owned());
+                for tag in effect_tags {
+                    tags.insert(tag.to_ascii_lowercase());
+                }
+            }
+            AbilitySpec::Triggered { effect_tags, .. } => {
+                tags.insert("triggered".to_owned());
+                for tag in effect_tags {
+                    tags.insert(tag.to_ascii_lowercase());
+                }
+            }
+            AbilitySpec::Activated { effect_tags, .. } => {
+                tags.insert("activated".to_owned());
+                for tag in effect_tags {
+                    tags.insert(tag.to_ascii_lowercase());
+                }
+            }
+            AbilitySpec::Static { .. } => {
+                tags.insert("static".to_owned());
+            }
+            AbilitySpec::Modal { .. } => {
+                tags.insert("modal".to_owned());
+            }
+            AbilitySpec::SpellEffect { effect_tags, .. } => {
+                for tag in effect_tags {
+                    tags.insert(tag.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+    if card.collector_number.ends_with('a') || card.collector_number.ends_with('b') {
+        tags.insert("dfc".to_owned());
+    }
+    if card.is_planeswalker() {
+        tags.insert("planeswalker".to_owned());
+    }
+    if card
+        .card_types
+        .contains(&ef_design_workbench::CardType::Saga)
+    {
+        tags.insert("saga".to_owned());
+    }
+    if card.subtypes.iter().any(|s| s == "Equipment") {
+        tags.insert("equipment".to_owned());
+    }
+    if card.is_land() {
+        tags.insert("land".to_owned());
+    }
+    if let Some(path) = card.path_tag {
+        tags.insert(format!("path:{}", path.label().to_ascii_lowercase()));
+    }
+    tags.into_iter().collect()
+}
+
+/// Returns the deterministic archetype and synergy metadata index for all `EFX` blueprints.
+#[must_use]
+pub fn efx_metadata_index() -> Vec<EfxCardMeta> {
+    let mut index: Vec<EfxCardMeta> = efx_dfc_sagas_pack()
+        .cards
+        .iter()
+        .map(|card| EfxCardMeta {
+            card_id: card.card_id.as_str().to_owned(),
+            collector_number: card.collector_number.clone(),
+            name: card.name.clone(),
+            mana_value: card.mana_value(),
+            color_identity: canonical_color_identity_code(card),
+            commander_eligible: card.commander_legality == CommanderLegality::Single,
+            path_tag: card.path_tag.map(|p| p.label().to_owned()),
+            min_spoiler_book: card.min_spoiler_book.unwrap_or(1),
+            synergy_tags: derive_synergy_tags(card),
+        })
+        .collect();
+    index.sort_by(|a, b| a.collector_number.cmp(&b.collector_number));
+    index
+}
+
+/// Aggregates synergy-tag counts across all `EFX` blueprints in deterministic key order.
+#[must_use]
+pub fn efx_synergy_counts() -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for meta in efx_metadata_index() {
+        for tag in meta.synergy_tags {
+            *counts.entry(tag).or_insert(0) += 1;
+        }
+    }
+    counts
 }

@@ -359,6 +359,28 @@ pub fn ordered_tutorial_curriculum() -> TutorialCurriculum {
     TutorialCurriculum::new(ordered)
 }
 
+fn sanitize_ascii_display(input: &str) -> String {
+    if input.is_ascii() {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\u{2014}' => out.push_str(" - "),
+            '\u{2013}' => out.push('-'),
+            '\u{00B7}' | '\u{2022}' => out.push('|'),
+            '\u{2605}' | '\u{2606}' => out.push('*'),
+            '\u{2192}' => out.push_str("->"),
+            '\u{00D7}' => out.push('x'),
+            '\u{2018}' | '\u{2019}' => out.push('\''),
+            '\u{201C}' | '\u{201D}' => out.push('"'),
+            c if c.is_ascii() => out.push(c),
+            _ => out.push('?'),
+        }
+    }
+    out
+}
+
 fn build_coach_lesson(kind: CoachLessonKind, spec: &LessonSpec) -> CoachLesson {
     let linked_encounter_id = kind.linked_encounter_id().to_owned();
     let linked_boss_name = find_encounter(&linked_encounter_id)
@@ -368,12 +390,12 @@ fn build_coach_lesson(kind: CoachLessonKind, spec: &LessonSpec) -> CoachLesson {
     CoachLesson {
         kind,
         tutorial_lesson_id: kind.tutorial_lesson_id(),
-        title: spec.title.clone(),
-        story_setting: spec.story_setting.clone(),
-        guide_speaker: spec.guide_speaker.clone(),
+        title: sanitize_ascii_display(&spec.title),
+        story_setting: sanitize_ascii_display(&spec.story_setting),
+        guide_speaker: sanitize_ascii_display(&spec.guide_speaker),
         linked_encounter_id,
-        linked_boss_name,
-        focus_summary: kind.focus_summary().to_owned(),
+        linked_boss_name: sanitize_ascii_display(&linked_boss_name),
+        focus_summary: sanitize_ascii_display(kind.focus_summary()),
         steps,
     }
 }
@@ -381,36 +403,34 @@ fn build_coach_lesson(kind: CoachLessonKind, spec: &LessonSpec) -> CoachLesson {
 fn build_coach_step(step: &LessonStep) -> CoachStep {
     let target_phase = step.target_phase.map(|p| format!("{p:?}"));
     let phase_note = target_phase.as_deref().unwrap_or("current window");
+    let headline = sanitize_ascii_display(&step.prompt.headline);
+    let suggested_action_label = sanitize_ascii_display(&step.prompt.suggested_action_label);
+    let plain_explanation = sanitize_ascii_display(&step.prompt.plain_language_explanation);
+    let why_this_matters = sanitize_ascii_display(&step.prompt.why_this_matters);
+    let cr_reference = sanitize_ascii_display(&step.prompt.cr_reference);
+    let recovery_hint = sanitize_ascii_display(&step.recovery_hint);
     let hints = StepHintLadder {
-        nudge: format!(
-            "{} — check the {} before choosing your next move.",
-            step.prompt.headline, phase_note
-        ),
+        nudge: format!("{headline} - check the {phase_note} before choosing your next move."),
         highlight: format!(
             "Focus on {:?} and select \"{}\" ({}).",
-            step.prompt.highlight_target, step.prompt.suggested_action_label, phase_note
+            step.prompt.highlight_target, suggested_action_label, phase_note
         ),
-        explain: format!(
-            "{} {} [{}]",
-            step.prompt.plain_language_explanation,
-            step.prompt.why_this_matters,
-            step.prompt.cr_reference
-        ),
+        explain: format!("{plain_explanation} {why_this_matters} [{cr_reference}]"),
         auto_demonstrate: format!(
             "Auto-demo ready: executing `{}` ({}) satisfies {}. You can undo anytime with zero penalty.",
-            step.expected_action_tag, step.prompt.suggested_action_label, step.prompt.cr_reference
+            step.expected_action_tag, suggested_action_label, cr_reference
         ),
     };
 
     CoachStep {
         step_id: step.step_id.clone(),
         expected_action_id: step.expected_action_tag.clone(),
-        suggested_action_label: step.prompt.suggested_action_label.clone(),
+        suggested_action_label,
         target_phase,
-        cr_reference: step.prompt.cr_reference.clone(),
+        cr_reference,
         highlight_target: step.prompt.highlight_target,
         voice_cue_id: step.prompt.voice_cue_id.clone(),
-        recovery_hint: step.recovery_hint.clone(),
+        recovery_hint,
         hints,
     }
 }

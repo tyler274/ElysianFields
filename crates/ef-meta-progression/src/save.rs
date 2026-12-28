@@ -9,7 +9,7 @@ use crate::ascension::MAX_ASCENSION;
 use crate::cosmetics::{
     ActiveLoadout, CosmeticItem, CosmeticKind, MetaProfile, default_cosmetic_catalog,
 };
-use crate::ladder::{LadderRating, MAX_RD, RankTier};
+use crate::ladder::{LadderRating, MAX_MMR, MAX_RD, MIN_MMR, MIN_RD, RankTier};
 
 /// Legacy meta-progression save schema version.
 pub const SAVE_SCHEMA_VERSION_V1: u32 = 1;
@@ -22,6 +22,7 @@ pub const CURRENT_SAVE_SCHEMA_VERSION: u32 = SAVE_SCHEMA_VERSION_V2;
 
 const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV1A_64_PRIME: u64 = 0x0100_0000_01b3;
+const MAX_META_SAVE_BYTES: usize = 256 * 1024;
 
 /// Versioned tamper-evident persistence envelope wrapping a serialized JSON payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +93,13 @@ pub fn encode_meta_save(profile: &MetaProfile) -> Result<SaveEnvelope, MetaProgr
 pub fn decode_and_verify_meta_save(
     envelope: &SaveEnvelope,
 ) -> Result<MetaProfile, MetaProgressionError> {
+    if envelope.payload_json.len() > MAX_META_SAVE_BYTES {
+        return Err(MetaProgressionError::Serialization(format!(
+            "save payload {} bytes exceeds max {} bytes",
+            envelope.payload_json.len(),
+            MAX_META_SAVE_BYTES
+        )));
+    }
     let computed = compute_envelope_digest(envelope.schema_version, &envelope.payload_json);
     if computed != envelope.digest {
         return Err(MetaProgressionError::SaveDigestMismatch {
@@ -106,8 +114,31 @@ pub fn decode_and_verify_meta_save(
                 .map_err(|err| MetaProgressionError::Serialization(err.to_string()))?;
             Ok(migrate_v1_to_v2(&v1))
         }
-        SAVE_SCHEMA_VERSION_V2 => serde_json::from_str(&envelope.payload_json)
-            .map_err(|err| MetaProgressionError::Serialization(err.to_string())),
+        SAVE_SCHEMA_VERSION_V2 => {
+            let mut profile: MetaProfile = serde_json::from_str(&envelope.payload_json)
+                .map_err(|err| MetaProgressionError::Serialization(err.to_string()))?;
+            if profile.max_ascension > MAX_ASCENSION {
+                return Err(MetaProgressionError::InvalidAscensionLevel {
+                    level: profile.max_ascension,
+                    max: MAX_ASCENSION,
+                });
+            }
+            profile.player_id = strip_control_and_invisible_meta(&profile.player_id);
+            profile
+                .cosmetics
+                .retain(|id, _| !id.trim().is_empty() && !has_control_or_invisible_meta(id));
+            profile.ladder.mmr = profile.ladder.mmr.clamp(MIN_MMR, MAX_MMR);
+            profile.ladder.rd = profile.ladder.rd.clamp(MIN_RD, MAX_RD);
+            profile.ladder.division = match profile.ladder.tier {
+                RankTier::Mythic => RankTier::HIGHEST_DIVISION,
+                _ => profile
+                    .ladder
+                    .division
+                    .clamp(RankTier::HIGHEST_DIVISION, RankTier::FLOOR_DIVISION),
+            };
+            profile.ladder.pips = profile.ladder.pips.min(RankTier::PIPS_PER_DIVISION - 1);
+            Ok(profile)
+        }
         other => Err(MetaProgressionError::UnsupportedSchemaVersion { version: other }),
     }
 }
@@ -116,9 +147,10 @@ pub fn decode_and_verify_meta_save(
 /// while preserving shards, wildcards, match records, Ascension tier, and unlocked cosmetics.
 #[must_use]
 pub fn migrate_v1_to_v2(v1: &MetaProfileV1) -> MetaProfile {
-    let (tier, division) = RankTier::tier_and_division_for_mmr(v1.mmr);
+    let clamped_mmr = v1.mmr.clamp(MIN_MMR, MAX_MMR);
+    let (tier, division) = RankTier::tier_and_division_for_mmr(clamped_mmr);
     let ladder = LadderRating {
-        mmr: v1.mmr,
+        mmr: clamped_mmr,
         rd: MAX_RD / 2,
         wins: v1.wins,
         losses: v1.losses,
@@ -128,15 +160,19 @@ pub fn migrate_v1_to_v2(v1: &MetaProfileV1) -> MetaProfile {
     };
 
     let mut cosmetics = default_cosmetic_catalog();
-    for id in &v1.unlocked_cosmetic_ids {
+    for raw_id in &v1.unlocked_cosmetic_ids {
+        let id = raw_id.trim();
+        if id.is_empty() || has_control_or_invisible_meta(id) {
+            continue;
+        }
         if let Some(item) = cosmetics.get_mut(id) {
             item.unlocked = true;
         } else {
             // Preserve custom/retired cosmetic unlocks so zero progression is lost.
             cosmetics.insert(
-                id.clone(),
+                id.to_owned(),
                 CosmeticItem {
-                    id: id.clone(),
+                    id: id.to_owned(),
                     kind: CosmeticKind::AvatarFrame,
                     name: format!("Legacy Cosmetic ({id})"),
                     shard_cost: 0,
@@ -153,7 +189,7 @@ pub fn migrate_v1_to_v2(v1: &MetaProfileV1) -> MetaProfile {
     };
 
     MetaProfile {
-        player_id: v1.player_id.clone(),
+        player_id: strip_control_and_invisible_meta(&v1.player_id),
         shards: v1.shards,
         wildcards: WildcardLedger::new(v1.wildcards),
         ladder,
@@ -161,6 +197,33 @@ pub fn migrate_v1_to_v2(v1: &MetaProfileV1) -> MetaProfile {
         cosmetics,
         loadout: ActiveLoadout::default(),
     }
+}
+
+fn is_control_or_invisible_meta(ch: char) -> bool {
+    let code = ch as u32;
+    ch.is_control()
+        || matches!(
+            code,
+            0x00AD
+                | 0x061C
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x2069
+                | 0xFEFF
+        )
+}
+
+fn has_control_or_invisible_meta(s: &str) -> bool {
+    s.chars().any(is_control_or_invisible_meta)
+}
+
+fn strip_control_and_invisible_meta(s: &str) -> String {
+    s.chars()
+        .filter(|&ch| !is_control_or_invisible_meta(ch))
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 /// Verifies a v1 [`SaveEnvelope`] and re-encodes it as a freshly digested v2 [`SaveEnvelope`].

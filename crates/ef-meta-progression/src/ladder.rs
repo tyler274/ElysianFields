@@ -247,7 +247,7 @@ pub const fn expected_win_bps(rating_diff: i32) -> i64 {
     ];
 
     if rating_diff < 0 {
-        return 10_000 - expected_win_bps(-rating_diff);
+        return 10_000 - expected_win_bps(rating_diff.saturating_neg());
     }
     if rating_diff >= 800 {
         return 9950;
@@ -385,7 +385,7 @@ pub fn record_match_result(rating: &mut LadderRating, opponent_mmr: i32, won: bo
     RatingDelta {
         old_mmr,
         new_mmr,
-        mmr_delta: new_mmr - old_mmr,
+        mmr_delta: new_mmr.saturating_sub(old_mmr),
         old_rd,
         new_rd,
         old_tier,
