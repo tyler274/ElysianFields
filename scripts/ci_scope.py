@@ -1099,7 +1099,9 @@ def cmd_select(_args: argparse.Namespace) -> int:
         base_cargo_lock=base_cargo_lock,
         head_cargo_lock=head_cargo_lock,
     )
-    native_shards = "[0]" if (event_name == "pull_request" and touched_crates) else "[1,2,3,4]"
+    native_shards = (
+        "[0]" if (event_name == "pull_request" and touched_crates) else "[1,2,3,4,5,6,7,8,9]"
+    )
 
     lines = [f"{key}={_bool_str(scope[key])}" for key in SCOPE_KEYS]
     lines.append(f"touched_crates={touched_crates}")
