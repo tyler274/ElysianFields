@@ -13,7 +13,7 @@ pub const FRAME_NARRATOR_SPEAKER: &str = "narrator";
 
 /// Canonical internal persona lock for the overall frame narrator (`staged-3d-play-spec.md`).
 ///
-/// This is an internal machine attribution identifier, never rendered verbatim in Books 1–4B
+/// This is an internal machine attribution identifier, never rendered verbatim in Books 1-4B
 /// reader-facing prose, front-matter, or stage captions.
 pub const FRAME_NARRATOR_PERSONA: &str = "aeon_aha_nihilux";
 
@@ -879,7 +879,14 @@ fn parse_scene_directive(
         match k.as_str() {
             "id" | "scene_id" => {
                 scene.scene_id = if v.chars().all(|c| c.is_ascii_digit()) {
-                    format!("sc-{:02}", v.parse::<u32>().unwrap_or(next_num as u32))
+                    let parsed = v.parse::<u32>().map_err(|_parse_err| {
+                        HsrmdCompilerError::InvalidDirective {
+                            line,
+                            directive: "@scene".to_owned(),
+                            reason: format!("numeric scene id `{v}` exceeds u32 range"),
+                        }
+                    })?;
+                    format!("sc-{parsed:02}")
                 } else {
                     v
                 };

@@ -39,7 +39,7 @@ The reinforced glass shuddered once, holding back the silent dark while alert ru
 That isn't a bulkhead alarm. Hull resonance is spiking beneath the rail anchors.
 
 <!-- @dir: speaker=march_7th mood=fear intensity=1 pace=fast pause_ms=120 nv_prefix=surprise-ah camera_shot=medium_two_shot -->
-Wait—is that thing unfolding its wings right over the Express?!
+Wait--is that thing unfolding its wings right over the Express?!
 
 <!-- @boss_phase: phase=2 boss="Doomsday Beast" track="ost.hss.boss_phase_two_transition" lighting="crimson_rupture" detail="Antimatter core ignites" -->
 <!-- @sfx: id=sfx_antimatter_roar gain_db=-3.0 -->
