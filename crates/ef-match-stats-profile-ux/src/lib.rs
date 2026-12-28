@@ -83,24 +83,38 @@ impl ReplayRef {
                 "launcher_link must be non-empty and reference a .efreplay file".to_owned(),
             ));
         }
-        if self
-            .launcher_link
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace())
-        {
+        if self.launcher_link.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        }) {
             return Err(ProfileError::InvalidReplayRef(
-                "launcher_link must not contain control characters or whitespace".to_owned(),
+                "launcher_link must not contain control, format, or whitespace characters"
+                    .to_owned(),
             ));
         }
         let lower_link = self.launcher_link.to_ascii_lowercase();
         if lower_link.contains("..")
-            || lower_link.contains("%2e%2e")
-            || lower_link.contains("%2e.")
-            || lower_link.contains(".%2e")
+            || lower_link.contains("%2e")
+            || lower_link.contains("%2f")
             || lower_link.contains('\\')
+            || lower_link.contains("%5c")
+            || lower_link.contains("%00")
+            || lower_link.contains("%25")
+            || lower_link.contains("%3a")
+            || lower_link.contains("%40")
         {
             return Err(ProfileError::InvalidReplayRef(
-                "launcher_link must not contain path traversal".to_owned(),
+                "launcher_link must not contain path traversal or encoded NUL".to_owned(),
             ));
         }
         if self.sha256.len() != 64 || !self.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -131,12 +145,28 @@ pub struct MatchRecord {
     pub timestamp_epoch_s: u64,
 }
 
+fn has_control_or_invisible(text: &str) -> bool {
+    text.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    })
+}
+
 impl MatchRecord {
     fn validate(&self) -> Result<(), ProfileError> {
-        if self.match_id.trim().is_empty() {
+        if self.match_id.trim().is_empty() || has_control_or_invisible(&self.match_id) {
             return Err(ProfileError::EmptyMatchId);
         }
-        if self.deck_id.trim().is_empty() {
+        if self.deck_id.trim().is_empty() || has_control_or_invisible(&self.deck_id) {
             return Err(ProfileError::EmptyDeckId);
         }
         if self.pod_size < 1 {

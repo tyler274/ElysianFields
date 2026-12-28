@@ -90,8 +90,9 @@ pub fn woodworth_itd_seconds(lateral_rad: f32, head_radius_m: f32) -> f32 {
     } else {
         0.0
     };
+    let max_radius_m = (crate::hrtf_delay_and_gain_bounds::MAX_HEAD_RADIUS_MM as f32) * 0.001;
     let radius = if head_radius_m.is_finite() && head_radius_m > 0.0 {
-        head_radius_m
+        head_radius_m.min(max_radius_m)
     } else {
         DEFAULT_HEAD_RADIUS_M
     };
@@ -124,7 +125,7 @@ pub fn constant_power_gains(pan: f32) -> (f32, f32) {
         0.0
     };
     let angle = (p + 1.0) * 0.5 * FRAC_PI_2;
-    (angle.cos(), angle.sin())
+    (angle.cos().max(0.0), angle.sin().max(0.0))
 }
 
 /// Computes head-shadow shelf coefficients and broadband attenuation for one ear.
