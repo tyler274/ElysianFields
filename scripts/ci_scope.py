@@ -815,7 +815,10 @@ def compute_touched_crates(
     Returns an empty string (signaling full `--workspace` validation) on non-PR
     events (`main` pushes, `merge_group`, `workflow_dispatch`, `schedule`),
     unreadable/unsafe root manifest/lock or infra changes, shared-crate fanout
-    changes (including via reverse dependents), or deleted crates.
+    changes when `workspace_root` is unavailable, or deleted crates.
+    When `workspace_root` is provided on a PR, shared-crate fanout touches
+    expand via `reverse_workspace_dependents` so every direct and transitive
+    consumer is checked without triggering unrelated workspace crates.
     Always includes `-p ef-boundaries` when any crate is targeted.
     """
     if event_name != "pull_request" or paths is None:
@@ -823,6 +826,7 @@ def compute_touched_crates(
 
     touched: set[str] = set()
     root_manifests_changed: set[str] = set()
+    needs_reverse_closure = False
     ci_python_script_changed = False
     ci_python_scripts = frozenset(
         {
@@ -853,7 +857,9 @@ def compute_touched_crates(
         if crate_dir is None:
             return ""
         if crate_dir in SHARED_FANOUT_CRATES:
-            return ""
+            if workspace_root is None:
+                return ""
+            needs_reverse_closure = True
         pkg_name = _resolve_crate_package_name(crate_dir, workspace_root)
         if pkg_name is None:
             return ""
@@ -892,9 +898,14 @@ def compute_touched_crates(
             expanded = reverse_workspace_dependents(touched, workspace_root)
             if expanded is None:
                 return ""
-            if any(pkg_name in SHARED_FANOUT_CRATES for pkg_name in expanded):
-                return ""
             touched = expanded
+    elif needs_reverse_closure:
+        if workspace_root is None:
+            return ""
+        expanded = reverse_workspace_dependents(touched, workspace_root)
+        if expanded is None:
+            return ""
+        touched = expanded
 
     if not touched:
         if ci_python_script_changed and (
