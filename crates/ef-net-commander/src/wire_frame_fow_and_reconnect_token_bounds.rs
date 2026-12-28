@@ -6,6 +6,7 @@
 
 use ef_mtg_politics::RedactedZoneView;
 use ef_mtg_rules::PlayerId;
+use ef_roguelike_pvpve::RedactedAllegianceView;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -39,6 +40,10 @@ pub enum WireFrameBoundsError {
     ViewerMismatch { wrapper: u32, inner: u32 },
     #[error("cross-seat hand leak detected for viewer {viewer} seeing seat {leaked_seat}")]
     CrossSeatHandLeak { viewer: u32, leaked_seat: u32 },
+    #[error(
+        "cross-seat covert allegiance leak detected for viewer {viewer} seeing seat {leaked_seat}"
+    )]
+    CrossSeatCovertLeak { viewer: u32, leaked_seat: u32 },
     #[error("library contents leaked for seat {leaked_seat} (must remain hidden count)")]
     LibraryLeak { leaked_seat: u32 },
     #[error("invalid reconnect token length {len} (expected {expected})")]
@@ -148,13 +153,23 @@ pub fn verify_snapshot_zero_cross_seat_leak(
             inner: snapshot.mtg_view.viewer.0,
         });
     }
-    if let Some(pvpve) = &snapshot.pvpve_view
-        && pvpve.viewer != snapshot.viewer
-    {
-        return Err(WireFrameBoundsError::ViewerMismatch {
-            wrapper: snapshot.viewer.0,
-            inner: pvpve.viewer.0,
-        });
+    if let Some(pvpve) = &snapshot.pvpve_view {
+        if pvpve.viewer != snapshot.viewer {
+            return Err(WireFrameBoundsError::ViewerMismatch {
+                wrapper: snapshot.viewer.0,
+                inner: pvpve.viewer.0,
+            });
+        }
+        for (&seat, allegiance) in &pvpve.seats {
+            if seat != snapshot.viewer
+                && matches!(allegiance, RedactedAllegianceView::SelfCovertRaccoon { .. })
+            {
+                return Err(WireFrameBoundsError::CrossSeatCovertLeak {
+                    viewer: snapshot.viewer.0,
+                    leaked_seat: seat.0,
+                });
+            }
+        }
     }
 
     for player_view in &snapshot.mtg_view.players {
