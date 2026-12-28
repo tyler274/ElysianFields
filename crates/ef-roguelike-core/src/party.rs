@@ -16,7 +16,7 @@ pub const MIN_COOP_SEATS: usize = 2;
 /// Maximum seat count for a co-op expedition.
 pub const MAX_COOP_SEATS: usize = 4;
 
-/// Expedition participation mode (solo or 2–4 player co-op).
+/// Expedition participation mode (solo or 2-4 player co-op).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExpeditionMode {
     /// Single-player run.
@@ -24,7 +24,7 @@ pub enum ExpeditionMode {
         /// The sole expedition player.
         player: PlayerId,
     },
-    /// Shared co-op run with 2–4 seated players and one designated leader.
+    /// Shared co-op run with 2-4 seated players and one designated leader.
     CoOp {
         /// Ordered list of participating seats (`2..=4` unique players).
         seats: Vec<PlayerId>,
@@ -178,10 +178,14 @@ impl MapVoteTally {
 
         let mut counts: BTreeMap<NodeId, usize> = BTreeMap::new();
         for &node in self.votes.values() {
-            *counts.entry(node).or_insert(0) += 1;
+            let entry = counts.entry(node).or_insert(0);
+            *entry = entry.saturating_add(1);
         }
 
-        if let Some((&majority_node, _)) = counts.iter().find(|&(_, &count)| count * 2 > total) {
+        if let Some((&majority_node, _)) = counts
+            .iter()
+            .find(|&(_, &count)| count.saturating_mul(2) > total)
+        {
             return Some(majority_node);
         }
 

@@ -8,9 +8,11 @@ use thiserror::Error;
 
 use crate::divergent::{
     Blessing, Curio, DayNightPhase, DivergentEquation, EquationStatus, GoldenBloodBoon,
-    ThresholdProtocol, evaluate_equations_from_counts,
+    MAX_THRESHOLD_PROTOCOL, ThresholdProtocol, evaluate_equations_from_counts,
 };
-use crate::map::{DomainNode, NodeId, PlaneMap, VisitState, select_next_node};
+use crate::map::{
+    DomainNode, NodeId, PLANE_COUNT, PlaneIndex, PlaneMap, VisitState, select_next_node,
+};
 use crate::party::{ExpeditionMode, SquadHp, pooled_path_counts};
 use crate::rng::RunRng;
 
@@ -82,7 +84,7 @@ pub struct RoguelikeRunState {
     pub rng: RunRng,
     /// Generated 3-plane domain map.
     pub map: PlaneMap,
-    /// Solo or 2–4 player co-op configuration.
+    /// Solo or 2-4 player co-op configuration.
     pub mode: ExpeditionMode,
     /// Active Threshold Protocol difficulty tier (`0..=8`).
     pub protocol: ThresholdProtocol,
@@ -208,6 +210,44 @@ impl RoguelikeRunState {
 
     /// Restores a full run state from a JSON snapshot.
     pub fn from_snapshot_json(json: &str) -> Result<Self, RoguelikeError> {
-        serde_json::from_str(json).map_err(|err| RoguelikeError::Serialization(err.to_string()))
+        let state: Self = serde_json::from_str(json)
+            .map_err(|err| RoguelikeError::Serialization(err.to_string()))?;
+        if state.squad_hp.max == 0 {
+            return Err(RoguelikeError::InvalidSquadHp(state.squad_hp.max));
+        }
+        if state.squad_hp.current > state.squad_hp.max {
+            return Err(RoguelikeError::Serialization(format!(
+                "squad_hp.current ({}) exceeds max ({})",
+                state.squad_hp.current, state.squad_hp.max
+            )));
+        }
+        if state.protocol.level() > MAX_THRESHOLD_PROTOCOL {
+            return Err(RoguelikeError::InvalidThresholdProtocol(
+                state.protocol.level(),
+            ));
+        }
+        if let ExpeditionMode::CoOp { seats, leader } = &state.mode {
+            let _ = ExpeditionMode::co_op(seats.clone(), *leader)?;
+        }
+        if state.map.planes.len() != usize::from(PLANE_COUNT) {
+            return Err(RoguelikeError::Serialization(format!(
+                "expected {PLANE_COUNT} planes, found {}",
+                state.map.planes.len()
+            )));
+        }
+        for plane in &state.map.planes {
+            if plane.is_empty() {
+                return Err(RoguelikeError::Serialization(
+                    "plane must contain at least one node".to_string(),
+                ));
+            }
+            for node in plane {
+                let _ = PlaneIndex::new(node.plane.get())?;
+            }
+        }
+        if state.map.node(state.current_node).is_none() {
+            return Err(RoguelikeError::UnknownNode(state.current_node));
+        }
+        Ok(state)
     }
 }

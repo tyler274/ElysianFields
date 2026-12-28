@@ -1,4 +1,4 @@
-//! Combat keywords, attacker/blocker validation, and damage resolution (CR 508–510, CR 702).
+//! Combat keywords, attacker/blocker validation, and damage resolution (CR 508-510, CR 702).
 //!
 //! Covers flying, reach, first strike, trample, deathtouch, lifelink, vigilance,
 //! haste, defender, and menace, and records commander combat damage automatically

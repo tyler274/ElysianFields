@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Headless Currency Wars economy, shop, star-merge, bond, equipment synthesis, and co-op raid ledger engine.
 
 pub mod coop;

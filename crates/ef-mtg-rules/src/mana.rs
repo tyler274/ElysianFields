@@ -399,7 +399,12 @@ impl ManaPool {
         }
 
         if !hybrids.is_empty() {
-            let solved = resolve_hybrids(&mut working, &hybrids);
+            if (working.total() as usize) < hybrids.len() {
+                let (first, second) = hybrids[0];
+                return Err(ManaError::InsufficientHybrid { first, second });
+            }
+            let mut backtrack_nodes = 0u32;
+            let solved = resolve_hybrids(&mut working, &hybrids, &mut backtrack_nodes);
             if !solved {
                 let (first, second) = hybrids[0];
                 return Err(ManaError::InsufficientHybrid { first, second });
@@ -455,19 +460,34 @@ const fn color_index(color: Color) -> usize {
     }
 }
 
-fn resolve_hybrids(pool: &mut ManaPool, hybrids: &[(Color, Color)]) -> bool {
+const MAX_HYBRID_BACKTRACK_NODES: u32 = 4_096;
+
+fn resolve_hybrids(pool: &mut ManaPool, hybrids: &[(Color, Color)], nodes: &mut u32) -> bool {
     let Some((&(first, second), rest)) = hybrids.split_first() else {
         return true;
     };
+    *nodes = nodes.saturating_add(1);
+    if *nodes > MAX_HYBRID_BACKTRACK_NODES {
+        return false;
+    }
 
-    for candidate in [first, second] {
-        let unit = ManaUnit::Colored(candidate);
-        if pool.amount(unit) > 0 {
-            *pool.slot_mut(unit) -= 1;
-            if resolve_hybrids(pool, rest) {
+    let first_unit = ManaUnit::Colored(first);
+    if pool.amount(first_unit) > 0 {
+        *pool.slot_mut(first_unit) -= 1;
+        if resolve_hybrids(pool, rest, nodes) {
+            return true;
+        }
+        *pool.slot_mut(first_unit) += 1;
+    }
+
+    if second != first {
+        let second_unit = ManaUnit::Colored(second);
+        if pool.amount(second_unit) > 0 {
+            *pool.slot_mut(second_unit) -= 1;
+            if resolve_hybrids(pool, rest, nodes) {
                 return true;
             }
-            *pool.slot_mut(unit) += 1;
+            *pool.slot_mut(second_unit) += 1;
         }
     }
     false

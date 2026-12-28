@@ -2,8 +2,10 @@
 //!
 //! Provides deterministic SplitMix64 randomness, 3-plane DAG map generation and
 //! traversal validation, path blessings, dual-path equations, curios, day/night
-//! Golden Blood Boons, Threshold Protocol difficulty modifiers, solo and 2–4p
+//! Golden Blood Boons, Threshold Protocol difficulty modifiers, solo and 2-4p
 //! co-op expedition state, map voting, save-file extraction, and JSON snapshots.
+
+#![forbid(unsafe_code)]
 
 pub mod divergent;
 pub mod map;

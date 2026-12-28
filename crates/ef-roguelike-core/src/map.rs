@@ -69,7 +69,7 @@ impl PlaneIndex {
     /// Returns the zero-based slice index into [`PlaneMap::planes`].
     #[must_use]
     pub const fn as_zero_based(self) -> usize {
-        (self.0 - 1) as usize
+        self.0.saturating_sub(1) as usize
     }
 }
 
@@ -178,7 +178,10 @@ impl PlaneMap {
     /// Returns all nodes belonging to `plane`.
     #[must_use]
     pub fn plane_nodes(&self, plane: PlaneIndex) -> &[DomainNode] {
-        &self.planes[plane.as_zero_based()]
+        let Some(idx) = plane.get().checked_sub(1).map(usize::from) else {
+            return &[];
+        };
+        self.planes.get(idx).map_or(&[], Vec::as_slice)
     }
 
     /// Looks up a node by its [`NodeId`].
@@ -202,15 +205,17 @@ impl PlaneMap {
     /// Returns the row-0 entry node of `plane`.
     #[must_use]
     pub fn entry_node(&self, plane: PlaneIndex) -> Option<&DomainNode> {
-        self.planes[plane.as_zero_based()].first()
+        let idx = usize::from(plane.get().checked_sub(1)?);
+        self.planes.get(idx).and_then(|nodes| nodes.first())
     }
 
     /// Returns the final [`DomainKind::Boss`] node of `plane`.
     #[must_use]
     pub fn boss_node(&self, plane: PlaneIndex) -> Option<&DomainNode> {
-        self.planes[plane.as_zero_based()]
-            .iter()
-            .find(|node| node.kind == DomainKind::Boss)
+        let idx = usize::from(plane.get().checked_sub(1)?);
+        self.planes
+            .get(idx)
+            .and_then(|nodes| nodes.iter().find(|node| node.kind == DomainKind::Boss))
     }
 
     /// Verifies that every node in row 0 of `plane` can reach that plane's boss

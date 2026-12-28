@@ -1,6 +1,6 @@
 //! Clean-room CR 613 seven-layer continuous-effect evaluation engine.
 //!
-//! Evaluates effects strictly in `(Layer, timestamp, id)` order across Layers 1–6
+//! Evaluates effects strictly in `(Layer, timestamp, id)` order across Layers 1-6
 //! and Layer 7 sublayers (`7a` characteristic-defining, `7b` set base P/T,
 //! `7c` modify P/T, counters, and `7d` switch P/T).
 
