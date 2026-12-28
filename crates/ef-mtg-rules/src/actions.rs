@@ -206,7 +206,7 @@ impl IllegalityReason {
                 "Only creatures with Flying or Reach can block an attacker with Flying.".to_owned()
             }
             Self::MenaceRequiresTwoBlockers => {
-                "An attacker with Menace cannot be blocked alone — assign at least two blockers."
+                "An attacker with Menace cannot be blocked alone \u{2014} assign at least two blockers."
                     .to_owned()
             }
             Self::EmptyStack => {
@@ -733,7 +733,7 @@ impl GameEngine {
         }
     }
 
-    /// Advances to the next CR 500–514 step/phase, handling untap, mana emptying,
+    /// Advances to the next CR 500-514 step/phase, handling untap, mana emptying,
     /// turn rollover, and combat damage execution.
     pub fn advance_phase(&mut self) -> Option<CombatResolutionSummary> {
         for player in self.state.game.players.values_mut() {
@@ -1497,6 +1497,9 @@ impl GameEngine {
                         {
                             pstate.library_draw_state =
                                 crate::state::LibraryDrawState::DrewFromEmpty;
+                            break;
+                        } else {
+                            break;
                         }
                     }
                 }
@@ -1543,7 +1546,9 @@ impl GameEngine {
                     }
                 }
                 AbilityEffectKind::DestroyTarget => {
-                    if let Some(&ActionTarget::Permanent(obj_id)) = payload.targets.first() {
+                    if let Some(&ActionTarget::Permanent(obj_id)) = payload.targets.first()
+                        && self.state.game.permanents.contains_key(&obj_id)
+                    {
                         let owner = self
                             .state
                             .objects
@@ -1712,7 +1717,9 @@ impl GameEngine {
             return ActionLegality::Illegal(IllegalityReason::InvalidTarget);
         }
 
-        let pool = self.state.game.players[&player].mana_pool;
+        let Some(pool) = self.state.game.players.get(&player).map(|p| p.mana_pool) else {
+            return ActionLegality::Illegal(IllegalityReason::GameOver);
+        };
         let tax = if from_command_zone {
             self.state.game.commander_tracker.commander_tax(object_id)
         } else {
@@ -1758,7 +1765,9 @@ impl GameEngine {
         if !self.targets_are_valid(player, ability.target_requirement, targets) {
             return ActionLegality::Illegal(IllegalityReason::InvalidTarget);
         }
-        let pool = self.state.game.players[&player].mana_pool;
+        let Some(pool) = self.state.game.players.get(&player).map(|p| p.mana_pool) else {
+            return ActionLegality::Illegal(IllegalityReason::GameOver);
+        };
         if !pool_can_pay(&pool, &ability.cost) {
             let (missing_generic, missing_colored) = compute_missing_mana(&pool, &ability.cost);
             return ActionLegality::Illegal(IllegalityReason::InsufficientMana {

@@ -72,6 +72,9 @@ pub fn queue_triggers_apnap(
     triggers: Vec<PendingTrigger>,
 ) -> Vec<TriggeredEntry> {
     let seats = turn_order.seat_order();
+    if seats.is_empty() {
+        return Vec::new();
+    }
     let start_idx = seats.iter().position(|&p| p == active_player).unwrap_or(0);
     let apnap: Vec<PlayerId> = (0..seats.len())
         .map(|offset| seats[(start_idx + offset) % seats.len()])
@@ -96,7 +99,7 @@ pub fn queue_triggers_apnap(
                 trig.source
                     .0
                     .saturating_mul(1000)
-                    .saturating_add(idx as u64 + 1),
+                    .saturating_add((idx as u64).saturating_add(1)),
             );
             TriggeredEntry {
                 stack_item: StackItem {
@@ -289,5 +292,42 @@ pub fn apply_replacement(
             }
             ReplacementOutcome::Unchanged(event)
         }
+    }
+}
+
+/// Applies the optional CR 903.9b replacement effect redirecting a commander moving to its
+/// owner's hand or library from anywhere into the command zone.
+///
+/// Unlike [`ReplacementKind::CommanderDeathOrExileToCommandZone`] (CR 903.9a, which intercepts
+/// `Graveyard | Exile`), this helper leaves default `Graveyard | Exile` semantics untouched and
+/// only redirects `Hand | Library` when `owner_opts_in` is `true`. Because no state is consumed,
+/// it may be evaluated repeatedly across chained replacement events (CR 903.9b exception to
+/// CR 614.5).
+#[must_use]
+pub fn apply_commander_hand_or_library_replacement(
+    event: ReplacementEvent,
+    owner_opts_in: bool,
+    effect_id: u64,
+) -> ReplacementOutcome {
+    if !owner_opts_in {
+        return ReplacementOutcome::Unchanged(event);
+    }
+    match event {
+        ReplacementEvent::ZoneChange {
+            object_id,
+            commander_status: CommanderStatus::Commander,
+            from,
+            to: ZoneKind::Hand | ZoneKind::Library,
+        } => ReplacementOutcome::Replaced {
+            resulting_event: ReplacementEvent::ZoneChange {
+                object_id,
+                commander_status: CommanderStatus::Commander,
+                from,
+                to: ZoneKind::Command,
+            },
+            applied_effect_id: effect_id,
+            rule_ref: "CR 903.9b".to_owned(),
+        },
+        _ => ReplacementOutcome::Unchanged(event),
     }
 }

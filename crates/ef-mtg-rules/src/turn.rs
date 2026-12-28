@@ -1,4 +1,4 @@
-//! Turn structure (CR 500–514), APNAP turn order, and priority passing (CR 117).
+//! Turn structure (CR 500-514), APNAP turn order, and priority passing (CR 117).
 
 use std::collections::BTreeSet;
 
@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use crate::ids::PlayerId;
 
-/// Steps within the Beginning phase (CR 501–504).
+/// Steps within the Beginning phase (CR 501-504).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BeginningStep {
@@ -19,7 +19,7 @@ pub enum BeginningStep {
     Draw,
 }
 
-/// Steps within the Combat phase (CR 506–511).
+/// Steps within the Combat phase (CR 506-511).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CombatStep {
@@ -35,7 +35,7 @@ pub enum CombatStep {
     EndOfCombat,
 }
 
-/// Steps within the Ending phase (CR 512–514).
+/// Steps within the Ending phase (CR 512-514).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EndingStep {
@@ -45,7 +45,7 @@ pub enum EndingStep {
     Cleanup,
 }
 
-/// Exact turn phases and steps in CR 500–514 sequence.
+/// Exact turn phases and steps in CR 500-514 sequence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
@@ -65,7 +65,7 @@ pub enum Phase {
 pub type StepOrPhase = Phase;
 
 impl Phase {
-    /// Canonical sequence of all 12 steps and phases in one normal turn (CR 500–514).
+    /// Canonical sequence of all 12 steps and phases in one normal turn (CR 500-514).
     pub const ALL_IN_ORDER: [Self; 12] = [
         Self::Beginning(BeginningStep::Untap),
         Self::Beginning(BeginningStep::Upkeep),
@@ -201,6 +201,9 @@ impl TurnOrder {
     #[must_use]
     pub fn apnap_order(&self) -> Vec<PlayerId> {
         let len = self.players.len();
+        if len == 0 {
+            return Vec::new();
+        }
         (0..len)
             .map(|offset| self.players[(self.active_index + offset) % len])
             .filter(|player| !self.eliminated.contains(player))
@@ -212,6 +215,9 @@ impl TurnOrder {
     /// Returns `None` if all players have been eliminated.
     pub fn advance_turn(&mut self) -> Option<PlayerId> {
         let len = self.players.len();
+        if len == 0 {
+            return None;
+        }
         for offset in 1..=len {
             let candidate_index = (self.active_index + offset) % len;
             let candidate = self.players[candidate_index];

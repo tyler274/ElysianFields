@@ -48,19 +48,19 @@ impl CurrencyRng {
     }
 }
 
-/// Merge rank of a roster unit (`1★`, `2★`, or `3★`).
+/// Merge rank of a roster unit (`1-star`, `2-star`, or `3-star`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum StarRank {
     /// Base recruited unit rank.
     One,
-    /// Merged from three `1★` copies.
+    /// Merged from three `1-star` copies.
     Two,
-    /// Merged from three `2★` copies.
+    /// Merged from three `2-star` copies.
     Three,
 }
 
 impl StarRank {
-    /// Returns the next merge rank, or `None` for `3★`.
+    /// Returns the next merge rank, or `None` for `3-star`.
     #[must_use]
     pub const fn next_rank(self) -> Option<Self> {
         match self {
@@ -193,9 +193,9 @@ pub struct ShopOffer {
 pub enum BondBreakpoint {
     /// Fewer than 2 unique deployed units.
     Inactive,
-    /// 2–3 unique deployed units.
+    /// 2-3 unique deployed units.
     Bronze,
-    /// 4–5 unique deployed units.
+    /// 4-5 unique deployed units.
     Silver,
     /// 6 or more unique deployed units.
     Gold,
@@ -407,7 +407,7 @@ impl CurrencyBoard {
         Ok(outcome)
     }
 
-    /// Purchases a shop offer and cascades automatic `1★ -> 2★ -> 3★` merges.
+    /// Purchases a shop offer and cascades automatic `1-star -> 2-star -> 3-star` merges.
     ///
     /// Preserves equipped items across merged copies up to [`MAX_EQUIPMENT_SLOTS`],
     /// moving any excess gear cleanly into [`Self::equipment_stash`].
@@ -492,8 +492,14 @@ impl CurrencyBoard {
     }
 
     fn allocate_instance_id(&mut self) -> u64 {
-        let id = self.next_instance_id;
-        self.next_instance_id = self.next_instance_id.saturating_add(1);
+        let mut id = self.next_instance_id;
+        if id == u64::MAX && self.units.iter().any(|u| u.instance_id == id) {
+            let used: BTreeSet<u64> = self.units.iter().map(|u| u.instance_id).collect();
+            id = (1..u64::MAX)
+                .find(|candidate| !used.contains(candidate))
+                .unwrap_or(0);
+        }
+        self.next_instance_id = id.saturating_add(1);
         id
     }
 

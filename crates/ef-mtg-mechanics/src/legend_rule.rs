@@ -1,6 +1,6 @@
 //! The legend rule state-based action and player choice resolution (CR 704.5j).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ef_mtg_rules::{ObjectId, PlayerId};
 use serde::{Deserialize, Serialize};
@@ -86,7 +86,17 @@ pub fn resolve_legend_rule_choice(
             name: violation.name.clone(),
         });
     }
-    if !violation.permanents.contains(&keep_id) {
+    let mut seen = BTreeSet::new();
+    for &id in &violation.permanents {
+        if !seen.insert(id) {
+            return Err(MechanicError::InvalidLegendRuleKeep {
+                keep_id,
+                controller: violation.controller,
+                name: violation.name.clone(),
+            });
+        }
+    }
+    if !seen.contains(&keep_id) {
         return Err(MechanicError::InvalidLegendRuleKeep {
             keep_id,
             controller: violation.controller,

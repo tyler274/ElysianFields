@@ -1,4 +1,4 @@
-//! Planeswalker loyalty abilities, combat damage removal, and SBAs (CR 306.5–306.9, CR 704.5i).
+//! Planeswalker loyalty abilities, combat damage removal, and SBAs (CR 306.5-306.9, CR 704.5i).
 
 use ef_mtg_rules::{ObjectId, PlayerId};
 use serde::{Deserialize, Serialize};

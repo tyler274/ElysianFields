@@ -270,7 +270,7 @@ impl CoOpRaidLedger {
         let toughness = (u64::from(base_toughness).saturating_mul(toughness_pct) / 100)
             .min(u64::from(u32::MAX)) as u32;
 
-        let phase_2_hp_threshold = max_hp.saturating_mul(2) / 3;
+        let phase_2_hp_threshold = ((u64::from(max_hp) * 2) / 3) as u32;
         let phase_3_hp_threshold = max_hp / 3;
 
         ArchenemyBossPlan {

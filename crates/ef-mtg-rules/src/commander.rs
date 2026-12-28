@@ -1,6 +1,6 @@
 //! Commander format deck validation, tax tracking, and combat damage (CR 903).
 //!
-//! Covers deck size and singleton/color-identity legality (CR 903.3–903.5),
+//! Covers deck size and singleton/color-identity legality (CR 903.3-903.5),
 //! commander tax escalation (CR 903.8), and lethal combat damage tracking
 //! (CR 903.10a).
 
@@ -124,7 +124,7 @@ pub enum DeckValidationError {
     },
 }
 
-/// Validates a Commander deck against CR 903.3–903.5 rules.
+/// Validates a Commander deck against CR 903.3-903.5 rules.
 pub fn validate_commander_deck(spec: &CommanderDeckSpec) -> Result<(), DeckValidationError> {
     match spec.commanders.len() {
         0 => return Err(DeckValidationError::NoCommander),

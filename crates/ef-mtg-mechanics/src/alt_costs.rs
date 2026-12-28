@@ -297,6 +297,12 @@ pub fn cast_foretold(
     destination: CastDestination,
     pool: &ManaPool,
 ) -> Result<AltCastOutcome, MechanicError> {
+    if !state.face_down {
+        return Err(MechanicError::InvalidAltCostKind {
+            object_id: state.object_id,
+            reason: "foretold card must be face-down in exile".to_owned(),
+        });
+    }
     if current_turn <= state.foretold_turn {
         return Err(MechanicError::ForetellSameTurnBlocked {
             object_id: state.object_id,

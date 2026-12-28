@@ -1,17 +1,17 @@
 //! Authoritative headless game state, state-based actions, and JSON snapshots.
 //!
 //! Implements rule invariants referencing:
-//! - Turn phases and steps: CR 500–514
+//! - Turn phases and steps: CR 500-514
 //! - State-based actions (life, poison, empty library, toughness, lethal damage): CR 704.5
 //! - Commander setup and starting life: CR 903.3, CR 903.7
 //! - Commander tax escalation: CR 903.8
 //! - Lethal commander combat damage: CR 903.10a
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::commander::CommanderTracker;
+use crate::commander::{CommanderTracker, LETHAL_COMMANDER_DAMAGE};
 use crate::ids::{CardDefId, ObjectId, PlayerId, ZoneId};
 use crate::mana::ManaPool;
 use crate::stack::Stack;
@@ -50,7 +50,7 @@ impl FormatRules {
     }
 }
 
-/// Reason why a player lost the game (CR 704.5a–c, CR 903.10a, CR 104.3a).
+/// Reason why a player lost the game (CR 704.5a-c, CR 903.10a, CR 104.3a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LossReason {
@@ -135,6 +135,41 @@ pub enum SbaAction {
         /// Rule-backed destruction reason.
         reason: DestroyReason,
     },
+}
+
+/// Result of evaluating CR 704.5d (tokens in non-battlefield zones cease to exist).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TokenCeaseSba {
+    /// Token object ceasing to exist.
+    pub object_id: ObjectId,
+    /// Non-battlefield zone currently containing the token.
+    pub zone_id: ZoneId,
+    /// Classification of the non-battlefield zone.
+    pub zone_kind: ZoneKind,
+}
+
+/// Metadata describing a battlefield permanent for CR 704.5j legend-rule evaluation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LegendEntry {
+    /// Object ID of the permanent.
+    pub object_id: ObjectId,
+    /// Caller-supplied controller (overridden by [`GameState::permanents`] when present).
+    pub controller: PlayerId,
+    /// Permanent name compared for legend-rule collisions.
+    pub name: String,
+    /// Whether this permanent currently has the Legendary supertype.
+    pub is_legendary: bool,
+}
+
+/// CR 704.5j legend-rule conflict for one controller owning two or more identically named legends.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LegendRuleSba {
+    /// Controller who must choose one permanent to keep.
+    pub controller: PlayerId,
+    /// Duplicated legendary permanent name.
+    pub name: String,
+    /// Colliding legendary permanent IDs in deterministic [`ObjectId`] order.
+    pub permanents: Vec<ObjectId>,
 }
 
 /// Per-player authoritative state.
@@ -234,9 +269,8 @@ impl PermanentState {
             .get(&CounterKind::MinusOneMinusOne)
             .copied()
             .unwrap_or(0);
-        let plus_i32 = i32::try_from(plus).unwrap_or(i32::MAX);
-        let minus_i32 = i32::try_from(minus).unwrap_or(i32::MAX);
-        plus_i32.saturating_sub(minus_i32)
+        let delta = i64::from(plus) - i64::from(minus);
+        i32::try_from(delta.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0)
     }
 }
 
@@ -247,7 +281,7 @@ pub struct GameState {
     pub format: FormatRules,
     /// Player seating order, active turn, and eliminations.
     pub turn_order: TurnOrder,
-    /// Current CR 500–514 step or phase.
+    /// Current CR 500-514 step or phase.
     pub phase: Phase,
     /// Current priority holder and consecutive pass counter.
     pub priority: PriorityState,
@@ -355,6 +389,175 @@ impl GameState {
         actions
     }
 
+    /// Evaluates every applicable player-loss SBA without short-circuiting per seat
+    /// (CR 704.5a-c, CR 903.10a).
+    ///
+    /// Unlike [`Self::check_state_based_actions`], which emits at most one primary
+    /// [`SbaAction::PlayerLoses`] per active player to preserve existing single-entry caller
+    /// contracts, this method emits all simultaneous loss reasons (including both
+    /// `ZeroOrLessLife` and every lethal `LethalCommanderDamage`).
+    #[must_use]
+    pub fn check_all_player_loss_sbas(&self) -> Vec<SbaAction> {
+        let mut actions = Vec::new();
+
+        for (&player_id, player) in &self.players {
+            if player.status != PlayerStatus::Active {
+                continue;
+            }
+            if player.life <= 0 {
+                actions.push(SbaAction::PlayerLoses {
+                    player: player_id,
+                    reason: LossReason::ZeroOrLessLife,
+                });
+            }
+            if player.library_draw_state == LibraryDrawState::DrewFromEmpty {
+                actions.push(SbaAction::PlayerLoses {
+                    player: player_id,
+                    reason: LossReason::EmptyLibraryDraw,
+                });
+            }
+            if player.poison_counters >= LETHAL_POISON_COUNTERS {
+                actions.push(SbaAction::PlayerLoses {
+                    player: player_id,
+                    reason: LossReason::LethalPoison,
+                });
+            }
+            if self.format.uses_commander_rules() {
+                for (&(target, commander_id), &damage) in &self.commander_tracker.combat_damage {
+                    if target == player_id && damage >= LETHAL_COMMANDER_DAMAGE {
+                        actions.push(SbaAction::PlayerLoses {
+                            player: player_id,
+                            reason: LossReason::LethalCommanderDamage(commander_id),
+                        });
+                    }
+                }
+            }
+        }
+
+        actions
+    }
+
+    /// Finds tokens currently residing in any zone other than the battlefield (CR 704.5d).
+    #[must_use]
+    pub fn check_token_cease_to_exist_sbas(
+        &self,
+        token_ids: &BTreeSet<ObjectId>,
+    ) -> Vec<TokenCeaseSba> {
+        let mut actions = Vec::new();
+        if token_ids.is_empty() {
+            return actions;
+        }
+        for (&zone_id, zone) in &self.zones {
+            let zone_kind = zone.kind();
+            if zone_kind == ZoneKind::Battlefield {
+                continue;
+            }
+            for &object_id in zone.objects() {
+                if token_ids.contains(&object_id) {
+                    actions.push(TokenCeaseSba {
+                        object_id,
+                        zone_id,
+                        zone_kind,
+                    });
+                }
+            }
+        }
+        actions
+    }
+
+    /// Removes tokens flagged by [`Self::check_token_cease_to_exist_sbas`] from non-battlefield
+    /// zones so they cease to exist (CR 704.5d).
+    pub fn apply_token_cease_to_exist_sbas(&mut self, actions: &[TokenCeaseSba]) {
+        for action in actions {
+            if action.zone_kind == ZoneKind::Battlefield {
+                continue;
+            }
+            if let Some(zone) = self.zones.get_mut(&action.zone_id)
+                && zone.kind() != ZoneKind::Battlefield
+            {
+                let _ = zone.remove(action.object_id);
+            }
+        }
+    }
+
+    /// Detects CR 704.5j legend-rule conflicts per controller across battlefield permanents.
+    ///
+    /// Uses the authoritative controller from `self.permanents`, ignores non-legendary or
+    /// off-battlefield entries, and deduplicates object IDs deterministically.
+    #[must_use]
+    pub fn check_legend_rule_sbas(&self, entries: &[LegendEntry]) -> Vec<LegendRuleSba> {
+        let mut groups: BTreeMap<(PlayerId, &str), BTreeSet<ObjectId>> = BTreeMap::new();
+        for entry in entries {
+            if !entry.is_legendary {
+                continue;
+            }
+            let Some(perm) = self.permanents.get(&entry.object_id) else {
+                continue;
+            };
+            let _ = groups
+                .entry((perm.controller, entry.name.as_str()))
+                .or_default()
+                .insert(entry.object_id);
+        }
+
+        groups
+            .into_iter()
+            .filter_map(|((controller, name), ids)| {
+                if ids.len() >= 2 {
+                    Some(LegendRuleSba {
+                        controller,
+                        name: name.to_owned(),
+                        permanents: ids.into_iter().collect(),
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Resolves a CR 704.5j legend-rule conflict by keeping `keep` and putting the remaining
+    /// colliding permanents into their owners' graveyards.
+    ///
+    /// Returns `None` without mutating state if `keep` is not in `conflict.permanents`.
+    pub fn apply_legend_rule_sba(
+        &mut self,
+        conflict: &LegendRuleSba,
+        keep: ObjectId,
+    ) -> Option<Vec<ObjectId>> {
+        if !conflict.permanents.contains(&keep) {
+            return None;
+        }
+        let mut moved = Vec::new();
+        for &object_id in &conflict.permanents {
+            if object_id == keep {
+                continue;
+            }
+            if self.permanents.contains_key(&object_id) {
+                self.move_permanent_to_owner_graveyard(object_id);
+                moved.push(object_id);
+            }
+        }
+        Some(moved)
+    }
+
+    pub(crate) fn move_permanent_to_owner_graveyard(&mut self, object_id: ObjectId) {
+        let owner = self.permanents.remove(&object_id).map(|perm| perm.owner);
+        for zone in self.zones.values_mut() {
+            if zone.kind() == ZoneKind::Battlefield {
+                let _ = zone.remove(object_id);
+            }
+        }
+        if let Some(owner_id) = owner
+            && let Some(graveyard) = self
+                .zones
+                .values_mut()
+                .find(|z| z.kind() == ZoneKind::Graveyard && z.owner() == Some(owner_id))
+        {
+            graveyard.push_top(object_id);
+        }
+    }
+
     /// Applies previously collected state-based actions simultaneously.
     pub fn apply_sba(&mut self, actions: &[SbaAction]) {
         for &action in actions {
@@ -403,19 +606,7 @@ impl GameState {
                     }
                 }
                 SbaAction::DestroyPermanent { object_id, .. } => {
-                    let owner = self.permanents.remove(&object_id).map(|perm| perm.owner);
-                    for zone in self.zones.values_mut() {
-                        if zone.kind() == ZoneKind::Battlefield {
-                            let _ = zone.remove(object_id);
-                        }
-                    }
-                    if let Some(owner_id) = owner
-                        && let Some(graveyard) = self.zones.values_mut().find(|z| {
-                            z.kind() == ZoneKind::Graveyard && z.owner() == Some(owner_id)
-                        })
-                    {
-                        graveyard.push_top(object_id);
-                    }
+                    self.move_permanent_to_owner_graveyard(object_id);
                 }
             }
         }

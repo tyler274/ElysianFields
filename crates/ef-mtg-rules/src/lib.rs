@@ -1,17 +1,21 @@
 //! Headless clean-room Magic: The Gathering and Commander core rules domain kernel.
 //!
 //! Covers core identifiers, mana symbols and pools (CR 202.3, CR 500.4), game zones
-//! excluding Ante (CR 400.1), turn phases and steps (CR 500–514), APNAP priority
+//! excluding Ante (CR 400.1), turn phases and steps (CR 500-514), APNAP priority
 //! passing (CR 117), the LIFO stack (CR 405), Commander deck legality, tax, and
-//! lethal combat damage tracking (CR 903.3–903.10a), and deterministic state-based
+//! lethal combat damage tracking (CR 903.3-903.10a), and deterministic state-based
 //! action evaluation (CR 704.5).
 
 pub mod actions;
+pub mod autopass_and_token_scale_guards;
 pub mod combat;
 pub mod commander;
+pub mod dfc;
 pub mod ids;
 pub mod layers;
 pub mod mana;
+pub mod planeswalker;
+pub mod saga;
 pub mod stack;
 pub mod state;
 pub mod triggers;
@@ -24,6 +28,11 @@ pub use actions::{
     LegalActionOption, ObjectMetadata, SimulationState, SpellStackPayload, SpellTiming,
     TargetRequirement,
 };
+pub use autopass_and_token_scale_guards::{
+    AutoPassVerdict, MAX_DISTINCT_TOKEN_BUCKETS, MAX_TOKENS_PER_BUCKET, MAX_TOTAL_TOKENS,
+    TokenScaleError, TokenStackLedger, decide_autopass_priority, destroy_token_count_pure,
+    split_token_count_pure,
+};
 pub use combat::{
     AttackValidationError, AttackerDeclaration, BlockValidationError, BlockerDeclaration,
     CombatCreature, CombatDamageEvent, CombatDamageStep, CombatResolutionSummary, CommanderStatus,
@@ -34,21 +43,32 @@ pub use commander::{
     COMMANDER_DECK_SIZE, COMMANDER_TAX_PER_CAST, CardDef, CommanderDeckSpec, CommanderLegality,
     CommanderTracker, DeckValidationError, LETHAL_COMMANDER_DAMAGE, validate_commander_deck,
 };
+pub use dfc::{DfcFace, DfcFaceSpec, DfcState, TransformOutcome, transform_permanent};
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
     BaseCharacteristics, ContinuousEffect, EffectModification, EffectiveCharacteristics, Layer,
     PtSublayer, evaluate_layers,
 };
 pub use mana::{Color, ColorIdentity, ManaCost, ManaError, ManaPool, ManaSymbol, ManaUnit};
+pub use planeswalker::{
+    LoyaltyAbilitySpec, LoyaltyActivationContext, LoyaltyActivationError, LoyaltyChangeOutcome,
+    PlaneswalkerState, PlaneswalkerZeroLoyaltySba, RULE_PLANESWALKER_ZERO_LOYALTY,
+    apply_planeswalker_zero_loyalty_sbas, check_planeswalker_zero_loyalty_sbas,
+};
+pub use saga::{
+    RULE_SAGA_SACRIFICE, SagaChapterTrigger, SagaSacrificeSba, SagaState,
+    apply_saga_sacrifice_sbas, check_saga_sacrifice_sbas,
+};
 pub use stack::{Stack, StackItem, StackItemKind};
 pub use state::{
-    CounterKind, DestroyReason, FormatRules, GameState, LETHAL_POISON_COUNTERS, LibraryDrawState,
-    LossReason, PermanentState, PlayerState, PlayerStatus, SbaAction, TapState,
+    CounterKind, DestroyReason, FormatRules, GameState, LETHAL_POISON_COUNTERS, LegendEntry,
+    LegendRuleSba, LibraryDrawState, LossReason, PermanentState, PlayerState, PlayerStatus,
+    SbaAction, TapState, TokenCeaseSba,
 };
 pub use triggers::{
     PendingTrigger, ReplacementEffect, ReplacementEvent, ReplacementKind, ReplacementOutcome,
-    ReplacementState, TriggerTiming, TriggeredEntry, apply_replacement, push_triggers_apnap,
-    queue_triggers_apnap,
+    ReplacementState, TriggerTiming, TriggeredEntry, apply_commander_hand_or_library_replacement,
+    apply_replacement, push_triggers_apnap, queue_triggers_apnap,
 };
 pub use turn::{
     BeginningStep, CombatStep, EndingStep, Phase, PriorityOutcome, PriorityState, StepOrPhase,

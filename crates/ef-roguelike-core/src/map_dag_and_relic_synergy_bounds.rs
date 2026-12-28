@@ -282,7 +282,10 @@ impl BoundedRelicInventory {
     /// Total relic stacks carried across all distinct slots.
     #[must_use]
     pub fn total_stacks(&self) -> u32 {
-        self.stacks.values().map(|&s| u32::from(s)).sum()
+        self.stacks
+            .values()
+            .map(|&s| u32::from(s))
+            .fold(0u32, u32::saturating_add)
     }
 
     /// Computes combined relic synergy bonus strictly bounded within `0..=5_000` bps.
