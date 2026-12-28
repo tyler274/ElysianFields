@@ -25,6 +25,7 @@ mod cli {
 
     const EXIT_POLICY_FAILURE: u8 = 1;
     const EXIT_IO_OR_PARSE_ERROR: u8 = 2;
+    const MAX_MANIFEST_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
     pub enum ProfileArg {
@@ -116,6 +117,19 @@ mod cli {
     }
 
     fn load_manifest(path: &Path) -> Result<LfsManifestV1, String> {
+        let meta = fs::metadata(path).map_err(|err| {
+            format!(
+                "missing or unreadable local manifest '{}': {err}",
+                path.display()
+            )
+        })?;
+        if meta.len() > MAX_MANIFEST_FILE_BYTES {
+            return Err(format!(
+                "manifest '{}' exceeds max file size cap of {MAX_MANIFEST_FILE_BYTES} bytes (got {})",
+                path.display(),
+                meta.len()
+            ));
+        }
         let raw = fs::read_to_string(path).map_err(|err| {
             format!(
                 "missing or unreadable local manifest '{}': {err}",

@@ -205,6 +205,12 @@ mod cli {
                 }
                 EmitFormat::Md => ("md", render_prompt_pack_markdown(&pack)),
             };
+            if pack.asset_id.contains(['/', '\\', '\0']) || pack.asset_id.contains("..") {
+                return Err(format!(
+                    "unsafe asset_id '{}' rejected for output emission",
+                    pack.asset_id
+                ));
+            }
             let file_name = format!("{}.{ext}", pack.asset_id);
             let target = out_dir.join(&file_name);
             fs::write(&target, body)

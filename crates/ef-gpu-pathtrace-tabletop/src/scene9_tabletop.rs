@@ -1,4 +1,4 @@
-//! RTX 4090 Scene 9: 256×256 live compute path-traced tabletop collectible card foil,
+//! RTX 4090 Scene 9: 256x256 live compute path-traced tabletop collectible card foil,
 //! bevel normal tilting, soft area light shadows, and Fresnel clearcoat bounce.
 
 use ef_diff_render::{RenderDiffThreshold, RgbaFrame, compare_frames, fnv1a_frame_hash};
@@ -6,6 +6,7 @@ use ef_gpu_arena_verifier::{GpuArenaAllocator, GpuArenaKind, align_up_checked};
 use ef_render_pathtrace::TargetProfile;
 use ef_shader_lab::TABLETOP_CARD_PATHTRACE_WGSL;
 use ef_solari_lighting::route_holographic_card_foil;
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 
@@ -178,51 +179,33 @@ pub struct Scene9TabletopResult {
     pub passed: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Vec3 {
-    x: f32,
-    y: f32,
-    z: f32,
+trait SceneVec3Ext: Copy {
+    fn add(self, o: Self) -> Self;
+    fn sub(self, o: Self) -> Self;
+    fn neg(self) -> Self;
+    fn mix(self, o: Self, t: f32) -> Self;
+    fn mul_comp(self, o: Self) -> Self;
+    fn scale(self, s: f32) -> Self;
 }
 
-impl Vec3 {
-    const fn new(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-    fn dot(self, o: Self) -> f32 {
-        self.x * o.x + self.y * o.y + self.z * o.z
-    }
-    fn cross(self, o: Self) -> Self {
-        Self::new(
-            self.y * o.z - self.z * o.y,
-            self.z * o.x - self.x * o.z,
-            self.x * o.y - self.y * o.x,
-        )
-    }
+impl SceneVec3Ext for Vec3 {
     fn add(self, o: Self) -> Self {
-        Self::new(self.x + o.x, self.y + o.y, self.z + o.z)
+        self + o
     }
     fn sub(self, o: Self) -> Self {
-        Self::new(self.x - o.x, self.y - o.y, self.z - o.z)
-    }
-    fn scale(self, s: f32) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+        self - o
     }
     fn neg(self) -> Self {
-        Self::new(-self.x, -self.y, -self.z)
+        -self
     }
     fn mix(self, o: Self, t: f32) -> Self {
-        Self::new(
-            self.x + (o.x - self.x) * t,
-            self.y + (o.y - self.y) * t,
-            self.z + (o.z - self.z) * t,
-        )
+        self.lerp(o, t)
     }
     fn mul_comp(self, o: Self) -> Self {
-        Self::new(self.x * o.x, self.y * o.y, self.z * o.z)
+        self * o
     }
-    fn reflect(self, n: Self) -> Self {
-        self.sub(n.scale(2.0 * n.dot(self)))
+    fn scale(self, s: f32) -> Self {
+        self * s
     }
 }
 
@@ -244,7 +227,7 @@ fn clamp_rgb_finite(c: Vec3) -> Vec3 {
 
 fn safe_normalize(v: Vec3, fallback: Vec3) -> Vec3 {
     let len2 = v.dot(v);
-    if len2 > 1.0e-12 {
+    if len2.is_finite() && len2 > 1.0e-12 {
         v.scale(1.0 / len2.sqrt())
     } else {
         fallback
@@ -593,8 +576,8 @@ pub fn render_scene9_cpu_reference(
                 );
                 let hit_pos = Vec3::new(hit.px, hit.py, hit.pz);
                 let to_l = light_pos.sub(hit_pos);
-                let l_dist = to_l.dot(to_l).sqrt().max(0.05);
-                let l_dir = to_l.scale(1.0 / l_dist);
+                let l_dist = safe_finite(to_l.dot(to_l).sqrt(), 1.0).max(0.05);
+                let l_dir = safe_normalize(to_l, Vec3::new(0.0, 1.0, 0.0));
                 let v_dir = safe_normalize(rd.neg(), Vec3::new(0.0, 1.0, 0.0));
 
                 let shadow_hit = trace_scene(hit_pos.add(Vec3::new(0.0, 0.008, 0.0)), l_dir);

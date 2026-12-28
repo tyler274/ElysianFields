@@ -47,6 +47,18 @@ impl Vec3 {
         self.0
     }
 
+    /// Converts to a `glam::Vec3`.
+    #[must_use]
+    pub const fn to_glam(self) -> glam::Vec3 {
+        glam::Vec3::from_array(self.0)
+    }
+
+    /// Converts from a `glam::Vec3`.
+    #[must_use]
+    pub const fn from_glam(v: glam::Vec3) -> Self {
+        Self(v.to_array())
+    }
+
     /// X component.
     #[must_use]
     pub const fn x(self) -> f32 {
@@ -74,7 +86,7 @@ impl Vec3 {
     /// Returns true if all components are finite.
     #[must_use]
     pub fn is_finite(self) -> bool {
-        self.0[0].is_finite() && self.0[1].is_finite() && self.0[2].is_finite()
+        self.to_glam().is_finite()
     }
 
     /// Replaces any non-finite component with `0.0`.
@@ -102,23 +114,19 @@ impl Vec3 {
     /// Dot product of two vectors.
     #[must_use]
     pub fn dot(self, rhs: Self) -> f32 {
-        self.0[0] * rhs.0[0] + self.0[1] * rhs.0[1] + self.0[2] * rhs.0[2]
+        self.to_glam().dot(rhs.to_glam())
     }
 
     /// Cross product `self x rhs`.
     #[must_use]
     pub fn cross(self, rhs: Self) -> Self {
-        Self([
-            self.0[1] * rhs.0[2] - self.0[2] * rhs.0[1],
-            self.0[2] * rhs.0[0] - self.0[0] * rhs.0[2],
-            self.0[0] * rhs.0[1] - self.0[1] * rhs.0[0],
-        ])
+        Self::from_glam(self.to_glam().cross(rhs.to_glam()))
     }
 
     /// Squared Euclidean length.
     #[must_use]
     pub fn length_sq(self) -> f32 {
-        self.dot(self)
+        self.to_glam().length_squared()
     }
 
     /// Euclidean length.
@@ -130,7 +138,7 @@ impl Vec3 {
     /// Euclidean distance between two points.
     #[must_use]
     pub fn distance(self, rhs: Self) -> f32 {
-        (self - rhs).length()
+        self.to_glam().distance(rhs.to_glam())
     }
 
     /// Normalizes the vector, returning `None` if zero or non-finite.
@@ -155,39 +163,31 @@ impl Vec3 {
     #[must_use]
     pub fn lerp(self, rhs: Self, t: f32) -> Self {
         let u = if t.is_finite() { t } else { 0.0 };
-        self + (rhs - self) * u
+        Self::from_glam(self.to_glam().lerp(rhs.to_glam(), u))
     }
 
     /// Component-wise minimum.
     #[must_use]
     pub fn min(self, rhs: Self) -> Self {
-        Self([
-            self.0[0].min(rhs.0[0]),
-            self.0[1].min(rhs.0[1]),
-            self.0[2].min(rhs.0[2]),
-        ])
+        Self::from_glam(self.to_glam().min(rhs.to_glam()))
     }
 
     /// Component-wise maximum.
     #[must_use]
     pub fn max(self, rhs: Self) -> Self {
-        Self([
-            self.0[0].max(rhs.0[0]),
-            self.0[1].max(rhs.0[1]),
-            self.0[2].max(rhs.0[2]),
-        ])
+        Self::from_glam(self.to_glam().max(rhs.to_glam()))
     }
 
     /// Reflects an incident vector `self` about unit normal `normal`.
     #[must_use]
     pub fn reflect(self, normal: Self) -> Self {
-        self - normal * (2.0 * self.dot(normal))
+        Self::from_glam(self.to_glam().reflect(normal.to_glam()))
     }
 
     /// Component-wise scale.
     #[must_use]
     pub fn scale(self, s: f32) -> Self {
-        Self([self.0[0] * s, self.0[1] * s, self.0[2] * s])
+        Self::from_glam(self.to_glam() * s)
     }
 }
 
@@ -195,11 +195,7 @@ impl Add for Vec3 {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
-        Self([
-            self.0[0] + rhs.0[0],
-            self.0[1] + rhs.0[1],
-            self.0[2] + rhs.0[2],
-        ])
+        Self::from_glam(self.to_glam() + rhs.to_glam())
     }
 }
 
@@ -207,11 +203,7 @@ impl Sub for Vec3 {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        Self([
-            self.0[0] - rhs.0[0],
-            self.0[1] - rhs.0[1],
-            self.0[2] - rhs.0[2],
-        ])
+        Self::from_glam(self.to_glam() - rhs.to_glam())
     }
 }
 
@@ -227,7 +219,7 @@ impl Neg for Vec3 {
     type Output = Self;
 
     fn neg(self) -> Self::Output {
-        Self([-self.0[0], -self.0[1], -self.0[2]])
+        Self::from_glam(-self.to_glam())
     }
 }
 
@@ -320,7 +312,12 @@ impl Aabb {
     /// if the ray hits within `[0.0, t_max]`.
     #[must_use]
     pub fn intersect_ray(&self, ray: Ray, t_max: f32) -> Option<f32> {
-        if self.is_empty() || !t_max.is_finite() || t_max < 0.0 {
+        if self.is_empty()
+            || !ray.origin.is_finite()
+            || !ray.dir.is_finite()
+            || !t_max.is_finite()
+            || t_max < 0.0
+        {
             return None;
         }
         let mut tmin = 0.0_f32;

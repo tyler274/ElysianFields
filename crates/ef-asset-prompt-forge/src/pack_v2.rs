@@ -357,19 +357,8 @@ pub enum PackV2Error {
     Serialization(#[from] serde_json::Error),
 }
 
-/// Pure-Rust deterministic 64-bit FNV-1a checksum formatted as 16 lowercase hex chars.
-#[must_use]
-pub fn fnv1a_64_hex(data: &[u8]) -> String {
-    const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in data {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    format!("{hash:016x}")
-}
+/// Canonical 64-bit FNV-1a hex digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64_hex;
 
 /// Computes canonical `(fnv1a_64_hex, sha256_hex)` digests over a [`PromptPackV2`]
 /// with digest fields cleared for determinism.
@@ -642,6 +631,40 @@ pub fn validate_prompt_pack_v2(pack: &PromptPackV2) -> PackV2ValidationReport {
         &pack.sha256_digest,
         true,
     );
+    match compute_prompt_pack_v2_digests(pack) {
+        Ok((expected_fnv, expected_sha)) => {
+            if pack.fnv1a_64_digest != expected_fnv {
+                violations.push(PackV2ValidationViolation {
+                    category: "pack".to_owned(),
+                    item_id: pack.pack_id.clone(),
+                    field: "fnv1a_64_digest".to_owned(),
+                    reason: format!(
+                        "digest mismatch: expected {expected_fnv}, got {}",
+                        pack.fnv1a_64_digest
+                    ),
+                });
+            }
+            if pack.sha256_digest != expected_sha {
+                violations.push(PackV2ValidationViolation {
+                    category: "pack".to_owned(),
+                    item_id: pack.pack_id.clone(),
+                    field: "sha256_digest".to_owned(),
+                    reason: format!(
+                        "digest mismatch: expected {expected_sha}, got {}",
+                        pack.sha256_digest
+                    ),
+                });
+            }
+        }
+        Err(err) => {
+            violations.push(PackV2ValidationViolation {
+                category: "pack".to_owned(),
+                item_id: pack.pack_id.clone(),
+                field: "sha256_digest".to_owned(),
+                reason: format!("failed to compute canonical digests: {err}"),
+            });
+        }
+    }
 
     for item in &pack.hair_groom_prompts {
         let cat = PromptV2Category::AnyHairGroomAtlas.as_str();

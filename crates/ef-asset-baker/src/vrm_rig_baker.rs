@@ -44,6 +44,9 @@ pub struct BakedVrmRigBundle {
     pub validation_passed: bool,
 }
 
+/// Maximum permitted humanoid VRM height scale factor in meters.
+pub const MAX_VRM_SCALE: f32 = 100.0;
+
 /// Bakes a spec-compliant 19-bone VRM glTF 2.0 `.glb` summon rig using
 /// `ef_rig_anim::HumanoidSkeleton::standard_vrm_skeleton(scale)`, normalized 4-bone skin
 /// weights summing to `1.0`, finite invertible inverse bind matrices, 8 cloth-collider
@@ -52,9 +55,9 @@ pub fn bake_19bone_vrm_summon_glb(
     input: &CardAssetInput,
     scale: f32,
 ) -> Result<BakedVrmRigBundle, AssetBakerError> {
-    if !scale.is_finite() || scale <= 0.0 {
+    if !scale.is_finite() || scale <= 0.0 || scale > MAX_VRM_SCALE {
         return Err(AssetBakerError::InvalidConfig {
-            reason: format!("vrm scale must be finite and > 0.0, got {scale}"),
+            reason: format!("vrm scale must be finite in (0.0, {MAX_VRM_SCALE}], got {scale}"),
         });
     }
 
@@ -138,6 +141,11 @@ pub fn bake_19bone_vrm_summon_glb(
     let mut accessors = Vec::new();
 
     let (pos_min, pos_max) = vec3_bounds(&positions);
+    if !pos_min.iter().chain(pos_max.iter()).all(|v| v.is_finite()) {
+        return Err(AssetBakerError::InvalidConfig {
+            reason: "19-bone rig vertex bounds are non-finite".to_owned(),
+        });
+    }
     let pos_acc = push_vec3_accessor(
         &mut bin,
         &mut views,
@@ -399,17 +407,36 @@ fn pack_glb(gltf_json: &Value, bin: &[u8]) -> Result<Vec<u8>, AssetBakerError> {
         bin_bytes.push(0);
     }
 
-    let total_len = 12 + 8 + json_bytes.len() + 8 + bin_bytes.len();
+    let total_len = 12_usize
+        .checked_add(8)
+        .and_then(|n| n.checked_add(json_bytes.len()))
+        .and_then(|n| n.checked_add(8))
+        .and_then(|n| n.checked_add(bin_bytes.len()))
+        .ok_or_else(|| AssetBakerError::InvalidConfig {
+            reason: "GLB total byte length overflow".to_owned(),
+        })?;
+    let total_len_u32 =
+        u32::try_from(total_len).map_err(|_overflow| AssetBakerError::InvalidConfig {
+            reason: "GLB total byte length exceeded u32::MAX".to_owned(),
+        })?;
+    let json_len_u32 =
+        u32::try_from(json_bytes.len()).map_err(|_overflow| AssetBakerError::InvalidConfig {
+            reason: "GLB JSON chunk exceeded u32::MAX".to_owned(),
+        })?;
+    let bin_len_u32 =
+        u32::try_from(bin_bytes.len()).map_err(|_overflow| AssetBakerError::InvalidConfig {
+            reason: "GLB BIN chunk exceeded u32::MAX".to_owned(),
+        })?;
     let mut out = Vec::with_capacity(total_len);
     out.extend_from_slice(&GLB_MAGIC.to_le_bytes());
     out.extend_from_slice(&GLB_VERSION.to_le_bytes());
-    out.extend_from_slice(&(total_len as u32).to_le_bytes());
+    out.extend_from_slice(&total_len_u32.to_le_bytes());
 
-    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json_len_u32.to_le_bytes());
     out.extend_from_slice(&GLB_CHUNK_JSON.to_le_bytes());
     out.extend_from_slice(&json_bytes);
 
-    out.extend_from_slice(&(bin_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(&bin_len_u32.to_le_bytes());
     out.extend_from_slice(&GLB_CHUNK_BIN.to_le_bytes());
     out.extend_from_slice(&bin_bytes);
     Ok(out)

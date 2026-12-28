@@ -14,6 +14,7 @@
 
 pub mod gate;
 pub mod manifest;
+pub mod manifest_schema_and_slot_bounds;
 pub mod mcp;
 
 pub use gate::{
@@ -26,6 +27,14 @@ pub use manifest::{
     LfsManifestV1, LfsPointer, LicenseTier, ManifestError, ManifestStats, ValidationIssue,
     ValidationReport, format_lfs_pointer, generate_gitattributes_for_kinds, is_valid_sha256_hex,
     parse_lfs_pointer, sha256_bytes, sha256_hex,
+};
+pub use manifest_schema_and_slot_bounds::{
+    CURRENT_MANIFEST_SCHEMA_VERSION, DEFAULT_MANIFEST_BYTE_BUDGET, DEFAULT_MANIFEST_SLOT_CAP,
+    MAX_MANIFEST_SLOT_CAP, MIN_MANIFEST_SCHEMA_VERSION, MIN_MANIFEST_SLOT_CAP, ManifestBoundError,
+    ManifestBoundSpec, ManifestBoundSummary, ManifestSlotEntry,
+    checked_accumulate_manifest_bytes_pure, clamp_manifest_slot_cap_pure,
+    is_supported_manifest_schema_version_pure, is_valid_slot_id_pure,
+    validate_manifest_slot_bounds, validate_schema_version_pure,
 };
 pub use mcp::{
     DistributionGateRequest, FormatPointerRequest, FormatPointerResponse, JSONRPC_INVALID_PARAMS,

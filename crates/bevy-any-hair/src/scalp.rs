@@ -7,7 +7,7 @@ use std::ops::{Add, Sub};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::math::{Aabb3, Rng64, Vec3};
+use crate::math::{Aabb3, Rng64, Vec3, Vec3Ext};
 
 /// Errors produced when building or querying a scalp proxy.
 #[derive(Debug, Error, PartialEq)]
@@ -60,6 +60,9 @@ impl ScalpEllipsoid {
     /// surface (positive outside, negative inside, zero on shell).
     #[must_use]
     pub fn signed_distance(&self, point: Vec3) -> f32 {
+        if !point.is_finite() || !self.center.is_finite() || !self.radii.is_finite() {
+            return 0.0;
+        }
         let q = point.sub(self.center);
         let nx = q.x / self.radii.x;
         let ny = q.y / self.radii.y;
@@ -87,14 +90,18 @@ impl ScalpEllipsoid {
             q.y / (self.radii.y * self.radii.y),
             q.z / (self.radii.z * self.radii.z),
         );
-        grad.normalized_or(Vec3::UNIT_Y)
+        grad.normalized_or(Vec3::Y)
     }
 
     /// Projects `point` strictly outside `self.min_clearance` (or custom
     /// `clearance_override` when greater) relative to the ellipsoid shell.
     #[must_use]
     pub fn project_outside(&self, point: Vec3, clearance: f32) -> Vec3 {
-        let req = clearance.max(0.0);
+        let req = if clearance.is_finite() {
+            clearance.max(0.0)
+        } else {
+            0.0
+        };
         let sd = self.signed_distance(point);
         if sd >= req {
             return point;
@@ -102,7 +109,7 @@ impl ScalpEllipsoid {
         let mut p = point;
         let mut normal = self.outward_normal(p);
         if p.dist_sq(self.center) <= 1.0e-10 {
-            p = self.center.add(Vec3::UNIT_Y.scale(self.radii.y + req));
+            p = self.center.add(Vec3::Y.scale(self.radii.y + req));
             return p;
         }
         for _ in 0..4 {
@@ -276,6 +283,13 @@ impl ScalpProxy {
     /// (smaller) clearance so neither surface is penetrated.
     #[must_use]
     pub fn query_clearance(&self, point: Vec3) -> ClearanceQuery {
+        if !point.is_finite() {
+            return ClearanceQuery {
+                signed_distance: 0.0,
+                closest_point: self.ellipsoid.center,
+                normal: Vec3::Y,
+            };
+        }
         let ellip_sd = self.ellipsoid.signed_distance(point);
         let ellip_n = self.ellipsoid.outward_normal(point);
         let ellip_closest = point.sub(ellip_n.scale(ellip_sd));
@@ -336,6 +350,13 @@ impl ScalpProxy {
             }
         }
 
+        if !best_dist_sq.is_finite() {
+            return ClearanceQuery {
+                signed_distance: ellip_sd,
+                closest_point: ellip_closest,
+                normal: ellip_n,
+            };
+        }
         let mesh_dist = best_dist_sq.sqrt();
         let sign = if point.sub(best_closest).dot(best_normal) >= 0.0 && ellip_sd >= 0.0 {
             1.0
@@ -361,7 +382,12 @@ impl ScalpProxy {
     /// Projects `point` outward so `query_clearance(out).signed_distance >= min_clearance`.
     #[must_use]
     pub fn enforce_point_clearance(&self, point: Vec3, min_clearance: f32) -> Vec3 {
-        let req = min_clearance.max(self.ellipsoid.min_clearance).max(0.0);
+        let finite_req = if min_clearance.is_finite() {
+            min_clearance
+        } else {
+            0.0
+        };
+        let req = finite_req.max(self.ellipsoid.min_clearance).max(0.0);
         let mut p = self.ellipsoid.project_outside(point, req);
         for _ in 0..5 {
             let q = self.query_clearance(p);
@@ -378,7 +404,12 @@ impl ScalpProxy {
     /// Enforces minimum head clearance across every vertex of a strand polyline
     /// and checks segment midpoints so chords cannot slice through the scalp.
     pub fn enforce_strand_clearance(&self, points: &mut [Vec3], min_clearance: f32) {
-        let req = min_clearance.max(self.ellipsoid.min_clearance).max(0.0);
+        let finite_req = if min_clearance.is_finite() {
+            min_clearance
+        } else {
+            0.0
+        };
+        let req = finite_req.max(self.ellipsoid.min_clearance).max(0.0);
         for p in points.iter_mut() {
             *p = self.enforce_point_clearance(*p, req);
         }
@@ -421,7 +452,7 @@ impl HairlineMask {
     /// rooted scalp zone (`+Y` crown, `+Z` face, `-Z` nape).
     #[must_use]
     pub fn contains_dir(&self, dir: Vec3) -> bool {
-        let d = dir.normalized_or(Vec3::UNIT_Y);
+        let d = dir.normalized_or(Vec3::Y);
         if d.z > self.face_cut_z && d.y < self.forehead_min_y {
             return false;
         }
@@ -470,7 +501,7 @@ pub fn sample_scalp_roots(
         let y = 1.0 - 2.0 * t;
         let r = (1.0 - y * y).max(0.0).sqrt();
         let theta = i as f32 * golden_angle + rng.next_signed() * 0.08;
-        let dir = Vec3::new(theta.cos() * r, y, theta.sin() * r).normalized_or(Vec3::UNIT_Y);
+        let dir = Vec3::new(theta.cos() * r, y, theta.sin() * r).normalized_or(Vec3::Y);
         if !mask.contains_dir(dir) {
             continue;
         }
@@ -497,8 +528,7 @@ pub fn sample_scalp_roots(
     let mut extra = 0usize;
     while out.len() < target_count {
         let theta = extra as f32 * golden_angle;
-        let dir =
-            Vec3::new(theta.cos() * 0.35, 0.93, theta.sin() * 0.35).normalized_or(Vec3::UNIT_Y);
+        let dir = Vec3::new(theta.cos() * 0.35, 0.93, theta.sin() * 0.35).normalized_or(Vec3::Y);
         let surf = Vec3::new(
             scalp.ellipsoid.center.x + dir.x * scalp.ellipsoid.radii.x,
             scalp.ellipsoid.center.y + dir.y * scalp.ellipsoid.radii.y,
@@ -582,6 +612,9 @@ fn build_bvh_recursive(
 }
 
 fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    if !p.is_finite() || !a.is_finite() || !b.is_finite() || !c.is_finite() {
+        return if a.is_finite() { a } else { Vec3::ZERO };
+    }
     let ab = b.sub(a);
     let ac = c.sub(a);
     let ap = p.sub(a);
@@ -598,7 +631,11 @@ fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     }
     let vc = d1 * d4 - d3 * d2;
     if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        let v = d1 / (d1 - d3);
+        let denom = d1 - d3;
+        if !denom.is_finite() || denom.abs() <= 1.0e-12 {
+            return a;
+        }
+        let v = d1 / denom;
         return a.add(ab.scale(v));
     }
     let cp = p.sub(c);
@@ -609,19 +646,28 @@ fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     }
     let vb = d5 * d2 - d1 * d6;
     if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        let w = d2 / (d2 - d6);
+        let denom = d2 - d6;
+        if !denom.is_finite() || denom.abs() <= 1.0e-12 {
+            return a;
+        }
+        let w = d2 / denom;
         return a.add(ac.scale(w));
     }
     let va = d3 * d6 - d5 * d4;
     if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        let denom = (d4 - d3) + (d5 - d6);
+        if !denom.is_finite() || denom.abs() <= 1.0e-12 {
+            return b;
+        }
+        let w = (d4 - d3) / denom;
         return b.add(c.sub(b).scale(w));
     }
     let denom = va + vb + vc;
-    if denom.abs() <= 1.0e-12 {
+    if !denom.is_finite() || denom.abs() <= 1.0e-12 {
         return a;
     }
     let v = vb / denom;
     let w = vc / denom;
-    a.add(ab.scale(v)).add(ac.scale(w))
+    let out = a.add(ab.scale(v)).add(ac.scale(w));
+    if out.is_finite() { out } else { a }
 }

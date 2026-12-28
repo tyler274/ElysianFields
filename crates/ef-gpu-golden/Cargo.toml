@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Multi-backend GPU golden capture specs, monotonic PSNR/SSIM/OKLab-Edge ratchet verifier, diff-heatmap regression emitter, and Git-LFS golden PNG auditing."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-diff-render = { workspace = true }
 ef-mtg-importer = { workspace = true }
 ef-render-pathtrace = { workspace = true }

@@ -16,6 +16,30 @@ pub const MAX_BINARY_INDICES: u32 = 512;
 pub const MAX_BINARY_STRINGS: u32 = 256;
 /// Hard upper bound on UTF-8 byte length for any binary string field.
 pub const MAX_BINARY_TEXT_BYTES: u32 = 16_384;
+/// Hard upper bound on `.gcs` XML element nesting depth to prevent stack overflow.
+pub const MAX_XML_DEPTH: usize = 64;
+/// Hard upper bound on GemCAD `.asc` text input length (2 MiB).
+pub const MAX_ASC_INPUT_BYTES: usize = 2 * 1024 * 1024;
+/// Hard upper bound on Gem Cut Studio `.gcs` XML input length (2 MiB).
+pub const MAX_GCS_INPUT_BYTES: usize = 2 * 1024 * 1024;
+
+fn is_invisible_or_bidi_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn contains_forbidden_text_char(s: &str) -> bool {
+    s.chars()
+        .any(|ch| (ch.is_control() && ch != '\t') || is_invisible_or_bidi_char(ch))
+}
 
 /// Structured errors returned by `.asc`, `.gem`, and `.gcs` parsers.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -187,6 +211,12 @@ fn validate_fold(fold: u32) -> Result<u32, GemFormatError> {
 
 /// Parses a GemCAD `.asc` text diagram into a [`GemDesign`].
 pub fn parse_asc(input: &str) -> Result<GemDesign, GemFormatError> {
+    if input.len() > MAX_ASC_INPUT_BYTES {
+        return Err(GemFormatError::InvalidHeader(format!(
+            "input length {} exceeds maximum {MAX_ASC_INPUT_BYTES} bytes",
+            input.len()
+        )));
+    }
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err(GemFormatError::EmptyInput);
@@ -200,6 +230,12 @@ pub fn parse_asc(input: &str) -> Result<GemDesign, GemFormatError> {
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
+        }
+        if contains_forbidden_text_char(line) {
+            return Err(GemFormatError::InvalidDirective {
+                line: line_no,
+                message: "line contains forbidden control or invisible character".to_string(),
+            });
         }
 
         if !saw_header {
@@ -303,12 +339,27 @@ pub fn parse_asc(input: &str) -> Result<GemDesign, GemFormatError> {
                 };
             }
             "a" => {
+                if design.tiers.len() >= MAX_BINARY_TIERS as usize {
+                    return Err(GemFormatError::InvalidDirective {
+                        line: line_no,
+                        message: format!("tier count exceeds maximum {MAX_BINARY_TIERS}"),
+                    });
+                }
                 let tokens: Vec<&str> = rest.split_whitespace().collect();
                 if tokens.len() < 3 {
                     return Err(GemFormatError::InvalidDirective {
                         line: line_no,
                         message: "a directive requires angle, distance, and at least one index"
                             .to_string(),
+                    });
+                }
+                let index_count = tokens.len() - 2;
+                if index_count > MAX_BINARY_INDICES as usize {
+                    return Err(GemFormatError::InvalidDirective {
+                        line: line_no,
+                        message: format!(
+                            "tier index count {index_count} exceeds maximum {MAX_BINARY_INDICES}"
+                        ),
                     });
                 }
                 let angle_deg = parse_f64_token(line_no, tokens[0])?;
@@ -319,7 +370,7 @@ pub fn parse_asc(input: &str) -> Result<GemDesign, GemFormatError> {
                     });
                 }
                 let distance = parse_f64_token(line_no, tokens[1])?;
-                let mut indices = Vec::with_capacity(tokens.len() - 2);
+                let mut indices = Vec::with_capacity(index_count);
                 for tok in &tokens[2..] {
                     let index_val = parse_f64_token(line_no, tok)?;
                     if index_val < -(f64::from(design.gear))
@@ -487,9 +538,13 @@ impl<'a> BinaryCursor<'a> {
             });
         }
         let s = self.take(field, len as usize)?;
-        std::str::from_utf8(s)
+        let text = std::str::from_utf8(s)
             .map(ToString::to_string)
-            .map_err(|_utf8_err| GemFormatError::BinaryInvalidUtf8 { field })
+            .map_err(|_utf8_err| GemFormatError::BinaryInvalidUtf8 { field })?;
+        if contains_forbidden_text_char(&text) {
+            return Err(GemFormatError::BinaryInvalidUtf8 { field });
+        }
+        Ok(text)
     }
 
     fn read_string_vec(&mut self, field: &'static str) -> Result<Vec<String>, GemFormatError> {
@@ -848,11 +903,16 @@ impl XmlElement {
 struct XmlParser<'a> {
     input: &'a str,
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> XmlParser<'a> {
     fn new(input: &'a str) -> Self {
-        Self { input, pos: 0 }
+        Self {
+            input,
+            pos: 0,
+            depth: 0,
+        }
     }
 
     fn rest(&self) -> &'a str {
@@ -928,6 +988,18 @@ impl<'a> XmlParser<'a> {
     }
 
     fn parse_element(&mut self) -> Result<XmlElement, GemFormatError> {
+        if self.depth >= MAX_XML_DEPTH {
+            return Err(GemFormatError::XmlMalformed(format!(
+                "XML nesting exceeds maximum depth {MAX_XML_DEPTH}"
+            )));
+        }
+        self.depth += 1;
+        let res = self.parse_element_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_element_inner(&mut self) -> Result<XmlElement, GemFormatError> {
         self.skip_ws();
         if !self.rest().starts_with('<') {
             return Err(GemFormatError::XmlMalformed("expected '<'".to_string()));
@@ -1025,6 +1097,12 @@ impl<'a> XmlParser<'a> {
 
 /// Parses a clean-room Gem Cut Studio `.gcs` XML document into a [`GemDesign`].
 pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
+    if xml.len() > MAX_GCS_INPUT_BYTES {
+        return Err(GemFormatError::XmlMalformed(format!(
+            "XML input length {} exceeds maximum {MAX_GCS_INPUT_BYTES} bytes",
+            xml.len()
+        )));
+    }
     if xml.trim().is_empty() {
         return Err(GemFormatError::EmptyInput);
     }
@@ -1040,6 +1118,11 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
     }
 
     let format_version = root.attr("version").unwrap_or("1.0").to_string();
+    if contains_forbidden_text_char(&format_version) {
+        return Err(GemFormatError::XmlMalformed(
+            "version attribute contains forbidden control or invisible character".to_string(),
+        ));
+    }
     let meta = root
         .child("Meta")
         .ok_or(GemFormatError::XmlMissingField("Meta"))?;
@@ -1082,11 +1165,21 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
         });
     }
     let title = meta.attr("title").map(ToString::to_string);
+    if title.as_deref().is_some_and(contains_forbidden_text_char) {
+        return Err(GemFormatError::XmlMalformed(
+            "title attribute contains forbidden control or invisible character".to_string(),
+        ));
+    }
 
     let mut headers = Vec::new();
     if let Some(el) = root.child("Headers") {
         for child in &el.children {
             if child.name == "Header" {
+                if contains_forbidden_text_char(&child.text) {
+                    return Err(GemFormatError::XmlMalformed(
+                        "Header contains forbidden control or invisible character".to_string(),
+                    ));
+                }
                 headers.push(child.text.clone());
             }
         }
@@ -1097,6 +1190,11 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
         for child in &el.children {
             if child.name != "Tier" {
                 continue;
+            }
+            if tiers.len() >= MAX_BINARY_TIERS as usize {
+                return Err(GemFormatError::XmlMalformed(format!(
+                    "tier count exceeds maximum {MAX_BINARY_TIERS}"
+                )));
             }
             let angle_deg = parse_f64_token(
                 1,
@@ -1118,6 +1216,11 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
             let mut indices = Vec::new();
             for idx_el in &child.children {
                 if idx_el.name == "Index" {
+                    if indices.len() >= MAX_BINARY_INDICES as usize {
+                        return Err(GemFormatError::XmlMalformed(format!(
+                            "tier index count exceeds maximum {MAX_BINARY_INDICES}"
+                        )));
+                    }
                     indices.push(parse_f64_token(1, &idx_el.text)?);
                 }
             }
@@ -1126,11 +1229,20 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
                     "Tier must contain at least one <Index>".to_string(),
                 ));
             }
+            let tier_name = child.attr("name").map(ToString::to_string);
+            if tier_name
+                .as_deref()
+                .is_some_and(contains_forbidden_text_char)
+            {
+                return Err(GemFormatError::XmlMalformed(
+                    "Tier name contains forbidden control or invisible character".to_string(),
+                ));
+            }
             tiers.push(FacetTier {
                 angle_deg,
                 distance,
                 indices,
-                name: child.attr("name").map(ToString::to_string),
+                name: tier_name,
             });
         }
     }
@@ -1139,6 +1251,11 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
     if let Some(el) = root.child("Notes") {
         for child in &el.children {
             if child.name == "Note" {
+                if contains_forbidden_text_char(&child.text) {
+                    return Err(GemFormatError::XmlMalformed(
+                        "Note contains forbidden control or invisible character".to_string(),
+                    ));
+                }
                 notes.push(child.text.clone());
             }
         }
@@ -1148,6 +1265,11 @@ pub fn parse_gcs(xml: &str) -> Result<GemDesign, GemFormatError> {
     if let Some(el) = root.child("Footers") {
         for child in &el.children {
             if child.name == "Footer" {
+                if contains_forbidden_text_char(&child.text) {
+                    return Err(GemFormatError::XmlMalformed(
+                        "Footer contains forbidden control or invisible character".to_string(),
+                    ));
+                }
                 footers.push(child.text.clone());
             }
         }

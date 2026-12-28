@@ -67,9 +67,9 @@ impl AcousticTriangle {
     /// Translates all three vertices by `delta`.
     pub fn translate(&mut self, delta: Vec3) {
         let d = delta.sanitize();
-        self.v0 = self.v0 + d;
-        self.v1 = self.v1 + d;
-        self.v2 = self.v2 + d;
+        self.v0 = (self.v0 + d).sanitize();
+        self.v1 = (self.v1 + d).sanitize();
+        self.v2 = (self.v2 + d).sanitize();
     }
 }
 
@@ -216,7 +216,7 @@ impl AcousticBvh {
         if n == 0 {
             return;
         }
-        self.nodes.reserve(n * 2);
+        self.nodes.reserve(n.saturating_mul(2));
         let _root = self.build_range(0, n);
     }
 
@@ -452,10 +452,19 @@ impl AcousticBvh {
         t_max: f32,
         max_hits: usize,
     ) -> Vec<BvhHit> {
-        if self.nodes.is_empty() || max_hits == 0 || !t_max.is_finite() || t_max < t_min {
+        if self.nodes.is_empty()
+            || max_hits == 0
+            || !ray.origin.is_finite()
+            || !ray.dir.is_finite()
+            || !t_min.is_finite()
+            || !t_max.is_finite()
+            || t_max < t_min
+        {
             return Vec::new();
         }
-        let mut hits = Vec::with_capacity(max_hits.min(16));
+        let mut hits: Vec<BvhHit> = Vec::with_capacity(max_hits.min(16));
+        let mut t_limit = t_max;
+        let mut worst_idx = 0usize;
         let mut stack = [0usize; 64];
         let mut sp = 1usize;
         stack[0] = 0;
@@ -463,7 +472,7 @@ impl AcousticBvh {
         while sp > 0 {
             sp -= 1;
             let node = self.nodes[stack[sp]];
-            if node.bounds.intersect_ray(ray, t_max).is_none() {
+            if node.bounds.intersect_ray(ray, t_limit).is_none() {
                 continue;
             }
             if node.is_leaf {
@@ -479,29 +488,49 @@ impl AcousticBvh {
                         tri.v1,
                         tri.v2,
                         t_min,
-                        t_max,
+                        t_limit,
                         tri.double_sided,
                     ) {
-                        hits.push(BvhHit {
+                        let entry = BvhHit {
                             tri_index: tri_idx,
                             t: hit.t,
                             point: hit.point,
                             normal: hit.normal,
                             material_id: tri.material_id,
                             group_id: tri.group_id,
-                        });
+                        };
+                        if hits.len() < max_hits {
+                            hits.push(entry);
+                            if hits.len() == max_hits {
+                                worst_idx = 0;
+                                t_limit = hits[0].t;
+                                for (i, h) in hits.iter().enumerate().skip(1) {
+                                    if h.t > t_limit {
+                                        t_limit = h.t;
+                                        worst_idx = i;
+                                    }
+                                }
+                            }
+                        } else if entry.t < t_limit {
+                            hits[worst_idx] = entry;
+                            worst_idx = 0;
+                            t_limit = hits[0].t;
+                            for (i, h) in hits.iter().enumerate().skip(1) {
+                                if h.t > t_limit {
+                                    t_limit = h.t;
+                                    worst_idx = i;
+                                }
+                            }
+                        }
                     }
                 }
-            } else {
-                if sp + 2 <= stack.len() {
-                    stack[sp] = node.left_or_start;
-                    stack[sp + 1] = node.right_or_count;
-                    sp += 2;
-                }
+            } else if sp + 2 <= stack.len() {
+                stack[sp] = node.left_or_start;
+                stack[sp + 1] = node.right_or_count;
+                sp += 2;
             }
         }
         hits.sort_by(|a, b| a.t.total_cmp(&b.t));
-        hits.truncate(max_hits);
         hits
     }
 }

@@ -6,6 +6,7 @@ use bevy_gemcut_core::formal_proofs::{
     model_critical_angle_rad, model_facet_normal, model_fresnel_unpolarized, model_intaglio_normal,
     model_intaglio_parallax, vec3_norm_sq,
 };
+use bevy_gemcut_core::geometry::GemVec3Ext;
 use bevy_gemcut_core::{
     beer_lambert_transmittance, critical_angle_rad, facet_normal, fresnel_unpolarized,
     mineral_profiles,

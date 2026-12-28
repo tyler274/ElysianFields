@@ -6,7 +6,7 @@ use std::ops::{Add, Sub};
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{Vec3, smoothstep};
+use crate::math::{Vec3, Vec3Ext, smoothstep};
 
 /// Parting seam splitting scalp hair flow laterally to either side.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -208,7 +208,7 @@ impl HairFlowField {
     /// local outward scalp normal `scalp_normal`.
     #[must_use]
     pub fn evaluate(&self, point: Vec3, scalp_normal: Vec3) -> FlowEval {
-        let n = scalp_normal.normalized_or(Vec3::UNIT_Y);
+        let n = scalp_normal.normalized_or(Vec3::Y);
         let gravity = self.gravity_dir.normalized_or(Vec3::new(0.0, -1.0, 0.0));
         // Base tangent follows gravity projected onto scalp surface.
         let mut flow = gravity
@@ -219,12 +219,12 @@ impl HairFlowField {
         let mut parting_sign = if point.x >= 0.0 { 1.0 } else { -1.0 };
         for part in &self.parting_lines {
             let (closest, ab) = closest_on_segment(point, part.start, part.end);
-            let axis = ab.normalized_or(Vec3::UNIT_Z);
+            let axis = ab.normalized_or(Vec3::Z);
             let offset = point.sub(closest);
             let dist = offset.len();
             if dist <= part.width && part.width > 1.0e-5 {
                 let w = (1.0 - smoothstep(0.0, part.width, dist)) * part.strength;
-                let lateral = axis.cross(n).normalized_or(Vec3::UNIT_X);
+                let lateral = axis.cross(n).normalized_or(Vec3::X);
                 let side = if offset.dot(lateral) >= 0.0 {
                     1.0
                 } else {
@@ -241,8 +241,8 @@ impl HairFlowField {
             let dist = offset.len();
             if dist <= whorl.radius && whorl.radius > 1.0e-5 {
                 let w = 1.0 - smoothstep(0.0, whorl.radius, dist);
-                let radial = offset.normalized_or(Vec3::UNIT_X);
-                let swirl = n.cross(radial).normalized_or(Vec3::UNIT_Z);
+                let radial = offset.normalized_or(Vec3::X);
+                let swirl = n.cross(radial).normalized_or(Vec3::Z);
                 flow = flow
                     .add(radial.scale(whorl.radial_bias * w))
                     .add(swirl.scale(whorl.spin * w));
@@ -340,7 +340,7 @@ fn closest_on_segment(p: Vec3, a: Vec3, b: Vec3) -> (Vec3, Vec3) {
     let ab = b.sub(a);
     let len_sq = ab.len_sq();
     if len_sq <= 1.0e-12 {
-        return (a, Vec3::UNIT_Z);
+        return (a, Vec3::Z);
     }
     let t = (p.sub(a).dot(ab) / len_sq).clamp(0.0, 1.0);
     (a.add(ab.scale(t)), ab)

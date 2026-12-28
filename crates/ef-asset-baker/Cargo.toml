@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Production asset baker producing layered key-art PNGs, PBR foil maps, 19-bone VRM glTF 2.0 summon rigs with hosiery sidecars, and offline Voicebox line packs across all 356 HSR cards."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-asset-pipeline = { workspace = true }
 ef-card-assets = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }

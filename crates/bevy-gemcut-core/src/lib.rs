@@ -20,6 +20,7 @@ pub mod concave;
 pub mod export;
 pub mod formal_proofs;
 pub mod format;
+pub mod gemcad_optics_and_intaglio_relief_bounds;
 pub mod geometry;
 pub mod intaglio;
 pub mod meetpoint;
@@ -36,8 +37,16 @@ pub use format::{
     FacetTier, GemDesign, GemFormatError, SymmetrySpec, parse_asc, parse_gcs, parse_gem_binary,
     serialize_asc, serialize_gcs, serialize_gem_binary,
 };
+pub use gemcad_optics_and_intaglio_relief_bounds::{
+    ALLOWED_INDEX_GEARS, GEMCAD_OPTICS_KANI_HARNESS_COUNT, GemcadOpticsBoundsError,
+    GemcadOpticsInput, GemcadOpticsReport, MAX_CRITICAL_ANGLE_MDEG, MAX_DISPERSION_MILLI,
+    MAX_RELIEF_DEPTH_UM, MAX_RI_MILLI, MIN_RI_MILLI, MIN_STRUCTURAL_WALL_UM, OPTICS_SCORE_MAX_BPS,
+    compute_optical_ascendancy_bps_pure, dispersion_fire_bps_pure, evaluate_gemcad_intaglio_optics,
+    expand_symmetry_steps, intaglio_mode_bonus_bps, is_valid_index_gear_pure,
+    is_valid_symmetry_fold_pure, snell_critical_angle_mdeg_pure, validate_asc_index_and_symmetry,
+};
 pub use geometry::{
-    FacetPlane, GemFace, GemGeometryError, GemMesh, GemMetrics, Vec3, build_gem_mesh,
+    FacetPlane, GemFace, GemGeometryError, GemMesh, GemMetrics, GemVec3Ext, Vec3, build_gem_mesh,
     build_half_spaces, expand_symmetry_indices, facet_normal,
 };
 pub use intaglio::{

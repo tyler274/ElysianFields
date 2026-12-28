@@ -1,7 +1,7 @@
 use bevy_any_hair::{
     AnyHairConfig, DEFAULT_MASTER_GUIDE_COUNT, GuideConfig, GuideError, HairAtlasConfig,
     HairFlowField, MAX_MASTER_GUIDE_COUNT, MIN_MASTER_GUIDE_COUNT, ScalpEllipsoid, ScalpProxy,
-    SolidHairMesh, Vec3, bake_procedural_atlas, build_groom_manifest, build_hair_groom,
+    SolidHairMesh, Vec3, Vec3Ext, bake_procedural_atlas, build_groom_manifest, build_hair_groom,
     eval_catmull_rom, eval_natural_cubic_spline, export_cards_obj, export_groom_manifest_json,
     max_curvature_step,
 };

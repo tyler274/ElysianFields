@@ -369,6 +369,16 @@ pub fn handle_json_line(line: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
+    if trimmed.len() > MAX_MCP_PAYLOAD_BYTES {
+        return Some(jsonrpc_error(
+            Value::Null,
+            JSONRPC_INVALID_REQUEST,
+            format!(
+                "request exceeded max payload cap of {MAX_MCP_PAYLOAD_BYTES} bytes (got {})",
+                trimmed.len()
+            ),
+        ));
+    }
 
     let request: JsonRpcRequest = match serde_json::from_str(trimmed) {
         Ok(req) => req,

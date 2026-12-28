@@ -82,7 +82,7 @@ pub fn run_gpu_holo_summon_showcase_with_mode(
     }
 }
 
-/// Run the canonical 256×256 RTX 4090 Scene 11 showcase with automatic GPU/fallback selection.
+/// Run the canonical 256x256 RTX 4090 Scene 11 showcase with automatic GPU/fallback selection.
 #[must_use]
 pub fn run_gpu_holo_summon_showcase() -> GpuHoloSummonRenderReport {
     run_gpu_holo_summon_showcase_with_mode(
@@ -92,7 +92,7 @@ pub fn run_gpu_holo_summon_showcase() -> GpuHoloSummonRenderReport {
     )
 }
 
-/// Run the canonical 256×256 Scene 11 showcase and serialize the report as pretty JSON.
+/// Run the canonical 256x256 Scene 11 showcase and serialize the report as pretty JSON.
 pub fn run_gpu_holo_summon_showcase_json() -> Result<String, HoloSummonRenderError> {
     let report = run_gpu_holo_summon_showcase();
     Ok(serde_json::to_string_pretty(&report)?)

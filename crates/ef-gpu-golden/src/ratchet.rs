@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 use ef_diff_render::{
     CanonicalDiffScene, RenderDiffThreshold, RgbaFrame, compare_frames, encode_frame_png,
     fnv1a_frame_hash, render_canonical_scene, render_diff_heatmap_png,
@@ -24,8 +25,6 @@ pub const GOLDEN_LFS_VIRTUAL_PREFIX: &str = "assets/generated_cards/gpu_goldens"
 
 const MAX_RESOLUTION: u32 = 1024;
 const MAX_NON_LFS_BINARY_BYTES: u64 = 0;
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 const ADLER_MOD: u32 = 65_521;
 
@@ -44,7 +43,7 @@ pub struct GoldenManifestEntry {
     pub psnr_floor_db: f32,
     /// Monotonic minimum mean windowed SSIM floor.
     pub ssim_floor: f32,
-    /// Monotonic maximum allowed combined OKLab ΔE + Sobel edge error.
+    /// Monotonic maximum allowed combined OKLab Delta-E + Sobel edge error.
     pub max_perceptual_err: f32,
     /// Deterministic FNV-1a hash over the decoded reference sRGB frame.
     pub frame_hash: u64,
@@ -76,7 +75,7 @@ pub struct GoldenCheckOutcome {
     pub psnr_db: f32,
     /// Observed mean windowed SSIM against the golden reference PNG.
     pub ssim: f32,
-    /// Observed combined OKLab ΔE + Sobel edge error.
+    /// Observed combined OKLab Delta-E + Sobel edge error.
     pub perceptual_edge_err: f32,
     /// Count of non-finite (`NaN` or `Inf`) pixels in the candidate HDR buffer.
     pub nan_or_inf_count: usize,
@@ -103,7 +102,7 @@ pub struct GoldenRatchetReport {
     pub report_hash: u64,
 }
 
-/// Render and persist golden reference PNGs across all four canonical scenes × `backends`,
+/// Render and persist golden reference PNGs across all four canonical scenes x `backends`,
 /// along with a deterministic, SHA-256-indexed `golden_manifest.json`.
 pub fn capture_golden_baseline(
     out_dir: &Path,
@@ -257,6 +256,12 @@ pub fn verify_against_goldens(
         }
 
         let reference_frame = decode_stored_rgba_png(&png_bytes)?;
+        if reference_frame.width != resolution || reference_frame.height != resolution {
+            return Err(GpuGoldenError::ResolutionMismatch {
+                expected: resolution,
+                actual: reference_frame.width,
+            });
+        }
         let actual_frame_hash = fnv1a_frame_hash(&reference_frame);
         if actual_frame_hash != entry.frame_hash {
             return Err(GpuGoldenError::GoldenFrameHashMismatch {
@@ -383,6 +388,7 @@ fn sanitize_relative_path(raw: &str) -> Result<(), GpuGoldenError> {
     }
     for segment in raw.split('/') {
         if segment.is_empty()
+            || segment == "."
             || !segment
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
@@ -398,23 +404,23 @@ fn compute_manifest_hash(
     resolution: u32,
     entries: &[GoldenManifestEntry],
 ) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    hash = fnv1a_update(hash, &schema_version.to_le_bytes());
-    hash = fnv1a_update(hash, &resolution.to_le_bytes());
-    hash = fnv1a_update(hash, &(entries.len() as u64).to_le_bytes());
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &schema_version.to_le_bytes());
+    hash = fnv1a_64_update(hash, &resolution.to_le_bytes());
+    hash = fnv1a_64_update(hash, &(entries.len() as u64).to_le_bytes());
     for entry in entries {
-        hash = fnv1a_update(hash, entry.backend.slug().as_bytes());
-        hash = fnv1a_update(hash, &[0]);
-        hash = fnv1a_update(hash, entry.scene.slug().as_bytes());
-        hash = fnv1a_update(hash, &[0]);
-        hash = fnv1a_update(hash, entry.relative_png_path.as_bytes());
-        hash = fnv1a_update(hash, &[0]);
-        hash = fnv1a_update(hash, entry.sha256_oid.as_bytes());
-        hash = fnv1a_update(hash, &[0]);
-        hash = fnv1a_update(hash, &entry.psnr_floor_db.to_bits().to_le_bytes());
-        hash = fnv1a_update(hash, &entry.ssim_floor.to_bits().to_le_bytes());
-        hash = fnv1a_update(hash, &entry.max_perceptual_err.to_bits().to_le_bytes());
-        hash = fnv1a_update(hash, &entry.frame_hash.to_le_bytes());
+        hash = fnv1a_64_update(hash, entry.backend.slug().as_bytes());
+        hash = fnv1a_64_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, entry.scene.slug().as_bytes());
+        hash = fnv1a_64_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, entry.relative_png_path.as_bytes());
+        hash = fnv1a_64_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, entry.sha256_oid.as_bytes());
+        hash = fnv1a_64_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, &entry.psnr_floor_db.to_bits().to_le_bytes());
+        hash = fnv1a_64_update(hash, &entry.ssim_floor.to_bits().to_le_bytes());
+        hash = fnv1a_64_update(hash, &entry.max_perceptual_err.to_bits().to_le_bytes());
+        hash = fnv1a_64_update(hash, &entry.frame_hash.to_le_bytes());
     }
     hash
 }
@@ -425,24 +431,24 @@ fn compute_report_hash(
     manifest_hash: u64,
     outcomes: &[GoldenCheckOutcome],
 ) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    hash = fnv1a_update(hash, &[u8::from(passed), u8::from(lfs_audit_passed)]);
-    hash = fnv1a_update(hash, &manifest_hash.to_le_bytes());
-    hash = fnv1a_update(hash, &(outcomes.len() as u64).to_le_bytes());
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &[u8::from(passed), u8::from(lfs_audit_passed)]);
+    hash = fnv1a_64_update(hash, &manifest_hash.to_le_bytes());
+    hash = fnv1a_64_update(hash, &(outcomes.len() as u64).to_le_bytes());
     for outcome in outcomes {
-        hash = fnv1a_update(hash, outcome.backend.slug().as_bytes());
-        hash = fnv1a_update(hash, &[0]);
-        hash = fnv1a_update(hash, outcome.scene.slug().as_bytes());
-        hash = fnv1a_update(hash, &[0]);
-        hash = fnv1a_update(hash, &[u8::from(outcome.passed)]);
-        hash = fnv1a_update(hash, &outcome.psnr_db.to_bits().to_le_bytes());
-        hash = fnv1a_update(hash, &outcome.ssim.to_bits().to_le_bytes());
-        hash = fnv1a_update(hash, &outcome.perceptual_edge_err.to_bits().to_le_bytes());
-        hash = fnv1a_update(hash, &(outcome.nan_or_inf_count as u64).to_le_bytes());
+        hash = fnv1a_64_update(hash, outcome.backend.slug().as_bytes());
+        hash = fnv1a_64_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, outcome.scene.slug().as_bytes());
+        hash = fnv1a_64_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, &[u8::from(outcome.passed)]);
+        hash = fnv1a_64_update(hash, &outcome.psnr_db.to_bits().to_le_bytes());
+        hash = fnv1a_64_update(hash, &outcome.ssim.to_bits().to_le_bytes());
+        hash = fnv1a_64_update(hash, &outcome.perceptual_edge_err.to_bits().to_le_bytes());
+        hash = fnv1a_64_update(hash, &(outcome.nan_or_inf_count as u64).to_le_bytes());
         if let Some(heatmap) = &outcome.heatmap_path {
-            hash = fnv1a_update(hash, heatmap.as_bytes());
+            hash = fnv1a_64_update(hash, heatmap.as_bytes());
         }
-        hash = fnv1a_update(hash, &[0]);
+        hash = fnv1a_64_update(hash, &[0]);
     }
     hash
 }
@@ -499,11 +505,21 @@ fn decode_stored_rgba_png(bytes: &[u8]) -> Result<RgbaFrame, GpuGoldenError> {
 
         match chunk_type {
             b"IHDR" => {
+                if dimensions.is_some() {
+                    return Err(GpuGoldenError::InvalidPng(
+                        "duplicate IHDR chunk".to_owned(),
+                    ));
+                }
                 if len != 13 {
                     return Err(GpuGoldenError::InvalidPng("invalid IHDR length".to_owned()));
                 }
                 let width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
                 let height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]);
+                if width == 0 || height == 0 || width > MAX_RESOLUTION || height > MAX_RESOLUTION {
+                    return Err(GpuGoldenError::InvalidPng(format!(
+                        "IHDR dimensions {width}x{height} out of bounds (1..={MAX_RESOLUTION})"
+                    )));
+                }
                 let bit_depth = data[8];
                 let color_type = data[9];
                 let compression = data[10];
@@ -678,11 +694,49 @@ fn adler32(bytes: &[u8]) -> u32 {
     (s2 << 16) | s1
 }
 
-#[inline]
-fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+
+    fn push_png_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let crc_start = out.len();
+        out.extend_from_slice(chunk_type);
+        out.extend_from_slice(data);
+        let crc = crc32_ieee(&out[crc_start..]);
+        out.extend_from_slice(&crc.to_be_bytes());
     }
-    hash
+
+    #[test]
+    fn decode_png_rejects_oversized_and_duplicate_ihdr() {
+        let mut oversized = PNG_SIGNATURE.to_vec();
+        let mut ihdr = [0u8; 13];
+        ihdr[0..4].copy_from_slice(&(MAX_RESOLUTION + 1).to_be_bytes());
+        ihdr[4..8].copy_from_slice(&1u32.to_be_bytes());
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        push_png_chunk(&mut oversized, b"IHDR", &ihdr);
+        push_png_chunk(&mut oversized, b"IEND", &[]);
+        assert!(matches!(
+            decode_stored_rgba_png(&oversized),
+            Err(GpuGoldenError::InvalidPng(msg)) if msg.contains("out of bounds")
+        ));
+
+        let mut dup = PNG_SIGNATURE.to_vec();
+        ihdr[0..4].copy_from_slice(&1u32.to_be_bytes());
+        push_png_chunk(&mut dup, b"IHDR", &ihdr);
+        push_png_chunk(&mut dup, b"IHDR", &ihdr);
+        push_png_chunk(&mut dup, b"IEND", &[]);
+        assert!(matches!(
+            decode_stored_rgba_png(&dup),
+            Err(GpuGoldenError::InvalidPng(msg)) if msg.contains("duplicate IHDR")
+        ));
+    }
+
+    #[test]
+    fn sanitize_relative_path_rejects_dot_segment() {
+        assert!(sanitize_relative_path("./foo.png").is_err());
+        assert!(sanitize_relative_path("a/./b.png").is_err());
+        assert!(sanitize_relative_path("software_reference/card_foil_tabletop.png").is_ok());
+    }
 }

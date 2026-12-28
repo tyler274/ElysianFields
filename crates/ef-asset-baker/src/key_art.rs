@@ -27,6 +27,9 @@ pub struct KeyArtLayerBundle {
     pub craft_plans: Vec<ToolInvocationPlan>,
 }
 
+/// Maximum permitted width or height (pixels) for baked key-art PNG buffers.
+pub const MAX_KEY_ART_DIM: u32 = 4_096;
+
 /// Bakes deterministic layered key-art albedo, roughness, and metallic foil PNGs
 /// alongside typed `storytold_bridge` upgrade plans for `TextureCraft`, `MaterialCraft`,
 /// and `PhotoCraft`.
@@ -35,9 +38,11 @@ pub fn bake_layered_key_art(
     width: u32,
     height: u32,
 ) -> Result<KeyArtLayerBundle, AssetBakerError> {
-    if width == 0 || height == 0 {
+    if width == 0 || height == 0 || width > MAX_KEY_ART_DIM || height > MAX_KEY_ART_DIM {
         return Err(AssetBakerError::InvalidConfig {
-            reason: format!("key-art dimensions must be > 0, got {width}x{height}"),
+            reason: format!(
+                "key-art dimensions must be in 1..={MAX_KEY_ART_DIM}, got {width}x{height}"
+            ),
         });
     }
 
@@ -333,5 +338,8 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 fn clamp_u8(v: f32) -> u8 {
+    if !v.is_finite() {
+        return 0;
+    }
     v.clamp(0.0, 255.0).round() as u8
 }

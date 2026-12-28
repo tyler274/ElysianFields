@@ -489,6 +489,7 @@ dependencies = [
 name = "bevy-any-hair"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -506,6 +507,7 @@ dependencies = [
 name = "bevy-gemcut-core"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -515,6 +517,7 @@ dependencies = [
 name = "bevy-raytraced-audio"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -2503,6 +2506,7 @@ name = "ef-art-pipeline-manifest"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2515,6 +2519,7 @@ dependencies = [
  "ef-asset-pipeline",
  "ef-card-assets",
  "ef-cloth-hair-sim",
+ "ef-core",
  "ef-hsr-sets",
  "ef-rig-anim",
  "ef-stage3d-core",
@@ -2541,6 +2546,7 @@ name = "ef-asset-prompt-forge"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3639,6 +3645,7 @@ name = "ef-gpu-cloth-hair-compute"
 version = "0.1.0"
 dependencies = [
  "ef-cloth-hair-sim",
+ "ef-core",
  "ef-diff-render",
  "ef-gpu-arena-verifier",
  "ef-gpu-offscreen",
@@ -3665,6 +3672,7 @@ dependencies = [
 name = "ef-gpu-golden"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-diff-render",
  "ef-mtg-importer",
  "ef-render-pathtrace",
@@ -3683,6 +3691,7 @@ dependencies = [
  "ef-gpu-offscreen",
  "ef-render-pathtrace",
  "ef-shader-lab",
+ "glam",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3717,6 +3726,7 @@ dependencies = [
  "ef-render-pathtrace",
  "ef-shader-lab",
  "ef-solari-lighting",
+ "glam",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3758,6 +3768,7 @@ dependencies = [
 name = "ef-hoyo-model-catalog"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

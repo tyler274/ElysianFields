@@ -1,6 +1,6 @@
 //! Wavefront `.obj` and ASCII/binary `.stl` exporters for [`GemMesh`].
 
-use crate::geometry::GemMesh;
+use crate::geometry::{GemMesh, GemVec3Ext};
 
 /// Exports `mesh` as a sharp-normal Wavefront `.obj` text document.
 #[must_use]
@@ -40,9 +40,13 @@ pub fn export_stl_ascii(mesh: &GemMesh, solid_name: &str) -> String {
     let mut out = String::new();
     out.push_str(&format!("solid {safe_name}\n"));
     for &[i0, i1, i2] in mesh.indices.as_chunks::<3>().0 {
-        let v0 = mesh.sharp_vertices[i0 as usize];
-        let v1 = mesh.sharp_vertices[i1 as usize];
-        let v2 = mesh.sharp_vertices[i2 as usize];
+        let (Some(&v0), Some(&v1), Some(&v2)) = (
+            mesh.sharp_vertices.get(i0 as usize),
+            mesh.sharp_vertices.get(i1 as usize),
+            mesh.sharp_vertices.get(i2 as usize),
+        ) else {
+            continue;
+        };
         let n = (v1 - v0).cross(v2 - v0).normalized();
         out.push_str(&format!(
             "  facet normal {:.6} {:.6} {:.6}\n",
@@ -71,19 +75,24 @@ pub fn export_stl_ascii(mesh: &GemMesh, solid_name: &str) -> String {
 /// Exports `mesh` as a little-endian binary STL byte buffer.
 #[must_use]
 pub fn export_stl_binary(mesh: &GemMesh) -> Vec<u8> {
-    let tri_count = (mesh.indices.len() / 3) as u32;
-    let mut out = Vec::with_capacity(84 + tri_count as usize * 50);
+    let max_tris = mesh.indices.len() / 3;
+    let mut out = Vec::with_capacity(84 + max_tris * 50);
 
     let mut header = [0u8; 80];
     let title = b"bevy-gemcut-core binary STL";
     header[..title.len()].copy_from_slice(title);
     out.extend_from_slice(&header);
-    out.extend_from_slice(&tri_count.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
 
+    let mut emitted_tris: u32 = 0;
     for &[i0, i1, i2] in mesh.indices.as_chunks::<3>().0 {
-        let v0 = mesh.sharp_vertices[i0 as usize];
-        let v1 = mesh.sharp_vertices[i1 as usize];
-        let v2 = mesh.sharp_vertices[i2 as usize];
+        let (Some(&v0), Some(&v1), Some(&v2)) = (
+            mesh.sharp_vertices.get(i0 as usize),
+            mesh.sharp_vertices.get(i1 as usize),
+            mesh.sharp_vertices.get(i2 as usize),
+        ) else {
+            continue;
+        };
         let n = (v1 - v0).cross(v2 - v0).normalized();
         for vec in [n, v0, v1, v2] {
             out.extend_from_slice(&(vec.x as f32).to_le_bytes());
@@ -91,6 +100,8 @@ pub fn export_stl_binary(mesh: &GemMesh) -> Vec<u8> {
             out.extend_from_slice(&(vec.z as f32).to_le_bytes());
         }
         out.extend_from_slice(&0u16.to_le_bytes());
+        emitted_tris = emitted_tris.saturating_add(1);
     }
+    out[80..84].copy_from_slice(&emitted_tris.to_le_bytes());
     out
 }

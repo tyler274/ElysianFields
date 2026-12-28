@@ -170,15 +170,18 @@ pub(crate) fn map_read_buffer(
     let view = slice
         .get_mapped_range()
         .map_err(|err| HoloSummonRenderError::BufferMap(err.to_string()))?;
+    let actual_len = view.len();
+    if actual_len != expected_bytes {
+        drop(view);
+        buffer.unmap();
+        return Err(HoloSummonRenderError::ReadbackSizeMismatch {
+            expected: expected_bytes,
+            actual: actual_len,
+        });
+    }
     let data = view.to_vec();
     drop(view);
     buffer.unmap();
-    if data.len() != expected_bytes {
-        return Err(HoloSummonRenderError::ReadbackSizeMismatch {
-            expected: expected_bytes,
-            actual: data.len(),
-        });
-    }
     Ok(data)
 }
 

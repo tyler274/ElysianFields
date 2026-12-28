@@ -1,6 +1,6 @@
 //! RTX 4090 Scene 7: Live `wgpu 30.0.2` XPBD cloth constraint solver (`xpbd_cloth_solve.wgsl`).
 //!
-//! Dispatches a 16×16 cloth patch across 30 frames with gravity, wind, pinned top hem,
+//! Dispatches a 16x16 cloth patch across 30 frames with gravity, wind, pinned top hem,
 //! capsule collision, and Jacobi distance/shear/2-hop-bend projection. Verifies CPU parity,
 //! constraint error bounds, pinned-vertex immutability, diagnostic `ef-diff-render` frame parity,
 //! zero NaN/Inf values, and zero leaked bytes via `ef-gpu-arena-verifier`.
@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 
 use crate::error::GpuClothHairError;
-use crate::gpu_ctx::{FNV1A_OFFSET, LiveGpuContext, fnv1a_mix, map_read_all};
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
+
+use crate::gpu_ctx::{LiveGpuContext, map_read_all};
 
 /// Embedded WGSL source for `xpbd_cloth_solve.wgsl` from `ef-shader-lab`.
 pub const XPBD_CLOTH_SOLVE_WGSL: &str =
@@ -277,7 +279,7 @@ pub fn verify_cloth_shader_abi() -> Result<(), GpuClothHairError> {
     Ok(())
 }
 
-/// Build the canonical 16×16 cloth `GarmentPanel` and collider `BodyCapsule` via `ef-cloth-hair-sim`.
+/// Build the canonical 16x16 cloth `GarmentPanel` and collider `BodyCapsule` via `ef-cloth-hair-sim`.
 pub fn build_canonical_cloth_scene() -> Result<(GarmentPanel, BodyCapsule), GpuClothHairError> {
     let w = CLOTH_GRID_WIDTH as usize;
     let h = CLOTH_GRID_HEIGHT as usize;
@@ -419,10 +421,17 @@ fn cpu_step_phase(
 ) {
     let w = uniforms.grid_width as usize;
     let h = uniforms.grid_height as usize;
-    let total = w * h;
+    let Some(total) = w.checked_mul(h) else {
+        return;
+    };
+    if w == 0 || h == 0 || src.len() < total || dst.len() < total {
+        return;
+    }
     let dt = sanitize_f32(uniforms.dt_secs, 1.0 / 480.0).max(1.0e-5);
     let damp = sanitize_f32(uniforms.damping, 0.99).clamp(0.0, 1.0);
     let margin = sanitize_f32(uniforms.collision_margin, 0.0).max(0.0);
+    let gravity = sanitize3(uniforms.gravity, [0.0, -9.81, 0.0]);
+    let wind = sanitize3(uniforms.wind, [0.0; 3]);
 
     for idx in 0..total {
         let mut v = src[idx];
@@ -443,7 +452,7 @@ fn cpu_step_phase(
 
         if uniforms.phase_index == 0 {
             let raw_vel = mul3(sub3(pos, prev), damp / dt);
-            let accel = add3(uniforms.gravity, uniforms.wind);
+            let accel = add3(gravity, wind);
             let vel = clamp3(
                 sanitize3(add3(raw_vel, mul3(accel, dt)), [0.0; 3]),
                 MAX_ABS_SPEED,
@@ -564,6 +573,10 @@ pub fn execute_cloth_cpu_reference(
     capsule: BodyCapsule,
     frame_count: u32,
 ) -> Vec<ClothVertexGpu> {
+    let expected = (CLOTH_GRID_WIDTH as usize).saturating_mul(CLOTH_GRID_HEIGHT as usize);
+    if initial.len() < expected {
+        return initial.to_vec();
+    }
     let mut a = initial.to_vec();
     let mut b = initial.to_vec();
     let predict_u = ClothUniformsGpu::canonical(0);
@@ -584,12 +597,24 @@ pub fn execute_cloth_cpu_reference(
 fn vertices_to_diagnostic_frame(verts: &[ClothVertexGpu]) -> Result<RgbaFrame, GpuClothHairError> {
     let w = CLOTH_GRID_WIDTH;
     let h = CLOTH_GRID_HEIGHT;
-    let mut pixels = vec![[0_u8, 0, 0, 255]; (w * h) as usize];
+    let expected = (w as usize)
+        .checked_mul(h as usize)
+        .ok_or(GpuClothHairError::InvalidConfig("cloth grid overflow"))?;
+    if verts.len() < expected {
+        return Err(GpuClothHairError::InvalidConfig(
+            "cloth vertex buffer shorter than grid",
+        ));
+    }
+    let mut pixels = vec![[0_u8, 0, 0, 255]; expected];
     for gy in 0..h {
         for gx in 0..w {
             let v = verts[(gy * w + gx) as usize];
             let enc = |x: f32, lo: f32, hi: f32| -> u8 {
-                (((x - lo) / (hi - lo)).clamp(0.0, 1.0) * 255.0).round() as u8
+                let span = hi - lo;
+                if !x.is_finite() || !span.is_finite() || span <= 0.0 {
+                    return 0;
+                }
+                (((x - lo) / span).clamp(0.0, 1.0) * 255.0).round() as u8
             };
             pixels[(gy * w + gx) as usize] = [
                 enc(v.pos[0], -0.8, 0.8),
@@ -615,7 +640,15 @@ fn evaluate_cloth_result(
 ) -> Result<Scene7ClothResult, GpuClothHairError> {
     let w = CLOTH_GRID_WIDTH as usize;
     let h = CLOTH_GRID_HEIGHT as usize;
-    let rest = ClothUniformsGpu::canonical(0).rest_length;
+    let expected = w
+        .checked_mul(h)
+        .ok_or(GpuClothHairError::InvalidConfig("cloth grid overflow"))?;
+    if actual.len() != expected || reference.len() != expected || initial.len() != expected {
+        return Err(GpuClothHairError::InvalidConfig(
+            "cloth vertex buffer length mismatch",
+        ));
+    }
+    let rest = ClothUniformsGpu::canonical(0).rest_length.max(1.0e-5);
 
     let mut non_finite_count = 0_u32;
     let mut max_cpu_parity_err = 0.0_f32;
@@ -624,7 +657,7 @@ fn evaluate_cloth_result(
 
     for i in 0..actual.len() {
         if !actual[i].all_finite() {
-            non_finite_count += 1;
+            non_finite_count = non_finite_count.saturating_add(1);
             continue;
         }
         let d = sub3(actual[i].pos, reference[i].pos);
@@ -652,19 +685,22 @@ fn evaluate_cloth_result(
     for gy in 0..h {
         for gx in 0..w {
             let idx = gy * w + gx;
-            if gx + 1 < w {
+            if !actual[idx].all_finite() {
+                continue;
+            }
+            if gx + 1 < w && actual[idx + 1].all_finite() {
                 let d = sub3(actual[idx + 1].pos, actual[idx].pos);
                 let rel = (dot3(d, d).sqrt() - rest).abs() / rest;
                 max_constraint_error = max_constraint_error.max(rel);
                 sum_err += rel;
-                edge_count += 1;
+                edge_count = edge_count.saturating_add(1);
             }
-            if gy + 1 < h {
+            if gy + 1 < h && actual[idx + w].all_finite() {
                 let d = sub3(actual[idx + w].pos, actual[idx].pos);
                 let rel = (dot3(d, d).sqrt() - rest).abs() / rest;
                 max_constraint_error = max_constraint_error.max(rel);
                 sum_err += rel;
-                edge_count += 1;
+                edge_count = edge_count.saturating_add(1);
             }
         }
     }
@@ -693,20 +729,24 @@ fn evaluate_cloth_result(
         },
     )?;
 
-    let mut hash = FNV1A_OFFSET;
-    fnv1a_mix(&mut hash, &frame_count.to_le_bytes());
-    fnv1a_mix(&mut hash, &fnv1a_frame_hash(&act_frame).to_le_bytes());
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &frame_count.to_le_bytes());
+    hash = fnv1a_64_update(hash, &fnv1a_frame_hash(&act_frame).to_le_bytes());
     for v in actual {
         for c in v.pos {
-            fnv1a_mix(&mut hash, &c.to_bits().to_le_bytes());
+            hash = fnv1a_64_update(hash, &c.to_bits().to_le_bytes());
         }
     }
 
     let passed = non_finite_count == 0
         && leaked_bytes == 0
+        && pinned_vertex_drift.is_finite()
         && pinned_vertex_drift == 0.0
+        && max_cpu_parity_err.is_finite()
         && max_cpu_parity_err <= 2.5e-3
+        && max_constraint_error.is_finite()
         && max_constraint_error <= 0.25
+        && mean_constraint_error.is_finite()
         && min_capsule_clearance >= -1.0e-3
         && diff.passed;
 
@@ -936,7 +976,12 @@ pub(crate) fn run_scene7_on_gpu(
     let bg_solve_ab = make_bg("cloth-solve-a2b", &u_solve_buf, &buf_a, &buf_b);
     let bg_solve_ba = make_bg("cloth-solve-b2a", &u_solve_buf, &buf_b, &buf_a);
 
-    let dispatch_x = (CLOTH_GRID_WIDTH * CLOTH_GRID_HEIGHT).div_ceil(CLOTH_WORKGROUP_SIZE);
+    let budget = crate::workgroup_dispatch_and_strand_bounds::canonical_scene_dispatch_budget(
+        CLOTH_GRID_WIDTH,
+        CLOTH_GRID_HEIGHT,
+    )
+    .map_err(|_err| GpuClothHairError::InvalidConfig("cloth dispatch budget invalid"))?;
+    let dispatch_x = budget.cloth_workgroups;
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("ef-scene7-cloth-encoder"),
     });

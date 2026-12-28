@@ -7,6 +7,8 @@
 //! and enforces a built-in trademark/spoiler clean-room linter.
 
 pub mod catalog;
+pub mod commercial_replacement_pack;
+pub mod commercial_replacement_parity_audit;
 pub mod generator;
 pub mod lifecycle;
 pub mod pack_v1;
@@ -15,6 +17,18 @@ pub mod style_fusion;
 
 pub use catalog::{
     starter_briefs_by_domain, starter_lifecycle_registry, starter_replacement_briefs,
+};
+pub use commercial_replacement_pack::{
+    CommercialReplacementEntry, CommercialReplacementFlags, CommercialReplacementPack,
+    MAX_REPLACEMENT_PROMPT_CHARS, ReplacementAssetCategory, ReplacementPackError, bounded_char_len,
+    build_commercial_replacement_pack, is_entry_commercial_permitted,
+    verify_commercial_replacement_pack,
+};
+pub use commercial_replacement_parity_audit::{
+    ClassParitySummary, CommercialParityAuditReport, CommercialParityError,
+    MAX_PARITY_PROMPT_BYTES, PARITY_AUDIT_KANI_HARNESS_COUNT, PARITY_COVERAGE_FULL_BPS,
+    ParityAssetClass, PlaceholderParityRecord, audit_commercial_replacement_parity,
+    compute_coverage_bps_pure, is_commercial_parity_ready_pure, validate_printable_ascii_prompt,
 };
 pub use generator::{
     BoneChainSpec, COMMERCIAL_NARRATOR_FALLBACK_UUID, CardArtPromptSpec, CharacterRigPromptSpec,

@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::{FacetPlane, GemFace, GemMesh, Vec3, finalize_mesh};
+use crate::geometry::{FacetPlane, GemFace, GemMesh, GemVec3Ext, Vec3, finalize_mesh};
 
 /// Definition of a cylindrical concave mandrel used to carve curved pavilion troughs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

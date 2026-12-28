@@ -127,7 +127,7 @@ pub struct GoldenCaptureSpec {
     pub scene: CanonicalDiffScene,
     /// Target graphics backend represented by this capture.
     pub backend: GpuBackendTarget,
-    /// Square output resolution (`resolution × resolution`).
+    /// Square output resolution (`resolution x resolution`).
     pub resolution: u32,
     /// Per-scene differential acceptance threshold applied during ratchet verification.
     pub threshold: RenderDiffThreshold,

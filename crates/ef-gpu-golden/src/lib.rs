@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Multi-backend GPU golden capture specs, monotonic PSNR/SSIM/OKLab-Edge ratchet verifier,
 //! diff-heatmap regression emitter, and Git-LFS golden PNG auditing.
 
