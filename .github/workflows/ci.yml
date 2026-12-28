@@ -81,7 +81,7 @@ jobs:
           fi
 
   rust-native:
-    name: ${{ matrix.shard == 0 && 'Rust native' || (matrix.shard == 9 && 'Rust native (desktop & release)' || format('Rust native (shard {0}/8)', matrix.shard)) }}
+    name: ${{ matrix.shard == 0 && 'Rust native' || (matrix.shard == 13 && 'Rust native (desktop & release)' || (needs.scope.outputs.touched_crates == '' && format('Rust native (shard {0}/12)', matrix.shard) || format('Rust native (targeted {0}/2)', matrix.shard))) }}
     needs: [scope]
     if: >-
       needs.scope.outputs.full == 'true' ||
@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.scope.outputs.native_shards || '[1,2,3,4,5,6,7,8,9]') }}
+        shard: ${{ fromJSON(needs.scope.outputs.native_shards || '[1,2,3,4,5,6,7,8,9,10,11,12,13]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -113,8 +113,9 @@ jobs:
       - name: Cache native Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: native-v2-shard-${{ matrix.shard }}
-          shared-key: native-v2
+          key: native-v3-shard-${{ matrix.shard }}
+          shared-key: native-v3
+          cache-workspace-crates: true
           cache-on-failure: true
       - name: Check formatting and host Clippy lints
         env:
@@ -142,7 +143,7 @@ jobs:
               cargo clippy --all-targets ${TOUCHED_HEADLESS} -- -D warnings 2>&1 \
                 | python3 scripts/ci_dep_audit.py --label "rust-native clippy (headless)" --workspace-root "$PWD"
             fi
-          elif [ "${MATRIX_SHARD}" = "9" ]; then
+          elif [ "${MATRIX_SHARD}" = "13" ]; then
             if [ -z "${TOUCHED_HEADLESS}" ]; then
               cargo fmt --all --check
             fi
@@ -156,13 +157,24 @@ jobs:
               cargo clippy --all-targets ${TARGET_DESKTOP} -- -D warnings 2>&1 \
                 | python3 scripts/ci_dep_audit.py --label "rust-native clippy (desktop)" --workspace-root "$PWD"
             fi
-          else
-            SHARD_CRATES="$(python3 scripts/ci_scope.py workspace-shard --shard "${MATRIX_SHARD}" --total 8)"
+          elif [ -n "${TOUCHED_CRATES}" ]; then
+            if [ "${MATRIX_SHARD}" = "1" ]; then
+              cargo fmt --all --check
+            fi
+            SHARD_CRATES="$(python3 scripts/ci_scope.py shard-flags --flags "${TOUCHED_HEADLESS}" --shard "${MATRIX_SHARD}" --total 2)"
             if [ -n "${SHARD_CRATES}" ]; then
-              echo "Running headless workspace Clippy shard ${MATRIX_SHARD}/8"
+              echo "Running targeted headless Clippy shard ${MATRIX_SHARD}/2:${SHARD_CRATES}"
               # shellcheck disable=SC2086
               cargo clippy --all-targets ${SHARD_CRATES} -- -D warnings 2>&1 \
-                | python3 scripts/ci_dep_audit.py --label "rust-native clippy (shard ${MATRIX_SHARD}/8)" --workspace-root "$PWD"
+                | python3 scripts/ci_dep_audit.py --label "rust-native clippy (targeted ${MATRIX_SHARD}/2)" --workspace-root "$PWD"
+            fi
+          else
+            SHARD_CRATES="$(python3 scripts/ci_scope.py workspace-shard --shard "${MATRIX_SHARD}" --total 12)"
+            if [ -n "${SHARD_CRATES}" ]; then
+              echo "Running headless workspace Clippy shard ${MATRIX_SHARD}/12"
+              # shellcheck disable=SC2086
+              cargo clippy --all-targets ${SHARD_CRATES} -- -D warnings 2>&1 \
+                | python3 scripts/ci_dep_audit.py --label "rust-native clippy (shard ${MATRIX_SHARD}/12)" --workspace-root "$PWD"
             fi
           fi
       - name: Run workspace unit tests
@@ -190,7 +202,7 @@ jobs:
               cargo test --locked ${TOUCHED_HEADLESS} 2>&1 \
                 | python3 scripts/ci_dep_audit.py --label "rust-native test (headless)" --workspace-root "$PWD"
             fi
-          elif [ "${MATRIX_SHARD}" = "9" ]; then
+          elif [ "${MATRIX_SHARD}" = "13" ]; then
             TARGET_DESKTOP="${DESKTOP_CRATES}"
             if [ -n "${TOUCHED_CRATES}" ]; then
               TARGET_DESKTOP="${TOUCHED_DESKTOP}"
@@ -201,17 +213,25 @@ jobs:
               cargo test --locked ${TARGET_DESKTOP} 2>&1 \
                 | python3 scripts/ci_dep_audit.py --label "rust-native test (desktop)" --workspace-root "$PWD"
             fi
-          else
-            SHARD_CRATES="$(python3 scripts/ci_scope.py workspace-shard --shard "${MATRIX_SHARD}" --total 8)"
+          elif [ -n "${TOUCHED_CRATES}" ]; then
+            SHARD_CRATES="$(python3 scripts/ci_scope.py shard-flags --flags "${TOUCHED_HEADLESS}" --shard "${MATRIX_SHARD}" --total 2)"
             if [ -n "${SHARD_CRATES}" ]; then
-              echo "Running headless workspace tests shard ${MATRIX_SHARD}/8"
+              echo "Running targeted headless tests shard ${MATRIX_SHARD}/2:${SHARD_CRATES}"
               # shellcheck disable=SC2086
               cargo test --locked ${SHARD_CRATES} 2>&1 \
-                | python3 scripts/ci_dep_audit.py --label "rust-native test (shard ${MATRIX_SHARD}/8)" --workspace-root "$PWD"
+                | python3 scripts/ci_dep_audit.py --label "rust-native test (targeted ${MATRIX_SHARD}/2)" --workspace-root "$PWD"
+            fi
+          else
+            SHARD_CRATES="$(python3 scripts/ci_scope.py workspace-shard --shard "${MATRIX_SHARD}" --total 12)"
+            if [ -n "${SHARD_CRATES}" ]; then
+              echo "Running headless workspace tests shard ${MATRIX_SHARD}/12"
+              # shellcheck disable=SC2086
+              cargo test --locked ${SHARD_CRATES} 2>&1 \
+                | python3 scripts/ci_dep_audit.py --label "rust-native test (shard ${MATRIX_SHARD}/12)" --workspace-root "$PWD"
             fi
           fi
       - name: Build native release artifacts once on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 13
         run: |
           set -o pipefail
           native_bins="$(python3 scripts/ci_scope.py native-release-crates)"
@@ -223,7 +243,7 @@ jobs:
           printf '{"revision":"%s","target":"native-release","crates":"%s"}\n' "$GITHUB_SHA" "$native_bins" > dist/native/manifest.json
           find target/release -maxdepth 1 -type f -executable -exec cp {} dist/native/ \;
       - name: Upload native release artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 9
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 13
         uses: actions/upload-artifact@v4
         with:
           name: native-release-${{ github.run_id }}-${{ github.run_attempt }}

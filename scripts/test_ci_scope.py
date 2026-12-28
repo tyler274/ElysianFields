@@ -1033,7 +1033,7 @@ class PathLocalManifestTests(unittest.TestCase):
                     self.assertEqual(ci_scope.cmd_select(mock.Mock()), 0)
                 push_kv = dict(line.split("=", 1) for line in push_out.read_text().splitlines())
                 self.assertEqual(push_kv["touched_crates"], "")
-                self.assertEqual(push_kv["native_shards"], "[1,2,3,4,5,6,7,8,9]")
+                self.assertEqual(push_kv["native_shards"], "[1,2,3,4,5,6,7,8,9,10,11,12,13]")
             finally:
                 os.chdir(old_cwd)
 
@@ -1114,7 +1114,7 @@ class PathLocalManifestTests(unittest.TestCase):
         self.assertGreater(len(all_headless), 10)
         self.assertTrue(desktop.isdisjoint(all_headless))
 
-        total = 8
+        total = 12
         shards = [ci_scope.workspace_shard_crates(i, total, REPO_ROOT) for i in range(1, total + 1)]
         sizes = [len(s) for s in shards]
         self.assertLessEqual(max(sizes) - min(sizes), 1)
@@ -1133,7 +1133,7 @@ class PathLocalManifestTests(unittest.TestCase):
         )
 
         # Invalid shard indices / totals fail closed.
-        for bad_shard, bad_total in ((0, 8), (9, 8), (1, 0), (-1, 8)):
+        for bad_shard, bad_total in ((0, 12), (13, 12), (1, 0), (-1, 12)):
             with self.assertRaises(ValueError):
                 ci_scope.workspace_shard_crates(bad_shard, bad_total, REPO_ROOT)
 
@@ -1143,14 +1143,14 @@ class PathLocalManifestTests(unittest.TestCase):
 
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = ci_scope.main(["workspace-shard", "--shard", "2", "--total", "8"])
+            rc = ci_scope.main(["workspace-shard", "--shard", "2", "--total", "12"])
         self.assertEqual(rc, 0)
         tokens = buf.getvalue().strip().split()
         self.assertGreater(len(tokens), 0)
         self.assertEqual(len(tokens) % 2, 0)
         self.assertTrue(all(tokens[i] == "-p" for i in range(0, len(tokens), 2)))
 
-        self.assertEqual(ci_scope.main(["workspace-shard", "--shard", "9", "--total", "8"]), 2)
+        self.assertEqual(ci_scope.main(["workspace-shard", "--shard", "13", "--total", "12"]), 2)
 
         # Verify result gate handles matrix-aggregated rust-native result cleanly.
         needs_ok = {
@@ -1175,17 +1175,38 @@ class PathLocalManifestTests(unittest.TestCase):
         )
 
     def test_select_native_shards_splits_mixed_headless_and_desktop_prs(self) -> None:
-        # Leaf headless PR -> single shard [0].
+        # Leaf headless PR (1..=10) -> single shard [0].
         self.assertEqual(
             ci_scope.select_native_shards("pull_request", "-p ef-boundaries -p ef-harness", REPO_ROOT),
             "[0]",
         )
-        # Desktop-only PR -> dedicated desktop shard [9].
+        # Exactly 10 headless crates -> still [0].
+        ten_headless = " ".join(f"-p ef-h-{i:02d}" for i in range(10))
+        self.assertEqual(
+            ci_scope.select_native_shards("pull_request", ten_headless, REPO_ROOT),
+            "[0]",
+        )
+        # >10 headless crates -> split into [1,2].
+        eleven_headless = " ".join(f"-p ef-h-{i:02d}" for i in range(11))
+        self.assertEqual(
+            ci_scope.select_native_shards("pull_request", eleven_headless, REPO_ROOT),
+            "[1,2]",
+        )
+        # >10 headless + desktop -> [1,2,13].
+        self.assertEqual(
+            ci_scope.select_native_shards(
+                "pull_request",
+                f"{eleven_headless} -p ef-clinic-desktop",
+                REPO_ROOT,
+            ),
+            "[1,2,13]",
+        )
+        # Desktop-only PR (0 headless) -> dedicated desktop shard [13].
         self.assertEqual(
             ci_scope.select_native_shards("pull_request", "-p ef-clinic-desktop", REPO_ROOT),
-            "[9]",
+            "[13]",
         )
-        # Shared fanout PR (e.g. ef-ui-catalog / ef-core) touching headless + desktop -> [0,9] in parallel.
+        # Shared fanout PR (e.g. ef-ui-catalog) touching 1..=10 headless + desktop -> [0,13] in parallel.
         ui_touched = ci_scope.compute_touched_crates(
             ["crates/ef-ui-catalog/src/lib.rs"],
             event_name="pull_request",
@@ -1193,16 +1214,41 @@ class PathLocalManifestTests(unittest.TestCase):
         )
         self.assertEqual(
             ci_scope.select_native_shards("pull_request", ui_touched, REPO_ROOT),
-            "[0,9]",
+            "[0,13]",
         )
-        # Full-workspace push or empty touched_crates -> all 8+1 shards.
+        # Full-workspace push or empty touched_crates -> all 12+1 shards.
+        full_expected = "[1,2,3,4,5,6,7,8,9,10,11,12,13]"
         self.assertEqual(
             ci_scope.select_native_shards("push", "", REPO_ROOT),
-            "[1,2,3,4,5,6,7,8,9]",
+            full_expected,
         )
         self.assertEqual(
             ci_scope.select_native_shards("pull_request", "", REPO_ROOT),
-            "[1,2,3,4,5,6,7,8,9]",
+            full_expected,
+        )
+
+    def test_shard_crate_flags_partitions_deterministically_and_cli(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        flags = " ".join(f"-p ef-c-{i:02d}" for i in range(11))
+        s1 = ci_scope.shard_crate_flags(flags, 1, 2)
+        s2 = ci_scope.shard_crate_flags(flags, 2, 2)
+        p1 = {tok for tok in s1.split() if tok != "-p"}
+        p2 = {tok for tok in s2.split() if tok != "-p"}
+        expected = {f"ef-c-{i:02d}" for i in range(11)}
+        self.assertTrue(p1.isdisjoint(p2))
+        self.assertEqual(p1 | p2, expected)
+        self.assertLessEqual(abs(len(p1) - len(p2)), 1)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = ci_scope.main(["shard-flags", "--flags", flags, "--shard", "1", "--total", "2"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(buf.getvalue().strip(), s1)
+        self.assertEqual(
+            ci_scope.main(["shard-flags", "--flags", flags, "--shard", "3", "--total", "2"]),
+            2,
         )
 
 

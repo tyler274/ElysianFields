@@ -148,6 +148,11 @@ HEADLESS_SERVER_CRATES: frozenset[str] = frozenset(
     }
 )
 
+# Default native shard topology (12 headless shards + dedicated shard 13 for desktop/release).
+DEFAULT_NATIVE_SHARD_COUNT = 12
+DESKTOP_SHARD_ID = 13
+TARGETED_HEADLESS_SPLIT_THRESHOLD = 10
+
 # Shared foundational crates whose edits must trigger full `--workspace` validation
 # on PRs so every downstream consumer is checked.
 SHARED_FANOUT_CRATES: frozenset[str] = frozenset(
@@ -470,6 +475,17 @@ def workspace_shard_crates(
         raise ValueError(f"shard index must be in 1..={total}, got {shard}")
     crates = headless_workspace_crates(workspace_root)
     return [name for idx, name in enumerate(crates) if (idx % total) + 1 == shard]
+
+
+def shard_crate_flags(flags: str, shard: int, total: int) -> str:
+    """Split Cargo `-p <crate>` flags deterministically across `1..=total` shards."""
+    if total < 1:
+        raise ValueError(f"total shards must be >= 1, got {total}")
+    if shard < 1 or shard > total:
+        raise ValueError(f"shard index must be in 1..={total}, got {shard}")
+    pkgs = sorted({tok for tok in flags.split() if tok and tok != "-p"})
+    selected = [name for idx, name in enumerate(pkgs) if (idx % total) + 1 == shard]
+    return " ".join(f"-p {name}" for name in selected)
 
 
 def parse_name_status_z(raw: bytes) -> list[str]:
@@ -1058,26 +1074,31 @@ def select_native_shards(
 ) -> str:
     """Return the JSON shard matrix for `Rust native`.
 
-    - Full-workspace runs (`push`, `merge_group`, or empty `touched_crates`): `[1..9]`.
-    - Targeted PR touching both headless and desktop crates: `[0,9]` (parallel!).
-    - Targeted PR touching desktop-only crates: `[9]`.
-    - Targeted PR touching headless-only crates: `[0]`.
+    - Full-workspace runs (`push`, `merge_group`, or empty `touched_crates`): `[1..13]`.
+    - Targeted PR touching desktop-only crates (`headless == 0`): `[13]`.
+    - Targeted PR touching `1..=10` headless crates: `[0]` (plus `13` if desktop touched).
+    - Targeted PR touching `> 10` headless crates: `[1,2]` (plus `13` if desktop touched).
     """
+    full_matrix = json.dumps(list(range(1, DESKTOP_SHARD_ID + 1)), separators=(",", ":"))
     if event_name != "pull_request" or not touched_crates.strip():
-        return "[1,2,3,4,5,6,7,8,9]"
+        return full_matrix
 
-    pkgs = [tok for tok in touched_crates.split() if tok and tok != "-p"]
+    pkgs = sorted({tok for tok in touched_crates.split() if tok and tok != "-p"})
     if not pkgs:
-        return "[1,2,3,4,5,6,7,8,9]"
+        return full_matrix
 
     desktop = set(desktop_workspace_crates(workspace_root))
-    has_desktop = any(pkg in desktop for pkg in pkgs)
-    has_headless = any(pkg not in desktop for pkg in pkgs)
-    if has_headless and has_desktop:
-        return "[0,9]"
-    if has_desktop:
-        return "[9]"
-    return "[0]"
+    desktop_count = sum(1 for pkg in pkgs if pkg in desktop)
+    headless_count = len(pkgs) - desktop_count
+
+    shards: list[int] = []
+    if headless_count > TARGETED_HEADLESS_SPLIT_THRESHOLD:
+        shards.extend((1, 2))
+    elif headless_count > 0:
+        shards.append(0)
+    if desktop_count > 0:
+        shards.append(DESKTOP_SHARD_ID)
+    return json.dumps(shards, separators=(",", ":"))
 
 
 def cmd_select(_args: argparse.Namespace) -> int:
@@ -1273,6 +1294,17 @@ def cmd_workspace_shard(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_shard_flags(args: argparse.Namespace) -> int:
+    try:
+        out = shard_crate_flags(args.flags, args.shard, args.total)
+    except ValueError as exc:
+        print(f"ci_scope: {exc}", file=sys.stderr)
+        return 2
+    if out:
+        print(out)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ci_scope.py",
@@ -1303,6 +1335,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     shard_parser.add_argument("--shard", type=int, required=True, help="1-based shard index.")
     shard_parser.add_argument("--total", type=int, required=True, help="Total number of shards.")
+    shard_flags_parser = sub.add_parser(
+        "shard-flags",
+        help="Split Cargo `-p <crate>` flags deterministically across `1..=total` shards.",
+    )
+    shard_flags_parser.add_argument(
+        "--flags",
+        type=str,
+        required=True,
+        help="Space-separated Cargo `-p <crate>` flags.",
+    )
+    shard_flags_parser.add_argument("--shard", type=int, required=True, help="1-based shard index.")
+    shard_flags_parser.add_argument("--total", type=int, required=True, help="Total number of shards.")
     return parser
 
 
@@ -1323,6 +1367,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_desktop_crates(args)
     if args.command == "workspace-shard":
         return cmd_workspace_shard(args)
+    if args.command == "shard-flags":
+        return cmd_shard_flags(args)
     parser.error(f"unknown command: {args.command}")
     return 2
 

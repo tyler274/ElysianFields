@@ -22,8 +22,10 @@ from urllib.parse import quote
 
 DEFAULT_BUDGETS_PATH = Path("docs/ci/budgets.json")
 
-# Number of parallel headless shards used for full-workspace `Rust native` runs.
-DEFAULT_NATIVE_SHARD_COUNT = 8
+# Default full-workspace native shard topology (12 headless shards + 1 desktop/release shard).
+DEFAULT_NATIVE_SHARD_COUNT = 12
+DESKTOP_SHARD_ID = 13
+TARGETED_HEADLESS_SPLIT_THRESHOLD = 10
 
 # Map GitHub Actions display job names to canonical `per_job_budgets` keys.
 JOB_KEY_ALIASES: dict[str, str] = {
@@ -132,7 +134,7 @@ def normalize_job_key(name: str) -> str:
     lowered = name.strip().lower()
     if lowered in JOB_KEY_ALIASES:
         return JOB_KEY_ALIASES[lowered]
-    if re.fullmatch(r"rust[ -]native\s*\((?:shard\s+[^)]+|desktop\s*&\s*release)\)", lowered):
+    if re.fullmatch(r"rust[ -]native\s*\((?:(?:shard|targeted)\s+[^)]+|desktop\s*&\s*release)\)", lowered):
         return "rust-native"
     return lowered
 

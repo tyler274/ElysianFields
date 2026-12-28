@@ -381,9 +381,12 @@ class CiTimingsTests(unittest.TestCase):
         for name in (
             "Rust native",
             "rust-native",
-            "Rust native (shard 1/8)",
-            "Rust native (shard 8/8)",
-            "rust-native (shard 3/8)",
+            "Rust native (shard 1/12)",
+            "Rust native (shard 12/12)",
+            "rust-native (shard 3/12)",
+            "Rust native (targeted 1/2)",
+            "Rust native (targeted 2/2)",
+            "rust-native (targeted 1/2)",
             "Rust native (desktop & release)",
             "rust-native (desktop & release)",
         ):
@@ -408,7 +411,7 @@ class CiTimingsTests(unittest.TestCase):
             }
             jobs = [
                 {
-                    "name": f"Rust native (shard {idx}/8)",
+                    "name": f"Rust native (shard {idx}/12)",
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": _ts(10),
@@ -460,17 +463,19 @@ class CiTimingsTests(unittest.TestCase):
                 )
                 return rc, out_md.read_text(encoding="utf-8")
 
-        rc_ok, md_ok = _run_case([210, 195, 220, 180, 205, 190, 215, 200], 240)
+        durs_ok = [210, 195, 220, 180, 205, 190, 215, 200, 198, 204, 192, 212]
+        rc_ok, md_ok = _run_case(durs_ok, 240)
         self.assertEqual(rc_ok, 0)
         self.assertIn("BUDGET PASS", md_ok)
         self.assertIn("Active execution: **240.0s", md_ok)
 
-        rc_bad, md_bad = _run_case([210, 195, 390, 180, 205, 190, 215, 200], 240)
+        durs_bad = [210, 195, 390, 180, 205, 190, 215, 200, 198, 204, 192, 212]
+        rc_bad, md_bad = _run_case(durs_bad, 240)
         self.assertEqual(rc_bad, 1)
         self.assertIn("BUDGET BREACH", md_bad)
-        self.assertIn("Rust native (shard 3/8)", md_bad)
+        self.assertIn("Rust native (shard 3/12)", md_bad)
 
-        rc_desk_bad, md_desk_bad = _run_case([210, 195, 220, 180, 205, 190, 215, 200], 395)
+        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 395)
         self.assertEqual(rc_desk_bad, 1)
         self.assertIn("BUDGET BREACH", md_desk_bad)
         self.assertIn("Rust native (desktop & release)", md_desk_bad)
