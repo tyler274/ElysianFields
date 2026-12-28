@@ -3,10 +3,28 @@
 //! Computes fixed-dimension L2-normalized embeddings strictly locally with zero
 //! external API calls, zero rendering dependencies, and workspace-scoped search isolation.
 
+#![forbid(unsafe_code)]
+
+pub mod frame_encode_and_payload_bounds;
+
 use std::collections::BTreeMap;
+
+pub use frame_encode_and_payload_bounds::{
+    EF_ENCODER_BOUNDS_KANI_HARNESS_COUNT, ENCODER_FRAME_HEADER_BYTES, ENCODER_FRAME_MAGIC,
+    ENCODER_FRAME_VERSION, FrameEncodeBoundsError, MAX_ENCODER_FRAME_PAYLOAD_BYTES,
+    MAX_ENCODER_FRAME_TOTAL_BYTES, checked_frame_total_bytes_pure, clamp_payload_len_pure,
+    decode_and_verify_bounded_frame, encode_bounded_frame, frame_checksum32,
+    verify_checksum_exact_pure,
+};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// Minimum supported embedding dimension.
+pub const MIN_EMBEDDING_DIM: usize = 16;
+
+/// Maximum supported embedding dimension (bounds per-vector allocation).
+pub const MAX_EMBEDDING_DIM: usize = 16_384;
 
 /// Default fixed embedding dimension for offline semantic chart retrieval.
 pub const DEFAULT_EMBEDDING_DIM: usize = 256;
@@ -17,7 +35,7 @@ pub const ENCODER_MODEL_VERSION: &str = "ef-offline-hash-v1";
 /// Typed errors returned by the offline semantic encoder and index.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EncoderError {
-    #[error("embedding dimension must be at least 16 (got {dim})")]
+    #[error("embedding dimension must be in {MIN_EMBEDDING_DIM}..={MAX_EMBEDDING_DIM} (got {dim})")]
     InvalidDimension { dim: usize },
     #[error("vector dimension mismatch ({left} != {right})")]
     DimensionMismatch { left: usize, right: usize },
@@ -36,15 +54,30 @@ pub struct EmbeddingVector {
 
 impl EmbeddingVector {
     /// Constructs an L2-normalized embedding from raw accumulators (zero vector if all zeros).
+    ///
+    /// Non-finite entries are sanitized to `0.0`, and division is performed in `f64`
+    /// so subnormal and extreme finite inputs cannot overflow to `Inf`/`NaN` or underflow to `0.0`.
     #[must_use]
     pub fn from_raw_normalized(mut values: Vec<f32>) -> Self {
         let dim = values.len();
-        let norm_sq: f64 = values.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
-        if norm_sq > 0.0 {
-            let inv_norm = (1.0 / norm_sq.sqrt()) as f32;
-            for v in &mut values {
-                *v *= inv_norm;
+        for v in &mut values {
+            if !v.is_finite() {
+                *v = 0.0;
             }
+        }
+        let norm_sq: f64 = values.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
+        if norm_sq.is_finite() && norm_sq > 0.0 {
+            let norm = norm_sq.sqrt();
+            for v in &mut values {
+                let normalized = (f64::from(*v) / norm) as f32;
+                *v = if normalized.is_finite() {
+                    normalized
+                } else {
+                    0.0
+                };
+            }
+        } else {
+            values.fill(0.0);
         }
         Self { dim, values }
     }
@@ -59,7 +92,8 @@ impl EmbeddingVector {
         &self.values
     }
 
-    /// Computes Euclidean L2 norm (`1.0` for any non-empty encoded text, `0.0` for empty input).
+    /// Computes Euclidean L2 norm (`1.0` for any non-empty encoded text, `0.0` for empty
+    /// or non-finite input).
     #[must_use]
     pub fn l2_norm(&self) -> f32 {
         let sum_sq: f64 = self
@@ -67,29 +101,55 @@ impl EmbeddingVector {
             .iter()
             .map(|&v| f64::from(v) * f64::from(v))
             .sum();
-        sum_sq.sqrt() as f32
+        if !sum_sq.is_finite() {
+            return 0.0;
+        }
+        let norm = sum_sq.sqrt() as f32;
+        if norm.is_finite() { norm } else { 0.0 }
     }
 
     /// Computes cosine similarity in `[-1.0, 1.0]` between two same-dimension embeddings.
     pub fn cosine_similarity(&self, other: &Self) -> Result<f32, EncoderError> {
+        if self.dim != self.values.len() {
+            return Err(EncoderError::DimensionMismatch {
+                left: self.dim,
+                right: self.values.len(),
+            });
+        }
+        if other.dim != other.values.len() {
+            return Err(EncoderError::DimensionMismatch {
+                left: other.dim,
+                right: other.values.len(),
+            });
+        }
         if self.dim != other.dim {
             return Err(EncoderError::DimensionMismatch {
                 left: self.dim,
                 right: other.dim,
             });
         }
-        let dot: f64 = self
-            .values
-            .iter()
-            .zip(other.values.iter())
-            .map(|(&a, &b)| f64::from(a) * f64::from(b))
-            .sum();
-        let norm_a = f64::from(self.l2_norm());
-        let norm_b = f64::from(other.l2_norm());
-        if norm_a == 0.0 || norm_b == 0.0 {
+        let mut dot = 0.0_f64;
+        let mut norm_a_sq = 0.0_f64;
+        let mut norm_b_sq = 0.0_f64;
+        for (&a, &b) in self.values.iter().zip(other.values.iter()) {
+            let af = f64::from(a);
+            let bf = f64::from(b);
+            dot += af * bf;
+            norm_a_sq += af * af;
+            norm_b_sq += bf * bf;
+        }
+        if !dot.is_finite() || !norm_a_sq.is_finite() || !norm_b_sq.is_finite() {
             return Ok(0.0);
         }
-        Ok((dot / (norm_a * norm_b)).clamp(-1.0, 1.0) as f32)
+        if norm_a_sq <= 0.0 || norm_b_sq <= 0.0 {
+            return Ok(0.0);
+        }
+        let denom = norm_a_sq.sqrt() * norm_b_sq.sqrt();
+        if !denom.is_finite() || denom <= 0.0 {
+            return Ok(0.0);
+        }
+        let sim = (dot / denom).clamp(-1.0, 1.0) as f32;
+        if sim.is_finite() { Ok(sim) } else { Ok(0.0) }
     }
 }
 
@@ -110,7 +170,7 @@ impl Default for OfflineSemanticEncoder {
 
 impl OfflineSemanticEncoder {
     pub fn new(dim: usize) -> Result<Self, EncoderError> {
-        if dim < 16 {
+        if !(MIN_EMBEDDING_DIM..=MAX_EMBEDDING_DIM).contains(&dim) {
             return Err(EncoderError::InvalidDimension { dim });
         }
         Ok(Self { dim })
@@ -203,7 +263,7 @@ impl Default for SemanticChartIndex {
 
 impl SemanticChartIndex {
     pub fn new(dim: usize) -> Result<Self, EncoderError> {
-        if dim < 16 {
+        if !(MIN_EMBEDDING_DIM..=MAX_EMBEDDING_DIM).contains(&dim) {
             return Err(EncoderError::InvalidDimension { dim });
         }
         Ok(Self {
@@ -274,7 +334,7 @@ impl SemanticChartIndex {
         let mut count = 0usize;
         for &(scope_id, doc_id, text) in items {
             self.insert_document(encoder, scope_id, doc_id, text)?;
-            count += 1;
+            count = count.saturating_add(1);
         }
         Ok(count)
     }
@@ -306,6 +366,9 @@ impl SemanticChartIndex {
         let query_vec = encoder.encode(query);
         let mut hits = Vec::with_capacity(scoped_docs.len());
         for doc in scoped_docs.values() {
+            if doc.scope_id != scope_id {
+                continue;
+            }
             let score = query_vec.cosine_similarity(&doc.embedding)?;
             hits.push(SemanticSearchHit {
                 doc_id: doc.doc_id.clone(),
@@ -343,19 +406,8 @@ fn tokenize_clinical(text: &str) -> Vec<String> {
 }
 
 fn project_feature(accum: &mut [f32], prefix: &[u8], payload: &[u8], weight: f32) {
-    let hash = fnv1a_64(prefix, payload);
+    let hash = ef_core::digest::fnv1a_64_update(ef_core::digest::fnv1a_64(prefix), payload);
     let idx = (hash as usize) % accum.len();
     let sign = if (hash >> 63) == 0 { 1.0_f32 } else { -1.0_f32 };
     accum[idx] += sign * weight;
-}
-
-fn fnv1a_64(prefix: &[u8], payload: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-    let mut hash = OFFSET_BASIS;
-    for &b in prefix.iter().chain(payload.iter()) {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    hash
 }

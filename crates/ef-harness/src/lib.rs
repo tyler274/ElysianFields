@@ -24,6 +24,15 @@ use thiserror::Error;
 /// Default maximum consecutive transient failures before transitioning to `CouldntFinish`.
 pub const DEFAULT_MAX_FAILURE_ATTEMPTS: u32 = 5;
 
+/// Maximum number of tool calls permitted in a single model round.
+pub const MAX_TOOL_CALLS_PER_ROUND: usize = 16;
+
+/// Maximum number of content-free telemetry spans retained by [`AgentLoop`].
+pub const MAX_TELEMETRY_SPANS: usize = 4_096;
+
+/// Maximum number of JSONL request transcripts retained by [`StubProvider`].
+pub const MAX_RECORDED_REQUESTS: usize = 256;
+
 /// Structured request passed to a [`ModelProvider`] for one execution round.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderRequest {
@@ -297,6 +306,9 @@ impl ModelProvider for StubProvider {
         cancel: &CancellationToken,
     ) -> Result<ProviderRoundOutcome, ProviderError> {
         if let Ok(line) = serde_json::to_string(request) {
+            if self.recorded_requests_jsonl.len() >= MAX_RECORDED_REQUESTS {
+                let _ = self.recorded_requests_jsonl.remove(0);
+            }
             self.recorded_requests_jsonl.push(line);
         }
 
@@ -425,6 +437,19 @@ impl AgentLoop {
         let mut total_chunks = 0u64;
 
         for round in 1..=8u32 {
+            if cancel.is_cancelled() {
+                self.push_telemetry(TelemetrySpan {
+                    span_name: "harness.turn.cancelled",
+                    workspace_id: context.workspace_id,
+                    work_item_id: work_item_id.clone(),
+                    attempt: attempt_num,
+                    tool_name: None,
+                    chunk_count: total_chunks,
+                    outcome: "cancelled",
+                });
+                return Ok(TurnExecutionOutcome::StoppedMidStream);
+            }
+
             let request = ProviderRequest {
                 workspace_id: context.workspace_id.clone(),
                 chat_id: context.chat_id.clone(),
@@ -449,7 +474,50 @@ impl AgentLoop {
 
             match outcome {
                 Ok(ProviderRoundOutcome::ToolCalls(calls)) => {
+                    if calls.len() > MAX_TOOL_CALLS_PER_ROUND {
+                        self.push_telemetry(TelemetrySpan {
+                            span_name: "harness.turn.rejected",
+                            workspace_id: context.workspace_id,
+                            work_item_id: work_item_id.clone(),
+                            attempt: attempt_num,
+                            tool_name: None,
+                            chunk_count: total_chunks,
+                            outcome: "tool_call_limit_exceeded",
+                        });
+                        return Err(HarnessError::Provider(
+                            ProviderError::NonRetryableRejection {
+                                message: "tool calls per round exceeded".to_owned(),
+                            },
+                        ));
+                    }
                     for call in calls {
+                        if cancel.is_cancelled() {
+                            self.push_telemetry(TelemetrySpan {
+                                span_name: "harness.turn.cancelled",
+                                workspace_id: context.workspace_id,
+                                work_item_id: work_item_id.clone(),
+                                attempt: attempt_num,
+                                tool_name: None,
+                                chunk_count: total_chunks,
+                                outcome: "cancelled",
+                            });
+                            return Ok(TurnExecutionOutcome::StoppedMidStream);
+                        }
+                        if call.workspace_id != context.workspace_id {
+                            self.push_telemetry(TelemetrySpan {
+                                span_name: "harness.tool.execute",
+                                workspace_id: context.workspace_id,
+                                work_item_id: work_item_id.clone(),
+                                attempt: attempt_num,
+                                tool_name: Some(call.tool_name),
+                                chunk_count: 0,
+                                outcome: "access_denied",
+                            });
+                            return Err(ToolError::AccessDenied {
+                                message: "tool call workspace_id mismatch".to_owned(),
+                            }
+                            .into());
+                        }
                         let tool = tools
                             .iter()
                             .copied()
@@ -459,7 +527,7 @@ impl AgentLoop {
                             })?;
                         let output = tool.execute(&call)?;
                         adapter.record_tool_output(work_item_id, &output, now_secs)?;
-                        self.telemetry.push(TelemetrySpan {
+                        self.push_telemetry(TelemetrySpan {
                             span_name: "harness.tool.execute",
                             workspace_id: context.workspace_id.clone(),
                             work_item_id: work_item_id.clone(),
@@ -479,7 +547,7 @@ impl AgentLoop {
                         }
                     })?;
                     adapter.complete_turn(work_item_id, answer, attempt_id, now_secs)?;
-                    self.telemetry.push(TelemetrySpan {
+                    self.push_telemetry(TelemetrySpan {
                         span_name: "harness.turn.complete",
                         workspace_id: context.workspace_id,
                         work_item_id: work_item_id.clone(),
@@ -491,7 +559,7 @@ impl AgentLoop {
                     return Ok(TurnExecutionOutcome::Finished { response_id });
                 }
                 Ok(ProviderRoundOutcome::Cancelled) => {
-                    self.telemetry.push(TelemetrySpan {
+                    self.push_telemetry(TelemetrySpan {
                         span_name: "harness.turn.cancelled",
                         workspace_id: context.workspace_id,
                         work_item_id: work_item_id.clone(),
@@ -505,7 +573,7 @@ impl AgentLoop {
                 Err(ProviderError::Transient { .. }) => {
                     let failures = adapter.record_attempt_failure(work_item_id, now_secs)?;
                     let exhausted = failures >= max_failures;
-                    self.telemetry.push(TelemetrySpan {
+                    self.push_telemetry(TelemetrySpan {
                         span_name: "harness.turn.failure",
                         workspace_id: context.workspace_id,
                         work_item_id: work_item_id.clone(),
@@ -529,7 +597,7 @@ impl AgentLoop {
                     });
                 }
                 Err(ProviderError::NonRetryableRejection { message }) => {
-                    self.telemetry.push(TelemetrySpan {
+                    self.push_telemetry(TelemetrySpan {
                         span_name: "harness.turn.rejected",
                         workspace_id: context.workspace_id,
                         work_item_id: work_item_id.clone(),
@@ -554,5 +622,13 @@ impl AgentLoop {
     #[must_use]
     pub fn telemetry_spans(&self) -> &[TelemetrySpan] {
         &self.telemetry
+    }
+
+    fn push_telemetry(&mut self, span: TelemetrySpan) {
+        if self.telemetry.len() >= MAX_TELEMETRY_SPANS {
+            let overflow = self.telemetry.len() + 1 - MAX_TELEMETRY_SPANS;
+            let _ = self.telemetry.drain(..overflow);
+        }
+        self.telemetry.push(span);
     }
 }

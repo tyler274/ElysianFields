@@ -133,7 +133,7 @@ impl DurableMobileStore {
                 }
                 let entry: MobileWalEntry =
                     serde_json::from_str(trimmed).map_err(|source| MobileWalError::Json {
-                        line: idx + 1,
+                        line: idx.saturating_add(1),
                         source,
                     })?;
                 entries.push(entry);

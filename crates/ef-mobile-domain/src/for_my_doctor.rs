@@ -1,5 +1,5 @@
 //! "For my doctor" curated sharing state machine proving all **13 formal `Shared.tla` invariants**
-//! plus the **42 CFR Part 2 written consent gate** from Chapter 2 §2.5.
+//! plus the **42 CFR Part 2 written consent gate** from Chapter 2 Sec. 2.5.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,7 +139,7 @@ pub enum ForMyDoctorError {
     )]
     Part2WrittenConsentRequired { record_id: String },
     #[error(
-        "separate 42 CFR § 2.31(b) written consent is required before sending SUD counseling notes '{record_id}'"
+        "separate 42 CFR \u{00A7} 2.31(b) written consent is required before sending SUD counseling notes '{record_id}'"
     )]
     Part2CounselingNotesConsentRequired { record_id: String },
     #[error("send '{send_id}' is not eligible for Try again retry")]
@@ -396,7 +396,7 @@ impl ForMyDoctorWorkspace {
     /// Enforces all send-time invariants:
     /// - `DisclosureBeforeSend`
     /// - `SendToOneConnectedPractice`
-    /// - 42 CFR Part 2 written consent gate (separate consent for SUD counseling notes) + verbatim § 2.32 notice
+    /// - 42 CFR Part 2 written consent gate (separate consent for SUD counseling notes) + verbatim Sec. 2.32 notice
     /// - `SendHoldsExactImmutableContent` (freezes selected records AND every record linked to selected notes)
     /// - `SendReachesAtMostOnce` (idempotent send key)
     /// - `ConfirmedSendClearsCarriedOnly` (clears only carried items once `Sent`, clears nothing on `Uncertain`)

@@ -18,7 +18,11 @@ pub struct MobileAccountId(String);
 impl MobileAccountId {
     pub fn new(raw: impl Into<String>) -> Result<Self, MobileAuthError> {
         let value = raw.into();
-        if value.trim().is_empty() || value.chars().any(char::is_control) {
+        if value.trim().is_empty()
+            || value
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+        {
             return Err(MobileAuthError::InvalidIdentifier {
                 kind: "MobileAccountId",
             });
@@ -75,7 +79,11 @@ pub struct MobileSessionId(String);
 impl MobileSessionId {
     pub fn new(raw: impl Into<String>) -> Result<Self, MobileAuthError> {
         let value = raw.into();
-        if value.trim().is_empty() || value.chars().any(char::is_control) {
+        if value.trim().is_empty()
+            || value
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+        {
             return Err(MobileAuthError::InvalidIdentifier {
                 kind: "MobileSessionId",
             });
@@ -98,11 +106,16 @@ impl MobileEmail {
     pub fn parse(raw: &str) -> Result<Self, MobileAuthError> {
         let normalized = raw.trim().to_ascii_lowercase();
         if normalized.is_empty()
-            || !normalized.contains('@')
-            || normalized
-                .chars()
-                .any(|c| c.is_control() || c.is_whitespace())
+            || normalized.chars().any(|c| {
+                ef_core::spoiler_norm::is_control_or_invisible_char(c) || c.is_whitespace()
+            })
         {
+            return Err(MobileAuthError::InvalidEmail);
+        }
+        let Some((local, domain)) = normalized.split_once('@') else {
+            return Err(MobileAuthError::InvalidEmail);
+        };
+        if local.is_empty() || domain.is_empty() || domain.contains('@') {
             return Err(MobileAuthError::InvalidEmail);
         }
         Ok(Self(normalized))
@@ -410,7 +423,7 @@ pub struct AccountScopedDraft {
     pub text: String,
 }
 
-/// The four Curie Mobile sign-in screens from Chapter 2 §2.1.
+/// The four Curie Mobile sign-in screens from Chapter 2 Sec. 2.1.
 ///
 /// Encoding session credentials and drafts exclusively inside [`Self::SignedIn`]
 /// makes `SignInHoldsNothing` a type-level guarantee.

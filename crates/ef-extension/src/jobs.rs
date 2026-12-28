@@ -135,15 +135,25 @@ fn validate_identifier_value(field: &'static str, value: &str) -> Result<(), Job
         || lower.starts_with("//")
         || lower.starts_with("http:")
         || lower.starts_with("https:")
+        || lower.starts_with("file:")
+        || lower.starts_with("ftp:")
+        || lower.starts_with("ws:")
+        || lower.starts_with("wss:")
+        || lower.starts_with("vbscript:")
         || lower.starts_with("javascript:")
         || lower.starts_with("data:")
         || lower.contains("..")
         || lower.contains('\\')
         || lower.contains('?')
         || lower.contains('#')
-        || value.chars().any(char::is_control)
+        || lower.contains('%')
+        || value.chars().any(is_forbidden_id_char)
     {
         return Err(JobValidationError::RawUrlSmugglingDetected { field });
     }
     Ok(())
+}
+
+fn is_forbidden_id_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_control_or_invisible_char(ch)
 }

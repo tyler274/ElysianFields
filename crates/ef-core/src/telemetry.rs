@@ -321,11 +321,31 @@ fn check_object_zero_phi(
         if FORBIDDEN_PHI_FIELDS.iter().any(|f| *f == lower) {
             return Err(TelemetryPhiViolation::ForbiddenField { field: key.clone() });
         }
-        if let Some(nested) = val.as_object() {
-            check_object_zero_phi(nested)?;
-        }
+        check_value_zero_phi(val)?;
     }
     Ok(())
+}
+
+fn check_value_zero_phi(val: &serde_json::Value) -> Result<(), TelemetryPhiViolation> {
+    match val {
+        serde_json::Value::Object(nested) => check_object_zero_phi(nested),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                check_value_zero_phi(item)?;
+            }
+            Ok(())
+        }
+        serde_json::Value::String(text) => {
+            if text.contains('?') {
+                return Err(TelemetryPhiViolation::QueryStringPresent);
+            }
+            if text.contains('@') {
+                return Err(TelemetryPhiViolation::EmailMarkerPresent);
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Zero-PHI structured JSON access log event emitted by all Elysian Fields HTTP servers.

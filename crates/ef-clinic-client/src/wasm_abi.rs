@@ -209,9 +209,12 @@ impl ClinicWasmRuntime {
             Err(err) => self.snapshot(Some(err)),
         };
         serde_json::to_string(&snapshot).unwrap_or_else(|err| {
-            format!(
-                r#"{{"ok":false,"error":"snapshot serialization error: {err}","runtime":"{BEVY_RUST_WASM_RUNTIME_ID}"}}"#
-            )
+            serde_json::json!({
+                "ok": false,
+                "error": format!("snapshot serialization error: {err}"),
+                "runtime": BEVY_RUST_WASM_RUNTIME_ID,
+            })
+            .to_string()
         })
     }
 

@@ -249,7 +249,14 @@ impl MigrationStepState {
                 total: self.total_rows,
             });
         }
-        let (next_version, _) = apply_or_rollback_version_pure(self.current_version, target, true);
+        let (next_version, committed) =
+            apply_or_rollback_version_pure(self.current_version, target, true);
+        if !committed {
+            return Err(MigrationBoundsError::InvalidSchemaStep {
+                from_version: self.current_version,
+                to_version: target,
+            });
+        }
         self.current_version = next_version;
         self.target_version = None;
         self.migrated_rows = migrated_rows;
@@ -269,6 +276,9 @@ impl MigrationStepState {
         let Some(prior) = self.prior_version else {
             return Err(MigrationBoundsError::NoPriorVersionToRollback);
         };
+        if !(MIN_SCHEMA_VERSION..=MAX_SCHEMA_VERSION).contains(&prior) {
+            return Err(MigrationBoundsError::SchemaVersionOutOfBounds { version: prior });
+        }
         let target = self.target_version.unwrap_or(prior);
         let (restored, _) = apply_or_rollback_version_pure(prior, target, false);
         self.current_version = restored;

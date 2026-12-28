@@ -287,11 +287,19 @@ pub fn run_fenced_logical_import(
     fence.verify_writer(&leases.mobile)?;
     fence.verify_writer(&leases.connected_care)?;
 
-    checkpoint.resume_cycles = checkpoint.resume_cycles.saturating_add(1);
-    let mut newly_committed = 0usize;
-
+    // Pre-validate bundle integrity atomically before mutating target stores or checkpoint:
+    // reject duplicate patient keys, per-record digest mismatches, and manifest tampering.
+    let mut seen_keys = BTreeSet::new();
+    let mut manifest_hash_input = Vec::new();
     for rec in &bundle.records {
-        // Verify source integrity before importing.
+        if !seen_keys.insert(rec.patient_key.as_str()) {
+            return Err(RehearsalError::DomainFailure {
+                reason: format!(
+                    "duplicate patient_key '{}' in export bundle",
+                    rec.patient_key
+                ),
+            });
+        }
         let computed = sha256_hex(&rec.canonical_bundle_json);
         if computed != rec.bundle_sha256 {
             return Err(RehearsalError::ChecksumMismatch {
@@ -300,7 +308,24 @@ pub fn run_fenced_logical_import(
                 actual: computed,
             });
         }
+        manifest_hash_input.extend_from_slice(rec.patient_key.as_bytes());
+        manifest_hash_input.push(b':');
+        manifest_hash_input.extend_from_slice(rec.bundle_sha256.as_bytes());
+        manifest_hash_input.push(b'\n');
+    }
+    let computed_manifest = sha256_hex(&manifest_hash_input);
+    if computed_manifest != bundle.manifest_sha256 {
+        return Err(RehearsalError::ChecksumMismatch {
+            subject: bundle.export_id.clone(),
+            expected: bundle.manifest_sha256.clone(),
+            actual: computed_manifest,
+        });
+    }
 
+    checkpoint.resume_cycles = checkpoint.resume_cycles.saturating_add(1);
+    let mut newly_committed = 0usize;
+
+    for rec in &bundle.records {
         // Idempotent resume: already-committed patients are skipped cleanly with zero duplication.
         if checkpoint.committed_patient_keys.contains(&rec.patient_key) {
             checkpoint.duplicates_skipped = checkpoint.duplicates_skipped.saturating_add(1);
@@ -314,6 +339,8 @@ pub fn run_fenced_logical_import(
                 committed_count: checkpoint.committed_patient_keys.len(),
             });
         }
+
+        let computed = rec.bundle_sha256.clone();
 
         // 1. Clinic domain workspace & panel registration + lossless source record.
         target.clinic_store.register_workspace(
@@ -333,7 +360,7 @@ pub fn run_fenced_logical_import(
             workspace_id: rec.workspace_id.clone(),
             number: 1,
             source_label: format!("Migrated FHIR Bundle ({})", rec.patient_key),
-            title: format!("Logical Export Bundle — {}", rec.display_name),
+            title: format!("Logical Export Bundle - {}", rec.display_name),
             record_type: "fhir_r4_bundle".to_owned(),
             recorded_at: bundle.as_of_date.clone(),
             record_status: "final".to_owned(),
@@ -452,10 +479,34 @@ pub fn verify_migration_parity(
     checkpoint: &ImportCheckpoint,
 ) -> Result<MigrationParityReport, RehearsalError> {
     let mut target_hash_input = Vec::new();
+    let mut seen_keys = BTreeSet::new();
     let mut panel_assignments_verified = 0usize;
     let mut connected_care_links_verified = 0usize;
 
     for rec in &bundle.records {
+        if !seen_keys.insert(rec.patient_key.as_str()) {
+            return Err(RehearsalError::DomainFailure {
+                reason: format!(
+                    "duplicate patient_key '{}' in export bundle",
+                    rec.patient_key
+                ),
+            });
+        }
+        match target.imported_checksums.get(&rec.patient_key) {
+            Some(recorded) if recorded == &rec.bundle_sha256 => {}
+            Some(recorded) => {
+                return Err(RehearsalError::ChecksumMismatch {
+                    subject: rec.patient_key.clone(),
+                    expected: rec.bundle_sha256.clone(),
+                    actual: recorded.clone(),
+                });
+            }
+            None => {
+                return Err(RehearsalError::DomainFailure {
+                    reason: format!("missing imported checksum record for {}", rec.patient_key),
+                });
+            }
+        }
         // Verify Clinic panel assignment preserved strictly as `Allowed`.
         let tier = target
             .clinic_store
@@ -534,6 +585,7 @@ pub fn verify_migration_parity(
 
     let target_manifest_sha256 = sha256_hex(&target_hash_input);
     let checksum_parity_matched = target_manifest_sha256 == bundle.manifest_sha256
+        && target.imported_checksums.len() == bundle.records.len()
         && target.imported_checksums.len() == COHORT_TOTAL_PATIENTS;
 
     if !checksum_parity_matched {
@@ -582,6 +634,11 @@ fn parse_yyyy_mm_dd(raw: &str) -> Result<DateOfBirth, RehearsalError> {
             .ok_or_else(|| RehearsalError::DomainFailure {
                 reason: format!("invalid birth_date day in '{raw}'"),
             })?;
+    if parts.next().is_some() {
+        return Err(RehearsalError::DomainFailure {
+            reason: format!("invalid trailing segments in birth_date '{raw}'"),
+        });
+    }
     DateOfBirth::new(year, month, day).map_err(|e| RehearsalError::DomainFailure {
         reason: e.to_string(),
     })

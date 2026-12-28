@@ -5,6 +5,9 @@
 pub fn escape_html(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
+        if ef_core::spoiler_norm::is_xml_disallowed_or_invisible_char(ch) {
+            continue;
+        }
         match ch {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),

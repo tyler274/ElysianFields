@@ -12,10 +12,10 @@ use thiserror::Error;
 
 use crate::hash::sha256_hex;
 
-/// Bounded non-blocking operational telemetry queue capacity mandated by §4.1.
+/// Bounded non-blocking operational telemetry queue capacity mandated by sec. 4.1.
 pub const OPS_TELEMETRY_QUEUE_SIZE: usize = 1_000;
 
-/// Canonical rewritten log body for all operational telemetry events (§4.1).
+/// Canonical rewritten log body for all operational telemetry events (sec. 4.1).
 pub const OPERATIONAL_LOG_BODY: &str = "operational.event";
 
 /// Allowlisted operational telemetry attribute keys permitted in `traces/ops` and `logs/ops`.
@@ -142,11 +142,25 @@ impl FrozenSkillPackage {
     }
 }
 
+fn has_encoded_traversal_or_sep(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() < 3 {
+        return false;
+    }
+    bytes.windows(3).any(|w| {
+        w[0] == b'%'
+            && ((w[1] == b'2' && matches!(w[2], b'e' | b'E' | b'f' | b'F'))
+                || (w[1] == b'5' && matches!(w[2], b'c' | b'C')))
+    })
+}
+
 fn validate_safe_skill_segment(segment: &str) -> Result<(), SkillViewError> {
     if segment.is_empty()
+        || segment == "."
         || segment.contains("..")
         || segment.contains('/')
         || segment.contains('\\')
+        || has_encoded_traversal_or_sep(segment)
         || segment.chars().any(|c| c.is_control() || c.is_whitespace())
     {
         return Err(SkillViewError::PathTraversalRejected {
@@ -157,11 +171,17 @@ fn validate_safe_skill_segment(segment: &str) -> Result<(), SkillViewError> {
 }
 
 fn validate_safe_resource_path(path: &str) -> Result<(), SkillViewError> {
+    let bytes = path.as_bytes();
+    let has_drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
     if path.is_empty()
         || path.starts_with('/')
+        || has_drive_prefix
         || path.contains('\\')
-        || path.contains("..")
-        || path.chars().any(|c| c.is_control())
+        || path
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        || has_encoded_traversal_or_sep(path)
+        || path.chars().any(char::is_control)
     {
         return Err(SkillViewError::PathTraversalRejected {
             path: path.to_owned(),
@@ -170,18 +190,24 @@ fn validate_safe_resource_path(path: &str) -> Result<(), SkillViewError> {
     Ok(())
 }
 
+fn push_len_prefixed(buf: &mut Vec<u8>, bytes: &[u8]) {
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    buf.extend_from_slice(&len.to_le_bytes());
+    buf.extend_from_slice(bytes);
+}
+
 fn compute_package_digest(skills: &BTreeMap<String, FrozenSkill>) -> String {
     let mut buf = Vec::new();
+    let skill_count = u64::try_from(skills.len()).unwrap_or(u64::MAX);
+    buf.extend_from_slice(&skill_count.to_le_bytes());
     for (name, skill) in skills {
-        buf.extend_from_slice(name.as_bytes());
-        buf.push(b'\0');
-        buf.extend_from_slice(skill.description.as_bytes());
-        buf.push(b'\0');
+        push_len_prefixed(&mut buf, name.as_bytes());
+        push_len_prefixed(&mut buf, skill.description.as_bytes());
+        let res_count = u64::try_from(skill.resources.len()).unwrap_or(u64::MAX);
+        buf.extend_from_slice(&res_count.to_le_bytes());
         for (path, body) in &skill.resources {
-            buf.extend_from_slice(path.as_bytes());
-            buf.push(b'=');
-            buf.extend_from_slice(body.as_bytes());
-            buf.push(b'\n');
+            push_len_prefixed(&mut buf, path.as_bytes());
+            push_len_prefixed(&mut buf, body.as_bytes());
         }
     }
     sha256_hex(&buf)
@@ -343,7 +369,7 @@ fn matches_json_type(val: &serde_json::Value, expected: JsonPropertyType) -> boo
     }
 }
 
-/// Ordered execution event stream emitted by the shared harness (§4.1).
+/// Ordered execution event stream emitted by the shared harness (sec. 4.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum GuardrailEvent {

@@ -220,19 +220,70 @@ fn handle_tcp_connection(
     }
 }
 
+const MAX_REQUEST_LINE_BYTES: usize = 8 * 1024;
+const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
+const MAX_REQUEST_HEADERS: usize = 64;
+
+enum BoundedLine {
+    Eof,
+    Line(String),
+    TooLong,
+    InvalidUtf8,
+}
+
+fn read_line_bounded(reader: &mut impl BufRead, max_bytes: usize) -> BoundedLine {
+    let mut buf = Vec::new();
+    let limit = u64::try_from(max_bytes.saturating_add(1)).unwrap_or(u64::MAX);
+    match reader.take(limit).read_until(b'\n', &mut buf) {
+        Ok(0) | Err(_) => BoundedLine::Eof,
+        Ok(_) => {
+            if buf.len() > max_bytes && !buf.ends_with(b"\n") {
+                return BoundedLine::TooLong;
+            }
+            if buf.len() > max_bytes.saturating_add(1) {
+                return BoundedLine::TooLong;
+            }
+            match String::from_utf8(buf) {
+                Ok(s) => BoundedLine::Line(s),
+                Err(_) => BoundedLine::InvalidUtf8,
+            }
+        }
+    }
+}
+
 fn read_http_request(stream: &TcpStream) -> ParseOutcome {
     let Ok(cloned) = stream.try_clone() else {
         return ParseOutcome::Closed;
     };
     let mut reader = BufReader::new(cloned);
 
-    let mut request_line = String::new();
-    match reader.read_line(&mut request_line) {
-        Ok(0) | Err(_) => return ParseOutcome::Closed,
-        Ok(_) => {}
-    }
+    let request_line = match read_line_bounded(&mut reader, MAX_REQUEST_LINE_BYTES) {
+        BoundedLine::Eof => return ParseOutcome::Closed,
+        BoundedLine::TooLong => {
+            return ParseOutcome::ImmediateResponse {
+                resp: HttpResponse::bad_request("request line too long"),
+                method: "UNKNOWN".to_owned(),
+                target: "/".to_owned(),
+            };
+        }
+        BoundedLine::InvalidUtf8 => {
+            return ParseOutcome::ImmediateResponse {
+                resp: HttpResponse::bad_request("invalid UTF-8 in request line"),
+                method: "UNKNOWN".to_owned(),
+                target: "/".to_owned(),
+            };
+        }
+        BoundedLine::Line(line) => line,
+    };
 
     let trimmed = request_line.trim_end_matches(['\r', '\n']);
+    if trimmed.chars().any(char::is_control) {
+        return ParseOutcome::ImmediateResponse {
+            resp: HttpResponse::bad_request("control character in request line"),
+            method: "UNKNOWN".to_owned(),
+            target: "/".to_owned(),
+        };
+    }
     let mut parts = trimmed.split_whitespace();
     let Some(raw_method) = parts.next() else {
         return ParseOutcome::ImmediateResponse {
@@ -257,23 +308,81 @@ fn read_http_request(stream: &TcpStream) -> ParseOutcome {
     };
 
     let mut headers = BTreeMap::new();
+    let mut header_count = 0usize;
+    let mut seen_content_length: Option<String> = None;
     loop {
-        let mut line = String::new();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
+        let line = match read_line_bounded(&mut reader, MAX_HEADER_LINE_BYTES) {
+            BoundedLine::Eof => break,
+            BoundedLine::TooLong => {
+                return ParseOutcome::ImmediateResponse {
+                    resp: HttpResponse::bad_request("header line too long"),
+                    method: method.as_str().to_owned(),
+                    target: target.to_owned(),
+                };
+            }
+            BoundedLine::InvalidUtf8 => {
+                return ParseOutcome::ImmediateResponse {
+                    resp: HttpResponse::bad_request("invalid UTF-8 in header"),
+                    method: method.as_str().to_owned(),
+                    target: target.to_owned(),
+                };
+            }
+            BoundedLine::Line(line) => line,
+        };
         let header_line = line.trim_end_matches(['\r', '\n']);
         if header_line.is_empty() {
             break;
         }
+        header_count = header_count.saturating_add(1);
+        if header_count > MAX_REQUEST_HEADERS {
+            return ParseOutcome::ImmediateResponse {
+                resp: HttpResponse::bad_request("too many request headers"),
+                method: method.as_str().to_owned(),
+                target: target.to_owned(),
+            };
+        }
+        if header_line.chars().any(char::is_control) {
+            return ParseOutcome::ImmediateResponse {
+                resp: HttpResponse::bad_request("control character in header"),
+                method: method.as_str().to_owned(),
+                target: target.to_owned(),
+            };
+        }
         if let Some((name, value)) = header_line.split_once(':') {
             let lower = name.trim().to_ascii_lowercase();
-            // Strip incoming Nix-store mtime validators per Chapter 4 §4.1.
+            let val = value.trim().to_owned();
+            if lower.is_empty() {
+                return ParseOutcome::ImmediateResponse {
+                    resp: HttpResponse::bad_request("empty header name"),
+                    method: method.as_str().to_owned(),
+                    target: target.to_owned(),
+                };
+            }
+            if lower == "transfer-encoding" {
+                return ParseOutcome::ImmediateResponse {
+                    resp: HttpResponse::bad_request("Transfer-Encoding is not supported"),
+                    method: method.as_str().to_owned(),
+                    target: target.to_owned(),
+                };
+            }
+            if lower == "content-length" {
+                if let Some(prev) = &seen_content_length {
+                    if prev != &val {
+                        return ParseOutcome::ImmediateResponse {
+                            resp: HttpResponse::bad_request("conflicting Content-Length headers"),
+                            method: method.as_str().to_owned(),
+                            target: target.to_owned(),
+                        };
+                    }
+                } else {
+                    seen_content_length = Some(val.clone());
+                }
+            }
+            // Strip incoming Nix-store mtime validators per Chapter 4 sec. 4.1.
             if lower == "if-modified-since" || lower == "if-unmodified-since" {
                 continue;
             }
-            headers.insert(lower, value.trim().to_owned());
+            headers.insert(lower, val);
         }
     }
 

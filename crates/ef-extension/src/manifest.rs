@@ -8,6 +8,7 @@ use thiserror::Error;
 
 /// Decision D2 hard upper bound (1.0 MiB) on extension popup asset bundle size.
 pub const MV3_POPUP_MAX_BYTES: usize = 1_048_576;
+const MAX_MANIFEST_JSON_BYTES: u64 = 1_048_576;
 
 /// Strict semantic popup uncompressed ceiling (20 KiB, < 2% of 1.0 MiB MV3 cap).
 pub const MV3_POPUP_STRICT_UNCOMPRESSED_BYTES: usize = 20_480;
@@ -100,6 +101,23 @@ pub fn audit_extension_package(
 ) -> Result<ExtensionAuditReport, Vec<ExtensionAuditViolation>> {
     let mut violations = Vec::new();
     let manifest_path = extension_dir.join("manifest.json");
+    let meta = match fs::metadata(&manifest_path) {
+        Ok(m) => m,
+        Err(err) => {
+            return Err(vec![ExtensionAuditViolation::Io {
+                path: manifest_path.display().to_string(),
+                message: err.to_string(),
+            }]);
+        }
+    };
+    if meta.len() > MAX_MANIFEST_JSON_BYTES {
+        return Err(vec![ExtensionAuditViolation::InvalidJson {
+            message: format!(
+                "manifest.json size {} B exceeds max cap {MAX_MANIFEST_JSON_BYTES} B",
+                meta.len()
+            ),
+        }]);
+    }
     let manifest_raw = match fs::read_to_string(&manifest_path) {
         Ok(content) => content,
         Err(err) => {
@@ -167,7 +185,7 @@ pub fn audit_extension_package(
         audited_files.push(rel.to_owned());
 
         if rel.starts_with("popup.") {
-            popup_total_bytes += content.len();
+            popup_total_bytes = popup_total_bytes.saturating_add(content.len());
         }
 
         let lower = content.to_ascii_lowercase();
@@ -358,7 +376,17 @@ fn validate_mv3_csp(manifest: &Value, violations: &mut Vec<ExtensionAuditViolati
     };
 
     let lower = csp.to_ascii_lowercase();
-    for forbidden in ["'unsafe-inline'", "'unsafe-eval'", "*", "http:", "https:"] {
+    for forbidden in [
+        "'unsafe-inline'",
+        "'unsafe-eval'",
+        "*",
+        "http:",
+        "https:",
+        "ws:",
+        "wss:",
+        "data:",
+        "blob:",
+    ] {
         if lower.contains(forbidden) {
             violations.push(ExtensionAuditViolation::InvalidCsp {
                 reason: format!("contains forbidden CSP token {forbidden}"),

@@ -10,6 +10,9 @@ use thiserror::Error;
 use crate::jobs::LeasedReadJob;
 use crate::sha256::sha256_hex;
 
+/// Hard recursion limit for JSON redaction and canonicalization.
+const MAX_REDACTION_DEPTH: usize = 64;
+
 /// Normalized field substrings stripped unconditionally before computing payload receipts.
 const FORBIDDEN_BILLING_OR_PAYMENT_KEY_SUBSTRINGS: &[&str] = &[
     "billing",
@@ -63,6 +66,7 @@ pub fn redact_and_receipt(raw_payload: &Value) -> RedactedPayload {
     let sanitized = redact_value(
         raw_payload,
         "",
+        0,
         &mut stripped_field_paths,
         &mut redacted_string_count,
     );
@@ -108,9 +112,14 @@ fn is_forbidden_key(key: &str) -> bool {
 fn redact_value(
     value: &Value,
     prefix: &str,
+    depth: usize,
     stripped_paths: &mut Vec<String>,
     redacted_strings: &mut usize,
 ) -> Value {
+    if depth > MAX_REDACTION_DEPTH {
+        stripped_paths.push(format!("{prefix}.<max_depth_exceeded>"));
+        return Value::Null;
+    }
     match value {
         Value::Object(map) => {
             let mut out = Map::new();
@@ -128,7 +137,13 @@ fn redact_value(
                     continue;
                 }
                 if let Some(child) = map.get(key) {
-                    let clean_child = redact_value(child, &path, stripped_paths, redacted_strings);
+                    let clean_child = redact_value(
+                        child,
+                        &path,
+                        depth.saturating_add(1),
+                        stripped_paths,
+                        redacted_strings,
+                    );
                     out.insert(key.clone(), clean_child);
                 }
             }
@@ -140,7 +155,13 @@ fn redact_value(
                 .enumerate()
                 .map(|(idx, item)| {
                     let path = format!("{prefix}[{idx}]");
-                    redact_value(item, &path, stripped_paths, redacted_strings)
+                    redact_value(
+                        item,
+                        &path,
+                        depth.saturating_add(1),
+                        stripped_paths,
+                        redacted_strings,
+                    )
                 })
                 .collect();
             Value::Array(clean_items)
@@ -148,7 +169,7 @@ fn redact_value(
         Value::String(text) => {
             let (clean, changed) = redact_inline_sensitive_patterns(text);
             if changed {
-                *redacted_strings += 1;
+                *redacted_strings = redacted_strings.saturating_add(1);
             }
             Value::String(clean)
         }
@@ -198,6 +219,13 @@ const fn is_digit(b: u8) -> bool {
 }
 
 fn canonicalize_json(value: &Value) -> String {
+    canonicalize_json_inner(value, 0)
+}
+
+fn canonicalize_json_inner(value: &Value, depth: usize) -> String {
+    if depth > MAX_REDACTION_DEPTH {
+        return "null".to_owned();
+    }
     match value {
         Value::Object(map) => {
             let sorted: BTreeMap<&String, &Value> = map.iter().collect();
@@ -209,7 +237,7 @@ fn canonicalize_json(value: &Value) -> String {
                 let encoded_key = serde_json::to_string(k).unwrap_or_else(|_| "\"\"".to_owned());
                 out.push_str(&encoded_key);
                 out.push(':');
-                out.push_str(&canonicalize_json(v));
+                out.push_str(&canonicalize_json_inner(v, depth.saturating_add(1)));
             }
             out.push('}');
             out
@@ -220,7 +248,7 @@ fn canonicalize_json(value: &Value) -> String {
                 if idx > 0 {
                     out.push(',');
                 }
-                out.push_str(&canonicalize_json(item));
+                out.push_str(&canonicalize_json_inner(item, depth.saturating_add(1)));
             }
             out.push(']');
             out

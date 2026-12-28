@@ -275,7 +275,7 @@ impl HarnessTrialAccounting {
         );
         if !ok {
             return Err(HarnessBoundsError::TrialBudgetExhausted {
-                executed: self.executed() as u32,
+                executed: u32::try_from(self.executed()).unwrap_or(u32::MAX),
                 total: self.total_trials,
             });
         }

@@ -74,14 +74,33 @@ pub struct PrivacyReceipt {
 }
 
 impl PrivacyReceipt {
-    /// Validates required schema invariants (`schema_version >= 1`, non-empty IDs/timestamp).
+    /// Validates required schema invariants (`schema_version >= 1`, non-empty control-free IDs/timestamp).
     pub fn validate(&self) -> Result<(), JournalError> {
         if self.schema_version < 1
             || self.event_id.trim().is_empty()
             || self.occurred_at.trim().is_empty()
+            || self
+                .event_id
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+            || self
+                .occurred_at
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+            || self
+                .scope_id
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+            || self.account_id.as_str().trim().is_empty()
+            || self
+                .account_id
+                .as_str()
+                .chars()
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
         {
             return Err(JournalError::MalformedReceipt {
-                detail: "schema_version >= 1, event_id, and occurred_at are required".to_owned(),
+                detail: "schema_version >= 1, event_id, account_id, and occurred_at are required"
+                    .to_owned(),
             });
         }
         Ok(())
@@ -256,6 +275,9 @@ impl PrivacyReceiptJournal for FileReceiptJournal {
         let mut receipts = Vec::new();
         for entry_res in fs::read_dir(&self.dir)? {
             let entry = entry_res?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
@@ -284,10 +306,16 @@ impl PortablePatientExport {
     /// Generates a deterministic, minimal valid PDF summary document (`%PDF-1.4`).
     #[must_use]
     pub fn render_doctor_visit_pdf(&self) -> Vec<u8> {
+        let safe_account: String = self
+            .account_id
+            .as_str()
+            .chars()
+            .filter(|&c| !ef_core::spoiler_norm::is_control_or_invisible_char(c))
+            .collect();
         let mut pdf = String::from("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n");
         pdf.push_str(&format!(
             "% Curie Mobile Doctor Visit Summary | account={} | records={} | samples={} | sends={}\n",
-            self.account_id,
+            safe_account,
             self.records.len(),
             self.health_samples.len(),
             self.confirmed_sends.len()

@@ -19,14 +19,15 @@ pub use dei::{
     render_dei_finder_html, render_dei_index_html, render_dei_state_html, sample_dei_shards,
 };
 pub use demo::{
-    DemoError, DemoTurnOutcome, DemoTurnRecord, SyntheticChartPassage, SyntheticDemoChart,
-    SyntheticDemoEngine, VerbatimCitation, VisitorDemoSession,
+    DemoError, DemoTurnOutcome, DemoTurnRecord, MAX_DEMO_PROMPT_LEN, MAX_DEMO_SESSIONS,
+    MAX_VISITOR_ID_LEN, SyntheticChartPassage, SyntheticDemoChart, SyntheticDemoEngine,
+    VerbatimCitation, VisitorDemoSession,
 };
 pub use html::{RobotsPolicy, escape_html, render_semantic_page};
 pub use legal::{LegalArchiveError, LegalArchiveRegistry, LegalDocument, LegalSection};
 pub use router::{
-    DeploymentMode, PUBLIC_MAX_BODY_BYTES, PublicIngressGuard, PublicRequest, PublicResponse,
-    PublicSiteRouter,
+    DeploymentMode, MAX_INGRESS_BUCKETS, PUBLIC_MAX_BODY_BYTES, PublicIngressGuard, PublicRequest,
+    PublicResponse, PublicSiteRouter,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use server::TcpPublicSiteServer;

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Complexity tier distribution mandated by M3 §4.2 (`60` Light + `122` Moderate + `286` Complex = `468`).
+/// Complexity tier distribution mandated by M3 sec. 4.2 (`60` Light + `122` Moderate + `286` Complex = `468`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ComplexityTier {
@@ -154,7 +154,7 @@ pub struct FhirDiagnosticReport {
     pub availability: ResultAvailability,
 }
 
-/// Deterministic binary attachment kinds exercised by M3 §4.2.
+/// Deterministic binary attachment kinds exercised by M3 sec. 4.2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BinaryAttachmentKind {
@@ -180,12 +180,18 @@ pub enum AttachmentPageExtraction {
     Corrupted { page_number: u32, reason: String },
 }
 
+/// Maximum number of pages extracted from a single synthetic PDF attachment.
+pub const MAX_PDF_EXTRACTED_PAGES: usize = 10_000;
+
 /// Extracts pages from a deterministic synthetic PDF attachment, isolating corrupted pages.
 #[must_use]
 pub fn extract_pdf_pages(attachment: &BinaryAttachment) -> Vec<AttachmentPageExtraction> {
     let text = String::from_utf8_lossy(&attachment.bytes);
     let mut pages = Vec::new();
     for line in text.lines() {
+        if pages.len() >= MAX_PDF_EXTRACTED_PAGES {
+            break;
+        }
         if let Some(rest) = line.strip_prefix("%PAGE:")
             && let Some((num_str, body)) = rest.split_once(':')
             && let Ok(page_number) = num_str.parse::<u32>()

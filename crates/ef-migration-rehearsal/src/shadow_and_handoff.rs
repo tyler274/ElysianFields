@@ -181,11 +181,14 @@ pub fn rehearse_pending_job_drain_and_handoff() -> Result<JobDrainHandoffReport,
         })?;
     let _legacy_claim = chat_engine.claim_due_work("legacy-worker", 1_000);
     // Replacement worker cannot claim while legacy lease is still active (no split-brain execution).
-    assert!(
-        chat_engine
-            .claim_due_work("elysian-worker", 1_010)
-            .is_none()
-    );
+    if chat_engine
+        .claim_due_work("elysian-worker", 1_010)
+        .is_some()
+    {
+        return Err(RehearsalError::DomainFailure {
+            reason: "replacement worker claimed chat work before legacy lease expired".to_owned(),
+        });
+    }
     // After 60s lease expiry, replacement worker reclaims cleanly.
     let handed_off = chat_engine
         .claim_due_work("elysian-worker", 1_000 + WORKER_LEASE_SECS)
@@ -210,7 +213,14 @@ pub fn rehearse_pending_job_drain_and_handoff() -> Result<JobDrainHandoffReport,
         .map_err(|e| RehearsalError::DomainFailure {
             reason: e.to_string(),
         })?;
-    assert_eq!(card.review_state, ReviewExecutionState::Woken);
+    if card.review_state != ReviewExecutionState::Woken {
+        return Err(RehearsalError::DomainFailure {
+            reason: format!(
+                "expected reply review state Woken after restart recovery, got {:?}",
+                card.review_state
+            ),
+        });
+    }
 
     // 3. Mobile health outbox idempotent drain across cutover retry.
     let acct = MobileAccountId::new("mob-drain-1").map_err(|e| RehearsalError::DomainFailure {

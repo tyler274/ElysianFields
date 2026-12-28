@@ -71,14 +71,14 @@ impl Locale {
     pub const fn autonym(self) -> &'static str {
         match self {
             Self::En => "English",
-            Self::Es => "Español",
-            Self::Fr => "Français",
-            Self::Pt => "Português",
+            Self::Es => "Espa\u{00F1}ol",
+            Self::Fr => "Fran\u{00E7}ais",
+            Self::Pt => "Portugu\u{00EA}s",
             Self::De => "Deutsch",
-            Self::ZhHans => "简体中文",
-            Self::Ja => "日本語",
-            Self::Ko => "한국어",
-            Self::Ar => "العربية",
+            Self::ZhHans => "\u{7B80}\u{4F53}\u{4E2D}\u{6587}",
+            Self::Ja => "\u{65E5}\u{672C}\u{8A9E}",
+            Self::Ko => "\u{D55C}\u{AD6D}\u{C5B4}",
+            Self::Ar => "\u{0627}\u{0644}\u{0639}\u{0631}\u{0628}\u{064A}\u{0629}",
         }
     }
 
@@ -91,10 +91,10 @@ impl Locale {
             Self::Fr => "FR",
             Self::Pt => "PT",
             Self::De => "DE",
-            Self::ZhHans => "中文",
-            Self::Ja => "日本語",
-            Self::Ko => "한국어",
-            Self::Ar => "العربية",
+            Self::ZhHans => "\u{4E2D}\u{6587}",
+            Self::Ja => "\u{65E5}\u{672C}\u{8A9E}",
+            Self::Ko => "\u{D55C}\u{AD6D}\u{C5B4}",
+            Self::Ar => "\u{0627}\u{0644}\u{0639}\u{0631}\u{0628}\u{064A}\u{0629}",
         }
     }
 

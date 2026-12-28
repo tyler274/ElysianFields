@@ -12,7 +12,7 @@ pub mod wasm_abi;
 pub mod wire;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use http_transport::{LiveHttpClinicTransport, LiveHttpResponse};
+pub use http_transport::{LiveHttpClinicTransport, LiveHttpResponse, MAX_HTTP_RESPONSE_BYTES};
 pub use plugin::{
     ClientFrameReport, ClinicAction, ClinicActionMessage, ClinicTransportResource,
     CurieClinicClientPlugin, DraftConflictChoice, ManagedClinicA11yNode, SignInEntryMethod,
