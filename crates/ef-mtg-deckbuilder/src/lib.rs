@@ -1,6 +1,9 @@
 //! MTGA/Commander decklist import/export, deckbuilder filters, wildcards, London Mulligan, and sideboarding.
 #![forbid(unsafe_code)]
 
+pub mod canonical_rule0_validation;
+pub mod commander_legality_and_admin_override;
+pub mod deck_tester;
 pub mod decklist;
 pub mod filter;
 pub mod mulligan;
@@ -8,6 +11,24 @@ pub mod rule0;
 pub mod sideboard;
 pub mod wildcards;
 
+pub use canonical_rule0_validation::{
+    AnteStarterExemption, CanonicalPairKind, CanonicalRule0Input, CanonicalRule0ValidationResult,
+    DecklistViewerRole, Rule0CardSpec, WUBRG_CI_B, WUBRG_CI_G, WUBRG_CI_MASK, WUBRG_CI_R,
+    WUBRG_CI_U, WUBRG_CI_W, can_read_decklist, evaluate_ante_starter_exemption, is_card_ci_legal,
+    partner_ci_union, validate_canonical_rule0,
+};
+pub use commander_legality_and_admin_override::{
+    ADMIN_OVERRIDE_KANI_HARNESS_COUNT, AdminOverrideAuditRecord, AdminOverrideConfig,
+    AdminOverrideConfigError, AdminValidatedCard, CardBanMembership, DEFAULT_COMMANDER_COPY_LIMIT,
+    DEFAULT_COMMANDER_DECK_SIZE, LegalityVerdict, MAX_ADMIN_COPY_LIMIT, MAX_HOUSE_RULE_TAG_BYTES,
+    MAX_HOUSE_RULE_TAGS, MAX_OVERRIDE_DECK_SIZE, MIN_OVERRIDE_DECK_SIZE, OverrideValidationIssue,
+    ServerAdminValidationReport, build_override_audit_record, check_override_bounds_pure,
+    is_card_effectively_banned_pure, validate_admin_override_config,
+    validate_commander_with_admin_overrides,
+};
+pub use deck_tester::{
+    CompanionRequirement, DeckTester, DeckTesterAssertionResult, DeckTesterError,
+};
 pub use decklist::{
     BO1_MAX_WISHBOARD, COMMANDER_EXACT_TOTAL, CardCatalogSnapshot, CatalogCardEntry,
     DEFAULT_CONSTRUCTED_COPY_LIMIT, DeckEntry, DeckFormat, DeckLegalityIssue, DeckLegalityReport,
@@ -17,11 +38,13 @@ pub use decklist::{
 };
 pub use ef_hsr_sets::ascii_safe_display_text;
 pub use filter::{
-    ColorMatchMode, DeckAnalytics, DeckQueryFilter, compute_deck_analytics, filter_cards,
+    ColorIdentityPipsSummary, ColorMatchMode, DeckAnalytics, DeckAnalyticsPreview, DeckQueryFilter,
+    ManaCurveBucket, build_mana_curve_buckets, compute_color_identity_pips_summary,
+    compute_deck_analytics, compute_deck_analytics_preview, filter_cards,
 };
 pub use mulligan::{
     DEFAULT_OPENING_HAND_SIZE, LondonMulliganState, MulliganError, MulliganPhase,
-    OpeningHandResult, SplitMix64,
+    MulliganSplitMixExt, OpeningHandResult, SplitMix64,
 };
 pub use rule0::{
     AnteRulesetMode, BanlistPolicy, CommanderPairingKind, DecklistVisibility, ForgedVariantPolicy,

@@ -185,7 +185,8 @@ pub fn compute_deck_analytics(deck: &DeckList, catalog: &CardCatalogSnapshot) ->
 
             if let Some(card) = catalog.find_by_name(&entry.name) {
                 let primary_type = extract_primary_type(&card.type_line);
-                *type_breakdown.entry(primary_type).or_insert(0) += qty;
+                let type_slot: &mut usize = type_breakdown.entry(primary_type).or_insert(0);
+                *type_slot = type_slot.saturating_add(qty);
 
                 if card.is_land() {
                     land_cards = land_cards.saturating_add(qty);
@@ -193,10 +194,13 @@ pub fn compute_deck_analytics(deck: &DeckList, catalog: &CardCatalogSnapshot) ->
                     nonland_cards = nonland_cards.saturating_add(qty);
                     let bucket = (card.mana_value as usize).min(7);
                     mana_curve[bucket] = mana_curve[bucket].saturating_add(qty);
-                    mv_sum = mv_sum.saturating_add(u64::from(card.mana_value) * qty as u64);
+                    mv_sum = mv_sum
+                        .saturating_add(u64::from(card.mana_value).saturating_mul(qty as u64));
 
                     for (&color, &pip_count) in &card.color_pips {
-                        *color_pips.entry(color).or_insert(0) += pip_count as usize * qty;
+                        let pip_slot: &mut usize = color_pips.entry(color).or_insert(0);
+                        *pip_slot =
+                            pip_slot.saturating_add((pip_count as usize).saturating_mul(qty));
                     }
                 }
             }
@@ -217,6 +221,198 @@ pub fn compute_deck_analytics(deck: &DeckList, catalog: &CardCatalogSnapshot) ->
         color_pips,
         type_breakdown,
         average_mana_value,
+    }
+}
+
+/// One labeled bucket in a live deckbuilder mana-curve histogram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManaCurveBucket {
+    /// Mana-value bucket index (`0..=7`), where `7` represents `7+`.
+    pub mana_value_bucket: u8,
+    /// Non-land card count in this bucket.
+    pub count: usize,
+    /// Share of all non-land cards in basis points (`0..=10_000`).
+    pub share_bps: u16,
+    /// `true` when this bucket is the non-zero mode (ties go to the lowest bucket).
+    pub is_peak: bool,
+}
+
+/// Ordered WUBRG pip totals, basis-point shares, and color-density counts for a deck.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorIdentityPipsSummary {
+    /// White mana pips (`W`) across non-land cards.
+    pub white_pips: usize,
+    /// Blue mana pips (`U`) across non-land cards.
+    pub blue_pips: usize,
+    /// Black mana pips (`B`) across non-land cards.
+    pub black_pips: usize,
+    /// Red mana pips (`R`) across non-land cards.
+    pub red_pips: usize,
+    /// Green mana pips (`G`) across non-land cards.
+    pub green_pips: usize,
+    /// Total colored mana pips summed across non-land cards.
+    pub total_colored_pips: usize,
+    /// Basis-point share (`0..=10_000`) for each WUBRG color relative to `total_colored_pips`.
+    pub pip_share_bps: BTreeMap<Color, u16>,
+    /// Union of color identities across all recognized commander and mainboard cards.
+    pub active_color_mask: ColorIdentity,
+    /// Non-land cards with zero colored mana pips.
+    pub colorless_nonland_cards: usize,
+    /// Non-land cards with two or more distinct colors in printed pips.
+    pub multicolor_nonland_cards: usize,
+    /// Land cards recognized in the catalog.
+    pub land_cards: usize,
+    /// Non-land cards recognized in the catalog.
+    pub nonland_cards: usize,
+}
+
+/// Combined live deckbuilder analytics preview suitable for instant UI feedback.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeckAnalyticsPreview {
+    /// Base deck analytics report from [`compute_deck_analytics`].
+    pub analytics: DeckAnalytics,
+    /// Histogram buckets across mana values `0, 1, 2, 3, 4, 5, 6, 7+`.
+    pub curve_buckets: [ManaCurveBucket; 8],
+    /// Peak (mode) mana-value bucket, or `None` when no non-land cards are present.
+    pub peak_mana_value_bucket: Option<u8>,
+    /// Ordered WUBRG pip breakdown and color-density summary.
+    pub pips_summary: ColorIdentityPipsSummary,
+    /// Share of recognized cards that are lands in basis points (`0..=10_000`).
+    pub land_share_bps: u16,
+    /// Number of card copies in commander + mainboard missing from the catalog snapshot.
+    pub unknown_cards: usize,
+}
+
+fn ratio_bps(part: usize, whole: usize) -> u16 {
+    if whole == 0 {
+        return 0;
+    }
+    let scaled = (part as u128).saturating_mul(10_000);
+    (scaled / (whole as u128)).min(10_000) as u16
+}
+
+/// Builds 8 mana-curve histogram buckets with basis-point shares and peak detection.
+#[must_use]
+pub fn build_mana_curve_buckets(
+    mana_curve: &[usize; 8],
+    nonland_cards: usize,
+) -> ([ManaCurveBucket; 8], Option<u8>) {
+    let mut peak_idx: Option<usize> = None;
+    let mut peak_count = 0usize;
+    for (idx, &count) in mana_curve.iter().enumerate() {
+        if count > peak_count {
+            peak_count = count;
+            peak_idx = Some(idx);
+        }
+    }
+
+    let mut buckets = [ManaCurveBucket {
+        mana_value_bucket: 0,
+        count: 0,
+        share_bps: 0,
+        is_peak: false,
+    }; 8];
+    for (idx, slot) in buckets.iter_mut().enumerate() {
+        let count = mana_curve[idx];
+        *slot = ManaCurveBucket {
+            mana_value_bucket: idx as u8,
+            count,
+            share_bps: ratio_bps(count, nonland_cards),
+            is_peak: peak_idx == Some(idx),
+        };
+    }
+
+    (buckets, peak_idx.map(|idx| idx as u8))
+}
+
+/// Computes WUBRG pip totals, basis-point shares, active color identity mask,
+/// and colorless/multicolor non-land counts across commander and mainboard sections.
+#[must_use]
+pub fn compute_color_identity_pips_summary(
+    deck: &DeckList,
+    catalog: &CardCatalogSnapshot,
+) -> ColorIdentityPipsSummary {
+    let mut color_pips = [0usize; 5];
+    let mut active_color_mask = ColorIdentity::EMPTY;
+    let mut colorless_nonland_cards = 0usize;
+    let mut multicolor_nonland_cards = 0usize;
+    let mut land_cards = 0usize;
+    let mut nonland_cards = 0usize;
+
+    for section in [DeckSection::Commander, DeckSection::Deck] {
+        for entry in deck.section(section) {
+            let qty = entry.quantity as usize;
+            if let Some(card) = catalog.find_by_name(&entry.name) {
+                active_color_mask = active_color_mask.union(card.color_identity);
+                if card.is_land() {
+                    land_cards = land_cards.saturating_add(qty);
+                    continue;
+                }
+
+                nonland_cards = nonland_cards.saturating_add(qty);
+                let mut distinct_colors = 0usize;
+                for (idx, color) in Color::ALL.iter().enumerate() {
+                    let count = card.color_pips.get(color).copied().unwrap_or(0) as usize;
+                    if count > 0 {
+                        distinct_colors = distinct_colors.saturating_add(1);
+                        color_pips[idx] = color_pips[idx].saturating_add(count.saturating_mul(qty));
+                    }
+                }
+                if distinct_colors == 0 {
+                    colorless_nonland_cards = colorless_nonland_cards.saturating_add(qty);
+                } else if distinct_colors >= 2 {
+                    multicolor_nonland_cards = multicolor_nonland_cards.saturating_add(qty);
+                }
+            }
+        }
+    }
+
+    let total_colored_pips = color_pips
+        .iter()
+        .copied()
+        .fold(0usize, usize::saturating_add);
+    let mut pip_share_bps = BTreeMap::new();
+    for (idx, color) in Color::ALL.iter().copied().enumerate() {
+        pip_share_bps.insert(color, ratio_bps(color_pips[idx], total_colored_pips));
+    }
+
+    ColorIdentityPipsSummary {
+        white_pips: color_pips[0],
+        blue_pips: color_pips[1],
+        black_pips: color_pips[2],
+        red_pips: color_pips[3],
+        green_pips: color_pips[4],
+        total_colored_pips,
+        pip_share_bps,
+        active_color_mask,
+        colorless_nonland_cards,
+        multicolor_nonland_cards,
+        land_cards,
+        nonland_cards,
+    }
+}
+
+/// Computes the full live deckbuilder analytics preview for commander + mainboard cards.
+#[must_use]
+pub fn compute_deck_analytics_preview(
+    deck: &DeckList,
+    catalog: &CardCatalogSnapshot,
+) -> DeckAnalyticsPreview {
+    let analytics = compute_deck_analytics(deck, catalog);
+    let (curve_buckets, peak_mana_value_bucket) =
+        build_mana_curve_buckets(&analytics.mana_curve, analytics.nonland_cards);
+    let pips_summary = compute_color_identity_pips_summary(deck, catalog);
+    let recognized_cards = analytics.land_cards.saturating_add(analytics.nonland_cards);
+    let land_share_bps = ratio_bps(analytics.land_cards, recognized_cards);
+    let unknown_cards = analytics.total_cards.saturating_sub(recognized_cards);
+
+    DeckAnalyticsPreview {
+        analytics,
+        curve_buckets,
+        peak_mana_value_bucket,
+        pips_summary,
+        land_share_bps,
+        unknown_cards,
     }
 }
 

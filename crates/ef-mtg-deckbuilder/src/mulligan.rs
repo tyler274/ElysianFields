@@ -8,38 +8,27 @@ use thiserror::Error;
 /// Default opening hand size in Magic: The Gathering.
 pub const DEFAULT_OPENING_HAND_SIZE: usize = 7;
 
-/// Lightweight deterministic `SplitMix64` PRNG requiring zero external dependencies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitMix64 {
-    state: u64,
+/// Canonical `SplitMix64` PRNG re-exported from `ef-core`.
+pub use ef_core::prng::SplitMix64;
+
+/// Deterministic modulo-mapped range and Fisher-Yates shuffle helpers over [`SplitMix64`].
+pub trait MulliganSplitMixExt {
+    /// Returns a deterministic value in `0..upper_exclusive`.
+    fn gen_range(&mut self, upper_exclusive: usize) -> usize;
+
+    /// Deterministically shuffles `slice` in place using Fisher-Yates.
+    fn shuffle<T>(&mut self, slice: &mut [T]);
 }
 
-impl SplitMix64 {
-    /// Creates a new generator seeded with `seed`.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Advances the generator and returns the next pseudo-random `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Returns a deterministic value in `0..upper_exclusive`.
-    pub fn gen_range(&mut self, upper_exclusive: usize) -> usize {
+impl MulliganSplitMixExt for SplitMix64 {
+    fn gen_range(&mut self, upper_exclusive: usize) -> usize {
         if upper_exclusive <= 1 {
             return 0;
         }
         (self.next_u64() % upper_exclusive as u64) as usize
     }
 
-    /// Deterministically shuffles `slice` in place using Fisher-Yates.
-    pub fn shuffle<T>(&mut self, slice: &mut [T]) {
+    fn shuffle<T>(&mut self, slice: &mut [T]) {
         if slice.len() <= 1 {
             return;
         }

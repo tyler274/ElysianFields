@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-hsr-sets.workspace = true
 ef-mtg-rules.workspace = true
 serde.workspace = true

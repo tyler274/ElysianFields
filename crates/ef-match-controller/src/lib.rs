@@ -1,11 +1,13 @@
 //! End-to-end interactive match session controller, deterministic replays, and Arena parity matrix.
 #![forbid(unsafe_code)]
 
+pub mod commander_mechanics_bridge;
 pub mod parity;
 pub mod priority_pass_and_turn_clock_bounds;
 pub mod replay;
 pub mod session;
 
+pub use commander_mechanics_bridge::{MatchMechanicsSnapshot, MatchMechanicsState};
 pub use parity::{
     ArenaParityMatrix, ParityAxisKind, ParityAxisResult, evaluate_arena_parity_matrix,
 };
