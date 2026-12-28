@@ -214,7 +214,7 @@ pub fn audit_catalog_chunks(
     chunk_size: usize,
 ) -> Result<BatchCompilationAudit, OracleCompilerError> {
     let seed = seed_archetype_cards();
-    let mut blueprints = Vec::with_capacity(chunk_count.saturating_mul(chunk_size));
+    let mut blueprints = Vec::with_capacity(chunk_count.saturating_mul(chunk_size).min(65_536));
     for chunk_idx in 0..chunk_count {
         let start = chunk_idx.saturating_mul(chunk_size);
         let chunk = generate_catalog_chunk(&seed, start, chunk_size);

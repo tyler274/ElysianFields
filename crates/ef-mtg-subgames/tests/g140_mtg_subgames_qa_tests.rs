@@ -105,7 +105,7 @@ fn subgame_session_depth_limits_library_return_and_life_penalty_isolation() {
 #[test]
 fn bounded_return_stack_boundary_isolation_and_ownership_guards() {
     assert_eq!(SUBGAME_STACK_BOUNDS_KANI_HARNESS_COUNT, 2);
-    assert_eq!(SUBGAME_GUARDS_KANI_HARNESS_COUNT, 2);
+    assert_eq!(SUBGAME_GUARDS_KANI_HARNESS_COUNT, 3);
     const {
         assert!(DEFAULT_SUBGAME_DEPTH_CAP <= HARD_SUBGAME_DEPTH_CAP);
         assert!(DEFAULT_MAX_REPLACEMENT_STEPS > 0);

@@ -8,6 +8,7 @@
 
 pub mod compiler;
 pub mod partner_ci_and_basic_land_bounds;
+pub mod precons;
 pub mod resolver;
 pub mod staples;
 pub mod types;
@@ -25,6 +26,7 @@ pub use partner_ci_and_basic_land_bounds::{
     PartnerCiValidationError, conservation_total_valid_pure, is_copy_count_legal_pure,
     partner_ci_union_pure, partner_pair_allowed, validate_partner_compilation_conservation,
 };
+pub use precons::{ArchetypePreconSpec, commander_archetype_precons};
 pub use resolver::{
     CardCatalogResolver, ResolvedCard, fold_accents, levenshtein_distance, lookup_candidates,
     normalize_lookup_name, synthesize_unknown_card,

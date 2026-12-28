@@ -294,6 +294,171 @@ pub fn ingest_atomic_cards_json(raw: &str) -> Result<Vec<CompiledOracleCard>, Or
     Ok(compiled)
 }
 
+/// Structured CR 700.2 modal spell specification parsed from oracle rules text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedModalSpell {
+    /// Minimum number of modes that must be chosen (e.g. `1` for `"Choose one"`, `2` for `"Choose two"`).
+    pub min_modes: usize,
+    /// Maximum number of modes that may be chosen (equals `modes.len()` for `"Choose one or more"`).
+    pub max_modes: usize,
+    /// Whether the same mode may be selected more than once (CR 700.2d).
+    pub allow_repeat: bool,
+    /// Optional Entwine extra cost text (CR 702.42, e.g. `"{2}"`).
+    pub entwine_cost: Option<String>,
+    /// Optional Escalate per-additional-mode cost text (CR 702.120, e.g. `"{1}{R}"`).
+    pub escalate_cost: Option<String>,
+    /// Ordered mode option texts stripped of bullet prefixes and reminder text.
+    pub modes: Vec<String>,
+}
+
+/// Parses structured CR 700.2 modal spell metadata (`Choose one`, `Choose two`,
+/// `Choose one or more`, `Choose one or both`, `Entwine`, `Escalate`, and CR 700.2d repeat).
+///
+/// Returns `None` when `text` does not declare a modal choice block with at least one mode.
+#[must_use]
+pub fn parse_modal_spell_text(text: &str) -> Option<ParsedModalSpell> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+
+    let mut entwine_cost: Option<String> = None;
+    let mut escalate_cost: Option<String> = None;
+    let mut allow_repeat = false;
+    let mut header_bounds: Option<(usize, bool)> = None;
+    let mut modes: Vec<String> = Vec::new();
+    let mut idx = 0;
+
+    while idx < lines.len() {
+        let stripped = strip_reminder_text(lines[idx]);
+        let clean = stripped.trim();
+        let lower = clean.to_ascii_lowercase();
+
+        if let Some(cost) = parse_modal_keyword_cost(clean, &lower, "entwine") {
+            entwine_cost = Some(cost);
+            idx += 1;
+            continue;
+        }
+        if let Some(cost) = parse_modal_keyword_cost(clean, &lower, "escalate") {
+            escalate_cost = Some(cost);
+            idx += 1;
+            continue;
+        }
+
+        if header_bounds.is_none()
+            && let Some((min_m, max_is_all, explicit_max, repeats)) = parse_modal_header(&lower)
+        {
+            allow_repeat |= repeats;
+            header_bounds = Some((min_m, max_is_all));
+            if !max_is_all {
+                // Keep explicit max encoded cleanly via subsequent resolution below.
+                let _ = explicit_max;
+            }
+            if let Some((_, rest)) = split_dash(clean) {
+                let inline_modes: Vec<String> = rest
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
+                if !inline_modes.is_empty() {
+                    modes = inline_modes;
+                    idx += 1;
+                    continue;
+                }
+            }
+            let mut next = idx + 1;
+            while next < lines.len() && is_bullet_line(lines[next]) {
+                let mode_stripped = strip_reminder_text(strip_bullet_prefix(lines[next]));
+                let mode_clean = mode_stripped.trim();
+                if !mode_clean.is_empty() {
+                    modes.push(mode_clean.to_owned());
+                }
+                next += 1;
+            }
+            idx = next;
+            continue;
+        }
+
+        if lower.contains("same mode more than once") {
+            allow_repeat = true;
+        }
+        idx += 1;
+    }
+
+    let (min_modes, max_is_all) = header_bounds?;
+    if modes.is_empty() {
+        return None;
+    }
+    let header_max = lines
+        .iter()
+        .filter_map(|line| {
+            let stripped = strip_reminder_text(line);
+            let lower = stripped.trim().to_ascii_lowercase();
+            parse_modal_header(&lower).map(|(_, _, explicit_max, _)| explicit_max)
+        })
+        .next()
+        .unwrap_or(min_modes);
+    let max_modes = if max_is_all {
+        modes.len().max(min_modes)
+    } else if entwine_cost.is_some() || escalate_cost.is_some() {
+        modes.len().max(header_max)
+    } else {
+        header_max.min(modes.len()).max(min_modes)
+    };
+
+    Some(ParsedModalSpell {
+        min_modes: min_modes.min(modes.len()),
+        max_modes: max_modes.min(modes.len()).max(min_modes.min(modes.len())),
+        allow_repeat,
+        entwine_cost,
+        escalate_cost,
+        modes,
+    })
+}
+
+fn parse_modal_keyword_cost(clean: &str, lower: &str, keyword: &str) -> Option<String> {
+    let prefix = format!("{keyword} ");
+    if !lower.starts_with(&prefix) {
+        return None;
+    }
+    let rest = clean[keyword.len()..].trim();
+    if rest.is_empty() {
+        return None;
+    }
+    // Strip trailing dash/sentence explanation if present.
+    let cost_token = rest
+        .split_once('\u{2014}')
+        .or_else(|| rest.split_once(" - "))
+        .map_or(rest, |(l, _)| l.trim());
+    let cost_token = cost_token.trim_end_matches('.');
+    if cost_token.is_empty() {
+        None
+    } else {
+        Some(cost_token.to_owned())
+    }
+}
+
+fn parse_modal_header(lower: &str) -> Option<(usize, bool, usize, bool)> {
+    let repeats = lower.contains("same mode more than once");
+    if lower.starts_with("choose one or more") {
+        Some((1, true, usize::MAX, repeats))
+    } else if lower.starts_with("choose one or both") {
+        Some((1, false, 2, repeats))
+    } else if lower.starts_with("choose four") {
+        Some((4, false, 4, repeats))
+    } else if lower.starts_with("choose three") {
+        Some((3, false, 3, repeats))
+    } else if lower.starts_with("choose two") {
+        Some((2, false, 2, repeats))
+    } else if lower.starts_with("choose one") {
+        Some((1, false, 1, repeats))
+    } else {
+        None
+    }
+}
+
 /// Deterministically compiles multi-line oracle rules text into typed [`OracleIr`] clauses.
 #[must_use]
 pub fn compile_oracle_text(text: &str) -> (Vec<OracleIr>, CoverageMetrics) {
@@ -308,7 +473,8 @@ pub fn compile_oracle_text(text: &str) -> (Vec<OracleIr>, CoverageMetrics) {
 
     while idx < lines.len() {
         let line = lines[idx];
-        if is_modal_header(line) {
+        let stripped = strip_reminder_text(line);
+        if is_modal_header(stripped.trim()) {
             let mut options = Vec::new();
             let mut next = idx + 1;
             while next < lines.len() && is_bullet_line(lines[next]) {
@@ -604,6 +770,8 @@ fn is_cost_spec(lower: &str) -> bool {
         || lower.starts_with("flashback ")
         || lower.starts_with("convoke")
         || lower.starts_with("delve")
+        || lower.starts_with("entwine ")
+        || lower.starts_with("escalate ")
         || lower.starts_with("alternative cost")
         || lower.contains("costs {")
         || lower.contains("cost at least")

@@ -59,6 +59,27 @@ pub struct SetIngestCheckpoint {
     pub status: SetIngestStatus,
 }
 
+fn is_control_or_invisible_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch as u32,
+            0x00AD
+                | 0x061C
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x2069
+                | 0xFEFF
+        )
+}
+
+fn has_forbidden_percent_encoding(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    ["%2e", "%2f", "%5c", "%00", "%25", "%3a", "%40"]
+        .iter()
+        .any(|pat| lower.contains(pat))
+}
+
 impl SetIngestCheckpoint {
     /// Creates a new `Pending` checkpoint with a valid initial digest.
     #[must_use]
@@ -105,7 +126,10 @@ impl SetIngestCheckpoint {
 
     /// Validates this checkpoint's digest, bounds, and status invariants.
     pub fn validate(&self) -> Result<(), IngestError> {
-        if self.set_code.trim().is_empty() {
+        if self.set_code.trim().is_empty()
+            || self.set_code.chars().any(is_control_or_invisible_char)
+            || has_forbidden_percent_encoding(&self.set_code)
+        {
             return Err(IngestError::EmptySetCode);
         }
         let expected = self.compute_digest();
@@ -204,9 +228,12 @@ impl MultiSetIngestPlan {
 
     /// Validates plan metadata, uniqueness, digests, ratchet invariants, and monotonic cursors.
     pub fn validate(&self) -> Result<(), IngestError> {
-        if self.plan_id.trim().is_empty() {
+        if self.plan_id.trim().is_empty()
+            || self.plan_id.chars().any(is_control_or_invisible_char)
+            || has_forbidden_percent_encoding(&self.plan_id)
+        {
             return Err(IngestError::InvalidPlan {
-                reason: "plan_id must not be empty".to_owned(),
+                reason: "plan_id must be non-empty and free of control, invisible, or encoded traversal chars".to_owned(),
             });
         }
         if !self.ratchet_min_coverage_pct.is_finite()
@@ -228,7 +255,7 @@ impl MultiSetIngestPlan {
         for (idx, checkpoint) in self.sets.iter().enumerate() {
             checkpoint.validate()?;
 
-            if !seen_codes.insert(checkpoint.set_code.clone()) {
+            if !seen_codes.insert(checkpoint.set_code.trim().to_owned()) {
                 return Err(IngestError::DuplicateSetCode {
                     set_code: checkpoint.set_code.clone(),
                 });
@@ -251,7 +278,7 @@ impl MultiSetIngestPlan {
                         detail: "completed checkpoint falls below plan ratchet baseline".to_owned(),
                     });
                 }
-                expected_completed += 1;
+                expected_completed = expected_completed.saturating_add(1);
             } else {
                 if !saw_non_completed {
                     saw_non_completed = true;

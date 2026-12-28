@@ -5,9 +5,16 @@
 #![forbid(unsafe_code)]
 
 pub mod checkpoint;
+pub mod manifest_entry_and_collector_bounds;
 pub mod orchestrator;
 
 pub use checkpoint::{MultiSetIngestPlan, SetIngestCheckpoint, SetIngestStatus};
+pub use manifest_entry_and_collector_bounds::{
+    DEFAULT_MANIFEST_ENTRIES_CAP, IngestManifestEntry, IngestManifestSummary,
+    MAX_MANIFEST_ENTRIES_CAP, MAX_SET_COLLECTOR_TOTAL, SET_INGEST_BOUNDS_KANI_HARNESS_COUNT,
+    SetIngestBoundsError, check_ingest_accounting_pure, clamp_manifest_entry_cap_pure,
+    ingest_manifest_entries_bounded, validate_collector_number_pure,
+};
 pub use orchestrator::{
     IngestBatchConfig, IngestError, MultiSetIngestReport, SetRunOutcome, run_multi_set_ingest_plan,
 };

@@ -2,6 +2,7 @@
 //! Headless universal MTG card layout model, Oracle-to-IR compiler, and 26 wild showcase cards.
 
 pub mod compiler;
+pub mod ir_executor;
 pub mod layouts;
 pub mod oracle_cost_and_trigger_parser_bounds;
 pub mod oracle_text_bounds_and_keywords;
@@ -9,8 +10,18 @@ pub mod showcase_cards;
 
 pub use compiler::{
     AtomicCardEntry, AtomicCardsDoc, CompiledOracleCard, CoverageMetrics,
-    MAX_ATOMIC_CARDS_JSON_BYTES, OracleError, OracleIr, compile_oracle_text,
-    ingest_atomic_cards_json,
+    MAX_ATOMIC_CARDS_JSON_BYTES, OracleError, OracleIr, ParsedModalSpell, compile_oracle_text,
+    ingest_atomic_cards_json, parse_modal_spell_text,
+};
+pub use ef_mtg_cards::{
+    ActivatedIr, CardEffectIr, CardEffectIrReport, CardIrSummaryEntry, CostIr, EffectIr, FilterIr,
+    KeywordIr, ModalIr, ReplacementIr, StaplePackIrSummary, StaticIr, TargetIr, TriggerEventIr,
+    TriggerIr, compile_expanded_staple_pack_ir, compile_oracle_text_to_ir,
+};
+pub use ir_executor::{
+    IrExecutionContext, IrExecutionEvent, IrExecutionReceipt, IrTargetRef, MAX_IR_SEQUENCE_DEPTH,
+    MAX_IR_TOKENS_PER_EFFECT, MAX_IR_TOTAL_TOKENS, apply_ir_receipt_to_game_state,
+    execute_card_effect_ir, execute_oracle_text_ir,
 };
 pub use layouts::{
     CardFace, CardLayout, CopyOverlay, DayNightGlobal, FaceDownCharacteristics, FaceDownState,

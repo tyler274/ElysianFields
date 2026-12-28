@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod commander_parity;
+pub mod conformance_ledger;
 pub mod diff;
 pub mod error;
 pub mod fixtures;
@@ -20,6 +21,11 @@ pub use commander_parity::{
     evaluate_autopass_scenario, run_commander_oracle_parity_json,
     run_commander_oracle_parity_result, run_commander_tax_and_replacement_suite,
     run_smart_autopass_parity_suite,
+};
+pub use conformance_ledger::{
+    ClassifiedTestCase, ConformanceBucket, GapLedgerReport, JunitTestCase, RankedFrequencyEntry,
+    SuspectQuirkSample, classify_test_case, default_known_card_names, render_gap_ledger_markdown,
+    scan_corpus_dir, scan_java_sources, split_junit_test_methods,
 };
 pub use diff::{
     DivergenceKind, OracleDiffReport, StateDivergence, compare_snapshots, compare_traces,

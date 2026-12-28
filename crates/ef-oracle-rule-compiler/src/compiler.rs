@@ -95,15 +95,15 @@ pub enum OracleToken {
     Period,
     /// `;` separator.
     Semicolon,
-    /// `—` or `-` dash token.
+    /// Em-dash/en-dash or `-` dash token.
     Dash,
-    /// `•` modal bullet token.
+    /// Modal bullet token (`U+2022`).
     Bullet,
     /// `/` slash separator.
     Slash,
     /// `+` sign.
     Plus,
-    /// `-` or `−` sign.
+    /// `-` or Unicode minus (`U+2212`) sign.
     Minus,
 }
 
@@ -122,6 +122,7 @@ fn tokenize_internal(line: &str, strict: bool) -> Result<Vec<OracleToken>, Oracl
     let bytes = line.as_bytes();
     let mut tokens = Vec::new();
     let mut i = 0;
+    let mut no_more_close_brace = false;
 
     while i < bytes.len() {
         let ch = line[i..].chars().next().unwrap_or(' ');
@@ -133,17 +134,22 @@ fn tokenize_internal(line: &str, strict: bool) -> Result<Vec<OracleToken>, Oracl
         }
 
         if ch == '{' {
-            if let Some(rel_end) = line[i + 1..].find('}') {
-                let inner = &line[i + 1..i + 1 + rel_end];
-                if inner.contains('{') && strict {
-                    return Err(OracleCompilerError::MalformedSymbolBrace {
-                        clause: line.to_owned(),
-                        offset: i,
-                    });
+            if !no_more_close_brace {
+                if let Some(rel_end) = line[i + 1..].find('}') {
+                    let inner = &line[i + 1..i + 1 + rel_end];
+                    if inner.contains('{') && strict {
+                        return Err(OracleCompilerError::MalformedSymbolBrace {
+                            clause: line.to_owned(),
+                            offset: i,
+                        });
+                    }
+                    tokens.push(OracleToken::Symbol(strip_invisible_and_control(
+                        inner.trim(),
+                    )));
+                    i += rel_end + 2;
+                    continue;
                 }
-                tokens.push(OracleToken::Symbol(inner.trim().to_owned()));
-                i += rel_end + 2;
-                continue;
+                no_more_close_brace = true;
             }
             if strict {
                 return Err(OracleCompilerError::MalformedSymbolBrace {
@@ -199,7 +205,7 @@ fn tokenize_internal(line: &str, strict: bool) -> Result<Vec<OracleToken>, Oracl
                 tokens.push(OracleToken::Dash);
                 i += ch_len;
             }
-            '•' => {
+            '\u{2022}' => {
                 tokens.push(OracleToken::Bullet);
                 i += ch_len;
             }
@@ -242,6 +248,24 @@ fn tokenize_internal(line: &str, strict: bool) -> Result<Vec<OracleToken>, Oracl
     }
 
     Ok(tokens)
+}
+
+fn strip_invisible_and_control(raw: &str) -> String {
+    raw.chars()
+        .filter(|&c| {
+            !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        })
+        .collect()
 }
 
 fn try_consume_pt_pair(slice: &str) -> Option<((String, String), usize)> {
@@ -428,7 +452,7 @@ pub fn compile_card_rules(
         let raw_line = raw_lines[idx];
         let norm_line = &norm_lines[idx];
 
-        // Multi-line modal block (`Choose one —` followed by bulleted options).
+        // Multi-line modal block (`Choose one -` followed by bulleted options).
         if is_modal_header(norm_line) {
             let mut mode_texts = Vec::new();
             let mut next = idx + 1;
@@ -441,6 +465,13 @@ pub fn compile_card_rules(
                 idx = next;
                 clause_index += 1;
                 continue;
+            }
+            let has_inline_options = split_dash(norm_line)
+                .is_some_and(|(_, rest)| rest.split(';').any(|seg| !seg.trim().is_empty()));
+            if !has_inline_options {
+                return Err(OracleCompilerError::EmptyModalOptions {
+                    header: norm_line.clone(),
+                });
             }
         }
 
@@ -534,7 +565,7 @@ fn compile_single_clause(
 
     let lower = clean.to_ascii_lowercase();
 
-    // 2. Single-line modal (`Choose one — ...; ...`).
+    // 2. Single-line modal (`Choose one - ...; ...`).
     if is_modal_header(clean)
         && let Some((header, rest)) = split_dash(clean)
     {
@@ -604,7 +635,7 @@ fn compile_single_clause(
         return rule;
     }
 
-    // 10. Replacement and prevention templates (CR 614–616).
+    // 10. Replacement and prevention templates (CR 614-616).
     if let Some(rule) = try_compile_replacement(clean, &lower) {
         return rule;
     }
@@ -783,7 +814,7 @@ fn try_compile_triggered_ability(
         });
     }
 
-    // Saga chapter headers (`I — ...`, `II — ...`, `I, II — ...`).
+    // Saga chapter headers (`I - ...`, `II - ...`, `I, II - ...`).
     if let Some((left, right)) = split_dash(clean)
         && is_saga_chapter_prefix(left)
     {
@@ -1240,6 +1271,7 @@ fn try_compile_static_layer(clean: &str, lower: &str) -> Option<CompiledRule> {
 
 fn try_compile_keyword_line(clean: &str, lower: &str) -> Option<CompiledRule> {
     let trimmed = lower.trim_end_matches('.');
+    let clean_trimmed = clean.trim_end_matches('.');
     for &kw in KNOWN_KEYWORDS {
         if trimmed == kw {
             return Some(CompiledRule::Keyword {
@@ -1249,9 +1281,13 @@ fn try_compile_keyword_line(clean: &str, lower: &str) -> Option<CompiledRule> {
                 confidence_bps: 9_700,
             });
         }
-        if let Some(rest) = trimmed.strip_prefix(&format!("{kw} ")) {
-            let param_start = clean.len().saturating_sub(rest.len());
-            let parameter = clean[param_start..].trim_end_matches('.').trim().to_owned();
+        let kw_bytes = kw.as_bytes();
+        let ct_bytes = clean_trimmed.as_bytes();
+        if ct_bytes.len() > kw_bytes.len()
+            && ct_bytes[..kw_bytes.len()].eq_ignore_ascii_case(kw_bytes)
+            && ct_bytes[kw_bytes.len()] == b' '
+        {
+            let parameter = clean_trimmed[kw_bytes.len() + 1..].trim().to_owned();
             return Some(CompiledRule::Keyword {
                 keyword: kw.to_owned(),
                 parameter: (!parameter.is_empty()).then_some(parameter),
@@ -1728,11 +1764,11 @@ fn is_modal_header(line: &str) -> bool {
 }
 
 fn is_bullet_line(line: &str) -> bool {
-    line.starts_with('•') || line.starts_with("- ") || line.starts_with("* ")
+    line.starts_with('\u{2022}') || line.starts_with("- ") || line.starts_with("* ")
 }
 
 fn strip_bullet_prefix(line: &str) -> &str {
-    line.trim_start_matches('•')
+    line.trim_start_matches('\u{2022}')
         .trim_start_matches("- ")
         .trim_start_matches("* ")
         .trim()

@@ -339,4 +339,71 @@ impl StackEngine {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// Finds the topmost stack entry matching `label` (CR 405, LIFO top-down).
+    ///
+    /// Matches spell `CardDefId` strings, numeric ability IDs, or activated ability
+    /// summary labels using trimmed ASCII case-insensitive comparison.
+    #[must_use]
+    pub fn find_entry_by_name(&self, label: &str) -> Option<&StackEntry> {
+        let needle = label.trim();
+        if needle.is_empty() {
+            return None;
+        }
+        self.iter_top_down()
+            .find(|entry| stack_entry_matches_label(entry, needle))
+    }
+
+    /// Counts how many entries currently on the stack are controlled by `controller`.
+    #[must_use]
+    pub fn count_entries_for_controller(&self, controller: PlayerId) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| entry.controller == controller)
+            .count()
+    }
+
+    /// Asserts that a matching entry exists on the stack (CR 405), returning its
+    /// [`ObjectId`] or a deterministic top-down diagnostic message on mismatch.
+    pub fn assert_stack_entry_exists(&self, label: &str) -> Result<ObjectId, String> {
+        if let Some(entry) = self.find_entry_by_name(label) {
+            return Ok(entry.id);
+        }
+        let present: Vec<String> = self.iter_top_down().map(stack_entry_label).collect();
+        Err(format!(
+            "stack entry '{}' not found (top-down stack: [{}])",
+            label.trim(),
+            present.join(", ")
+        ))
+    }
+}
+
+/// Formats a stable display label for a [`StackEntry`] matching `ef-mtg-rules` diagnostics.
+#[must_use]
+pub fn stack_entry_label(entry: &StackEntry) -> String {
+    match &entry.kind {
+        StackEntryKind::Spell { card_def_id, .. } => card_def_id.as_str().to_owned(),
+        StackEntryKind::TriggeredAbility { ability_id, .. } => ability_id.0.to_string(),
+        StackEntryKind::ActivatedAbility {
+            ability_id, label, ..
+        } => {
+            if label.is_empty() {
+                ability_id.0.to_string()
+            } else {
+                label.clone()
+            }
+        }
+    }
+}
+
+fn stack_entry_matches_label(entry: &StackEntry, needle: &str) -> bool {
+    match &entry.kind {
+        StackEntryKind::Spell { card_def_id, .. } => {
+            card_def_id.as_str().eq_ignore_ascii_case(needle)
+        }
+        StackEntryKind::TriggeredAbility { ability_id, .. } => ability_id.0.to_string() == needle,
+        StackEntryKind::ActivatedAbility {
+            ability_id, label, ..
+        } => ability_id.0.to_string() == needle || label.eq_ignore_ascii_case(needle),
+    }
 }

@@ -44,7 +44,7 @@ pub fn canonical_showcase_batch() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Trailblaze Archivist".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Legendary Planeswalker — Archivist".to_owned(),
+            type_line: "Legendary Planeswalker \u{2014} Archivist".to_owned(),
             mana_cost: Some("{2}{U}{W}".to_owned()),
             oracle_text: "+1: Scry 1.\n-2: Draw a card.".to_owned(),
             layout: CardLayout::Planeswalker,
@@ -56,9 +56,9 @@ pub fn canonical_showcase_batch() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Chronicle of Jarilo".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Enchantment — Saga".to_owned(),
+            type_line: "Enchantment \u{2014} Saga".to_owned(),
             mana_cost: Some("{1}{W}".to_owned()),
-            oracle_text: "I — Search your library for a Plains card.\nII — Creatures you control get +1/+1 until end of turn.".to_owned(),
+            oracle_text: "I \u{2014} Search your library for a Plains card.\nII \u{2014} Creatures you control get +1/+1 until end of turn.".to_owned(),
             layout: CardLayout::Saga,
             loyalty: None,
             defense: None,
@@ -68,7 +68,7 @@ pub fn canonical_showcase_batch() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Invasion of Belobog".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Battle — Siege".to_owned(),
+            type_line: "Battle \u{2014} Siege".to_owned(),
             mana_cost: Some("{3}{R}".to_owned()),
             oracle_text: "When Invasion of Belobog enters, it deals 3 damage to any target.".to_owned(),
             layout: CardLayout::Battle,
@@ -80,7 +80,7 @@ pub fn canonical_showcase_batch() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Cinderframe Pilot // Complete Ignition".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Legendary Creature — Soldier".to_owned(),
+            type_line: "Legendary Creature \u{2014} Soldier".to_owned(),
             mana_cost: Some("{2}{R}".to_owned()),
             oracle_text: "When Cinderframe Pilot attacks, transform it.".to_owned(),
             layout: CardLayout::TransformDfc,
@@ -92,7 +92,7 @@ pub fn canonical_showcase_batch() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Starlight Greaves".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Artifact — Equipment".to_owned(),
+            type_line: "Artifact \u{2014} Equipment".to_owned(),
             mana_cost: Some("{2}".to_owned()),
             oracle_text: "Equipped creature gets +2/+1.\nEquip {2}".to_owned(),
             layout: CardLayout::Normal,
@@ -116,7 +116,7 @@ pub fn canonical_showcase_batch() -> Vec<CardBlueprintInput> {
         CardBlueprintInput {
             card_name: "Aegis Veil Ward".to_owned(),
             set_code: "SHW".to_owned(),
-            type_line: "Enchantment — Aura".to_owned(),
+            type_line: "Enchantment \u{2014} Aura".to_owned(),
             mana_cost: Some("{1}{W}".to_owned()),
             oracle_text: "If damage would be dealt to enchanted creature, prevent that damage instead.".to_owned(),
             layout: CardLayout::Normal,
@@ -376,7 +376,7 @@ mod tests {
     fn sanitize_ident_handles_punctuation_and_empty_names() {
         let batch = vec![
             CardBlueprintInput {
-                card_name: "Alpha / Beta — Gamma!".to_owned(),
+                card_name: "Alpha / Beta \u{2014} Gamma!".to_owned(),
                 set_code: "TST".to_owned(),
                 type_line: "Instant".to_owned(),
                 mana_cost: Some("{U}".to_owned()),

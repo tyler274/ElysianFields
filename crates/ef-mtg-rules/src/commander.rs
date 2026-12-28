@@ -318,3 +318,335 @@ mod combat_damage_serde {
         Ok(map)
     }
 }
+
+/// Specific CR 702.124 / CR 903.4 pairing taxonomy for two-commander decks.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommanderPairingKind {
+    /// Standard solo commander (cannot pair).
+    Solo,
+    /// Generic `Partner` (pairs with any other `PartnerAny`).
+    PartnerAny,
+    /// `Partner with <name>` (pairs strictly with the named counterpart).
+    PartnerWith(String),
+    /// `Choose a Background` (pairs strictly with a `Background`).
+    ChooseABackground,
+    /// Legendary Background enchantment (pairs with `ChooseABackground`).
+    Background,
+    /// `Doctor` creature (pairs strictly with `DoctorsCompanion`).
+    Doctor,
+    /// `Doctor's companion` (pairs strictly with `Doctor`).
+    DoctorsCompanion,
+}
+
+/// Returns the combined CR 903.4 color identity of one or two commanders.
+#[must_use]
+pub fn combined_commander_identity(commanders: &[CardDef]) -> ColorIdentity {
+    commanders
+        .iter()
+        .fold(ColorIdentity::EMPTY, |acc, c| acc.union(c.color_identity))
+}
+
+/// Validates a two-commander pairing against `Partner`, `Partner with`,
+/// `Choose a Background`, and `Doctor's companion` rules.
+pub fn validate_commander_pair_rule(
+    first_name: &str,
+    first_kind: &CommanderPairingKind,
+    second_name: &str,
+    second_kind: &CommanderPairingKind,
+) -> Result<(), DeckValidationError> {
+    let ok = match (first_kind, second_kind) {
+        (CommanderPairingKind::PartnerAny, CommanderPairingKind::PartnerAny) => true,
+        (CommanderPairingKind::PartnerWith(a), CommanderPairingKind::PartnerWith(b)) => {
+            a.eq_ignore_ascii_case(second_name) && b.eq_ignore_ascii_case(first_name)
+        }
+        (CommanderPairingKind::ChooseABackground, CommanderPairingKind::Background)
+        | (CommanderPairingKind::Background, CommanderPairingKind::ChooseABackground) => true,
+        (CommanderPairingKind::Doctor, CommanderPairingKind::DoctorsCompanion)
+        | (CommanderPairingKind::DoctorsCompanion, CommanderPairingKind::Doctor) => true,
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(DeckValidationError::IncompatibleCommanders)
+    }
+}
+
+/// Validates a Companion card against the deck's combined commander color identity
+/// and 100-card Commander deck size invariant (CR 702.139, CR 903.5a).
+pub fn validate_companion_deck(
+    companion: &CardDef,
+    commander_identity: ColorIdentity,
+    total_main_plus_commanders: usize,
+) -> Result<(), DeckValidationError> {
+    if total_main_plus_commanders != COMMANDER_DECK_SIZE {
+        return Err(DeckValidationError::InvalidDeckSize {
+            expected: COMMANDER_DECK_SIZE,
+            actual: total_main_plus_commanders,
+        });
+    }
+    if !companion.color_identity.is_subset_of(commander_identity) {
+        return Err(DeckValidationError::ColorIdentityViolation {
+            card_id: companion.id.clone(),
+            name: companion.name.clone(),
+            card_identity: companion.color_identity,
+            commander_identity,
+        });
+    }
+    Ok(())
+}
+
+/// CR 724 Monarch designation tracker inside `ef-mtg-rules`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RulesMonarchState {
+    monarch: Option<PlayerId>,
+}
+
+impl RulesMonarchState {
+    /// Creates an empty state with no current Monarch.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { monarch: None }
+    }
+
+    /// Current Monarch, if any.
+    #[must_use]
+    pub const fn current(&self) -> Option<PlayerId> {
+        self.monarch
+    }
+
+    /// Grants the Monarch designation to `player`.
+    pub const fn become_monarch(&mut self, player: PlayerId) {
+        self.monarch = Some(player);
+    }
+
+    /// Transfers the Monarch designation when `attacker` deals combat damage to `damaged`.
+    /// Returns `true` if ownership transferred.
+    pub fn transfer_on_combat_damage(&mut self, attacker: PlayerId, damaged: PlayerId) -> bool {
+        if self.monarch == Some(damaged) && attacker != damaged {
+            self.monarch = Some(attacker);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Returns `true` when `player` should draw a card at the beginning of their end step.
+    #[must_use]
+    pub fn should_draw_at_end_step(&self, player: PlayerId) -> bool {
+        self.monarch == Some(player)
+    }
+
+    /// CR 724.4 cleanup when the Monarch leaves the game (transfers to active player or clears).
+    pub fn on_player_left_game(&mut self, departed: PlayerId, next_active: Option<PlayerId>) {
+        if self.monarch == Some(departed) {
+            self.monarch = next_active.filter(|&p| p != departed);
+        }
+    }
+}
+
+/// Canonical rooms inside the Undercity dungeon (CR 725).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesUndercityRoom {
+    SecretEntrance,
+    Forge,
+    LostWell,
+    Trap,
+    Arena,
+    Stash,
+    Archives,
+    Catacombs,
+    ThroneOfTheDeadThree,
+}
+
+impl RulesUndercityRoom {
+    /// Default forward progression step through the Undercity.
+    #[must_use]
+    pub const fn next_default(self) -> Option<Self> {
+        match self {
+            Self::SecretEntrance => Some(Self::Forge),
+            Self::Forge | Self::LostWell => Some(Self::Arena),
+            Self::Trap | Self::Arena | Self::Stash => Some(Self::Archives),
+            Self::Archives | Self::Catacombs => Some(Self::ThroneOfTheDeadThree),
+            Self::ThroneOfTheDeadThree => None,
+        }
+    }
+}
+
+/// CR 725 Initiative and Undercity dungeon progression tracker.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RulesInitiativeState {
+    holder: Option<PlayerId>,
+    rooms: BTreeMap<PlayerId, RulesUndercityRoom>,
+    completed_runs: BTreeMap<PlayerId, u32>,
+}
+
+impl RulesInitiativeState {
+    /// Creates an empty Initiative tracker.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            holder: None,
+            rooms: BTreeMap::new(),
+            completed_runs: BTreeMap::new(),
+        }
+    }
+
+    /// Current Initiative holder, if any.
+    #[must_use]
+    pub const fn holder(&self) -> Option<PlayerId> {
+        self.holder
+    }
+
+    /// Current Undercity room occupied by `player`, if inside the dungeon.
+    #[must_use]
+    pub fn current_room(&self, player: PlayerId) -> Option<RulesUndercityRoom> {
+        self.rooms.get(&player).copied()
+    }
+
+    /// Number of Undercity completions recorded for `player`.
+    #[must_use]
+    pub fn completed_runs(&self, player: PlayerId) -> u32 {
+        self.completed_runs.get(&player).copied().unwrap_or(0)
+    }
+
+    /// Gives `player` the Initiative and ventures immediately into the Undercity.
+    pub fn take_initiative(&mut self, player: PlayerId) -> Option<RulesUndercityRoom> {
+        self.holder = Some(player);
+        self.advance_room(player)
+    }
+
+    /// Transfers Initiative on combat damage to the current holder and ventures immediately.
+    pub fn steal_on_combat_damage(
+        &mut self,
+        attacker: PlayerId,
+        damaged: PlayerId,
+    ) -> Option<RulesUndercityRoom> {
+        if self.holder == Some(damaged) && attacker != damaged {
+            self.holder = Some(attacker);
+            return self.advance_room(attacker);
+        }
+        None
+    }
+
+    /// Triggers the CR 725.2 upkeep venture if `player` currently holds the Initiative.
+    pub fn upkeep_venture(&mut self, player: PlayerId) -> Option<RulesUndercityRoom> {
+        if self.holder == Some(player) {
+            self.advance_room(player)
+        } else {
+            None
+        }
+    }
+
+    /// Advances `player` one room forward, resetting cleanly after completing Throne of the Dead Three.
+    pub fn advance_room(&mut self, player: PlayerId) -> Option<RulesUndercityRoom> {
+        match self.rooms.get(&player).copied() {
+            None => {
+                let _ = self
+                    .rooms
+                    .insert(player, RulesUndercityRoom::SecretEntrance);
+                Some(RulesUndercityRoom::SecretEntrance)
+            }
+            Some(room) => match room.next_default() {
+                Some(next) => {
+                    let _ = self.rooms.insert(player, next);
+                    Some(next)
+                }
+                None => {
+                    let _ = self.rooms.remove(&player);
+                    let count = self.completed_runs.entry(player).or_insert(0);
+                    *count = count.saturating_add(1);
+                    None
+                }
+            },
+        }
+    }
+
+    /// Cleans up Initiative and dungeon state when `departed` leaves the game.
+    pub fn on_player_left_game(&mut self, departed: PlayerId, next_active: Option<PlayerId>) {
+        let _ = self.rooms.remove(&departed);
+        if self.holder == Some(departed) {
+            self.holder = next_active.filter(|&p| p != departed);
+        }
+    }
+}
+
+/// CR 701.15 Goad status tracker inside `ef-mtg-rules`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RulesGoadTracker {
+    /// Active goaders per creature object (`creature -> set of goaders`).
+    goaders: BTreeMap<ObjectId, Vec<PlayerId>>,
+}
+
+impl RulesGoadTracker {
+    /// Creates an empty Goad tracker.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            goaders: BTreeMap::new(),
+        }
+    }
+
+    /// Marks `creature` as goaded by `goader` until `goader`'s next turn.
+    pub fn goad_creature(&mut self, creature: ObjectId, goader: PlayerId) {
+        let entry = self.goaders.entry(creature).or_default();
+        if !entry.contains(&goader) {
+            entry.push(goader);
+        }
+    }
+
+    /// Returns `true` if `creature` is currently goaded by at least one player.
+    #[must_use]
+    pub fn is_goaded(&self, creature: ObjectId) -> bool {
+        self.goaders.get(&creature).is_some_and(|v| !v.is_empty())
+    }
+
+    /// Returns `true` if `creature` is currently goaded by `goader`.
+    #[must_use]
+    pub fn is_goaded_by(&self, creature: ObjectId, goader: PlayerId) -> bool {
+        self.goaders
+            .get(&creature)
+            .is_some_and(|v| v.contains(&goader))
+    }
+
+    /// Returns legal attacking opponent targets respecting CR 701.15b
+    /// (excludes active goaders whenever at least one non-goader opponent is alive).
+    #[must_use]
+    pub fn legal_attack_targets(
+        &self,
+        creature: ObjectId,
+        alive_opponents: &[PlayerId],
+    ) -> Vec<PlayerId> {
+        let Some(active_goaders) = self.goaders.get(&creature) else {
+            return alive_opponents.to_vec();
+        };
+        if active_goaders.is_empty() {
+            return alive_opponents.to_vec();
+        }
+        let non_goaders: Vec<PlayerId> = alive_opponents
+            .iter()
+            .copied()
+            .filter(|opp| !active_goaders.contains(opp))
+            .collect();
+        if non_goaders.is_empty() {
+            alive_opponents.to_vec()
+        } else {
+            non_goaders
+        }
+    }
+
+    /// Expires all goad effects created by `goader` when `goader`'s next turn begins.
+    pub fn clear_for_goader_turn_start(&mut self, goader: PlayerId) {
+        self.goaders.retain(|_, list| {
+            list.retain(|&p| p != goader);
+            !list.is_empty()
+        });
+    }
+
+    /// Clears all goad effects created by a player who left the game.
+    pub fn on_player_left_game(&mut self, departed: PlayerId) {
+        self.clear_for_goader_turn_start(departed);
+    }
+}

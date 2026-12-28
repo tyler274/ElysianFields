@@ -11,7 +11,19 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::ast::{CardBlueprint, Supertype};
-use crate::staples::evergreen_staples;
+use crate::conformance_staples::conformance_staples;
+use crate::conformance_staples_r2::conformance_staples_round2;
+use crate::conformance_staples_r3::conformance_staples_round3;
+use crate::conformance_staples_r4::conformance_staples_round4;
+use crate::conformance_staples_r5::conformance_staples_round5;
+use crate::conformance_staples_r6::conformance_staples_round6;
+use crate::conformance_staples_r7::conformance_staples_round7;
+use crate::conformance_staples_r8::conformance_staples_round8;
+use crate::conformance_staples_r9::conformance_staples_round9;
+use crate::conformance_staples_r10::conformance_staples_round10;
+use crate::conformance_staples_r11::conformance_staples_round11;
+use crate::conformance_staples_r13::conformance_staples_round13;
+use crate::staples::{evergreen_staples, expanded_commander_staple_pack};
 
 /// Valid 5-bit WUBRG color-identity mask (`W | U | B | R | G = 0b0001_1111`).
 pub const WUBRG_MASK_MAX: u8 = 0x1f;
@@ -353,6 +365,97 @@ pub fn audit_card_catalog(
 /// Audits the built-in [`evergreen_staples`] registry catalog.
 pub fn audit_evergreen_staples_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
     let registry = evergreen_staples();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the expanded [`expanded_commander_staple_pack`] registry catalog (52 staples).
+pub fn audit_expanded_commander_staples_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = expanded_commander_staple_pack();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room [`conformance_staples`] registry catalog (49 staples).
+pub fn audit_conformance_staples_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-2 [`conformance_staples_round2`] registry catalog (100 staples).
+pub fn audit_conformance_staples_r2_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round2();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-3 [`conformance_staples_round3`] registry catalog (100 staples).
+pub fn audit_conformance_staples_r3_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round3();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-4 [`conformance_staples_round4`] registry catalog (100 staples).
+pub fn audit_conformance_staples_r4_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round4();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-5 [`conformance_staples_round5`] registry catalog (150 staples).
+pub fn audit_conformance_staples_r5_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round5();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-6 [`conformance_staples_round6`] registry catalog (150 staples).
+pub fn audit_conformance_staples_r6_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round6();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-7 [`conformance_staples_round7`] registry catalog (200 staples).
+pub fn audit_conformance_staples_r7_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round7();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-8 [`conformance_staples_round8`] registry catalog (240 staples).
+pub fn audit_conformance_staples_r8_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round8();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-9 [`conformance_staples_round9`] registry catalog (263 staples).
+pub fn audit_conformance_staples_r9_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round9();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-10 [`conformance_staples_round10`] registry catalog (370 staples).
+pub fn audit_conformance_staples_r10_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round10();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-11 [`conformance_staples_round11`] registry catalog (380 staples).
+pub fn audit_conformance_staples_r11_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round11();
+    let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
+    audit_card_catalog(&cards, &BTreeMap::new())
+}
+
+/// Audits the clean-room Round-13 [`conformance_staples_round13`] registry catalog (450 staples).
+pub fn audit_conformance_staples_r13_catalog() -> Result<CatalogAuditReport, CatalogAuditError> {
+    let registry = conformance_staples_round13();
     let cards: Vec<CardBlueprint> = registry.all().cloned().collect();
     audit_card_catalog(&cards, &BTreeMap::new())
 }

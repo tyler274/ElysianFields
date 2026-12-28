@@ -35,7 +35,7 @@ pub enum MechanicBindingKind {
     BattleSiege,
     /// Modal or transforming double-faced card rules (CR 712).
     MdfcOrTdfc,
-    /// Aura, Equipment, or Fortification attachment rules (CR 301.5 / CR 303.4 / CR 704.5m–p).
+    /// Aura, Equipment, or Fortification attachment rules (CR 301.5 / CR 303.4 / CR 704.5m-p).
     AuraOrEquipment,
     /// Alternative or additional casting cost (flashback, foretell, escape, kicker, adventure).
     AltCost,
@@ -829,9 +829,12 @@ fn build_rust_stub_lines(
     } else {
         cr_citations.join(", ")
     };
+    let safe_name = sanitize_rust_comment(card_name);
+    let safe_set = sanitize_rust_comment(set_code);
+    let safe_cr = sanitize_rust_comment(&cr_joined);
     let mut lines = vec![
         format!(
-            "// Card: {card_name} [{set_code}] | tier={} | CR: {cr_joined}",
+            "// Card: {safe_name} [{safe_set}] | tier={} | CR: {safe_cr}",
             tier.as_str()
         ),
         "#[test]".to_owned(),
@@ -847,16 +850,47 @@ fn build_rust_stub_lines(
         "    assert_eq!(expected_bindings.len(), expected_bindings.len());".to_owned(),
     ];
     if let Some(reason) = outlier_reason {
-        lines.push(format!("    // TODO(outlier): {reason}"));
+        let safe_reason = sanitize_rust_comment(reason);
+        lines.push(format!("    // TODO(outlier): {safe_reason}"));
     }
     lines.push("}".to_owned());
     lines
 }
 
+const MAX_TEST_IDENT_LEN: usize = 96;
+
+fn is_bidi_or_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn sanitize_rust_comment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, '\r' | '\n' | '\t') {
+            out.push(' ');
+        } else if !ch.is_control() && !is_bidi_or_format_char(ch) {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn sanitize_ident(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
+    let mut out = String::with_capacity(name.len().min(MAX_TEST_IDENT_LEN));
     let mut prev_underscore = false;
     for ch in name.chars() {
+        if out.len() >= MAX_TEST_IDENT_LEN {
+            break;
+        }
         if ch.is_ascii_alphanumeric() {
             out.push(ch.to_ascii_lowercase());
             prev_underscore = false;

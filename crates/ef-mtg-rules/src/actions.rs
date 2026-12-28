@@ -18,8 +18,14 @@ use crate::layers::{
     BaseCharacteristics, ContinuousEffect, EffectModification, EffectiveCharacteristics,
     evaluate_layers,
 };
-use crate::mana::{Color, ColorIdentity, ManaCost, ManaError, ManaPool, ManaSymbol, ManaUnit};
-use crate::stack::{StackItem, StackItemKind};
+use crate::mana::{
+    Color, ColorIdentity, ComputedTotalCost, CostPaymentChoices, CostPipelineSpec, ManaCost,
+    ManaError, ManaPool, ManaSpendFilter, ManaSymbol, ManaUnit, compute_total_cost_cr601_2f,
+};
+use crate::stack::{
+    AsThoughCastMetadata, SpellResolutionDestination, StackItem, StackItemKind,
+    resolve_nonpermanent_zone,
+};
 use crate::state::{
     CounterKind, FormatRules, GameState, LossReason, PermanentState, PlayerStatus, SbaAction,
     TapState,
@@ -485,6 +491,157 @@ pub struct SimulationState {
     pub next_timestamp: u64,
     /// Next replacement effect ID counter.
     pub next_replacement_id: u64,
+    /// Active "as though" casting permissions (Flashback, top-of-library, Flash, any-color).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub as_though_permissions: Vec<AsThoughCastPermission>,
+}
+
+/// Grants an "as though" casting permission to a player for one card or all cards (CR 601.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AsThoughCastPermission {
+    /// Player granted the permission.
+    pub player: PlayerId,
+    /// Specific object ID this permission applies to (`None` applies to all matching objects).
+    pub object_id: Option<ObjectId>,
+    /// Allows casting from the player's graveyard (for example, Flashback).
+    pub allow_from_graveyard: bool,
+    /// Replaces putting a resolved non-permanent spell into the graveyard with exile.
+    pub resolution_destination: SpellResolutionDestination,
+    /// Allows casting the top card of the player's library.
+    pub allow_from_top_of_library: bool,
+    /// Overrides sorcery-speed timing to allow casting whenever the player has priority.
+    pub allow_instant_speed: bool,
+    /// Optional alternative mana cost (for example, a Flashback cost).
+    pub alternative_cost: Option<ManaCost>,
+    /// Mana spend filter granted by this permission.
+    pub mana_spend_filter: ManaSpendFilter,
+}
+
+impl AsThoughCastPermission {
+    /// Creates a Flashback permission for casting `object_id` from `player`'s graveyard
+    /// with the exile replacement flag set (CR 702.34a).
+    #[must_use]
+    pub fn flashback(player: PlayerId, object_id: ObjectId, flashback_cost: ManaCost) -> Self {
+        Self {
+            player,
+            object_id: Some(object_id),
+            allow_from_graveyard: true,
+            resolution_destination: SpellResolutionDestination::ExileInsteadOfGraveyard,
+            allow_from_top_of_library: false,
+            allow_instant_speed: false,
+            alternative_cost: Some(flashback_cost),
+            mana_spend_filter: ManaSpendFilter::Strict,
+        }
+    }
+
+    /// Creates a permission allowing `player` to cast from the top of their library.
+    #[must_use]
+    pub fn cast_from_top_of_library(player: PlayerId, object_id: Option<ObjectId>) -> Self {
+        Self {
+            player,
+            object_id,
+            allow_from_graveyard: false,
+            resolution_destination: SpellResolutionDestination::Default,
+            allow_from_top_of_library: true,
+            allow_instant_speed: false,
+            alternative_cost: None,
+            mana_spend_filter: ManaSpendFilter::Strict,
+        }
+    }
+
+    /// Creates a Flash timing override allowing `player` to cast as though spells had Flash.
+    #[must_use]
+    pub fn instant_speed_override(player: PlayerId, object_id: Option<ObjectId>) -> Self {
+        Self {
+            player,
+            object_id,
+            allow_from_graveyard: false,
+            resolution_destination: SpellResolutionDestination::Default,
+            allow_from_top_of_library: false,
+            allow_instant_speed: true,
+            alternative_cost: None,
+            mana_spend_filter: ManaSpendFilter::Strict,
+        }
+    }
+
+    /// Creates a permission allowing `player` to spend mana as though it were any color.
+    #[must_use]
+    pub fn spend_mana_as_any_color(player: PlayerId, object_id: Option<ObjectId>) -> Self {
+        Self {
+            player,
+            object_id,
+            allow_from_graveyard: false,
+            resolution_destination: SpellResolutionDestination::Default,
+            allow_from_top_of_library: false,
+            allow_instant_speed: false,
+            alternative_cost: None,
+            mana_spend_filter: ManaSpendFilter::AnyColor,
+        }
+    }
+}
+
+/// Aggregated "as though" casting permissions resolved for one player/object/zone cast attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct EffectiveAsThough {
+    /// Whether casting from the graveyard is permitted.
+    pub allow_from_graveyard: bool,
+    /// Whether the spell must be exiled instead of returning to the graveyard.
+    pub resolution_destination: SpellResolutionDestination,
+    /// Whether casting from the top of the library is permitted.
+    pub allow_from_top_of_library: bool,
+    /// Whether sorcery-speed timing is overridden by Flash/instant speed.
+    pub allow_instant_speed: bool,
+    /// Alternative cost supplied by a matching zone permission (for example, Flashback).
+    pub alternative_cost: Option<ManaCost>,
+    /// Effective mana spend filter.
+    pub mana_spend_filter: ManaSpendFilter,
+}
+
+impl EffectiveAsThough {
+    /// Returns `true` if this cast must be exiled instead of returning to the graveyard.
+    #[must_use]
+    pub const fn exile_instead_of_graveyard(&self) -> bool {
+        matches!(
+            self.resolution_destination,
+            SpellResolutionDestination::ExileInsteadOfGraveyard
+        )
+    }
+}
+
+/// Optional per-cast CR 601.2f modifiers supplied alongside an [`ExtendedCastRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct CastCostOverrides {
+    /// Explicit alternative cost override (replaces base cost).
+    pub alternative_cost: Option<ManaCost>,
+    /// Mandatory additional mana costs.
+    pub additional_costs: Vec<ManaCost>,
+    /// Optional kicker/multikicker cost.
+    pub kicker_cost: Option<ManaCost>,
+    /// Generic cost increasers (for example, tax effects).
+    pub cost_increasers: Vec<u32>,
+    /// Generic cost reducers.
+    pub cost_reducers_generic: Vec<u32>,
+    /// Colored pip reducers.
+    pub cost_reducers_colored: BTreeMap<Color, u32>,
+    /// Optional minimum total mana floor (Trinisphere pattern).
+    pub minimum_total_mana: Option<u32>,
+    /// Optional explicit mana spend filter override.
+    pub mana_spend_filter: Option<ManaSpendFilter>,
+}
+
+/// Extended spell-cast request supporting CR 601.2f costs and "as though" casting zones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtendedCastRequest {
+    /// Spell card object ID.
+    pub object_id: ObjectId,
+    /// Chosen targets.
+    pub targets: Vec<ActionTarget>,
+    /// Zone from which the spell is being cast.
+    pub from_zone: ZoneKind,
+    /// Additional CR 601.2f cost modifiers for this cast.
+    pub cost_overrides: CastCostOverrides,
+    /// Variable, kicker, Convoke, Delve, Affinity, and Phyrexian payment choices.
+    pub payment_choices: CostPaymentChoices,
 }
 
 /// LIFO rewind stack enabling safe misclick recovery in Story and Tutorial modes.
@@ -582,6 +739,7 @@ impl GameEngine {
             next_sequence: 1,
             next_timestamp: 1,
             next_replacement_id: 1,
+            as_though_permissions: Vec::new(),
         };
 
         Ok(Self {
@@ -1069,15 +1227,27 @@ impl GameEngine {
                     .get(object_id)
                     .cloned()
                     .ok_or(IllegalityReason::ObjectNotInZone)?;
+                let from_zone = if *from_command_zone {
+                    ZoneKind::Command
+                } else {
+                    ZoneKind::Hand
+                };
+                let effective_as_though =
+                    self.effective_as_though_for_cast(player, *object_id, from_zone);
                 let mut effective_cost = meta.mana_cost.clone();
                 if *from_command_zone {
                     let tax = self.state.game.commander_tracker.commander_tax(*object_id);
                     effective_cost = effective_cost.with_additional_generic(tax);
                 }
+                let auto_pay_policy = self.state.game.mana_auto_payment;
                 if let Some(pstate) = self.state.game.players.get_mut(&player) {
                     pstate
                         .mana_pool
-                        .spend_cost(&effective_cost)
+                        .spend_cost_with_policy(
+                            &effective_cost,
+                            auto_pay_policy,
+                            effective_as_though.mana_spend_filter,
+                        )
                         .map_err(|err| mana_error_to_illegality(&err))?;
                 }
                 if *from_command_zone {
@@ -1116,14 +1286,34 @@ impl GameEngine {
                 {
                     self.ensure_commander_replacement(perm_meta.object_id);
                 }
-                self.state.game.stack.push(StackItem {
+                let used_flash = meta.timing == SpellTiming::Sorcery
+                    && effective_as_though.allow_instant_speed
+                    && !self.is_sorcery_speed_window(player);
+                let used_any_color =
+                    effective_as_though.mana_spend_filter == ManaSpendFilter::AnyColor;
+                let stack_item = StackItem {
                     id: stack_item_id,
                     kind: StackItemKind::Spell {
                         object_id: *object_id,
                         controller: player,
                         card_def_id: meta.card_def_id.clone(),
                     },
-                });
+                };
+                if used_flash || used_any_color || effective_as_though.exile_instead_of_graveyard()
+                {
+                    self.state.game.stack.push_with_metadata(
+                        stack_item,
+                        AsThoughCastMetadata {
+                            source_zone: Some(from_zone),
+                            exile_instead_of_graveyard: effective_as_though
+                                .exile_instead_of_graveyard(),
+                            used_flash_override: used_flash,
+                            used_any_color_mana: used_any_color,
+                        },
+                    );
+                } else {
+                    self.state.game.stack.push(stack_item);
+                }
                 let _ = self.state.stack_payloads.insert(
                     stack_item_id,
                     SpellStackPayload {
@@ -1160,10 +1350,15 @@ impl GameEngine {
                     .find(|ab| ab.id == *ability_id)
                     .cloned()
                     .ok_or(IllegalityReason::InvalidTarget)?;
+                let auto_pay_policy = self.state.game.mana_auto_payment;
                 if let Some(pstate) = self.state.game.players.get_mut(&player) {
                     pstate
                         .mana_pool
-                        .spend_cost(&ability.cost)
+                        .spend_cost_with_policy(
+                            &ability.cost,
+                            auto_pay_policy,
+                            ManaSpendFilter::Strict,
+                        )
                         .map_err(|err| mana_error_to_illegality(&err))?;
                 }
                 let stack_item_id = self.alloc_stack_item_id();
@@ -1440,9 +1635,10 @@ impl GameEngine {
 
     fn resolve_top_stack_item(&mut self) -> (String, Vec<ReplacementOutcome>) {
         let mut outcomes = Vec::new();
-        let Some(item) = self.state.game.stack.pop() else {
+        let Some((item, stack_meta)) = self.state.game.stack.pop_with_metadata() else {
             return ("stack was empty".to_owned(), outcomes);
         };
+        let exile_instead = stack_meta.is_some_and(|meta| meta.exile_instead_of_graveyard);
         let Some(payload) = self.state.stack_payloads.remove(&item.id) else {
             return (format!("resolved stack entry {}", item.id), outcomes);
         };
@@ -1607,16 +1803,26 @@ impl GameEngine {
         }
 
         if matches!(item.kind, StackItemKind::Spell { .. }) {
+            let dest_zone = resolve_nonpermanent_zone(exile_instead);
+            let dest_owner = if dest_zone == ZoneKind::Exile {
+                None
+            } else {
+                Some(payload.owner)
+            };
             let _ = self.move_object_between_zones(
                 payload.source,
                 ZoneKind::Stack,
                 None,
-                ZoneKind::Graveyard,
-                Some(payload.owner),
+                dest_zone,
+                dest_owner,
             );
         }
 
-        (format!("resolved {}", payload.name), outcomes)
+        if exile_instead && matches!(item.kind, StackItemKind::Spell { .. }) {
+            (format!("resolved {} (exiled)", payload.name), outcomes)
+        } else {
+            (format!("resolved {}", payload.name), outcomes)
+        }
     }
 
     fn check_play_land(&self, player: PlayerId, object_id: ObjectId) -> ActionLegality {
@@ -1710,7 +1916,16 @@ impl GameEngine {
         if meta.kind == CardKind::Land {
             return ActionLegality::Illegal(IllegalityReason::WrongPhaseForSorcerySpeed);
         }
-        if meta.timing == SpellTiming::Sorcery && !self.is_sorcery_speed_window(player) {
+        let from_zone = if from_command_zone {
+            ZoneKind::Command
+        } else {
+            ZoneKind::Hand
+        };
+        let effective = self.effective_as_though_for_cast(player, object_id, from_zone);
+        if meta.timing == SpellTiming::Sorcery
+            && !effective.allow_instant_speed
+            && !self.is_sorcery_speed_window(player)
+        {
             return ActionLegality::Illegal(IllegalityReason::WrongPhaseForSorcerySpeed);
         }
         if !self.targets_are_valid(player, meta.target_requirement, targets) {
@@ -1726,10 +1941,13 @@ impl GameEngine {
             0
         };
         let total_cost = meta.mana_cost.with_additional_generic(tax);
-        if pool_can_pay(&pool, &total_cost) {
+        if pool.can_pay_with_filter(&total_cost, effective.mana_spend_filter) {
             return ActionLegality::Legal;
         }
-        if from_command_zone && tax > 0 && pool_can_pay(&pool, &meta.mana_cost) {
+        if from_command_zone
+            && tax > 0
+            && pool.can_pay_with_filter(&meta.mana_cost, effective.mana_spend_filter)
+        {
             return ActionLegality::Illegal(IllegalityReason::CommanderTaxRequired { tax });
         }
 
@@ -1768,7 +1986,7 @@ impl GameEngine {
         let Some(pool) = self.state.game.players.get(&player).map(|p| p.mana_pool) else {
             return ActionLegality::Illegal(IllegalityReason::GameOver);
         };
-        if !pool_can_pay(&pool, &ability.cost) {
+        if !pool.can_pay_with_filter(&ability.cost, ManaSpendFilter::Strict) {
             let (missing_generic, missing_colored) = compute_missing_mana(&pool, &ability.cost);
             return ActionLegality::Illegal(IllegalityReason::InsufficientMana {
                 missing_generic,
@@ -2200,16 +2418,369 @@ impl GameEngine {
         }
     }
 
+    /// Registers an "as though" casting permission for a player.
+    pub fn add_as_though_permission(&mut self, permission: AsThoughCastPermission) {
+        self.state.as_though_permissions.push(permission);
+    }
+
+    /// Removes all "as though" casting permissions scoped specifically to `object_id`.
+    pub fn clear_as_though_permissions_for_object(&mut self, object_id: ObjectId) {
+        self.state
+            .as_though_permissions
+            .retain(|perm| perm.object_id != Some(object_id));
+    }
+
+    /// Removes all "as though" casting permissions granted to `player`.
+    pub fn clear_as_though_permissions_for_player(&mut self, player: PlayerId) {
+        self.state
+            .as_though_permissions
+            .retain(|perm| perm.player != player);
+    }
+
+    /// Aggregates active "as though" casting permissions matching `(player, object_id, from_zone)`.
+    #[must_use]
+    pub fn effective_as_though_for_cast(
+        &self,
+        player: PlayerId,
+        object_id: ObjectId,
+        from_zone: ZoneKind,
+    ) -> EffectiveAsThough {
+        let mut effective = EffectiveAsThough::default();
+        for perm in &self.state.as_though_permissions {
+            if perm.player != player {
+                continue;
+            }
+            if let Some(target_id) = perm.object_id
+                && target_id != object_id
+            {
+                continue;
+            }
+            effective.allow_from_graveyard |= perm.allow_from_graveyard;
+            effective.allow_from_top_of_library |= perm.allow_from_top_of_library;
+            effective.allow_instant_speed |= perm.allow_instant_speed;
+            if perm.mana_spend_filter == ManaSpendFilter::AnyColor {
+                effective.mana_spend_filter = ManaSpendFilter::AnyColor;
+            }
+            if from_zone == ZoneKind::Graveyard && perm.allow_from_graveyard {
+                if perm.resolution_destination
+                    == SpellResolutionDestination::ExileInsteadOfGraveyard
+                {
+                    effective.resolution_destination =
+                        SpellResolutionDestination::ExileInsteadOfGraveyard;
+                }
+                if effective.alternative_cost.is_none() {
+                    effective
+                        .alternative_cost
+                        .clone_from(&perm.alternative_cost);
+                }
+            }
+        }
+        effective
+    }
+
+    /// Computes the ordered CR 601.2f total cost for an [`ExtendedCastRequest`].
+    pub fn compute_cast_cost(
+        &self,
+        player: PlayerId,
+        request: &ExtendedCastRequest,
+    ) -> Result<ComputedTotalCost, IllegalityReason> {
+        let meta = self
+            .state
+            .objects
+            .get(&request.object_id)
+            .ok_or(IllegalityReason::ObjectNotInZone)?;
+        let effective =
+            self.effective_as_though_for_cast(player, request.object_id, request.from_zone);
+        let previous_commander_casts = if request.from_zone == ZoneKind::Command {
+            self.state
+                .game
+                .commander_tracker
+                .casts_from_command_zone(request.object_id)
+        } else {
+            0
+        };
+        let alternative_cost = request
+            .cost_overrides
+            .alternative_cost
+            .clone()
+            .or(effective.alternative_cost);
+        let spend_filter = request
+            .cost_overrides
+            .mana_spend_filter
+            .unwrap_or(effective.mana_spend_filter);
+        let spec = CostPipelineSpec {
+            base_cost: meta.mana_cost.clone(),
+            alternative_cost,
+            additional_costs: request.cost_overrides.additional_costs.clone(),
+            kicker_cost: request.cost_overrides.kicker_cost.clone(),
+            previous_commander_casts,
+            cost_increasers: request.cost_overrides.cost_increasers.clone(),
+            cost_reducers_generic: request.cost_overrides.cost_reducers_generic.clone(),
+            cost_reducers_colored: request.cost_overrides.cost_reducers_colored.clone(),
+            minimum_total_mana: request.cost_overrides.minimum_total_mana,
+            spend_filter,
+        };
+        Ok(compute_total_cost_cr601_2f(&spec, &request.payment_choices))
+    }
+
+    /// Explains whether `player` may legally perform `request` under CR 601.2f and "as though" rules.
+    #[must_use]
+    pub fn explain_extended_cast_legality(
+        &self,
+        player: PlayerId,
+        request: &ExtendedCastRequest,
+    ) -> ActionLegality {
+        if self.winner().is_some() {
+            return ActionLegality::Illegal(IllegalityReason::GameOver);
+        }
+        let Some(player_state) = self.state.game.players.get(&player) else {
+            return ActionLegality::Illegal(IllegalityReason::GameOver);
+        };
+        if player_state.status != PlayerStatus::Active {
+            return ActionLegality::Illegal(IllegalityReason::GameOver);
+        }
+        if self.state.game.priority.holder() != Some(player) {
+            return ActionLegality::Illegal(IllegalityReason::NotYourPriority);
+        }
+
+        let effective =
+            self.effective_as_though_for_cast(player, request.object_id, request.from_zone);
+        let zone_ok = match request.from_zone {
+            ZoneKind::Hand => self
+                .find_zone(ZoneKind::Hand, Some(player))
+                .is_some_and(|z| z.contains(request.object_id)),
+            ZoneKind::Command => self
+                .find_zone(ZoneKind::Command, None)
+                .is_some_and(|z| z.contains(request.object_id)),
+            ZoneKind::Graveyard => {
+                effective.allow_from_graveyard
+                    && self
+                        .find_zone(ZoneKind::Graveyard, Some(player))
+                        .is_some_and(|z| z.contains(request.object_id))
+            }
+            ZoneKind::Library => {
+                effective.allow_from_top_of_library
+                    && self
+                        .find_zone(ZoneKind::Library, Some(player))
+                        .is_some_and(|z| z.objects().last() == Some(&request.object_id))
+            }
+            _ => false,
+        };
+        if !zone_ok {
+            return ActionLegality::Illegal(IllegalityReason::ObjectNotInZone);
+        }
+
+        let Some(meta) = self.state.objects.get(&request.object_id) else {
+            return ActionLegality::Illegal(IllegalityReason::ObjectNotInZone);
+        };
+        if request.from_zone == ZoneKind::Command && meta.owner != player {
+            return ActionLegality::Illegal(IllegalityReason::NotController);
+        }
+        if meta.kind == CardKind::Land {
+            return ActionLegality::Illegal(IllegalityReason::WrongPhaseForSorcerySpeed);
+        }
+        if meta.timing == SpellTiming::Sorcery
+            && !effective.allow_instant_speed
+            && !self.is_sorcery_speed_window(player)
+        {
+            return ActionLegality::Illegal(IllegalityReason::WrongPhaseForSorcerySpeed);
+        }
+        if !self.targets_are_valid(player, meta.target_requirement, &request.targets) {
+            return ActionLegality::Illegal(IllegalityReason::InvalidTarget);
+        }
+
+        let computed = match self.compute_cast_cost(player, request) {
+            Ok(c) => c,
+            Err(reason) => return ActionLegality::Illegal(reason),
+        };
+        if i64::from(player_state.life) < i64::from(computed.life_payment_required) {
+            return ActionLegality::Illegal(IllegalityReason::InsufficientMana {
+                missing_generic: computed.life_payment_required,
+                missing_colored: BTreeMap::new(),
+            });
+        }
+        if player_state
+            .mana_pool
+            .can_pay_with_filter(&computed.total_mana_cost, computed.spend_filter)
+        {
+            return ActionLegality::Legal;
+        }
+        if request.from_zone == ZoneKind::Command
+            && computed.commander_tax > 0
+            && player_state
+                .mana_pool
+                .can_pay_with_filter(&meta.mana_cost, computed.spend_filter)
+        {
+            return ActionLegality::Illegal(IllegalityReason::CommanderTaxRequired {
+                tax: computed.commander_tax,
+            });
+        }
+        let (missing_generic, missing_colored) =
+            compute_missing_mana(&player_state.mana_pool, &computed.total_mana_cost);
+        ActionLegality::Illegal(IllegalityReason::InsufficientMana {
+            missing_generic,
+            missing_colored,
+        })
+    }
+
+    /// Validates and executes an [`ExtendedCastRequest`] using CR 601.2f cost calculation
+    /// and active "as though" casting permissions.
+    pub fn apply_extended_cast(
+        &mut self,
+        player: PlayerId,
+        request: ExtendedCastRequest,
+    ) -> Result<(ActionResult, ComputedTotalCost), IllegalityReason> {
+        if let ActionLegality::Illegal(reason) =
+            self.explain_extended_cast_legality(player, &request)
+        {
+            return Err(reason);
+        }
+        let meta = self
+            .state
+            .objects
+            .get(&request.object_id)
+            .cloned()
+            .ok_or(IllegalityReason::ObjectNotInZone)?;
+        let effective =
+            self.effective_as_though_for_cast(player, request.object_id, request.from_zone);
+        let computed = self.compute_cast_cost(player, &request)?;
+
+        let auto_pay_policy = self.state.game.mana_auto_payment;
+        if let Some(pstate) = self.state.game.players.get_mut(&player) {
+            let mut working_pool = pstate.mana_pool;
+            working_pool
+                .spend_cost_with_policy(
+                    &computed.total_mana_cost,
+                    auto_pay_policy,
+                    computed.spend_filter,
+                )
+                .map_err(|err| mana_error_to_illegality(&err))?;
+            let life_loss = i32::try_from(computed.life_payment_required).unwrap_or(i32::MAX);
+            pstate.life = pstate.life.saturating_sub(life_loss);
+            pstate.mana_pool = working_pool;
+        }
+
+        let from_owner = match request.from_zone {
+            ZoneKind::Hand | ZoneKind::Graveyard | ZoneKind::Library => Some(player),
+            _ => None,
+        };
+        if request.from_zone == ZoneKind::Command {
+            let _ = self
+                .state
+                .game
+                .commander_tracker
+                .record_cast_from_command_zone(request.object_id);
+        }
+        let _ = self.move_object_between_zones(
+            request.object_id,
+            request.from_zone,
+            from_owner,
+            ZoneKind::Stack,
+            None,
+        );
+
+        let stack_item_id = self.alloc_stack_item_id();
+        let mut permanent_meta = if meta.kind.is_permanent() {
+            let mut cloned = meta.clone();
+            cloned.controller = player;
+            cloned.summoning_sickness = SummoningSickness::Sick;
+            Some(cloned)
+        } else {
+            None
+        };
+        if let Some(ref mut perm_meta) = permanent_meta
+            && perm_meta.commander_status == CommanderStatus::Commander
+        {
+            self.ensure_commander_replacement(perm_meta.object_id);
+        }
+        let used_flash = meta.timing == SpellTiming::Sorcery
+            && effective.allow_instant_speed
+            && !self.is_sorcery_speed_window(player);
+        let used_any_color = computed.spend_filter == ManaSpendFilter::AnyColor;
+        self.state.game.stack.push_with_metadata(
+            StackItem {
+                id: stack_item_id,
+                kind: StackItemKind::Spell {
+                    object_id: request.object_id,
+                    controller: player,
+                    card_def_id: meta.card_def_id.clone(),
+                },
+            },
+            AsThoughCastMetadata {
+                source_zone: Some(request.from_zone),
+                exile_instead_of_graveyard: effective.exile_instead_of_graveyard(),
+                used_flash_override: used_flash,
+                used_any_color_mana: used_any_color,
+            },
+        );
+        let _ = self.state.stack_payloads.insert(
+            stack_item_id,
+            SpellStackPayload {
+                source: request.object_id,
+                controller: player,
+                owner: meta.owner,
+                name: meta.name.clone(),
+                targets: request.targets.clone(),
+                effect: meta.spell_effect.clone(),
+                enters_as_permanent: permanent_meta,
+            },
+        );
+        self.state.game.priority.record_action();
+
+        let mut spawned_triggers = Vec::new();
+        if !self.state.pending_triggers.is_empty() {
+            let pending = std::mem::take(&mut self.state.pending_triggers);
+            let active = self.state.game.turn_order.active_player();
+            spawned_triggers = push_triggers_apnap(
+                &mut self.state.game.stack,
+                &self.state.game.turn_order,
+                active,
+                pending,
+                &mut self.state.next_stack_item_id,
+            );
+        }
+
+        let (sba_actions, replacement_outcomes) = self.run_sba_with_replacements();
+        let summary = format!(
+            "{player} cast {} from {} (mv={}, exile_rep={})",
+            meta.name,
+            request.from_zone,
+            computed.mana_value_locked,
+            effective.exile_instead_of_graveyard()
+        );
+        let record = ActionRecord {
+            sequence: self.state.next_sequence,
+            turn_number: self.state.game.turn_order.turn_number(),
+            phase: self.state.game.phase,
+            player,
+            action: GameAction::CastSpell {
+                object_id: request.object_id,
+                targets: request.targets,
+                from_command_zone: request.from_zone == ZoneKind::Command,
+            },
+            summary,
+        };
+        self.state.next_sequence = self.state.next_sequence.saturating_add(1);
+        self.state.action_log.push(record.clone());
+
+        Ok((
+            ActionResult {
+                record,
+                spawned_triggers,
+                sba_actions,
+                replacement_outcomes,
+                combat_summary: None,
+                game_over_winner: self.winner(),
+            },
+            computed,
+        ))
+    }
+
     fn alloc_stack_item_id(&mut self) -> ObjectId {
         let id = ObjectId(self.state.next_stack_item_id);
         self.state.next_stack_item_id = self.state.next_stack_item_id.saturating_add(1);
         id
     }
-}
-
-fn pool_can_pay(pool: &ManaPool, cost: &ManaCost) -> bool {
-    let mut working = *pool;
-    working.spend_cost(cost).is_ok()
 }
 
 fn mana_error_to_illegality(err: &ManaError) -> IllegalityReason {
@@ -2233,12 +2804,12 @@ fn mana_error_to_illegality(err: &ManaError) -> IllegalityReason {
             missing_generic: required.saturating_sub(available),
             missing_colored: BTreeMap::new(),
         },
-        ManaError::InsufficientHybrid { .. } | ManaError::Overflow => {
-            IllegalityReason::InsufficientMana {
-                missing_generic: 1,
-                missing_colored: BTreeMap::new(),
-            }
-        }
+        ManaError::InsufficientHybrid { .. }
+        | ManaError::Overflow
+        | ManaError::ManualPaymentRequired => IllegalityReason::InsufficientMana {
+            missing_generic: 1,
+            missing_colored: BTreeMap::new(),
+        },
     }
 }
 
@@ -2296,4 +2867,520 @@ fn target_label(target: ActionTarget) -> String {
         ActionTarget::Permanent(id) => format!("target {id}"),
         ActionTarget::StackItem(idx) => format!("stack #{idx}"),
     }
+}
+
+/// Typed denial reason returned by [`evaluate_playable_ability`] (CR 602.2 / CR 601.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AbilityPlayableBlocker {
+    /// The game has already ended or the activating player is absent.
+    GameOver,
+    /// Source permanent is not on the battlefield.
+    NotOnBattlefield,
+    /// Activating player does not control the source permanent.
+    NotController,
+    /// Requested ability id does not exist on the source permanent.
+    UnknownAbility,
+    /// Sorcery-speed non-mana ability cannot be activated in this window.
+    WrongTimingForSorcerySpeed,
+    /// Source is already tapped but the ability requires `{T}`.
+    AlreadyTapped,
+    /// Source is already untapped but the ability requires `{Q}` (untap).
+    AlreadyUntapped,
+    /// Source creature has summoning sickness without haste for a tap/untap cost.
+    SummoningSickness,
+    /// Per-turn activation cap has already been reached (CR 602.5b).
+    ActivationLimitReached {
+        /// Number of activations already used this turn.
+        used: u32,
+        /// Maximum activations permitted per turn.
+        limit: u32,
+    },
+    /// Supplied targets do not satisfy the ability's targeting requirement.
+    InvalidTargets,
+    /// Available mana pool cannot pay the activation mana cost.
+    InsufficientMana {
+        /// Missing generic or colorless mana total.
+        missing_generic: u32,
+        /// Missing colored mana per color.
+        missing_colored: BTreeMap<Color, u32>,
+    },
+}
+
+/// Tap/untap symbol requirement on an activated ability cost (CR 602.2b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TapCostKind {
+    /// Neither `{T}` nor `{Q}` required.
+    #[default]
+    None,
+    /// Requires tapping an untapped permanent (`{T}`).
+    Tap,
+    /// Requires untapping a tapped permanent (`{Q}`).
+    Untap,
+}
+
+/// Activation timing profile including CR 605.1a mana-ability exemption.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AbilityTimingKind {
+    /// Sorcery-speed activation (own main phase, empty stack).
+    #[default]
+    Sorcery,
+    /// Instant-speed activation whenever the player has priority.
+    Instant,
+    /// Mana ability (CR 605.1a); bypasses sorcery-speed timing locks.
+    ManaAbility,
+}
+
+/// Zone/control state of an activated ability's source permanent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceControlStatus {
+    /// Source is on the battlefield and controlled by the activating player.
+    #[default]
+    ControlledOnBattlefield,
+    /// Source is on the battlefield but controlled by another player.
+    OpponentControlled,
+    /// Source is not on the battlefield.
+    NotOnBattlefield,
+}
+
+/// Requirement profile for evaluating whether an activated ability is playable (CR 602.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivatedAbilityRequirements {
+    /// Activation timing speed or mana-ability exemption.
+    pub timing: AbilityTimingKind,
+    /// Optional `{T}` or `{Q}` symbol cost requirement.
+    pub tap_cost: TapCostKind,
+    /// Mana cost required to activate.
+    pub mana_cost: ManaCost,
+    /// Target validation rule.
+    pub target_requirement: TargetRequirement,
+    /// Activations already used during the current turn.
+    pub activations_used_this_turn: u32,
+    /// Optional per-turn activation limit (for example `Some(1)` for "once each turn").
+    pub activation_limit_per_turn: Option<u32>,
+    /// Whether the source is currently a creature (subject to CR 302.6 summoning sickness).
+    pub is_creature: bool,
+    /// Current tapped/untapped state of the source permanent.
+    pub tap_state: TapState,
+    /// Current summoning sickness state of the source permanent.
+    pub summoning_sickness: SummoningSickness,
+    /// Whether the source currently has haste.
+    pub has_haste: bool,
+}
+
+/// State context passed into [`evaluate_playable_ability`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayableAbilityContext {
+    /// Whether the game is over or the player is unavailable.
+    pub game_over: bool,
+    /// Source battlefield and controller status.
+    pub source_status: SourceControlStatus,
+    /// Whether the requested ability definition exists on the source.
+    pub ability_exists: bool,
+    /// Open activation speed window (`Sorcery` when own main + empty stack, else `Instant`).
+    pub timing_window: SpellTiming,
+    /// Whether the supplied targets satisfy the requirement.
+    pub targets_valid: bool,
+    /// Mana currently available to spend.
+    pub mana_pool: ManaPool,
+    /// Spend filter applied to `mana_cost`.
+    pub spend_filter: ManaSpendFilter,
+}
+
+/// Deterministic CR 602.2 / CR 601.3 playable-ability query result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayableAbilityReport {
+    /// `true` iff `blockers` is empty.
+    pub playable: bool,
+    /// All detected blockers collected in deterministic check order.
+    pub blockers: Vec<AbilityPlayableBlocker>,
+}
+
+/// Evaluates whether an activated ability is legally playable under CR 602.2 and CR 601.3.
+///
+/// Collects all blockers deterministically instead of short-circuiting on the first failure.
+#[must_use]
+pub fn evaluate_playable_ability(
+    ctx: &PlayableAbilityContext,
+    req: &ActivatedAbilityRequirements,
+) -> PlayableAbilityReport {
+    let mut blockers = Vec::new();
+    if ctx.game_over {
+        blockers.push(AbilityPlayableBlocker::GameOver);
+    }
+    match ctx.source_status {
+        SourceControlStatus::NotOnBattlefield => {
+            blockers.push(AbilityPlayableBlocker::NotOnBattlefield);
+        }
+        SourceControlStatus::OpponentControlled => {
+            blockers.push(AbilityPlayableBlocker::NotController);
+            if !ctx.ability_exists {
+                blockers.push(AbilityPlayableBlocker::UnknownAbility);
+            }
+        }
+        SourceControlStatus::ControlledOnBattlefield => {
+            if !ctx.ability_exists {
+                blockers.push(AbilityPlayableBlocker::UnknownAbility);
+            }
+        }
+    }
+
+    if req.timing == AbilityTimingKind::Sorcery && ctx.timing_window != SpellTiming::Sorcery {
+        blockers.push(AbilityPlayableBlocker::WrongTimingForSorcerySpeed);
+    }
+
+    if req.tap_cost == TapCostKind::Tap && req.tap_state == TapState::Tapped {
+        blockers.push(AbilityPlayableBlocker::AlreadyTapped);
+    }
+    if req.tap_cost == TapCostKind::Untap && req.tap_state == TapState::Untapped {
+        blockers.push(AbilityPlayableBlocker::AlreadyUntapped);
+    }
+    if req.tap_cost != TapCostKind::None
+        && req.is_creature
+        && req.summoning_sickness == SummoningSickness::Sick
+        && !req.has_haste
+    {
+        blockers.push(AbilityPlayableBlocker::SummoningSickness);
+    }
+
+    if let Some(limit) = req.activation_limit_per_turn
+        && req.activations_used_this_turn >= limit
+    {
+        blockers.push(AbilityPlayableBlocker::ActivationLimitReached {
+            used: req.activations_used_this_turn,
+            limit,
+        });
+    }
+
+    if !ctx.targets_valid {
+        blockers.push(AbilityPlayableBlocker::InvalidTargets);
+    }
+
+    if !ctx
+        .mana_pool
+        .can_pay_with_filter(&req.mana_cost, ctx.spend_filter)
+    {
+        let (missing_generic, missing_colored) =
+            compute_missing_mana(&ctx.mana_pool, &req.mana_cost);
+        blockers.push(AbilityPlayableBlocker::InsufficientMana {
+            missing_generic,
+            missing_colored,
+        });
+    }
+
+    PlayableAbilityReport {
+        playable: blockers.is_empty(),
+        blockers,
+    }
+}
+
+impl GameEngine {
+    /// Queries live engine state to determine whether `player` can legally activate
+    /// `ability_id` on `source` with `targets` (CR 602.2 / CR 601.3).
+    ///
+    /// Supply `overrides` to describe `{T}`/`{Q}` costs, mana-ability exemption, or
+    /// per-turn activation limits not carried directly on [`ActivatedAbilityDef`].
+    #[must_use]
+    pub fn query_playable_ability(
+        &self,
+        player: PlayerId,
+        source: ObjectId,
+        ability_id: AbilityId,
+        targets: &[ActionTarget],
+        overrides: Option<ActivatedAbilityRequirements>,
+    ) -> PlayableAbilityReport {
+        let player_state = self.state.game.players.get(&player);
+        let perm = self.state.game.permanents.get(&source);
+        let meta = self.state.objects.get(&source);
+        let ability = meta.and_then(|m| m.abilities.iter().find(|ab| ab.id == ability_id));
+
+        let req = match overrides {
+            Some(mut custom) => {
+                if let Some(p) = perm {
+                    custom.tap_state = p.tapped_state;
+                }
+                if let Some(m) = meta {
+                    custom.is_creature = m.kind == CardKind::Creature;
+                    custom.summoning_sickness = m.summoning_sickness;
+                    custom.has_haste = m.keywords.contains(&KeywordAbility::Haste);
+                }
+                custom
+            }
+            None => ActivatedAbilityRequirements {
+                timing: match ability.map(|ab| ab.timing) {
+                    Some(SpellTiming::Sorcery) => AbilityTimingKind::Sorcery,
+                    _ => AbilityTimingKind::Instant,
+                },
+                tap_cost: TapCostKind::None,
+                mana_cost: ability.map_or_else(ManaCost::default, |ab| ab.cost.clone()),
+                target_requirement: ability
+                    .map_or(TargetRequirement::None, |ab| ab.target_requirement),
+                activations_used_this_turn: 0,
+                activation_limit_per_turn: None,
+                is_creature: meta.is_some_and(|m| m.kind == CardKind::Creature),
+                tap_state: perm.map_or(TapState::Untapped, |p| p.tapped_state),
+                summoning_sickness: meta.map_or(SummoningSickness::Ready, |m| m.summoning_sickness),
+                has_haste: meta.is_some_and(|m| m.keywords.contains(&KeywordAbility::Haste)),
+            },
+        };
+
+        let source_status = match perm {
+            None => SourceControlStatus::NotOnBattlefield,
+            Some(p) if p.controller == player => SourceControlStatus::ControlledOnBattlefield,
+            Some(_) => SourceControlStatus::OpponentControlled,
+        };
+        let targets_valid = self.targets_are_valid(player, req.target_requirement, targets);
+        let ctx = PlayableAbilityContext {
+            game_over: player_state.is_none(),
+            source_status,
+            ability_exists: ability.is_some(),
+            timing_window: if self.is_sorcery_speed_window(player) {
+                SpellTiming::Sorcery
+            } else {
+                SpellTiming::Instant
+            },
+            targets_valid,
+            mana_pool: player_state.map_or_else(ManaPool::new, |p| p.mana_pool),
+            spend_filter: ManaSpendFilter::Strict,
+        };
+        evaluate_playable_ability(&ctx, &req)
+    }
+}
+
+/// One selectable mode inside a CR 700.2 modal spell or ability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpellModeDef {
+    /// Zero-based printed mode index.
+    pub index: usize,
+    /// Human-readable mode label.
+    pub label: String,
+    /// Target requirement for this mode.
+    pub target_requirement: TargetRequirement,
+    /// Deterministic resolution effect for this mode.
+    pub effect: AbilityEffectKind,
+}
+
+/// Modal spell specification supporting `Choose one`, `Choose two`, distinct-mode checks,
+/// Entwine (CR 702.42), and Escalate (CR 702.120).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModalSpellSpec {
+    /// Minimum modes required (for example `1` for "Choose one").
+    pub min_modes: usize,
+    /// Maximum modes permitted without Entwine/Escalate (for example `1` or `2`).
+    pub max_modes: usize,
+    /// Whether the same mode may be selected more than once (CR 700.2d).
+    pub allow_duplicate_modes: bool,
+    /// Optional Entwine cost; paying it requires selecting every mode (CR 702.42).
+    pub entwine_extra_cost: Option<ManaCost>,
+    /// Optional Escalate cost paid once per mode beyond `min_modes` (CR 702.120).
+    pub escalate_per_extra_mode: Option<ManaCost>,
+    /// Ordered list of printed modes.
+    pub modes: Vec<SpellModeDef>,
+}
+
+/// Player selection submitted for CR 700.2 modal spell casting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModalChoiceSelection {
+    /// Chosen zero-based mode indices.
+    pub chosen_indices: Vec<usize>,
+    /// Whether the player elects to pay Entwine.
+    pub entwine_paid: bool,
+    /// Number of Escalate payments committed.
+    pub escalate_count: u32,
+    /// Mana pool available to pay Entwine/Escalate extra costs.
+    pub available_mana: ManaPool,
+    /// Mana spend filter active for extra mode costs.
+    pub spend_filter: ManaSpendFilter,
+}
+
+/// Typed validation errors emitted by [`validate_and_execute_modal_choice`] (CR 700.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModalChoiceError {
+    /// Modal spell specification contains zero mode definitions.
+    EmptyModeDefinitions,
+    /// Fewer modes were chosen than the spell requires.
+    TooFewModes {
+        /// Number of modes supplied.
+        chosen: usize,
+        /// Minimum required modes.
+        min_required: usize,
+    },
+    /// More modes were chosen than the spell allows.
+    TooManyModes {
+        /// Number of modes supplied.
+        chosen: usize,
+        /// Maximum allowed modes.
+        max_allowed: usize,
+    },
+    /// A chosen index is outside `0..modes.len()`.
+    ModeOutOfRange {
+        /// Invalid mode index.
+        mode_index: usize,
+        /// Total available modes.
+        mode_count: usize,
+    },
+    /// Same mode was chosen twice when duplicates are disallowed (CR 700.2d).
+    DuplicateMode {
+        /// Duplicated mode index.
+        mode_index: usize,
+    },
+    /// Entwine was requested on a spell without Entwine.
+    EntwineNotAvailable,
+    /// Entwine requires choosing all printed modes (CR 702.42a).
+    EntwineMustChooseAll {
+        /// Modes chosen.
+        chosen: usize,
+        /// Total modes required.
+        total: usize,
+    },
+    /// Escalate was requested on a spell without Escalate.
+    EscalateNotAvailable,
+    /// Number of Escalate payments does not match extra modes beyond `min_modes`.
+    EscalateMismatch {
+        /// Escalate payments supplied.
+        paid: u32,
+        /// Extra modes selected beyond `min_modes`.
+        extra_modes: usize,
+    },
+    /// Player could not pay the extra Entwine or Escalate mana cost.
+    InsufficientExtraModeMana {
+        /// Missing generic or colorless mana total.
+        missing_generic: u32,
+        /// Missing colored mana per color.
+        missing_colored: BTreeMap<Color, u32>,
+    },
+}
+
+/// Successful CR 700.2 modal spell selection ready for stack resolution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidatedModalExecution {
+    /// Selected modes ordered in canonical printed sequence (CR 608.2c).
+    pub selected_modes: Vec<SpellModeDef>,
+    /// Extra mana cost paid for Entwine or Escalate.
+    pub extra_mana_cost: ManaCost,
+    /// Remaining mana pool after atomically paying `extra_mana_cost`.
+    pub remaining_mana: ManaPool,
+}
+
+/// Validates and atomically executes a CR 700.2 modal spell mode selection,
+/// supporting `Choose one`, `Choose two`, distinct-mode rules, Entwine (CR 702.42),
+/// and Escalate (CR 702.120).
+pub fn validate_and_execute_modal_choice(
+    spec: &ModalSpellSpec,
+    selection: &ModalChoiceSelection,
+) -> Result<ValidatedModalExecution, ModalChoiceError> {
+    let mode_count = spec.modes.len();
+    if mode_count == 0 {
+        return Err(ModalChoiceError::EmptyModeDefinitions);
+    }
+
+    if selection.entwine_paid && spec.entwine_extra_cost.is_none() {
+        return Err(ModalChoiceError::EntwineNotAvailable);
+    }
+    if selection.escalate_count > 0 && spec.escalate_per_extra_mode.is_none() {
+        return Err(ModalChoiceError::EscalateNotAvailable);
+    }
+
+    let chosen_len = selection.chosen_indices.len();
+    if selection.entwine_paid {
+        if chosen_len != mode_count {
+            return Err(ModalChoiceError::EntwineMustChooseAll {
+                chosen: chosen_len,
+                total: mode_count,
+            });
+        }
+    } else if spec.escalate_per_extra_mode.is_some() {
+        if chosen_len < spec.min_modes {
+            return Err(ModalChoiceError::TooFewModes {
+                chosen: chosen_len,
+                min_required: spec.min_modes,
+            });
+        }
+        if chosen_len > mode_count && !spec.allow_duplicate_modes {
+            return Err(ModalChoiceError::TooManyModes {
+                chosen: chosen_len,
+                max_allowed: mode_count,
+            });
+        }
+        let extra_modes = chosen_len - spec.min_modes;
+        if selection.escalate_count as usize != extra_modes {
+            return Err(ModalChoiceError::EscalateMismatch {
+                paid: selection.escalate_count,
+                extra_modes,
+            });
+        }
+    } else {
+        if chosen_len < spec.min_modes {
+            return Err(ModalChoiceError::TooFewModes {
+                chosen: chosen_len,
+                min_required: spec.min_modes,
+            });
+        }
+        if chosen_len > spec.max_modes {
+            return Err(ModalChoiceError::TooManyModes {
+                chosen: chosen_len,
+                max_allowed: spec.max_modes,
+            });
+        }
+    }
+
+    let mut seen = BTreeSet::new();
+    let mut picked_positions = Vec::with_capacity(chosen_len);
+    for &idx in &selection.chosen_indices {
+        if idx >= mode_count {
+            return Err(ModalChoiceError::ModeOutOfRange {
+                mode_index: idx,
+                mode_count,
+            });
+        }
+        if !spec.allow_duplicate_modes && !seen.insert(idx) {
+            return Err(ModalChoiceError::DuplicateMode { mode_index: idx });
+        }
+        picked_positions.push(idx);
+    }
+
+    let mut extra_symbols = Vec::new();
+    if selection.entwine_paid
+        && let Some(ref cost) = spec.entwine_extra_cost
+    {
+        extra_symbols.extend_from_slice(&cost.symbols);
+    }
+    if selection.escalate_count > 0
+        && let Some(ref cost) = spec.escalate_per_extra_mode
+    {
+        for _ in 0..selection.escalate_count {
+            extra_symbols.extend_from_slice(&cost.symbols);
+        }
+    }
+    let extra_mana_cost = ManaCost::new(extra_symbols);
+
+    let mut remaining_mana = selection.available_mana;
+    if remaining_mana
+        .spend_cost_with_filter(&extra_mana_cost, selection.spend_filter)
+        .is_err()
+    {
+        let (missing_generic, missing_colored) =
+            compute_missing_mana(&selection.available_mana, &extra_mana_cost);
+        return Err(ModalChoiceError::InsufficientExtraModeMana {
+            missing_generic,
+            missing_colored,
+        });
+    }
+
+    // Resolve modes in printed ascending order (CR 608.2c).
+    picked_positions.sort_unstable();
+    let selected_modes = picked_positions
+        .into_iter()
+        .map(|pos| spec.modes[pos].clone())
+        .collect();
+
+    Ok(ValidatedModalExecution {
+        selected_modes,
+        extra_mana_cost,
+        remaining_mana,
+    })
 }
