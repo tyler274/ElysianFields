@@ -138,9 +138,22 @@ pub fn run_render_domain(cfg: &RenderDomainConfig) -> Result<RenderDomainReport,
     let mut failed_scene_count = 0_usize;
 
     for report in &suite.scene_reports {
-        min_psnr_db = min_psnr_db.min(report.metrics.psnr_db);
-        min_ssim = min_ssim.min(report.metrics.ssim);
-        max_perceptual_edge_err = max_perceptual_edge_err.max(report.metrics.perceptual_edge_err);
+        if report.metrics.psnr_db.is_finite() {
+            min_psnr_db = min_psnr_db.min(report.metrics.psnr_db);
+        } else {
+            nan_or_inf_count = nan_or_inf_count.saturating_add(1);
+        }
+        if report.metrics.ssim.is_finite() {
+            min_ssim = min_ssim.min(report.metrics.ssim);
+        } else {
+            nan_or_inf_count = nan_or_inf_count.saturating_add(1);
+        }
+        if report.metrics.perceptual_edge_err.is_finite() {
+            max_perceptual_edge_err =
+                max_perceptual_edge_err.max(report.metrics.perceptual_edge_err);
+        } else {
+            nan_or_inf_count = nan_or_inf_count.saturating_add(1);
+        }
         nan_or_inf_count = nan_or_inf_count.saturating_add(report.metrics.nan_or_inf_count);
         if !report.passed {
             failed_scene_count = failed_scene_count.saturating_add(1);
@@ -153,7 +166,11 @@ pub fn run_render_domain(cfg: &RenderDomainConfig) -> Result<RenderDomainReport,
         min_ssim = 0.0;
     }
     if let Some(injected_psnr) = cfg.injected_psnr_override_db {
-        min_psnr_db = min_psnr_db.min(injected_psnr);
+        if injected_psnr.is_finite() {
+            min_psnr_db = min_psnr_db.min(injected_psnr);
+        } else {
+            nan_or_inf_count = nan_or_inf_count.saturating_add(1);
+        }
     }
     if let Some(injected_non_finite) = cfg.injected_nan_or_inf_count {
         nan_or_inf_count = nan_or_inf_count.saturating_add(injected_non_finite);
@@ -192,12 +209,16 @@ pub fn run_render_domain(cfg: &RenderDomainConfig) -> Result<RenderDomainReport,
     checks_total += 1;
     let psnr_budget_ok = cfg
         .injected_psnr_override_db
-        .is_none_or(|p| p >= cfg.golden_probe_threshold.min_psnr_db);
-    if suite.passed && failed_scene_count == 0 && psnr_budget_ok {
+        .is_none_or(|p| p.is_finite() && p >= cfg.golden_probe_threshold.min_psnr_db);
+    let non_empty_scenes = !suite.scene_reports.is_empty();
+    if suite.passed && non_empty_scenes && failed_scene_count == 0 && psnr_budget_ok {
         checks_passed += 1;
     } else {
-        let delta = failed_scene_count.max(usize::from(!psnr_budget_ok));
+        let delta = failed_scene_count.max(usize::from(!psnr_budget_ok || !non_empty_scenes));
         regression_delta_count = regression_delta_count.saturating_add(delta);
+        if !non_empty_scenes {
+            failure_reasons.push("render suite returned zero scene comparisons".to_owned());
+        }
         if !psnr_budget_ok {
             failure_reasons.push(format!(
                 "render PSNR {min_psnr_db:.2} dB below threshold {:.2} dB",

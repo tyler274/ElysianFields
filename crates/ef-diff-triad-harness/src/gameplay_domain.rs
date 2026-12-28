@@ -13,6 +13,9 @@ use serde_json::json;
 use crate::DiffTriadError;
 use crate::report::{DomainStatus, Fnv1a64, TriadDomainKind, TriadDomainSummary};
 
+/// Hard ceiling on `loop_guard_max_steps` preventing unbounded runaway-sequence allocations.
+const MAX_LOOP_GUARD_STEPS: usize = 4_096;
+
 /// Configuration for the gameplay/rules differential verification domain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameplayDomainConfig {
@@ -145,25 +148,37 @@ pub fn run_gameplay_domain(
     let xmage = run_xmage_log_oracle_showcase_result()?;
     let (rfc6901_ok, rfc6901_deltas) = run_rfc6901_diff_probe();
 
-    let mandatory_loop =
-        evaluate_mandatory_loop_guard(&[0x11, 0x22, 0x33, 0x22], false, cfg.loop_guard_max_steps);
-    let optional_loop =
-        evaluate_mandatory_loop_guard(&[0x11, 0x22, 0x33, 0x22], true, cfg.loop_guard_max_steps);
-    let runaway_seq: Vec<u64> = (0..=(cfg.loop_guard_max_steps as u64)).collect();
-    let step_cap = evaluate_mandatory_loop_guard(&runaway_seq, false, cfg.loop_guard_max_steps);
-    let loop_guard_verified = matches!(
-        mandatory_loop,
-        LoopGuardOutcome::DrawByLoop {
-            cycle_start: 1,
-            repeat_at: 3
-        }
-    ) && matches!(
-        optional_loop,
-        LoopGuardOutcome::OptionalExitAvailable {
-            cycle_start: 1,
-            repeat_at: 3
-        }
-    ) && matches!(step_cap, LoopGuardOutcome::StepCapExceeded { .. });
+    let loop_guard_verified = if cfg.loop_guard_max_steps == 0
+        || cfg.loop_guard_max_steps > MAX_LOOP_GUARD_STEPS
+    {
+        false
+    } else {
+        let mandatory_loop = evaluate_mandatory_loop_guard(
+            &[0x11, 0x22, 0x33, 0x22],
+            false,
+            cfg.loop_guard_max_steps,
+        );
+        let optional_loop = evaluate_mandatory_loop_guard(
+            &[0x11, 0x22, 0x33, 0x22],
+            true,
+            cfg.loop_guard_max_steps,
+        );
+        let runaway_seq: Vec<u64> = (0..=(cfg.loop_guard_max_steps as u64)).collect();
+        let step_cap = evaluate_mandatory_loop_guard(&runaway_seq, false, cfg.loop_guard_max_steps);
+        matches!(
+            mandatory_loop,
+            LoopGuardOutcome::DrawByLoop {
+                cycle_start: 1,
+                repeat_at: 3
+            }
+        ) && matches!(
+            optional_loop,
+            LoopGuardOutcome::OptionalExitAvailable {
+                cycle_start: 1,
+                repeat_at: 3
+            }
+        ) && matches!(step_cap, LoopGuardOutcome::StepCapExceeded { .. })
+    };
 
     let mut checks_total = 0_usize;
     let mut checks_passed = 0_usize;

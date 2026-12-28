@@ -2,12 +2,19 @@
 //! Static Bevy archetype ECS concurrent and residual-conflict verifier backed by
 //! formal archetype ECS operational semantics and type-and-effect invariants.
 
+pub mod archetype_and_invariant_bounds;
 pub mod audits;
 pub mod model;
 pub mod verifier;
 
 use serde::{Deserialize, Serialize};
 
+pub use archetype_and_invariant_bounds::{
+    ArchetypeSlotState, DEFAULT_MAX_ARCHETYPE_ENTITIES, ECS_VERIFIER_BOUNDS_KANI_HARNESS_COUNT,
+    EcsVerifierBoundsError, INITIAL_ENTITY_GENERATION, InvariantCheckAccounting, InvariantOutcome,
+    MAX_ARCHETYPE_ENTITIES, MIN_ARCHETYPE_ENTITIES, clamp_archetype_capacity, clamp_u64,
+    next_entity_generation_checked, validate_archetype_entity_count, validate_invariant_accounting,
+};
 pub use audits::{build_ef_render_graph_schedule, build_live_client_loop_schedule};
 pub use model::{
     ArchetypeId, BevyEcsProbeSummary, ConflictKind, ConflictReport, DeferredEventKind,
@@ -30,7 +37,7 @@ pub struct EcsVerifierShowcaseReport {
     pub synthetic_residual_conflict_probe: ScheduleVerificationReport,
     /// Whether both production-modeled schedules passed with zero conflicts and verified waves.
     pub all_production_audits_sound: bool,
-    /// Whether the negative residual-conflict probe caught the injected `R ∩ D != ∅` hazard.
+    /// Whether the negative residual-conflict probe caught the injected `R & D != empty` hazard.
     pub residual_detector_verified: bool,
     /// Deterministic FNV-1a 64-bit digest summarizing the full showcase report.
     pub report_digest: u64,
@@ -39,7 +46,7 @@ pub struct EcsVerifierShowcaseReport {
 /// Run the deterministic static ECS verifier showcase covering:
 /// 1. The 6-stage `EfRenderGraph` schedule audit.
 /// 2. The 10-screen `ef-live-client-loop` FSM schedule audit.
-/// 3. A negative residual-conflict probe confirming `R ∩ D != ∅` detection and
+/// 3. A negative residual-conflict probe confirming `R & D != empty` detection and
 ///    automatic wave-partition remediation.
 #[must_use]
 pub fn run_ecs_verifier_showcase() -> EcsVerifierShowcaseReport {

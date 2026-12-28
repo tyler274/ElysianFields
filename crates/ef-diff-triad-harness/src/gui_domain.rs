@@ -221,7 +221,9 @@ pub fn run_gui_domain(cfg: &GuiDomainConfig) -> Result<GuiDomainReport, DiffTria
     if wcag_profiles_passed == wcag_profiles_total && !wcag_probe_failed {
         checks_passed += 1;
     } else {
-        let delta = (wcag_profiles_total - wcag_profiles_passed) + usize::from(wcag_probe_failed);
+        let delta = wcag_profiles_total
+            .saturating_sub(wcag_profiles_passed)
+            .saturating_add(usize::from(wcag_probe_failed));
         regression_delta_count = regression_delta_count.saturating_add(delta.max(1));
         failure_reasons.extend(wcag_failures);
     }
