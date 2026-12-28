@@ -251,7 +251,7 @@ fn synthesize_single_card(
                 } else {
                     let joined = options.join("; ");
                     unresolved.push(build_unresolved(
-                        &format!("Choose one — {joined}"),
+                        &format!("Choose one \u{2014} {joined}"),
                         "one or more modal choices require manual lowering",
                         infer_cr_ids(&joined, Some("700.2")),
                         infer_suggested_crates(&joined, Some("ef-mtg-cards")),
@@ -707,6 +707,9 @@ fn parse_create_token(sentence: &str, lower: &str) -> Option<EffectNode> {
         name_parts.join(" ")
     };
 
+    if count == 0 || count > MAX_INLINE_TOKENS {
+        return None;
+    }
     let token_node = EffectNode::CreateToken {
         name,
         power,
@@ -720,11 +723,18 @@ fn parse_create_token(sentence: &str, lower: &str) -> Option<EffectNode> {
     }
 }
 
+/// Upper bound on inline repeated `CreateToken` nodes synthesized from a single sentence.
+const MAX_INLINE_TOKENS: u32 = 100;
+
 fn parse_tax_or_trigger(lower: &str) -> Option<EffectNode> {
     let (effect_part, rest) = lower.split_once(" unless ")?;
     let tax_start = rest.find('{')? + 1;
     let tax_end = rest[tax_start..].find('}')? + tax_start;
-    let generic_tax = rest[tax_start..tax_end].parse::<u32>().ok()?;
+    let tax_str = &rest[tax_start..tax_end];
+    if tax_str.is_empty() || !tax_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let generic_tax = tax_str.parse::<u32>().ok()?;
     let fallback = lower_single_sentence(effect_part.trim(), effect_part.trim())?;
     Some(EffectNode::TaxOrTrigger {
         generic_tax,
@@ -741,7 +751,10 @@ fn extract_word_or_number_between(haystack: &str, prefix: &str, suffix: &str) ->
 
 fn parse_count_word(raw: &str) -> Option<u32> {
     let cleaned = raw.trim().to_ascii_lowercase();
-    if let Ok(n) = cleaned.parse::<u32>() {
+    if !cleaned.is_empty()
+        && cleaned.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(n) = cleaned.parse::<u32>()
+    {
         return Some(n);
     }
     match cleaned.as_str() {

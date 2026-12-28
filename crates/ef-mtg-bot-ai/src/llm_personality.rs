@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use ef_core::spoiler_norm::{contains_gated_spoiler, fold_confusable_ascii};
 use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 
@@ -316,106 +317,77 @@ pub fn is_printable_ascii(text: &str) -> bool {
 }
 
 /// Returns `true` when `text` contains the restricted v4.x frame-narrator spoiler token
-/// in any ASCII casing, including when split by Unicode control characters, zero-width
-/// formatting characters, whitespace, or punctuation separators.
+/// in any casing or obfuscation (delegates to `ef_core::spoiler_norm::contains_gated_spoiler`).
 #[must_use]
 pub fn contains_restricted_spoiler(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let p_len = RESTRICTED_SPOILER_PREFIX.len();
-    let n_len = p_len + RESTRICTED_SPOILER_SUFFIX.len();
-    if bytes.len() < n_len {
-        return false;
-    }
-    if bytes.windows(n_len).any(|w| {
-        w[..p_len].eq_ignore_ascii_case(RESTRICTED_SPOILER_PREFIX)
-            && w[p_len..].eq_ignore_ascii_case(RESTRICTED_SPOILER_SUFFIX)
-    }) {
-        return true;
-    }
-
-    // Secondary check: strip control chars, zero-width / bidi format chars, whitespace,
-    // and common separators before matching so obfuscated/split tokens cannot bypass
-    // pre-normalization spoiler checks.
-    let mut compacted = Vec::with_capacity(bytes.len());
-    for ch in text.chars() {
-        if is_spoiler_ignored_char(ch) {
-            continue;
-        }
-        if ch.is_ascii() {
-            compacted.push((ch as u8).to_ascii_lowercase());
-        } else {
-            // Keep a sentinel byte so unrelated non-ASCII letters cannot fuse substrings.
-            compacted.push(0x00);
-        }
-    }
-    if compacted.len() < n_len {
-        return false;
-    }
-    compacted.windows(n_len).any(|w| {
-        &w[..p_len] == RESTRICTED_SPOILER_PREFIX && &w[p_len..] == RESTRICTED_SPOILER_SUFFIX
-    })
+    contains_gated_spoiler(text, 0)
 }
 
-fn is_spoiler_ignored_char(ch: char) -> bool {
-    ch.is_control()
-        || ch.is_whitespace()
-        || matches!(
-            ch,
-            '\u{00ad}' // soft hyphen
-                | '\u{034f}' // combining grapheme joiner
-                | '\u{061c}' // arabic letter mark
-                | '\u{180e}' // mongolian vowel separator
-                | '\u{200b}'..='\u{200f}' // zero-width & directional marks
-                | '\u{2028}'..='\u{202f}' // line/paragraph separators & bidi overrides
-                | '\u{2060}'..='\u{206f}' // word joiner, invisible operators, bidi isolates
-                | '\u{feff}' // BOM / zero-width no-break space
-                | '-'
-                | '_'
-                | '.'
-                | ','
-                | ':'
-                | ';'
-                | '/'
-                | '\\'
-                | '|'
-                | '*'
-                | '~'
-        )
-}
-
-/// Scrubs restricted spoiler tokens (case-insensitive) and replaces non-printable ASCII bytes
-/// with single spaces so output is always pure printable ASCII and spoiler-safe.
+/// Scrubs restricted spoiler tokens (case-insensitive, including confusables, leetspeak,
+/// homoglyphs, bidi overrides, and split/separator obfuscations) and replaces non-printable
+/// ASCII bytes with single spaces so output is always pure printable ASCII and spoiler-safe.
 #[must_use]
 pub fn scrub_spoiler_text(text: &str) -> String {
-    let ascii_clean: String = text
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii() && (0x20..=0x7e).contains(&(ch as u8)) {
-                ch
-            } else {
-                ' '
-            }
-        })
-        .collect();
-
+    let chars: Vec<char> = text.chars().collect();
     let p_len = RESTRICTED_SPOILER_PREFIX.len();
     let n_len = p_len + RESTRICTED_SPOILER_SUFFIX.len();
-    let bytes = ascii_clean.as_bytes();
-    let mut out = String::with_capacity(ascii_clean.len());
+    let mut out = String::with_capacity(text.len());
     let mut idx = 0usize;
-    while idx < bytes.len() {
-        if idx + n_len <= bytes.len()
-            && bytes[idx..idx + p_len].eq_ignore_ascii_case(RESTRICTED_SPOILER_PREFIX)
-            && bytes[idx + p_len..idx + n_len].eq_ignore_ascii_case(RESTRICTED_SPOILER_SUFFIX)
-        {
+    let mut scrubbed_any = false;
+
+    while idx < chars.len() {
+        if let Some(end_excl) = match_obfuscated_spoiler_span(&chars, idx, p_len, n_len) {
             out.push_str("[redacted]");
-            idx += n_len;
-        } else {
-            out.push(bytes[idx] as char);
-            idx += 1;
+            scrubbed_any = true;
+            idx = end_excl;
+            continue;
         }
+        let ch = chars[idx];
+        if ch.is_ascii() && (0x20..=0x7e).contains(&(ch as u8)) {
+            out.push(ch);
+        } else {
+            out.push(' ');
+        }
+        idx += 1;
+    }
+    // Whole-string fallback catches reversed bidi overrides and repeat-collapsed tokens.
+    if contains_restricted_spoiler(&out) || (!scrubbed_any && contains_restricted_spoiler(text)) {
+        return "[redacted]".to_owned();
     }
     out
+}
+
+fn match_obfuscated_spoiler_span(
+    chars: &[char],
+    start: usize,
+    p_len: usize,
+    n_len: usize,
+) -> Option<usize> {
+    let mut matched = 0usize;
+    let mut j = start;
+    while j < chars.len() {
+        let Some(folded) = fold_confusable_ascii(chars[j]) else {
+            if matched > 0 {
+                j += 1;
+                continue;
+            }
+            return None;
+        };
+        let expected = if matched < p_len {
+            RESTRICTED_SPOILER_PREFIX[matched]
+        } else {
+            RESTRICTED_SPOILER_SUFFIX[matched - p_len]
+        };
+        if folded != expected as char {
+            return None;
+        }
+        matched += 1;
+        j += 1;
+        if matched == n_len {
+            return Some(j);
+        }
+    }
+    None
 }
 
 /// One legal action option whitelisted for the offline local LLM.

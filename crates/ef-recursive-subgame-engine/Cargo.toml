@@ -10,6 +10,7 @@ description = "Deep nested CR 727 recursive subgame stack (depth 0..=4) with ind
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

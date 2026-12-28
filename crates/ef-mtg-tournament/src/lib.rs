@@ -1,12 +1,22 @@
 //! 14-format multiplayer Commander and constructed tournament corpus runner
 //! plus deterministic Best-of-3 Swiss pairing and OMW% standings engine.
 
+#![forbid(unsafe_code)]
+
+pub mod commander_swiss_and_ante_gate;
 pub mod corpus_runner;
 pub mod formats;
 pub mod swiss;
+pub mod swiss_pairing_and_tiebreaker_bounds;
 
 use ef_mtg_rules::TurnOrderError;
 use thiserror::Error;
+
+pub use commander_swiss_and_ante_gate::{
+    COMMANDER_SWISS_POD_SIZE, CommanderSwissPod, CommanderSwissRoundPairing, SWISS_BPS_SCALE,
+    SWISS_OMW_FLOOR_BPS, SwissGateError, SwissPodEntrant, can_join_tournament_pod,
+    compute_tournament_banlist_hash, pair_commander_swiss_round,
+};
 
 pub use corpus_runner::{
     DEFAULT_BASE_SEED, DEFAULT_GAMES_PER_FORMAT, DEFAULT_MAX_TURNS_PER_GAME, FormatCorpusSummary,
@@ -17,6 +27,13 @@ pub use formats::{FormatSpec, TournamentFormat, all_tournament_formats, format_s
 pub use swiss::{
     MIN_MWP_FLOOR, PlayerStanding, SwissMatchResult, SwissTournamentConfig, SwissTournamentReport,
     run_swiss_tournament,
+};
+pub use swiss_pairing_and_tiebreaker_bounds::{
+    SWISS_PAIRING_BOUNDS_KANI_HARNESS_COUNT, SwissEntrantRecord, SwissPairingBoundsError,
+    SwissPairingMatch, SwissRoundPlan, TIEBREAKER_CEIL_BPS, TIEBREAKER_FLOOR_BPS,
+    average_opponent_tiebreaker_bps, average_two_opponents_bps_pure, can_assign_bye_pure,
+    clamp_tiebreaker_bps_pure, expected_bye_count_pure, is_repeat_pair_pure,
+    pair_swiss_round_no_repeats, verify_swiss_round_plan, win_percentage_bps_clamped_pure,
 };
 
 /// Top-level typed error returned by `ef-mtg-tournament` operations.

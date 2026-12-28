@@ -921,7 +921,11 @@ impl AnteEscrowSession {
         }
 
         let seat = inventory.seat;
-        let _ = self.seats.insert(seat, inventory);
+        let replaced_existing = self.seats.insert(seat, inventory).is_some();
+        if replaced_existing {
+            // Prevent inventory bait-and-switch after other seats opted in.
+            self.opted_in_seats.clear();
+        }
         Ok(())
     }
 
@@ -1668,11 +1672,13 @@ impl AnteEscrowSession {
                 if let Some(recipient) = salvage_recipient {
                     self.ensure_known_seat(*recipient)?;
                 }
+                let mut seen_outcome_seats = BTreeSet::new();
                 for entry in outcomes {
-                    match entry {
+                    let primary_seat = match entry {
                         ExtractionOutcome::Extracted { seat }
                         | ExtractionOutcome::FailedExtraction { seat, .. } => {
                             self.ensure_known_seat(*seat)?;
+                            *seat
                         }
                         ExtractionOutcome::Betrayal {
                             offender,
@@ -1683,7 +1689,14 @@ impl AnteEscrowSession {
                             if let Some(target) = salvage_to {
                                 self.ensure_known_seat(*target)?;
                             }
+                            *offender
                         }
+                    };
+                    if !seen_outcome_seats.insert(primary_seat) {
+                        return Err(AnteExtractionError::InvalidParticipant {
+                            player: primary_seat,
+                            reason: "duplicate extraction outcome for seat".to_owned(),
+                        });
                     }
                 }
                 Ok(())

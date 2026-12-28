@@ -1,13 +1,20 @@
 #![forbid(unsafe_code)]
-//! Comprehensive Rules CR 613 / CR 614–616 / CR 727 audit harness with 112 deterministic
-//! tournament and 4–6 player Commander stress fixtures.
+//! Comprehensive Rules CR 613 / CR 614-616 / CR 727 audit harness with 112 deterministic
+//! tournament and 4-6 player Commander stress fixtures.
 //!
 //! Pure-Rust, `serde`-serializable, deterministic (`BTreeMap`/`BTreeSet`), and `wasm32`-clean.
 
+pub mod audit_rule_coverage_and_pass_bounds;
 pub mod fixtures;
 pub mod layers_and_replacements;
 pub mod subgames;
 
+pub use audit_rule_coverage_and_pass_bounds::{
+    BPS_SCALE, DEFAULT_PASS_RATE_FLOOR_BPS, MIN_REQUIRED_AUDIT_FIXTURES,
+    RULES_AUDIT_BOUNDS_KANI_HARNESS_COUNT, RuleAuditBoundsError, RuleAuditCounts, RuleAuditOutcome,
+    clamp_bps, ratio_bps_u128_pure, record_rule_audit_outcome, validate_coverage_and_pass_floors,
+    validate_fixture_suite_coverage, validate_rule_audit_counts,
+};
 pub use fixtures::{
     FixtureCategory, FixtureResult, FixtureSuiteReport, MIN_REQUIRED_FIXTURES, run_all_fixtures,
 };
@@ -51,11 +58,11 @@ pub enum RulesAuditError {
 /// Complete deterministic report emitted by [`run_full_rules_audit_showcase`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FullRulesAuditReport {
-    /// CR 613 layers & CR 614–616 replacement/prevention audit report.
+    /// CR 613 layers & CR 614-616 replacement/prevention audit report.
     pub layers_and_replacements: LayersAndReplacementsAuditReport,
     /// CR 727 recursive subgames & CR 104.4b loop-guard audit report.
     pub subgames: SubgamesAuditReport,
-    /// All 112 deterministic tournament and 4–6 player Commander stress fixtures.
+    /// All 112 deterministic tournament and 4-6 player Commander stress fixtures.
     pub fixtures: FixtureSuiteReport,
     /// Total fixtures executed.
     pub total_fixtures: usize,
@@ -67,7 +74,7 @@ pub struct FullRulesAuditReport {
     pub audit_checksum: u64,
 }
 
-/// Executes the full CR 613 / CR 614–616 / CR 727 audit showcase deterministically.
+/// Executes the full CR 613 / CR 614-616 / CR 727 audit showcase deterministically.
 pub fn run_full_rules_audit_showcase() -> Result<FullRulesAuditReport, RulesAuditError> {
     let layers_and_replacements = run_layers_and_replacements_audit();
     let subgames = run_subgames_audit()?;
@@ -90,18 +97,8 @@ pub fn run_full_rules_audit_showcase() -> Result<FullRulesAuditReport, RulesAudi
         total_fixtures,
         passed_fixtures,
         all_passed,
-        audit_checksum: fnv1a_64_bytes(digest.as_bytes()),
+        audit_checksum: ef_core::digest::fnv1a_64(digest.as_bytes()),
     })
-}
-
-/// Deterministic 64-bit FNV-1a hash used for platform-independent audit checksums.
-pub(crate) fn fnv1a_64_bytes(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
 }
 
 #[cfg(test)]
@@ -278,9 +275,9 @@ mod tests {
 
     #[test]
     fn fnv1a_hash_is_stable_and_sensitive() {
-        let h1 = fnv1a_64_bytes(b"ef-mtg-full-rules-audit");
-        let h2 = fnv1a_64_bytes(b"ef-mtg-full-rules-audit");
-        let h3 = fnv1a_64_bytes(b"ef-mtg-full-rules-audiT");
+        let h1 = ef_core::digest::fnv1a_64(b"ef-mtg-full-rules-audit");
+        let h2 = ef_core::digest::fnv1a_64(b"ef-mtg-full-rules-audit");
+        let h3 = ef_core::digest::fnv1a_64(b"ef-mtg-full-rules-audiT");
         assert_eq!(h1, h2);
         assert_ne!(h1, h3);
     }

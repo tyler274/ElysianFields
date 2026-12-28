@@ -343,10 +343,14 @@ fn parse_mtgjson_set(json: &str) -> Result<NormalizedSetImport, ImporterError> {
         }
     }
 
-    let cards = order
+    let cards: Vec<RawImportCard> = order
         .into_iter()
         .filter_map(|key| grouped.remove(&key))
         .collect();
+
+    if cards.is_empty() {
+        return Err(ImporterError::EmptyImport);
+    }
 
     Ok(NormalizedSetImport {
         set_code,
@@ -399,6 +403,10 @@ fn parse_mtgjson_atomic(json: &str) -> Result<NormalizedSetImport, ImporterError
             keywords,
             faces,
         });
+    }
+
+    if cards.is_empty() {
+        return Err(ImporterError::EmptyImport);
     }
 
     Ok(NormalizedSetImport {
@@ -555,6 +563,10 @@ fn parse_scryfall_list(json: &str) -> Result<NormalizedSetImport, ImporterError>
         });
     }
 
+    if cards.is_empty() {
+        return Err(ImporterError::EmptyImport);
+    }
+
     Ok(NormalizedSetImport {
         set_code,
         set_name,
@@ -637,6 +649,10 @@ fn parse_custom_hsr_set(json: &str) -> Result<NormalizedSetImport, ImporterError
             keywords: Vec::new(),
             faces: vec![face],
         });
+    }
+
+    if cards.is_empty() {
+        return Err(ImporterError::EmptyImport);
     }
 
     Ok(NormalizedSetImport {

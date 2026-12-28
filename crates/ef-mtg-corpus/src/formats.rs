@@ -1,4 +1,4 @@
-//! Extended multiplayer Magic: The Gathering format harnesses (CR 800–810, 901, 903, 904, Oathbreaker).
+//! Extended multiplayer Magic: The Gathering format harnesses (CR 800-810, 901, 903, 904, Oathbreaker).
 //!
 //! Provides typed configuration, seating/range-of-influence evaluation, team shared life,
 //! Archenemy scheme decks, Planechase planar decks, Emperor teams, Oathbreaker decks,
@@ -231,8 +231,8 @@ impl RangeOfInfluence {
                     if step >= len {
                         break;
                     }
-                    let right = active[(source_idx + step) % len];
-                    let left = active[(source_idx + len - step) % len];
+                    let right = active[source_idx.saturating_add(step) % len];
+                    let left = active[source_idx.saturating_add(len - step) % len];
                     let _ = reachable.insert(right);
                     let _ = reachable.insert(left);
                 }
@@ -571,7 +571,10 @@ impl SchemeDeck {
     /// Total conserved scheme cards across all zones.
     #[must_use]
     pub fn total_cards(&self) -> usize {
-        self.library.len() + self.ongoing.len() + self.abandoned.len()
+        self.library
+            .len()
+            .saturating_add(self.ongoing.len())
+            .saturating_add(self.abandoned.len())
     }
 
     /// Returns `true` when the deck satisfies CR 904.2 (at least 20 scheme cards).
@@ -653,7 +656,10 @@ impl PlanarDeck {
     /// Total conserved plane cards across library, active plane, and discard.
     #[must_use]
     pub fn total_cards(&self) -> usize {
-        self.library.len() + usize::from(self.current_plane.is_some()) + self.discard.len()
+        self.library
+            .len()
+            .saturating_add(usize::from(self.current_plane.is_some()))
+            .saturating_add(self.discard.len())
     }
 
     /// Returns `true` when the deck satisfies CR 901.3 (at least 10 planar cards).
@@ -758,7 +764,7 @@ impl OathbreakerDeckSpec {
     /// Total card count across Oathbreaker, signature spell, and library.
     #[must_use]
     pub fn total_cards(&self) -> usize {
-        2 + self.library_cards.len()
+        2usize.saturating_add(self.library_cards.len())
     }
 }
 
@@ -950,6 +956,12 @@ pub enum FormatViolation {
     #[error("no shared 2HG team found containing {player}")]
     MissingTeamForPlayer {
         /// Player missing from shared team pools.
+        player: PlayerId,
+    },
+    /// Submitted deck references a player not present in the seating layout.
+    #[error("deck submitted for unseated player {player}")]
+    UnseatedPlayerDeck {
+        /// Unseated player ID referenced by a deck input.
         player: PlayerId,
     },
 }
@@ -1162,7 +1174,18 @@ impl FormatHarness {
             });
         }
 
+        let mut seen_deck_players = BTreeSet::new();
         for deck in decks {
+            if !seated.contains(&deck.player) {
+                violations.push(FormatViolation::UnseatedPlayerDeck {
+                    player: deck.player,
+                });
+            }
+            if !seen_deck_players.insert(deck.player) {
+                violations.push(FormatViolation::DuplicatePlayer {
+                    player: deck.player,
+                });
+            }
             if deck.deck_size != self.config.expected_deck_size {
                 violations.push(FormatViolation::InvalidDeckSize {
                     format: self.config.format,

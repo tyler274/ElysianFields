@@ -18,6 +18,7 @@ name = "ef-corpus-cli"
 path = "src/main.rs"
 
 [dependencies]
+ef-core = { workspace = true }
 clap.workspace = true
 ef-decklist-import.workspace = true
 ef-format-ruleset-engine.workspace = true

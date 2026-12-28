@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::SubgameEngineError;
 use crate::hash::SplitMix64;
+use crate::hash::SplitMixShuffleExt;
 use crate::types::{
     COMMANDER_STARTING_LIFE, CommanderScope, DepthScope, LifeDeltaRecord, MAX_SUBGAME_DEPTH,
     ObjectId, PlayerId, PlayerScopeState, SideboardCard, StackFrameEntry, StackItemKind,
@@ -193,12 +194,17 @@ impl RecursiveSubgameEngine {
         &mut self,
         card: SideboardCard,
     ) -> Result<(), SubgameEngineError> {
-        if !self.active.players.contains_key(&card.owner)
-            && !self.suspended_parents.iter().any(|f| {
-                f.parent_snapshot_json
-                    .contains(&format!("\"player\":{}", card.owner.0))
-            })
-        {
+        let mut known_owner = self.active.players.contains_key(&card.owner);
+        if !known_owner {
+            for frame in &self.suspended_parents {
+                let parent_scope: DepthScope = serde_json::from_str(&frame.parent_snapshot_json)?;
+                if parent_scope.players.contains_key(&card.owner) {
+                    known_owner = true;
+                    break;
+                }
+            }
+        }
+        if !known_owner {
             return Err(SubgameEngineError::UnknownPlayer {
                 player: card.owner,
                 depth: self.active.depth,
@@ -346,10 +352,10 @@ impl RecursiveSubgameEngine {
         }
 
         let current_depth = self.active.depth;
-        if current_depth >= config.max_depth {
+        if current_depth >= config.max_depth || self.suspended_parents.len() >= MAX_SUBGAME_DEPTH {
             return Err(SubgameEngineError::DepthCapExceeded {
                 current_depth,
-                max_depth: config.max_depth,
+                max_depth: config.max_depth.min(MAX_SUBGAME_DEPTH),
             });
         }
 
@@ -703,9 +709,26 @@ impl RecursiveSubgameEngine {
         Ok(serde_json::to_string(self)?)
     }
 
-    /// Deserializes a nested stack engine from deterministic JSON.
+    /// Deserializes a nested stack engine from deterministic JSON and verifies
+    /// core depth-stack structural invariants.
     pub fn from_snapshot_json(json: &str) -> Result<Self, SubgameEngineError> {
-        Ok(serde_json::from_str(json)?)
+        let engine: Self = serde_json::from_str(json)?;
+        if engine.suspended_parents.len() > MAX_SUBGAME_DEPTH {
+            return Err(SubgameEngineError::InvalidMaxDepthConfig {
+                requested: engine.suspended_parents.len(),
+                hard_limit: MAX_SUBGAME_DEPTH,
+            });
+        }
+        if engine.active.depth != engine.suspended_parents.len() {
+            return Err(SubgameEngineError::InvalidConfig {
+                detail: format!(
+                    "snapshot depth mismatch: active.depth={} != suspended_parents.len()={}",
+                    engine.active.depth,
+                    engine.suspended_parents.len()
+                ),
+            });
+        }
+        Ok(engine)
     }
 }
 

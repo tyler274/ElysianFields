@@ -1,10 +1,9 @@
 //! Deterministic 64-bit FNV-1a hashing and SplitMix64 utilities (`wasm32`-clean).
 
-/// Standard 64-bit FNV-1a offset basis.
-pub const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-
-/// Standard 64-bit FNV-1a prime multiplier.
-pub const FNV1A_64_PRIME: u64 = 0x0100_0000_01b3;
+use ef_core::digest::fnv1a_64_update;
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_64_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_64_PRIME,
+};
 
 /// Deterministic platform-independent FNV-1a 64-bit digest builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,10 +22,7 @@ impl Fnv1a64 {
 
     /// Feeds raw bytes into the digest.
     pub fn write_bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.state ^= u64::from(byte);
-            self.state = self.state.wrapping_mul(FNV1A_64_PRIME);
-        }
+        self.state = fnv1a_64_update(self.state, bytes);
     }
 
     /// Feeds a length-prefixed UTF-8 string into the digest.
@@ -78,30 +74,17 @@ impl Default for Fnv1a64 {
     }
 }
 
-/// Deterministic SplitMix64 PRNG for reproducible library shuffling on unwind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SplitMix64 {
-    state: u64,
+/// Canonical `SplitMix64` PRNG re-exported from `ef-core`.
+pub use ef_core::prng::SplitMix64;
+
+/// Fisher-Yates shuffle helper preserving exact unwind library ordering.
+pub trait SplitMixShuffleExt {
+    /// Deterministically Fisher-Yates shuffles a slice in place.
+    fn shuffle<T>(&mut self, slice: &mut [T]);
 }
 
-impl SplitMix64 {
-    /// Seeds a new generator.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Returns the next pseudo-random `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// Deterministically Fisher-Yates shuffles a slice in place.
-    pub fn shuffle<T>(&mut self, slice: &mut [T]) {
+impl SplitMixShuffleExt for SplitMix64 {
+    fn shuffle<T>(&mut self, slice: &mut [T]) {
         let len = slice.len();
         if len <= 1 {
             return;

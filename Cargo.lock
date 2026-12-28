@@ -4164,8 +4164,10 @@ dependencies = [
 name = "ef-mtg-bot-ai"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-hsr-sets",
  "ef-mtg-cards",
+ "ef-mtg-deckbuilder",
  "ef-mtg-politics",
  "ef-mtg-rules",
  "serde",
@@ -4229,6 +4231,7 @@ dependencies = [
 name = "ef-mtg-corpus"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-cards",
  "ef-mtg-cr",
  "ef-mtg-oracle",
@@ -4246,6 +4249,7 @@ name = "ef-mtg-corpus-verifier"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "ef-core",
  "ef-decklist-import",
  "ef-format-ruleset-engine",
  "ef-mtg-deckbuilder",
@@ -4279,6 +4283,7 @@ dependencies = [
 name = "ef-mtg-full-rules-audit"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-cr",
  "ef-mtg-mechanics",
  "ef-mtg-rules",
@@ -4294,6 +4299,7 @@ dependencies = [
 name = "ef-mtg-importer"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-hsr-sets",
  "ef-mtg-cards",
  "ef-mtg-cr",
@@ -4331,6 +4337,7 @@ dependencies = [
 name = "ef-mtg-politics"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-rules",
  "serde",
  "serde_json",
@@ -4351,6 +4358,7 @@ dependencies = [
 name = "ef-mtg-scenario-dsl"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-cards",
  "ef-mtg-cr",
  "ef-mtg-oracle",
@@ -4378,6 +4386,7 @@ dependencies = [
 name = "ef-mtg-tournament"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-hsr-sets",
  "ef-mtg-cards",
  "ef-mtg-corpus",
@@ -4393,6 +4402,7 @@ dependencies = [
 name = "ef-mtg-tutorial"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "ef-mtg-cr",
  "ef-mtg-rules",
  "serde",
@@ -4404,6 +4414,7 @@ dependencies = [
 name = "ef-mulligan-keep-coach"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4679,6 +4690,7 @@ dependencies = [
 name = "ef-recursive-subgame-engine"
 version = "0.1.0"
 dependencies = [
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

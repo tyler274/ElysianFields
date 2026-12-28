@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Declarative clean-room MTG card-scenario DSL, 40 executable tournament and judge scenarios, CR 104.4b mandatory loop detector, and ObjectId zone conservation verifier."
 
 [dependencies]
+ef-core = { workspace = true }
 ef-mtg-cards = { workspace = true }
 ef-mtg-cr = { workspace = true }
 ef-mtg-oracle = { workspace = true }

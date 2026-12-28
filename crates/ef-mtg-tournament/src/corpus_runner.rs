@@ -31,6 +31,9 @@ pub const DEFAULT_BASE_SEED: u64 = 0x70E9_2026;
 /// Default maximum turns allowed per simulated game.
 pub const DEFAULT_MAX_TURNS_PER_GAME: u32 = 12;
 
+const MAX_CORPUS_GAMES_PER_FORMAT: usize = 1_000;
+const MAX_CORPUS_TURNS_PER_GAME: u32 = 1_000;
+
 /// Configuration for [`run_tournament_corpus`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TournamentCorpusConfig {
@@ -142,6 +145,8 @@ pub struct TournamentCorpusReport {
 pub fn run_tournament_corpus(cfg: &TournamentCorpusConfig) -> TournamentCorpusReport {
     let start = Instant::now();
     let formats = all_tournament_formats();
+    let games_per_format = cfg.games_per_format.min(MAX_CORPUS_GAMES_PER_FORMAT);
+    let max_turns_per_game = cfg.max_turns_per_game.min(MAX_CORPUS_TURNS_PER_GAME);
     let mut by_format = Vec::with_capacity(formats.len());
     let mut total_games = 0usize;
     let mut total_eliminations = 0u32;
@@ -157,16 +162,16 @@ pub fn run_tournament_corpus(cfg: &TournamentCorpusConfig) -> TournamentCorpusRe
         let mut fmt_cmdr_kills = 0u32;
         let mut fmt_violations = 0usize;
 
-        for local_idx in 0..cfg.games_per_format {
+        for local_idx in 0..games_per_format {
             let game_seed = derive_seed(cfg.base_seed, fmt_idx, local_idx);
             let spec = format_spec(format);
             let players: Vec<PlayerId> = (1..=u32::try_from(spec.seat_count).unwrap_or(4))
                 .map(PlayerId)
                 .collect();
             let record = if spec.best_of == 3 {
-                simulate_bo3_match(format, &players, game_seed, cfg.max_turns_per_game)
+                simulate_bo3_match(format, &players, game_seed, max_turns_per_game)
             } else {
-                simulate_single_game(format, &players, game_seed, cfg.max_turns_per_game)
+                simulate_single_game(format, &players, game_seed, max_turns_per_game)
             };
 
             match record.outcome {
@@ -208,7 +213,7 @@ pub fn run_tournament_corpus(cfg: &TournamentCorpusConfig) -> TournamentCorpusRe
 
         by_format.push(FormatCorpusSummary {
             format,
-            games_played: cfg.games_per_format,
+            games_played: games_per_format,
             wins,
             draws,
             eliminations: fmt_elims,
@@ -1194,7 +1199,7 @@ fn verify_game_invariants(
                 && known_eliminated.contains(&meta.owner)
             {
                 violations.push(format!(
-                    "turn {turn}: CR 800.4a leak — departed player {} object {oid} remained in {}",
+                    "turn {turn}: CR 800.4a leak - departed player {} object {oid} remained in {}",
                     meta.owner,
                     zone.kind()
                 ));
@@ -1383,26 +1388,14 @@ fn derive_seed(base_seed: u64, fmt_idx: usize, local_idx: usize) -> u64 {
     mixer.next_u64()
 }
 
-/// Deterministic zero-dependency SplitMix64 PRNG.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct SplitMix64 {
-    state: u64,
+pub(crate) use ef_core::prng::SplitMix64;
+
+pub(crate) trait SplitMixNextUsizeExt {
+    fn next_usize(&mut self, upper_exclusive: usize) -> usize;
 }
 
-impl SplitMix64 {
-    pub(crate) const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    pub(crate) const fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    pub(crate) const fn next_usize(&mut self, upper_exclusive: usize) -> usize {
+impl SplitMixNextUsizeExt for SplitMix64 {
+    fn next_usize(&mut self, upper_exclusive: usize) -> usize {
         if upper_exclusive <= 1 {
             return 0;
         }

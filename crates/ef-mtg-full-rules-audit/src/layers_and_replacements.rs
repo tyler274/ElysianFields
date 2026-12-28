@@ -1,4 +1,4 @@
-//! CR 613 continuous-effect layers (1–7d), dependency/cycle resolution, and CR 614–616
+//! CR 613 continuous-effect layers (1-7d), dependency/cycle resolution, and CR 614-616
 //! replacement and prevention effect ordering audit.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,8 +16,6 @@ use ef_mtg_subgames::{
     evaluate_with_dependencies, resolve_replacement_chain,
 };
 use serde::{Deserialize, Serialize};
-
-use crate::fnv1a_64_bytes;
 
 /// Result of a single CR 613 layer, timestamp, or dependency audit case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,7 +36,7 @@ pub struct LayerCaseResult {
     pub checksum: u64,
 }
 
-/// Result of a single CR 614–616 replacement or prevention audit case.
+/// Result of a single CR 614-616 replacement or prevention audit case.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplacementCaseResult {
     /// Stable deterministic case identifier.
@@ -57,12 +55,12 @@ pub struct ReplacementCaseResult {
     pub checksum: u64,
 }
 
-/// Combined CR 613 and CR 614–616 audit report.
+/// Combined CR 613 and CR 614-616 audit report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LayersAndReplacementsAuditReport {
     /// Ordered CR 613 layer and dependency results.
     pub layer_cases: Vec<LayerCaseResult>,
-    /// Ordered CR 614–616 replacement and prevention results.
+    /// Ordered CR 614-616 replacement and prevention results.
     pub replacement_cases: Vec<ReplacementCaseResult>,
     /// Number of passing cases across both sections.
     pub passed_count: usize,
@@ -314,8 +312,8 @@ pub fn eval_blood_moon_urborg(urborg_earlier: bool) -> (LayerEvalReport, bool) {
 ///
 /// In Layer 7b (for *Opalescence* itself or an animated enchantment of MV 4), the two effects
 /// depend on each other in Layer 6/7b and form a cycle, so CR 613.8b falls back to timestamp order:
-/// - *Humility* earlier, *Opalescence* later → `4/4` (set to 1/1 first, then overwritten by 4/4).
-/// - *Opalescence* earlier, *Humility* later → `1/1` (set to 4/4 first, then overwritten by 1/1).
+/// - *Humility* earlier, *Opalescence* later -> `4/4` (set to 1/1 first, then overwritten by 4/4).
+/// - *Opalescence* earlier, *Humility* later -> `1/1` (set to 4/4 first, then overwritten by 1/1).
 #[must_use]
 pub fn eval_humility_opalescence(humility_earlier: bool) -> (LayerEvalReport, bool) {
     let base = BaseCharacteristics {
@@ -386,13 +384,13 @@ pub fn eval_humility_opalescence(humility_earlier: bool) -> (LayerEvalReport, bo
     (report, ok)
 }
 
-/// Runs the full CR 613 layers & CR 614–616 replacement/prevention audit suite.
+/// Runs the full CR 613 layers & CR 614-616 replacement/prevention audit suite.
 #[must_use]
 pub fn run_layers_and_replacements_audit() -> LayersAndReplacementsAuditReport {
     let mut layer_cases = Vec::new();
     let mut replacement_cases = Vec::new();
 
-    // 1. Full 7-layer stack (Layers 1–7d + counters).
+    // 1. Full 7-layer stack (Layers 1-7d + counters).
     let (full_report, full_ok) = eval_full_seven_layers();
     layer_cases.push(make_layer_case(
         "cr613_full_layers_1_to_7d",
@@ -539,7 +537,7 @@ pub fn run_layers_and_replacements_audit() -> LayersAndReplacementsAuditReport {
         &sw_rep,
     ));
 
-    // --- CR 614–616 Replacement & Prevention Cases ---
+    // --- CR 614-616 Replacement & Prevention Cases ---
 
     let counter_rules = vec![
         ReplacementRule {
@@ -797,7 +795,7 @@ pub fn run_layers_and_replacements_audit() -> LayersAndReplacementsAuditReport {
         passed_count,
         total_count,
         all_passed: passed_count == total_count,
-        checksum: fnv1a_64_bytes(digest.as_bytes()),
+        checksum: ef_core::digest::fnv1a_64(digest.as_bytes()),
     }
 }
 
@@ -820,7 +818,7 @@ fn make_layer_case(
         expected: expected.to_owned(),
         actual: actual.to_owned(),
         cycles_detected: report.detected_cycles.len(),
-        checksum: fnv1a_64_bytes(payload.as_bytes()),
+        checksum: ef_core::digest::fnv1a_64(payload.as_bytes()),
     }
 }
 
@@ -840,6 +838,6 @@ fn make_replacement_case(
         expected: expected.to_owned(),
         actual: actual.to_owned(),
         single_use_triggered,
-        checksum: fnv1a_64_bytes(payload.as_bytes()),
+        checksum: ef_core::digest::fnv1a_64(payload.as_bytes()),
     }
 }

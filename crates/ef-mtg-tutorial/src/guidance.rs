@@ -173,13 +173,42 @@ impl TutorialPrompt {
         reason: &str,
         recovery_hint: &str,
     ) -> Self {
+        let safe_attempt = sanitize_prompt_fragment(attempted_label, MAX_PROMPT_FRAGMENT_CHARS);
+        let safe_reason = sanitize_prompt_fragment(reason, MAX_PROMPT_FRAGMENT_CHARS);
         self.headline = format!("No worries - let's try: {}", self.suggested_action_label);
         self.plain_language_explanation = format!(
-            "You tried \"{attempted_label}\", which didn't work right now because {reason} {recovery_hint}"
+            "You tried \"{safe_attempt}\", which didn't work right now because {safe_reason} {recovery_hint}"
         );
         self.allow_safe_rewind = true;
         self
     }
+}
+
+const MAX_PROMPT_FRAGMENT_CHARS: usize = 256;
+
+fn is_forbidden_prompt_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_invisible_format_char(ch)
+}
+
+fn sanitize_prompt_fragment(raw: &str, max_chars: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_chars));
+    let mut count = 0usize;
+    for ch in raw.chars() {
+        if count >= max_chars {
+            break;
+        }
+        if is_forbidden_prompt_char(ch) {
+            continue;
+        }
+        if ch == '\r' || ch == '\n' || ch == '\t' {
+            out.push(' ');
+            count = count.saturating_add(1);
+        } else if !ch.is_control() {
+            out.push(ch);
+            count = count.saturating_add(1);
+        }
+    }
+    out
 }
 
 /// Discrete player interactions reported to the headless guidance director.

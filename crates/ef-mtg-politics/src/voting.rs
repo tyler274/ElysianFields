@@ -1,5 +1,7 @@
 //! CR 701.38 multiplayer voting for Will of the Council and Council's Dilemma.
 
+use std::collections::BTreeSet;
+
 use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -124,6 +126,12 @@ impl VoteSession {
         if apnap_order.is_empty() {
             return Err(VoteError::EmptyTurnOrder);
         }
+        let mut seen = BTreeSet::new();
+        for &player in &apnap_order {
+            if !seen.insert(player) {
+                return Err(VoteError::DuplicateBallot { player });
+            }
+        }
         Ok(Self {
             proposal,
             apnap_order,
@@ -207,4 +215,91 @@ impl VoteSession {
             is_tie,
         }
     }
+}
+
+/// Deterministic receipt produced by [`resolve_vote_with_modifiers`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VoteTallyReceipt {
+    /// Raw tallied counts, winners, and tie flag.
+    pub outcome: VoteOutcome,
+    /// Voting rule style (`WillOfTheCouncil` or `CouncilsDilemma`).
+    pub style: VoteStyle,
+    /// Exact total votes cast including extra-vote modifiers.
+    pub total_votes: u32,
+    /// Single deterministic tie-break winner when resolved by override or clear plurality.
+    pub resolved_winner: Option<usize>,
+    /// Deterministic FNV-1a 64-bit digest over proposal, order, ballots, and tally.
+    pub vote_digest_fnv1a: u64,
+}
+
+/// Runs a complete APNAP vote applying extra-vote modifiers (*Brago's Representative* /
+/// *Tivit* pattern), optional controller override (*Illusion of Choice* pattern),
+/// tie-breaking rules, and deterministic FNV-1a digest computation.
+pub fn resolve_vote_with_modifiers(
+    proposal: VoteProposal,
+    apnap_order: Vec<PlayerId>,
+    choices: &[(PlayerId, usize)],
+    extra_vote_bonuses: &[(PlayerId, u32)],
+    controller_override_option: Option<usize>,
+) -> Result<VoteTallyReceipt, VoteError> {
+    let style = proposal.style;
+    let option_count = proposal.options.len();
+    if let Some(override_idx) = controller_override_option
+        && override_idx >= option_count
+    {
+        return Err(VoteError::InvalidOptionIndex {
+            index: override_idx,
+            option_count,
+        });
+    }
+
+    let mut session = VoteSession::new(proposal, apnap_order)?;
+    for &(player, chosen_idx) in choices {
+        let opt_idx = controller_override_option.unwrap_or(chosen_idx);
+        let extra = extra_vote_bonuses
+            .iter()
+            .filter(|&&(p, _)| p == player)
+            .fold(0u32, |acc, &(_, bonus)| acc.saturating_add(bonus));
+        session.cast_ballot(player, opt_idx, extra)?;
+    }
+
+    let outcome = session.tally();
+    let total_votes = outcome
+        .counts
+        .iter()
+        .copied()
+        .fold(0u32, u32::saturating_add);
+    let resolved_winner = if outcome.winners.len() == 1 {
+        outcome.winners.first().copied()
+    } else if matches!(style, VoteStyle::WillOfTheCouncil) {
+        // Under Will of the Council ties, effects typically apply all tied winners.
+        None
+    } else {
+        // Council's Dilemma deterministic tie-break selects lowest option index.
+        outcome.winners.first().copied()
+    };
+
+    let mut digest_bytes = Vec::new();
+    digest_bytes.extend_from_slice(session.proposal.id.as_bytes());
+    digest_bytes.push(match style {
+        VoteStyle::WillOfTheCouncil => 1,
+        VoteStyle::CouncilsDilemma => 2,
+    });
+    for ballot in &session.ballots {
+        digest_bytes.extend_from_slice(&ballot.player.0.to_le_bytes());
+        digest_bytes.extend_from_slice(&(ballot.option_index as u64).to_le_bytes());
+        digest_bytes.extend_from_slice(&ballot.extra_votes.to_le_bytes());
+    }
+    for &c in &outcome.counts {
+        digest_bytes.extend_from_slice(&c.to_le_bytes());
+    }
+    let vote_digest_fnv1a = ef_core::digest::fnv1a_64(&digest_bytes);
+
+    Ok(VoteTallyReceipt {
+        outcome,
+        style,
+        total_votes,
+        resolved_winner,
+        vote_digest_fnv1a,
+    })
 }

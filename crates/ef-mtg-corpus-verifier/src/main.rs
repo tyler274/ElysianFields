@@ -190,7 +190,9 @@ fn execute(cli: Cli) -> Result<(), CorpusError> {
             }
             if !matrix.all_invariants_passed {
                 return Err(CorpusError::InvariantFailure {
-                    failed: matrix.hidden_zone_leaks + matrix.color_identity_failures,
+                    failed: matrix
+                        .hidden_zone_leaks
+                        .saturating_add(matrix.color_identity_failures),
                     total: matrix.total_permutations,
                 });
             }

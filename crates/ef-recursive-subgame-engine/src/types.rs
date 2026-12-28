@@ -252,12 +252,13 @@ impl PlayerZones {
     /// Returns the total number of objects across all zones of this player.
     #[must_use]
     pub fn total_objects(&self) -> usize {
-        self.library.len()
-            + self.hand.len()
-            + self.graveyard.len()
-            + self.exile.len()
-            + self.battlefield.len()
-            + self.command.len()
+        self.library
+            .len()
+            .saturating_add(self.hand.len())
+            .saturating_add(self.graveyard.len())
+            .saturating_add(self.exile.len())
+            .saturating_add(self.battlefield.len())
+            .saturating_add(self.command.len())
     }
 
     /// Feeds all zone contents into a deterministic FNV-1a hasher.

@@ -167,7 +167,7 @@ impl InitiativeState {
 
     /// Advances `player` one room deeper into the Undercity using the canonical branch.
     ///
-    /// Players not yet in the dungeon—or who already reached `ThroneOfTheDeadThree`—enter
+    /// Players not yet in the dungeon - or who already reached `ThroneOfTheDeadThree` - enter
     /// `SecretEntrance`.
     pub fn venture_into_undercity(&mut self, player: PlayerId) -> UndercityRoom {
         let next = match self.undercity_room.get(&player).copied() {

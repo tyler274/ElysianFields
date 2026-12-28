@@ -472,21 +472,16 @@ fn legal_basic_lands(identity: ColorIdentity) -> Vec<&'static str> {
 }
 
 const fn mix_seed(seed: u64, seat: u32, tag: u64) -> u64 {
-    let mut x = seed
-        .wrapping_add(0x9E37_79B9_7F4A_7C15)
+    let x = seed
+        .wrapping_add(ef_core::prng::SPLITMIX_INCREMENT)
         .wrapping_add((seat as u64).rotate_left(17))
         .wrapping_add(tag.rotate_left(31));
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
+    ef_core::prng::mix64(x)
 }
 
 const fn next_u64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    *state = state.wrapping_add(ef_core::prng::SPLITMIX_INCREMENT);
+    ef_core::prng::mix64(*state)
 }
 
 fn next_usize(state: &mut u64, upper: usize) -> usize {
@@ -507,14 +502,6 @@ fn deterministic_shuffle<T>(items: &mut [T], state: &mut u64) {
     }
 }
 
-fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
-    const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
-    for &byte in bytes {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(FNV_PRIME);
-    }
-}
-
 fn hash_blueprint(
     seat_id: PlayerId,
     archetype: DeckArchetype,
@@ -523,16 +510,15 @@ fn hash_blueprint(
     target_deck_size: usize,
     card_names: &[String],
 ) -> u64 {
-    const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-    let mut hash = FNV_OFFSET_BASIS;
-    fnv1a_update(&mut hash, &seat_id.0.to_le_bytes());
-    fnv1a_update(&mut hash, &(archetype as u8).to_le_bytes());
-    fnv1a_update(&mut hash, commander_name.as_bytes());
-    fnv1a_update(&mut hash, &[0xFF, color_identity.bits()]);
-    fnv1a_update(&mut hash, &(target_deck_size as u64).to_le_bytes());
+    let mut hash = ef_core::digest::FNV1A_OFFSET_BASIS_64;
+    hash = ef_core::digest::fnv1a_64_update(hash, &seat_id.0.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &(archetype as u8).to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, commander_name.as_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &[0xFF, color_identity.bits()]);
+    hash = ef_core::digest::fnv1a_64_update(hash, &(target_deck_size as u64).to_le_bytes());
     for card in card_names {
-        fnv1a_update(&mut hash, card.as_bytes());
-        fnv1a_update(&mut hash, &[0x00]);
+        hash = ef_core::digest::fnv1a_64_update(hash, card.as_bytes());
+        hash = ef_core::digest::fnv1a_64_update(hash, &[0x00]);
     }
     hash
 }

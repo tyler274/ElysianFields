@@ -279,21 +279,22 @@ impl CheckRecorder {
     }
 }
 
-fn two_player_state(
+fn try_two_player_state(
     format: FormatRules,
     p1_life: i32,
     p2_life: i32,
-) -> (GameState, PlayerId, PlayerId) {
+) -> Result<(GameState, PlayerId, PlayerId), String> {
     let p1 = PlayerId(1);
     let p2 = PlayerId(2);
-    let mut state = GameState::new_game(format, vec![p1, p2]).expect("valid 2-player state");
+    let mut state = GameState::new_game(format, vec![p1, p2])
+        .map_err(|err| format!("failed to initialize 2-player state: {err}"))?;
     if let Some(ps) = state.players.get_mut(&p1) {
         ps.life = p1_life;
     }
     if let Some(ps) = state.players.get_mut(&p2) {
         ps.life = p2_life;
     }
-    (state, p1, p2)
+    Ok((state, p1, p2))
 }
 
 fn js01_shahrazad_nested_life_halving() -> ScenarioResult {
@@ -302,7 +303,13 @@ fn js01_shahrazad_nested_life_halving() -> ScenarioResult {
         "Nested Shahrazad life halving (rounded up) & library restoration",
         "CR 727.4",
     );
-    let (main_state, p1, p2) = two_player_state(FormatRules::Commander, 39, 25);
+    let (main_state, p1, p2) = match try_two_player_state(FormatRules::Commander, 39, 25) {
+        Ok(tuple) => tuple,
+        Err(err) => {
+            r.check(false, err);
+            return r.finish("unreachable");
+        }
+    };
     let mut libs = BTreeMap::new();
     let _ = libs.insert(p1, vec![ObjectId(101), ObjectId(102)]);
     let _ = libs.insert(p2, vec![ObjectId(201)]);
@@ -320,7 +327,10 @@ fn js01_shahrazad_nested_life_halving() -> ScenarioResult {
             .is_ok(),
         "outer subgame failed to start",
     );
-    let outer_state = session.active_state().cloned().expect("outer active state");
+    let Some(outer_state) = session.active_state().cloned() else {
+        r.check(false, "outer active state missing");
+        return r.finish("unreachable");
+    };
     let mut inner_libs = BTreeMap::new();
     let _ = inner_libs.insert(p1, vec![ObjectId(301)]);
     r.check(
@@ -338,7 +348,10 @@ fn js01_shahrazad_nested_life_halving() -> ScenarioResult {
             "inner library count mismatch",
         );
         r.check(
-            restored_outer.players[&p1].life == 10,
+            restored_outer
+                .players
+                .get(&p1)
+                .is_some_and(|p| p.life == 10),
             "inner loser life 20 -> 10 expected",
         );
     }
@@ -352,11 +365,11 @@ fn js01_shahrazad_nested_life_halving() -> ScenarioResult {
             "outer library count mismatch",
         );
         r.check(
-            restored_main.players[&p1].life == 19,
+            restored_main.players.get(&p1).is_some_and(|p| p.life == 19),
             "39 minus ceil(39/2)=20 should equal 19",
         );
         r.check(
-            restored_main.players[&p2].life == 12,
+            restored_main.players.get(&p2).is_some_and(|p| p.life == 12),
             "25 minus ceil(25/2)=13 should equal 12",
         );
     }
@@ -374,7 +387,13 @@ fn js02_shahrazad_max_depth_guard() -> ScenarioResult {
         "Shahrazad max_depth guard fails closed",
         "CR 727.2",
     );
-    let (main_state, _, _) = two_player_state(FormatRules::Standard, 20, 20);
+    let (main_state, _, _) = match try_two_player_state(FormatRules::Standard, 20, 20) {
+        Ok(tuple) => tuple,
+        Err(err) => {
+            r.check(false, err);
+            return r.finish("unreachable");
+        }
+    };
     let mut session = SubgameSession::new();
     let cfg = SubgameConfig {
         max_depth: 2,
@@ -685,7 +704,13 @@ fn js07_trinisphere_floor_and_payments() -> ScenarioResult {
         "Trinisphere floor must apply last and raise cost to 3",
     );
 
-    let (mut state, _, _) = two_player_state(FormatRules::Standard, 20, 20);
+    let (mut state, _, _) = match try_two_player_state(FormatRules::Standard, 20, 20) {
+        Ok(tuple) => tuple,
+        Err(err) => {
+            r.check(false, err);
+            return r.finish("unreachable");
+        }
+    };
     let mut pool = ManaPool::new();
     let mut life = 20;
     let payments = vec![
@@ -717,8 +742,17 @@ fn js08_illegal_cast_rollback() -> ScenarioResult {
         "Illegal cast rollback restores exact pre-cast snapshot",
         "CR 729",
     );
-    let (mut state, _, _) = two_player_state(FormatRules::Standard, 20, 20);
-    let state_before = state.to_snapshot_json().expect("snapshot");
+    let (mut state, _, _) = match try_two_player_state(FormatRules::Standard, 20, 20) {
+        Ok(tuple) => tuple,
+        Err(err) => {
+            r.check(false, err);
+            return r.finish("unreachable");
+        }
+    };
+    let Ok(state_before) = state.to_snapshot_json() else {
+        r.check(false, "failed to serialize pre-cast snapshot");
+        return r.finish("unreachable");
+    };
     let mut pool = ManaPool::new();
     pool.add(ManaUnit::Colored(Color::Red), 1);
     let pool_before = pool;
@@ -759,10 +793,10 @@ fn js08_illegal_cast_rollback() -> ScenarioResult {
         "odd Phyrexian life error expected",
     );
 
-    r.check(
-        state.to_snapshot_json().expect("after snapshot") == state_before,
-        "state snapshot mutated across failed casts",
-    );
+    let state_after_ok = state
+        .to_snapshot_json()
+        .is_ok_and(|after| after == state_before);
+    r.check(state_after_ok, "state snapshot mutated across failed casts");
     r.check(pool == pool_before, "mana pool mutated across failed casts");
     r.check(life == 17, "life mutated across failed casts");
 
@@ -786,9 +820,10 @@ fn js09_face_down_morph_disguise_cloak() -> ScenarioResult {
         FaceDownState::Disguise,
         FaceDownState::Cloak,
     ] {
-        let chars = state
-            .effective_characteristics_when_face_down()
-            .expect("face-down chars");
+        let Some(chars) = state.effective_characteristics_when_face_down() else {
+            r.check(false, "face-down chars missing");
+            return r.finish("unreachable");
+        };
         r.check(
             chars.name.is_none()
                 && chars.power == 2
@@ -1102,7 +1137,13 @@ fn js18_multiplayer_voting_apnap() -> ScenarioResult {
         style: VoteStyle::CouncilsDilemma,
         options: vec!["Time".to_owned(), "Money".to_owned()],
     };
-    let mut session = VoteSession::new(proposal, vec![p1, p2, p3, p4]).expect("vote session");
+    let mut session = match VoteSession::new(proposal, vec![p1, p2, p3, p4]) {
+        Ok(session) => session,
+        Err(err) => {
+            r.check(false, format!("vote session init failed: {err}"));
+            return r.finish("unreachable");
+        }
+    };
     r.check(
         matches!(
             session.cast_ballot(p2, 0, 0),
@@ -1147,9 +1188,14 @@ fn js19_deal_tracking_and_breaches() -> ScenarioResult {
             .is_err(),
         "self-deal must be rejected",
     );
-    let deal_id = board
-        .propose_deal(p1, p2, DealTerms::NoAttackUntilTurn { until_turn: 5 }, 2)
-        .expect("deal created");
+    let deal_id =
+        match board.propose_deal(p1, p2, DealTerms::NoAttackUntilTurn { until_turn: 5 }, 2) {
+            Ok(id) => id,
+            Err(err) => {
+                r.check(false, format!("deal creation failed: {err}"));
+                return r.finish("unreachable");
+            }
+        };
     r.check(
         board.accept_deal(deal_id, p2).is_ok(),
         "counterparty accepts deal",
@@ -1187,14 +1233,33 @@ fn js20_two_headed_giant_and_emperor() -> ScenarioResult {
     // Part A: Two-Headed Giant shared life (30) and poison threshold (15).
     let thg_players = [PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)];
     let thg_cfg = FormatConfig::for_format(MultiplayerFormat::TwoHeadedGiant, &thg_players);
-    let mut thg = FormatHarness::new(thg_cfg).expect("valid 2HG harness");
-    let mut thg_state = thg.init_game_state().expect("valid 2HG state");
+    let mut thg = match FormatHarness::new(thg_cfg) {
+        Ok(harness) => harness,
+        Err(errs) => {
+            r.check(false, format!("invalid 2HG harness: {errs:?}"));
+            return r.finish("unreachable");
+        }
+    };
+    let mut thg_state = match thg.init_game_state() {
+        Ok(state) => state,
+        Err(err) => {
+            r.check(false, format!("invalid 2HG state: {err}"));
+            return r.finish("unreachable");
+        }
+    };
     r.check(
         thg.apply_2hg_damage(&mut thg_state, PlayerId(3), 7) == Ok(23),
         "2HG damage reduces shared life 30->23",
     );
     r.check(
-        thg_state.players[&PlayerId(3)].life == 23 && thg_state.players[&PlayerId(4)].life == 23,
+        thg_state
+            .players
+            .get(&PlayerId(3))
+            .is_some_and(|p| p.life == 23)
+            && thg_state
+                .players
+                .get(&PlayerId(4))
+                .is_some_and(|p| p.life == 23),
         "both teammates must share updated life 23",
     );
     r.check(
@@ -1202,7 +1267,10 @@ fn js20_two_headed_giant_and_emperor() -> ScenarioResult {
         "10 poison is non-lethal in 2HG (threshold 15)",
     );
     r.check(
-        thg_state.players[&PlayerId(3)].status == PlayerStatus::Active,
+        thg_state
+            .players
+            .get(&PlayerId(3))
+            .is_some_and(|p| p.status == PlayerStatus::Active),
         "team stays active at 10/15 poison",
     );
     r.check(
@@ -1210,8 +1278,14 @@ fn js20_two_headed_giant_and_emperor() -> ScenarioResult {
         "15 poison reaches 2HG lethal threshold",
     );
     r.check(
-        thg_state.players[&PlayerId(3)].status != PlayerStatus::Active
-            && thg_state.players[&PlayerId(4)].status != PlayerStatus::Active,
+        thg_state
+            .players
+            .get(&PlayerId(3))
+            .is_some_and(|p| p.status != PlayerStatus::Active)
+            && thg_state
+                .players
+                .get(&PlayerId(4))
+                .is_some_and(|p| p.status != PlayerStatus::Active),
         "both teammates lose at 15 poison",
     );
 
@@ -1225,7 +1299,13 @@ fn js20_two_headed_giant_and_emperor() -> ScenarioResult {
         PlayerId(6), // Team 1 General (idx 5)
     ];
     let emp_cfg = FormatConfig::for_format(MultiplayerFormat::Emperor, &emp_players);
-    let emp = FormatHarness::new(emp_cfg).expect("valid Emperor harness");
+    let emp = match FormatHarness::new(emp_cfg) {
+        Ok(harness) => harness,
+        Err(errs) => {
+            r.check(false, format!("invalid Emperor harness: {errs:?}"));
+            return r.finish("unreachable");
+        }
+    };
     let none_elim = BTreeSet::new();
     // General p1 (idx 0) range 1 sees p6 (left), p1 (self), p2 (right), NOT enemy Emperor p5 (idx 4).
     let p1_targets = emp.filter_targets_in_range(PlayerId(1), &emp_players, &none_elim);
