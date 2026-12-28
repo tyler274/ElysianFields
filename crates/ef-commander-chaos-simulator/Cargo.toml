@@ -13,8 +13,11 @@ workspace = true
 ef-mtg-tournament.workspace = true
 ef-mtg-full-rules-audit.workspace = true
 ef-commander-ai-playtest.workspace = true
+ef-format-ruleset-engine.workspace = true
 ef-mtg-politics.workspace = true
+ef-mtg-rules.workspace = true
 ef-mtg-subgames.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }

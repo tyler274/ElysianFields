@@ -2864,8 +2864,11 @@ name = "ef-commander-chaos-simulator"
 version = "0.1.0"
 dependencies = [
  "ef-commander-ai-playtest",
+ "ef-core",
+ "ef-format-ruleset-engine",
  "ef-mtg-full-rules-audit",
  "ef-mtg-politics",
+ "ef-mtg-rules",
  "ef-mtg-subgames",
  "ef-mtg-tournament",
  "serde",
