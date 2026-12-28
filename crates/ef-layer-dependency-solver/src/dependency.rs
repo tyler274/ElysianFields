@@ -246,20 +246,22 @@ fn evaluate_semantic_outcome(
     outcomes
 }
 
+/// Hard depth limit for chained `EffectOperation::Conditional` wrappers.
+const MAX_CONDITIONAL_DEPTH: usize = 64;
+
 fn unwrap_conditional<'a>(
-    op: &'a crate::types::EffectOperation,
+    mut op: &'a crate::types::EffectOperation,
     board: &BoardState,
 ) -> Option<&'a crate::types::EffectOperation> {
-    match op {
-        crate::types::EffectOperation::Conditional { condition, inner } => {
-            if condition.is_met(board) {
-                unwrap_conditional(inner, board)
-            } else {
-                None
-            }
+    let mut depth = 0usize;
+    while let crate::types::EffectOperation::Conditional { condition, inner } = op {
+        if depth >= MAX_CONDITIONAL_DEPTH || !condition.is_met(board) {
+            return None;
         }
-        other => Some(other),
+        op = inner;
+        depth += 1;
     }
+    Some(op)
 }
 
 fn semantic_intent_for_object(
@@ -402,7 +404,7 @@ pub fn pick_next_effect(
 
     if !ready.is_empty() {
         ready.sort_by_key(|e| (e.timestamp, e.effect_id));
-        return Some((ready[0].effect_id, None));
+        return ready.first().map(|e| (e.effect_id, None));
     }
 
     // No effect has zero remaining prerequisites: compute sink SCCs via Tarjan.
@@ -438,7 +440,7 @@ pub fn pick_next_effect(
         .filter_map(|id| remaining_map.get(id).copied())
         .collect();
     candidates.sort_by_key(|e| (e.timestamp, e.effect_id));
-    let chosen = candidates[0];
+    let chosen = *candidates.first()?;
 
     let record = CycleBreakRecord {
         layer,
@@ -490,19 +492,20 @@ fn tarjan_sccs(
             for w in neighbors {
                 if !self.indices.contains_key(&w) {
                     self.strongconnect(w);
-                    let w_low = self.lowlinks[&w];
-                    if let Some(v_low) = self.lowlinks.get_mut(&v) {
+                    if let Some(&w_low) = self.lowlinks.get(&w)
+                        && let Some(v_low) = self.lowlinks.get_mut(&v)
+                    {
                         *v_low = (*v_low).min(w_low);
                     }
-                } else if self.on_stack.contains(&w) {
-                    let w_idx = self.indices[&w];
-                    if let Some(v_low) = self.lowlinks.get_mut(&v) {
-                        *v_low = (*v_low).min(w_idx);
-                    }
+                } else if self.on_stack.contains(&w)
+                    && let Some(&w_idx) = self.indices.get(&w)
+                    && let Some(v_low) = self.lowlinks.get_mut(&v)
+                {
+                    *v_low = (*v_low).min(w_idx);
                 }
             }
 
-            if self.lowlinks[&v] == self.indices[&v] {
+            if self.lowlinks.get(&v) == self.indices.get(&v) {
                 let mut scc = Vec::new();
                 while let Some(w) = self.stack.pop() {
                     let _ = self.on_stack.remove(&w);

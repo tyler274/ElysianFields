@@ -96,7 +96,7 @@ impl SeatCommandQueue {
                 capacity,
                 disconnected: AtomicBool::new(false),
                 state: Mutex::new(QueueState {
-                    commands: VecDeque::with_capacity(capacity),
+                    commands: VecDeque::with_capacity(capacity.min(4_096)),
                     peak_depth: 0,
                 }),
                 enqueued_total: AtomicU64::new(0),

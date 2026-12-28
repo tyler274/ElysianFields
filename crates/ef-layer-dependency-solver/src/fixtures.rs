@@ -1,4 +1,4 @@
-//! Canonical Magic judge stress fixtures exercising CR 613.1–613.11 and CR 613.8.
+//! Canonical Magic judge stress fixtures exercising CR 613.1-613.11 and CR 613.8.
 
 use std::collections::BTreeSet;
 
@@ -579,7 +579,7 @@ pub fn painters_servant_and_grindstone(sleight_to_red: bool) -> JudgeFixture {
     }
 }
 
-/// Fixture 6: **Dryad of the Ilysian Grove + Blood Moon** (NO dependency → timestamp order!).
+/// Fixture 6: **Dryad of the Ilysian Grove + Blood Moon** (NO dependency -> timestamp order!).
 ///
 /// - Dryad earlier (`10 < 20`): nonbasic lands are only **Mountain**.
 /// - Blood Moon earlier (`20 > 10`): nonbasic lands have **all 5 basic land types**.
@@ -754,7 +754,7 @@ pub fn yixlid_jailer_and_humility_auras(
 
 /// Fixture 8: **3-Way Layer 4 Dependency Cycle** (`A -> B -> C -> A` broken by timestamp).
 ///
-/// Plus an outer effect `D` with an earlier timestamp (`ts=1`) that depends on `A` — verifying
+/// Plus an outer effect `D` with an earlier timestamp (`ts=1`) that depends on `A` - verifying
 /// that Tarjan sink-SCC selection breaks `{A, B, C}` first instead of wrongfully firing `D`!
 #[must_use]
 pub fn three_way_layer4_cycle(ts_a: Timestamp, ts_b: Timestamp, ts_c: Timestamp) -> JudgeFixture {

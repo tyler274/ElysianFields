@@ -145,7 +145,7 @@ impl UiArbiterInner {
             if snap.epoch != active_epoch || !snap.transitioning {
                 return;
             }
-            let Some(next_epoch) = active_epoch.checked_add(1) else {
+            let Some(next_epoch) = active_epoch.checked_add(1).filter(|e| *e <= MAX_EPOCH) else {
                 return;
             };
             let next_word = pack_state(next_epoch, from, false, false);

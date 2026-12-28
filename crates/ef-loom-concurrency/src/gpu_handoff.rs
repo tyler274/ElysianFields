@@ -246,6 +246,9 @@ impl Drop for StagingPermit {
     }
 }
 
+/// Hard upper bound on GPU frame ring slots preventing OOM allocations.
+const MAX_GPU_RING_CAPACITY: usize = 1 << 20;
+
 /// Shared bounded SPSC GPU frame-fence ring with cancel-safe staging permits.
 #[derive(Debug, Clone)]
 pub struct GpuFrameRing {
@@ -255,7 +258,7 @@ pub struct GpuFrameRing {
 impl GpuFrameRing {
     /// Creates a new ring with power-of-two `capacity` and `max_permits` budget.
     pub fn new(capacity: usize, max_permits: usize) -> Result<Self, GpuHandoffError> {
-        if capacity == 0 || !capacity.is_power_of_two() {
+        if capacity == 0 || !capacity.is_power_of_two() || capacity > MAX_GPU_RING_CAPACITY {
             return Err(GpuHandoffError::CapacityMustBePowerOfTwo(capacity));
         }
         let permits = if max_permits == 0 {

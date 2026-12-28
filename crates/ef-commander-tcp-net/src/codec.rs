@@ -30,6 +30,9 @@ pub const HEADER_LEN: usize = 36;
 /// Default maximum permitted JSON payload length per frame (64 KiB).
 pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 
+/// Maximum permitted structural JSON nesting depth (`{` / `[`) for wire frames.
+pub const MAX_JSON_NESTING_DEPTH: usize = 32;
+
 /// Maximum seats in a Commander pod.
 pub const POD_SEAT_COUNT: usize = 4;
 
@@ -42,19 +45,8 @@ pub const CHANNEL_SYNC: u8 = 0;
 /// Channel ID for transport control frames (join, ready, reconnect, ping, disconnect).
 pub const CHANNEL_CONTROL: u8 = 3;
 
-const FNV_OFFSET_BASIS_64: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME_64: u64 = 0x0000_0100_0000_01b3;
-
-/// Computes the standard 64-bit FNV-1a hash of `bytes`.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS_64;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME_64);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Errors produced by `EFNT` framing, TCP transport, auth, and pod lifecycle operations.
 #[derive(Debug, Error)]
@@ -119,6 +111,22 @@ pub enum TcpNetError {
         expected: u64,
         /// Checksum computed over header prefix + payload.
         actual: u64,
+    },
+    /// Channel ID carried by the frame header did not match the decoded message variant.
+    #[error("channel mismatch: header declared {got}, message requires {expected}")]
+    ChannelMismatch {
+        /// Expected channel for the decoded message variant.
+        expected: u8,
+        /// Channel declared in the frame header.
+        got: u8,
+    },
+    /// JSON payload exceeded the maximum allowed structural nesting depth.
+    #[error("json nesting depth {actual} exceeds max {max}")]
+    JsonNestingTooDeep {
+        /// Observed nesting depth.
+        actual: usize,
+        /// Configured ceiling.
+        max: usize,
     },
     /// JSON payload could not be serialized or deserialized.
     #[error("invalid json payload: {0}")]
@@ -248,19 +256,76 @@ pub fn validate_channel_id(channel_id: u8) -> Result<(), TcpNetError> {
     }
 }
 
+/// Scans a JSON payload byte slice in O(n) with zero allocations and rejects
+/// objects/arrays nested deeper than `max_depth` before invoking `serde_json`.
+pub fn validate_json_nesting_depth(payload: &[u8], max_depth: usize) -> Result<(), TcpNetError> {
+    let mut depth: usize = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in payload {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth = depth.saturating_add(1);
+                if depth > max_depth {
+                    return Err(TcpNetError::JsonNestingTooDeep {
+                        actual: depth,
+                        max: max_depth,
+                    });
+                }
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Returns `true` if `ch` is a forbidden control, zero-width, or Unicode BiDi spoofing character.
+#[must_use]
+pub fn is_forbidden_display_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_control_or_invisible_char(ch)
+}
+
+/// Trims and validates a user-supplied display or identifier field against length,
+/// ASCII control characters, and Unicode zero-width / BiDi spoofing characters.
+pub fn validate_display_text<'a>(
+    raw: &'a str,
+    field_name: &str,
+    max_bytes: usize,
+) -> Result<&'a str, String> {
+    if raw.chars().any(is_forbidden_display_char) {
+        return Err(format!(
+            "{field_name} contains forbidden control or bidirectional formatting characters"
+        ));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > max_bytes {
+        return Err(format!("{field_name} must be 1..={max_bytes} bytes"));
+    }
+    Ok(trimmed)
+}
+
 /// Computes the canonical FNV-1a 64-bit checksum over header `[0..28]` and payload bytes.
 #[must_use]
 pub fn compute_frame_checksum(header: &FrameHeader, payload: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS_64;
-    for &byte in &header.prefix_bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME_64);
-    }
-    for &byte in payload {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME_64);
-    }
-    hash
+    let hash = ef_core::digest::fnv1a_64_update(
+        ef_core::digest::FNV1A_OFFSET_BASIS_64,
+        &header.prefix_bytes(),
+    );
+    ef_core::digest::fnv1a_64_update(hash, payload)
 }
 
 /// Validated wire message exchanged over an `EFNT` TCP connection.
@@ -495,7 +560,12 @@ pub fn decode_raw_frame(
     max_payload_bytes: usize,
 ) -> Result<(FrameHeader, Vec<u8>), TcpNetError> {
     let header = FrameHeader::from_bytes(bytes, max_payload_bytes)?;
-    let total_len = HEADER_LEN + header.payload_len as usize;
+    let total_len = HEADER_LEN.checked_add(header.payload_len as usize).ok_or(
+        TcpNetError::PayloadTooLarge {
+            actual: header.payload_len as usize,
+            max: max_payload_bytes,
+        },
+    )?;
     if bytes.len() < total_len {
         return Err(TcpNetError::TruncatedPayload {
             expected: header.payload_len as usize,
@@ -516,7 +586,15 @@ pub fn decode_raw_frame(
 /// Decodes a typed [`WireFrame`] from a complete byte slice.
 pub fn decode_wire_frame(bytes: &[u8], max_payload_bytes: usize) -> Result<WireFrame, TcpNetError> {
     let (header, payload) = decode_raw_frame(bytes, max_payload_bytes)?;
+    validate_json_nesting_depth(&payload, MAX_JSON_NESTING_DEPTH)?;
     let message: WireMessage = serde_json::from_slice(&payload)?;
+    let expected_channel = message.channel_id();
+    if header.channel_id != expected_channel {
+        return Err(TcpNetError::ChannelMismatch {
+            expected: expected_channel,
+            got: header.channel_id,
+        });
+    }
     Ok(WireFrame { header, message })
 }
 
@@ -565,7 +643,12 @@ pub fn try_pop_frame(
     }
 
     let header = FrameHeader::from_bytes(&buf[..HEADER_LEN], max_payload_bytes)?;
-    let total_len = HEADER_LEN + header.payload_len as usize;
+    let total_len = HEADER_LEN.checked_add(header.payload_len as usize).ok_or(
+        TcpNetError::PayloadTooLarge {
+            actual: header.payload_len as usize,
+            max: max_payload_bytes,
+        },
+    )?;
     if buf.len() < total_len {
         return Ok(None);
     }
@@ -578,7 +661,15 @@ pub fn try_pop_frame(
             actual: computed,
         });
     }
+    validate_json_nesting_depth(payload, MAX_JSON_NESTING_DEPTH)?;
     let message: WireMessage = serde_json::from_slice(payload)?;
+    let expected_channel = message.channel_id();
+    if header.channel_id != expected_channel {
+        return Err(TcpNetError::ChannelMismatch {
+            expected: expected_channel,
+            got: header.channel_id,
+        });
+    }
     buf.drain(..total_len);
     Ok(Some(WireFrame { header, message }))
 }

@@ -4,6 +4,7 @@
 pub mod asset_stream;
 pub mod betrayal_and_subgame;
 pub mod dual_tlas;
+pub mod epoch_slot_and_backpressure_bounds;
 pub mod fence_lru;
 pub mod gpu_handoff;
 pub mod net_handoff;
@@ -25,6 +26,14 @@ pub use betrayal_and_subgame::{
 pub use dual_tlas::{
     DualTlasError, DualTlasMetrics, DualTlasSwap, TlasReadLease, TlasSnapshot,
     WaitTlasGenerationFuture, compute_tlas_checksum,
+};
+pub use epoch_slot_and_backpressure_bounds::{
+    BackpressureState, BackpressureWatermarks, DEFAULT_BACKPRESSURE_QUEUE_CAP,
+    DEFAULT_EPOCH_SLOT_COUNT, EnqueueOutcome, MAX_BACKPRESSURE_QUEUE_CAP, MAX_EPOCH_SLOT_COUNT,
+    MIN_BACKPRESSURE_QUEUE_CAP, QueueFlowAccounting, QueueFlowError,
+    clamp_backpressure_watermarks_pure, clamp_epoch_slot_count_pure, clamp_queue_capacity_pure,
+    classify_backpressure_pure, epoch_slot_index_pure, next_epoch_slot_index_pure,
+    step_dequeue_one_pure, step_enqueue_pure,
 };
 pub use fence_lru::{
     EvictedSlot, FENCE_LRU_SLOT_COUNT, FenceLruError, FenceLruMetrics, FencePinnedLruCache,
@@ -76,11 +85,9 @@ pub struct LoomAuditReport {
     pub digest: u64,
 }
 
-fn fnv1a_u64(hash: &mut u64, value: u64) {
-    for byte in value.to_le_bytes() {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
-    }
+/// Folds a `u64` into an FNV-1a hash using `ef-core`.
+fn mix_u64(hash: &mut u64, value: u64) {
+    *hash = ef_core::digest::fnv1a_64_update(*hash, &value.to_le_bytes());
 }
 
 /// Runs a deterministic end-to-end showcase exercising all four concurrency primitives.
@@ -151,17 +158,17 @@ pub fn run_loom_concurrency_showcase() -> LoomAuditReport {
         && ui_arbiter.transitions_rolled_back == 1
         && ui_arbiter.transitions_committed == 1;
 
-    let mut hash = 0xCBF2_9CE4_8422_2325_u64;
-    fnv1a_u64(&mut hash, LOOM_MODEL_COUNT as u64);
-    fnv1a_u64(&mut hash, LOOM_ASYNC_FUTURE_COUNT as u64);
-    fnv1a_u64(&mut hash, gpu_handoff.completed_fence);
-    fnv1a_u64(&mut hash, gpu_handoff.cancelled_permits);
-    fnv1a_u64(&mut hash, net_handoff.drained_on_disconnect);
-    fnv1a_u64(&mut hash, net_handoff.rejected_after_disconnect);
-    fnv1a_u64(&mut hash, asset_stream.generation);
-    fnv1a_u64(&mut hash, asset_stream.stale_rejections);
-    fnv1a_u64(&mut hash, ui_arbiter.epoch);
-    fnv1a_u64(&mut hash, ui_arbiter.mode as u64);
+    let mut hash = ef_core::digest::FNV1A_OFFSET_BASIS_64;
+    mix_u64(&mut hash, LOOM_MODEL_COUNT as u64);
+    mix_u64(&mut hash, LOOM_ASYNC_FUTURE_COUNT as u64);
+    mix_u64(&mut hash, gpu_handoff.completed_fence);
+    mix_u64(&mut hash, gpu_handoff.cancelled_permits);
+    mix_u64(&mut hash, net_handoff.drained_on_disconnect);
+    mix_u64(&mut hash, net_handoff.rejected_after_disconnect);
+    mix_u64(&mut hash, asset_stream.generation);
+    mix_u64(&mut hash, asset_stream.stale_rejections);
+    mix_u64(&mut hash, ui_arbiter.epoch);
+    mix_u64(&mut hash, ui_arbiter.mode as u64);
 
     LoomAuditReport {
         loom_model_count: LOOM_MODEL_COUNT,

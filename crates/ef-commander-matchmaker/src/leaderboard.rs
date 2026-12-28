@@ -392,7 +392,9 @@ impl SeasonLeaderboard {
                     std::cmp::Ordering::Equal => i64::from(BPS_SCALE / 2),
                     std::cmp::Ordering::Less => 0,
                 };
-                let e_ij = i64::from(expected_score_bps(sorted_scores[j].2 - sorted_scores[i].2));
+                let e_ij = i64::from(expected_score_bps(
+                    sorted_scores[j].2.saturating_sub(sorted_scores[i].2),
+                ));
                 let pair_delta = k * (s_ij - e_ij);
                 raw_numerators[i] += pair_delta;
                 raw_numerators[j] -= pair_delta;
@@ -407,14 +409,14 @@ impl SeasonLeaderboard {
             rems.push(num % denom);
         }
 
-        let mut sum_delta: i32 = deltas.iter().sum();
+        let mut sum_delta: i64 = deltas.iter().fold(0_i64, |acc, &d| acc + i64::from(d));
         if sum_delta < 0 {
             let mut order: Vec<usize> = (0..n).collect();
             order.sort_by(|a, b| rems[*b].cmp(&rems[*a]).then_with(|| a.cmp(b)));
             let mut cursor = 0usize;
             while sum_delta < 0 {
                 let idx = order[cursor % n];
-                deltas[idx] += 1;
+                deltas[idx] = deltas[idx].saturating_add(1);
                 sum_delta += 1;
                 cursor += 1;
             }
@@ -424,7 +426,7 @@ impl SeasonLeaderboard {
             let mut cursor = 0usize;
             while sum_delta > 0 {
                 let idx = order[cursor % n];
-                deltas[idx] -= 1;
+                deltas[idx] = deltas[idx].saturating_sub(1);
                 sum_delta -= 1;
                 cursor += 1;
             }
@@ -529,7 +531,7 @@ impl SeasonLeaderboard {
                 next_elo = next_elo
                     .saturating_sub(decay.inactivity_decay)
                     .max(decay.decay_floor);
-                let lost = before_decay - next_elo;
+                let lost = before_decay.saturating_sub(next_elo);
                 if lost > 0 {
                     decayed.push(player.player_id.clone());
                     total_decay_points += i64::from(lost);

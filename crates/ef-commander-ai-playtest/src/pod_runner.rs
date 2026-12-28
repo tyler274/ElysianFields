@@ -6,6 +6,7 @@ use ef_commander_lobby::{
     CommanderRoom, PowerBracket, RoomPhase, Rule0Agreement, SeatZoneSnapshot, SpectatorFeed,
     redact_for_viewer,
 };
+use ef_core::prng::SplitMix64;
 use ef_match_controller::fnv1a_64;
 use ef_mtg_bot_ai::{
     BotActionChoice, DeckArchetype, LegalActionFlags, SeatBoardSummary, all_archetypes,
@@ -273,7 +274,7 @@ fn simulate_pod_internal(
 
     let mut rng = SplitMix64::new(pod_seed);
     let players = [PlayerId(1), PlayerId(2), PlayerId(3), PlayerId(4)];
-    let starting_offset = ((pod_index % 4) + rng.next_usize(4)) % 4;
+    let starting_offset = ((pod_index % 4) + next_usize_mod(&mut rng, 4)) % 4;
     let turn_players: Vec<PlayerId> = (0..4).map(|i| players[(starting_offset + i) % 4]).collect();
 
     // 1. Validate Commander lobby room creation, Rule 0 consensus, and match launch.
@@ -388,7 +389,8 @@ fn simulate_pod_internal(
 
         let _ = seat_hand_counts.insert(pid, 7);
         let _ = seat_open_mana.insert(pid, 1);
-        let initial_combo = usize::from(profile.combo_focus >= 0.85 && rng.next_usize(4) == 0);
+        let initial_combo =
+            usize::from(profile.combo_focus >= 0.85 && next_usize_mod(&mut rng, 4) == 0);
         let _ = seat_combo_pieces.insert(pid, initial_combo);
     }
 
@@ -1100,7 +1102,7 @@ fn select_pod_archetypes(pod_seed: u64, pod_index: usize) -> [DeckArchetype; 4] 
         all[(base + 3) % all.len()],
     ];
     for i in (1..picked.len()).rev() {
-        let j = rng.next_usize(i + 1);
+        let j = next_usize_mod(&mut rng, i + 1);
         picked.swap(i, j);
     }
     picked
@@ -1108,7 +1110,7 @@ fn select_pod_archetypes(pod_seed: u64, pod_index: usize) -> [DeckArchetype; 4] 
 
 fn derive_commander_power(profile: &ef_mtg_bot_ai::ArchetypeProfile, rng: &mut SplitMix64) -> i32 {
     let base = if profile.aggression >= 0.70 { 8 } else { 7 };
-    base + i32::try_from(rng.next_usize(3)).unwrap_or(0)
+    base + i32::try_from(next_usize_mod(rng, 3)).unwrap_or(0)
 }
 
 fn make_land(object_id: ObjectId, owner: PlayerId, color: Color, name: &str) -> ObjectMetadata {
@@ -1193,35 +1195,15 @@ fn make_burn_spell(
     }
 }
 
-const fn derive_pod_seed(base_seed: u64, pod_index: usize) -> u64 {
+fn derive_pod_seed(base_seed: u64, pod_index: usize) -> u64 {
     let mut rng =
         SplitMix64::new(base_seed ^ (pod_index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     rng.next_u64()
 }
 
-/// Deterministic zero-dependency SplitMix64 PRNG.
-#[derive(Debug, Clone, Copy)]
-struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    const fn new(seed: u64) -> Self {
-        Self { state: seed }
+fn next_usize_mod(rng: &mut SplitMix64, upper_exclusive: usize) -> usize {
+    if upper_exclusive <= 1 {
+        return 0;
     }
-
-    const fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    const fn next_usize(&mut self, upper_exclusive: usize) -> usize {
-        if upper_exclusive <= 1 {
-            return 0;
-        }
-        (self.next_u64() as usize) % upper_exclusive
-    }
+    (rng.next_u64() as usize) % upper_exclusive
 }

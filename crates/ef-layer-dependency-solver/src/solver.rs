@@ -1,4 +1,4 @@
-//! Full CR 613.1–613.11 continuous-effect evaluation pipeline with CR 613.6
+//! Full CR 613.1-613.11 continuous-effect evaluation pipeline with CR 613.6
 //! multi-layer lock-in, CR 613.3 CDA-first ordering, and CR 613.8 dynamic
 //! dependency re-evaluation with deterministic cycle breaking.
 
@@ -57,7 +57,7 @@ pub struct SkippedEffect {
 /// Complete output of evaluating all CR 613 layers on a board state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SolveResult {
-    /// Final board state after Layers 1a–7e, CR 613.10, and CR 613.11.
+    /// Final board state after Layers 1a-7e, CR 613.10, and CR 613.11.
     pub board: BoardState,
     /// Snapshot of copiable object values immediately after Layer 1 (CR 613.2c).
     pub copiable_snapshots: BTreeMap<ObjectId, GameObject>,
@@ -75,7 +75,7 @@ pub struct SolveResult {
     pub digest_hex: String,
 }
 
-/// Evaluates all continuous effects against `initial_board` according to CR 613.1–613.11.
+/// Evaluates all continuous effects against `initial_board` according to CR 613.1-613.11.
 pub fn solve_layers(
     initial_board: &BoardState,
     effects: &[ContinuousEffect],
@@ -237,9 +237,13 @@ fn validate_inputs(
     effects: &[ContinuousEffect],
 ) -> Result<(), LayerSolverError> {
     let mut seen_objects = BTreeSet::new();
-    for &id in board.objects.keys() {
-        if !seen_objects.insert(id) {
-            return Err(LayerSolverError::DuplicateObjectId { object_id: id });
+    for (&key, obj) in &board.objects {
+        if !seen_objects.insert(key)
+            || (obj.object_id != key && !seen_objects.insert(obj.object_id))
+        {
+            return Err(LayerSolverError::DuplicateObjectId {
+                object_id: obj.object_id,
+            });
         }
     }
 
@@ -383,29 +387,29 @@ pub fn apply_effect(
     }
 }
 
+/// Hard depth limit for chained `EffectOperation::Conditional` wrappers.
+const MAX_CONDITIONAL_DEPTH: usize = 64;
+
 fn resolve_conditional<'a>(
-    op: &'a crate::types::EffectOperation,
+    mut op: &'a crate::types::EffectOperation,
     board: &BoardState,
 ) -> Option<&'a crate::types::EffectOperation> {
-    match op {
-        crate::types::EffectOperation::Conditional { condition, inner } => {
-            if condition.is_met(board) {
-                resolve_conditional(inner, board)
-            } else {
-                None
-            }
+    let mut depth = 0usize;
+    while let crate::types::EffectOperation::Conditional { condition, inner } = op {
+        if depth >= MAX_CONDITIONAL_DEPTH || !condition.is_met(board) {
+            return None;
         }
-        other => Some(other),
+        op = inner;
+        depth += 1;
     }
+    Some(op)
 }
 
 fn apply_operation_non_object(op: &crate::types::EffectOperation, board: &mut BoardState) {
-    match op {
-        crate::types::EffectOperation::Conditional { condition, inner } => {
-            if condition.is_met(board) {
-                apply_operation_non_object(inner, board);
-            }
-        }
+    let Some(resolved) = resolve_conditional(op, board) else {
+        return;
+    };
+    match resolved {
         crate::types::EffectOperation::AddPlayerTrait {
             player_id,
             trait_name,
@@ -662,9 +666,8 @@ fn apply_stat_counters_to_object(obj: &mut GameObject) {
         .get(&CounterKind::MinusOneMinusOne)
         .copied()
         .unwrap_or(0);
-    let delta = i32::try_from(plus)
-        .unwrap_or(i32::MAX)
-        .saturating_sub(i32::try_from(minus).unwrap_or(i32::MAX));
+    let diff = i64::from(plus) - i64::from(minus);
+    let delta = i32::try_from(diff.clamp(i64::from(i32::MIN), i64::from(i32::MAX))).unwrap_or(0);
     obj.power = obj.power.saturating_add(delta);
     obj.toughness = obj.toughness.saturating_add(delta);
 }

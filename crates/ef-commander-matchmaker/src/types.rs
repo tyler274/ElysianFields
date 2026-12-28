@@ -221,10 +221,17 @@ const RULE0_CONFLICT_PAIRS: &[(&str, &str)] = &[
     ("no-tutors", "tutors-ok"),
 ];
 
+pub(crate) fn strip_control_and_invisible(input: &str) -> String {
+    ef_core::spoiler_norm::strip_control_and_invisible(input)
+}
+
 /// Normalizes a single Rule-0 tag to trimmed lowercase kebab-case.
 #[must_use]
 pub fn canonicalize_rule0_tag(tag: &str) -> String {
-    tag.trim().to_ascii_lowercase().replace([' ', '_'], "-")
+    strip_control_and_invisible(tag)
+        .trim()
+        .to_ascii_lowercase()
+        .replace([' ', '_'], "-")
 }
 
 /// Normalizes a collection of Rule-0 tags into a sorted set, dropping empties.
@@ -306,21 +313,5 @@ pub fn assess_rule0_compatibility(tag_sets: &[&BTreeSet<String>]) -> Rule0Assess
     }
 }
 
-/// Deterministic 64-bit FNV-1a hash.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0100_0000_01b3;
-    let mut hash = OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    hash
-}
-
-/// Formats a 64-bit FNV-1a digest as 16 lowercase hexadecimal characters.
-#[must_use]
-pub fn fnv1a_64_hex(bytes: &[u8]) -> String {
-    format!("{:016x}", fnv1a_64(bytes))
-}
+/// Canonical 64-bit FNV-1a digest helpers re-exported from `ef-core`.
+pub use ef_core::digest::{fnv1a_64, fnv1a_64_hex};

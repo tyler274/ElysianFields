@@ -62,6 +62,11 @@ impl LiveTcpClient {
     }
 
     fn from_stream(stream: TcpStream, max_payload_bytes: usize) -> Result<Self, TcpNetError> {
+        if max_payload_bytes == 0 {
+            return Err(TcpNetError::Protocol(
+                "max_payload_bytes must be greater than zero".to_string(),
+            ));
+        }
         stream.set_nonblocking(true)?;
         let _ = stream.set_nodelay(true);
 
@@ -224,8 +229,10 @@ fn run_client_io(
 ) {
     let mut read_buf: Vec<u8> = Vec::new();
     let mut write_buf: Vec<u8> = Vec::new();
+    let max_read_buf = max_payload_bytes.saturating_mul(4).saturating_add(256);
     let mut next_seq: u64 = 1;
     let mut last_server_seq: u64 = 0;
+    let mut has_seen_server_seq = false;
     let mut disconnect_reason: Option<String> = None;
 
     while disconnect_reason.is_none() {
@@ -320,6 +327,14 @@ fn run_client_io(
                 Ok(read_n) => {
                     did_work = true;
                     read_buf.extend_from_slice(&chunk[..read_n]);
+                    if read_buf.len() > max_read_buf {
+                        let msg = "server frame buffer exceeded limit".to_string();
+                        let _ = event_tx.send(ClientNetEvent::Error {
+                            message: msg.clone(),
+                        });
+                        disconnect_reason = Some(msg);
+                        break;
+                    }
                 }
                 Err(err) if err.kind() == ErrorKind::WouldBlock => break,
                 Err(err) if err.kind() == ErrorKind::Interrupted => continue,
@@ -335,6 +350,18 @@ fn run_client_io(
             match try_pop_frame(&mut read_buf, max_payload_bytes) {
                 Ok(Some(frame)) => {
                     did_work = true;
+                    if has_seen_server_seq && frame.header.seq <= last_server_seq {
+                        let msg = format!(
+                            "non-monotonic server sequence number: got {}, expected > {last_server_seq}",
+                            frame.header.seq
+                        );
+                        let _ = event_tx.send(ClientNetEvent::Error {
+                            message: msg.clone(),
+                        });
+                        disconnect_reason = Some(msg);
+                        break;
+                    }
+                    has_seen_server_seq = true;
                     last_server_seq = frame.header.seq;
                     match map_server_message(frame.message, &shared) {
                         MappedMessage::Event(ev) => {

@@ -208,7 +208,9 @@ impl DualTlasSwap {
         DualTlasMetrics {
             front_index,
             back_index,
-            active_readers: state.buffers[0].readers + state.buffers[1].readers,
+            active_readers: state.buffers[0]
+                .readers
+                .saturating_add(state.buffers[1].readers),
             swaps_committed: state.swaps_committed,
             swaps_rejected_busy: state.swaps_rejected_busy,
             front_snapshot: TlasSnapshot {

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! 6-mode interactive launcher shell integrating story campaign, playable arena slice,
-//! 4–6 player Commander pod setup, roguelike endgame, PvPvE betrayal raid, 51-act
+//! 4-6 player Commander pod setup, roguelike endgame, PvPvE betrayal raid, 51-act
 //! theater archive replay, meta-progression persistence, and per-frame streaming budgets.
 
 use ef_arena_playable_slice::run_playable_arena_slice_showcase;
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::ShellError;
 use crate::input_routing::{InputRouter, LaunchModeId, NavDirection, ShellCommand};
 use crate::save_profile::{
-    AudioDistributionMode, FNV1A_64_OFFSET_BASIS, SaveProfileV1, SaveSlotStore, fnv1a_64_update,
+    AudioDistributionMode, FNV1A_64_OFFSET_BASIS, SaveProfileV1, SaveSlotStore,
 };
 
 /// Minimum players allowed in a Commander pod.
@@ -28,6 +28,9 @@ pub const MIN_COMMANDER_POD_SEATS: u8 = 4;
 
 /// Maximum players allowed in a Commander pod.
 pub const MAX_COMMANDER_POD_SEATS: u8 = 6;
+
+/// Maximum number of entries retained in [`PlayableShell::launched_history`].
+const MAX_LAUNCH_HISTORY: usize = 256;
 
 /// Target platform streaming upload budget tier checked by the shell.
 #[derive(
@@ -101,7 +104,7 @@ pub enum LauncherState {
     },
 }
 
-/// Configuration for a 4–6 player Commander pod session.
+/// Configuration for a 4-6 player Commander pod session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommanderPodConfig {
     /// Pod seat count (`4..=6`).
@@ -191,7 +194,7 @@ pub enum ModeLaunchResult {
         /// Consolidated slice report digest.
         report_digest: u64,
     },
-    /// Receipt from 4–6 player Commander pod setup.
+    /// Receipt from 4-6 player Commander pod setup.
     CommanderPod {
         /// Validated pod configuration.
         pod_config: CommanderPodConfig,
@@ -323,8 +326,10 @@ impl PlayableShell {
         for (idx, &size) in tile_byte_sizes.iter().enumerate() {
             requested_bytes = requested_bytes.saturating_add(size);
             let tile_x = u16::try_from(idx % usize::from(u16::MAX)).unwrap_or(0);
-            let urgency = u16::try_from(10_000_usize.saturating_sub(idx * 10)).unwrap_or(1);
-            let coverage = 8_000_u32.saturating_sub(u32::try_from(idx * 50).unwrap_or(0));
+            let urgency =
+                u16::try_from(10_000_usize.saturating_sub(idx.saturating_mul(10))).unwrap_or(1);
+            let coverage =
+                8_000_u32.saturating_sub(u32::try_from(idx.saturating_mul(50)).unwrap_or(0));
             let _seq = queue
                 .push(PageKey::new(1, 0, tile_x, 0), size, coverage, urgency, 0)
                 .map_err(|err| ShellError::StreamingBudget(err.to_string()))?;
@@ -375,15 +380,10 @@ impl PlayableShell {
             }
             ShellCommand::Navigate(dir) => {
                 let len = LaunchModeId::ALL.len();
+                let cur = self.focused_index % len;
                 self.focused_index = match dir {
-                    NavDirection::Left | NavDirection::Up => {
-                        if self.focused_index == 0 {
-                            len - 1
-                        } else {
-                            self.focused_index - 1
-                        }
-                    }
-                    NavDirection::Right | NavDirection::Down => (self.focused_index + 1) % len,
+                    NavDirection::Left | NavDirection::Up => (cur + len - 1) % len,
+                    NavDirection::Right | NavDirection::Down => (cur + 1) % len,
                 };
                 Ok(None)
             }
@@ -451,13 +451,20 @@ impl PlayableShell {
         }
     }
 
-    /// Launch Mode 1: Complete Book 1–5B (`v1.0`–`v4.8`) HSR Story Campaign.
+    fn record_launch(&mut self, mode: LaunchModeId) {
+        if self.launched_history.len() >= MAX_LAUNCH_HISTORY {
+            let _ = self.launched_history.remove(0);
+        }
+        self.launched_history.push(mode);
+    }
+
+    /// Launch Mode 1: Complete Book 1-5B (`v1.0`-`v4.8`) HSR Story Campaign.
     pub fn launch_story_campaign(&mut self) -> Result<ModeLaunchResult, ShellError> {
         let report = run_story_campaign_complete_showcase();
         self.state = LauncherState::ActiveMode {
             mode: LaunchModeId::StoryCampaign,
         };
-        self.launched_history.push(LaunchModeId::StoryCampaign);
+        self.record_launch(LaunchModeId::StoryCampaign);
         Ok(ModeLaunchResult::StoryCampaign {
             volumes_total: report.main_book_count + report.novella_count,
             acts_total: report.total_act_count,
@@ -476,7 +483,7 @@ impl PlayableShell {
         self.state = LauncherState::ActiveMode {
             mode: LaunchModeId::ArenaMatch,
         };
-        self.launched_history.push(LaunchModeId::ArenaMatch);
+        self.record_launch(LaunchModeId::ArenaMatch);
         Ok(ModeLaunchResult::ArenaMatch {
             session_digest: report.session.session_digest,
             wcag_profiles_passed: report
@@ -491,23 +498,23 @@ impl PlayableShell {
         })
     }
 
-    /// Launch Mode 3: 4–6 Player Commander Pod setup with deterministic Rule 0 digest.
+    /// Launch Mode 3: 4-6 Player Commander Pod setup with deterministic Rule 0 digest.
     pub fn launch_commander_pod(
         &mut self,
         pod_config: CommanderPodConfig,
     ) -> Result<ModeLaunchResult, ShellError> {
         pod_config.validate()?;
         let mut digest = FNV1A_64_OFFSET_BASIS;
-        fnv1a_64_update(&mut digest, &[pod_config.seat_count]);
-        fnv1a_64_update(&mut digest, &[pod_config.power_bracket]);
-        fnv1a_64_update(&mut digest, &[u8::from(pod_config.allow_spectators)]);
-        fnv1a_64_update(&mut digest, &[pod_config.spectator_delay_turns]);
-        fnv1a_64_update(&mut digest, self.profile.player_id.as_bytes());
+        digest = ef_core::digest::fnv1a_64_update(digest, &[pod_config.seat_count]);
+        digest = ef_core::digest::fnv1a_64_update(digest, &[pod_config.power_bracket]);
+        digest = ef_core::digest::fnv1a_64_update(digest, &[u8::from(pod_config.allow_spectators)]);
+        digest = ef_core::digest::fnv1a_64_update(digest, &[pod_config.spectator_delay_turns]);
+        digest = ef_core::digest::fnv1a_64_update(digest, self.profile.player_id.as_bytes());
 
         self.state = LauncherState::ActiveMode {
             mode: LaunchModeId::CommanderPod,
         };
-        self.launched_history.push(LaunchModeId::CommanderPod);
+        self.record_launch(LaunchModeId::CommanderPod);
         Ok(ModeLaunchResult::CommanderPod {
             pod_config,
             pod_digest: digest,
@@ -521,7 +528,7 @@ impl PlayableShell {
         self.state = LauncherState::ActiveMode {
             mode: LaunchModeId::RoguelikeEndgame,
         };
-        self.launched_history.push(LaunchModeId::RoguelikeEndgame);
+        self.record_launch(LaunchModeId::RoguelikeEndgame);
         Ok(ModeLaunchResult::RoguelikeEndgame {
             seed: report.seed,
             ascension: report.ascension,
@@ -538,7 +545,7 @@ impl PlayableShell {
         self.state = LauncherState::ActiveMode {
             mode: LaunchModeId::PvpveBetrayal,
         };
-        self.launched_history.push(LaunchModeId::PvpveBetrayal);
+        self.record_launch(LaunchModeId::PvpveBetrayal);
         Ok(ModeLaunchResult::PvpveBetrayal {
             seed: report.seed,
             player_count: report.player_count,
@@ -594,7 +601,7 @@ impl PlayableShell {
             volume_id: req.volume_id.clone(),
             act_id: req.act_id.clone(),
         };
-        self.launched_history.push(LaunchModeId::TheaterArchive);
+        self.record_launch(LaunchModeId::TheaterArchive);
         Ok(ModeLaunchResult::TheaterArchive {
             volume_id: req.volume_id,
             act_id: req.act_id,

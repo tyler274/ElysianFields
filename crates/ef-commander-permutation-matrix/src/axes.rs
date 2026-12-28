@@ -6,27 +6,8 @@ use serde::{Deserialize, Serialize};
 /// Basis-point scale (`10_000` bps = `100.00%`).
 pub const BPS_SCALE: u32 = 10_000;
 
-/// FNV-1a 64-bit offset basis.
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// FNV-1a 64-bit prime.
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Computes a deterministic 64-bit FNV-1a digest.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
-}
-
-/// Computes a lowercase 16-character hexadecimal FNV-1a digest.
-#[must_use]
-pub fn fnv1a_hex(bytes: &[u8]) -> String {
-    format!("{:016x}", fnv1a_64(bytes))
-}
+/// Canonical 64-bit FNV-1a digest helpers re-exported from `ef-core`.
+pub use ef_core::digest::{fnv1a_64, fnv1a_64_hex as fnv1a_hex};
 
 /// Computes a conservative integer floor ratio in basis points (`0..=10_000`).
 #[must_use]

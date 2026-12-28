@@ -121,8 +121,11 @@ impl MatchmakerQueue {
         self.entries.values().collect()
     }
 
-    /// Enqueues a player after checking uniqueness.
+    /// Enqueues a player after checking non-empty ID and uniqueness.
     pub fn enqueue(&mut self, entry: QueueEntry) -> Result<(), MatchmakerError> {
+        if entry.player_id.trim().is_empty() {
+            return Err(MatchmakerError::EmptyPlayerId);
+        }
         if self.entries.contains_key(&entry.player_id) {
             return Err(MatchmakerError::DuplicatePlayer(entry.player_id));
         }

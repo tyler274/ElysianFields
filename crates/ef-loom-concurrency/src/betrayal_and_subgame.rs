@@ -1,7 +1,7 @@
 //! Async Loom 0.7 concurrency primitives for G50 Formal Proof Ratchet VI:
-//! 1. [`SubgameGenBarrier`] — CR 727 subgame suspend/unwind atomic generation barrier.
-//! 2. [`CurrencyWarsEscrowAuction`] — 4-player escrow auction preventing double-spends.
-//! 3. [`HeelTurnViewPublisher`] — Trashy Raccoon Heel-Turn redaction view publication
+//! 1. [`SubgameGenBarrier`] - CR 727 subgame suspend/unwind atomic generation barrier.
+//! 2. [`CurrencyWarsEscrowAuction`] - 4-player escrow auction preventing double-spends.
+//! 3. [`HeelTurnViewPublisher`] - Trashy Raccoon Heel-Turn redaction view publication
 //!    guaranteeing no torn traitor flag or pre-reveal identity leak.
 
 use std::future::Future;
@@ -82,7 +82,7 @@ impl SubgameGenBarrier {
                 max_depth: state.max_depth,
             });
         }
-        state.depth += 1;
+        state.depth = state.depth.saturating_add(1);
         state.generation = state.generation.saturating_add(1);
         let frame_gen = state.generation;
         let frame_id = state.next_frame_id;
@@ -228,7 +228,9 @@ impl EscrowAuctionSnapshot {
         let mut total = u64::from(self.bank);
         let mut i = 0;
         while i < ESCROW_AUCTION_SEATS {
-            total += u64::from(self.wallets[i]) + u64::from(self.escrowed[i]);
+            total = total
+                .saturating_add(u64::from(self.wallets[i]))
+                .saturating_add(u64::from(self.escrowed[i]));
             i += 1;
         }
         total
@@ -284,26 +286,33 @@ impl CurrencyWarsEscrowAuction {
                 current_high: state.highest_bid,
             });
         }
-        let available = state.wallets[seat].saturating_add(state.escrowed[seat]);
-        if available < amount {
+        let available_u64 =
+            u64::from(state.wallets[seat]).saturating_add(u64::from(state.escrowed[seat]));
+        let amount_u64 = u64::from(amount);
+        if available_u64 < amount_u64 {
             return Err(EscrowAuctionError::InsufficientFunds {
                 seat,
-                available,
+                available: u32::try_from(available_u64).unwrap_or(u32::MAX),
                 required: amount,
             });
         }
+        let Ok(next_self_wallet) = u32::try_from(available_u64 - amount_u64) else {
+            return Err(EscrowAuctionError::InsufficientFunds {
+                seat,
+                available: u32::try_from(available_u64).unwrap_or(u32::MAX),
+                required: amount,
+            });
+        };
 
         // Refund prior leader before reserving the new winner's funds.
         if let Some(prev_seat) = state.highest_bidder {
             let refund = state.escrowed[prev_seat];
             state.escrowed[prev_seat] = 0;
-            state.wallets[prev_seat] = state.wallets[prev_seat].saturating_add(refund);
+            if prev_seat != seat {
+                state.wallets[prev_seat] = state.wallets[prev_seat].saturating_add(refund);
+            }
         }
-        let prev_self_escrow = state.escrowed[seat];
-        state.escrowed[seat] = 0;
-        state.wallets[seat] = state.wallets[seat].saturating_add(prev_self_escrow);
-
-        state.wallets[seat] -= amount;
+        state.wallets[seat] = next_self_wallet;
         state.escrowed[seat] = amount;
         state.highest_bid = amount;
         state.highest_bidder = Some(seat);

@@ -10,6 +10,7 @@ description = "Real std::net EFNT-framed multi-client TCP pod server and non-blo
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

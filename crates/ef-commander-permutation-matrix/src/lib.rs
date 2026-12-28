@@ -8,6 +8,7 @@
 
 pub mod axes;
 pub mod bridge;
+pub mod card_corpus_coverage_and_permutation_bounds;
 pub mod error;
 pub mod generator;
 pub mod oracle;
@@ -22,6 +23,12 @@ pub use bridge::{
     CorpusBridgeSummary, XmageOracleBridgeSummary, collect_corpus_bridge_summary,
     collect_xmage_oracle_bridge_summary, divergence_kind_slug, map_trace_source,
     verify_bundled_cross_log_parity, verify_corpus_report_json,
+};
+pub use card_corpus_coverage_and_permutation_bounds::{
+    CoverageBpsError, MAX_PERMUTATION_BUDGET, MAX_SHARD_COUNT, PermutationShardRange,
+    assert_monotonic_coverage_pure, cartesian_product_saturating, clamp_permutation_budget_pure,
+    compute_shard_range_pure, coverage_bps_checked_pure, digest_coverage_and_shards,
+    partition_shards,
 };
 pub use error::PermutationMatrixError;
 pub use generator::{

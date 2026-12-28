@@ -180,7 +180,8 @@ pub fn verify_corpus_report_json(raw: &str) -> Result<CorpusBridgeSummary, Permu
         corpus_pairwise_pairs_total: report.pairwise_pairs_total,
         corpus_pairwise_coverage_bps: report.pairwise_coverage_bps,
         corpus_pairwise_digest_hex: report.pairwise_digest_hex,
-        complete: report.pairwise_pairs_covered == report.pairwise_pairs_total
+        complete: report.pairwise_pairs_total > 0
+            && report.pairwise_pairs_covered == report.pairwise_pairs_total
             && report.ratchet_result.passed,
     })
 }

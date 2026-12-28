@@ -11,12 +11,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::codec::{SERVER_SEAT_ID, TcpNetError, WireMessage, encode_wire_frame, try_pop_frame};
+use crate::codec::{
+    MAX_JSON_NESTING_DEPTH, SERVER_SEAT_ID, TcpNetError, WireMessage, encode_wire_frame,
+    try_pop_frame, validate_display_text, validate_json_nesting_depth,
+};
 use crate::types::{LobbySnapshot, PodCommandHandler, ServerConfig, ServerLimits};
 
 const READ_CHUNK_BYTES: usize = 4096;
 const MAX_FIELD_LEN: usize = 128;
 const MAX_OUTBOUND_BUF_MULTIPLIER: usize = 4;
+const MAX_ACCEPTS_PER_TICK: usize = 16;
 
 #[derive(Debug)]
 struct SeatAuth {
@@ -182,7 +186,7 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
 
     fn accept_pending(&mut self) -> bool {
         let mut accepted_any = false;
-        loop {
+        for _ in 0..MAX_ACCEPTS_PER_TICK {
             match self.listener.accept() {
                 Ok((stream, _peer)) => {
                     if self.conns.len() >= self.limits.max_concurrent_connections {
@@ -247,7 +251,11 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                         conn.read_buf.extend_from_slice(&buf[..read_n]);
                         // Cap buffer accumulation against unframed flooding while permitting coalesced frames.
                         if conn.read_buf.len()
-                            > self.config.max_payload_bytes.saturating_mul(4) + 256
+                            > self
+                                .config
+                                .max_payload_bytes
+                                .saturating_mul(4)
+                                .saturating_add(256)
                         {
                             self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
                             reject_msgs.push((id, "frame buffer exceeded limit".to_string()));
@@ -413,6 +421,16 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
                     return Some("must join or reconnect before setting ready".to_string());
                 };
+                if self.handler.is_match_started() {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: "cannot change ready state after match has started".to_string(),
+                        },
+                    );
+                    return None;
+                }
                 if let Some(seat_auth) = self.seats[usize::from(seat)].as_mut() {
                     seat_auth.ready = ready;
                 }
@@ -440,6 +458,16 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
                     return Some("must join or reconnect before updating ruleset".to_string());
                 };
+                if self.handler.is_match_started() {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: "cannot modify ruleset after match has started".to_string(),
+                        },
+                    );
+                    return None;
+                }
                 let admin_seat = self.merged_lobby_snapshot().host_seat.unwrap_or(0);
                 if seat != admin_seat {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
@@ -447,6 +475,18 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                         "unauthorized ruleset update: only lobby admin seat {admin_seat} may modify Rule-0 (got seat {seat})"
                     );
                     self.send_to_conn(conn_id, &WireMessage::CommandRejected { reason });
+                    return None;
+                }
+                if let Err(err) =
+                    validate_json_nesting_depth(ruleset_json.as_bytes(), MAX_JSON_NESTING_DEPTH)
+                {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: format!("invalid ruleset json: {err}"),
+                        },
+                    );
                     return None;
                 }
                 match self.handler.on_update_ruleset(seat, &ruleset_json) {
@@ -468,6 +508,29 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
                     return Some("must join or reconnect before submitting a deck".to_string());
                 };
+                if self.handler.is_match_started() {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: "cannot submit a custom deck after match has started"
+                                .to_string(),
+                        },
+                    );
+                    return None;
+                }
+                if let Err(err) =
+                    validate_json_nesting_depth(deck_json.as_bytes(), MAX_JSON_NESTING_DEPTH)
+                {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: format!("invalid deck json: {err}"),
+                        },
+                    );
+                    return None;
+                }
                 match self.handler.on_submit_custom_deck(seat, &deck_json) {
                     Ok((deck_id, deck_name)) => {
                         self.broadcast_all(&WireMessage::CustomDeckAccepted {
@@ -489,6 +552,18 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
                     return Some("must join or reconnect before sending commands".to_string());
                 };
+                if let Err(err) =
+                    validate_json_nesting_depth(payload_json.as_bytes(), MAX_JSON_NESTING_DEPTH)
+                {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: format!("invalid command json: {err}"),
+                        },
+                    );
+                    return None;
+                }
                 match self.handler.on_command(seat, &payload_json) {
                     Ok(()) => {
                         self.fanout_snapshots();
@@ -538,14 +613,20 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
             self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
             return Some("pre-join frame must use unassigned seat header 0xFF".to_string());
         }
-        let trimmed_name = name.trim();
-        let trimmed_deck = deck_id.trim();
-        if trimmed_name.is_empty() || trimmed_name.len() > MAX_FIELD_LEN {
-            return Some("player name must be 1..=128 bytes".to_string());
-        }
-        if trimmed_deck.is_empty() || trimmed_deck.len() > MAX_FIELD_LEN {
-            return Some("deck_id must be 1..=128 bytes".to_string());
-        }
+        let trimmed_name = match validate_display_text(&name, "player name", MAX_FIELD_LEN) {
+            Ok(valid) => valid,
+            Err(reason) => {
+                self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                return Some(reason);
+            }
+        };
+        let trimmed_deck = match validate_display_text(&deck_id, "deck_id", MAX_FIELD_LEN) {
+            Ok(valid) => valid,
+            Err(reason) => {
+                self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                return Some(reason);
+            }
+        };
         if self.handler.is_match_started() {
             return Some("match already started".to_string());
         }
@@ -606,6 +687,11 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
         if header_seat != seat && header_seat != SERVER_SEAT_ID {
             self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
             return Some("reconnect header seat does not match requested seat".to_string());
+        }
+
+        if token.is_empty() || token.len() > MAX_FIELD_LEN {
+            self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+            return Some("invalid seat or reconnect token".to_string());
         }
 
         let Some(expected_token) = self.seats[seat_idx].as_ref().map(|s| s.token.clone()) else {

@@ -41,10 +41,10 @@ impl DeckId {
     #[must_use]
     pub const fn display_name(self) -> &'static str {
         match self {
-            Self::AstralExpress => "Astral Express — Trailblaze Skyfleet",
-            Self::BelobogCitadel => "Belobog Citadel — Silvermane Bastion",
-            Self::XianzhouLuofu => "Xianzhou Luofu — Cloud Knight Vanguard",
-            Self::PenaconyReverie => "Penacony Reverie — Memoryscape Nocturne",
+            Self::AstralExpress => "Astral Express - Trailblaze Skyfleet",
+            Self::BelobogCitadel => "Belobog Citadel - Silvermane Bastion",
+            Self::XianzhouLuofu => "Xianzhou Luofu - Cloud Knight Vanguard",
+            Self::PenaconyReverie => "Penacony Reverie - Memoryscape Nocturne",
         }
     }
 
@@ -969,7 +969,7 @@ fn build_belobog_citadel() -> CommanderDeckBlueprint {
 
     assemble_deck(
         DeckId::BelobogCitadel,
-        "Jarilo-VI — Belobog",
+        "Jarilo-VI - Belobog",
         commander,
         &palette,
     )
@@ -1433,7 +1433,7 @@ fn build_penacony_reverie() -> CommanderDeckBlueprint {
 
     assemble_deck(
         DeckId::PenaconyReverie,
-        "Penacony — The Reverie",
+        "Penacony - The Reverie",
         commander,
         &palette,
     )

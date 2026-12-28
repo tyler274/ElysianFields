@@ -1,4 +1,4 @@
-//! Core CR 613.1–613.11 data model for objects, effects, predicates, and layers.
+//! Core CR 613.1-613.11 data model for objects, effects, predicates, and layers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,11 +15,11 @@ pub type EffectGroupId = u64;
 /// Monotonic CR 613.7 timestamp value (smaller values apply earlier).
 pub type Timestamp = u64;
 
-/// Ordered continuous-effect layers covering CR 613.1–613.4, 613.10, and 613.11.
+/// Ordered continuous-effect layers covering CR 613.1-613.4, 613.10, and 613.11.
 ///
 /// Layer 7 explicitly distinguishes `Layer7c` (P/T modification effects),
 /// `Layer7d` (P/T counters, unified with 7c in modern CR 613.4c but exposed as a
-/// distinct sub-phase for legacy 7a–7e clarity), and `Layer7e` (P/T switching,
+/// distinct sub-phase for legacy 7a-7e clarity), and `Layer7e` (P/T switching,
 /// CR 613.4d). Because addition commutes before switching, the resulting P/T is
 /// mathematically identical to modern CR 613.4c/d.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -104,7 +104,7 @@ impl Layer {
         !matches!(self, Self::Layer10Player | Self::Layer11Rule)
     }
 
-    /// Returns `true` for layers 2–6 where CDAs apply before non-CDAs (CR 613.3).
+    /// Returns `true` for layers 2-6 where CDAs apply before non-CDAs (CR 613.3).
     #[must_use]
     pub const fn partitions_cda_first(self) -> bool {
         matches!(
@@ -436,10 +436,20 @@ pub enum ObjectFilter {
     Not(Box<ObjectFilter>),
 }
 
+/// Hard recursion ceiling for nested [`ObjectFilter`] predicates.
+const MAX_FILTER_DEPTH: usize = 64;
+
 impl ObjectFilter {
-    /// Evaluates whether `obj` satisfies this filter.
+    /// Evaluates whether `obj` satisfies this filter (depth-bounded against stack overflow).
     #[must_use]
     pub fn matches(&self, obj: &GameObject) -> bool {
+        self.matches_bounded(obj, 0)
+    }
+
+    fn matches_bounded(&self, obj: &GameObject, depth: usize) -> bool {
+        if depth > MAX_FILTER_DEPTH {
+            return false;
+        }
         match self {
             Self::All => true,
             Self::ExactId(id) => obj.object_id == *id,
@@ -458,9 +468,9 @@ impl ObjectFilter {
             Self::HasStatusTag(tag) => obj.status_tags.contains(tag),
             Self::ManaValueEq(mv) => obj.mana_value == *mv,
             Self::TextWordEq { key, value } => obj.text_words.get(key).is_some_and(|v| v == value),
-            Self::And(items) => items.iter().all(|f| f.matches(obj)),
-            Self::Or(items) => items.iter().any(|f| f.matches(obj)),
-            Self::Not(inner) => !inner.matches(obj),
+            Self::And(items) => items.iter().all(|f| f.matches_bounded(obj, depth + 1)),
+            Self::Or(items) => items.iter().any(|f| f.matches_bounded(obj, depth + 1)),
+            Self::Not(inner) => !inner.matches_bounded(obj, depth + 1),
         }
     }
 
@@ -768,19 +778,5 @@ impl ContinuousEffect {
     }
 }
 
-/// Deterministic FNV-1a 64-bit hash used for cross-platform replay digests.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
-
-/// Formats an FNV-1a hash as a 16-character lowercase hex digest.
-#[must_use]
-pub fn fnv1a_64_hex(bytes: &[u8]) -> String {
-    format!("{:016x}", fnv1a_64(bytes))
-}
+/// Canonical 64-bit FNV-1a digest helpers re-exported from `ef-core`.
+pub use ef_core::digest::{fnv1a_64, fnv1a_64_hex};

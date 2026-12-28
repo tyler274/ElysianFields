@@ -12,11 +12,11 @@ use crate::ShellError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LaunchModeId {
-    /// Complete Book 1–5B (`v1.0`–`v4.8`) HSR story campaign.
+    /// Complete Book 1-5B (`v1.0`-`v4.8`) HSR story campaign.
     StoryCampaign,
     /// Live headless Bevy playable arena slice.
     ArenaMatch,
-    /// 4–6 player Commander pod setup.
+    /// 4-6 player Commander pod setup.
     CommanderPod,
     /// Branching Divergent Universe roguelike endgame engine.
     RoguelikeEndgame,

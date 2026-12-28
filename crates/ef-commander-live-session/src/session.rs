@@ -39,6 +39,15 @@ const MAX_LONDON_BOTTOM: usize = OPENING_HAND_SIZE;
 /// Default cap on retained action and emote log entries in session history.
 const DEFAULT_MAX_LOG_ENTRIES: usize = 128;
 
+/// Hard upper bound on retained action and emote log entries from deserialized configs.
+const MAX_LOG_ENTRIES_CAP: usize = 10_000;
+
+/// Maximum UTF-8 byte length retained for sanitized emote identifiers.
+const MAX_EMOTE_ID_LEN: usize = 64;
+
+/// Maximum UTF-8 byte length retained for sanitized emote messages.
+const MAX_EMOTE_MESSAGE_LEN: usize = 280;
+
 /// Errors returned when constructing a [`CommanderLiveSession`].
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SessionError {
@@ -256,8 +265,8 @@ impl CommanderLiveSession {
 
             let shuffle_seed = config
                 .seed
-                .wrapping_add((seat_idx as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15))
-                .wrapping_add(u64::from(player_id.0).wrapping_mul(0xbf58_476d_1ce4_e5b9));
+                .wrapping_add((seat_idx as u64 + 1).wrapping_mul(ef_core::prng::SPLITMIX_INCREMENT))
+                .wrapping_add(u64::from(player_id.0).wrapping_mul(ef_core::prng::SPLITMIX_MIX_1));
             shuffle_deterministic(&mut library_cards, shuffle_seed);
 
             for meta in library_cards {
@@ -297,6 +306,383 @@ impl CommanderLiveSession {
         );
 
         Ok(session)
+    }
+
+    /// Initializes a deterministic 4-player Commander session and plays genuine legal
+    /// MTG turns through `submit_command` into seat 0's third turn (engine turn 9)
+    /// Declare Blockers with active declared attackers, active declared blockers, and
+    /// targeted instants on the stack targeting both permanents and a player.
+    ///
+    /// Uses seats `PlayerId(0..=3)` (Seat 0 is human) so the WASM client can mount it
+    /// directly without seat remapping. Every card comes from the four validated 100-card
+    /// starter decks; only each seat's opening 7-card hand order is staged from its own
+    /// deck so the scenario succeeds deterministically for every `seed`.
+    pub fn new_mid_combat_stack_showcase(seed: u64) -> Result<Self, SessionError> {
+        use crate::decks::DeckId;
+        use crate::protocol::SeatRole;
+        use ef_mtg_rules::{AttackerDeclaration, BlockerDeclaration, CombatStep};
+
+        let seats = vec![
+            SeatConfig {
+                seat: PlayerId(0),
+                display_name: "Trailblazer".to_owned(),
+                role: SeatRole::Human,
+                deck: DeckId::AstralExpress,
+            },
+            SeatConfig {
+                seat: PlayerId(1),
+                display_name: "Dan Heng (AI)".to_owned(),
+                role: SeatRole::Bot,
+                deck: DeckId::BelobogCitadel,
+            },
+            SeatConfig {
+                seat: PlayerId(2),
+                display_name: "March 7th (AI)".to_owned(),
+                role: SeatRole::Bot,
+                deck: DeckId::XianzhouLuofu,
+            },
+            SeatConfig {
+                seat: PlayerId(3),
+                display_name: "Welt (AI)".to_owned(),
+                role: SeatRole::Bot,
+                deck: DeckId::PenaconyReverie,
+            },
+        ];
+
+        let mut session = Self::new(SessionConfig::new(seed, seats))?;
+        let [p0, p1, p2, p3] = [PlayerId(0), PlayerId(1), PlayerId(2), PlayerId(3)];
+
+        // Stage genuine cards from each seat's own validated deck into its opening hand.
+        let p0_staged = session.stage_opening_hand_cards(
+            p0,
+            &[
+                "ae_land_00", // Parlor Car Command Tower (W/U)
+                "ae_land_01", // Astral Rail Sanctuary (W/U)
+                "ae_land_02", // Herta Observation Deck (W/U)
+                "ae_crea_01", // Data Bank Archivist ({U}, 1/2 ground)
+                "ae_crea_03", // Skyward Herald ({1}{W}, 2/2 Flying)
+                "ae_inst_04", // Gravity Snare ({1}{W}, destroy target creature)
+            ],
+        );
+        let p1_staged = session.stage_opening_hand_cards(
+            p1,
+            &[
+                "bl_land_00", // Qlipoth Fort Command Tower (W/R)
+                "bl_land_01", // Snowplain Garrison (W/R)
+                "bl_crea_00", // Silvermane Recruit ({W}, 2/1 ground)
+                "bl_inst_00", // Geomarrow Bolt ({1}{W}, 4 dmg to opponent)
+            ],
+        );
+        let p2_staged = session.stage_opening_hand_cards(
+            p2,
+            &[
+                "xz_land_00", // Seat of Divine Foresight (B/G)
+                "xz_land_01", // Ambrosial Arbor Grove (B/G)
+                "xz_crea_01", // Arbor Sprout ({G}, 1/2 Reach)
+                "xz_inst_00", // Ten-Lords Sentence ({1}{B}, destroy target creature)
+            ],
+        );
+        let p3_staged = session.stage_opening_hand_cards(
+            p3,
+            &[
+                "pn_land_00", // Reverie Hotel Command Tower (U/B)
+                "pn_land_01", // Golden Hour Promenade (U/B)
+                "pn_crea_00", // Dream Bubble Sprite ({U}, 1/1 Flying)
+                "pn_inst_01", // Nightcap Drain ({1}{B}, 3 dmg to opponent)
+            ],
+        );
+
+        let err = |msg: String| SessionError::InvalidRuleset(msg);
+        let submit =
+            |s: &mut Self, seat: PlayerId, cmd: ClientCommand| -> Result<(), SessionError> {
+                s.submit_command(seat, cmd)
+                    .map(|_| ())
+                    .map_err(|r| err(format!("showcase command rejected for {seat}: {r}")))
+            };
+
+        for seat in [p0, p1, p2, p3] {
+            submit(
+                &mut session,
+                seat,
+                ClientCommand::KeepHand {
+                    bottom_card_ids: Vec::new(),
+                },
+            )?;
+        }
+
+        // Turn 1: each seat plays a dual land and casts a 1-drop creature.
+        let t1_plays = [
+            (p0, p0_staged[0], p0_staged[3]),
+            (p1, p1_staged[0], p1_staged[2]),
+            (p2, p2_staged[0], p2_staged[2]),
+            (p3, p3_staged[0], p3_staged[2]),
+        ];
+        for (seat, land, crea) in t1_plays {
+            session.advance_to_precombat_main_of(seat)?;
+            submit(
+                &mut session,
+                seat,
+                ClientCommand::PlayLand { object_id: land },
+            )?;
+            submit(
+                &mut session,
+                seat,
+                ClientCommand::AutoTapAndCast {
+                    object_id: crea,
+                    targets: Vec::new(),
+                    from_command_zone: false,
+                },
+            )?;
+            session.pass_until_turn_advances_from(seat)?;
+        }
+
+        // Turn 2: each seat plays a second dual land; p0 also casts a 2-drop flyer.
+        session.advance_to_precombat_main_of(p0)?;
+        submit(
+            &mut session,
+            p0,
+            ClientCommand::PlayLand {
+                object_id: p0_staged[1],
+            },
+        )?;
+        submit(
+            &mut session,
+            p0,
+            ClientCommand::AutoTapAndCast {
+                object_id: p0_staged[4],
+                targets: Vec::new(),
+                from_command_zone: false,
+            },
+        )?;
+        session.pass_until_turn_advances_from(p0)?;
+
+        for (seat, land) in [(p1, p1_staged[1]), (p2, p2_staged[1]), (p3, p3_staged[1])] {
+            session.advance_to_precombat_main_of(seat)?;
+            submit(
+                &mut session,
+                seat,
+                ClientCommand::PlayLand { object_id: land },
+            )?;
+            session.pass_until_turn_advances_from(seat)?;
+        }
+
+        // Turn 3 (p0): play 3rd dual land, declare 2 attackers (p1 & p2), declare 2 blockers.
+        session.advance_to_precombat_main_of(p0)?;
+        submit(
+            &mut session,
+            p0,
+            ClientCommand::PlayLand {
+                object_id: p0_staged[2],
+            },
+        )?;
+        session.advance_to_phase_checked(Phase::Combat(CombatStep::DeclareAttackers))?;
+
+        let atk_ground = p0_staged[3]; // Data Bank Archivist (1/2) -> p1
+        let atk_flyer = p0_staged[4]; // Skyward Herald (2/2 Flying) -> p2
+        let blk_p1 = p1_staged[2]; // Silvermane Recruit (2/1) blocks atk_ground
+        let blk_p2 = p2_staged[2]; // Arbor Sprout (1/2 Reach) blocks atk_flyer
+
+        submit(
+            &mut session,
+            p0,
+            ClientCommand::DeclareAttackers {
+                declarations: vec![
+                    AttackerDeclaration {
+                        attacker: atk_ground,
+                        defender: p1,
+                    },
+                    AttackerDeclaration {
+                        attacker: atk_flyer,
+                        defender: p2,
+                    },
+                ],
+            },
+        )?;
+
+        session.advance_to_phase_checked(Phase::Combat(CombatStep::DeclareBlockers))?;
+
+        submit(
+            &mut session,
+            p1,
+            ClientCommand::DeclareBlockers {
+                declarations: vec![BlockerDeclaration {
+                    blocker: blk_p1,
+                    attacker: atk_ground,
+                }],
+            },
+        )?;
+        submit(
+            &mut session,
+            p2,
+            ClientCommand::DeclareBlockers {
+                declarations: vec![BlockerDeclaration {
+                    blocker: blk_p2,
+                    attacker: atk_flyer,
+                }],
+            },
+        )?;
+
+        // Cast 4 genuine targeted instants onto the stack (Permanent & Player targets),
+        // finishing with priority back on Seat 0 (the human player).
+        submit(
+            &mut session,
+            p0,
+            ClientCommand::AutoTapAndCast {
+                object_id: p0_staged[5],
+                targets: vec![ActionTarget::Permanent(blk_p1)],
+                from_command_zone: false,
+            },
+        )?;
+        submit(&mut session, p0, ClientCommand::PassPriority)?;
+
+        submit(
+            &mut session,
+            p1,
+            ClientCommand::AutoTapAndCast {
+                object_id: p1_staged[3],
+                targets: vec![ActionTarget::Player(p0)],
+                from_command_zone: false,
+            },
+        )?;
+        submit(&mut session, p1, ClientCommand::PassPriority)?;
+
+        submit(
+            &mut session,
+            p2,
+            ClientCommand::AutoTapAndCast {
+                object_id: p2_staged[3],
+                targets: vec![ActionTarget::Permanent(atk_flyer)],
+                from_command_zone: false,
+            },
+        )?;
+        submit(&mut session, p2, ClientCommand::PassPriority)?;
+
+        submit(
+            &mut session,
+            p3,
+            ClientCommand::AutoTapAndCast {
+                object_id: p3_staged[3],
+                targets: vec![ActionTarget::Player(p0)],
+                from_command_zone: false,
+            },
+        )?;
+        submit(&mut session, p3, ClientCommand::PassPriority)?;
+
+        if session.priority_player() != Some(p0) {
+            return Err(err(format!(
+                "showcase expected priority on {p0}, got {:?}",
+                session.priority_player()
+            )));
+        }
+
+        Ok(session)
+    }
+
+    fn stage_opening_hand_cards(&mut self, seat: PlayerId, def_ids: &[&str]) -> Vec<ObjectId> {
+        let mut pool = self.drain_zone_objects(ZoneKind::Hand, Some(seat));
+        pool.extend(self.drain_zone_objects(ZoneKind::Library, Some(seat)));
+
+        let mut hand = Vec::with_capacity(OPENING_HAND_SIZE);
+        let mut chosen = Vec::with_capacity(def_ids.len());
+        for wanted in def_ids {
+            if let Some(pos) = pool.iter().position(|id| {
+                self.engine
+                    .state
+                    .objects
+                    .get(id)
+                    .is_some_and(|m| m.card_def_id.as_str() == *wanted)
+            }) {
+                let id = pool.remove(pos);
+                chosen.push(id);
+                hand.push(id);
+            }
+        }
+        while hand.len() < OPENING_HAND_SIZE && !pool.is_empty() {
+            hand.push(pool.remove(0));
+        }
+
+        if let Some(library) = self.find_zone_mut(ZoneKind::Library, Some(seat)) {
+            for id in pool.into_iter().rev() {
+                library.push_top(id);
+            }
+        }
+        if let Some(hand_zone) = self.find_zone_mut(ZoneKind::Hand, Some(seat)) {
+            for id in hand.into_iter().rev() {
+                hand_zone.push_top(id);
+            }
+        }
+
+        chosen
+    }
+
+    fn advance_to_phase_checked(&mut self, target: Phase) -> Result<(), SessionError> {
+        for _ in 0..64 {
+            if self.phase() == target {
+                return Ok(());
+            }
+            let holder = self.priority_player().ok_or_else(|| {
+                SessionError::InvalidRuleset(format!(
+                    "showcase lost priority while advancing to {target:?} (at {:?})",
+                    self.phase()
+                ))
+            })?;
+            self.submit_command(holder, ClientCommand::PassPriority)
+                .map_err(|r| {
+                    SessionError::InvalidRuleset(format!(
+                        "showcase pass priority rejected for {holder}: {r}"
+                    ))
+                })?;
+        }
+        Err(SessionError::InvalidRuleset(format!(
+            "showcase failed to reach phase {target:?} (stuck at {:?})",
+            self.phase()
+        )))
+    }
+
+    fn advance_to_precombat_main_of(&mut self, seat: PlayerId) -> Result<(), SessionError> {
+        for _ in 0..160 {
+            if self.active_player() == seat && self.phase() == Phase::PrecombatMain {
+                return Ok(());
+            }
+            let holder = self.priority_player().ok_or_else(|| {
+                SessionError::InvalidRuleset(format!(
+                    "showcase lost priority while advancing to {seat} PrecombatMain"
+                ))
+            })?;
+            self.submit_command(holder, ClientCommand::PassPriority)
+                .map_err(|r| {
+                    SessionError::InvalidRuleset(format!(
+                        "showcase pass priority rejected for {holder}: {r}"
+                    ))
+                })?;
+        }
+        Err(SessionError::InvalidRuleset(format!(
+            "showcase failed to reach {seat} PrecombatMain (at {} {:?})",
+            self.active_player(),
+            self.phase()
+        )))
+    }
+
+    fn pass_until_turn_advances_from(&mut self, seat: PlayerId) -> Result<(), SessionError> {
+        for _ in 0..160 {
+            if self.active_player() != seat {
+                return Ok(());
+            }
+            let holder = self.priority_player().ok_or_else(|| {
+                SessionError::InvalidRuleset(format!(
+                    "showcase lost priority while passing {seat}'s turn"
+                ))
+            })?;
+            self.submit_command(holder, ClientCommand::PassPriority)
+                .map_err(|r| {
+                    SessionError::InvalidRuleset(format!(
+                        "showcase pass priority rejected for {holder}: {r}"
+                    ))
+                })?;
+        }
+        Err(SessionError::InvalidRuleset(format!(
+            "showcase failed to advance turn past {seat}"
+        )))
     }
 
     /// Returns the active [`LobbyRulesetConfig`] governing this session.
@@ -427,14 +813,29 @@ impl CommanderLiveSession {
             return self.handle_emote(seat, emote_id, message);
         }
 
-        // Lobby admin ruleset update & custom deck validation (only before active game ends).
+        if self.is_game_over() || self.engine.winner().is_some() {
+            return Err(CommandRejectReason::GameAlreadyOver);
+        }
+
+        let Some(player_state) = self.engine.state.game.players.get(&seat) else {
+            return Err(CommandRejectReason::UnknownSeat { player: seat });
+        };
+        if player_state.status != PlayerStatus::Active {
+            return Err(CommandRejectReason::PlayerEliminated { player: seat });
+        }
+
+        // Lobby admin ruleset update & custom deck validation (only before active game begins).
         if let ClientCommand::UpdateLobbyRuleset { ruleset } = command {
+            if self.session_phase != SessionPhase::Mulligan {
+                return Err(CommandRejectReason::WrongSessionPhase {
+                    current: self.session_phase,
+                    expected: SessionPhase::Mulligan,
+                });
+            }
             let admin_seat = self.admin_seat();
             validate_ruleset_update(admin_seat, seat, &ruleset)?;
-            if self.session_phase == SessionPhase::Mulligan {
-                for player_state in self.engine.state.game.players.values_mut() {
-                    player_state.life = ruleset.starting_life;
-                }
+            for player_state in self.engine.state.game.players.values_mut() {
+                player_state.life = ruleset.starting_life;
             }
             let badge = ruleset.display_badge();
             self.active_ruleset = ruleset;
@@ -451,6 +852,12 @@ impl CommanderLiveSession {
         }
 
         if let ClientCommand::SubmitCustomDeck { deck } = command {
+            if self.session_phase != SessionPhase::Mulligan {
+                return Err(CommandRejectReason::WrongSessionPhase {
+                    current: self.session_phase,
+                    expected: SessionPhase::Mulligan,
+                });
+            }
             validate_custom_deck_against_policy(&deck, &self.active_ruleset)?;
             let deck_name = deck.name.clone();
             let _ = self.custom_decks.insert(seat, deck);
@@ -467,17 +874,6 @@ impl CommanderLiveSession {
                 turn_number: self.turn_number(),
                 winner: self.winner(),
             });
-        }
-
-        if self.is_game_over() || self.engine.winner().is_some() {
-            return Err(CommandRejectReason::GameAlreadyOver);
-        }
-
-        let Some(player_state) = self.engine.state.game.players.get(&seat) else {
-            return Err(CommandRejectReason::UnknownSeat { player: seat });
-        };
-        if player_state.status != PlayerStatus::Active {
-            return Err(CommandRejectReason::PlayerEliminated { player: seat });
         }
 
         let summary = match command {
@@ -689,7 +1085,13 @@ impl CommanderLiveSession {
         let mut seats = Vec::with_capacity(self.config.seats.len());
         for seat_cfg in &self.config.seats {
             let pid = seat_cfg.seat;
-            let pstate = &self.engine.state.game.players[&pid];
+            let pstate = self
+                .engine
+                .state
+                .game
+                .players
+                .get(&pid)
+                .ok_or(CommandRejectReason::UnknownSeat { player: pid })?;
             let mull = self
                 .mulligans
                 .get(&pid)
@@ -758,9 +1160,15 @@ impl CommanderLiveSession {
                 .copied()
                 .unwrap_or(1);
 
+            let clean_display_name = sanitize_display_text(&seat_cfg.display_name, 64);
+            let display_name = if clean_display_name.is_empty() {
+                format!("Player {}", pid.0)
+            } else {
+                clean_display_name
+            };
             seats.push(PublicSeatView {
                 player: pid,
-                display_name: seat_cfg.display_name.clone(),
+                display_name,
                 role: seat_cfg.role,
                 deck_id: seat_cfg.deck,
                 life: pstate.life,
@@ -879,23 +1287,25 @@ impl CommanderLiveSession {
         emote_id: String,
         message: String,
     ) -> Result<CommandOutcome, CommandRejectReason> {
-        if emote_id.trim().is_empty() || message.trim().is_empty() {
+        let clean_id = sanitize_display_text(&emote_id, MAX_EMOTE_ID_LEN);
+        let clean_msg = sanitize_display_text(&message, MAX_EMOTE_MESSAGE_LEN);
+        if clean_id.is_empty() || clean_msg.is_empty() {
             return Err(CommandRejectReason::EmptyEmote);
         }
         let seq = self.next_emote_seq;
         self.next_emote_seq = self.next_emote_seq.saturating_add(1);
+        let summary = format!("{seat} emote [{clean_id}]: {clean_msg}");
         self.emotes.push(EmoteLogEntry {
             sequence: seq,
             seat,
-            emote_id: emote_id.trim().to_owned(),
-            message: message.trim().to_owned(),
+            emote_id: clean_id,
+            message: clean_msg,
         });
-        let cap = self.config.max_log_entries.max(1);
+        let cap = self.config.max_log_entries.clamp(1, MAX_LOG_ENTRIES_CAP);
         if self.emotes.len() > cap {
             let drain = self.emotes.len() - cap;
             let _ = self.emotes.drain(0..drain);
         }
-        let summary = format!("{seat} emote [{emote_id}]: {}", message.trim());
         Ok(CommandOutcome {
             sequence: seq,
             actor: seat,
@@ -934,7 +1344,7 @@ impl CommanderLiveSession {
         let shuffle_seed = self
             .config
             .seed
-            .wrapping_add(u64::from(seat.0).wrapping_mul(0x9e37_79b9_7f4a_7c15))
+            .wrapping_add(u64::from(seat.0).wrapping_mul(ef_core::prng::SPLITMIX_INCREMENT))
             .wrapping_add((next_mull_count as u64).wrapping_mul(0xd1b5_4a32_d192_ed03));
 
         let mut lib_cards = self.drain_zone_objects(ZoneKind::Library, Some(seat));
@@ -1218,7 +1628,14 @@ impl CommanderLiveSession {
             0
         };
         let total_cost = meta.mana_cost.with_additional_generic(tax);
-        let pool = self.engine.state.game.players[&seat].mana_pool;
+        let pool = self
+            .engine
+            .state
+            .game
+            .players
+            .get(&seat)
+            .ok_or(CommandRejectReason::UnknownSeat { player: seat })?
+            .mana_pool;
 
         let plan = self.plan_auto_tap(seat, &pool, &total_cost);
         let Some(tap_steps) = plan else {
@@ -1761,7 +2178,7 @@ impl CommanderLiveSession {
             actor,
             summary,
         });
-        let cap = self.config.max_log_entries.max(1);
+        let cap = self.config.max_log_entries.clamp(1, MAX_LOG_ENTRIES_CAP);
         if self.log.len() > cap {
             let drain = self.log.len() - cap;
             let _ = self.log.drain(0..drain);
@@ -1843,29 +2260,44 @@ const fn color_idx(color: Color) -> usize {
     }
 }
 
-/// Portable deterministic FNV-1a 64-bit hash (`wasm32`-clean, zero external deps).
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Deterministic SplitMix64 Fisher-Yates shuffle (`wasm32`-clean).
 fn shuffle_deterministic<T>(items: &mut [T], seed: u64) {
-    let mut state = seed;
+    let mut rng = ef_core::prng::SplitMix64::new(seed);
     for i in (1..items.len()).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^= z >> 31;
-        let j = (z as usize) % (i + 1);
+        let j = (rng.next_u64() as usize) % (i + 1);
         items.swap(i, j);
     }
+}
+
+const fn is_invisible_or_bidi_char(c: char) -> bool {
+    ef_core::spoiler_norm::is_control_or_invisible_char(c)
+}
+
+fn sanitize_display_text(raw: &str, max_len: usize) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !is_invisible_or_bidi_char(*c))
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.len() <= max_len {
+        return trimmed.to_owned();
+    }
+    let mut end = max_len;
+    while !trimmed.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    trimmed[..end].trim_end().to_owned()
+}
+
+fn normalize_policy_card_name(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !is_invisible_or_bidi_char(*c))
+        .collect::<String>()
+        .trim()
+        .to_ascii_lowercase()
 }
 
 /// Validates that `actor_seat` holds lobby admin authority and `ruleset` bounds are sane.
@@ -1881,7 +2313,7 @@ pub fn validate_ruleset_update(
         });
     }
     let mut reasons = Vec::new();
-    if ruleset.format_id.trim().is_empty() {
+    if normalize_policy_card_name(&ruleset.format_id).is_empty() {
         reasons.push("format_id must not be empty".to_owned());
     }
     if ruleset.starting_life <= 0 {
@@ -1943,12 +2375,14 @@ pub fn validate_custom_deck_against_policy(
     let house_banned: BTreeSet<String> = ruleset
         .house_banned_cards
         .iter()
-        .map(|s| s.trim().to_ascii_lowercase())
+        .map(|s| normalize_policy_card_name(s))
+        .filter(|s| !s.is_empty())
         .collect();
     let house_restricted: BTreeSet<String> = ruleset
         .house_restricted_cards
         .iter()
-        .map(|s| s.trim().to_ascii_lowercase())
+        .map(|s| normalize_policy_card_name(s))
+        .filter(|s| !s.is_empty())
         .collect();
 
     let mut counts: BTreeMap<String, (String, u32)> = BTreeMap::new();
@@ -1956,12 +2390,24 @@ pub fn validate_custom_deck_against_policy(
         .into_iter()
         .flatten()
     {
-        let key = name.trim().to_ascii_lowercase();
+        let key = normalize_policy_card_name(name);
+        if key.is_empty() {
+            reasons.push("commander name must not be empty".to_owned());
+            continue;
+        }
         let entry = counts.entry(key).or_insert_with(|| (name.clone(), 0));
         entry.1 = entry.1.saturating_add(1);
     }
     for card in &deck.main_deck {
-        let key = card.name.trim().to_ascii_lowercase();
+        let key = normalize_policy_card_name(&card.name);
+        if key.is_empty() {
+            reasons.push("card name must not be empty".to_owned());
+            continue;
+        }
+        if card.quantity == 0 {
+            reasons.push(format!("{} must have quantity at least 1", card.name));
+            continue;
+        }
         let entry = counts.entry(key).or_insert_with(|| (card.name.clone(), 0));
         entry.1 = entry.1.saturating_add(card.quantity);
     }
