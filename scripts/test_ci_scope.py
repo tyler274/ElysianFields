@@ -1174,6 +1174,37 @@ class PathLocalManifestTests(unittest.TestCase):
             ci_scope.verify_result(needs_fail, event_name="push", ref_name="refs/heads/main"),
         )
 
+    def test_select_native_shards_splits_mixed_headless_and_desktop_prs(self) -> None:
+        # Leaf headless PR -> single shard [0].
+        self.assertEqual(
+            ci_scope.select_native_shards("pull_request", "-p ef-boundaries -p ef-harness", REPO_ROOT),
+            "[0]",
+        )
+        # Desktop-only PR -> dedicated desktop shard [9].
+        self.assertEqual(
+            ci_scope.select_native_shards("pull_request", "-p ef-clinic-desktop", REPO_ROOT),
+            "[9]",
+        )
+        # Shared fanout PR (e.g. ef-ui-catalog / ef-core) touching headless + desktop -> [0,9] in parallel.
+        ui_touched = ci_scope.compute_touched_crates(
+            ["crates/ef-ui-catalog/src/lib.rs"],
+            event_name="pull_request",
+            workspace_root=REPO_ROOT,
+        )
+        self.assertEqual(
+            ci_scope.select_native_shards("pull_request", ui_touched, REPO_ROOT),
+            "[0,9]",
+        )
+        # Full-workspace push or empty touched_crates -> all 8+1 shards.
+        self.assertEqual(
+            ci_scope.select_native_shards("push", "", REPO_ROOT),
+            "[1,2,3,4,5,6,7,8,9]",
+        )
+        self.assertEqual(
+            ci_scope.select_native_shards("pull_request", "", REPO_ROOT),
+            "[1,2,3,4,5,6,7,8,9]",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

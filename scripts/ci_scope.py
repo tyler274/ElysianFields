@@ -1051,6 +1051,35 @@ def _bool_str(value: bool) -> str:
     return "true" if value else "false"
 
 
+def select_native_shards(
+    event_name: str,
+    touched_crates: str,
+    workspace_root: Path | None = None,
+) -> str:
+    """Return the JSON shard matrix for `Rust native`.
+
+    - Full-workspace runs (`push`, `merge_group`, or empty `touched_crates`): `[1..9]`.
+    - Targeted PR touching both headless and desktop crates: `[0,9]` (parallel!).
+    - Targeted PR touching desktop-only crates: `[9]`.
+    - Targeted PR touching headless-only crates: `[0]`.
+    """
+    if event_name != "pull_request" or not touched_crates.strip():
+        return "[1,2,3,4,5,6,7,8,9]"
+
+    pkgs = [tok for tok in touched_crates.split() if tok and tok != "-p"]
+    if not pkgs:
+        return "[1,2,3,4,5,6,7,8,9]"
+
+    desktop = set(desktop_workspace_crates(workspace_root))
+    has_desktop = any(pkg in desktop for pkg in pkgs)
+    has_headless = any(pkg not in desktop for pkg in pkgs)
+    if has_headless and has_desktop:
+        return "[0,9]"
+    if has_desktop:
+        return "[9]"
+    return "[0]"
+
+
 def cmd_select(_args: argparse.Namespace) -> int:
     event_name = os.environ.get("GITHUB_EVENT_NAME", "").strip()
     event_path = os.environ.get("GITHUB_EVENT_PATH", "").strip()
@@ -1099,9 +1128,7 @@ def cmd_select(_args: argparse.Namespace) -> int:
         base_cargo_lock=base_cargo_lock,
         head_cargo_lock=head_cargo_lock,
     )
-    native_shards = (
-        "[0]" if (event_name == "pull_request" and touched_crates) else "[1,2,3,4,5,6,7,8,9]"
-    )
+    native_shards = select_native_shards(event_name, touched_crates, workspace_root=repo_root)
 
     lines = [f"{key}={_bool_str(scope[key])}" for key in SCOPE_KEYS]
     lines.append(f"touched_crates={touched_crates}")
