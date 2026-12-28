@@ -156,7 +156,7 @@ class CiTimingsTests(unittest.TestCase):
                     "--summary",
                     str(out_md),
                 ],
-                api=_fake_api(event="pull_request", native_secs=420, total_end_sec=430),
+                api=_fake_api(event="pull_request", native_secs=630, total_end_sec=640),
             )
             self.assertEqual(rc, 1)
             md = out_md.read_text(encoding="utf-8")
@@ -180,7 +180,7 @@ class CiTimingsTests(unittest.TestCase):
                     str(BUDGETS_PATH),
                     "--check-budgets",
                     "--test-extra-secs",
-                    "500",
+                    "900",
                     "--output",
                     str(out_html),
                     "--summary",
@@ -320,24 +320,24 @@ class CiTimingsTests(unittest.TestCase):
             "conclusion": None,
             "run_started_at": _ts(0),
         }
-        # Two consecutive jobs within per-job limits (320s + 320s = 640s > 600s pr_feedback_secs).
+        # Two consecutive jobs within per-job limits (500s + 450s = 950s > 900s pr_feedback_secs).
         jobs_payload = {
             "total_count": 2,
             "jobs": [
                 {
-                    "name": "Rust native",
+                    "name": "Rust native (shard 1/16)",
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": _ts(0),
-                    "completed_at": _ts(320),
+                    "completed_at": _ts(500),
                     "steps": [],
                 },
                 {
-                    "name": "Rust Wasm",
+                    "name": "Rust native (shard 2/16)",
                     "status": "completed",
                     "conclusion": "success",
-                    "started_at": _ts(320),
-                    "completed_at": _ts(640),
+                    "started_at": _ts(500),
+                    "completed_at": _ts(950),
                     "steps": [],
                 },
             ],
@@ -475,13 +475,13 @@ class CiTimingsTests(unittest.TestCase):
         self.assertIn("Active execution: **240.0s", md_ok)
 
         durs_bad = list(durs_ok)
-        durs_bad[2] = 390
+        durs_bad[2] = 630
         rc_bad, md_bad = _run_case(durs_bad, 240)
         self.assertEqual(rc_bad, 1)
         self.assertIn("BUDGET BREACH", md_bad)
         self.assertIn("Rust native (shard 3/16)", md_bad)
 
-        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 395)
+        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 635)
         self.assertEqual(rc_desk_bad, 1)
         self.assertIn("BUDGET BREACH", md_desk_bad)
         self.assertIn("Rust native (desktop & release)", md_desk_bad)
