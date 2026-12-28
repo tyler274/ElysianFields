@@ -653,7 +653,16 @@ fn target_platform_matrix_covers_linux_macos_windows_and_wasm() {
     assert_eq!(wasm.target_triple, "wasm32-unknown-unknown");
     assert_eq!(wasm.mount_path.as_deref(), Some("/elysianfields"));
     assert_eq!(wasm.streaming_budget_tier, RenderBudgetTier::MobileWebGpu);
-    assert_eq!(current_platform_hint(), TargetPlatform::Linux);
+    let expected_host = if cfg!(target_arch = "wasm32") {
+        TargetPlatform::WebAssembly
+    } else if cfg!(target_os = "macos") {
+        TargetPlatform::MacOs
+    } else if cfg!(target_os = "windows") {
+        TargetPlatform::Windows
+    } else {
+        TargetPlatform::Linux
+    };
+    assert_eq!(current_platform_hint(), expected_host);
 }
 
 #[test]
