@@ -6,6 +6,7 @@
 
 pub mod a11y;
 pub mod dto;
+pub mod event_queue_and_resize_bounds;
 pub mod input;
 pub mod platform;
 pub mod plugin;
@@ -27,6 +28,16 @@ pub use dto::{
     BridgeActionIntent, BridgeFrameState, BridgeHudFlags, BridgeInputEvent, BridgeInputQueue,
     BridgeIntentQueue, BridgeLegalAction, BridgeMode, BridgePointerEvent, BridgeTelemetry,
     DEFAULT_MAX_RETAINED_INTENTS, PointerActionHitbox, PointerButtonKind, PointerHitboxTable,
+};
+pub use event_queue_and_resize_bounds::{
+    DEFAULT_DPI_SCALE_BPS, DEFAULT_EVENT_QUEUE_CAPACITY, DEFAULT_WINDOW_HEIGHT_PX,
+    DEFAULT_WINDOW_WIDTH_PX, DPI_SCALE_BPS_BASE, EventQueueAdmission,
+    LIVE_WINDOW_BOUNDS_KANI_HARNESS_COUNT, MAX_DPI_SCALE_BPS, MAX_EVENT_QUEUE_CAPACITY,
+    MAX_WINDOW_DIMENSION_PX, MIN_DPI_SCALE_BPS, MIN_EVENT_QUEUE_CAPACITY, MIN_WINDOW_DIMENSION_PX,
+    WindowBridgeBoundsError, WindowResizeBounds, admit_events_bounded_pure,
+    clamp_dpi_scale_bps_pure, clamp_event_queue_capacity_pure, clamp_window_dimension_pure,
+    clamp_window_resize_pure, scaled_pixel_dimension_pure, validate_event_queue_capacity,
+    validate_window_resize,
 };
 pub use input::BridgeInputRouter;
 pub use platform::{

@@ -6,8 +6,12 @@ pub mod commander_soak;
 pub mod roguelike_soak;
 pub mod soak_duration_and_conservation_bounds;
 
-pub use commander_soak::{CommanderSoakConfig, CommanderSoakReport, run_commander_soak};
-pub use roguelike_soak::{RoguelikeSoakConfig, RoguelikeSoakReport, run_roguelike_soak};
+pub use commander_soak::{
+    CommanderSoakConfig, CommanderSoakReport, MAX_COMMANDER_SOAK_GAMES, run_commander_soak,
+};
+pub use roguelike_soak::{
+    MAX_ROGUELIKE_SOAK_RUNS, RoguelikeSoakConfig, RoguelikeSoakReport, run_roguelike_soak,
+};
 pub use soak_duration_and_conservation_bounds::{
     DEFAULT_SOAK_TICKS, MAX_SOAK_TICKS, MIN_SOAK_TICKS, QA_SOAK_BOUNDS_KANI_HARNESS_COUNT,
     SOAK_BPS_SCALE, SoakBoundsError, SoakOutcomeAccounting, check_soak_outcome_conservation_pure,
@@ -53,10 +57,12 @@ pub fn run_full_soak_suite(
     let (staple_cards_checked, staple_violations) = audit_staple_catalog();
     let (hsr_cards_checked, hsr_violations) = audit_hsr_catalog();
 
-    let total_violations = commander.invariant_violations.len()
-        + roguelike.invariant_violations.len()
-        + staple_violations
-        + hsr_violations;
+    let total_violations = commander
+        .invariant_violations
+        .len()
+        .saturating_add(roguelike.invariant_violations.len())
+        .saturating_add(staple_violations)
+        .saturating_add(hsr_violations);
 
     FullSoakSummary {
         commander,

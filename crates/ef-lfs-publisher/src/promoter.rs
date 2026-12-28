@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::LfsPublishError;
 
+/// Maximum recursive directory depth scanned when promoting staged assets.
+const MAX_PROMOTE_DIR_DEPTH: usize = 32;
+
 /// Configuration for auditing and promoting generated card assets into the Git-LFS stage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromoteConfig {
@@ -85,10 +88,13 @@ pub fn promote_dist_to_lfs_stage(
     validate_virtual_prefix(&cfg.virtual_prefix)?;
 
     let staged_dir = cfg.stage_root.join(&cfg.set_slug);
-    if cfg.source_dir == staged_dir {
+    if cfg.source_dir == staged_dir
+        || staged_dir.starts_with(&cfg.source_dir)
+        || cfg.source_dir.starts_with(&staged_dir)
+    {
         return Err(LfsPublishError::InvalidPath {
             path: staged_dir.display().to_string(),
-            reason: "source_dir and destination staged_dir must be distinct".to_owned(),
+            reason: "source_dir and destination staged_dir must be disjoint".to_owned(),
         });
     }
 
@@ -141,7 +147,7 @@ pub fn promote_dist_to_lfs_stage(
             path: dst_path.display().to_string(),
             source,
         })?;
-        files_copied += 1;
+        files_copied = files_copied.saturating_add(1);
     }
 
     Ok(PromotionReport {
@@ -156,11 +162,41 @@ pub fn promote_dist_to_lfs_stage(
     })
 }
 
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn has_forbidden_percent_encoding(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    ["%2e", "%2f", "%5c", "%00", "%25", "%3a", "%40"]
+        .iter()
+        .any(|pat| lower.contains(pat))
+}
+
 fn validate_fs_path(path: &Path, label: &str) -> Result<(), LfsPublishError> {
     if path.as_os_str().is_empty() {
         return Err(LfsPublishError::InvalidPath {
             path: String::new(),
             reason: format!("{label} must not be empty"),
+        });
+    }
+    let display = path.to_string_lossy();
+    if display
+        .chars()
+        .any(|ch| ch.is_control() || is_invisible_format_char(ch))
+    {
+        return Err(LfsPublishError::InvalidPath {
+            path: path.display().to_string(),
+            reason: format!("{label} must not contain control or invisible format characters"),
         });
     }
     if path
@@ -176,10 +212,20 @@ fn validate_fs_path(path: &Path, label: &str) -> Result<(), LfsPublishError> {
 }
 
 fn validate_virtual_prefix(prefix: &str) -> Result<(), LfsPublishError> {
-    if prefix.chars().any(char::is_control) {
+    if prefix.chars().any(|ch| {
+        char::is_control(ch) || ch.is_whitespace() || is_invisible_format_char(ch) || ch == ':'
+    }) {
         return Err(LfsPublishError::InvalidPath {
             path: prefix.to_owned(),
-            reason: "virtual_prefix must not contain control characters".to_owned(),
+            reason: "virtual_prefix must not contain control, invisible format, whitespace, or `:`"
+                .to_owned(),
+        });
+    }
+    if has_forbidden_percent_encoding(prefix) {
+        return Err(LfsPublishError::InvalidPath {
+            path: prefix.to_owned(),
+            reason: "virtual_prefix must not contain percent-encoded traversal or separators"
+                .to_owned(),
         });
     }
     if prefix.starts_with('/') || prefix.starts_with('\\') {
@@ -192,6 +238,48 @@ fn validate_virtual_prefix(prefix: &str) -> Result<(), LfsPublishError> {
         return Err(LfsPublishError::InvalidPath {
             path: prefix.to_owned(),
             reason: "virtual_prefix must not contain `..` path traversal".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_relative_path_str(path: &str) -> Result<(), LfsPublishError> {
+    if path.is_empty() {
+        return Err(LfsPublishError::InvalidPath {
+            path: String::new(),
+            reason: "relative asset path must not be empty".to_owned(),
+        });
+    }
+    if path
+        .chars()
+        .any(|ch| ch.is_control() || is_invisible_format_char(ch) || ch == ':' || ch == '\\')
+    {
+        return Err(LfsPublishError::InvalidPath {
+            path: path.to_owned(),
+            reason: "relative asset path contains control, invisible format, `:`, or `\\`"
+                .to_owned(),
+        });
+    }
+    if has_forbidden_percent_encoding(path) {
+        return Err(LfsPublishError::InvalidPath {
+            path: path.to_owned(),
+            reason: "relative asset path must not contain percent-encoded traversal or separators"
+                .to_owned(),
+        });
+    }
+    if path.starts_with('/') {
+        return Err(LfsPublishError::InvalidPath {
+            path: path.to_owned(),
+            reason: "relative asset path must not be absolute".to_owned(),
+        });
+    }
+    if path
+        .split('/')
+        .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+    {
+        return Err(LfsPublishError::InvalidPath {
+            path: path.to_owned(),
+            reason: "relative asset path must contain only normal segments".to_owned(),
         });
     }
     Ok(())
@@ -213,10 +301,37 @@ fn validate_relative_file_path(rel: &Path) -> Result<(), LfsPublishError> {
             reason: "relative asset path must contain only normal segments".to_owned(),
         });
     }
+    let raw = rel.to_string_lossy();
+    if raw
+        .chars()
+        .any(|ch| ch.is_control() || is_invisible_format_char(ch))
+        || has_forbidden_percent_encoding(&raw)
+    {
+        return Err(LfsPublishError::InvalidPath {
+            path: rel.display().to_string(),
+            reason:
+                "relative asset path must not contain control, invisible format, or encoded traversal chars"
+                    .to_owned(),
+        });
+    }
     Ok(())
 }
 
 fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), LfsPublishError> {
+    collect_files_recursive_inner(dir, 0, out)
+}
+
+fn collect_files_recursive_inner(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), LfsPublishError> {
+    if depth > MAX_PROMOTE_DIR_DEPTH {
+        return Err(LfsPublishError::InvalidPath {
+            path: dir.display().to_string(),
+            reason: format!("directory depth exceeds maximum {MAX_PROMOTE_DIR_DEPTH}"),
+        });
+    }
     let entries = fs::read_dir(dir).map_err(|source| LfsPublishError::Io {
         path: dir.display().to_string(),
         source,
@@ -231,8 +346,14 @@ fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Lfs
             path: path.display().to_string(),
             source,
         })?;
+        if file_type.is_symlink() {
+            return Err(LfsPublishError::InvalidPath {
+                path: path.display().to_string(),
+                reason: "symlinks are not allowed inside source_dir during promotion".to_owned(),
+            });
+        }
         if file_type.is_dir() {
-            collect_files_recursive(&path, out)?;
+            collect_files_recursive_inner(&path, depth.saturating_add(1), out)?;
         } else if file_type.is_file() {
             out.push(path);
         }

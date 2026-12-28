@@ -236,11 +236,12 @@ impl LiveAnnouncementQueue {
     ) -> &LiveAnnouncement {
         let sequence = self.next_sequence;
         self.next_sequence = self.next_sequence.saturating_add(1);
+        let text = sanitize_announcement_text(&message.into());
         self.push_emitted(LiveAnnouncement {
             sequence,
             priority: AnnouncementPriority::Assertive,
             emitted_at_ms: now_ms,
-            text: message.into(),
+            text,
             coalesced_tokens: 1,
         })
     }
@@ -255,11 +256,12 @@ impl LiveAnnouncementQueue {
         let sequence = self.next_sequence;
         self.next_sequence = self.next_sequence.saturating_add(1);
         self.last_polite_emit_ms = Some(now_ms);
+        let text = sanitize_announcement_text(&message.into());
         self.push_emitted(LiveAnnouncement {
             sequence,
             priority: AnnouncementPriority::Polite,
             emitted_at_ms: now_ms,
-            text: message.into(),
+            text,
             coalesced_tokens: 1,
         })
     }
@@ -328,7 +330,8 @@ impl LiveAnnouncementQueue {
             return None;
         };
 
-        let trimmed = text.trim();
+        let clean = sanitize_announcement_text(&text);
+        let trimmed = clean.trim();
         if trimmed.is_empty() {
             return None;
         }
@@ -359,6 +362,27 @@ impl LiveAnnouncementQueue {
         // Safe: we just pushed an element onto `self.emitted`.
         &self.emitted[self.emitted.len() - 1]
     }
+}
+
+fn sanitize_announcement_text(raw: &str) -> String {
+    raw.chars()
+        .filter(|&ch| {
+            let code = ch as u32;
+            let disallowed_ctrl =
+                (code < 0x20 && !matches!(ch, '\n' | '\t')) || (0x7f..=0x9f).contains(&code);
+            let invisible_or_bidi = matches!(
+                ch,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            );
+            !disallowed_ctrl && !invisible_or_bidi
+        })
+        .collect()
 }
 
 fn ends_on_sentence_boundary(text: &str) -> bool {

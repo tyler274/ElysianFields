@@ -27,6 +27,12 @@ pub const DEFAULT_ROGUELIKE_MAX_SQUAD_HP: u32 = 100;
 /// Default starting gold per seat when initializing a Currency Wars raid ledger.
 pub const DEFAULT_CURRENCY_WARS_INITIAL_GOLD: u32 = 10;
 
+/// Maximum number of non-fatal error entries retained in [`ShellErrorLog`].
+pub const MAX_SHELL_ERROR_LOG_ENTRIES: usize = 256;
+
+/// Maximum ASCII byte length retained per [`ShellErrorLog`] entry.
+pub const MAX_SHELL_ERROR_MESSAGE_BYTES: usize = 1_024;
+
 /// Top-level playable modes managed by the headless Bevy ECS game shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, States, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,7 +54,109 @@ pub enum GameModeState {
     DormantClinicCartridge,
 }
 
+fn push_sanitized_char(out: &mut String, ch: char) {
+    if ch.is_ascii() {
+        if ch.is_ascii_control() {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+        return;
+    }
+    // Strip C1 controls, zero-width formatters, and BiDi overrides without emitting tofu or '?'.
+    if matches!(
+        ch,
+        '\u{0080}'..='\u{009F}'
+            | '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    ) {
+        return;
+    }
+    match ch {
+        '\u{2014}' | '\u{2013}' | '\u{2212}' => out.push('-'),
+        '\u{00B7}' | '\u{2502}' => out.push('|'),
+        '\u{2022}' | '\u{2605}' | '\u{2606}' => out.push('*'),
+        '\u{2192}' | '\u{2794}' | '\u{279C}' => out.push_str("->"),
+        '\u{2190}' => out.push_str("<-"),
+        '\u{00D7}' => out.push('x'),
+        '\u{2018}' | '\u{2019}' => out.push('\''),
+        '\u{201C}' | '\u{201D}' => out.push('"'),
+        '\u{2026}' => out.push_str("..."),
+        '\u{00A0}' => out.push(' '),
+        _ => out.push('?'),
+    }
+}
+
+fn sanitize_and_bound_ascii(input: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(input.len().min(max_bytes));
+    for ch in input.chars() {
+        let needed = match ch {
+            '\u{2192}' | '\u{2794}' | '\u{279C}' | '\u{2190}' => 2,
+            '\u{2026}' => 3,
+            _ => 1,
+        };
+        if out.len().saturating_add(needed) > max_bytes {
+            break;
+        }
+        push_sanitized_char(&mut out, ch);
+    }
+    out
+}
+
+/// Converts user-facing UI/HUD/AccessKit strings to clean printable ASCII so
+/// Bevy's default embedded font never renders missing-glyph tofu boxes.
+#[must_use]
+pub fn sanitize_ascii_ui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        push_sanitized_char(&mut out, ch);
+    }
+    out
+}
+
 impl GameModeState {
+    /// All top-level modes in deterministic focus-cycling order.
+    pub const ALL: [Self; 7] = [
+        Self::ParlorCarHub,
+        Self::GuidedTutorial,
+        Self::StoryDuel,
+        Self::MultiplayerCommander,
+        Self::StagePlayTheater,
+        Self::EndgameRoguelike,
+        Self::DormantClinicCartridge,
+    ];
+
+    /// Zero-based index inside [`Self::ALL`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::ParlorCarHub => 0,
+            Self::GuidedTutorial => 1,
+            Self::StoryDuel => 2,
+            Self::MultiplayerCommander => 3,
+            Self::StagePlayTheater => 4,
+            Self::EndgameRoguelike => 5,
+            Self::DormantClinicCartridge => 6,
+        }
+    }
+
+    /// Advances focus to the next mode, wrapping `DormantClinicCartridge` -> `ParlorCarHub`.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self::ALL[(self.index() + 1) % Self::ALL.len()]
+    }
+
+    /// Moves focus to the previous mode, wrapping `ParlorCarHub` -> `DormantClinicCartridge`.
+    #[must_use]
+    pub const fn prev(self) -> Self {
+        Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
     /// Stable human-readable display title for this mode.
     #[must_use]
     pub const fn display_title(self) -> &'static str {
@@ -120,13 +228,13 @@ impl ActiveModeSummary {
         }
     }
 
-    /// Builds an AccessKit region node exposing this summary's label, description, and status.
+    /// Builds an AccessKit region node exposing this summary's ASCII-safe label, description, and status.
     #[must_use]
     pub fn to_accesskit_node(&self) -> AccessKitNode {
         let mut node = AccessKitNode::new(Role::Region);
-        node.set_label(self.title.clone());
-        node.set_description(self.accessible_description.clone());
-        node.set_value(self.status_note.clone());
+        node.set_label(sanitize_ascii_ui_text(&self.title));
+        node.set_description(sanitize_ascii_ui_text(&self.accessible_description));
+        node.set_value(sanitize_ascii_ui_text(&self.status_note));
         node
     }
 }
@@ -136,9 +244,18 @@ impl ActiveModeSummary {
 pub struct ShellErrorLog(pub Vec<String>);
 
 impl ShellErrorLog {
-    /// Appends a diagnostic error message to the shell log.
+    /// Appends a bounded, printable-ASCII-sanitized diagnostic error message,
+    /// evicting the oldest entry once [`MAX_SHELL_ERROR_LOG_ENTRIES`] is reached.
     pub fn push(&mut self, message: impl Into<String>) {
-        self.0.push(message.into());
+        if self.0.len() >= MAX_SHELL_ERROR_LOG_ENTRIES {
+            let overflow = self.0.len() + 1 - MAX_SHELL_ERROR_LOG_ENTRIES;
+            let _ = self.0.drain(..overflow);
+        }
+        let raw = message.into();
+        self.0.push(sanitize_and_bound_ascii(
+            &raw,
+            MAX_SHELL_ERROR_MESSAGE_BYTES,
+        ));
     }
 }
 

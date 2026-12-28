@@ -26,7 +26,7 @@ pub const HUD_ACTION_NODE_BASE: u64 = 2_000;
 /// Returns the deterministic AccessKit [`NodeId`] for legal action `index`.
 #[must_use]
 pub const fn action_node_id(index: usize) -> NodeId {
-    NodeId(HUD_ACTION_NODE_BASE + (index as u64))
+    NodeId(HUD_ACTION_NODE_BASE.saturating_add(index as u64))
 }
 
 /// WCAG contrast metadata corresponding to an `ef-playable-shell` [`ColorVisionPreference`].
@@ -249,7 +249,7 @@ pub fn build_accesskit_hud_snapshot(
     let mut list_node = Node::new(Role::List);
     list_node.set_label("Legal Actions");
 
-    let mut node_summaries = Vec::with_capacity(4 + frame.legal_actions.len());
+    let mut node_summaries = Vec::with_capacity(5_usize.saturating_add(frame.legal_actions.len()));
     for (idx, action) in frame.legal_actions.iter().enumerate() {
         let id = action_node_id(idx);
         list_node.push_child(id);
@@ -355,7 +355,7 @@ pub fn build_accesskit_hud_snapshot(
     ];
     ordered_summaries.extend(node_summaries);
 
-    let mut nodes = Vec::with_capacity(5 + action_nodes.len());
+    let mut nodes = Vec::with_capacity(5_usize.saturating_add(action_nodes.len()));
     nodes.push((HUD_ROOT_NODE_ID, root_node));
     nodes.push((HUD_STATUS_NODE_ID, status_node));
     nodes.push((HUD_WCAG_NODE_ID, wcag_node));

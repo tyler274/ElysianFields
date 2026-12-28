@@ -54,16 +54,29 @@ pub fn repo_toplevel(cwd: &Path) -> Result<PathBuf, WorktreeError> {
     std::fs::canonicalize(&path).map_err(|source| WorktreeError::Io { path, source })
 }
 
-/// Validates a single git ref/commitish against option injection and invalid bytes.
+/// Validates a single git ref/commitish against option injection, control/bidi, and invalid bytes.
 pub fn validate_git_ref(rev: &str) -> Result<(), WorktreeError> {
     if rev.is_empty()
         || rev.starts_with('-')
         || rev.contains('\0')
         || rev.contains("..")
-        || rev.chars().any(|c| c.is_whitespace() || c.is_control())
+        || rev.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(
+                    c,
+                    '\u{00AD}'
+                        | '\u{061C}'
+                        | '\u{180E}'
+                        | '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2060}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        })
     {
         return Err(WorktreeError::Validation(format!(
-            "invalid git ref '{rev}': must be non-empty, not start with '-', and contain no whitespace, control chars, or '..'"
+            "invalid git ref '{rev}': must be non-empty, not start with '-', and contain no whitespace, control/bidi chars, or '..'"
         )));
     }
     Ok(())

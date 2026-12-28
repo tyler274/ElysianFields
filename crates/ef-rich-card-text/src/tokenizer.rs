@@ -155,6 +155,11 @@ pub const KNOWN_KEYWORDS: &[KeywordDefinition] = &[
     },
     // Multi-word MTG keywords & ability words
     KeywordDefinition {
+        phrase: "Choose a Background",
+        mechanic_id: "choose_a_background",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
         phrase: "Will of the council",
         mechanic_id: "will_of_the_council",
         ability_word_only: true,
@@ -170,6 +175,16 @@ pub const KNOWN_KEYWORDS: &[KeywordDefinition] = &[
         ability_word_only: true,
     },
     KeywordDefinition {
+        phrase: "Manifest Dread",
+        mechanic_id: "manifest",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Battle - Siege",
+        mechanic_id: "battle_siege",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
         phrase: "Tempting offer",
         mechanic_id: "tempting_offer",
         ability_word_only: true,
@@ -178,6 +193,51 @@ pub const KNOWN_KEYWORDS: &[KeywordDefinition] = &[
         phrase: "Spell mastery",
         mechanic_id: "spell_mastery",
         ability_word_only: true,
+    },
+    KeywordDefinition {
+        phrase: "Read Ahead",
+        mechanic_id: "read_ahead",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Background",
+        mechanic_id: "choose_a_background",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Initiative",
+        mechanic_id: "initiative",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Companion",
+        mechanic_id: "companion",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Undercity",
+        mechanic_id: "initiative",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Monarch",
+        mechanic_id: "monarch",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Partner",
+        mechanic_id: "partner",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Cloak",
+        mechanic_id: "cloak",
+        ability_word_only: false,
+    },
+    KeywordDefinition {
+        phrase: "Siege",
+        mechanic_id: "battle_siege",
+        ability_word_only: false,
     },
     KeywordDefinition {
         phrase: "Double strike",

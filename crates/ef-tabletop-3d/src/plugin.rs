@@ -44,17 +44,26 @@ pub fn interpolate_card_transforms(
     for (mut transform, card) in &mut query {
         if card.target_translation.is_finite() {
             if transform.translation.is_finite() {
-                transform.translation = transform.translation.lerp(card.target_translation, alpha);
+                let next = transform.translation * (1.0 - alpha) + card.target_translation * alpha;
+                transform.translation = if next.is_finite() {
+                    next
+                } else {
+                    card.target_translation
+                };
             } else {
                 transform.translation = card.target_translation;
             }
         }
 
-        if card.target_rotation.is_finite() && card.target_rotation.length_squared() > f32::EPSILON
+        let target_len_sq = card.target_rotation.length_squared();
+        if card.target_rotation.is_finite()
+            && target_len_sq.is_finite()
+            && target_len_sq > f32::EPSILON
         {
             let target_rot = card.target_rotation.normalize();
             let current_rot = normalize_or_identity(transform.rotation);
-            transform.rotation = current_rot.slerp(target_rot, alpha).normalize();
+            let next_rot = current_rot.slerp(target_rot, alpha);
+            transform.rotation = normalize_or_identity(next_rot);
         }
     }
 }

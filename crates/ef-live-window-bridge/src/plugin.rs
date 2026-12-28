@@ -150,7 +150,7 @@ pub fn sync_bridge_clarity_to_tabletop(
 ) {
     if frame.flags.flat_tactical_clarity {
         clarity.progress = 1.0;
-    } else if clarity.progress <= 0.0 {
+    } else if !clarity.progress.is_finite() || clarity.progress <= 0.0 {
         clarity.progress = 0.01;
     }
 }

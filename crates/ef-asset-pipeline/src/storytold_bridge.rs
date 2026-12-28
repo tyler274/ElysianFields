@@ -220,6 +220,7 @@ pub fn validate_logical_asset_key(key: &str) -> Result<(), AssetPipelineError> {
         || lower.contains("%5c")
         || lower.contains("%00")
         || lower.contains("%3a")
+        || lower.contains("%40")
         || lower.contains("%25")
     {
         return Err(invalid_key(

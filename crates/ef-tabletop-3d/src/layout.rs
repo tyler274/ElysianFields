@@ -86,29 +86,40 @@ pub fn sample_targeting_arc(start: Vec3, end: Vec3, apex_height: f32, samples: u
     if samples == 0 {
         return Vec::new();
     }
+    let safe_start = if start.is_finite() { start } else { Vec3::ZERO };
     if samples == 1 {
-        return vec![start];
+        return vec![safe_start];
     }
+    let safe_end = if end.is_finite() { end } else { Vec3::ZERO };
 
     let safe_apex = if apex_height.is_finite() {
         apex_height
     } else {
         0.0
     };
-    let control = start.lerp(end, 0.5) + Vec3::Y * (2.0 * safe_apex);
+    let midpoint = safe_start * 0.5 + safe_end * 0.5;
+    let raw_control = midpoint + Vec3::Y * (2.0 * safe_apex);
+    let control = if raw_control.is_finite() {
+        raw_control
+    } else if midpoint.is_finite() {
+        midpoint
+    } else {
+        safe_start
+    };
     let denom = (samples - 1) as f32;
 
     (0..samples)
         .map(|index| {
             if index == 0 {
-                return start;
+                return safe_start;
             }
             if index == samples - 1 {
-                return end;
+                return safe_end;
             }
             let t = index as f32 / denom;
             let inv = 1.0 - t;
-            start * (inv * inv) + control * (2.0 * inv * t) + end * (t * t)
+            let point = safe_start * (inv * inv) + control * (2.0 * inv * t) + safe_end * (t * t);
+            if point.is_finite() { point } else { safe_start }
         })
         .collect()
 }

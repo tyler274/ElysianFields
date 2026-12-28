@@ -1,4 +1,4 @@
-//! Bounded G31–G33 virtual-geometry, streaming, VRPT ray-budget, and GPU ECS invariant models
+//! Bounded G31-G33 virtual-geometry, streaming, VRPT ray-budget, and GPU ECS invariant models
 //! with zero-assumption formal verification harnesses.
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ pub const MOBILE_UPLOAD_BUDGET_BYTES: u64 = 1_536 * 1024;
 /// Default 1D compute workgroup size used by GPU ECS indirect dispatch (aligned with G33).
 pub const GPU_ECS_WORKGROUP_SIZE_1D: u32 = 64;
 
-/// Typed errors emitted by G31–G33 formal invariant models.
+/// Typed errors emitted by G31-G33 formal invariant models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum RenderProofError {
     /// Requested page or slot index is outside fixed pool bounds.

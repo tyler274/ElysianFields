@@ -19,6 +19,9 @@ use crate::{Fnv1a, mix_seed};
 const DEFAULT_SQUAD_HP: u32 = 100;
 const INITIAL_WALLET_GOLD: u32 = 60;
 
+/// Maximum permitted expedition runs in a single [`run_roguelike_soak`] call.
+pub const MAX_ROGUELIKE_SOAK_RUNS: usize = 10_000;
+
 /// Configuration controlling a deterministic Roguelike and Currency Wars soak run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoguelikeSoakConfig {
@@ -62,6 +65,15 @@ pub fn run_roguelike_soak(config: &RoguelikeSoakConfig) -> RoguelikeSoakReport {
         determinism_hash: 0,
     };
 
+    if config.runs > MAX_ROGUELIKE_SOAK_RUNS {
+        report.invariant_violations.push(format!(
+            "roguelike soak runs {} exceeds limit {MAX_ROGUELIKE_SOAK_RUNS}",
+            config.runs
+        ));
+        report.determinism_hash = hasher.finish();
+        return report;
+    }
+
     verify_global_economy_odds(&mut report, &mut hasher);
     verify_symmetric_synthesis(&mut report, &mut hasher);
 
@@ -101,7 +113,7 @@ pub fn run_roguelike_soak(config: &RoguelikeSoakConfig) -> RoguelikeSoakReport {
         simulate_currency_wars_pass(run_idx, run_seed, &unit_pool, &mut report, &mut hasher);
         verify_save_and_snapshot_roundtrip(run_idx, &run, &mut report, &mut hasher);
 
-        report.runs_completed += 1;
+        report.runs_completed = report.runs_completed.saturating_add(1);
     }
 
     report.determinism_hash = hasher.finish();
@@ -111,7 +123,10 @@ pub fn run_roguelike_soak(config: &RoguelikeSoakConfig) -> RoguelikeSoakReport {
 fn verify_global_economy_odds(report: &mut RoguelikeSoakReport, hasher: &mut Fnv1a) {
     for level in MIN_LEVEL..=MAX_LEVEL {
         let odds = level_odds(level);
-        let total: u8 = odds.iter().copied().sum();
+        let total: u16 = odds
+            .iter()
+            .copied()
+            .fold(0u16, |acc, v| acc.saturating_add(u16::from(v)));
         if total != 100 {
             report.invariant_violations.push(format!(
                 "level_odds({level}) summed to {total}, expected 100"
@@ -171,7 +186,7 @@ fn verify_three_plane_reachability(
         };
 
         if run.map.plane_reaches_boss(plane) {
-            report.planes_verified += 1;
+            report.planes_verified = report.planes_verified.saturating_add(1);
         } else {
             report.invariant_violations.push(format!(
                 "run {run_idx}: plane {plane_num} boss is unreachable from row 0"
@@ -209,6 +224,12 @@ fn traverse_and_populate_run(
     hasher: &mut Fnv1a,
 ) {
     let seats: Vec<PlayerId> = run.mode.seats().to_vec();
+    if seats.is_empty() {
+        report
+            .invariant_violations
+            .push(format!("run {run_idx}: expedition mode has zero seats"));
+        return;
+    }
     let final_boss_id = PlaneIndex::new(PLANE_COUNT)
         .ok()
         .and_then(|p| run.map.boss_node(p))
@@ -239,7 +260,7 @@ fn traverse_and_populate_run(
         let next_id = outgoing[pick_idx];
         match run.move_to_node(next_id) {
             Ok(node) => {
-                steps += 1;
+                steps = steps.saturating_add(1);
                 let seat = seats[steps % seats.len()];
                 let path = HsrPath::ALL[(run_seed as usize + steps) % HsrPath::ALL.len()];
                 let enhancement = if steps.is_multiple_of(3) {
@@ -303,6 +324,12 @@ fn simulate_currency_wars_pass(
     report: &mut RoguelikeSoakReport,
     hasher: &mut Fnv1a,
 ) {
+    if unit_pool.is_empty() {
+        report
+            .invariant_violations
+            .push(format!("run {run_idx}: currency wars unit pool is empty"));
+        return;
+    }
     let mut wallet = EconomyWallet::new(INITIAL_WALLET_GOLD);
     let mut board = CurrencyBoard::with_pool(run_seed, unit_pool.to_vec());
 
@@ -353,7 +380,9 @@ fn simulate_currency_wars_pass(
                     purchase.final_star, purchase.merges_performed
                 ));
             }
-            report.star_merges_executed += purchase.merges_performed as usize;
+            report.star_merges_executed = report
+                .star_merges_executed
+                .saturating_add(purchase.merges_performed as usize);
             hasher.write_u32(purchase.merges_performed);
         }
         Err(err) => {
@@ -416,7 +445,7 @@ fn verify_save_and_snapshot_roundtrip(
     };
 
     if save_ok && snapshot_ok {
-        report.save_roundtrips_verified += 1;
+        report.save_roundtrips_verified = report.save_roundtrips_verified.saturating_add(1);
     }
 
     hasher.write_u32(save.squad_hp_remaining);

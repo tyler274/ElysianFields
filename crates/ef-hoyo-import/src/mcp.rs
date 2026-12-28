@@ -2,19 +2,23 @@
 //! HoYoverse PMX catalog scanning, inspection, Bevy blueprint export, and
 //! mirror verification tools.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
 use bevy_any_hair::DEFAULT_MASTER_GUIDE_COUNT;
 use serde_json::{Value, json};
 
 use crate::{
-    GameFilter, GroomHairRequest, GroomPreset, Handedness, ImportError, default_mirror_root,
-    export_bevy_blueprint, groom_hair, inspect_model, scan_catalog, verify_mirror,
+    GameFilter, GroomHairRequest, GroomPreset, Handedness, ImportError,
+    contains_forbidden_path_char, default_mirror_root, export_bevy_blueprint, groom_hair,
+    inspect_model, scan_catalog, to_ascii_display, verify_mirror,
 };
 
 /// Supported MCP protocol version advertised on `initialize`.
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+
+/// Maximum accepted single JSON-RPC request line length (4 MiB).
+pub const MAX_MCP_LINE_BYTES: usize = 4 * 1024 * 1024;
 
 const ERR_PARSE_ERROR: i64 = -32700;
 const ERR_INVALID_REQUEST: i64 = -32600;
@@ -189,7 +193,15 @@ pub fn list_tool_definitions() -> Vec<Value> {
 fn opt_mirror_root(args: &serde_json::Map<String, Value>) -> Result<PathBuf, ToolCallError> {
     match args.get("mirror_root") {
         None | Some(Value::Null) => Ok(default_mirror_root()),
-        Some(Value::String(s)) if !s.trim().is_empty() => Ok(PathBuf::from(s)),
+        Some(Value::String(s)) if !s.trim().is_empty() && !contains_forbidden_path_char(s) => {
+            Ok(PathBuf::from(s))
+        }
+        Some(Value::String(s)) if contains_forbidden_path_char(s) => {
+            Err(ToolCallError::InvalidParams(
+                "parameter 'mirror_root' must not contain control or invisible characters"
+                    .to_owned(),
+            ))
+        }
         Some(_) => Err(ToolCallError::InvalidParams(
             "parameter 'mirror_root' must be a non-empty string".to_owned(),
         )),
@@ -201,6 +213,9 @@ fn req_nonempty_str<'a>(
     key: &str,
 ) -> Result<&'a str, ToolCallError> {
     match args.get(key).and_then(Value::as_str) {
+        Some(s) if contains_forbidden_path_char(s) => Err(ToolCallError::InvalidParams(format!(
+            "parameter '{key}' must not contain control or invisible characters"
+        ))),
         Some(s) if !s.trim().is_empty() => Ok(s),
         _ => Err(ToolCallError::InvalidParams(format!(
             "missing or invalid non-empty string parameter '{key}'"
@@ -215,7 +230,10 @@ fn call_tool(name: &str, args: &serde_json::Map<String, Value>) -> Result<Value,
             let filter = match args.get("game") {
                 None | Some(Value::Null) => GameFilter::All,
                 Some(Value::String(s)) => GameFilter::parse_label(s).ok_or_else(|| {
-                    ToolCallError::InvalidParams(format!("invalid 'game' filter: {s}"))
+                    ToolCallError::InvalidParams(format!(
+                        "invalid 'game' filter: {}",
+                        to_ascii_display(s)
+                    ))
                 })?,
                 Some(_) => {
                     return Err(ToolCallError::InvalidParams(
@@ -241,7 +259,10 @@ fn call_tool(name: &str, args: &serde_json::Map<String, Value>) -> Result<Value,
             let handedness = match args.get("handedness") {
                 None | Some(Value::Null) => Handedness::BevyRh,
                 Some(Value::String(s)) => Handedness::parse_label(s).ok_or_else(|| {
-                    ToolCallError::InvalidParams(format!("invalid 'handedness': {s}"))
+                    ToolCallError::InvalidParams(format!(
+                        "invalid 'handedness': {}",
+                        to_ascii_display(s)
+                    ))
                 })?,
                 Some(_) => {
                     return Err(ToolCallError::InvalidParams(
@@ -338,7 +359,10 @@ fn call_tool(name: &str, args: &serde_json::Map<String, Value>) -> Result<Value,
             let preset = match args.get("preset") {
                 None | Some(Value::Null) => GroomPreset::CenterPart,
                 Some(Value::String(s)) => GroomPreset::parse_label(s).ok_or_else(|| {
-                    ToolCallError::InvalidParams(format!("invalid 'preset': {s}"))
+                    ToolCallError::InvalidParams(format!(
+                        "invalid 'preset': {}",
+                        to_ascii_display(s)
+                    ))
                 })?,
                 Some(_) => {
                     return Err(ToolCallError::InvalidParams(
@@ -508,9 +532,30 @@ pub fn run_stdio_server() -> io::Result<()> {
 
     loop {
         line.clear();
-        let bytes = reader.read_line(&mut line)?;
+        let bytes = reader
+            .by_ref()
+            .take((MAX_MCP_LINE_BYTES + 1) as u64)
+            .read_line(&mut line)?;
         if bytes == 0 {
             break;
+        }
+        if bytes > MAX_MCP_LINE_BYTES && !line.ends_with('\n') {
+            // Drain the remainder of the oversized line without unbounded buffering.
+            let mut discard = [0u8; 4096];
+            loop {
+                let n = reader.read(&mut discard)?;
+                if n == 0 || discard[..n].contains(&b'\n') {
+                    break;
+                }
+            }
+            let err_resp = make_error_response(
+                Value::Null,
+                ERR_INVALID_REQUEST,
+                format!("request line exceeds maximum length of {MAX_MCP_LINE_BYTES} bytes"),
+            );
+            writeln!(writer, "{err_resp}")?;
+            writer.flush()?;
+            continue;
         }
         let trimmed = line.trim();
         if trimmed.is_empty() {

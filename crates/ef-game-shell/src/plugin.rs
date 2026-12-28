@@ -15,8 +15,11 @@ use crate::state::{
     ACT0_ENCOUNTER_ID, ActiveModeSummary, CurrencyWarsResource, DEFAULT_CURRENCY_WARS_INITIAL_GOLD,
     DEFAULT_ROGUELIKE_MAX_SQUAD_HP, DORMANT_CLINIC_STATUS_NOTE, GameModeState, HsrCatalogResource,
     PARLOR_POD_ENCOUNTER_ID, RoguelikeResource, RulesEngineResource, ShellCommand, ShellErrorLog,
-    Stage3dActResource, StoryEncounterResource, TutorialDirectorResource,
+    Stage3dActResource, StoryEncounterResource, TutorialDirectorResource, sanitize_ascii_ui_text,
 };
+
+/// Hard input ceiling on `coop_seats` before allocating a seat list for validation.
+const MAX_ROGUELIKE_COOP_SEATS_INPUT: usize = 16;
 
 /// Marker component for the root accessible game shell UI node.
 #[derive(Debug, Component)]
@@ -63,7 +66,7 @@ fn spawn_shell_root(mut commands: Commands, summary: Res<ActiveModeSummary>) {
             flex_direction: FlexDirection::Column,
             ..default()
         },
-        Text::new(summary.title.clone()),
+        Text::new(sanitize_ascii_ui_text(&summary.title)),
         AccessibilityNode(summary.to_accesskit_node()),
     ));
 }
@@ -76,9 +79,10 @@ fn sync_shell_a11y(
         return;
     }
 
+    let safe_title = sanitize_ascii_ui_text(&summary.title);
     for (mut text, mut a11y) in &mut query {
         text.0.clear();
-        text.0.push_str(&summary.title);
+        text.0.push_str(&safe_title);
         a11y.0 = summary.to_accesskit_node();
     }
 }
@@ -181,7 +185,7 @@ fn handle_launch_act0_tutorial(ctx: &mut ShellContext<'_>) {
         return;
     }
 
-    let title = spec.title.clone();
+    let title = sanitize_ascii_ui_text(&spec.title);
     let seat_count = spec.seats.len();
     ctx.engine.0 = Some(engine);
     ctx.encounter.0 = Some(spec);
@@ -197,6 +201,10 @@ fn handle_launch_act0_tutorial(ctx: &mut ShellContext<'_>) {
 }
 
 fn handle_launch_story_encounter(encounter_id: &str, ctx: &mut ShellContext<'_>) {
+    if encounter_id.trim().is_empty() {
+        ctx.errors.push("empty story encounter id");
+        return;
+    }
     let Some(spec) = find_encounter(encounter_id) else {
         ctx.errors
             .push(format!("unknown story encounter `{encounter_id}`"));
@@ -212,7 +220,7 @@ fn handle_launch_story_encounter(encounter_id: &str, ctx: &mut ShellContext<'_>)
     };
 
     let target_mode = mode_for_encounter(spec.mode);
-    let title = spec.title.clone();
+    let title = sanitize_ascii_ui_text(&spec.title);
     let seat_count = spec.seats.len();
     let starting_life = spec.format.starting_life();
     ctx.engine.0 = Some(engine);
@@ -223,7 +231,10 @@ fn handle_launch_story_encounter(encounter_id: &str, ctx: &mut ShellContext<'_>)
         accessible_description: format!(
             "{title} active with {seat_count} seats at {starting_life} starting life."
         ),
-        status_note: format!("Encounter loaded: {encounter_id}."),
+        status_note: format!(
+            "Encounter loaded: {}.",
+            sanitize_ascii_ui_text(encounter_id)
+        ),
     };
     ctx.next_state.set(target_mode);
 }
@@ -244,7 +255,7 @@ fn handle_launch_commander_pod(ctx: &mut ShellContext<'_>) {
         }
     };
 
-    let title = spec.title.clone();
+    let title = sanitize_ascii_ui_text(&spec.title);
     let seat_count = spec.seats.len();
     let starting_life = spec.format.starting_life();
     ctx.engine.0 = Some(engine);
@@ -274,8 +285,8 @@ fn handle_load_stage3d_act(act: &ef_stage3d_core::Stage3dAct, ctx: &mut ShellCon
         return;
     }
 
-    let act_title = act.act_title.clone();
-    let volume_id = act.volume_id.clone();
+    let act_title = sanitize_ascii_ui_text(&act.act_title);
+    let volume_id = sanitize_ascii_ui_text(&act.volume_id);
     let beat_count = act.beats.len();
     ctx.stage3d.0 = Some(act.clone());
     *ctx.summary = ActiveModeSummary {
@@ -311,6 +322,12 @@ fn handle_start_roguelike_run(
     } else if coop_seats.len() == 1 {
         let solo = coop_seats[0];
         (ExpeditionMode::solo(solo), vec![solo])
+    } else if coop_seats.len() > MAX_ROGUELIKE_COOP_SEATS_INPUT {
+        ctx.errors.push(format!(
+            "rejected roguelike run (seed {seed}): too many co-op seats ({})",
+            coop_seats.len()
+        ));
+        return;
     } else {
         let seats = coop_seats.to_vec();
         let leader = seats[0];
