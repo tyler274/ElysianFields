@@ -1,21 +1,43 @@
+#![forbid(unsafe_code)]
 //! Headless Beyond-Arena tabletop UX, animated 3D card models, combo/token clustering,
 //! and 4p Commander layout.
 
 pub mod arrows_and_inspector;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod card_hover_explainer;
 pub mod clustering;
+pub mod complex_board_clarity_ux;
 pub mod hand_and_phase;
 pub mod layout;
 pub mod model_3d;
 pub mod stack_overlay;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::ArenaTableUxBevyPlugin;
 
 pub use arrows_and_inspector::{
     ArrowFilterMode, ArrowKind, CardHoverInspector, DEFAULT_ARROW_AUTO_FILTER_THRESHOLD,
     HoverInspectorInput, SfxCue, TableArrow, TableArrowSet, build_arrow_set, build_hover_inspector,
     format_arrow_label,
 };
+pub use card_hover_explainer::{
+    CardHoverExplainerInput, CardHoverExplainerTooltip, ColorblindPipBadge, ReminderFoldResult,
+    build_card_hover_explainer, colorblind_pip_badge, colorblind_pip_badges_for_cost,
+    fold_reminder_clauses,
+};
 pub use clustering::{
     ClusterError, ClusterSignature, ClusterSplitRequest, CombatRole, PermanentCluster,
     PermanentVisualSnapshot, cluster_permanents, format_count_badge, split_cluster,
+};
+pub use complex_board_clarity_ux::{
+    ARROW_LANES_PER_SEAT, AssignedArrowLane, COMMANDER_SEAT_COUNT,
+    COMPLEX_BOARD_CLARITY_KANI_HARNESS_COUNT, CollapsedTokenGroup, FoldedStackView,
+    MAX_ARROW_LANES, STACK_FOLD_THRESHOLD, STACK_VISIBLE_BOTTOM_ITEMS, STACK_VISIBLE_TOP_ITEMS,
+    StackFoldSummary, TOKEN_COLLAPSE_THRESHOLD, TargetingArrowSpec, TokenCollapseOutcome,
+    TokenGroupInput, assign_arrow_lanes, assign_seat_arrow_lane_pure, collapse_token_count_pure,
+    collapse_token_groups, compute_stack_fold_summary, fold_stack_entries,
+    verify_cross_seat_lanes_disjoint,
 };
 pub use hand_and_phase::{
     CastZoneSource, CastabilityGlow, FullControlMode, HandCardInput, HandCardSlot, HandFanLayout,
@@ -50,7 +72,7 @@ pub struct ArenaTableLayoutFrame {
     pub clusters: Vec<PermanentCluster>,
     /// Center-screen LIFO cascading stack overlay and combo loop banners.
     pub stack_overlay: StackOverlayLayout,
-    /// Adaptive 1v1 or 3–6p Commander battlefield geometry and opponent ribbons.
+    /// Adaptive 1v1 or 3-6p Commander battlefield geometry and opponent ribbons.
     pub battlefield: BattlefieldLayout,
     /// Bottom-edge fanned hand arc geometry.
     pub hand_fan: HandFanLayout,

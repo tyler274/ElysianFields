@@ -60,10 +60,25 @@ pub struct TableArrow {
     pub total_damage: i32,
     /// Whether this arrow represents lethal damage against its target.
     pub is_lethal: bool,
-    /// Compact bundled label (e.g. `"×12 → Seat 2 · 36 dmg [LETHAL]"`).
+    /// Compact bundled label (e.g. `"x12 -> Seat 2 | 36 dmg [LETHAL]"`).
     pub label: String,
     /// Whether this arrow is explicitly highlighted by focus or combat preview.
     pub is_highlighted: bool,
+}
+
+const fn is_control_or_invisible_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x00..=0x1F
+            | 0x7F..=0x9F
+            | 0x00AD
+            | 0x061C
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2069
+            | 0xFEFF
+    )
 }
 
 /// Formats a crisp bundled arrow label matching tabletop clarity conventions.
@@ -74,12 +89,16 @@ pub fn format_arrow_label(
     total_damage: i32,
     is_lethal: bool,
 ) -> String {
+    let clean_target: String = target_label
+        .chars()
+        .filter(|&ch| !is_control_or_invisible_char(ch))
+        .collect();
     let badge = format_count_badge(count);
     let lethal_tag = if is_lethal { " [LETHAL]" } else { "" };
     if total_damage > 0 {
-        format!("{badge} → {target_label} · {total_damage} dmg{lethal_tag}")
+        format!("{badge} -> {clean_target} | {total_damage} dmg{lethal_tag}")
     } else {
-        format!("{badge} → {target_label}{lethal_tag}")
+        format!("{badge} -> {clean_target}{lethal_tag}")
     }
 }
 
@@ -133,7 +152,8 @@ pub fn build_arrow_set(
                         || arrow.target_object_id.is_some_and(|obj| obj.0 == id)
                         || arrow.target_player_id.is_some_and(|p| u64::from(p.0) == id)
                 });
-                arrow.is_highlighted || matches_hover || (hovered_id.is_none() && arrow.is_lethal)
+                // Always keep lethal threats visible even while hovering another object.
+                arrow.is_highlighted || arrow.is_lethal || matches_hover
             })
             .cloned()
             .collect(),

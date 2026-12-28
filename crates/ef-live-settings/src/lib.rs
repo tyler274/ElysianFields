@@ -6,11 +6,31 @@
 //! `serde_json`, `thiserror`) so Bevy desktop, web, mobile, and CLI tooling can
 //! share one authoritative settings and hardware-budget contract.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod dlss5_hot_reload_and_vram_budget;
 pub mod kani_proofs;
 pub mod revert_timer;
 pub mod settings;
 pub mod vram_estimator;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    LiveSettingsBevyPlugin, LiveSettingsRes, LiveSettingsSystems, RevertBannerView,
+    SettingsChangedEvent, SettingsCommandEvent, SettingsTab, SplitScreenSettingsUiModel,
+    SplitScreenViewportMeta, VramBarSegment, VramBarView, apply_live_settings_system,
+    build_split_screen_ui_model, handle_settings_input_system, recompute_vram_estimate_system,
+    tick_revert_timer_system,
+};
+pub use dlss5_hot_reload_and_vram_budget::{
+    BASE_SCENE_VRAM_MIB, CHANGE_FLAG_AUTO_PASS, CHANGE_FLAG_DECKLIST_VIS, CHANGE_FLAG_NEURAL_MODE,
+    CHANGE_FLAG_RT_AUDIO, CHANGE_FLAG_STYLE_LOCK, Dlss5NeuralMode, GpuVramTier, HotReloadError,
+    HotReloadPlan, HotReloadSettingsSnapshot, LiveVramTierReport, MAX_HOT_RELOAD_STYLE_LOCK_BPS,
+    NEURAL_PT_VRAM_COST_MIB, OS_VRAM_HEADROOM_BPS, RAYTRACED_AUDIO_VRAM_COST_MIB,
+    VramClampDecision, VramTierSummaryRow, build_zero_restart_vram_report,
+    evaluate_dlss5_vram_budget, hot_reload_snapshot_digest, plan_dlss5_hot_reload,
+    summarize_vram_tiers_report,
+};
 pub use kani_proofs::LIVE_SETTINGS_KANI_HARNESS_COUNT;
 pub use revert_timer::{
     DEFAULT_REVERT_TIMEOUT_S, DisplayRevertGuard, RevertEvent, RevertState, step_remaining_s,

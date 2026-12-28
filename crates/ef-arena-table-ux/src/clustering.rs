@@ -229,7 +229,7 @@ pub struct PermanentCluster {
     pub member_ids: Vec<ObjectId>,
     /// Total count of permanents represented (exact even for massive token swarms).
     pub count: u64,
-    /// Compact display badge (e.g., `×12`, `×1.5k`, `×1M`).
+    /// Compact display badge (e.g., `x12`, `x1.5k`, `x1M`).
     pub badge_label: String,
     /// Allocated 3D model state for the champion representing this cluster.
     pub champion_3d_model: Card3dModelState,
@@ -279,11 +279,11 @@ pub enum ClusterError {
     },
 }
 
-/// Formats a compact count badge (`×12`, `×1.5k`, `×1M`, `×1.2B`).
+/// Formats a compact count badge (`x12`, `x1.5k`, `x1M`, `x1.2B`).
 #[must_use]
 pub fn format_count_badge(count: u64) -> String {
     if count < 1_000 {
-        format!("×{count}")
+        format!("x{count}")
     } else if count < 1_000_000 {
         format_scaled_badge(count, 1_000, 'k')
     } else if count < 1_000_000_000 {
@@ -297,9 +297,9 @@ fn format_scaled_badge(count: u64, divisor: u64, suffix: char) -> String {
     let whole = count / divisor;
     let tenths = ((count % divisor) * 10) / divisor;
     if tenths == 0 {
-        format!("×{whole}{suffix}")
+        format!("x{whole}{suffix}")
     } else {
-        format!("×{whole}.{tenths}{suffix}")
+        format!("x{whole}.{tenths}{suffix}")
     }
 }
 
@@ -512,10 +512,12 @@ fn next_unique_cluster_id(clusters: &[PermanentCluster], preferred: u64) -> u64 
     if !clusters.iter().any(|c| c.cluster_id == preferred) {
         return preferred;
     }
-    clusters
-        .iter()
-        .map(|c| c.cluster_id)
-        .max()
+    let max_id = clusters.iter().map(|c| c.cluster_id).max().unwrap_or(0);
+    if max_id < u64::MAX {
+        return max_id + 1;
+    }
+    let used: BTreeSet<u64> = clusters.iter().map(|c| c.cluster_id).collect();
+    (0..u64::MAX)
+        .find(|candidate| !used.contains(candidate))
         .unwrap_or(0)
-        .saturating_add(1)
 }
