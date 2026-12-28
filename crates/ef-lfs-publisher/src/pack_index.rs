@@ -9,6 +9,7 @@ use crate::LfsPublishError;
 use crate::lfs_pointer_oid_and_size_bounds::{
     LFS_OID_HEX_LEN, LfsPointerBoundError, validate_lfs_oid_hex_pure,
 };
+use crate::promoter::validate_relative_path_str;
 
 /// Current schema version emitted for [`CdnPackIndex`] documents.
 pub const CDN_PACK_SCHEMA_VERSION: u32 = 1;
@@ -100,17 +101,20 @@ pub fn build_cdn_pack_index(audit: &LfsAuditReport, set_slug: &str) -> CdnPackIn
 }
 
 /// Fail-closed wrapper around [`build_cdn_pack_index`] that validates every entry's
-/// `sha256_hex` as a strict 64-character lowercase hexadecimal OID before indexing.
+/// `relative_path` against traversal/encoding/control chars and `sha256_hex` as a
+/// strict 64-character lowercase hexadecimal OID before indexing.
 ///
 /// # Errors
 ///
-/// Returns [`LfsPublishError::InvalidOid`] if any entry carries a wrong-length,
+/// Returns [`LfsPublishError::InvalidPath`] if any entry carries an unsafe relative
+/// path, or [`LfsPublishError::InvalidOid`] if any entry carries a wrong-length,
 /// uppercase, or non-hexadecimal `sha256_hex` digest.
 pub fn try_build_cdn_pack_index(
     audit: &LfsAuditReport,
     set_slug: &str,
 ) -> Result<CdnPackIndex, LfsPublishError> {
     for entry in &audit.entries {
+        validate_relative_path_str(&entry.relative_path)?;
         if let Err(err) = validate_lfs_oid_hex_pure(&entry.sha256_hex) {
             let reason = match err {
                 LfsPointerBoundError::InvalidOidLength { actual_len } => {

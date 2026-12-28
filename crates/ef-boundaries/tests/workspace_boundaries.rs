@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use ef_boundaries::{
     BoundaryViolation, CrateManifestSummary, audit_manifest_dependencies,
     audit_workspace_boundaries, is_headless_crate, load_workspace_manifests,
-    scan_dir_for_mobile_ui_health_bridges,
+    parse_effective_dependencies, scan_dir_for_mobile_ui_health_bridges,
 };
 
 fn workspace_root() -> PathBuf {
@@ -195,4 +195,98 @@ fn scn_m3_0020_negative_injections_fail_closed_with_explicit_diagnostics() {
     // Missing workspace root fails closed with BoundaryViolation::Io.
     let missing = audit_workspace_boundaries(&PathBuf::from("/nonexistent/elysian-workspace-path"));
     assert!(matches!(missing.as_slice(), [BoundaryViolation::Io { .. }]));
+}
+
+#[test]
+fn optional_non_default_bevy_deps_allowed_but_default_or_unconditional_fail_closed() {
+    // Positive: multiline optional bevy dep with empty default features is excluded.
+    let opt_server_toml = r#"
+[package]
+name = "ef-sample-server"
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
+[dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_state",
+] }
+ef-core.workspace = true
+"#;
+    let opt_deps = parse_effective_dependencies(opt_server_toml);
+    assert!(!opt_deps.iter().any(|d| d == "bevy"));
+    assert!(opt_deps.iter().any(|d| d == "ef-core"));
+    assert!(
+        audit_manifest_dependencies(&[CrateManifestSummary {
+            name: "ef-sample-server".to_owned(),
+            path: PathBuf::from("crates/ef-sample-server/Cargo.toml"),
+            dependencies: opt_deps,
+        }])
+        .is_empty()
+    );
+
+    // Negative A: unconditional bevy dependency fails closed.
+    let req_toml = r#"
+[package]
+name = "ef-sample-core"
+
+[dependencies]
+bevy = { workspace = true }
+"#;
+    assert!(
+        audit_manifest_dependencies(&[CrateManifestSummary {
+            name: "ef-sample-core".to_owned(),
+            path: PathBuf::from("crates/ef-sample-core/Cargo.toml"),
+            dependencies: parse_effective_dependencies(req_toml),
+        }])
+        .contains(&BoundaryViolation::HeadlessCrateDependsOnBevy {
+            crate_name: "ef-sample-core".to_owned(),
+        })
+    );
+
+    // Negative B: optional bevy enabled transitively by default features fails closed.
+    let default_bevy_toml = r#"
+[package]
+name = "ef-sample-domain"
+
+[features]
+default = ["ui"]
+ui = ["bevy-plugin"]
+bevy-plugin = ["dep:bevy"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+"#;
+    assert!(
+        audit_manifest_dependencies(&[CrateManifestSummary {
+            name: "ef-sample-domain".to_owned(),
+            path: PathBuf::from("crates/ef-sample-domain/Cargo.toml"),
+            dependencies: parse_effective_dependencies(default_bevy_toml),
+        }])
+        .contains(&BoundaryViolation::HeadlessCrateDependsOnBevy {
+            crate_name: "ef-sample-domain".to_owned(),
+        })
+    );
+
+    // Negative C: [dependencies.bevy] table with optional = false fails closed.
+    let table_req_toml = r#"
+[package]
+name = "ef-sample-server"
+
+[dependencies.bevy]
+workspace = true
+optional = false
+"#;
+    assert!(
+        audit_manifest_dependencies(&[CrateManifestSummary {
+            name: "ef-sample-server".to_owned(),
+            path: PathBuf::from("crates/ef-sample-server/Cargo.toml"),
+            dependencies: parse_effective_dependencies(table_req_toml),
+        }])
+        .contains(&BoundaryViolation::HeadlessCrateDependsOnBevy {
+            crate_name: "ef-sample-server".to_owned(),
+        })
+    );
 }

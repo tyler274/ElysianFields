@@ -6,6 +6,15 @@
 //! or texture binaries into exported output directories.
 
 pub mod mcp;
+pub mod pmx_mesh_and_bone_limit_bounds;
+
+pub use pmx_mesh_and_bone_limit_bounds::{
+    MAX_PMX_BONES, MAX_PMX_INDICES, MAX_PMX_MATERIALS, MAX_PMX_TEXTURES, MAX_PMX_TRIANGLES,
+    MAX_PMX_VERTICES, PmxLimitBoundError, validate_bone_hierarchy_acyclic_pure,
+    validate_bone_parent_index_pure, validate_material_texture_slot_pure,
+    validate_material_texture_table_pure, validate_pmx_mesh_counts_pure,
+    validate_triangle_index_pure,
+};
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -36,6 +45,9 @@ pub const PHYSICS_EXTRACTION_FILE: &str = "physics_extraction.json";
 
 /// File name written for exported deterministic SHA-256 checksums.
 pub const MANIFEST_SHA256_FILE: &str = "manifest.sha256";
+
+/// Maximum `.pmx` file size accepted before reading into memory (64 MiB).
+pub const MAX_PMX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Canonical ordered list of semantic tags reported in summaries.
 pub const ALL_SEMANTIC_TAGS: [SemanticTag; 11] = [
@@ -418,7 +430,31 @@ fn load_catalog_index(mirror_root: &Path) -> Result<HoyoverseCatalogIndex, Impor
     Ok(index)
 }
 
+pub(crate) fn is_invisible_or_bidi_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+pub(crate) fn contains_forbidden_path_char(s: &str) -> bool {
+    s.chars()
+        .any(|ch| ch.is_control() || is_invisible_or_bidi_char(ch))
+}
+
 fn resolve_target(target: &str, mirror_root: &Path) -> Result<ResolvedModel, ImportError> {
+    if contains_forbidden_path_char(target) {
+        return Err(ImportError::ModelNotFound {
+            query: to_ascii_display(target),
+            mirror_root: mirror_root.display().to_string(),
+        });
+    }
     let direct_path = Path::new(target);
     if direct_path.is_file() {
         return Ok(ResolvedModel {
@@ -435,7 +471,7 @@ fn resolve_target(target: &str, mirror_root: &Path) -> Result<ResolvedModel, Imp
         match matches.as_slice() {
             [] => {
                 return Err(ImportError::ModelNotFound {
-                    query: target.to_owned(),
+                    query: to_ascii_display(target),
                     mirror_root: mirror_root.display().to_string(),
                 });
             }
@@ -447,7 +483,7 @@ fn resolve_target(target: &str, mirror_root: &Path) -> Result<ResolvedModel, Imp
                     .collect();
                 labels.sort();
                 return Err(ImportError::AmbiguousModel {
-                    query: target.to_owned(),
+                    query: to_ascii_display(target),
                     matches: labels.join(", "),
                 });
             }
@@ -478,6 +514,23 @@ fn resolve_target(target: &str, mirror_root: &Path) -> Result<ResolvedModel, Imp
 }
 
 fn read_and_parse_pmx(path: &Path) -> Result<(Vec<u8>, String, PmxModel), ImportError> {
+    let meta = fs::metadata(path).map_err(|source| ImportError::Io {
+        path: path.display().to_string(),
+        source,
+    })?;
+    if meta.len() > MAX_PMX_FILE_BYTES {
+        return Err(ImportError::Io {
+            path: path.display().to_string(),
+            source: io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "PMX file size {} exceeds limit {} bytes",
+                    meta.len(),
+                    MAX_PMX_FILE_BYTES
+                ),
+            ),
+        });
+    }
     let bytes = fs::read(path).map_err(|source| ImportError::Io {
         path: path.display().to_string(),
         source,
@@ -691,6 +744,11 @@ pub fn export_bevy_blueprint(
     if out_dir.as_os_str().is_empty() {
         return Err(ImportError::InvalidOutputDir("<empty>".to_owned()));
     }
+    if out_dir.to_str().is_some_and(contains_forbidden_path_char) {
+        return Err(ImportError::InvalidOutputDir(to_ascii_display(
+            &out_dir.display().to_string(),
+        )));
+    }
     let resolved = resolve_target(target, mirror_root)?;
     let (_bytes, source_sha256, model) = read_and_parse_pmx(&resolved.source_path)?;
     let blueprint: BevyRigBlueprint = build_rig_blueprint_with_options(
@@ -836,6 +894,27 @@ pub fn verify_mirror(
         let pmx_path = Path::new(pmx_path_str);
 
         if parse_pmx_enabled {
+            match fs::metadata(pmx_path) {
+                Ok(meta) if meta.len() > MAX_PMX_FILE_BYTES => {
+                    failed_count += 1;
+                    row.pmx_status = PmxVerifyStatus::Failed;
+                    row.error = Some(format!(
+                        "PMX file size {} exceeds limit {} bytes",
+                        meta.len(),
+                        MAX_PMX_FILE_BYTES
+                    ));
+                    entries.push(row);
+                    continue;
+                }
+                Err(err) => {
+                    failed_count += 1;
+                    row.pmx_status = PmxVerifyStatus::Failed;
+                    row.error = Some(format!("PMX metadata failed: {err}"));
+                    entries.push(row);
+                    continue;
+                }
+                Ok(_) => {}
+            }
             match fs::read(pmx_path) {
                 Ok(bytes) => {
                     row.pmx_byte_len = Some(bytes.len() as u64);
@@ -1281,10 +1360,36 @@ pub fn groom_hair(request: &GroomHairRequest) -> Result<GroomHairReport, ImportE
             detail: "path must not be empty".to_owned(),
         });
     }
+    if request
+        .out_obj
+        .to_str()
+        .is_some_and(contains_forbidden_path_char)
+    {
+        return Err(ImportError::InvalidGroomParam {
+            field: "out_obj",
+            detail: "path must not contain control or invisible characters".to_owned(),
+        });
+    }
     if request.out_json.as_os_str().is_empty() {
         return Err(ImportError::InvalidGroomParam {
             field: "out_json",
             detail: "path must not be empty".to_owned(),
+        });
+    }
+    if request
+        .out_json
+        .to_str()
+        .is_some_and(contains_forbidden_path_char)
+    {
+        return Err(ImportError::InvalidGroomParam {
+            field: "out_json",
+            detail: "path must not contain control or invisible characters".to_owned(),
+        });
+    }
+    if request.out_obj == request.out_json {
+        return Err(ImportError::InvalidGroomParam {
+            field: "out_json",
+            detail: "path must differ from out_obj".to_owned(),
         });
     }
     let lod_tier = match request.lod {

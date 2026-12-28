@@ -76,7 +76,8 @@ impl TabletopCard {
         if translation.is_finite() {
             self.target_translation = translation;
         }
-        if rotation.is_finite() && rotation.length_squared() > f32::EPSILON {
+        let len_sq = rotation.length_squared();
+        if rotation.is_finite() && len_sq.is_finite() && len_sq > f32::EPSILON {
             self.target_rotation = rotation.normalize();
         }
     }
@@ -124,7 +125,8 @@ pub fn spawn_card_slab(
 /// Returns a unit quaternion, falling back to [`Quat::IDENTITY`] for non-finite or zero values.
 #[must_use]
 pub(crate) fn normalize_or_identity(rotation: Quat) -> Quat {
-    if rotation.is_finite() && rotation.length_squared() > f32::EPSILON {
+    let len_sq = rotation.length_squared();
+    if rotation.is_finite() && len_sq.is_finite() && len_sq > f32::EPSILON {
         rotation.normalize()
     } else {
         Quat::IDENTITY

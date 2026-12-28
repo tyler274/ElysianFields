@@ -2,6 +2,7 @@
 //! generator, and rollback-safe staging guard bridging all seven studio crates.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -43,6 +44,18 @@ pub const WORKFLOW_ARTIFACT_SCHEMA_VERSION: u32 = 1;
 
 /// Canonical prefix identifying signed workflow artifact digests.
 pub const WORKFLOW_SIGNATURE_PREFIX: &str = "ef-studio-sig-v1:";
+
+/// Maximum permitted `--scene-file` size in bytes before JSON parsing (8 MiB).
+pub const MAX_SCENE_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Maximum permitted pixel width or height for baked art and card thumbnails.
+pub const MAX_ART_DIMENSION_PX: u32 = 4096;
+
+/// Maximum permitted pixel width or height for packed PoT atlases.
+pub const MAX_ATLAS_DIMENSION_PX: u32 = 8192;
+
+/// Maximum permitted Voicebox sample rate in Hz.
+pub const MAX_SAMPLE_RATE_HZ: u32 = 192_000;
 
 const SAMPLE_CARD_LIMIT: usize = 6;
 const DEFAULT_AUDIO_DURATION_MS: u32 = 250;
@@ -343,7 +356,7 @@ impl StagingTracker {
         path: &Path,
         bytes: &[u8],
     ) -> Result<(), StudioBridgeError> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             self.ensure_dir(stage, parent)?;
         }
         fs::write(path, bytes)?;
@@ -516,10 +529,36 @@ pub fn dispatch_command(command: &StudioCommand) -> Result<StudioCommandOutput, 
     }
 }
 
+fn read_scene_file_bounded(path: &Path) -> Result<String, StudioBridgeError> {
+    let meta = fs::metadata(path)?;
+    if meta.len() > MAX_SCENE_FILE_BYTES {
+        return Err(StudioBridgeError::InvalidArgument {
+            field: "scene_file".to_owned(),
+            reason: format!(
+                "file size {} exceeds maximum {} bytes",
+                meta.len(),
+                MAX_SCENE_FILE_BYTES
+            ),
+        });
+    }
+    let file = fs::File::open(path)?;
+    let mut raw = String::new();
+    let read_bytes = file
+        .take(MAX_SCENE_FILE_BYTES.saturating_add(1))
+        .read_to_string(&mut raw)?;
+    if (read_bytes as u64) > MAX_SCENE_FILE_BYTES {
+        return Err(StudioBridgeError::InvalidArgument {
+            field: "scene_file".to_owned(),
+            reason: format!("file grew past maximum {} bytes", MAX_SCENE_FILE_BYTES),
+        });
+    }
+    Ok(raw)
+}
+
 fn run_inspect_scene(args: &InspectSceneArgs) -> Result<SceneInspectOutput, StudioBridgeError> {
     let doc = match &args.scene_file {
         Some(path) => {
-            let raw = fs::read_to_string(path)?;
+            let raw = read_scene_file_bounded(path)?;
             serde_json::from_str::<EfSceneDoc>(&raw)?
         }
         None => {
@@ -664,6 +703,18 @@ fn run_check_card_bundle(
             reason: "width and height must be > 0".to_owned(),
         });
     }
+    if args.thumb_width > MAX_ART_DIMENSION_PX || args.thumb_height > MAX_ART_DIMENSION_PX {
+        return Err(StudioBridgeError::InvalidArgument {
+            field: "thumb_dimensions".to_owned(),
+            reason: format!("width and height must be <= {MAX_ART_DIMENSION_PX}"),
+        });
+    }
+    if args.max_atlas_dim == 0 || args.max_atlas_dim > MAX_ATLAS_DIMENSION_PX {
+        return Err(StudioBridgeError::InvalidArgument {
+            field: "max_atlas_dim".to_owned(),
+            reason: format!("must be in 1..={MAX_ATLAS_DIMENSION_PX}"),
+        });
+    }
 
     let inputs = select_card_inputs(args.scope);
     let profile: DistributionProfile = args.profile.into();
@@ -738,10 +789,22 @@ fn run_bake_assets(
     args: &BakeAssetsArgs,
     tracker: Option<&mut StagingTracker>,
 ) -> Result<BakeAssetsOutput, StudioBridgeError> {
+    if args.set_code.trim().is_empty() {
+        return Err(StudioBridgeError::InvalidArgument {
+            field: "set_code".to_owned(),
+            reason: "must not be empty".to_owned(),
+        });
+    }
     if args.art_width == 0 || args.art_height == 0 {
         return Err(StudioBridgeError::InvalidArgument {
             field: "art_dimensions".to_owned(),
             reason: "width and height must be > 0".to_owned(),
+        });
+    }
+    if args.art_width > MAX_ART_DIMENSION_PX || args.art_height > MAX_ART_DIMENSION_PX {
+        return Err(StudioBridgeError::InvalidArgument {
+            field: "art_dimensions".to_owned(),
+            reason: format!("width and height must be <= {MAX_ART_DIMENSION_PX}"),
         });
     }
     if !args.vrm_scale.is_finite() || args.vrm_scale <= 0.0 {
@@ -750,10 +813,10 @@ fn run_bake_assets(
             reason: format!("must be finite and > 0.0, got {}", args.vrm_scale),
         });
     }
-    if args.sample_rate_hz == 0 {
+    if args.sample_rate_hz == 0 || args.sample_rate_hz > MAX_SAMPLE_RATE_HZ {
         return Err(StudioBridgeError::InvalidArgument {
             field: "sample_rate_hz".to_owned(),
-            reason: "must be > 0".to_owned(),
+            reason: format!("must be in 1..={MAX_SAMPLE_RATE_HZ}"),
         });
     }
 
@@ -768,11 +831,11 @@ fn run_bake_assets(
 
     for input in &inputs {
         let key_art = bake_layered_key_art(input, args.art_width, args.art_height)?;
-        let art_bytes = (key_art.albedo_png.len()
-            + key_art.roughness_png.len()
-            + key_art.metallic_png.len()) as u64;
+        let art_bytes = (key_art.albedo_png.len() as u64)
+            .saturating_add(key_art.roughness_png.len() as u64)
+            .saturating_add(key_art.metallic_png.len() as u64);
         total_bytes = total_bytes.saturating_add(art_bytes);
-        key_art_bundles += 1;
+        key_art_bundles = key_art_bundles.saturating_add(1);
 
         digest_seed.extend_from_slice(input.spec.id.as_str().as_bytes());
         digest_seed.extend_from_slice(&art_bytes.to_le_bytes());
@@ -784,7 +847,7 @@ fn run_bake_assets(
             }
             let glb_len = rig.glb_bytes.len() as u64;
             total_bytes = total_bytes.saturating_add(glb_len);
-            vrm_rigs_baked += 1;
+            vrm_rigs_baked = vrm_rigs_baked.saturating_add(1);
             digest_seed.extend_from_slice(&glb_len.to_le_bytes());
         }
     }
@@ -867,9 +930,9 @@ fn run_preview_vfx(args: &PreviewVfxArgs) -> Result<VfxPreviewOutput, StudioBrid
         if player.is_finished() {
             break;
         }
-        emitted += player.step_ms(args.step_ms).len();
+        emitted = emitted.saturating_add(player.step_ms(args.step_ms).len());
     }
-    emitted += player.flush_remaining().len();
+    emitted = emitted.saturating_add(player.flush_remaining().len());
 
     Ok(VfxPreviewOutput {
         kind: kind.label().to_owned(),
@@ -1118,7 +1181,7 @@ fn execute_workflow_internal(
     artifact.seal()?;
 
     if passed && let Some(manifest_path) = &args.manifest_out {
-        if let Some(parent) = manifest_path.parent() {
+        if let Some(parent) = manifest_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
         let encoded = serde_json::to_string_pretty(&artifact)?;
@@ -1208,7 +1271,7 @@ fn run_single_stage(
                 Some(tracker),
             )?;
             Ok((
-                out.key_art_bundles + out.vrm_rigs_baked,
+                out.key_art_bundles.saturating_add(out.vrm_rigs_baked),
                 out.total_bytes,
                 out.bake_digest,
             ))

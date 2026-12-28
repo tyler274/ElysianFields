@@ -157,23 +157,37 @@ pub fn build_headless_probe_app(target: BuildTarget) -> App {
 
 /// Validates a probe route against the `/elysianfields` web subpath contract.
 ///
-/// In addition to [`strip_web_subpath`], rejects ASCII control characters,
-/// whitespace, backslashes, and percent-encoded dot/separator traversal tokens.
+/// In addition to [`strip_web_subpath`], rejects ASCII control, invisible/bidi
+/// format characters, whitespace, backslashes, and percent-encoded
+/// dot/separator/NUL/double-encoding traversal tokens.
 #[must_use]
 pub fn is_valid_probe_route(route: &str) -> bool {
-    if route
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
-    {
+    if route.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || c == '\\'
+            || matches!(
+                c,
+                '\u{00AD}'
+                    | '\u{061C}'
+                    | '\u{180E}'
+                    | '\u{200B}'..='\u{200F}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{FEFF}'
+            )
+    }) {
         return false;
     }
     let Ok(suffix) = strip_web_subpath(route) else {
         return false;
     };
     let lower = suffix.to_ascii_lowercase();
-    if lower.contains("%2e%2e")
+    if lower.contains("%2e")
         || lower.contains("%2f")
         || lower.contains("%5c")
+        || lower.contains("%00")
+        || lower.contains("%25")
         || suffix.contains("..") && suffix.split(['/', '?', '#']).any(|segment| segment == "..")
     {
         return false;

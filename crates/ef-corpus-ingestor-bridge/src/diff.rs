@@ -231,9 +231,9 @@ pub fn diff_snapshots(
     Ok(report)
 }
 
-/// Fails closed when a [`SnapshotDiffReport`] reports a card-count regression.
+/// Fails closed when a [`SnapshotDiffReport`] reports or encodes a card-count regression.
 pub fn enforce_monotonic_diff(report: &SnapshotDiffReport) -> Result<(), IngestorBridgeError> {
-    if report.monotonic_passed {
+    if report.monotonic_passed && report.next_card_count >= report.previous_card_count {
         Ok(())
     } else {
         Err(IngestorBridgeError::MonotonicCardRegression {

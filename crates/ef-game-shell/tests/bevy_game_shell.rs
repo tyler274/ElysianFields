@@ -331,3 +331,154 @@ fn return_to_parlor_restores_hub_state_from_active_mode() {
         GameModeState::ParlorCarHub
     );
 }
+
+fn assert_shell_surface_ascii(app: &mut App, context: &str) {
+    let summary = app.world().resource::<ActiveModeSummary>();
+    assert!(
+        summary.title.is_ascii(),
+        "[{context}] non-ASCII summary.title: {}",
+        summary.title
+    );
+    assert!(
+        summary.accessible_description.is_ascii(),
+        "[{context}] non-ASCII summary.accessible_description: {}",
+        summary.accessible_description
+    );
+    assert!(
+        summary.status_note.is_ascii(),
+        "[{context}] non-ASCII summary.status_note: {}",
+        summary.status_note
+    );
+
+    let mut query = app
+        .world_mut()
+        .query_filtered::<(&Text, &AccessibilityNode), With<ShellRootNode>>();
+    let (text, a11y) = query.single(app.world()).expect("shell root node exists");
+    assert!(text.0.is_ascii(), "[{context}] non-ASCII Text: {}", text.0);
+    if let Some(label) = a11y.0.label() {
+        assert!(label.is_ascii(), "[{context}] non-ASCII label: {label}");
+    }
+    if let Some(desc) = a11y.0.description() {
+        assert!(desc.is_ascii(), "[{context}] non-ASCII description: {desc}");
+    }
+    if let Some(val) = a11y.0.value() {
+        assert!(val.is_ascii(), "[{context}] non-ASCII value: {val}");
+    }
+    for err in &app.world().resource::<ShellErrorLog>().0 {
+        assert!(err.is_ascii(), "[{context}] non-ASCII error log: {err}");
+    }
+}
+
+#[test]
+fn snapshot_all_modes_emit_zero_non_ascii_ui_and_accesskit_strings() {
+    for mode in GameModeState::ALL {
+        assert!(
+            mode.display_title().is_ascii(),
+            "non-ASCII display_title for {mode:?}: {}",
+            mode.display_title()
+        );
+    }
+
+    let mut app = boot_shell_app();
+    assert_shell_surface_ascii(&mut app, "startup-parlor");
+
+    send_command_and_tick(&mut app, ShellCommand::LaunchAct0Tutorial);
+    assert_shell_surface_ascii(&mut app, "act0-tutorial");
+
+    send_command_and_tick(
+        &mut app,
+        ShellCommand::LaunchStoryEncounter {
+            encounter_id: "jarilo-act-01-cocolia".to_owned(),
+        },
+    );
+    assert_shell_surface_ascii(&mut app, "story-duel");
+
+    send_command_and_tick(&mut app, ShellCommand::LaunchCommanderPod);
+    assert_shell_surface_ascii(&mut app, "commander-pod");
+
+    let mut act = sample_valid_stage3d_act();
+    act.act_title = "Prelude \u{2014} Starlight \u{2022} 2\u{00D7}".to_owned();
+    send_command_and_tick(&mut app, ShellCommand::LoadStage3dAct(Box::new(act)));
+    assert_shell_surface_ascii(&mut app, "stage3d-theater");
+
+    send_command_and_tick(
+        &mut app,
+        ShellCommand::StartRoguelikeRun {
+            seed: 7,
+            protocol: 2,
+            coop_seats: vec![PlayerId(0)],
+        },
+    );
+    assert_shell_surface_ascii(&mut app, "roguelike");
+
+    send_command_and_tick(&mut app, ShellCommand::InspectDormantClinicCartridge);
+    assert_shell_surface_ascii(&mut app, "dormant-clinic");
+
+    send_command_and_tick(&mut app, ShellCommand::ReturnToParlor);
+    assert_shell_surface_ascii(&mut app, "return-parlor");
+}
+
+#[test]
+fn game_mode_state_cycles_and_wraps_deterministically() {
+    let mut current = GameModeState::ParlorCarHub;
+    let mut visited = Vec::new();
+    for _ in 0..GameModeState::ALL.len() {
+        visited.push(current);
+        current = current.next();
+    }
+    assert_eq!(visited.as_slice(), &GameModeState::ALL);
+    assert_eq!(current, GameModeState::ParlorCarHub);
+    assert_eq!(
+        GameModeState::ParlorCarHub.prev(),
+        GameModeState::DormantClinicCartridge
+    );
+    assert_eq!(
+        GameModeState::DormantClinicCartridge.next(),
+        GameModeState::ParlorCarHub
+    );
+
+    let mut back = GameModeState::ParlorCarHub;
+    for expected in GameModeState::ALL.iter().rev() {
+        back = back.prev();
+        assert_eq!(back, *expected);
+    }
+}
+
+#[test]
+fn sanitize_ascii_ui_text_maps_common_typography_glyphs() {
+    let sanitized = ef_game_shell::sanitize_ascii_ui_text(
+        "A \u{2014} B \u{2013} C \u{00B7} D \u{2022} E \u{2605} F \u{2192} G \u{00D7} \u{201C}hi\u{201D} \u{2018}ok\u{2019}\u{2026}",
+    );
+    assert_eq!(sanitized, "A - B - C | D * E * F -> G x \"hi\" 'ok'...");
+    assert!(sanitized.is_ascii());
+}
+
+#[test]
+fn mode_transitions_apply_immediately_with_zero_ms_delay_invariant() {
+    // Headless shell has zero transition timer / tween lag: every command commits
+    // within a single command + state-apply step (0 ms reduced-motion invariant).
+    let mut app = boot_shell_app();
+    let targets = [
+        (
+            ShellCommand::LaunchAct0Tutorial,
+            GameModeState::GuidedTutorial,
+        ),
+        (
+            ShellCommand::LaunchCommanderPod,
+            GameModeState::MultiplayerCommander,
+        ),
+        (
+            ShellCommand::InspectDormantClinicCartridge,
+            GameModeState::DormantClinicCartridge,
+        ),
+        (ShellCommand::ReturnToParlor, GameModeState::ParlorCarHub),
+    ];
+    for (cmd, expected_mode) in targets {
+        send_command_and_tick(&mut app, cmd);
+        assert_eq!(current_mode(&app), expected_mode);
+        assert_eq!(
+            app.world().resource::<ActiveModeSummary>().mode,
+            expected_mode
+        );
+    }
+}

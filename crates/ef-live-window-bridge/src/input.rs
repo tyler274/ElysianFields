@@ -75,6 +75,9 @@ impl BridgeInputRouter {
     ) -> Option<BridgeActionIntent> {
         match event {
             BridgePointerEvent::Move { x, y } => {
+                if !x.is_finite() || !y.is_finite() {
+                    return None;
+                }
                 if let Some(hit_idx) = hitboxes.hit_test(x, y)
                     && hit_idx < frame.legal_actions.len()
                     && frame.focused_action_index != hit_idx
@@ -86,9 +89,14 @@ impl BridgeInputRouter {
             }
             BridgePointerEvent::Click { x, y, button } => {
                 telemetry.pointer_clicks = telemetry.pointer_clicks.saturating_add(1);
-                let hit = hitboxes
-                    .hit_test(x, y)
-                    .filter(|&idx| idx < frame.legal_actions.len());
+                let finite_coords = x.is_finite() && y.is_finite();
+                let hit = if finite_coords {
+                    hitboxes
+                        .hit_test(x, y)
+                        .filter(|&idx| idx < frame.legal_actions.len())
+                } else {
+                    None
+                };
                 if let Some(idx) = hit {
                     frame.focused_action_index = idx;
                     frame.mark_dirty();
@@ -103,13 +111,16 @@ impl BridgeInputRouter {
                     }
                 }
                 Some(BridgeActionIntent::PointerClick {
-                    x,
-                    y,
+                    x: if x.is_finite() { x } else { 0.0 },
+                    y: if y.is_finite() { y } else { 0.0 },
                     button,
                     hit_action_index: hit,
                 })
             }
             BridgePointerEvent::Wheel { delta_y } => {
+                if !delta_y.is_finite() {
+                    return None;
+                }
                 Some(BridgeActionIntent::CameraScroll { delta_y })
             }
         }
@@ -151,16 +162,21 @@ impl BridgeInputRouter {
                     }));
                 }
                 let len = frame.legal_actions.len();
+                let current = frame.focused_action_index.min(len - 1);
                 let next_idx = match direction {
                     NavDirection::Up | NavDirection::Left => {
-                        if frame.focused_action_index == 0 {
+                        if current == 0 {
                             len - 1
                         } else {
-                            frame.focused_action_index - 1
+                            current - 1
                         }
                     }
                     NavDirection::Down | NavDirection::Right => {
-                        (frame.focused_action_index + 1) % len
+                        if current.saturating_add(1) >= len {
+                            0
+                        } else {
+                            current + 1
+                        }
                     }
                 };
                 frame.focused_action_index = next_idx;

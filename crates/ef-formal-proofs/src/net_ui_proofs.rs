@@ -180,11 +180,7 @@ impl<const SEATS: usize> RedactionViewModel<SEATS> {
         let mut cursor = 0usize;
 
         let seat_tag = match viewer_seat {
-            Some(s) if s < SEATS => {
-                #[allow(clippy::cast_possible_truncation)]
-                let tag = (s + 1) as u8;
-                tag
-            }
+            Some(s) if s < SEATS => u8::try_from(s.saturating_add(1)).unwrap_or(u8::MAX),
             _ => 0u8,
         };
         out[cursor] = seat_tag;

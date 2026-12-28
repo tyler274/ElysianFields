@@ -229,11 +229,29 @@ fn is_absolute_or_drive_path(raw: &str) -> bool {
         || (raw.len() >= 2 && raw.as_bytes()[1] == b':' && raw.as_bytes()[0].is_ascii_alphabetic())
 }
 
+fn is_forbidden_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 /// Validates a [`WaveSpec`] completely before any git or filesystem mutation occurs.
 pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<(), WorktreeError> {
-    if spec.wave_id.trim().is_empty() || spec.wave_id.chars().any(|c| c == '\0' || c.is_control()) {
+    if spec.wave_id.trim().is_empty()
+        || spec
+            .wave_id
+            .chars()
+            .any(|c| c == '\0' || c.is_control() || is_forbidden_format_char(c))
+    {
         return Err(WorktreeError::Validation(
-            "wave_id must not be empty or contain control characters".to_string(),
+            "wave_id must not be empty or contain control/bidi characters".to_string(),
         ));
     }
     git::validate_git_ref(&spec.base_ref)?;
@@ -291,7 +309,7 @@ pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<()
             || lane
                 .branch
                 .chars()
-                .any(|c| c.is_whitespace() || c.is_control() || c == '\0')
+                .any(|c| c.is_whitespace() || c.is_control() || is_forbidden_format_char(c))
         {
             return Err(WorktreeError::Validation(format!(
                 "invalid branch name '{}' for lane '{}'",
@@ -311,9 +329,13 @@ pub fn validate_wave_spec(spec: &WaveSpec, primary_checkout: &Path) -> Result<()
             )));
         }
         for raw_path in &lane.owned_paths {
-            if raw_path.contains('\0') || is_absolute_or_drive_path(raw_path.trim()) {
+            if raw_path
+                .chars()
+                .any(|c| c.is_control() || is_forbidden_format_char(c))
+                || is_absolute_or_drive_path(raw_path.trim())
+            {
                 return Err(WorktreeError::Validation(format!(
-                    "lane '{}' owned_path '{}' must be a relative path without NUL bytes",
+                    "lane '{}' owned_path '{}' must be a relative path without control/bidi chars",
                     lane.name, raw_path
                 )));
             }

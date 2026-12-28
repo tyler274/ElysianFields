@@ -9,11 +9,14 @@ use ef_mtg_rules::{
 use ef_story_duel::{BotPersona, StoryEncounterSpec, find_encounter, run_pod_turn_loop};
 use serde::{Deserialize, Serialize};
 
-use crate::{Fnv1a, mix_seed};
+use crate::{Fnv1a, MAX_SOAK_TICKS, mix_seed};
 
 const COMMANDER_POD_ID: &str = "parlor-pod-01-astral-express";
 const COMMANDER_SEAT_COUNT: usize = 4;
 const COMMANDER_STARTING_LIFE: i32 = 40;
+
+/// Maximum permitted games in a single [`run_commander_soak`] call.
+pub const MAX_COMMANDER_SOAK_GAMES: usize = 10_000;
 
 const BOT_ROTATION: [BotPersona; 3] = [
     BotPersona::Aggressive,
@@ -66,6 +69,23 @@ pub fn run_commander_soak(config: &CommanderSoakConfig) -> CommanderSoakReport {
         determinism_hash: 0,
     };
 
+    if config.games > MAX_COMMANDER_SOAK_GAMES {
+        report.invariant_violations.push(format!(
+            "commander soak games {} exceeds limit {MAX_COMMANDER_SOAK_GAMES}",
+            config.games
+        ));
+    }
+    if config.turns_per_game > MAX_SOAK_TICKS {
+        report.invariant_violations.push(format!(
+            "commander soak turns_per_game {} exceeds limit {MAX_SOAK_TICKS}",
+            config.turns_per_game
+        ));
+    }
+    if !report.invariant_violations.is_empty() {
+        report.determinism_hash = hasher.finish();
+        return report;
+    }
+
     if FormatRules::Commander.starting_life() != COMMANDER_STARTING_LIFE {
         report.invariant_violations.push(format!(
             "commander starting life expected {COMMANDER_STARTING_LIFE}, got {}",
@@ -91,9 +111,13 @@ pub fn run_commander_soak(config: &CommanderSoakConfig) -> CommanderSoakReport {
 
         match loop_result {
             Ok(Ok(sim)) => {
-                report.games_completed += 1;
-                report.total_turns += u64::from(sim.total_turns);
-                report.total_priority_passes += u64::from(sim.total_priority_passes);
+                report.games_completed = report.games_completed.saturating_add(1);
+                report.total_turns = report
+                    .total_turns
+                    .saturating_add(u64::from(sim.total_turns));
+                report.total_priority_passes = report
+                    .total_priority_passes
+                    .saturating_add(u64::from(sim.total_priority_passes));
 
                 if sim.total_turns == 0 {
                     report
@@ -145,8 +169,10 @@ pub fn run_commander_soak(config: &CommanderSoakConfig) -> CommanderSoakReport {
 
 fn build_seeded_pod_spec(base: &StoryEncounterSpec, game_seed: u64) -> StoryEncounterSpec {
     let mut spec = base.clone();
-    let seat_shift = (game_seed as usize) % spec.seats.len();
-    spec.seats.rotate_left(seat_shift);
+    if !spec.seats.is_empty() {
+        let seat_shift = (game_seed as usize) % spec.seats.len();
+        spec.seats.rotate_left(seat_shift);
+    }
 
     for (idx, seat) in spec.seats.iter_mut().enumerate() {
         let persona_idx = ((game_seed >> ((idx * 8) & 63)) as usize + idx) % BOT_ROTATION.len();
@@ -189,7 +215,7 @@ fn verify_pod_redaction_sample(
         }
     }
 
-    let mut next_obj = 100u64 + (game_idx as u64) * 100;
+    let mut next_obj = 100u64.saturating_add((game_idx as u64).saturating_mul(100));
     let mut next_zone = 1u64;
     let mut expected_hands: [Vec<ObjectId>; COMMANDER_SEAT_COUNT] = Default::default();
     let mut expected_lib_lens: [usize; COMMANDER_SEAT_COUNT] = [0; COMMANDER_SEAT_COUNT];
@@ -197,10 +223,10 @@ fn verify_pod_redaction_sample(
     for (seat_idx, &pid) in player_ids.iter().enumerate() {
         let hand_count = 3 + ((game_seed >> (seat_idx * 4)) as usize % 5);
         let mut hand_zone = ZoneContents::new(ZoneId(next_zone), ZoneKind::Hand, Some(pid));
-        next_zone += 1;
+        next_zone = next_zone.saturating_add(1);
         for _ in 0..hand_count {
             let oid = ObjectId(next_obj);
-            next_obj += 1;
+            next_obj = next_obj.saturating_add(1);
             hand_zone.push_top(oid);
             expected_hands[seat_idx].push(oid);
         }
@@ -208,23 +234,23 @@ fn verify_pod_redaction_sample(
 
         let lib_count = 10 + ((game_seed >> (16 + seat_idx * 4)) as usize % 15);
         let mut lib_zone = ZoneContents::new(ZoneId(next_zone), ZoneKind::Library, Some(pid));
-        next_zone += 1;
+        next_zone = next_zone.saturating_add(1);
         for _ in 0..lib_count {
             let oid = ObjectId(next_obj);
-            next_obj += 1;
+            next_obj = next_obj.saturating_add(1);
             lib_zone.push_top(oid);
         }
         expected_lib_lens[seat_idx] = lib_count;
         let _ = state.zones.insert(lib_zone.id(), lib_zone);
 
         let mut command_zone = ZoneContents::new(ZoneId(next_zone), ZoneKind::Command, Some(pid));
-        next_zone += 1;
+        next_zone = next_zone.saturating_add(1);
         command_zone.push_top(ObjectId(next_obj));
-        next_obj += 1;
+        next_obj = next_obj.saturating_add(1);
         let _ = state.zones.insert(command_zone.id(), command_zone);
 
         let grave_zone = ZoneContents::new(ZoneId(next_zone), ZoneKind::Graveyard, Some(pid));
-        next_zone += 1;
+        next_zone = next_zone.saturating_add(1);
         let _ = state.zones.insert(grave_zone.id(), grave_zone);
     }
 
@@ -240,6 +266,14 @@ fn verify_pod_redaction_sample(
 
     for player_view in &view.players {
         let seat_idx = player_view.player.0 as usize;
+        if seat_idx >= COMMANDER_SEAT_COUNT {
+            report.invariant_violations.push(format!(
+                "game {game_idx}: out-of-bounds seat index {}",
+                player_view.player
+            ));
+            check_ok = false;
+            continue;
+        }
         if player_view.life != COMMANDER_STARTING_LIFE {
             report.invariant_violations.push(format!(
                 "game {game_idx}: redacted life mismatch for {}: got {}",
@@ -300,6 +334,6 @@ fn verify_pod_redaction_sample(
     }
 
     if check_ok {
-        report.redaction_checks_passed += 1;
+        report.redaction_checks_passed = report.redaction_checks_passed.saturating_add(1);
     }
 }

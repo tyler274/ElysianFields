@@ -128,6 +128,13 @@ pub fn build_lfs_upload_plan(
 
 fn validate_remote_name(remote: &str) -> Result<(), LfsPublishError> {
     validate_common_git_token("remote", remote)?;
+    if remote == "." || remote.ends_with('.') {
+        return Err(LfsPublishError::InvalidGitRef {
+            field: "remote",
+            value: remote.to_owned(),
+            reason: "remote name must not be `.` or end with `.`".to_owned(),
+        });
+    }
     if !remote
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
@@ -151,11 +158,18 @@ fn validate_branch_name(branch: &str) -> Result<(), LfsPublishError> {
             reason: "branch name must not have leading, trailing, or consecutive `/`".to_owned(),
         });
     }
-    if branch.ends_with('.') || branch.ends_with(".lock") {
+    if branch.split('/').any(|seg| {
+        seg.is_empty()
+            || seg == "."
+            || seg.starts_with('.')
+            || seg.ends_with('.')
+            || seg.ends_with(".lock")
+    }) {
         return Err(LfsPublishError::InvalidGitRef {
             field: "branch",
             value: branch.to_owned(),
-            reason: "branch name must not end with `.` or `.lock`".to_owned(),
+            reason: "branch path segments must not start with `.` or end with `.` or `.lock`"
+                .to_owned(),
         });
     }
     if !branch

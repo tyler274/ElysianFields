@@ -28,7 +28,7 @@ pub enum BridgeMode {
     Tutorial,
     /// Narrative HSR story campaign encounter.
     Story,
-    /// 4–6 player Commander tabletop pod.
+    /// 4-6 player Commander tabletop pod.
     Commander,
     /// Branching Divergent Universe roguelike run.
     Roguelike,
@@ -371,11 +371,17 @@ pub struct PointerActionHitbox {
 }
 
 impl PointerActionHitbox {
-    /// Returns `true` iff `(x, y)` lies within this axis-aligned rectangle.
+    /// Returns `true` iff `(x, y)` lies within this valid, finite axis-aligned rectangle.
     #[must_use]
     pub fn contains(self, x: f32, y: f32) -> bool {
         x.is_finite()
             && y.is_finite()
+            && self.min_x.is_finite()
+            && self.min_y.is_finite()
+            && self.max_x.is_finite()
+            && self.max_y.is_finite()
+            && self.min_x <= self.max_x
+            && self.min_y <= self.max_y
             && x >= self.min_x
             && x <= self.max_x
             && y >= self.min_y
@@ -458,21 +464,66 @@ pub enum BridgeActionIntent {
     },
 }
 
-/// FIFO mailbox collecting pending [`BridgeInputEvent`]s for the next ECS tick.
-#[derive(Resource, Debug, Default, Clone)]
+/// Bounded FIFO mailbox collecting pending [`BridgeInputEvent`]s for the next ECS tick.
+#[derive(Resource, Debug, Clone)]
 pub struct BridgeInputQueue {
     events: VecDeque<BridgeInputEvent>,
+    capacity: usize,
+    dropped_count: u64,
+}
+
+impl Default for BridgeInputQueue {
+    fn default() -> Self {
+        Self::with_capacity(crate::event_queue_and_resize_bounds::MAX_EVENT_QUEUE_CAPACITY)
+    }
 }
 
 impl BridgeInputQueue {
+    /// Creates a bounded input queue with capacity clamped to canonical bridge bounds.
+    #[must_use]
+    pub const fn with_capacity(capacity: usize) -> Self {
+        Self {
+            events: VecDeque::new(),
+            capacity: crate::event_queue_and_resize_bounds::clamp_event_queue_capacity_pure(
+                capacity,
+            ),
+            dropped_count: 0,
+        }
+    }
+
     /// Enqueues a raw input event for processing on the next `Update` tick.
+    ///
+    /// When full, non-skip events are dropped and counted via [`Self::dropped_count`].
+    /// [`BridgeInputEvent::InstantSkip`] evicts the oldest queued event so the `0 ms`
+    /// skip guarantee cannot be starved by input bursts.
     pub fn push(&mut self, event: BridgeInputEvent) {
+        if self.events.len() >= self.capacity {
+            if matches!(event, BridgeInputEvent::InstantSkip) {
+                let _ = self.events.pop_front();
+                self.dropped_count = self.dropped_count.saturating_add(1);
+            } else {
+                self.dropped_count = self.dropped_count.saturating_add(1);
+                return;
+            }
+        }
         self.events.push_back(event);
     }
 
     /// Removes and returns the oldest queued input event.
     pub fn pop_front(&mut self) -> Option<BridgeInputEvent> {
         self.events.pop_front()
+    }
+
+    /// Configured maximum queue capacity.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    /// Cumulative number of events dropped due to capacity exhaustion.
+    #[must_use]
+    pub const fn dropped_count(&self) -> u64 {
+        self.dropped_count
     }
 
     /// Number of queued input events waiting to be drained.
@@ -503,14 +554,23 @@ impl Default for BridgeIntentQueue {
 }
 
 impl BridgeIntentQueue {
-    /// Creates a bounded queue retaining up to `max_retained` most recent intents.
+    /// Creates a bounded queue retaining up to `max_retained` most recent intents,
+    /// clamped into canonical bridge capacity bounds.
     #[must_use]
     pub fn new(max_retained: usize) -> Self {
         Self {
             intents: VecDeque::new(),
-            max_retained: max_retained.max(1),
+            max_retained: crate::event_queue_and_resize_bounds::clamp_event_queue_capacity_pure(
+                max_retained,
+            ),
             total_emitted: 0,
         }
+    }
+
+    /// Configured maximum retained intent count.
+    #[must_use]
+    pub const fn max_retained(&self) -> usize {
+        self.max_retained
     }
 
     /// Records a newly emitted intent, evicting the oldest if at capacity.

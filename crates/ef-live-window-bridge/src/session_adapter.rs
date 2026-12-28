@@ -79,7 +79,7 @@ pub fn bridge_legal_action_from_duel(action: &LegalAction, index: usize) -> Brid
     let category = classify_action_category(&action.action_id);
     let mut detail = format!("{} ({})", action.description, action.cr_rule_ref);
     if let Some(prompt) = &action.guidance_prompt {
-        detail.push_str(" — ");
+        detail.push_str(" - ");
         detail.push_str(&prompt.headline);
     }
 
@@ -132,7 +132,7 @@ pub fn sync_session_to_bridge_frame(session: &InteractiveSession, frame: &mut Br
             last.phase_label
         )
     } else {
-        format!("{} ready — awaiting player action.", mode.label())
+        format!("{} ready - awaiting player action.", mode.label())
     };
     frame.set_legal_actions(legal_actions);
 }

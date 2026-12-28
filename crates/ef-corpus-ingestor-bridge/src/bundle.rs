@@ -16,9 +16,38 @@ use crate::error::IngestorBridgeError;
 /// Current schema version for serialized [`OfflineCorpusBundle`] manifests.
 pub const BUNDLE_SCHEMA_VERSION: u32 = 1;
 
+/// Maximum permitted byte length for a single offline snapshot locator.
+pub const MAX_LOCATOR_LEN: usize = 1_024;
+
+/// Maximum permitted byte length for a single offline snapshot payload (64 MiB).
+pub const MAX_SNAPSHOT_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
+
 const FORBIDDEN_URI_SCHEMES: &[&str] = &[
-    "http://", "https://", "ftp://", "ftps://", "ws://", "wss://", "git://", "ssh://", "s3://",
+    "http://",
+    "https://",
+    "http:",
+    "https:",
+    "ftp://",
+    "ftps://",
+    "ftp:",
+    "ftps:",
+    "ws://",
+    "wss://",
+    "ws:",
+    "wss:",
+    "git://",
+    "git:",
+    "ssh://",
+    "ssh:",
+    "s3://",
+    "s3:",
     "gs://",
+    "gs:",
+    "file://",
+    "file:",
+    "data:",
+    "blob:",
+    "javascript:",
 ];
 
 /// Canonical external-snapshot source categories supported by the offline corpus bridge.
@@ -129,21 +158,71 @@ pub struct OfflineCorpusBundle {
     pub offline_only: bool,
 }
 
-/// Rejects network URI locators fail-closed so ingestion stays strictly offline.
+const fn is_forbidden_locator_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2044}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{2215}'
+                | '\u{2216}'
+                | '\u{29F5}'
+                | '\u{FE68}'
+                | '\u{FEFF}'
+                | '\u{FF0F}'
+                | '\u{FF3C}'
+        )
+}
+
+/// Rejects network URI locators, traversal segments, control/invisible/bidi chars,
+/// alternate Unicode separators, percent-encoded traversal, and over-long paths
+/// fail-closed so ingestion stays strictly offline and bounded.
 pub fn validate_offline_locator(
     source: SnapshotSource,
     local_path: &str,
 ) -> Result<(), IngestorBridgeError> {
     let trimmed = local_path.trim();
     let lowered = trimmed.to_ascii_lowercase();
-    if trimmed.is_empty()
+    let has_control = local_path.chars().any(is_forbidden_locator_char);
+    let has_traversal = trimmed.split(['/', '\\']).any(|segment| segment == "..");
+    let has_encoded_traversal = lowered.contains("%2e")
+        || lowered.contains("%2f")
+        || lowered.contains("%5c")
+        || lowered.contains("%00")
+        || lowered.contains("%25")
+        || lowered.contains("%3a")
+        || lowered.contains("%40");
+    let has_scheme = lowered.starts_with("//")
+        || lowered.contains("://")
         || FORBIDDEN_URI_SCHEMES
             .iter()
-            .any(|scheme| lowered.starts_with(scheme))
+            .any(|scheme| lowered.starts_with(scheme));
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_LOCATOR_LEN
+        || has_control
+        || has_traversal
+        || has_encoded_traversal
+        || has_scheme
     {
+        let sanitized_uri = local_path
+            .chars()
+            .take(256)
+            .map(|ch| {
+                if is_forbidden_locator_char(ch) {
+                    '?'
+                } else {
+                    ch
+                }
+            })
+            .collect();
         return Err(IngestorBridgeError::NetworkUriRejected {
             source_kind: source,
-            uri: local_path.to_owned(),
+            uri: sanitized_uri,
         });
     }
     Ok(())
@@ -218,6 +297,13 @@ pub fn build_offline_bundle(
                 source_kind: input.source,
             });
         }
+        if input.payload.len() > MAX_SNAPSHOT_PAYLOAD_BYTES {
+            return Err(IngestorBridgeError::ByteLengthMismatch {
+                source_kind: input.source,
+                expected: MAX_SNAPSHOT_PAYLOAD_BYTES as u64,
+                actual: input.payload.len() as u64,
+            });
+        }
 
         let actual_sha256 = sha256_hex(&input.payload);
         if let Some(expected) = input.expected_sha256.as_deref() {
@@ -278,7 +364,21 @@ pub fn verify_bundle_integrity(
     bundle: &OfflineCorpusBundle,
     payloads: &BTreeMap<SnapshotSource, Vec<u8>>,
 ) -> Result<(), IngestorBridgeError> {
+    if bundle.schema_version != BUNDLE_SCHEMA_VERSION
+        || !bundle.offline_only
+        || bundle.sources_present != bundle.entries.len()
+    {
+        let recomputed = compute_bundle_sha256(&bundle.entries);
+        return Err(IngestorBridgeError::BundleDigestMismatch {
+            expected: bundle.bundle_sha256.clone(),
+            actual: recomputed,
+        });
+    }
+
     let mut seen_sources = BTreeSet::new();
+    let mut sum_bytes = 0_u64;
+    let mut sum_records = 0_usize;
+    let mut sum_cards = 0_usize;
 
     for entry in &bundle.entries {
         if !seen_sources.insert(entry.source) {
@@ -286,8 +386,23 @@ pub fn verify_bundle_integrity(
                 source_kind: entry.source,
             });
         }
+        if !entry.offline_verified {
+            let recomputed = compute_bundle_sha256(&bundle.entries);
+            return Err(IngestorBridgeError::BundleDigestMismatch {
+                expected: bundle.bundle_sha256.clone(),
+                actual: recomputed,
+            });
+        }
         validate_offline_locator(entry.source, &entry.local_path)?;
         validate_sha256_hex(entry.source, &entry.sha256)?;
+
+        if entry.byte_len > MAX_SNAPSHOT_PAYLOAD_BYTES as u64 {
+            return Err(IngestorBridgeError::ByteLengthMismatch {
+                source_kind: entry.source,
+                expected: MAX_SNAPSHOT_PAYLOAD_BYTES as u64,
+                actual: entry.byte_len,
+            });
+        }
 
         let Some(bytes) = payloads.get(&entry.source) else {
             return Err(IngestorBridgeError::MissingPayload {
@@ -296,6 +411,13 @@ pub fn verify_bundle_integrity(
         };
 
         let actual_len = bytes.len() as u64;
+        if actual_len > MAX_SNAPSHOT_PAYLOAD_BYTES as u64 {
+            return Err(IngestorBridgeError::ByteLengthMismatch {
+                source_kind: entry.source,
+                expected: MAX_SNAPSHOT_PAYLOAD_BYTES as u64,
+                actual: actual_len,
+            });
+        }
         if actual_len != entry.byte_len {
             return Err(IngestorBridgeError::ByteLengthMismatch {
                 source_kind: entry.source,
@@ -312,10 +434,18 @@ pub fn verify_bundle_integrity(
                 actual: actual_sha,
             });
         }
+
+        sum_bytes = sum_bytes.saturating_add(entry.byte_len);
+        sum_records = sum_records.saturating_add(entry.record_count);
+        sum_cards = sum_cards.saturating_add(entry.card_count);
     }
 
     let recomputed = compute_bundle_sha256(&bundle.entries);
-    if recomputed != bundle.bundle_sha256 {
+    if sum_bytes != bundle.total_bytes
+        || sum_records != bundle.total_records
+        || sum_cards != bundle.total_cards
+        || recomputed != bundle.bundle_sha256
+    {
         return Err(IngestorBridgeError::BundleDigestMismatch {
             expected: bundle.bundle_sha256.clone(),
             actual: recomputed,
@@ -345,12 +475,26 @@ pub fn verify_complete_five_source_bundle(
 /// Streams an in-memory MTGJSON v5 `AtomicCards.json` byte slice through
 /// `ef_mtg_catalog_scale::parse_atomic_cards_slice` and returns the canonical card count.
 pub fn stream_mtgjson_atomic_card_count(payload: &[u8]) -> Result<usize, IngestorBridgeError> {
+    if payload.len() > MAX_SNAPSHOT_PAYLOAD_BYTES {
+        return Err(IngestorBridgeError::ByteLengthMismatch {
+            source_kind: SnapshotSource::MtgJson,
+            expected: MAX_SNAPSHOT_PAYLOAD_BYTES as u64,
+            actual: payload.len() as u64,
+        });
+    }
     let stats = parse_atomic_cards_slice(payload, |_card| Ok(()))?;
     Ok(stats.cards_read)
 }
 
 /// Parses a local MTGJSON/Scryfall snapshot via `ef_mtg_importer::parse_auto_detect`.
 pub fn parse_local_mtgjson_import(json: &str) -> Result<NormalizedSetImport, IngestorBridgeError> {
+    if json.len() > MAX_SNAPSHOT_PAYLOAD_BYTES {
+        return Err(IngestorBridgeError::ByteLengthMismatch {
+            source_kind: SnapshotSource::MtgJson,
+            expected: MAX_SNAPSHOT_PAYLOAD_BYTES as u64,
+            actual: json.len() as u64,
+        });
+    }
     Ok(parse_auto_detect(json)?)
 }
 

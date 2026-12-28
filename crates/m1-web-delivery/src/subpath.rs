@@ -70,12 +70,13 @@ impl NormalizedOrigin {
 
         if authority.is_empty()
             || authority.contains('/')
+            || authority.contains('\\')
             || authority.contains('?')
             || authority.contains('#')
             || authority.contains('@')
             || authority
                 .chars()
-                .any(|ch| ch.is_control() || ch.is_whitespace())
+                .any(|ch| ch.is_control() || ch.is_whitespace() || is_invisible_format_char(ch))
         {
             return Err(SubpathError::OriginContainsPathOrQuery);
         }
@@ -207,8 +208,25 @@ impl SubpathMount {
     }
 }
 
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 fn validate_no_control_or_backslash(input: &str) -> Result<(), SubpathError> {
-    if input.contains('\\') || input.chars().any(char::is_control) {
+    if input.contains('\\')
+        || input
+            .chars()
+            .any(|ch| ch.is_control() || is_invisible_format_char(ch))
+    {
         return Err(SubpathError::InvalidPathCharacter);
     }
     Ok(())
@@ -282,4 +300,8 @@ fn is_traversal_segment(segment: &str) -> bool {
         || lower.contains(".%2e")
         || lower.contains("%2f")
         || lower.contains("%5c")
+        || lower.contains("%00")
+        || lower.contains("%25")
+        || lower.contains("%3a")
+        || lower.contains("%40")
 }
