@@ -1,0 +1,22 @@
+services:
+  game-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Containerfile.game-gateway
+    image: elysian-fields/game-gateway:local
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PORT: "8080"
+      EF_AI_BACKEND: "offline"
+      EF_DOWNLOADS_BASE_URL: "/downloads/files"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

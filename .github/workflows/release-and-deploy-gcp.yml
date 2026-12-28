@@ -1,0 +1,401 @@
+name: Release Packaging and GCP OpenTofu Deploy
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional release version override (without leading v)'
+        required: false
+        default: ''
+      environment:
+        description: 'Target GCP OpenTofu environment profile'
+        required: false
+        default: 'starter-free'
+        type: choice
+        options:
+          - starter-free
+          - prod
+      deploy_gcp:
+        description: 'Upload release bundle to GCS and push container to Artifact Registry'
+        required: false
+        default: false
+        type: boolean
+      apply_tofu:
+        description: 'Run OpenTofu apply after plan (requires OIDC WIF vars)'
+        required: false
+        default: false
+        type: boolean
+      enable_gpu_llm:
+        description: 'Toggle optional scale-to-zero L4 GPU LLM service in OpenTofu'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-gcp-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: '1.99.1'
+  OPENTOFU_VERSION: '1.13.9'
+  CARGO_TERM_COLOR: always
+
+# NOTE (supply-chain): Before enabling production GCP deploys, replace each
+# mutable @v* action tag below with its verified 40-char commit SHA (never
+# commit unverified or placeholder SHAs).
+jobs:
+  resolve-version:
+    name: Resolve release version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Determine release version and tag
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+            version="${tag#v}"
+          elif [ -n "${INPUT_VERSION}" ]; then
+            if ! printf '%s' "${INPUT_VERSION}" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$'; then
+              echo "ERROR: invalid inputs.version format: must match semver" >&2
+              exit 1
+            fi
+            version="${INPUT_VERSION#v}"
+            tag="v${version}"
+          else
+            version="0.1.0-${GITHUB_SHA:0:7}"
+            tag="v${version}"
+          fi
+          if ! printf '%s' "${version}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$'; then
+            echo "ERROR: invalid resolved version format" >&2
+            exit 1
+          fi
+          delim="EOF_${RANDOM}_${RANDOM}"
+          {
+            echo "version<<${delim}"
+            echo "${version}"
+            echo "${delim}"
+            echo "tag<<${delim}"
+            echo "${tag}"
+            echo "${delim}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${version} tag=${tag}"
+
+  build-wasm-web:
+    name: Build WASM Web Bundle
+    needs: [resolve-version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain and wasm32 target
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup default "${RUST_TOOLCHAIN}"
+          rustup target add wasm32-unknown-unknown
+
+      - name: Build and package WASM web client
+        run: |
+          mkdir -p dist/wasm-web
+          cargo check --locked --target wasm32-unknown-unknown -p ef-wasm-web-client
+          if [ -x scripts/build_wasm_web.sh ]; then
+            bash scripts/build_wasm_web.sh
+          else
+            echo "ERROR: scripts/build_wasm_web.sh not yet configured" >&2
+            exit 1
+          fi
+          tar -czf dist/wasm-web/elysianfields-wasm-web.tar.gz \
+            -C crates/ef-wasm-web-client/web .
+
+      - name: Upload WASM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-wasm-web
+          path: dist/wasm-web/elysianfields-wasm-web.tar.gz
+          retention-days: 14
+
+  build-desktop-matrix:
+    name: Build Desktop (${{ matrix.platform }})
+    needs: [resolve-version]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            archive: elysianfields-linux-x86_64.tar.gz
+          - platform: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: elysianfields-windows-x86_64.zip
+          - platform: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            archive: elysianfields-macos-arm64.tar.gz
+          - platform: macos-x86_64
+            os: macos-13
+            target: x86_64-apple-darwin
+            archive: elysianfields-macos-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux desktop dependencies
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            lld clang pkg-config \
+            libxkbcommon-dev libwayland-dev libx11-dev \
+            libxcursor-dev libxi-dev libxrandr-dev \
+            libvulkan-dev libudev-dev
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup default "${RUST_TOOLCHAIN}"
+          rustup target add "${MATRIX_TARGET}"
+
+      - name: Build and package desktop bundle
+        shell: bash
+        env:
+          MATRIX_PLATFORM: ${{ matrix.platform }}
+          MATRIX_TARGET: ${{ matrix.target }}
+          MATRIX_ARCHIVE: ${{ matrix.archive }}
+        run: |
+          mkdir -p "dist/${MATRIX_PLATFORM}"
+          cargo build --locked --release --target "${MATRIX_TARGET}" \
+            -p ef-ws-multiplayer-gateway
+          if [ "${MATRIX_PLATFORM}" = "windows-x86_64" ]; then
+            python3 -c 'import os, zipfile; p=os.environ["MATRIX_PLATFORM"]; t=os.environ["MATRIX_TARGET"]; a=os.environ["MATRIX_ARCHIVE"]; z=zipfile.ZipFile(f"dist/{p}/{a}", "w", zipfile.ZIP_DEFLATED); z.write(f"target/{t}/release/ef-ws-multiplayer-gateway.exe", "ef-ws-multiplayer-gateway.exe"); z.close()'
+          else
+            tar -czf "dist/${MATRIX_PLATFORM}/${MATRIX_ARCHIVE}" \
+              -C "target/${MATRIX_TARGET}/release" \
+              ef-ws-multiplayer-gateway
+          fi
+
+      - name: Upload desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist/${{ matrix.platform }}/${{ matrix.archive }}
+          retention-days: 14
+
+  build-android-apk:
+    name: Build Android APK
+    needs: [resolve-version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain and Android target
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal
+          rustup default "${RUST_TOOLCHAIN}"
+          rustup target add aarch64-linux-android
+
+      - name: Build Android client APK artifact
+        run: |
+          mkdir -p dist/android-apk
+          cargo check --locked -p ef-mobile-touch-shell
+          if [ -x scripts/build_android_apk.sh ]; then
+            bash scripts/build_android_apk.sh dist/android-apk/elysianfields-android.apk
+          else
+            echo "Android APK packaging script not yet configured" >&2
+            exit 1
+          fi
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-apk
+          path: dist/android-apk/elysianfields-android.apk
+          retention-days: 14
+
+  generate-release-manifest:
+    name: Generate and Verify SHA-256 releases.json
+    needs:
+      - resolve-version
+      - build-wasm-web
+      - build-desktop-matrix
+      - build-android-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-staging
+          merge-multiple: false
+
+      - name: Normalize artifact layout
+        run: |
+          mkdir -p dist/wasm-web dist/linux-x86_64 dist/windows-x86_64 \
+            dist/macos-arm64 dist/macos-x86_64 dist/android-apk
+          cp dist-staging/release-wasm-web/elysianfields-wasm-web.tar.gz dist/wasm-web/
+          cp dist-staging/release-linux-x86_64/elysianfields-linux-x86_64.tar.gz dist/linux-x86_64/
+          cp dist-staging/release-windows-x86_64/elysianfields-windows-x86_64.zip dist/windows-x86_64/
+          cp dist-staging/release-macos-arm64/elysianfields-macos-arm64.tar.gz dist/macos-arm64/
+          cp dist-staging/release-macos-x86_64/elysianfields-macos-x86_64.tar.gz dist/macos-x86_64/
+          cp dist-staging/release-android-apk/elysianfields-android.apk dist/android-apk/
+
+      - name: Generate and verify releases.json
+        env:
+          DOWNLOADS_BASE_URL: ${{ vars.EF_DOWNLOADS_BASE_URL || 'https://storage.googleapis.com/REPLACE_WITH_DOWNLOADS_BUCKET/releases' }}
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          python3 -m unittest scripts/test_package_release_manifest.py
+          python3 scripts/package_release_manifest.py \
+            --artifacts-dir dist \
+            --version "${RELEASE_VERSION}" \
+            --base-url "${DOWNLOADS_BASE_URL}/${RELEASE_TAG}" \
+            --output dist/releases.json
+          python3 scripts/package_release_manifest.py \
+            --artifacts-dir dist \
+            --verify dist/releases.json
+
+      - name: Upload verified bundle and releases.json
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-verified
+          path: dist
+          retention-days: 30
+
+  publish-gcs-and-artifact-registry:
+    name: Sync GCS Downloads & Push Container
+    needs: [resolve-version, generate-release-manifest]
+    if: inputs.deploy_gcp == true || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download verified release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle-verified
+          path: dist
+
+      - name: Authenticate to GCP via GitHub OIDC Workload Identity
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Re-verify SHA-256 manifest before GCS upload
+        run: |
+          python3 scripts/package_release_manifest.py \
+            --artifacts-dir dist \
+            --verify dist/releases.json
+
+      - name: Sync release bundle and manifest to GCS bucket
+        env:
+          BUCKET: ${{ vars.GCP_DOWNLOADS_BUCKET }}
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+        run: |
+          gcloud storage rsync --recursive dist "gs://${BUCKET}/releases/${RELEASE_TAG}"
+          gcloud storage cp dist/releases.json "gs://${BUCKET}/releases/latest/releases.json"
+
+      - name: Build and push game gateway container to Artifact Registry
+        env:
+          REGISTRY_IMAGE: ${{ vars.GCP_ARTIFACT_REGISTRY_IMAGE }}
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+        run: |
+          gcloud auth configure-docker --quiet "$(echo "${REGISTRY_IMAGE}" | cut -d/ -f1)"
+          docker build \
+            -f deploy/Containerfile.game-gateway \
+            -t "${REGISTRY_IMAGE}:${RELEASE_TAG}" \
+            -t "${REGISTRY_IMAGE}:${GITHUB_SHA}" \
+            .
+          docker push "${REGISTRY_IMAGE}:${RELEASE_TAG}"
+          docker push "${REGISTRY_IMAGE}:${GITHUB_SHA}"
+
+  opentofu-plan-and-apply:
+    name: OpenTofu Plan & Apply (${{ inputs.environment || 'starter-free' }})
+    needs: [resolve-version, publish-gcs-and-artifact-registry]
+    if: inputs.deploy_gcp == true || startsWith(github.ref, 'refs/tags/v')
+    environment: ${{ inputs.environment || 'starter-free' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to GCP via GitHub OIDC Workload Identity
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Install pinned OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.OPENTOFU_VERSION }}
+
+      - name: OpenTofu format check, init, and plan
+        working-directory: infra/opentofu
+        env:
+          TF_ENV: ${{ inputs.environment || 'starter-free' }}
+          ENABLE_GPU_LLM: ${{ inputs.enable_gpu_llm || false }}
+          GATEWAY_IMAGE: ${{ vars.GCP_ARTIFACT_REGISTRY_IMAGE }}:${{ needs.resolve-version.outputs.tag }}
+        run: |
+          tofu fmt -check -recursive .
+          tofu init -input=false
+          tofu plan -input=false \
+            -var-file="envs/${TF_ENV}.tfvars" \
+            -var="gateway_image=${GATEWAY_IMAGE}" \
+            -var="enable_gpu_llm=${ENABLE_GPU_LLM}" \
+            -out=tfplan
+
+      - name: OpenTofu apply (explicit opt-in)
+        if: inputs.apply_tofu == true
+        working-directory: infra/opentofu
+        run: tofu apply -input=false -auto-approve tfplan
