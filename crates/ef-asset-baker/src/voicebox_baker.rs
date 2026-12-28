@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AssetBakerError;
 
+/// Maximum permitted sample rate (Hz) for offline Voicebox PCM baking.
+pub const MAX_VOICE_SAMPLE_RATE_HZ: u32 = 192_000;
+
 const DEFAULT_VOICE_CUE_DURATION_MS: u32 = 250;
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
+const FNV_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Metadata record for a single baked offline Voicebox `.wav` cue file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,9 +69,11 @@ pub fn bake_voicebox_pack(
     sample_rate_hz: u32,
     profile: DistributionProfile,
 ) -> Result<VoiceboxPackManifest, AssetBakerError> {
-    if sample_rate_hz == 0 {
+    if sample_rate_hz == 0 || sample_rate_hz > MAX_VOICE_SAMPLE_RATE_HZ {
         return Err(AssetBakerError::InvalidConfig {
-            reason: "sample_rate_hz must be > 0".to_owned(),
+            reason: format!(
+                "sample_rate_hz must be in 1..={MAX_VOICE_SAMPLE_RATE_HZ}, got {sample_rate_hz}"
+            ),
         });
     }
 
@@ -108,8 +112,8 @@ pub fn bake_voicebox_pack(
     let mut cues = Vec::new();
     let mut total_bytes = 0_u64;
     let mut pack_hash = FNV_OFFSET_BASIS;
-    fnv1a_update(&mut pack_hash, safe_set.as_bytes());
-    fnv1a_update(&mut pack_hash, &sample_rate_hz.to_le_bytes());
+    pack_hash = ef_core::digest::fnv1a_64_update(pack_hash, safe_set.as_bytes());
+    pack_hash = ef_core::digest::fnv1a_64_update(pack_hash, &sample_rate_hz.to_le_bytes());
 
     for input in inputs {
         let Some(voice_id) = input
@@ -142,8 +146,8 @@ pub fn bake_voicebox_pack(
             source,
         })?;
 
-        fnv1a_update(&mut pack_hash, cue_filename.as_bytes());
-        fnv1a_update(&mut pack_hash, &wav);
+        pack_hash = ef_core::digest::fnv1a_64_update(pack_hash, cue_filename.as_bytes());
+        pack_hash = ef_core::digest::fnv1a_64_update(pack_hash, &wav);
         let cue_bytes = wav.len();
         total_bytes = total_bytes.saturating_add(cue_bytes as u64);
 
@@ -180,11 +184,4 @@ pub fn bake_voicebox_pack(
     })?;
 
     Ok(manifest)
-}
-
-fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
-    for &byte in bytes {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(FNV_PRIME);
-    }
 }

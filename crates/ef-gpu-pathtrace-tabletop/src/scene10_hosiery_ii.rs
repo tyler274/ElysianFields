@@ -1,5 +1,5 @@
-//! RTX 4090 Scene 10: 256×256 live compute sheer/fishnet hosiery optics II over a
-//! horizontal denier sweep (`10D` sheer → `80D` opaque) with Fresnel transmission,
+//! RTX 4090 Scene 10: 256x256 live compute sheer/fishnet hosiery optics II over a
+//! horizontal denier sweep (`10D` sheer -> `80D` opaque) with Fresnel transmission,
 //! subsurface sheen, thread diffraction lobe, and alpha-masked specular rule.
 
 use ef_cloth_hair_sim::HosieryPreset;
@@ -7,6 +7,7 @@ use ef_diff_render::{RenderDiffThreshold, RgbaFrame, compare_frames, fnv1a_frame
 use ef_gpu_arena_verifier::{GpuArenaAllocator, GpuArenaKind, align_up_checked};
 use ef_shader_lab::HOSIERY_FISHNET_OPTICS_II_WGSL;
 use ef_solari_lighting::route_hosiery_material;
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 
@@ -181,39 +182,21 @@ pub struct Scene10HosieryIIResult {
     pub passed: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Vec3 {
-    x: f32,
-    y: f32,
-    z: f32,
+trait SceneVec3Ext: Copy {
+    fn add(self, o: Self) -> Self;
+    fn mix(self, o: Self, t: f32) -> Self;
+    fn scale(self, s: f32) -> Self;
 }
 
-impl Vec3 {
-    const fn new(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-    fn dot(self, o: Self) -> f32 {
-        self.x * o.x + self.y * o.y + self.z * o.z
-    }
-    fn cross(self, o: Self) -> Self {
-        Self::new(
-            self.y * o.z - self.z * o.y,
-            self.z * o.x - self.x * o.z,
-            self.x * o.y - self.y * o.x,
-        )
-    }
+impl SceneVec3Ext for Vec3 {
     fn add(self, o: Self) -> Self {
-        Self::new(self.x + o.x, self.y + o.y, self.z + o.z)
-    }
-    fn scale(self, s: f32) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+        self + o
     }
     fn mix(self, o: Self, t: f32) -> Self {
-        Self::new(
-            self.x + (o.x - self.x) * t,
-            self.y + (o.y - self.y) * t,
-            self.z + (o.z - self.z) * t,
-        )
+        self.lerp(o, t)
+    }
+    fn scale(self, s: f32) -> Self {
+        self * s
     }
 }
 
@@ -235,7 +218,7 @@ fn clamp_rgb_finite(c: Vec3) -> Vec3 {
 
 fn safe_normalize(v: Vec3, fallback: Vec3) -> Vec3 {
     let len2 = v.dot(v);
-    if len2 > 1.0e-12 {
+    if len2.is_finite() && len2 > 1.0e-12 {
         v.scale(1.0 / len2.sqrt())
     } else {
         fallback
@@ -249,6 +232,9 @@ fn smoothstep_manual(edge0: f32, edge1: f32, x: f32) -> f32 {
 }
 
 fn lattice_dist(coord: f32, period: f32) -> f32 {
+    if !coord.is_finite() {
+        return 0.0;
+    }
     let safe_p = period.max(0.05);
     let frac = coord / safe_p - (coord / safe_p).floor();
     frac.min(1.0 - frac) * safe_p
@@ -470,6 +456,9 @@ fn allocate_scene10_arena(
 }
 
 fn inspect_hosiery_hdr(width: u32, height: u32, hdr: &[[f32; 4]]) -> (u64, u64, u64, f32, f32) {
+    if width == 0 || height == 0 {
+        return (0, 0, 0, 0.0, 0.0);
+    }
     let mut nan_count = 0_u64;
     let mut spec_on = 0_u64;
     let mut spec_off = 0_u64;

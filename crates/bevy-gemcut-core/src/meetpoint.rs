@@ -2,7 +2,7 @@
 //! refractive-index angle scaling.
 
 use crate::format::GemDesign;
-use crate::geometry::{GemGeometryError, Vec3, facet_normal};
+use crate::geometry::{GemGeometryError, GemVec3Ext, Vec3, facet_normal};
 
 /// Computes the exact half-space distance `d = dot(n, v)` so the plane with outward
 /// unit normal `normal` passes through `meet_vertex`.
@@ -36,6 +36,9 @@ pub fn solve_three_plane_vertex(p0: (Vec3, f64), p1: (Vec3, f64), p2: (Vec3, f64
 /// Preserves `0.0` (table/culet), `+-90.0` (girdle), and sign (crown vs. pavilion).
 #[must_use]
 pub fn tangent_ratio_scale_angle(angle_deg: f64, source_ri: f64, target_ri: f64) -> f64 {
+    if !angle_deg.is_finite() || !source_ri.is_finite() || !target_ri.is_finite() {
+        return 0.0;
+    }
     let abs_angle = angle_deg.abs();
     if abs_angle < 1.0e-6 || abs_angle >= 89.999 {
         return angle_deg;

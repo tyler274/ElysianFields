@@ -1,4 +1,4 @@
-//! RTX 4090 Scene 11: 256×256 live compute volumetric Fresnel/scanline holographic summon
+//! RTX 4090 Scene 11: 256x256 live compute volumetric Fresnel/scanline holographic summon
 //! silhouette + dual-layer sheer silk/fishnet hosiery anisotropy + iridescent card-foil
 //! specular lobe.
 //!
@@ -12,6 +12,7 @@ use ef_gpu_arena_verifier::{GpuArenaAllocator, GpuArenaKind, align_up_checked};
 use ef_gpu_offscreen::{CANONICAL_CAPTURE_SIZE, WebGpuContract};
 use ef_render_pathtrace::TargetProfile;
 use ef_shader_lab::{ShaderValidationReport, reflect_struct_layout, validate_and_reflect_wgsl};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 
@@ -270,45 +271,29 @@ pub struct Scene11HoloSummonResult {
     pub passed: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Vec3 {
-    x: f32,
-    y: f32,
-    z: f32,
+trait SceneVec3Ext: Copy {
+    fn add(self, o: Self) -> Self;
+    fn sub(self, o: Self) -> Self;
+    fn neg(self) -> Self;
+    fn mix(self, o: Self, t: f32) -> Self;
+    fn scale(self, s: f32) -> Self;
 }
 
-impl Vec3 {
-    const fn new(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-    fn dot(self, o: Self) -> f32 {
-        self.x * o.x + self.y * o.y + self.z * o.z
-    }
-    fn cross(self, o: Self) -> Self {
-        Self::new(
-            self.y * o.z - self.z * o.y,
-            self.z * o.x - self.x * o.z,
-            self.x * o.y - self.y * o.x,
-        )
-    }
+impl SceneVec3Ext for Vec3 {
     fn add(self, o: Self) -> Self {
-        Self::new(self.x + o.x, self.y + o.y, self.z + o.z)
+        self + o
     }
     fn sub(self, o: Self) -> Self {
-        Self::new(self.x - o.x, self.y - o.y, self.z - o.z)
-    }
-    fn scale(self, s: f32) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+        self - o
     }
     fn neg(self) -> Self {
-        Self::new(-self.x, -self.y, -self.z)
+        -self
     }
     fn mix(self, o: Self, t: f32) -> Self {
-        Self::new(
-            self.x + (o.x - self.x) * t,
-            self.y + (o.y - self.y) * t,
-            self.z + (o.z - self.z) * t,
-        )
+        self.lerp(o, t)
+    }
+    fn scale(self, s: f32) -> Self {
+        self * s
     }
 }
 
@@ -330,7 +315,7 @@ fn clamp_rgb_finite(c: Vec3) -> Vec3 {
 
 fn safe_normalize(v: Vec3, fallback: Vec3) -> Vec3 {
     let len2 = v.dot(v);
-    if len2 > 1.0e-12 {
+    if len2.is_finite() && len2 > 1.0e-12 {
         v.scale(1.0 / len2.sqrt())
     } else {
         fallback
@@ -680,7 +665,7 @@ pub fn render_scene11_cpu_reference(
     uniforms.validate()?;
     let w = uniforms.width;
     let h = uniforms.height;
-    let pixel_count = (w as usize) * (h as usize);
+    let pixel_count = validate_capture_dims(w, h)?;
     let mut pixels = Vec::with_capacity(pixel_count);
     let mut hdr_buf = Vec::with_capacity(pixel_count);
 
@@ -901,7 +886,8 @@ fn inspect_scene11_hdr(hdr: &[[f32; 4]]) -> HdrCounts {
         if flags & FLAG_FOIL_CARD != 0 {
             counts.foil_count += 1;
         }
-        lum_sum += (px[0] * 0.2126 + px[1] * 0.7152 + px[2] * 0.0722) as f64;
+        lum_sum +=
+            f64::from(px[0]) * 0.2126 + f64::from(px[1]) * 0.7152 + f64::from(px[2]) * 0.0722;
     }
     if !hdr.is_empty() {
         counts.mean_luminance = (lum_sum / hdr.len() as f64) as f32;
@@ -1002,8 +988,20 @@ pub fn run_scene11_holo_summon(
     uniforms.validate()?;
     let shader_report = validate_scene11_shader()?;
     let pixel_count = validate_capture_dims(uniforms.width, uniforms.height)?;
-    let rgba_bytes = (pixel_count * 4) as u64;
-    let hdr_bytes = (pixel_count * 16) as u64;
+    let rgba_bytes = u64::try_from(pixel_count)
+        .ok()
+        .and_then(|n| n.checked_mul(4))
+        .ok_or(HoloSummonRenderError::InvalidDimensions {
+            width: uniforms.width,
+            height: uniforms.height,
+        })?;
+    let hdr_bytes = u64::try_from(pixel_count)
+        .ok()
+        .and_then(|n| n.checked_mul(16))
+        .ok_or(HoloSummonRenderError::InvalidDimensions {
+            width: uniforms.width,
+            height: uniforms.height,
+        })?;
 
     let (reference, ref_hdr) = render_scene11_cpu_reference(uniforms)?;
 

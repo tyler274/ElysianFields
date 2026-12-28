@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::{GemMesh, Vec3};
+use crate::geometry::{GemMesh, GemVec3Ext, Vec3};
 
 /// Fraunhofer C line wavelength in micrometers (red).
 pub const FRAUNHOFER_C_UM: f64 = 0.6563;
@@ -14,6 +14,10 @@ pub const FRAUNHOFER_F_UM: f64 = 0.4861;
 
 /// Maximum ray bounce depth permitted by the reference spectral raytracer.
 pub const MAX_RAY_BOUNCES: usize = 16;
+/// Maximum primary ray grid resolution per axis permitted by the reference raytracer.
+pub const MAX_RAYTRACE_GRID_RES: usize = 256;
+/// Maximum stratified spectral wavelength samples permitted by the reference raytracer.
+pub const MAX_SPECTRAL_SAMPLES: usize = 64;
 
 /// Identifiers for the twelve built-in real mineral optical profiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -70,13 +74,19 @@ impl MineralProfile {
         let inv_f2 = 1.0 / (FRAUNHOFER_F_UM * FRAUNHOFER_F_UM);
         let inv_c2 = 1.0 / (FRAUNHOFER_C_UM * FRAUNHOFER_C_UM);
         let inv_d2 = 1.0 / (FRAUNHOFER_D_UM * FRAUNHOFER_D_UM);
-        let b1 = dispersion_fc.max(0.0) / (inv_f2 - inv_c2);
-        let b0 = ri_d - b1 * inv_d2;
+        let safe_ri = if ri_d.is_finite() { ri_d.max(1.0) } else { 1.0 };
+        let safe_disp = if dispersion_fc.is_finite() {
+            dispersion_fc.max(0.0)
+        } else {
+            0.0
+        };
+        let b1 = safe_disp / (inv_f2 - inv_c2);
+        let b0 = safe_ri - b1 * inv_d2;
         Self {
             kind,
             name,
-            refractive_index: ri_d,
-            dispersion: dispersion_fc,
+            refractive_index: safe_ri,
+            dispersion: safe_disp,
             cauchy_b0: b0,
             cauchy_b1: b1,
             specific_gravity,
@@ -97,8 +107,23 @@ impl MineralProfile {
     /// Evaluates the Cauchy refractive index at wavelength `lambda_um` (clamped to `[0.35, 1.0]`).
     #[must_use]
     pub fn ri_at_wavelength(&self, lambda_um: f64) -> f64 {
-        let l = lambda_um.clamp(0.35, 1.0);
-        self.cauchy_b0 + self.cauchy_b1 / (l * l)
+        let l = if lambda_um.is_finite() {
+            lambda_um.clamp(0.35, 1.0)
+        } else {
+            FRAUNHOFER_D_UM
+        };
+        let b0 = if self.cauchy_b0.is_finite() {
+            self.cauchy_b0
+        } else {
+            1.0
+        };
+        let b1 = if self.cauchy_b1.is_finite() {
+            self.cauchy_b1.max(0.0)
+        } else {
+            0.0
+        };
+        let n = b0 + b1 / (l * l);
+        if n.is_finite() { n.max(1.0) } else { 1.0 }
     }
 
     /// Computes the gem-to-air critical angle in radians at the Fraunhofer D line.
@@ -264,6 +289,9 @@ pub fn mineral_profiles() -> Vec<MineralProfile> {
 /// Returns `1.0` when total internal reflection occurs.
 #[must_use]
 pub fn fresnel_unpolarized(cos_i: f64, n1: f64, n2: f64) -> f64 {
+    if !cos_i.is_finite() || !n1.is_finite() || !n2.is_finite() {
+        return 1.0;
+    }
     let ci = cos_i.abs().clamp(0.0, 1.0);
     let safe_n1 = n1.max(1.0);
     let safe_n2 = n2.max(1.0);
@@ -286,6 +314,9 @@ pub fn fresnel_unpolarized(cos_i: f64, n1: f64, n2: f64) -> f64 {
 /// Critical angle in radians for light passing from `n_high` to `n_low`.
 #[must_use]
 pub fn critical_angle_rad(n_high: f64, n_low: f64) -> f64 {
+    if !n_high.is_finite() || !n_low.is_finite() {
+        return 0.0;
+    }
     let hi = n_high.max(1.0);
     let lo = n_low.max(0.0).min(hi);
     (lo / hi).clamp(0.0, 1.0).asin()
@@ -358,6 +389,15 @@ pub struct OpticalMetrics {
 }
 
 fn intersect_convex_enter(mesh: &GemMesh, origin: Vec3, dir: Vec3) -> Option<(f64, Vec3, usize)> {
+    if !origin.x.is_finite()
+        || !origin.y.is_finite()
+        || !origin.z.is_finite()
+        || !dir.x.is_finite()
+        || !dir.y.is_finite()
+        || !dir.z.is_finite()
+    {
+        return None;
+    }
     let mut t_enter = f64::NEG_INFINITY;
     let mut t_exit = f64::INFINITY;
     let mut enter_normal = Vec3::new(0.0, 1.0, 0.0);
@@ -366,6 +406,9 @@ fn intersect_convex_enter(mesh: &GemMesh, origin: Vec3, dir: Vec3) -> Option<(f6
     for (idx, plane) in mesh.planes.iter().enumerate() {
         let denom = plane.normal.dot(dir);
         let numer = plane.distance - plane.normal.dot(origin);
+        if !denom.is_finite() || !numer.is_finite() {
+            return None;
+        }
         if denom.abs() < 1.0e-12 {
             if numer < -1.0e-9 {
                 return None;
@@ -373,6 +416,9 @@ fn intersect_convex_enter(mesh: &GemMesh, origin: Vec3, dir: Vec3) -> Option<(f6
             continue;
         }
         let t = numer / denom;
+        if !t.is_finite() {
+            return None;
+        }
         if denom < 0.0 {
             if t > t_enter {
                 t_enter = t;
@@ -395,15 +441,24 @@ fn intersect_convex_enter(mesh: &GemMesh, origin: Vec3, dir: Vec3) -> Option<(f6
 }
 
 fn intersect_convex_exit(mesh: &GemMesh, origin: Vec3, dir: Vec3) -> Option<(f64, Vec3)> {
+    if !origin.x.is_finite()
+        || !origin.y.is_finite()
+        || !origin.z.is_finite()
+        || !dir.x.is_finite()
+        || !dir.y.is_finite()
+        || !dir.z.is_finite()
+    {
+        return None;
+    }
     let mut best_t = f64::INFINITY;
     let mut best_normal = None;
     for plane in &mesh.planes {
         let denom = plane.normal.dot(dir);
-        if denom <= 1.0e-12 {
+        if !denom.is_finite() || denom <= 1.0e-12 {
             continue;
         }
         let t = (plane.distance - plane.normal.dot(origin)) / denom;
-        if t >= -1.0e-9 && t < best_t {
+        if t.is_finite() && t >= -1.0e-9 && t < best_t {
             best_t = t.max(0.0);
             best_normal = Some(plane.normal);
         }
@@ -471,7 +526,7 @@ fn trace_single_wavelength(
             break;
         };
         throughput *= beer_lambert_transmittance(abs_mean, seg_len);
-        curr_pos = curr_pos + curr_dir.scale(seg_len);
+        curr_pos += curr_dir.scale(seg_len);
 
         let cos_exit = curr_dir.dot(exit_normal).clamp(0.0, 1.0);
         let r_exit = fresnel_unpolarized(cos_exit, n_gem, 1.0);
@@ -487,7 +542,7 @@ fn trace_single_wavelength(
             if d_out.y > 0.0 {
                 upper_return += transmitted;
                 cos_return += transmitted * d_out.y;
-                weighted_exit_dir = weighted_exit_dir + d_out.scale(transmitted);
+                weighted_exit_dir += d_out.scale(transmitted);
                 exit_weight += transmitted;
             } else {
                 lower_leak += transmitted;
@@ -515,8 +570,8 @@ pub fn trace_gem_optics(
     profile: &MineralProfile,
     config: &RaytraceConfig,
 ) -> OpticalMetrics {
-    let grid = config.grid_res.max(4);
-    let spec_n = config.spectral_samples.max(2);
+    let grid = config.grid_res.clamp(4, MAX_RAYTRACE_GRID_RES);
+    let spec_n = config.spectral_samples.clamp(2, MAX_SPECTRAL_SAMPLES);
     let max_bounces = config.max_bounces.clamp(1, MAX_RAY_BOUNCES);
 
     let radius = mesh.metrics.length_mm.max(mesh.metrics.width_mm) * 0.52;

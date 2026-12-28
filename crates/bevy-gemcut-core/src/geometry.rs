@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
-use std::ops::{Add, Neg, Sub};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -32,95 +31,57 @@ pub enum GemGeometryError {
     InvalidRefractiveIndex(String),
 }
 
-/// Double-precision 3D vector (`+Y` up toward crown/table, `XZ` girdle plane).
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Vec3 {
-    pub x: f64,
-    pub y: f64,
-    pub z: f64,
+/// Double-precision 3D vector (`+Y` up toward crown/table, `XZ` girdle plane) re-exported from `glam`.
+pub use glam::DVec3 as Vec3;
+
+/// Extension helpers preserving `bevy-gemcut-core` double-precision math ergonomics over `glam::DVec3`.
+#[allow(clippy::len_without_is_empty)]
+pub trait GemVec3Ext: Copy {
+    /// Squared Euclidean length.
+    #[must_use]
+    fn len_sq(self) -> f64;
+
+    /// Euclidean length.
+    #[must_use]
+    fn len(self) -> f64;
+
+    /// Returns a unit vector, falling back to `+Y` for degenerate or non-finite inputs.
+    #[must_use]
+    fn normalized(self) -> Vec3;
+
+    /// Scalar multiplication.
+    #[must_use]
+    fn scale(self, s: f64) -> Vec3;
+
+    /// Reflects `self` across unit `normal`.
+    #[must_use]
+    fn reflect(self, normal: Vec3) -> Vec3;
 }
 
-impl Vec3 {
-    #[must_use]
-    pub const fn new(x: f64, y: f64, z: f64) -> Self {
-        Self { x, y, z }
+impl GemVec3Ext for Vec3 {
+    fn len_sq(self) -> f64 {
+        self.length_squared()
     }
 
-    #[must_use]
-    pub fn dot(self, rhs: Self) -> f64 {
-        self.x * rhs.x + self.y * rhs.y + self.z * rhs.z
+    fn len(self) -> f64 {
+        self.length()
     }
 
-    #[must_use]
-    pub fn cross(self, rhs: Self) -> Self {
-        Self {
-            x: self.y * rhs.z - self.z * rhs.y,
-            y: self.z * rhs.x - self.x * rhs.z,
-            z: self.x * rhs.y - self.y * rhs.x,
-        }
-    }
-
-    #[must_use]
-    pub fn len_sq(self) -> f64 {
-        self.dot(self)
-    }
-
-    #[must_use]
-    pub fn len(self) -> f64 {
-        self.len_sq().sqrt()
-    }
-
-    #[must_use]
-    pub fn normalized(self) -> Self {
-        let length = self.len();
+    fn normalized(self) -> Vec3 {
+        let length = self.length();
         if length <= 1.0e-15 || !length.is_finite() {
-            Self::new(0.0, 1.0, 0.0)
+            Vec3::new(0.0, 1.0, 0.0)
         } else {
-            self.scale(1.0 / length)
+            self * (1.0 / length)
         }
     }
 
-    #[must_use]
-    pub fn scale(self, s: f64) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+    fn scale(self, s: f64) -> Vec3 {
+        self * s
     }
 
-    #[must_use]
-    pub fn lerp(self, rhs: Self, t: f64) -> Self {
-        Self::new(
-            self.x + (rhs.x - self.x) * t,
-            self.y + (rhs.y - self.y) * t,
-            self.z + (rhs.z - self.z) * t,
-        )
-    }
-
-    #[must_use]
-    pub fn reflect(self, normal: Self) -> Self {
-        self - normal.scale(2.0 * self.dot(normal))
-    }
-}
-
-impl Add for Vec3 {
-    type Output = Self;
-
-    fn add(self, rhs: Self) -> Self {
-        Self::new(self.x + rhs.x, self.y + rhs.y, self.z + rhs.z)
-    }
-}
-
-impl Sub for Vec3 {
-    type Output = Self;
-
-    fn sub(self, rhs: Self) -> Self {
-        Self::new(self.x - rhs.x, self.y - rhs.y, self.z - rhs.z)
-    }
-}
-
-impl Neg for Vec3 {
-    type Output = Self;
-
-    fn neg(self) -> Self {
-        Self::new(-self.x, -self.y, -self.z)
+    fn reflect(self, normal: Vec3) -> Vec3 {
+        self - normal * (2.0 * self.dot(normal))
     }
 }
 
@@ -315,7 +276,7 @@ fn order_ccw(points: &[Vec3], normal: Vec3) -> Vec<Vec3> {
     }
     let mut centroid = Vec3::default();
     for &p in &unique {
-        centroid = centroid + p;
+        centroid += p;
     }
     centroid = centroid.scale(1.0 / unique.len() as f64);
     let (u, v) = basis_for_normal(normal);
@@ -338,7 +299,7 @@ fn polygon_area(verts: &[Vec3]) -> f64 {
     let v0 = verts[0];
     let mut sum = Vec3::default();
     for i in 1..(verts.len() - 1) {
-        sum = sum + (verts[i] - v0).cross(verts[i + 1] - v0);
+        sum += (verts[i] - v0).cross(verts[i + 1] - v0);
     }
     0.5 * sum.len()
 }

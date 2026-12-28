@@ -134,13 +134,3 @@ pub(crate) fn map_read_all(
     buffer.unmap();
     Ok(data)
 }
-
-/// FNV-1a 64-bit hash helper for deterministic scene digests.
-pub(crate) fn fnv1a_mix(hash: &mut u64, bytes: &[u8]) {
-    for &b in bytes {
-        *hash ^= u64::from(b);
-        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-}
-
-pub(crate) const FNV1A_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;

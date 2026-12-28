@@ -5,7 +5,9 @@ use ef_shader_lab::{ShaderTargetBackend, cross_compile_wgsl, validate_and_reflec
 use serde::{Deserialize, Serialize};
 
 use crate::error::GpuClothHairError;
-use crate::gpu_ctx::{FNV1A_OFFSET, fnv1a_mix, try_init_live_gpu};
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
+
+use crate::gpu_ctx::try_init_live_gpu;
 use crate::scene7_cloth::{
     CLOTH_SHADER_NAME, SCENE7_FRAME_COUNT, Scene7ClothResult, XPBD_CLOTH_SOLVE_WGSL,
     run_scene7_cpu_fallback, run_scene7_on_gpu,
@@ -110,8 +112,10 @@ pub fn try_run_gpu_cloth_hair_showcase() -> Result<GpuClothHairReport, GpuClothH
             )
         };
 
-    let total_non_finite_count = scene7.non_finite_count + scene8.non_finite_count;
-    let total_leaked_bytes = scene7.leaked_bytes + scene8.leaked_bytes;
+    let total_non_finite_count = scene7
+        .non_finite_count
+        .saturating_add(scene8.non_finite_count);
+    let total_leaked_bytes = scene7.leaked_bytes.saturating_add(scene8.leaked_bytes);
     let all_passed = cloth_summary.validation_ok
         && hair_summary.validation_ok
         && scene7.passed
@@ -119,12 +123,12 @@ pub fn try_run_gpu_cloth_hair_showcase() -> Result<GpuClothHairReport, GpuClothH
         && total_non_finite_count == 0
         && total_leaked_bytes == 0;
 
-    let mut hash = FNV1A_OFFSET;
-    fnv1a_mix(&mut hash, &cloth_summary.digest.to_le_bytes());
-    fnv1a_mix(&mut hash, &hair_summary.digest.to_le_bytes());
-    fnv1a_mix(&mut hash, &scene7.digest.to_le_bytes());
-    fnv1a_mix(&mut hash, &scene8.digest.to_le_bytes());
-    fnv1a_mix(&mut hash, &[u8::from(all_passed)]);
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &cloth_summary.digest.to_le_bytes());
+    hash = fnv1a_64_update(hash, &hair_summary.digest.to_le_bytes());
+    hash = fnv1a_64_update(hash, &scene7.digest.to_le_bytes());
+    hash = fnv1a_64_update(hash, &scene8.digest.to_le_bytes());
+    hash = fnv1a_64_update(hash, &[u8::from(all_passed)]);
 
     Ok(GpuClothHairReport {
         backend_kind,

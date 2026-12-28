@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flow_field::HairFlowField;
-use crate::math::{Aabb3, Rng64, Vec3, clamp01, smoothstep};
+use crate::math::{Aabb3, Rng64, Vec3, Vec3Ext, clamp01, smoothstep};
 use crate::scalp::{HairlineMask, ScalpProxy, sample_scalp_roots};
 
 /// Default target count of macro master guide strands.
@@ -18,6 +18,12 @@ pub const DEFAULT_MASTER_GUIDE_COUNT: usize = 592;
 pub const MIN_MASTER_GUIDE_COUNT: usize = 580;
 /// Maximum allowed target master guide count.
 pub const MAX_MASTER_GUIDE_COUNT: usize = 605;
+/// Maximum allowed resampled vertices per master guide.
+pub const MAX_POINTS_PER_GUIDE: usize = 256;
+/// Maximum allowed control knots per master guide.
+pub const MAX_CONTROL_KNOT_COUNT: usize = 128;
+/// Maximum allowed child strands emitted per master guide.
+pub const MAX_CHILDREN_PER_GUIDE: usize = 64;
 
 /// Errors produced during guide or child strand generation.
 #[derive(Debug, Error, PartialEq)]
@@ -32,6 +38,8 @@ pub enum GuideError {
     InvalidLength(f32),
     #[error("solid hair mesh index {index} out of bounds for vertex count {vertex_count}")]
     SolidMeshIndexOutOfBounds { index: u32, vertex_count: usize },
+    #[error("guide parameter '{field}' is out of range or non-finite: {value}")]
+    InvalidParam { field: &'static str, value: f32 },
 }
 
 /// Optional solid sculpted hair mesh used to bound and steer master guides.
@@ -70,8 +78,16 @@ impl SolidHairMesh {
     pub fn synthetic_shell(scalp: &ScalpProxy, shell_thickness: f32, drape_length: f32) -> Self {
         let rings = 12usize;
         let segs = 20usize;
-        let thickness = shell_thickness.max(0.015);
-        let drape = drape_length.max(0.08);
+        let thickness = if shell_thickness.is_finite() {
+            shell_thickness.max(0.015)
+        } else {
+            0.015
+        };
+        let drape = if drape_length.is_finite() {
+            drape_length.max(0.08)
+        } else {
+            0.08
+        };
         let mut vertices = Vec::with_capacity((rings + 1) * (segs + 1));
         for r in 0..=rings {
             let v = r as f32 / rings as f32;
@@ -165,17 +181,56 @@ impl GuideConfig {
         if !(MIN_MASTER_GUIDE_COUNT..=MAX_MASTER_GUIDE_COUNT).contains(&self.master_guide_count) {
             return Err(GuideError::InvalidMasterGuideCount(self.master_guide_count));
         }
-        if self.points_per_guide < 3 {
+        if !(3..=MAX_POINTS_PER_GUIDE).contains(&self.points_per_guide) {
             return Err(GuideError::InvalidSampleCount(self.points_per_guide));
         }
-        if self.control_knot_count < 3 {
+        if !(3..=MAX_CONTROL_KNOT_COUNT).contains(&self.control_knot_count) {
             return Err(GuideError::InvalidSampleCount(self.control_knot_count));
+        }
+        if self.children_per_guide > MAX_CHILDREN_PER_GUIDE {
+            return Err(GuideError::InvalidSampleCount(self.children_per_guide));
         }
         if !self.base_length.is_finite() || self.base_length <= 0.0 {
             return Err(GuideError::InvalidLength(self.base_length));
         }
         if !self.bangs_length.is_finite() || self.bangs_length <= 0.0 {
             return Err(GuideError::InvalidLength(self.bangs_length));
+        }
+        if !self.flyaway_ratio.is_finite() || !(0.0..=1.0).contains(&self.flyaway_ratio) {
+            return Err(GuideError::InvalidParam {
+                field: "flyaway_ratio",
+                value: self.flyaway_ratio,
+            });
+        }
+        if !self.clump_radius.is_finite() || self.clump_radius < 0.0 {
+            return Err(GuideError::InvalidParam {
+                field: "clump_radius",
+                value: self.clump_radius,
+            });
+        }
+        if !self.clump_tightness.is_finite() || !(0.0..=1.0).contains(&self.clump_tightness) {
+            return Err(GuideError::InvalidParam {
+                field: "clump_tightness",
+                value: self.clump_tightness,
+            });
+        }
+        if !self.curl_amplitude.is_finite() || self.curl_amplitude < 0.0 {
+            return Err(GuideError::InvalidParam {
+                field: "curl_amplitude",
+                value: self.curl_amplitude,
+            });
+        }
+        if !self.curl_frequency.is_finite() || self.curl_frequency < 0.0 {
+            return Err(GuideError::InvalidParam {
+                field: "curl_frequency",
+                value: self.curl_frequency,
+            });
+        }
+        if !self.min_clearance.is_finite() || self.min_clearance < 0.0 {
+            return Err(GuideError::InvalidParam {
+                field: "min_clearance",
+                value: self.min_clearance,
+            });
         }
         Ok(())
     }

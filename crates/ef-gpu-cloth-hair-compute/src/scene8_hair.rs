@@ -1,6 +1,6 @@
 //! RTX 4090 Scene 8: Live `wgpu 30.0.2` LSS hair strand dynamics (`lss_hair_strand_step.wgsl`).
 //!
-//! Dispatches 32 hair strands × 8 nodes across 30 frames with Verlet/XPBD root-to-tip
+//! Dispatches 32 hair strands x 8 nodes across 30 frames with Verlet/XPBD root-to-tip
 //! follow-the-leader length projection, scalp capsule collision, specular tangent update,
 //! CPU parity verification, zero NaN/Inf values, and zero leaked bytes via `ef-gpu-arena-verifier`.
 
@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use wgpu::util::DeviceExt;
 
 use crate::error::GpuClothHairError;
-use crate::gpu_ctx::{FNV1A_OFFSET, LiveGpuContext, fnv1a_mix, map_read_all};
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
+
+use crate::gpu_ctx::{LiveGpuContext, map_read_all};
 
 /// Embedded WGSL source for `lss_hair_strand_step.wgsl` from `ef-shader-lab`.
 pub const LSS_HAIR_STRAND_STEP_WGSL: &str =
@@ -272,7 +274,7 @@ pub fn verify_hair_shader_abi() -> Result<(), GpuClothHairError> {
     Ok(())
 }
 
-/// Build the canonical 32-strand × 8-node hair rig and scalp `BodyCapsule` via `ef-cloth-hair-sim`.
+/// Build the canonical 32-strand x 8-node hair rig and scalp `BodyCapsule` via `ef-cloth-hair-sim`.
 pub fn build_canonical_hair_scene() -> Result<(Vec<HairStrand>, BodyCapsule), GpuClothHairError> {
     let uniforms = HairUniformsGpu::canonical();
     let capsule = BodyCapsule {
@@ -340,10 +342,11 @@ pub fn build_canonical_hair_scene() -> Result<(Vec<HairStrand>, BodyCapsule), Gp
 fn strands_to_gpu_nodes(strands: &[HairStrand]) -> Vec<HairNodeGpu> {
     let u = HairUniformsGpu::canonical();
     let n_nodes = HAIR_NODES_PER_STRAND as usize;
-    let mut out = Vec::with_capacity(strands.len() * n_nodes);
+    let denom = n_nodes.saturating_sub(1).max(1) as f32;
+    let mut out = Vec::with_capacity(strands.len().saturating_mul(n_nodes));
     for strand in strands {
         for (i, node) in strand.nodes.iter().enumerate() {
-            let t = i as f32 / (n_nodes - 1) as f32;
+            let t = i as f32 / denom;
             let radius = u.root_radius + (u.tip_radius - u.root_radius) * t;
             out.push(HairNodeGpu {
                 pos: node.pos,
@@ -412,12 +415,23 @@ fn cpu_step_hair_substep(u: HairUniformsGpu, nodes: &mut [HairNodeGpu], capsule:
     let damp = sanitize_f32(u.damping, 0.985).clamp(0.0, 1.0);
     let rest_len = sanitize_f32(u.segment_length, 0.03).max(1.0e-4);
     let alpha_tilde = sanitize_f32(u.stretch_compliance, 0.0).max(0.0) / (dt * dt).max(1.0e-10);
-    let accel = add3(u.gravity, u.wind);
+    let accel = add3(
+        sanitize3(u.gravity, [0.0, -9.81, 0.0]),
+        sanitize3(u.wind, [0.0; 3]),
+    );
+    let collision_margin = sanitize_f32(u.collision_margin, 0.0).max(0.0);
     let root_r = sanitize_f32(u.root_radius, 0.004).max(1.0e-4);
     let tip_r = sanitize_f32(u.tip_radius, 0.001).max(1.0e-4);
+    let n_strands = u.strand_count as usize;
     let n_nodes = u.nodes_per_strand as usize;
+    let Some(total_nodes) = n_strands.checked_mul(n_nodes) else {
+        return;
+    };
+    if n_strands == 0 || n_nodes < 2 || nodes.len() < total_nodes {
+        return;
+    }
 
-    for s in 0..(u.strand_count as usize) {
+    for s in 0..n_strands {
         let base = s * n_nodes;
         let root_pos = clamp3(sanitize3(nodes[base].pos, [0.0; 3]));
         nodes[base].pos = root_pos;
@@ -469,7 +483,7 @@ fn cpu_step_hair_substep(u: HairUniformsGpu, nodes: &mut [HairNodeGpu], capsule:
                     add3(prev_node_pos, mul3(dir, dist - constraint * stiffness)),
                     raw_pos,
                 ));
-                let margin = u.collision_margin + nodes[idx].radius;
+                let margin = collision_margin + nodes[idx].radius;
                 solved = sanitize3(capsule.project_point(target, margin), target);
                 let post_dir = safe_normalize(sub3(solved, prev_node_pos), dir);
                 let post_cand = clamp3(sanitize3(
@@ -509,6 +523,10 @@ pub fn execute_hair_cpu_reference(
     capsule: BodyCapsule,
     frame_count: u32,
 ) -> Vec<HairNodeGpu> {
+    let expected = (HAIR_STRAND_COUNT as usize).saturating_mul(HAIR_NODES_PER_STRAND as usize);
+    if initial.len() < expected {
+        return initial.to_vec();
+    }
     let mut nodes = initial.to_vec();
     let u = HairUniformsGpu::canonical();
     for _ in 0..frame_count {
@@ -522,12 +540,24 @@ pub fn execute_hair_cpu_reference(
 fn nodes_to_diagnostic_frame(nodes: &[HairNodeGpu]) -> Result<RgbaFrame, GpuClothHairError> {
     let w = HAIR_STRAND_COUNT;
     let h = HAIR_NODES_PER_STRAND;
-    let mut pixels = vec![[0_u8, 0, 0, 255]; (w * h) as usize];
+    let expected = (w as usize)
+        .checked_mul(h as usize)
+        .ok_or(GpuClothHairError::InvalidConfig("hair grid overflow"))?;
+    if nodes.len() < expected {
+        return Err(GpuClothHairError::InvalidConfig(
+            "hair node buffer shorter than strand grid",
+        ));
+    }
+    let mut pixels = vec![[0_u8, 0, 0, 255]; expected];
     for s in 0..w {
         for i in 0..h {
             let n = nodes[(s * h + i) as usize];
             let enc = |x: f32, lo: f32, hi: f32| -> u8 {
-                (((x - lo) / (hi - lo)).clamp(0.0, 1.0) * 255.0).round() as u8
+                let span = hi - lo;
+                if !x.is_finite() || !span.is_finite() || span <= 0.0 {
+                    return 0;
+                }
+                (((x - lo) / span).clamp(0.0, 1.0) * 255.0).round() as u8
             };
             pixels[(i * w + s) as usize] = [
                 enc(n.pos[0], -0.6, 0.6),
@@ -554,6 +584,14 @@ fn evaluate_hair_result(
     let u = HairUniformsGpu::canonical();
     let n_strands = HAIR_STRAND_COUNT as usize;
     let n_nodes = HAIR_NODES_PER_STRAND as usize;
+    let expected = n_strands
+        .checked_mul(n_nodes)
+        .ok_or(GpuClothHairError::InvalidConfig("hair grid overflow"))?;
+    if actual.len() != expected || reference.len() != expected || initial.len() != expected {
+        return Err(GpuClothHairError::InvalidConfig(
+            "hair node buffer length mismatch",
+        ));
+    }
 
     let mut non_finite_count = 0_u32;
     let mut max_cpu_parity_err = 0.0_f32;
@@ -569,7 +607,7 @@ fn evaluate_hair_result(
         for i in 0..n_nodes {
             let idx = base + i;
             if !actual[idx].all_finite() {
-                non_finite_count += 1;
+                non_finite_count = non_finite_count.saturating_add(1);
                 continue;
             }
             let d = sub3(actual[idx].pos, reference[idx].pos);
@@ -584,11 +622,13 @@ fn evaluate_hair_result(
             } else {
                 let sd = capsule.signed_distance(actual[idx].pos);
                 min_scalp_clearance = min_scalp_clearance.min(sd);
-                let seg = sub3(actual[idx].pos, actual[idx - 1].pos);
-                let err = (dot3(seg, seg).sqrt() - u.segment_length).abs();
-                max_segment_length_error = max_segment_length_error.max(err);
-                sum_seg_err += err;
-                seg_count += 1;
+                if actual[idx - 1].all_finite() {
+                    let seg = sub3(actual[idx].pos, actual[idx - 1].pos);
+                    let err = (dot3(seg, seg).sqrt() - u.segment_length).abs();
+                    max_segment_length_error = max_segment_length_error.max(err);
+                    sum_seg_err += err;
+                    seg_count = seg_count.saturating_add(1);
+                }
             }
         }
     }
@@ -617,21 +657,26 @@ fn evaluate_hair_result(
         },
     )?;
 
-    let mut hash = FNV1A_OFFSET;
-    fnv1a_mix(&mut hash, &frame_count.to_le_bytes());
-    fnv1a_mix(&mut hash, &fnv1a_frame_hash(&act_frame).to_le_bytes());
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &frame_count.to_le_bytes());
+    hash = fnv1a_64_update(hash, &fnv1a_frame_hash(&act_frame).to_le_bytes());
     for n in actual {
         for c in n.pos {
-            fnv1a_mix(&mut hash, &c.to_bits().to_le_bytes());
+            hash = fnv1a_64_update(hash, &c.to_bits().to_le_bytes());
         }
     }
 
     let passed = non_finite_count == 0
         && leaked_bytes == 0
+        && pinned_root_drift.is_finite()
         && pinned_root_drift == 0.0
+        && max_cpu_parity_err.is_finite()
         && max_cpu_parity_err <= 2.5e-3
+        && max_segment_length_error.is_finite()
         && max_segment_length_error <= 0.02
+        && mean_segment_length_error.is_finite()
         && min_scalp_clearance >= -1.0e-3
+        && max_tangent_norm_err.is_finite()
         && max_tangent_norm_err <= 1.0e-3
         && diff.passed;
 
@@ -823,7 +868,16 @@ pub(crate) fn run_scene8_on_gpu(
         ],
     });
 
-    let dispatch_x = HAIR_STRAND_COUNT.div_ceil(HAIR_WORKGROUP_SIZE);
+    let dispatch_x = crate::workgroup_dispatch_and_strand_bounds::checked_workgroup_dispatch_pure(
+        HAIR_STRAND_COUNT,
+        HAIR_WORKGROUP_SIZE,
+    )
+    .map_err(|_err| GpuClothHairError::InvalidConfig("hair dispatch exceeds WebGPU limit"))?;
+    let _hair_buf_cap = crate::workgroup_dispatch_and_strand_bounds::checked_hair_buffer_bytes(
+        HAIR_STRAND_COUNT,
+        HAIR_NODES_PER_STRAND,
+    )
+    .map_err(|_err| GpuClothHairError::InvalidConfig("hair buffer budget exceeded"))?;
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("ef-scene8-hair-encoder"),
     });

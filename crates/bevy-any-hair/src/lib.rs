@@ -23,13 +23,15 @@ pub mod formal_proofs;
 pub mod guides;
 pub mod math;
 pub mod scalp;
+pub mod strand_stability_and_budget;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use cards::{
     CardError, HairAtlasBuffers, HairAtlasConfig, HairCardConfig, HairCardLodSet, HairCardMesh,
-    HairCardVertex, LodTier, RgbaImage, bake_procedural_atlas, generate_hair_card_lods,
+    HairCardVertex, LodTier, MAX_STRANDS_PER_COLUMN, RgbaImage, bake_procedural_atlas,
+    generate_hair_card_lods,
 };
 pub use export::{
     AtlasManifestEntry, ExportError, GroomManifest, LodManifestEntry, build_groom_manifest,
@@ -42,14 +44,31 @@ pub use flow_field::{
 pub use formal_proofs::ANY_HAIR_KANI_HARNESS_COUNT;
 pub use guides::{
     ChildStrand, DEFAULT_MASTER_GUIDE_COUNT, GroomStrands, GuideConfig, GuideError,
-    MAX_MASTER_GUIDE_COUNT, MIN_MASTER_GUIDE_COUNT, MasterGuide, SolidHairMesh,
-    compute_xpbd_bind_u, compute_xpbd_surface_hold, eval_catmull_rom, eval_natural_cubic_spline,
+    MAX_CHILDREN_PER_GUIDE, MAX_CONTROL_KNOT_COUNT, MAX_MASTER_GUIDE_COUNT, MAX_POINTS_PER_GUIDE,
+    MIN_MASTER_GUIDE_COUNT, MasterGuide, SolidHairMesh, compute_xpbd_bind_u,
+    compute_xpbd_surface_hold, eval_catmull_rom, eval_natural_cubic_spline,
     generate_guides_and_children, max_curvature_step,
 };
-pub use math::{Aabb3, Rng64, Vec2, Vec3, clamp01, fnv1a_64, smoothstep};
+pub use math::{Aabb3, Rng64, Vec2, Vec3, Vec3Ext, clamp01, fnv1a_64, smoothstep};
 pub use scalp::{
     ClearanceQuery, HairlineMask, ScalpBvhNode, ScalpEllipsoid, ScalpError, ScalpProxy,
     ScalpRootSample, sample_scalp_roots,
+};
+pub use strand_stability_and_budget::{
+    COSERAT_STEP_US, COSERAT_TICK_HZ, CapsuleClearanceProjection, CapsuleSegmentUm,
+    CosseratBudgetError, CosseratComplianceConfig, CosseratStrandBudgetConfig,
+    DEFAULT_CAPSULE_CLEARANCE_UM, DEFAULT_LOD0_MAX_DIST_MM, DEFAULT_LOD1_MAX_DIST_MM,
+    DEFAULT_LOD2_MAX_DIST_MM, DEFAULT_MASTER_GUIDE_BUDGET, DEFAULT_SEGMENTS_PER_STRAND,
+    DEFAULT_STRETCH_RATIO_BPS, DEFAULT_SUBSTEPS_PER_TICK, HairLodBudget, HairParticleBudgetCheck,
+    HairSimLodTier, LodDistanceThresholds, MAX_ALLOWED_STRETCH_BPS, MAX_CAPSULE_CLEARANCE_UM,
+    MAX_CAPSULE_RADIUS_UM, MAX_COMPLIANCE_BPS, MAX_GLOBAL_STRAND_BUDGET, MAX_LOD_DISTANCE_MM,
+    MAX_MASTER_GUIDE_BUDGET, MAX_PARTICLES_PER_GROOM, MAX_SEGMENTS_PER_STRAND,
+    MAX_SUBSTEPS_PER_TICK, MIN_CAPSULE_CLEARANCE_UM, MIN_COMPLIANCE_BPS, MIN_MASTER_GUIDE_BUDGET,
+    MIN_SEGMENTS_PER_STRAND, MIN_STRETCH_RATIO_BPS, MIN_SUBSTEPS_PER_TICK, Point3Um,
+    STRAND_STABILITY_KANI_HARNESS_COUNT, cap_strands_for_particle_budget, clamp_capsule_radius_um,
+    clamp_clearance_um, clamp_compliance_bps, clamp_stretch_ratio_bps, clamp_substeps,
+    compute_particle_count, effective_stiffness_bps, enforce_radial_clearance_um,
+    evaluate_capsule_clearance_3d_um, isqrt_u128, point_to_segment_distance_um, substep_dt_us,
 };
 
 /// Top-level error type returned by `build_hair_groom`.

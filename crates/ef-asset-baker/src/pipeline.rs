@@ -10,13 +10,12 @@ use ef_hsr_sets::{CardRarity, PenaconyCardRecord, PlanarSetId, records_for_plana
 use serde::{Deserialize, Serialize};
 
 use crate::error::AssetBakerError;
-use crate::key_art::bake_layered_key_art;
-use crate::voicebox_baker::bake_voicebox_pack;
-use crate::vrm_rig_baker::bake_19bone_vrm_summon_glb;
+use crate::key_art::{MAX_KEY_ART_DIM, bake_layered_key_art};
+use crate::voicebox_baker::{MAX_VOICE_SAMPLE_RATE_HZ, bake_voicebox_pack};
+use crate::vrm_rig_baker::{MAX_VRM_SCALE, bake_19bone_vrm_summon_glb};
 
 const SAMPLE_CARD_LIMIT: usize = 6;
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
+const FNV_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Selection scope controlling how many cards in a planar set are baked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -63,22 +62,32 @@ impl Default for AssetBakeConfig {
 impl AssetBakeConfig {
     /// Validates all numeric bounds before baking starts.
     pub fn validate(&self) -> Result<(), AssetBakerError> {
-        if self.art_width == 0 || self.art_height == 0 {
+        if self.art_width == 0
+            || self.art_height == 0
+            || self.art_width > MAX_KEY_ART_DIM
+            || self.art_height > MAX_KEY_ART_DIM
+        {
             return Err(AssetBakerError::InvalidConfig {
                 reason: format!(
-                    "art dimensions must be > 0, got {}x{}",
+                    "art dimensions must be in 1..={MAX_KEY_ART_DIM}, got {}x{}",
                     self.art_width, self.art_height
                 ),
             });
         }
-        if !self.vrm_scale.is_finite() || self.vrm_scale <= 0.0 {
+        if !self.vrm_scale.is_finite() || self.vrm_scale <= 0.0 || self.vrm_scale > MAX_VRM_SCALE {
             return Err(AssetBakerError::InvalidConfig {
-                reason: format!("vrm_scale must be finite and > 0.0, got {}", self.vrm_scale),
+                reason: format!(
+                    "vrm_scale must be finite in (0.0, {MAX_VRM_SCALE}], got {}",
+                    self.vrm_scale
+                ),
             });
         }
-        if self.sample_rate_hz == 0 {
+        if self.sample_rate_hz == 0 || self.sample_rate_hz > MAX_VOICE_SAMPLE_RATE_HZ {
             return Err(AssetBakerError::InvalidConfig {
-                reason: "sample_rate_hz must be > 0".to_owned(),
+                reason: format!(
+                    "sample_rate_hz must be in 1..={MAX_VOICE_SAMPLE_RATE_HZ}, got {}",
+                    self.sample_rate_hz
+                ),
             });
         }
         Ok(())
@@ -153,12 +162,13 @@ pub fn bake_set_production_assets(
     let mut hosiery_sidecars = 0_usize;
     let mut total_bytes = voicebox_manifest.total_bytes;
     let mut bake_hash = FNV_OFFSET_BASIS;
-    fnv1a_update(&mut bake_hash, set_code.as_bytes());
-    fnv1a_update(&mut bake_hash, &voicebox_manifest.pack_hash.to_le_bytes());
+    bake_hash = ef_core::digest::fnv1a_64_update(bake_hash, set_code.as_bytes());
+    bake_hash =
+        ef_core::digest::fnv1a_64_update(bake_hash, &voicebox_manifest.pack_hash.to_le_bytes());
 
     for input in &inputs {
         let safe_id = sanitize_card_id(input.spec.id.as_str());
-        fnv1a_update(&mut bake_hash, safe_id.as_bytes());
+        bake_hash = ef_core::digest::fnv1a_64_update(bake_hash, safe_id.as_bytes());
 
         // 1. Multi-layer key-art PNGs + PBR foil maps + Craft plans.
         let art = bake_layered_key_art(input, cfg.art_width, cfg.art_height)?;
@@ -186,7 +196,7 @@ pub fn bake_set_production_assets(
             art.metallic_png.as_slice(),
             plans_json.as_slice(),
         ] {
-            fnv1a_update(&mut bake_hash, chunk);
+            bake_hash = ef_core::digest::fnv1a_64_update(bake_hash, chunk);
             total_bytes = total_bytes.saturating_add(chunk.len() as u64);
         }
 
@@ -206,8 +216,8 @@ pub fn bake_set_production_assets(
                 })?;
             write_bytes(out_dir, &capsules_rel, &capsules_json)?;
 
-            fnv1a_update(&mut bake_hash, &rig.glb_bytes);
-            fnv1a_update(&mut bake_hash, &capsules_json);
+            bake_hash = ef_core::digest::fnv1a_64_update(bake_hash, &rig.glb_bytes);
+            bake_hash = ef_core::digest::fnv1a_64_update(bake_hash, &capsules_json);
             total_bytes = total_bytes
                 .saturating_add(rig.glb_bytes.len() as u64)
                 .saturating_add(capsules_json.len() as u64);
@@ -225,7 +235,7 @@ pub fn bake_set_production_assets(
                     }
                 })?;
                 write_bytes(out_dir, &hosiery_rel, &hosiery_json)?;
-                fnv1a_update(&mut bake_hash, &hosiery_json);
+                bake_hash = ef_core::digest::fnv1a_64_update(bake_hash, &hosiery_json);
                 total_bytes = total_bytes.saturating_add(hosiery_json.len() as u64);
                 hosiery_sidecars += 1;
             }
@@ -271,11 +281,4 @@ fn write_bytes(out_dir: &Path, rel_path: &str, bytes: &[u8]) -> Result<(), Asset
         path: rel_path.to_owned(),
         source,
     })
-}
-
-fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
-    for &byte in bytes {
-        *hash ^= u64::from(byte);
-        *hash = hash.wrapping_mul(FNV_PRIME);
-    }
 }

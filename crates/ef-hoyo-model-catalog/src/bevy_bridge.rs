@@ -199,10 +199,12 @@ pub fn build_rig_blueprint_with_options(
     for (v_idx, v) in model.vertices.iter().enumerate() {
         positions.push(convert_vec3(v.position, space));
         normals.push(convert_vec3(v.normal, space));
-        uvs.push(v.uv);
+        uvs.push(sanitize_finite_vec2(v.uv));
 
         for (slot, dst) in additional_uvs.iter_mut().enumerate() {
-            dst.push(v.additional_uvs.get(slot).copied().unwrap_or([0.0; 4]));
+            dst.push(sanitize_finite_vec4(
+                v.additional_uvs.get(slot).copied().unwrap_or([0.0; 4]),
+            ));
         }
 
         let (ji, jw, maybe_sdef) = normalize_weights(&v.weight_deform, bone_count);
@@ -307,18 +309,18 @@ pub fn build_rig_blueprint_with_options(
         .map(|(index, rb)| {
             let shape = match rb.shape {
                 RigidBodyShape::Sphere => ColliderShapeBlueprint::Sphere {
-                    radius: rb.size[0].max(0.0),
+                    radius: sanitize_nonneg(rb.size[0]),
                 },
                 RigidBodyShape::Box => ColliderShapeBlueprint::Box {
                     half_extents: [
-                        rb.size[0].max(0.0),
-                        rb.size[1].max(0.0),
-                        rb.size[2].max(0.0),
+                        sanitize_nonneg(rb.size[0]),
+                        sanitize_nonneg(rb.size[1]),
+                        sanitize_nonneg(rb.size[2]),
                     ],
                 },
                 RigidBodyShape::Capsule => ColliderShapeBlueprint::Capsule {
-                    radius: rb.size[0].max(0.0),
-                    half_height: (rb.size[1] * 0.5).max(0.0),
+                    radius: sanitize_nonneg(rb.size[0]),
+                    half_height: sanitize_nonneg(rb.size[1] * 0.5),
                 },
             };
 
@@ -332,11 +334,11 @@ pub fn build_rig_blueprint_with_options(
                 shape,
                 position: convert_vec3(rb.position, space),
                 rotation_euler: convert_euler(rb.rotation, space),
-                mass: rb.mass,
-                linear_damping: rb.linear_damping,
-                angular_damping: rb.angular_damping,
-                restitution: rb.restitution,
-                friction: rb.friction,
+                mass: sanitize_nonneg(rb.mass),
+                linear_damping: sanitize_nonneg(rb.linear_damping),
+                angular_damping: sanitize_nonneg(rb.angular_damping),
+                restitution: sanitize_nonneg(rb.restitution),
+                friction: sanitize_nonneg(rb.friction),
                 mode: rb.mode,
                 tags: extraction.rigid_bodies[index].tags.clone(),
             }
@@ -365,8 +367,8 @@ pub fn build_rig_blueprint_with_options(
                 linear_upper,
                 angular_lower,
                 angular_upper,
-                spring_linear_stiffness: j.spring_translation,
-                spring_angular_stiffness: j.spring_rotation,
+                spring_linear_stiffness: sanitize_nonneg_vec3(j.spring_translation),
+                spring_angular_stiffness: sanitize_nonneg_vec3(j.spring_rotation),
             }
         })
         .collect();
@@ -393,17 +395,52 @@ pub fn build_rig_blueprint_with_options(
     })
 }
 
+const fn sanitize_finite(x: f32) -> f32 {
+    if x.is_finite() { x } else { 0.0 }
+}
+
+const fn sanitize_finite_vec2(v: [f32; 2]) -> [f32; 2] {
+    [sanitize_finite(v[0]), sanitize_finite(v[1])]
+}
+
+const fn sanitize_finite_vec3(v: [f32; 3]) -> [f32; 3] {
+    [
+        sanitize_finite(v[0]),
+        sanitize_finite(v[1]),
+        sanitize_finite(v[2]),
+    ]
+}
+
+const fn sanitize_finite_vec4(v: [f32; 4]) -> [f32; 4] {
+    [
+        sanitize_finite(v[0]),
+        sanitize_finite(v[1]),
+        sanitize_finite(v[2]),
+        sanitize_finite(v[3]),
+    ]
+}
+
+const fn sanitize_nonneg_vec3(v: [f32; 3]) -> [f32; 3] {
+    [
+        sanitize_nonneg(v[0]),
+        sanitize_nonneg(v[1]),
+        sanitize_nonneg(v[2]),
+    ]
+}
+
 const fn convert_vec3(v: [f32; 3], space: CoordinateSpace) -> [f32; 3] {
+    let s = sanitize_finite_vec3(v);
     match space {
-        CoordinateSpace::PmxLeftHanded => v,
-        CoordinateSpace::BevyRightHanded => [v[0], v[1], -v[2]],
+        CoordinateSpace::PmxLeftHanded => s,
+        CoordinateSpace::BevyRightHanded => [s[0], s[1], -s[2]],
     }
 }
 
 const fn convert_euler(r: [f32; 3], space: CoordinateSpace) -> [f32; 3] {
+    let s = sanitize_finite_vec3(r);
     match space {
-        CoordinateSpace::PmxLeftHanded => r,
-        CoordinateSpace::BevyRightHanded => [-r[0], -r[1], r[2]],
+        CoordinateSpace::PmxLeftHanded => s,
+        CoordinateSpace::BevyRightHanded => [-s[0], -s[1], s[2]],
     }
 }
 
@@ -412,12 +449,11 @@ fn convert_limits(
     upper: [f32; 3],
     space: CoordinateSpace,
 ) -> ([f32; 3], [f32; 3]) {
+    let lo = sanitize_finite_vec3(lower);
+    let hi = sanitize_finite_vec3(upper);
     match space {
-        CoordinateSpace::PmxLeftHanded => (lower, upper),
-        CoordinateSpace::BevyRightHanded => (
-            [lower[0], lower[1], -upper[2]],
-            [upper[0], upper[1], -lower[2]],
-        ),
+        CoordinateSpace::PmxLeftHanded => (lo, hi),
+        CoordinateSpace::BevyRightHanded => ([lo[0], lo[1], -hi[2]], [hi[0], hi[1], -lo[2]]),
     }
 }
 
@@ -432,8 +468,12 @@ fn clamp_bone_index(bone: Option<u32>, bone_count: usize) -> u16 {
     u16::try_from(clamped).unwrap_or(0)
 }
 
+const fn sanitize_nonneg(x: f32) -> f32 {
+    if x.is_finite() && x > 0.0 { x } else { 0.0 }
+}
+
 fn sanitize_weight(w: f32) -> f32 {
-    if w.is_finite() && w > 0.0 { w } else { 0.0 }
+    sanitize_nonneg(w)
 }
 
 type SdefTriple = ([f32; 3], [f32; 3], [f32; 3]);
@@ -502,18 +542,17 @@ fn normalize_weights(
         ),
     };
 
-    let sum: f32 = raw_weights.iter().sum();
-    if sum <= f32::EPSILON {
+    let sum: f64 = raw_weights.iter().map(|&w| f64::from(w)).sum();
+    if !sum.is_finite() || sum <= f64::from(f32::EPSILON) {
         ([raw_indices[0], 0, 0, 0], [1.0, 0.0, 0.0, 0.0], sdef)
     } else {
-        let inv = 1.0 / sum;
         (
             raw_indices,
             [
-                raw_weights[0] * inv,
-                raw_weights[1] * inv,
-                raw_weights[2] * inv,
-                raw_weights[3] * inv,
+                (f64::from(raw_weights[0]) / sum) as f32,
+                (f64::from(raw_weights[1]) / sum) as f32,
+                (f64::from(raw_weights[2]) / sum) as f32,
+                (f64::from(raw_weights[3]) / sum) as f32,
             ],
             sdef,
         )

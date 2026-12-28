@@ -21,6 +21,24 @@ pub const MAX_REFLECTION_BOUNCES: usize = 4;
 /// Hard upper bound on retained early reflection taps per emitter.
 pub const MAX_EARLY_REFLECTION_TAPS: usize = 16;
 
+/// Hard upper bound on rays in the occlusion cone.
+pub const MAX_OCCLUSION_CONE_RAYS: usize = 128;
+
+/// Hard upper bound on intersections retained per occlusion cone ray.
+pub const MAX_OCCLUSION_HITS_PER_RAY: usize = 64;
+
+/// Hard upper bound on sphere rays cast for early reflections.
+pub const MAX_REFLECTION_RAYS: usize = 1_024;
+
+/// Hard upper bound on sphere rays cast for listener room estimation.
+pub const MAX_ROOM_PROBE_RAYS: usize = 1_024;
+
+/// Hard upper bound on surface hits returned per frame.
+pub const MAX_SURFACE_HITS: usize = 256;
+
+/// Hard upper bound on acoustic trace and room-probe distances in meters.
+pub const MAX_TRACE_DISTANCE_M: f32 = 100_000.0;
+
 /// Minimum clamped reverberation time (seconds).
 pub const MIN_RT60_S: f32 = 0.05;
 
@@ -188,9 +206,24 @@ impl Default for AcousticConfig {
 impl AcousticConfig {
     /// Validates config bounds and returns an error if degenerate.
     pub fn validate(&self) -> Result<(), AcousticError> {
-        if self.occlusion_cone_rays == 0 {
+        if self.occlusion_cone_rays == 0 || self.occlusion_cone_rays > MAX_OCCLUSION_CONE_RAYS {
             return Err(AcousticError::InvalidConfig(
-                "occlusion_cone_rays must be >= 1",
+                "occlusion_cone_rays must be in 1..=128",
+            ));
+        }
+        if !self.occlusion_cone_radius_m.is_finite() || self.occlusion_cone_radius_m < 0.0 {
+            return Err(AcousticError::InvalidConfig(
+                "occlusion_cone_radius_m must be non-negative and finite",
+            ));
+        }
+        if self.max_occlusion_hits_per_ray > MAX_OCCLUSION_HITS_PER_RAY {
+            return Err(AcousticError::InvalidConfig(
+                "max_occlusion_hits_per_ray must be <= 64",
+            ));
+        }
+        if self.reflection_rays > MAX_REFLECTION_RAYS {
+            return Err(AcousticError::InvalidConfig(
+                "reflection_rays must be <= 1024",
             ));
         }
         if self.max_bounces > MAX_REFLECTION_BOUNCES {
@@ -199,14 +232,40 @@ impl AcousticConfig {
         if self.max_early_taps > MAX_EARLY_REFLECTION_TAPS {
             return Err(AcousticError::InvalidConfig("max_early_taps must be <= 16"));
         }
+        if self.room_probe_rays > MAX_ROOM_PROBE_RAYS {
+            return Err(AcousticError::InvalidConfig(
+                "room_probe_rays must be <= 1024",
+            ));
+        }
+        if !self.surface_hit_threshold.is_finite() || self.surface_hit_threshold < 0.0 {
+            return Err(AcousticError::InvalidConfig(
+                "surface_hit_threshold must be non-negative and finite",
+            ));
+        }
+        if self.max_surface_hits > MAX_SURFACE_HITS {
+            return Err(AcousticError::InvalidConfig(
+                "max_surface_hits must be <= 256",
+            ));
+        }
         if !self.reference_distance_m.is_finite() || self.reference_distance_m <= 0.0 {
             return Err(AcousticError::InvalidConfig(
                 "reference_distance_m must be positive and finite",
             ));
         }
-        if !self.room_probe_max_dist_m.is_finite() || self.room_probe_max_dist_m <= 0.0 {
+        if !self.max_distance_m.is_finite()
+            || self.max_distance_m <= 0.0
+            || self.max_distance_m > MAX_TRACE_DISTANCE_M
+        {
             return Err(AcousticError::InvalidConfig(
-                "room_probe_max_dist_m must be positive and finite",
+                "max_distance_m must be finite and in (0.0, 100000.0]",
+            ));
+        }
+        if !self.room_probe_max_dist_m.is_finite()
+            || self.room_probe_max_dist_m <= 0.0
+            || self.room_probe_max_dist_m > MAX_TRACE_DISTANCE_M
+        {
+            return Err(AcousticError::InvalidConfig(
+                "room_probe_max_dist_m must be finite and in (0.0, 100000.0]",
             ));
         }
         Ok(())
@@ -500,7 +559,7 @@ impl AcousticRaytracer {
             results.push(res);
         }
         all_surface_hits.sort_by(|a, b| b.intensity.total_cmp(&a.intensity));
-        all_surface_hits.truncate(self.config.max_surface_hits);
+        all_surface_hits.truncate(self.config.max_surface_hits.min(MAX_SURFACE_HITS));
         AcousticFrameResult {
             room,
             emitters: results,
@@ -512,7 +571,7 @@ impl AcousticRaytracer {
     /// absorption, and skybox `outdoor_factor` around `listener_pos`.
     #[must_use]
     pub fn probe_room(&self, scene: &AcousticScene, listener_pos: Vec3) -> RoomAcoustics {
-        let total = self.config.room_probe_rays;
+        let total = self.config.room_probe_rays.min(MAX_ROOM_PROBE_RAYS);
         if total == 0 {
             return RoomAcoustics {
                 room_volume_m3: 0.0,
@@ -525,7 +584,13 @@ impl AcousticRaytracer {
         }
 
         let origin = listener_pos.sanitize();
-        let max_dist = self.config.room_probe_max_dist_m;
+        let max_dist = if self.config.room_probe_max_dist_m.is_finite() {
+            self.config
+                .room_probe_max_dist_m
+                .clamp(0.05, MAX_TRACE_DISTANCE_M)
+        } else {
+            100.0
+        };
         let mut miss_count = 0usize;
         let mut hit_count = 0usize;
         let mut sum_r3 = 0.0_f32;
@@ -622,8 +687,19 @@ impl AcousticRaytracer {
     ) -> EmitterAcousticResult {
         let l_pos = listener.position.sanitize();
         let e_pos = emitter.position.sanitize();
+        let max_dist = if self.config.max_distance_m.is_finite() {
+            self.config.max_distance_m.clamp(0.0, MAX_TRACE_DISTANCE_M)
+        } else {
+            250.0
+        };
         let to_emitter = e_pos - l_pos;
-        let distance_m = to_emitter.length();
+        let raw_distance_m = to_emitter.length();
+        let distance_finite = raw_distance_m.is_finite();
+        let distance_m = if distance_finite {
+            raw_distance_m
+        } else {
+            max_dist
+        };
         let dir_to_emitter = to_emitter.normalize_or(Vec3::FORWARD);
         let source_gain = if emitter.source_gain.is_finite() {
             emitter.source_gain.clamp(0.0, 4.0)
@@ -638,7 +714,7 @@ impl AcousticRaytracer {
             compute_doppler_ratio(e_pos, emitter.velocity, l_pos, listener.velocity);
         let arrival_dir_local = listener.local_direction(dir_to_emitter);
 
-        if distance_m > self.config.max_distance_m {
+        if !distance_finite || distance_m > max_dist {
             return EmitterAcousticResult {
                 source_id: emitter.id,
                 distance_m,
@@ -695,7 +771,7 @@ impl AcousticRaytracer {
         }
 
         surface_hits.sort_by(|a, b| b.intensity.total_cmp(&a.intensity));
-        surface_hits.truncate(self.config.max_surface_hits);
+        surface_hits.truncate(self.config.max_surface_hits.min(MAX_SURFACE_HITS));
 
         EmitterAcousticResult {
             source_id: emitter.id,
@@ -735,7 +811,9 @@ impl AcousticRaytracer {
             ray,
             RAY_BIAS_M,
             (dist - RAY_BIAS_M).max(RAY_BIAS_M),
-            self.config.max_occlusion_hits_per_ray,
+            self.config
+                .max_occlusion_hits_per_ray
+                .min(MAX_OCCLUSION_HITS_PER_RAY),
         );
         if hits.is_empty() {
             return (AcousticBands::ONE, None);
@@ -778,8 +856,15 @@ impl AcousticRaytracer {
         if distance_m <= RAY_BIAS_M * 2.0 {
             return (AcousticBands::ONE, None);
         }
-        let cone_count = self.config.occlusion_cone_rays.max(1);
-        let radius = self.config.occlusion_cone_radius_m.max(0.0);
+        let cone_count = self
+            .config
+            .occlusion_cone_rays
+            .clamp(1, MAX_OCCLUSION_CONE_RAYS);
+        let radius = if self.config.occlusion_cone_radius_m.is_finite() {
+            self.config.occlusion_cone_radius_m.max(0.0)
+        } else {
+            0.0
+        };
         let (tangent, bitangent, _) = build_orthonormal_basis(dir_to_emitter);
 
         let (primary_t, primary_hit) = self.segment_transmission(scene, listener_pos, emitter_pos);
@@ -871,7 +956,7 @@ impl AcousticRaytracer {
         emitter: EmitterPose,
         source_gain: f32,
     ) -> (Vec<EarlyReflectionTap>, Vec<AcousticSurfaceHit>) {
-        let ray_count = self.config.reflection_rays;
+        let ray_count = self.config.reflection_rays.min(MAX_REFLECTION_RAYS);
         let max_bounces = self.config.max_bounces.min(MAX_REFLECTION_BOUNCES);
         let max_taps = self.config.max_early_taps.min(MAX_EARLY_REFLECTION_TAPS);
         if ray_count == 0 || max_bounces == 0 || max_taps == 0 {
@@ -880,7 +965,11 @@ impl AcousticRaytracer {
 
         let l_pos = listener.position.sanitize();
         let e_pos = emitter.position.sanitize();
-        let max_dist = self.config.max_distance_m;
+        let max_dist = if self.config.max_distance_m.is_finite() {
+            self.config.max_distance_m.clamp(0.0, MAX_TRACE_DISTANCE_M)
+        } else {
+            250.0
+        };
 
         let mut taps = Vec::new();
         let mut hits_out = Vec::new();

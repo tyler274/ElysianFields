@@ -7,6 +7,8 @@ pub mod bevy_bridge;
 pub mod catalog;
 pub mod classifier;
 pub mod pmx;
+pub mod pmx_commercial_and_rig_flags;
+pub mod skindentation_and_garter_rig_audit;
 
 pub use bevy_bridge::{
     AvianColliderBlueprint, AvianPhysicsBlueprint, AvianSpringJointBlueprint, BevyRigBlueprint,
@@ -33,4 +35,17 @@ pub use pmx::{
     MorphOffset, MorphPanel, PmxError, PmxGlobals, PmxHeader, PmxLimits, PmxModel, PmxSummary,
     RigidBody, RigidBodyMode, RigidBodyShape, SphereMode, TextEncoding, ToonMode, Vertex,
     WeightDeform, parse_pmx, parse_pmx_with_limits,
+};
+pub use pmx_commercial_and_rig_flags::{
+    CharacterRigArchetype, PMX_LICENSE_GATE_KANI_HARNESS_COUNT, PmxArchetypePreset,
+    PmxDistributionProfile, PmxLicenseResolution, RigCapabilityFlags, archetype_preset,
+    pmx_allows_selection, resolve_pmx_archetype_license,
+};
+pub use skindentation_and_garter_rig_audit::{
+    CommercialReplacementSpec, GarterAnchorSpec, GarterRigAuditReport, GarterRigViolation,
+    JiggleSpringSpec, MAX_GARTER_TENSION_BPS, MAX_SKINDENTATION_UM, MAX_SPRING_DAMPING_BPS,
+    MAX_SPRING_ENERGY_BPS, MAX_SPRING_STIFFNESS_BPS, MIN_COMMERCIAL_PROMPT_LEN,
+    MIN_SPRING_DAMPING_BPS, SKINDENTATION_GARTER_KANI_HARNESS_COUNT,
+    audit_skindentation_and_garter_rig, is_commercial_replacement_parity_ok,
+    is_valid_garter_anchor_pure, is_valid_jiggle_spring_pure, step_damped_spring_energy_bps,
 };

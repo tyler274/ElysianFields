@@ -9,8 +9,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::guides::{MasterGuide, compute_xpbd_bind_u, compute_xpbd_surface_hold};
-use crate::math::{Rng64, Vec3, smoothstep};
+use crate::math::{Rng64, Vec3, Vec3Ext, smoothstep};
 use crate::scalp::ScalpProxy;
+
+/// Maximum procedural hair strands baked per atlas column.
+pub const MAX_STRANDS_PER_COLUMN: usize = 512;
 
 /// Hair-card detail tier guaranteeing `Lod0 >= Lod1 >= Lod2` triangles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -181,6 +184,11 @@ fn build_lod_cards(
     atlas_columns: usize,
     width_scale: f32,
 ) -> HairCardMesh {
+    let safe_width_scale = if width_scale.is_finite() && width_scale > 0.0 {
+        width_scale.min(16.0)
+    } else {
+        1.0
+    };
     let req_clearance = scalp.ellipsoid.min_clearance;
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
@@ -226,13 +234,13 @@ fn build_lod_cards(
             let tangent = avg_tan.normalized_or(Vec3::new(0.0, -1.0, 0.0));
             let outward = scalp.query_clearance(center).normal;
             // Ribbon faces outward away from the scalp; side axis lies tangent to head.
-            let mut side = outward.cross(tangent).normalized_or(Vec3::UNIT_X);
+            let mut side = outward.cross(tangent).normalized_or(Vec3::X);
             if side.len_sq() <= 1.0e-6 {
                 side = tangent.orthonormal_basis().0;
             }
             let face_normal = tangent.cross(side).normalized_or(outward);
 
-            let half_w = (avg_width * inv * 0.5 * width_scale).max(0.0025);
+            let half_w = (avg_width * inv * 0.5 * safe_width_scale).max(0.0025);
             let left_pos =
                 scalp.enforce_point_clearance(center.sub(side.scale(half_w)), req_clearance);
             let right_pos =
@@ -288,22 +296,31 @@ fn build_lod_cards(
 }
 
 fn sample_guide_at(guide: &MasterGuide, t: f32) -> (Vec3, Vec3, f32) {
+    let default_tan = Vec3::new(0.0, -1.0, 0.0);
     let n = guide.points.len();
     if n == 0 {
-        return (Vec3::ZERO, Vec3::new(0.0, -1.0, 0.0), 0.005);
+        return (Vec3::ZERO, default_tan, 0.005);
     }
     if n == 1 {
-        return (guide.points[0], guide.tangents[0], guide.widths[0]);
+        let t0 = guide.tangents.first().copied().unwrap_or(default_tan);
+        let w0 = guide.widths.first().copied().unwrap_or(0.005);
+        return (guide.points[0], t0, w0);
     }
-    let u = t.clamp(0.0, 1.0) * (n - 1) as f32;
+    let u = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    } * (n - 1) as f32;
     let i0 = (u.floor() as usize).min(n - 2);
     let i1 = i0 + 1;
     let frac = (u - i0 as f32).clamp(0.0, 1.0);
     let p = guide.points[i0].lerp(guide.points[i1], frac);
-    let tan = guide.tangents[i0]
-        .lerp(guide.tangents[i1], frac)
-        .normalized_or(Vec3::new(0.0, -1.0, 0.0));
-    let w = guide.widths[i0] + (guide.widths[i1] - guide.widths[i0]) * frac;
+    let t0 = guide.tangents.get(i0).copied().unwrap_or(default_tan);
+    let t1 = guide.tangents.get(i1).copied().unwrap_or(t0);
+    let tan = t0.lerp(t1, frac).normalized_or(default_tan);
+    let w0 = guide.widths.get(i0).copied().unwrap_or(0.005);
+    let w1 = guide.widths.get(i1).copied().unwrap_or(w0);
+    let w = w0 + (w1 - w0) * frac;
     (p, tan, w)
 }
 
@@ -441,8 +458,8 @@ pub fn bake_procedural_atlas(config: &HairAtlasConfig) -> Result<HairAtlasBuffer
             2 => 0.70,
             _ => 0.55,
         };
-        let strand_count =
-            ((config.strands_per_column as f32 * density_scale).round() as usize).max(4);
+        let capped_strands = config.strands_per_column.min(MAX_STRANDS_PER_COLUMN);
+        let strand_count = ((capped_strands as f32 * density_scale).round() as usize).max(4);
         let wave_amp_px = (col as f32 * 0.015 + 0.018) * (x1.saturating_sub(x0) as f32);
 
         for s in 0..strand_count {

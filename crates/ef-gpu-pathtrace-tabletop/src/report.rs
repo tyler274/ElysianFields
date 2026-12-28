@@ -104,7 +104,7 @@ pub fn run_gpu_pathtrace_tabletop_showcase_with_mode(
     }
 }
 
-/// Run the canonical 256×256 RTX 4090 Scene 9 & 10 showcase with automatic GPU/fallback selection.
+/// Run the canonical 256x256 RTX 4090 Scene 9 & 10 showcase with automatic GPU/fallback selection.
 #[must_use]
 pub fn run_gpu_pathtrace_tabletop_showcase() -> GpuPathtraceTabletopReport {
     run_gpu_pathtrace_tabletop_showcase_with_mode(
@@ -114,7 +114,7 @@ pub fn run_gpu_pathtrace_tabletop_showcase() -> GpuPathtraceTabletopReport {
     )
 }
 
-/// Run the canonical 256×256 showcase and serialize the report as pretty JSON.
+/// Run the canonical 256x256 showcase and serialize the report as pretty JSON.
 pub fn run_gpu_pathtrace_tabletop_showcase_json() -> Result<String, PathtraceTabletopError> {
     let report = run_gpu_pathtrace_tabletop_showcase();
     Ok(serde_json::to_string_pretty(&report)?)

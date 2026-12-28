@@ -46,9 +46,10 @@ pub use spatial_binaural_room_bounds::{
 pub use tracer::{
     AcousticConfig, AcousticError, AcousticFrameResult, AcousticRaytracer, AcousticSurfaceHit,
     EarlyReflectionTap, EmitterAcousticResult, EmitterPose, ListenerPose,
-    MAX_EARLY_REFLECTION_TAPS, MAX_MUFFLE_CUTOFF_HZ, MAX_REFLECTION_BOUNCES, MAX_RT60_S,
-    MIN_MUFFLE_CUTOFF_HZ, MIN_RT60_S, RoomAcoustics, SPEED_OF_SOUND_MPS, compute_air_absorption,
-    compute_distance_gain, compute_doppler_ratio, compute_eyring_rt60_band,
-    compute_muffle_cutoff_from_loss, compute_muffle_cutoff_hz, compute_outdoor_factor,
-    compute_propagation_delay_s,
+    MAX_EARLY_REFLECTION_TAPS, MAX_MUFFLE_CUTOFF_HZ, MAX_OCCLUSION_CONE_RAYS,
+    MAX_OCCLUSION_HITS_PER_RAY, MAX_REFLECTION_BOUNCES, MAX_REFLECTION_RAYS, MAX_ROOM_PROBE_RAYS,
+    MAX_RT60_S, MAX_SURFACE_HITS, MAX_TRACE_DISTANCE_M, MIN_MUFFLE_CUTOFF_HZ, MIN_RT60_S,
+    RoomAcoustics, SPEED_OF_SOUND_MPS, compute_air_absorption, compute_distance_gain,
+    compute_doppler_ratio, compute_eyring_rt60_band, compute_muffle_cutoff_from_loss,
+    compute_muffle_cutoff_hz, compute_outdoor_factor, compute_propagation_delay_s,
 };
