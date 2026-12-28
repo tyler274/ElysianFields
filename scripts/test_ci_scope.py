@@ -179,20 +179,37 @@ class TouchedCratesTests(unittest.TestCase):
         )
         self.assertEqual(flags, "-p ef-boundaries -p ef-clinic-client -p ef-harness")
 
-    def test_pr_shared_fanout_crate_runs_full_workspace(self) -> None:
-        for shared in (
-            "crates/ef-core/src/lib.rs",
-            "crates/ef-ui-catalog/src/lib.rs",
-            "crates/ef-clinic-domain/src/auth.rs",
-            "crates/ef-mobile-domain/src/lib.rs",
-            "crates/elysian-smoke/src/lib.rs",
+    def test_pr_shared_fanout_crate_expands_reverse_dependents(self) -> None:
+        for shared_dir, pkg_name in (
+            ("crates/ef-core/src/lib.rs", "ef-core"),
+            ("crates/ef-ui-catalog/src/lib.rs", "ef-ui-catalog"),
+            ("crates/ef-clinic-domain/src/auth.rs", "ef-clinic-domain"),
+            ("crates/ef-mobile-domain/src/lib.rs", "ef-mobile-domain"),
+            ("crates/elysian-smoke/src/lib.rs", "elysian-smoke"),
         ):
+            expected = ci_scope.reverse_workspace_dependents({pkg_name}, REPO_ROOT)
+            assert expected is not None
+            expected_with_bounds = expected | {"ef-boundaries"}
             flags = ci_scope.compute_touched_crates(
-                [shared],
+                [shared_dir],
                 event_name="pull_request",
                 workspace_root=REPO_ROOT,
             )
-            self.assertEqual(flags, "", f"expected full workspace for {shared}")
+            self.assertEqual(
+                flags,
+                " ".join(f"-p {name}" for name in sorted(expected_with_bounds)),
+                f"expected exact reverse closure for {shared_dir}",
+            )
+            # Without workspace_root, shared fanout crates fail closed to full workspace.
+            self.assertEqual(
+                ci_scope.compute_touched_crates(
+                    [shared_dir],
+                    event_name="pull_request",
+                    workspace_root=None,
+                ),
+                "",
+                f"expected full workspace fallback without workspace_root for {shared_dir}",
+            )
 
     def test_pr_root_manifest_or_main_push_runs_full_workspace(self) -> None:
         self.assertEqual(
@@ -790,7 +807,8 @@ class PathLocalManifestTests(unittest.TestCase):
             )
             (root / "Cargo.toml").write_text(head_toml, encoding="utf-8")
 
-            # Indirect: ef-leaf is a reverse dependency of ef-core (SHARED_FANOUT_CRATES).
+            # Indirect: ef-leaf is a reverse dependency of ef-core (SHARED_FANOUT_CRATES);
+            # expand to full reverse transitive closure + ef-boundaries.
             self.assertEqual(
                 ci_scope.compute_touched_crates(
                     ["Cargo.toml", "crates/ef-leaf/src/lib.rs"],
@@ -799,7 +817,7 @@ class PathLocalManifestTests(unittest.TestCase):
                     base_cargo_toml=base_toml,
                     head_cargo_toml=head_toml,
                 ),
-                "",
+                "-p ef-boundaries -p ef-core -p ef-leaf -p ef-new",
             )
 
             # Direct: modifying a SHARED_FANOUT_CRATES entry in Cargo.toml or Cargo.lock fails closed.
