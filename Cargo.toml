@@ -423,6 +423,35 @@ ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
 ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
 ef-gemology-catalog = { path = "crates/ef-gemology-catalog" }
 
+# Hoisted external crates locked in Cargo.lock (exact origin/main versions).
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+approx = "0.5.1"
+bitflags = "2.13.2"
+blake3 = "1.8.8"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+console_error_panic_hook = "0.1.7"
+fontique = { version = "0.11.1", default-features = false, features = ["fontconfig-dlopen"] }
+glam = "0.33.12"
+hashbrown = "0.17.2"
+indexmap = "2.14.2"
+itertools = "0.15.0"
+num-traits = "0.2.19"
+ordered-float = "5.5.1"
+parry3d = "0.31.1"
+petgraph = "0.8.3"
+rand = "0.10.4"
+rayon = "1.12.0"
+rustc-hash = "2.1.3"
+slotmap = "1.1.1"
+smallvec = "1.16.6"
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "=0.3.107", features = ["Document", "Element", "Window", "console"] }
+winit = { version = "0.30.13", default-features = false, features = [
+    "wayland",
+    "wayland-dlopen",
+    "wayland-csd-adwaita-notitle",
+] }
+
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }
 
