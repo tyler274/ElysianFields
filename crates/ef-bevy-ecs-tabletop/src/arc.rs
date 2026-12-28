@@ -15,6 +15,8 @@ use crate::components::{TargetingArcEntity, finite_or_zero};
 pub const DEFAULT_ARC_APEX: f32 = 0.25;
 /// Default number of sampled vertices per targeting arc polyline.
 pub const DEFAULT_ARC_SAMPLES: usize = 24;
+/// Hard upper bound on sampled vertices per targeting arc polyline to prevent OOM.
+pub const MAX_ARC_SAMPLES: usize = 256;
 
 /// Sampled polyline payload for one [`TargetingArcEntity`], ready for `bevy_gizmos` rendering.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,8 +56,8 @@ pub fn arc_control_points(start: Vec3, end: Vec3, apex_height: f32) -> [Vec3; 4]
         0.0
     };
     let handle_lift = Vec3::Y * (safe_apex * (4.0 / 3.0));
-    let p1 = p0.lerp(p3, 1.0 / 3.0) + handle_lift;
-    let p2 = p0.lerp(p3, 2.0 / 3.0) + handle_lift;
+    let p1 = finite_or_zero(p0.lerp(p3, 1.0 / 3.0) + handle_lift);
+    let p2 = finite_or_zero(p0.lerp(p3, 2.0 / 3.0) + handle_lift);
     [p0, p1, p2, p3]
 }
 
@@ -70,11 +72,12 @@ pub fn sample_cubic_bezier_arc(
     apex_height: f32,
     samples: usize,
 ) -> Vec<Vec3> {
-    if samples == 0 {
+    let capped_samples = samples.min(MAX_ARC_SAMPLES);
+    if capped_samples == 0 {
         return Vec::new();
     }
     let p0 = finite_or_zero(start);
-    if samples == 1 {
+    if capped_samples == 1 {
         return vec![p0];
     }
     let p3 = finite_or_zero(end);
@@ -84,17 +87,17 @@ pub fn sample_cubic_bezier_arc(
         return vec![p0, p3];
     };
 
-    let denom = (samples - 1) as f32;
-    (0..samples)
+    let denom = (capped_samples - 1) as f32;
+    (0..capped_samples)
         .map(|idx| {
             if idx == 0 {
                 return p0;
             }
-            if idx == samples - 1 {
+            if idx == capped_samples - 1 {
                 return p3;
             }
             let t = idx as f32 / denom;
-            curve.position(t)
+            finite_or_zero(curve.position(t))
         })
         .collect()
 }
@@ -126,12 +129,20 @@ pub fn sync_targeting_arcs(
 
         if let Ok(source_tf) = transforms.get(arc.source) {
             arc.start = finite_or_zero(source_tf.translation);
+        } else {
+            arc.start = finite_or_zero(arc.start);
         }
         if let Some(target) = arc.target
             && let Ok(target_tf) = transforms.get(target)
         {
             arc.end = finite_or_zero(target_tf.translation);
+        } else {
+            arc.end = finite_or_zero(arc.end);
         }
+        if !arc.apex_height.is_finite() {
+            arc.apex_height = 0.0;
+        }
+        arc.sample_count = arc.sample_count.min(MAX_ARC_SAMPLES);
 
         let points = sample_cubic_bezier_arc(arc.start, arc.end, arc.apex_height, arc.sample_count);
         samples.arcs.insert(

@@ -33,6 +33,7 @@ use crate::events::{
     on_card_drag_started, on_card_dropped_on_target, on_card_hovered,
 };
 use crate::states::{TabletopScreenState, TurnStepState};
+use crate::tabletop_pool_and_batch_sync_bounds::MAX_TABLETOP_ENTITY_CAP;
 
 /// Fixed deterministic simulation timestep resource used by headless physics integration.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
@@ -144,18 +145,31 @@ pub fn step_card_physics_and_transforms(
     for (mut transform, mut physics, tap_state) in &mut query {
         physics.target_rotation = tap_state.target_rotation();
         physics.step(dt);
+        if !transform.translation.x.is_finite() {
+            transform.translation.x = 0.0;
+        }
         if physics.current_height.is_finite() {
             transform.translation.y = physics.current_height;
+        } else if !transform.translation.y.is_finite() {
+            transform.translation.y = 0.0;
+        }
+        if !transform.translation.z.is_finite() {
+            transform.translation.z = 0.0;
+        }
+        if !transform.scale.is_finite() {
+            transform.scale = Vec3::ONE;
         }
         let current_rot = normalize_or_identity(transform.rotation);
         let target_rot = normalize_or_identity(physics.target_rotation);
         if alpha > 0.0 {
-            let next_rot = current_rot.slerp(target_rot, alpha).normalize();
+            let next_rot = normalize_or_identity(current_rot.slerp(target_rot, alpha));
             transform.rotation = if current_rot.angle_between(target_rot) < 1e-4 {
                 target_rot
             } else {
                 next_rot
             };
+        } else {
+            transform.rotation = current_rot;
         }
     }
 }
@@ -256,7 +270,7 @@ pub fn ingest_redacted_snapshot(world: &mut World, snapshot: &RedactedTableSnaps
             sync_marker::<ManaSourceTag>(world, entity, is_mana_source);
             sync_marker::<TargetableTag>(world, entity, is_targetable);
             updated_index.insert(view.object_id, entity);
-        } else {
+        } else if existing_by_id.len() < MAX_TABLETOP_ENTITY_CAP as usize {
             let mut commands = world.commands();
             let entity = spawn_tabletop_card(
                 &mut commands,
@@ -268,6 +282,7 @@ pub fn ingest_redacted_snapshot(world: &mut World, snapshot: &RedactedTableSnaps
             sync_marker::<CommanderTag>(world, entity, is_commander);
             sync_marker::<ManaSourceTag>(world, entity, is_mana_source);
             sync_marker::<TargetableTag>(world, entity, is_targetable);
+            existing_by_id.insert(view.object_id, entity);
             updated_index.insert(view.object_id, entity);
         }
     }
@@ -345,7 +360,13 @@ pub fn export_ecs_snapshot(world: &mut World) -> EcsTabletopSnapshot {
                 is_commander,
                 is_mana_source,
                 is_targetable,
-                height_tenths_mm: (physics.current_height * 10_000.0).round() as i32,
+                height_tenths_mm: if physics.current_height.is_finite() {
+                    (physics.current_height * 10_000.0)
+                        .round()
+                        .clamp(i32::MIN as f32, i32::MAX as f32) as i32
+                } else {
+                    0
+                },
                 arc_target_object_id: arc_targets.get(&entity).copied(),
             },
         )

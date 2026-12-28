@@ -14,6 +14,9 @@ use ef_hoyo_model_catalog::{PmxError, PmxModel, parse_pmx, sha256_bytes};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+/// Maximum local `.pmx` file size accepted by [`project_pmx_file_to_heightfield`] (64 MiB).
+pub const MAX_PMX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Orthographic camera viewing direction used during depth-buffer projection.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -157,6 +160,11 @@ pub fn project_triangles_to_heightfield(
             "depth_gamma must be positive and finite".to_owned(),
         ));
     }
+    if !config.max_depth_mm.is_finite() || config.max_depth_mm <= 0.0 {
+        return Err(IntaglioProjError::InvalidParam(
+            "max_depth_mm must be positive and finite".to_owned(),
+        ));
+    }
 
     let margin = if config.background_margin_frac.is_finite() {
         config.background_margin_frac.clamp(0.0, 0.40)
@@ -257,6 +265,15 @@ pub fn project_triangles_to_heightfield(
     let avail_w = usable * w_f;
     let avail_h = usable * h_f;
     let scale = (avail_w / span_x).min(avail_h / span_y);
+    if !span_x.is_finite()
+        || !span_y.is_finite()
+        || !center_x.is_finite()
+        || !center_y.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+    {
+        return Err(IntaglioProjError::NoValidTriangles);
+    }
 
     let len = config.width * config.height;
     let mut z_buffer = vec![f32::NEG_INFINITY; len];
@@ -273,6 +290,9 @@ pub fn project_triangles_to_heightfield(
             s[i] = [x, y, pz];
         }
 
+        if !is_finite3(s[0]) || !is_finite3(s[1]) || !is_finite3(s[2]) {
+            continue;
+        }
         let area = edge_fn(s[0], s[1], s[2]);
         if area.abs() <= 1.0e-6 || !area.is_finite() {
             continue;
@@ -401,8 +421,19 @@ pub fn project_pmx_file_to_heightfield(
     path: &Path,
     config: &IntaglioProjectionConfig,
 ) -> Result<IntaglioProjectionReport, IntaglioProjError> {
+    let meta = fs::metadata(path).map_err(|source| IntaglioProjError::Io {
+        path: crate::to_ascii_display(&path.display().to_string()),
+        source,
+    })?;
+    if meta.len() > MAX_PMX_FILE_BYTES {
+        return Err(IntaglioProjError::InvalidParam(format!(
+            "pmx file size {} exceeds limit {} bytes",
+            meta.len(),
+            MAX_PMX_FILE_BYTES
+        )));
+    }
     let bytes = fs::read(path).map_err(|source| IntaglioProjError::Io {
-        path: path.display().to_string(),
+        path: crate::to_ascii_display(&path.display().to_string()),
         source,
     })?;
     let model = parse_pmx(&bytes)?;

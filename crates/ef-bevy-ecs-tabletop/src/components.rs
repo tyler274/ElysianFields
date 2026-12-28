@@ -198,10 +198,10 @@ impl CardEntity {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum TapState {
-    /// Upright (`0°` rotation about the vertical Y axis).
+    /// Upright (`0 deg` rotation about the vertical Y axis).
     #[default]
     Untapped,
-    /// Tapped (`-90°` rotation about the vertical Y axis).
+    /// Tapped (`-90 deg` rotation about the vertical Y axis).
     Tapped,
 }
 
@@ -221,7 +221,7 @@ impl TapState {
         matches!(self, Self::Tapped)
     }
 
-    /// Canonical Y-axis rotation in radians (`0.0` untapped, `-π/2` tapped).
+    /// Canonical Y-axis rotation in radians (`0.0` untapped, `-pi/2` tapped).
     #[must_use]
     pub const fn target_yaw_radians(self) -> f32 {
         match self {
@@ -444,8 +444,30 @@ impl TabletopCardPhysics {
 
     /// Advances the spring-damper height solver by one clamped timestep.
     ///
-    /// Clamps non-positive or non-finite deltas and prevents tunneling below `rest_height - 0.01`.
+    /// Clamps non-positive or non-finite deltas, sanitizes non-finite physics state,
+    /// and prevents tunneling below `rest_height - 0.01`.
     pub fn step(&mut self, raw_dt: f32) {
+        if !self.rest_height.is_finite() {
+            self.rest_height = 0.0;
+        }
+        if !self.hover_lift.is_finite() {
+            self.hover_lift = DEFAULT_HOVER_LIFT;
+        }
+        if !self.target_height.is_finite() {
+            self.target_height = self.rest_height;
+        }
+        if !self.current_height.is_finite() {
+            self.current_height = self.target_height;
+        }
+        if !self.vertical_velocity.is_finite() {
+            self.vertical_velocity = 0.0;
+        }
+        if !self.spring_stiffness.is_finite() || self.spring_stiffness < 0.0 {
+            self.spring_stiffness = DEFAULT_SPRING_STIFFNESS;
+        }
+        if !self.spring_damping.is_finite() || self.spring_damping < 0.0 {
+            self.spring_damping = DEFAULT_SPRING_DAMPING;
+        }
         if !raw_dt.is_finite() || raw_dt <= 0.0 {
             return;
         }
@@ -453,8 +475,15 @@ impl TabletopCardPhysics {
         let displacement = self.current_height - self.target_height;
         let accel =
             -self.spring_stiffness * displacement - self.spring_damping * self.vertical_velocity;
-        self.vertical_velocity += accel * dt;
-        self.current_height += self.vertical_velocity * dt;
+        let next_velocity = self.vertical_velocity + accel * dt;
+        let next_height = self.current_height + next_velocity * dt;
+        if !next_velocity.is_finite() || !next_height.is_finite() {
+            self.vertical_velocity = 0.0;
+            self.current_height = self.target_height;
+            return;
+        }
+        self.vertical_velocity = next_velocity;
+        self.current_height = next_height;
 
         let floor = self.rest_height - 0.01;
         if self.current_height < floor {
@@ -515,7 +544,7 @@ impl TargetingArcEntity {
             } else {
                 0.0
             },
-            sample_count,
+            sample_count: sample_count.min(crate::arc::MAX_ARC_SAMPLES),
             color_hint: [0.98, 0.72, 0.22, 1.0],
         }
     }
@@ -562,7 +591,8 @@ pub(crate) fn finite_or_zero(v: Vec3) -> Vec3 {
 }
 
 pub(crate) fn normalize_or_identity(rotation: Quat) -> Quat {
-    if rotation.is_finite() && rotation.length_squared() > f32::EPSILON {
+    let len_sq = rotation.length_squared();
+    if rotation.is_finite() && len_sq.is_finite() && len_sq > f32::EPSILON {
         rotation.normalize()
     } else {
         Quat::IDENTITY

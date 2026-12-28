@@ -93,9 +93,9 @@ pub struct TabletopInteractionLog {
 }
 
 impl TabletopInteractionLog {
-    /// Records an interaction, evicting the oldest entry if full.
+    /// Records an interaction, evicting the oldest entries if full.
     pub fn push(&mut self, record: InteractionRecord) {
-        if self.records.len() >= MAX_INTERACTION_LOG_LEN {
+        while self.records.len() >= MAX_INTERACTION_LOG_LEN {
             let _ = self.records.pop_front();
         }
         self.records.push_back(record);
@@ -366,7 +366,7 @@ pub fn bridge_pointer_click(event: On<PointerClick>, mut commands: Commands) {
 pub fn bridge_pointer_drag_start(event: On<PointerDragStart>, mut commands: Commands) {
     commands.trigger(CardDragStarted {
         entity: event.entity,
-        origin: event.hit.position.unwrap_or(Vec3::ZERO),
+        origin: event.hit.position.map_or(Vec3::ZERO, finite_or_zero),
     });
 }
 
@@ -375,6 +375,6 @@ pub fn bridge_pointer_drag_drop(event: On<PointerDragDrop>, mut commands: Comman
     commands.trigger(CardDroppedOnTarget {
         entity: event.dropped,
         target: event.entity,
-        drop_position: event.hit.position.unwrap_or(Vec3::ZERO),
+        drop_position: event.hit.position.map_or(Vec3::ZERO, finite_or_zero),
     });
 }

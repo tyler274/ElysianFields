@@ -199,9 +199,28 @@ impl HarvestedCommanderDeck {
             });
         }
 
+        let strip_invisible = |s: &str| -> String {
+            s.chars()
+                .filter(|&ch| {
+                    !ch.is_control()
+                        && !matches!(
+                            ch as u32,
+                            0x00AD
+                                | 0x061C
+                                | 0x180E
+                                | 0x200B..=0x200F
+                                | 0x202A..=0x202E
+                                | 0x2060..=0x2069
+                                | 0xFEFF
+                        )
+                })
+                .collect()
+        };
+
         let mut declared_commanders: BTreeSet<String> = BTreeSet::new();
         for name in self.commander_names.iter().chain(self.partner_names.iter()) {
-            let trimmed = name.trim();
+            let cleaned = strip_invisible(name);
+            let trimmed = cleaned.trim();
             if trimmed.is_empty() {
                 return Err(HarvesterError::MalformedPayload {
                     source_site: self.source_site.as_str_static(),
@@ -239,7 +258,8 @@ impl HarvestedCommanderDeck {
                     quantity: 0,
                 });
             }
-            let trimmed_name = entry.name.trim();
+            let cleaned_name = strip_invisible(&entry.name);
+            let trimmed_name = cleaned_name.trim();
             if trimmed_name.is_empty() {
                 return Err(HarvesterError::MalformedPayload {
                     source_site: self.source_site.as_str_static(),

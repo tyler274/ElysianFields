@@ -2,7 +2,7 @@
 //! gemstone catalog listing, inspection, raytraced analysis, OBJ export,
 //! crown/pavilion optimization, and orthographic PMX bust projection tools.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 
 use bevy_gemcut_core::intaglio::{CarvingFinish, IntaglioMode};
@@ -12,10 +12,32 @@ use crate::{
     CatalogError, CatalogManifest, IntaglioProjError, IntaglioProjectionAxis,
     IntaglioProjectionConfig, analyze_cut, build_reference_catalog, export_cut_obj, inspect_cut,
     optimize_cut, project_pmx_file_to_heightfield, sample_intaglio_preview_metrics,
+    to_ascii_display,
 };
 
 /// Supported MCP protocol version advertised on `initialize`.
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+
+/// Maximum accepted single JSON-RPC request line length (4 MiB).
+pub const MAX_MCP_LINE_BYTES: usize = 4 * 1024 * 1024;
+
+fn is_invisible_or_bidi_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+fn contains_forbidden_text_char(s: &str) -> bool {
+    s.chars()
+        .any(|ch| ch.is_control() || is_invisible_or_bidi_char(ch))
+}
 
 const ERR_PARSE_ERROR: i64 = -32700;
 const ERR_INVALID_REQUEST: i64 = -32600;
@@ -215,7 +237,7 @@ pub fn handle_request_line(line: &str) -> Option<String> {
         _ => Some(make_error_response(
             resp_id,
             ERR_METHOD_NOT_FOUND,
-            format!("method not found: {method}"),
+            format!("method not found: {}", to_ascii_display(method)),
         )),
     }
 }
@@ -224,10 +246,36 @@ pub fn handle_request_line(line: &str) -> Option<String> {
 pub fn run_stdio_server() -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
+    let mut reader = stdin.lock();
     let mut out = stdout.lock();
+    let mut line = String::new();
 
-    for line_res in stdin.lock().lines() {
-        let line = line_res?;
+    loop {
+        line.clear();
+        let bytes = reader
+            .by_ref()
+            .take((MAX_MCP_LINE_BYTES + 1) as u64)
+            .read_line(&mut line)?;
+        if bytes == 0 {
+            break;
+        }
+        if bytes > MAX_MCP_LINE_BYTES && !line.ends_with('\n') {
+            let mut discard = [0u8; 4096];
+            loop {
+                let n = reader.read(&mut discard)?;
+                if n == 0 || discard[..n].contains(&b'\n') {
+                    break;
+                }
+            }
+            let resp = make_error_response(
+                Value::Null,
+                ERR_INVALID_REQUEST,
+                format!("request line exceeds maximum length of {MAX_MCP_LINE_BYTES} bytes"),
+            );
+            writeln!(out, "{resp}")?;
+            out.flush()?;
+            continue;
+        }
         if let Some(resp) = handle_request_line(&line) {
             writeln!(out, "{resp}")?;
             out.flush()?;
@@ -256,9 +304,11 @@ fn handle_tools_call(id: Value, params: &Value) -> String {
                 "isError": false
             }),
         ),
-        Err(ToolCallError::UnknownTool(msg)) => {
-            make_error_response(id, ERR_INVALID_PARAMS, format!("unknown tool: {msg}"))
-        }
+        Err(ToolCallError::UnknownTool(msg)) => make_error_response(
+            id,
+            ERR_INVALID_PARAMS,
+            format!("unknown tool: {}", to_ascii_display(&msg)),
+        ),
         Err(ToolCallError::InvalidParams(msg)) => make_error_response(id, ERR_INVALID_PARAMS, msg),
         Err(ToolCallError::Catalog(err)) => make_result_response(
             id,
@@ -278,19 +328,36 @@ fn handle_tools_call(id: Value, params: &Value) -> String {
 }
 
 fn load_optional_catalog(args: &Value) -> Result<Option<CatalogManifest>, ToolCallError> {
-    match args.get("catalog_path").and_then(Value::as_str) {
-        Some(path) if !path.trim().is_empty() => CatalogManifest::load_json(Path::new(path))
-            .map(Some)
-            .map_err(ToolCallError::Catalog),
-        _ => Ok(None),
+    match args.get("catalog_path") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(path)) if contains_forbidden_text_char(path) => {
+            Err(ToolCallError::InvalidParams(
+                "parameter 'catalog_path' must not contain control or invisible characters"
+                    .to_owned(),
+            ))
+        }
+        Some(Value::String(path)) if !path.trim().is_empty() => {
+            CatalogManifest::load_json(Path::new(path))
+                .map(Some)
+                .map_err(ToolCallError::Catalog)
+        }
+        Some(Value::String(_)) => Ok(None),
+        Some(_) => Err(ToolCallError::InvalidParams(
+            "parameter 'catalog_path' must be a string".to_owned(),
+        )),
     }
 }
 
 fn required_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, ToolCallError> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| ToolCallError::InvalidParams(format!("missing required string '{key}'")))
+    match args.get(key).and_then(Value::as_str) {
+        Some(s) if contains_forbidden_text_char(s) => Err(ToolCallError::InvalidParams(format!(
+            "parameter '{key}' must not contain control or invisible characters"
+        ))),
+        Some(s) if !s.trim().is_empty() => Ok(s),
+        _ => Err(ToolCallError::InvalidParams(format!(
+            "missing required string '{key}'"
+        ))),
+    }
 }
 
 fn dispatch_tool(name: &str, args: &Value) -> Result<Value, ToolCallError> {
@@ -374,33 +441,61 @@ fn dispatch_tool(name: &str, args: &Value) -> Result<Value, ToolCallError> {
                 "side_neg_x" => IntaglioProjectionAxis::SideNegX,
                 other => {
                     return Err(ToolCallError::InvalidParams(format!(
-                        "invalid axis: {other}"
+                        "invalid axis: {}",
+                        to_ascii_display(other)
                     )));
                 }
             };
+            let read_finite_f32 = |key: &str, default: f32| -> Result<f32, ToolCallError> {
+                match args.get(key) {
+                    None | Some(Value::Null) => Ok(default),
+                    Some(v) => {
+                        let val = v.as_f64().ok_or_else(|| {
+                            ToolCallError::InvalidParams(format!("'{key}' must be a finite number"))
+                        })? as f32;
+                        if val.is_finite() {
+                            Ok(val)
+                        } else {
+                            Err(ToolCallError::InvalidParams(format!(
+                                "'{key}' must be a finite f32"
+                            )))
+                        }
+                    }
+                }
+            };
+            let bust_top_fraction = match args.get("bust_top_fraction") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let val = v.as_f64().ok_or_else(|| {
+                        ToolCallError::InvalidParams(
+                            "'bust_top_fraction' must be a finite number".to_owned(),
+                        )
+                    })? as f32;
+                    if !val.is_finite() {
+                        return Err(ToolCallError::InvalidParams(
+                            "'bust_top_fraction' must be a finite f32".to_owned(),
+                        ));
+                    }
+                    Some(val)
+                }
+            };
             let cfg = IntaglioProjectionConfig {
-                width: args.get("width").and_then(Value::as_u64).unwrap_or(64) as usize,
-                height: args.get("height").and_then(Value::as_u64).unwrap_or(64) as usize,
+                width: usize::try_from(args.get("width").and_then(Value::as_u64).unwrap_or(64))
+                    .unwrap_or(usize::MAX),
+                height: usize::try_from(args.get("height").and_then(Value::as_u64).unwrap_or(64))
+                    .unwrap_or(usize::MAX),
                 axis,
-                background_margin_frac: args.get("margin").and_then(Value::as_f64).unwrap_or(0.10)
-                    as f32,
-                max_depth_mm: args
-                    .get("max_depth_mm")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(2.4) as f32,
-                bevel_radius_px: args
-                    .get("bevel_radius_px")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(2) as usize,
-                bevel_strength: args
-                    .get("bevel_strength")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.65) as f32,
+                background_margin_frac: read_finite_f32("margin", 0.10)?,
+                max_depth_mm: read_finite_f32("max_depth_mm", 2.4)?,
+                bevel_radius_px: usize::try_from(
+                    args.get("bevel_radius_px")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(2),
+                )
+                .unwrap_or(usize::MAX),
+                bevel_strength: read_finite_f32("bevel_strength", 0.65)?,
                 depth_gamma: 1.0,
-                bust_top_fraction: args
-                    .get("bust_top_fraction")
-                    .and_then(Value::as_f64)
-                    .map(|f| f as f32),
+                bust_top_fraction,
                 invert_depth: args
                     .get("invert_depth")
                     .and_then(Value::as_bool)
