@@ -153,7 +153,7 @@ pub enum ShortcutAction {
 }
 
 /// Single-owner keyboard shortcut router, overlay stack, privacy screen cover,
-/// and focus restoration controller matching M2 specification §4.3.
+/// and focus restoration controller matching M2 specification sec. 4.3.
 #[derive(Debug, Clone, Resource)]
 pub struct ShortcutRouter {
     current_focus: FocusId,
@@ -232,7 +232,7 @@ impl ShortcutRouter {
         Some(restore_focus)
     }
 
-    /// Routes a keyboard shortcut according to the M2 §4.3 scope matrix.
+    /// Routes a keyboard shortcut according to the M2 sec. 4.3 scope matrix.
     pub fn route(&mut self, input: ShortcutInput, context: ShortcutContext) -> ShortcutAction {
         // 1. Global Privacy Cover shortcut (`Cmd/Ctrl+Shift+L`) is ALWAYS active,
         //    even while editing text or inside a modal dialog.

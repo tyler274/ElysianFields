@@ -226,14 +226,20 @@ impl ComposerSurface {
     }
 
     pub fn set_soft_keyboard_insets(&mut self, insets: SoftKeyboardInsets) {
-        self.keyboard_insets = SoftKeyboardInsets {
-            bottom_inset_px: insets.bottom_inset_px.max(0.0),
+        let bottom_inset_px = if insets.bottom_inset_px.is_finite() {
+            insets.bottom_inset_px.max(0.0)
+        } else {
+            0.0
         };
+        self.keyboard_insets = SoftKeyboardInsets { bottom_inset_px };
     }
 
     /// Computes available viewport height above the mobile soft keyboard.
     #[must_use]
     pub fn visible_height_above_keyboard(&self, viewport_height_px: f32) -> f32 {
+        if !viewport_height_px.is_finite() {
+            return 120.0;
+        }
         (viewport_height_px - self.keyboard_insets.bottom_inset_px).max(120.0)
     }
 
@@ -247,7 +253,7 @@ impl ComposerSurface {
                 preedit,
                 ..
             } => {
-                let start = (*range_start).min(self.text.len());
+                let start = floor_char_boundary(&self.text, *range_start);
                 let mut combined = String::with_capacity(self.text.len() + preedit.len());
                 combined.push_str(&self.text[..start]);
                 combined.push_str(preedit);
@@ -434,7 +440,7 @@ impl ComposerSurface {
                         self.push_undo_snapshot();
                         self.delete_selected_range();
                     }
-                    let clamped_cursor = cursor_offset.min(preedit.len());
+                    let clamped_cursor = floor_char_boundary(&preedit, cursor_offset);
                     self.ime = ImeCompositionState::Composing {
                         range_start: self.selection.focus,
                         preedit,
@@ -507,20 +513,29 @@ impl ComposerSurface {
     }
 }
 
+fn floor_char_boundary(text: &str, byte_offset: usize) -> usize {
+    let mut index = byte_offset.min(text.len());
+    while index > 0 && !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
 /// Finds the next orthographic cluster boundary after `byte_offset`, keeping
 /// combining diacritics, Arabic harakat, Indic virama conjuncts/matras, and
 /// ZWJ sequences intact as single cursor steps.
 #[must_use]
 pub fn next_cluster_boundary(text: &str, byte_offset: usize) -> usize {
-    if byte_offset >= text.len() {
+    let start = floor_char_boundary(text, byte_offset);
+    if start >= text.len() {
         return text.len();
     }
 
-    let mut chars = text[byte_offset..].char_indices().peekable();
+    let mut chars = text[start..].char_indices().peekable();
     let Some((_, first)) = chars.next() else {
         return text.len();
     };
-    let mut end = byte_offset + first.len_utf8();
+    let mut end = start + first.len_utf8();
 
     // Handle CRLF as a single cluster.
     if first == '\r'

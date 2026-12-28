@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::{ChromeProduct, Locale};
 use crate::theme::{TextScale, ThemeMode};
 
+/// Maximum persisted desktop preferences file size accepted by [`DesktopPrefsStore::load`].
+pub const MAX_DESKTOP_PREFS_BYTES: u64 = 64 * 1024;
+
 /// Supported UI text zoom levels persisted across desktop launches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -286,30 +289,65 @@ impl DesktopPrefsStore {
     }
 
     /// Loads persisted preferences from disk. Returns `Ok(None)` when disabled or when the file
-    /// does not exist yet; returns `Err` on unreadable or malformed preference files.
+    /// does not exist yet; returns `Err` on unreadable, oversized, or malformed preference files.
     pub fn load(&self) -> Result<Option<DesktopPreferences>, DesktopPrefsError> {
         #[cfg(not(target_arch = "wasm32"))]
         {
+            use std::io::Read;
+
             let Some(path) = self.path.as_deref() else {
                 return Ok(None);
             };
-            match std::fs::read_to_string(path) {
-                Ok(raw) => {
-                    let prefs =
-                        serde_json::from_str::<DesktopPreferences>(&raw).map_err(|source| {
-                            DesktopPrefsError::Parse {
-                                path: path.to_path_buf(),
-                                source,
-                            }
-                        })?;
-                    Ok(Some(prefs))
+            let file = match std::fs::File::open(path) {
+                Ok(file) => file,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(source) => {
+                    return Err(DesktopPrefsError::Io {
+                        path: path.to_path_buf(),
+                        source,
+                    });
                 }
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(source) => Err(DesktopPrefsError::Io {
+            };
+            let metadata = file.metadata().map_err(|source| DesktopPrefsError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+            if metadata.len() > MAX_DESKTOP_PREFS_BYTES {
+                return Err(DesktopPrefsError::Io {
+                    path: path.to_path_buf(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!(
+                            "preferences file exceeds {MAX_DESKTOP_PREFS_BYTES}-byte limit ({} bytes)",
+                            metadata.len()
+                        ),
+                    ),
+                });
+            }
+            let mut raw = String::new();
+            let limit = MAX_DESKTOP_PREFS_BYTES.saturating_add(1);
+            file.take(limit)
+                .read_to_string(&mut raw)
+                .map_err(|source| DesktopPrefsError::Io {
                     path: path.to_path_buf(),
                     source,
-                }),
+                })?;
+            if (raw.len() as u64) > MAX_DESKTOP_PREFS_BYTES {
+                return Err(DesktopPrefsError::Io {
+                    path: path.to_path_buf(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("preferences file exceeds {MAX_DESKTOP_PREFS_BYTES}-byte limit"),
+                    ),
+                });
             }
+            let prefs = serde_json::from_str::<DesktopPreferences>(&raw).map_err(|source| {
+                DesktopPrefsError::Parse {
+                    path: path.to_path_buf(),
+                    source,
+                }
+            })?;
+            Ok(Some(prefs))
         }
         #[cfg(target_arch = "wasm32")]
         {
