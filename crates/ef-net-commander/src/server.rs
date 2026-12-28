@@ -11,6 +11,24 @@ use crate::protocol::{
     BetrayalModeFlag, CommanderNetCommand, NetCommandError, PublicTableState, SeatPrivateSnapshot,
 };
 
+/// Maximum number of accepted command entries retained in `command_log`.
+pub const MAX_COMMAND_LOG_ENTRIES: usize = 4_096;
+
+/// Maximum number of rejected diagnostic entries retained in `last_errors`.
+pub const MAX_ERROR_LOG_ENTRIES: usize = 1_024;
+
+fn push_bounded(log: &mut Vec<String>, entry: String, cap: usize) {
+    if cap == 0 {
+        log.clear();
+        return;
+    }
+    if log.len() >= cap {
+        let drop_count = (log.len() - cap).saturating_add(1).min(log.len());
+        let _ = log.drain(..drop_count);
+    }
+    log.push(entry);
+}
+
 /// Server-owned authoritative state for a multiplayer Commander and optional PvPvE raid table.
 #[derive(Resource, Debug, Clone)]
 pub struct AuthoritativeServerState {
@@ -56,7 +74,11 @@ impl AuthoritativeServerState {
         let claimed_seat = cmd.seat();
         let Some(&expected_seat) = self.seat_assignments.get(&client_id) else {
             let err = NetCommandError::UnknownSeat(claimed_seat);
-            self.last_errors.push(format!("client {client_id}: {err}"));
+            push_bounded(
+                &mut self.last_errors,
+                format!("client {client_id}: {err}"),
+                MAX_ERROR_LOG_ENTRIES,
+            );
             return Err(err);
         };
 
@@ -65,13 +87,21 @@ impl AuthoritativeServerState {
                 expected: expected_seat,
                 got: claimed_seat,
             };
-            self.last_errors.push(format!("client {client_id}: {err}"));
+            push_bounded(
+                &mut self.last_errors,
+                format!("client {client_id}: {err}"),
+                MAX_ERROR_LOG_ENTRIES,
+            );
             return Err(err);
         }
 
         if !self.engine.state.game.players.contains_key(&expected_seat) {
             let err = NetCommandError::UnknownSeat(expected_seat);
-            self.last_errors.push(format!("client {client_id}: {err}"));
+            push_bounded(
+                &mut self.last_errors,
+                format!("client {client_id}: {err}"),
+                MAX_ERROR_LOG_ENTRIES,
+            );
             return Err(err);
         }
 
@@ -80,7 +110,11 @@ impl AuthoritativeServerState {
             CommanderNetCommand::SubmitGameAction { seat, action } => {
                 if let Err(reason) = self.engine.apply_action(seat, action) {
                     let err = NetCommandError::RulesRejected(reason.plain_language_hint());
-                    self.last_errors.push(format!("client {client_id}: {err}"));
+                    push_bounded(
+                        &mut self.last_errors,
+                        format!("client {client_id}: {err}"),
+                        MAX_ERROR_LOG_ENTRIES,
+                    );
                     return Err(err);
                 }
             }
@@ -90,20 +124,31 @@ impl AuthoritativeServerState {
             CommanderNetCommand::SubmitPvPvEAction { seat, action } => {
                 let Some(raid) = self.pvpve.as_mut() else {
                     let err = NetCommandError::PvPvENotActive;
-                    self.last_errors.push(format!("client {client_id}: {err}"));
+                    push_bounded(
+                        &mut self.last_errors,
+                        format!("client {client_id}: {err}"),
+                        MAX_ERROR_LOG_ENTRIES,
+                    );
                     return Err(err);
                 };
                 if let Err(pvpve_err) = raid.apply_action(seat, action) {
                     let err = NetCommandError::PvPvERejected(pvpve_err.to_string());
-                    self.last_errors.push(format!("client {client_id}: {err}"));
+                    push_bounded(
+                        &mut self.last_errors,
+                        format!("client {client_id}: {err}"),
+                        MAX_ERROR_LOG_ENTRIES,
+                    );
                     return Err(err);
                 }
             }
             CommanderNetCommand::RequestRedactedSync { seat: _ } => {}
         }
 
-        self.command_log
-            .push(format!("client {client_id} ({expected_seat}): {label}"));
+        push_bounded(
+            &mut self.command_log,
+            format!("client {client_id} ({expected_seat}): {label}"),
+            MAX_COMMAND_LOG_ENTRIES,
+        );
 
         Ok(self.build_seat_snapshot(expected_seat))
     }

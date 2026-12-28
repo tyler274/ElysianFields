@@ -6,11 +6,16 @@
 
 #![forbid(unsafe_code)]
 
+pub mod mechanics_sync;
 pub mod plugin;
 pub mod protocol;
 pub mod server;
 pub mod wire_frame_fow_and_reconnect_token_bounds;
 
+pub use mechanics_sync::{
+    MechanicsSyncController, ReplicatedMechanicsState, SpectatorMechanicsProjection,
+    verify_reconnect_mechanics_parity, verify_spectator_zero_leak,
+};
 pub use plugin::{
     CommanderNetPlugin, PublicTableEntity, build_headless_net_app, register_shared_protocol,
     spawn_public_table_state, sync_public_table_state,
@@ -18,7 +23,7 @@ pub use plugin::{
 pub use protocol::{
     BetrayalModeFlag, CommanderNetCommand, NetCommandError, PublicTableState, SeatPrivateSnapshot,
 };
-pub use server::AuthoritativeServerState;
+pub use server::{AuthoritativeServerState, MAX_COMMAND_LOG_ENTRIES, MAX_ERROR_LOG_ENTRIES};
 pub use wire_frame_fow_and_reconnect_token_bounds::{
     MAX_COMMANDER_WIRE_FRAME_BYTES, MAX_POD_SEATS, NET_COMMANDER_WIRE_BOUNDS_KANI_HARNESS_COUNT,
     RECONNECT_TOKEN_LEN, WireFrameBoundsError, WireSequenceTracker, check_wire_frame_pure,

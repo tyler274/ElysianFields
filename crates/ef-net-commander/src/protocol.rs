@@ -83,7 +83,7 @@ pub struct PublicTableState {
     pub priority_player: PlayerId,
     /// Current 1-based turn counter.
     pub turn_number: u32,
-    /// Current CR 500–514 step or phase.
+    /// Current CR 500-514 step or phase.
     pub step_or_phase: StepOrPhase,
     /// Current number of spells and abilities on the LIFO stack.
     pub stack_len: usize,
