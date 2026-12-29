@@ -811,7 +811,7 @@ impl GameSettingsV1 {
         if self.display.window_mode != other.display.window_mode {
             out.push(plan_for_key("display.window_mode"));
         }
-        if (self.display.render_scale - other.display.render_scale).abs() > 1.0e-5 {
+        if float_changed(self.display.render_scale, other.display.render_scale) {
             out.push(plan_for_key("display.render_scale"));
         }
         if self.display.target_fps != other.display.target_fps {
@@ -868,19 +868,19 @@ impl GameSettingsV1 {
         if self.audio.raytraced_acoustics != other.audio.raytraced_acoustics {
             out.push(plan_for_key("audio.raytraced_acoustics"));
         }
-        if (self.audio.master_db - other.audio.master_db).abs() > 1.0e-5 {
+        if float_changed(self.audio.master_db, other.audio.master_db) {
             out.push(plan_for_key("audio.master_db"));
         }
-        if (self.audio.music_db - other.audio.music_db).abs() > 1.0e-5 {
+        if float_changed(self.audio.music_db, other.audio.music_db) {
             out.push(plan_for_key("audio.music_db"));
         }
-        if (self.audio.sfx_db - other.audio.sfx_db).abs() > 1.0e-5 {
+        if float_changed(self.audio.sfx_db, other.audio.sfx_db) {
             out.push(plan_for_key("audio.sfx_db"));
         }
-        if (self.audio.voice_db - other.audio.voice_db).abs() > 1.0e-5 {
+        if float_changed(self.audio.voice_db, other.audio.voice_db) {
             out.push(plan_for_key("audio.voice_db"));
         }
-        if (self.audio.weather_db - other.audio.weather_db).abs() > 1.0e-5 {
+        if float_changed(self.audio.weather_db, other.audio.weather_db) {
             out.push(plan_for_key("audio.weather_db"));
         }
     }
@@ -901,7 +901,7 @@ impl GameSettingsV1 {
         if self.ux.decklist_visibility_default != other.ux.decklist_visibility_default {
             out.push(plan_for_key("ux.decklist_visibility_default"));
         }
-        if (self.ux.font_scale - other.ux.font_scale).abs() > 1.0e-5 {
+        if float_changed(self.ux.font_scale, other.ux.font_scale) {
             out.push(plan_for_key("ux.font_scale"));
         }
     }
@@ -958,18 +958,8 @@ pub struct SettingsEnvelope {
     pub payload_json: String,
 }
 
-/// Computes the deterministic 64-bit FNV-1a hash of `bytes`.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0100_0000_01b3;
-    let mut hash = OFFSET_BASIS;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Returns the zero-restart [`SettingChangePlan`] descriptor for a setting key.
 #[must_use]
@@ -1155,6 +1145,13 @@ pub fn snap_target_fps(raw: u32) -> u32 {
         }
     }
     best
+}
+
+fn float_changed(a: f32, b: f32) -> bool {
+    if !a.is_finite() || !b.is_finite() {
+        return !(a.is_nan() && b.is_nan()) && a.to_bits() != b.to_bits();
+    }
+    (a - b).abs() > 1.0e-5
 }
 
 fn clamp_finite(value: f32, min: f32, max: f32, fallback: f32) -> f32 {

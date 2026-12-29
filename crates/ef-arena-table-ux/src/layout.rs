@@ -1,4 +1,4 @@
-//! 1v1 and 3–6p Commander battlefield layout, opponent seat ribbons, and camera focus targets.
+//! 1v1 and 3-6p Commander battlefield layout, opponent seat ribbons, and camera focus targets.
 
 use std::collections::BTreeMap;
 
@@ -14,7 +14,7 @@ pub enum TableViewportMode {
     /// Classic vertical split suited for 1v1 matches.
     #[default]
     Duel1v1Vertical,
-    /// Adaptive multi-seat Commander layout supporting 3–6 players.
+    /// Adaptive multi-seat Commander layout supporting 3-6 players.
     CommanderAdaptiveSeats,
 }
 
@@ -105,7 +105,12 @@ impl ManaPoolSummary {
     /// Total mana floating across all colors and colorless.
     #[must_use]
     pub const fn total(self) -> u32 {
-        self.white + self.blue + self.black + self.red + self.green + self.colorless
+        self.white
+            .saturating_add(self.blue)
+            .saturating_add(self.black)
+            .saturating_add(self.red)
+            .saturating_add(self.green)
+            .saturating_add(self.colorless)
     }
 }
 
@@ -237,7 +242,7 @@ pub struct BattlefieldLayout {
     pub combat_lane_bounds: NormalizedRect,
 }
 
-/// Computes an adaptive 1v1 or 3–6p Commander battlefield layout from seats and clusters.
+/// Computes an adaptive 1v1 or 3-6p Commander battlefield layout from seats and clusters.
 #[must_use]
 pub fn build_battlefield_layout(
     local_player: PlayerId,

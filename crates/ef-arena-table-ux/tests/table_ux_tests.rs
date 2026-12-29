@@ -335,15 +335,15 @@ fn clarity_mode_cycle_and_frame_toggle_restores_3d_lods() {
 
 #[test]
 fn format_count_badge_handles_exact_scales() {
-    assert_eq!(format_count_badge(1), "×1");
-    assert_eq!(format_count_badge(12), "×12");
-    assert_eq!(format_count_badge(999), "×999");
-    assert_eq!(format_count_badge(1_000), "×1k");
-    assert_eq!(format_count_badge(1_500), "×1.5k");
-    assert_eq!(format_count_badge(12_000), "×12k");
-    assert_eq!(format_count_badge(1_000_000), "×1M");
-    assert_eq!(format_count_badge(2_500_000), "×2.5M");
-    assert_eq!(format_count_badge(1_200_000_000), "×1.2B");
+    assert_eq!(format_count_badge(1), "x1");
+    assert_eq!(format_count_badge(12), "x12");
+    assert_eq!(format_count_badge(999), "x999");
+    assert_eq!(format_count_badge(1_000), "x1k");
+    assert_eq!(format_count_badge(1_500), "x1.5k");
+    assert_eq!(format_count_badge(12_000), "x12k");
+    assert_eq!(format_count_badge(1_000_000), "x1M");
+    assert_eq!(format_count_badge(2_500_000), "x2.5M");
+    assert_eq!(format_count_badge(1_200_000_000), "x1.2B");
 }
 
 #[test]
@@ -398,7 +398,7 @@ fn clustering_merges_identical_tokens_and_splits_on_counters_damage_attachments_
     let total_count: u64 = clusters.iter().map(|c| c.count).sum();
     assert_eq!(total_count, 11);
     let main_cluster = clusters.iter().find(|c| c.count == 3).expect("group of 3");
-    assert_eq!(main_cluster.badge_label, "×3");
+    assert_eq!(main_cluster.badge_label, "x3");
 }
 
 #[test]
@@ -450,9 +450,9 @@ fn split_cluster_exact_count_conservation_partial_and_full() {
     let remaining = &split_once[0];
     let attackers = &split_once[1];
     assert_eq!(remaining.count, 8);
-    assert_eq!(remaining.badge_label, "×8");
+    assert_eq!(remaining.badge_label, "x8");
     assert_eq!(attackers.count, 12);
-    assert_eq!(attackers.badge_label, "×12");
+    assert_eq!(attackers.badge_label, "x12");
     assert_eq!(
         remaining.count + attackers.count,
         20,
@@ -558,7 +558,7 @@ fn stack_overlay_compresses_consecutive_identical_preserving_lifo_order() {
     assert_eq!(overlay.clusters.len(), 3);
     assert_eq!(overlay.clusters[0].count, 2);
     assert_eq!(overlay.clusters[0].resolves_rank, 1);
-    assert_eq!(overlay.clusters[0].cumulative_summary, "×2 → 2 dmg");
+    assert_eq!(overlay.clusters[0].cumulative_summary, "x2 -> 2 dmg");
     assert_eq!(overlay.clusters[1].count, 1);
     assert_eq!(overlay.clusters[1].resolves_rank, 2);
     assert_eq!(overlay.clusters[2].count, 2);
@@ -579,7 +579,7 @@ fn stack_overlay_emits_combo_loop_banner_and_expands_on_request() {
     assert_eq!(collapsed.placements.len(), 1);
     assert_eq!(collapsed.loop_banners.len(), 1);
     assert_eq!(collapsed.loop_banners[0].repetition_count, 6);
-    assert_eq!(collapsed.loop_banners[0].cumulative_summary, "×6 → 6 dmg");
+    assert_eq!(collapsed.loop_banners[0].cumulative_summary, "x6 -> 6 dmg");
     assert!(
         collapsed.loop_banners[0]
             .available_actions
@@ -819,7 +819,7 @@ fn phase_strip_contains_all_12_steps_stop_pips_and_full_control_bridge() {
 #[test]
 fn arrow_set_bundles_labels_and_auto_filters_above_threshold() {
     let label = format_arrow_label(12, "Seat 2", 36, true);
-    assert_eq!(label, "×12 → Seat 2 · 36 dmg [LETHAL]");
+    assert_eq!(label, "x12 -> Seat 2 | 36 dmg [LETHAL]");
 
     let arrows: Vec<TableArrow> = (1..=8)
         .map(|i| TableArrow {
@@ -1004,7 +1004,10 @@ fn stress_test_1000_scute_tokens_40_combo_triggers_4p_commander() {
     assert_eq!(stack_overlay.total_raw_entries, 40);
     assert_eq!(stack_overlay.clusters.len(), 1);
     assert_eq!(stack_overlay.clusters[0].count, 40);
-    assert_eq!(stack_overlay.clusters[0].cumulative_summary, "×40 → 40 dmg");
+    assert_eq!(
+        stack_overlay.clusters[0].cumulative_summary,
+        "x40 -> 40 dmg"
+    );
     assert_eq!(stack_overlay.loop_banners.len(), 1);
     assert_eq!(stack_overlay.loop_banners[0].repetition_count, 40);
 
@@ -1094,7 +1097,7 @@ fn stress_test_1000_scute_tokens_40_combo_triggers_4p_commander() {
     assert_eq!(arrow_set.visible_arrows.len(), 1);
     assert_eq!(
         arrow_set.visible_arrows[0].label,
-        "×400 → Seat 2 · 400 dmg [LETHAL]"
+        "x400 -> Seat 2 | 400 dmg [LETHAL]"
     );
 
     let frame = ArenaTableLayoutFrame {

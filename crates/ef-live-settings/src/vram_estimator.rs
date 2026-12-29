@@ -627,7 +627,14 @@ pub fn estimate_frame_times_ms(profile: &HardwareProfile, settings: &GameSetting
         + audio_cpu_add_ms)
         * thread_factor;
 
-    (raw_cpu.max(0.5), raw_gpu.max(0.5))
+    let clamp_ms = |v: f32| {
+        if v.is_finite() {
+            v.clamp(0.5, 1_000.0)
+        } else {
+            1_000.0
+        }
+    };
+    (clamp_ms(raw_cpu), clamp_ms(raw_gpu))
 }
 
 /// Computes bounded FPS directly from `(cpu_ms, gpu_ms, thrash_multiplier)`.

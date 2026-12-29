@@ -59,7 +59,7 @@ pub struct StackCluster {
     pub cumulative_life_gain: i32,
     /// Total estimated cards drawn across all compressed entries.
     pub cumulative_cards_drawn: u32,
-    /// Human-readable cumulative preview (e.g., `"×24 → 24 dmg"`).
+    /// Human-readable cumulative preview (e.g., `"x24 -> 24 dmg"`).
     pub cumulative_summary: String,
     /// Representative top-most entry of the compressed run.
     pub representative_entry: StackVisualEntry,
@@ -300,8 +300,8 @@ fn format_cumulative_summary(count: usize, dmg: i32, life_gain: i32, cards_drawn
     }
 
     if parts.is_empty() {
-        format!("×{count} → resolve")
+        format!("x{count} -> resolve")
     } else {
-        format!("×{count} → {}", parts.join(", "))
+        format!("x{count} -> {}", parts.join(", "))
     }
 }
