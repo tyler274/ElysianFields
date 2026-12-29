@@ -3,7 +3,18 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod timeline;
+pub mod vfx_keyframe_and_duration_bounds;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    EnqueueChoreographyMessage, EnqueueCompiledChoreographyMessage,
+    FlushActiveChoreographiesMessage, VfxKeyframeEmittedMessage, VfxRigAnimationDriver,
+    VfxShaderPbrMaterials, VfxTimelineBevyPlugin, VfxTimelineCompletedMessage, VfxTimelineConfig,
+    VfxTimelineDirector, VfxTimelineSystemSet, build_vfx_shader_material,
+};
 
 pub use timeline::{
     AnimationPaceMode, BOSS_PHASE_TWO_STINGER_ID, ChoreographyKeyframe, ChoreographyKind,
@@ -11,6 +22,13 @@ pub use timeline::{
     DEFAULT_VOICE_DUCK_DB, FAST_TURBO_SCALE, KeyframeTrack, SHADER_HOLOGRAM_AVATAR,
     SHADER_SUMMON_CIRCLE, SHADER_WEAKNESS_BREAK_FLASH, TimelineError, compile_choreography,
     compile_vfx_choreography_showcase, validate_choreography,
+};
+pub use vfx_keyframe_and_duration_bounds::{
+    DEFAULT_MAX_ACTIVE_VFX, MAX_ACTIVE_VFX, MAX_VFX_DURATION_MS, VFX_BPS_SCALE,
+    VFX_TIMELINE_BOUNDS_KANI_HARNESS_COUNT, VfxTimelineBoundsError, acquire_vfx_slots_bounded_pure,
+    clamp_active_vfx_cap_pure, clamp_intensity_bps_pure, release_vfx_slots_bounded_pure,
+    validate_compiled_choreography_timestamps, validate_keyframe_step_pure,
+    validate_keyframe_timestamps_slice,
 };
 
 #[cfg(test)]

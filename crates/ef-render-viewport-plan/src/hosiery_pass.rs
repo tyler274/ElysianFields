@@ -1,5 +1,5 @@
 //! Stockings, tights, fishnets, and lace optical specification, energy-conservation
-//! checks, anti-moiré filter floors, and cross-platform fallback planning.
+//! checks, anti-moire filter floors, and cross-platform fallback planning.
 
 use ef_cloth_hair_sim::{
     FishnetSample, HosieryOpticalParams, HosieryPreset, HosierySample, PatternKind,
@@ -15,10 +15,10 @@ use crate::frame_graph::PlatformRenderTarget;
 pub const MAX_DIELECTRIC_FRESNEL: f32 = 0.45;
 
 /// Minimum distant-camera screen coverage (pixels per lattice period) where
-/// Nyquist moiré aliasing starts to demand aggressive band-limiting.
+/// Nyquist moire aliasing starts to demand aggressive band-limiting.
 pub const NYQUIST_CRITICAL_COVERAGE_PX: f32 = 4.0;
 
-/// Maximum mip-bias (in EV stops) applied by the anti-moiré sampler plan.
+/// Maximum mip-bias (in EV stops) applied by the anti-moire sampler plan.
 pub const MAX_ANTI_MOIRE_MIP_BIAS_EV: f32 = 2.5;
 
 /// Supported hosiery and open-lattice weave families.
@@ -54,7 +54,7 @@ impl HosieryWeaveKind {
         }
     }
 
-    /// Whether this weave forms an open high-frequency lattice prone to moiré aliasing.
+    /// Whether this weave forms an open high-frequency lattice prone to moire aliasing.
     #[must_use]
     pub const fn is_open_lattice(self) -> bool {
         matches!(self, Self::DiamondFishnet | Self::LaceTrim)
@@ -159,7 +159,7 @@ pub struct HosieryPassSpec {
     pub denier: f32,
     /// Anisotropic highlight elongation ratio in `[0.0, 1.0]`.
     pub anisotropic_ratio: f32,
-    /// Anti-moiré band-limiting strength in `[0.0, 1.0]`.
+    /// Anti-moire band-limiting strength in `[0.0, 1.0]`.
     pub moire_filter_strength: f32,
     /// Dielectric Fresnel F0 reflectance budget in `[0.0, 0.45]`.
     pub energy_conserving_fresnel: f32,
@@ -176,7 +176,7 @@ pub struct HosieryPassEvaluation {
     pub weave_kind: HosieryWeaveKind,
     /// Target rendering platform checked.
     pub target: PlatformRenderTarget,
-    /// Required anti-moiré filter floor at the configured screen coverage.
+    /// Required anti-moire filter floor at the configured screen coverage.
     pub required_moire_floor: f32,
     /// Recommended sampler mip-bias (in EV stops) to avoid Nyquist aliasing.
     pub recommended_mip_bias_ev: f32,
@@ -199,7 +199,7 @@ pub struct HosieryFallbackPlan {
     pub fallback_mode: HosieryFallbackMode,
     /// Effective optical specification after platform clamping and filter boosting.
     pub effective_spec: HosieryPassSpec,
-    /// Anti-moiré mip-bias applied to weave/lattice texture fetches.
+    /// Anti-moire mip-bias applied to weave/lattice texture fetches.
     pub mip_bias_ev: f32,
     /// Whether the dedicated `StockingsFishnetsMicroNormal` pass runs.
     pub uses_micro_normal_pass: bool,
@@ -209,7 +209,7 @@ pub struct HosieryFallbackPlan {
     pub rationale: String,
 }
 
-/// Compute the required anti-moiré filter floor for `weave_kind` at `max_screen_coverage_px`.
+/// Compute the required anti-moire filter floor for `weave_kind` at `max_screen_coverage_px`.
 #[must_use]
 pub fn required_moire_filter_floor(
     weave_kind: HosieryWeaveKind,
@@ -241,7 +241,7 @@ pub fn required_moire_filter_floor(
     }
 }
 
-/// Compute the positive texture mip-bias (EV stops) suppressing Nyquist moiré aliasing.
+/// Compute the positive texture mip-bias (EV stops) suppressing Nyquist moire aliasing.
 #[must_use]
 pub fn compute_anti_moire_mip_bias_ev(
     weave_kind: HosieryWeaveKind,
@@ -286,7 +286,7 @@ pub fn evaluate_hosiery_optical_sample(
     (transmittance, lattice)
 }
 
-/// Validate physical bounds, dielectric energy conservation, and anti-moiré filter floors
+/// Validate physical bounds, dielectric energy conservation, and anti-moire filter floors
 /// for `spec` on `target`.
 pub fn validate_hosiery_spec(
     spec: &HosieryPassSpec,
@@ -383,7 +383,7 @@ pub fn validate_hosiery_spec(
 }
 
 /// Produce a clean platform-adapted hosiery optical fallback plan without violating
-/// energy conservation or anti-moiré safety floors.
+/// energy conservation or anti-moire safety floors.
 #[must_use]
 pub fn adapt_hosiery_spec_for_target(
     spec: &HosieryPassSpec,
@@ -396,6 +396,23 @@ pub fn adapt_hosiery_spec_for_target(
     } else {
         20.0
     };
+    effective.anisotropic_ratio = if effective.anisotropic_ratio.is_finite() {
+        effective.anisotropic_ratio.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    effective.moire_filter_strength = if effective.moire_filter_strength.is_finite() {
+        effective.moire_filter_strength.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    for channel in &mut effective.skin_transmission_tint {
+        *channel = if channel.is_finite() {
+            channel.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
     effective.energy_conserving_fresnel = if effective.energy_conserving_fresnel.is_finite() {
         effective
             .energy_conserving_fresnel
@@ -528,7 +545,7 @@ mod tests {
             spec.max_screen_coverage_px = 1.8;
             spec.moire_filter_strength = 0.40;
             let err = validate_hosiery_spec(&spec, PlatformRenderTarget::DesktopHardwareRt)
-                .expect_err("distant open lattice must require strong anti-moiré floor");
+                .expect_err("distant open lattice must require strong anti-moire floor");
             assert!(matches!(
                 err,
                 ViewportPlanError::InsufficientMoireFiltering { .. }

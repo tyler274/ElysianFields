@@ -6,6 +6,11 @@ license.workspace = true
 publish.workspace = true
 description = "Holographic 3D summon sequence controller, WGSL shaders, Path/Element palettes, and boss-phase audio crossfade director."
 
+[features]
+default = []
+vfx-gizmos = ["bevy/bevy_gizmos"]
+vfx-pbr = ["bevy/bevy_pbr", "bevy/bevy_asset"]
+
 [dependencies]
 bevy = { workspace = true, features = [
     "std",

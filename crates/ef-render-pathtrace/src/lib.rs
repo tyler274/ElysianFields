@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod budgets;
 pub mod bvh;
 pub mod neural_pt_style_lock;
@@ -16,6 +18,14 @@ pub mod tiers;
 pub mod upscaler;
 
 use thiserror::Error;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    PathtraceBackendMode, PathtraceCameraTag, PathtraceSystemSet, PathtraceTierSelector,
+    RenderPathtraceBevyPlugin, SubmitFrameBudgetSampleEvent, UpdatePathtraceCapabilitiesEvent,
+    build_solari_lighting, evaluate_solari_bridge, prepare_pathtrace_camera_bundle,
+    required_solari_features,
+};
 
 pub use budgets::{
     FrameBudgetReport, FrameTimingSample, TargetProfile, VramArenaUsage, audit_frame_budget,

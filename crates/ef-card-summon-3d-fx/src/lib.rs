@@ -3,11 +3,23 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod builders;
 pub mod choreographer;
 pub mod governor;
 pub mod keyframes;
+pub mod summon_timeline_and_fx_cap_bounds;
 pub mod types;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    BeginTurnFxMessage, CardSummon3dFxBevyPlugin, CardSummon3dFxSystemSet,
+    CardSummonAudioCueMessage, CardSummonChoreographerResource, CardSummonFxConfig,
+    CardSummonPbrMaterials, SubmitCombatFxMessage, SubmitStormSpellFxMessage,
+    SubmitSummonFxMessage, SubmitTokenBatchFxMessage, SummonPortalEntity, build_hologram_material,
+    rgba8_to_color,
+};
 
 pub use builders::{build_combat_fx_timeline, build_summon_timeline};
 pub use choreographer::{
@@ -20,6 +32,16 @@ pub use governor::{
 pub use keyframes::{
     AudioChannel, AudioCueTrigger, CameraImpulseKeyframe, EaseCurve, ElementalBurstKeyframe,
     FloatingNameplate, HologramKeyframe, PortalRingKeyframe, SampledTimelinePose, SummonTimeline,
+};
+pub use summon_timeline_and_fx_cap_bounds::{
+    DEFAULT_FX_EMITTER_CAP, EmitterReservationOutcome, FlashEnvelope, MAX_FX_EMITTER_CAP,
+    MAX_SUMMON_DURATION_MS, MIN_FX_EMITTER_CAP, MIN_SUMMON_DURATION_MS,
+    REDUCED_MOTION_MAX_FLASH_HZ, REDUCED_MOTION_MAX_FLASH_PERMILLE, STANDARD_MAX_FLASH_HZ,
+    STANDARD_MAX_FLASH_PERMILLE, SummonTimelineBoundsState, SummonTimelinePhase,
+    advance_summon_timeline_pure, clamp_emitter_cap_pure, clamp_flash_envelope_pure,
+    clamp_summon_duration_ms_pure, phase_for_progress_pure, release_emitters_bounded_pure,
+    reserve_emitters_bounded_pure, select_clamped_mode_for_emitter_budget_pure,
+    timeline_progress_permille_pure,
 };
 pub use types::{
     CardArchetype, CombatFxKind, CombatFxRequest, FNV1A_OFFSET_BASIS, FNV1A_PRIME, Fnv1aHasher,

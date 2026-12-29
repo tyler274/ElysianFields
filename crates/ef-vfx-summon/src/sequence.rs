@@ -206,8 +206,15 @@ impl SummonSequence {
     /// and returns the resulting [`SummonPhase`].
     pub fn advance(&mut self, dt: f32) -> SummonPhase {
         let safe_duration = self.effective_duration();
+        let base = if self.elapsed_secs.is_finite() {
+            self.elapsed_secs.max(0.0)
+        } else {
+            0.0
+        };
         if dt.is_finite() && dt > 0.0 {
-            self.elapsed_secs = (self.elapsed_secs + dt).clamp(0.0, safe_duration);
+            self.elapsed_secs = (base + dt).clamp(0.0, safe_duration);
+        } else {
+            self.elapsed_secs = base.clamp(0.0, safe_duration);
         }
         self.current_phase()
     }

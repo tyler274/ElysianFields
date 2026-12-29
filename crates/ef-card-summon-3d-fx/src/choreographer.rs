@@ -12,6 +12,13 @@ use crate::types::{
     PowerToughness, SummonFxError, SummonRequest, Vec3Mm,
 };
 
+/// Hard upper bound on storm copies emitted per `submit_storm_spell` call to
+/// prevent unbounded allocation and iteration on extreme inputs.
+pub const MAX_STORM_BATCH_COUNT: u32 = 1_024;
+
+/// Hard upper bound on per-call unclustered token timeline submissions.
+const MAX_UNCLUSTERED_TOKEN_BATCH: u32 = 256;
+
 /// Result returned when submitting a summon, token batch, or combat FX event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubmissionOutcome {
@@ -69,6 +76,38 @@ pub struct ShowcaseReport {
     pub final_digest_fnv1a64: u64,
 }
 
+/// Serializes `BTreeMap<TokenClusterKey, TokenCluster>` as deterministic sorted
+/// `[key, value]` pairs so formats requiring string object keys (such as JSON)
+/// round-trip cleanly with active token clusters.
+mod serde_token_clusters {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use crate::governor::{TokenCluster, TokenClusterKey};
+
+    pub fn serialize<S>(
+        map: &BTreeMap<TokenClusterKey, TokenCluster>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let entries: Vec<(&TokenClusterKey, &TokenCluster)> = map.iter().collect();
+        entries.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(
+        deserializer: D,
+    ) -> Result<BTreeMap<TokenClusterKey, TokenCluster>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let entries: Vec<(TokenClusterKey, TokenCluster)> = Vec::deserialize(deserializer)?;
+        Ok(entries.into_iter().collect())
+    }
+}
+
 /// Deterministic 3D hologram summon choreography and board-clarity governor engine.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SummonChoreographer {
@@ -79,6 +118,7 @@ pub struct SummonChoreographer {
     turn_event_count: u16,
     full_3d_used_this_turn: u16,
     active_timelines: Vec<SummonTimeline>,
+    #[serde(with = "serde_token_clusters")]
     token_clusters: BTreeMap<TokenClusterKey, TokenCluster>,
     telemetry: ChoreographerTelemetry,
     emitted_zero_cues_for: Vec<u64>,
@@ -280,12 +320,13 @@ impl SummonChoreographer {
             });
         }
 
-        // Non-clustered fallback: still budget-capped safely.
+        // Non-clustered fallback: bounded and budget-capped safely.
+        let spawn_count = count.min(MAX_UNCLUSTERED_TOKEN_BATCH);
         let mut last = None;
-        for _ in 0..count {
+        for _ in 0..spawn_count {
             last = Some(self.submit_non_token_summon(request, 1)?);
         }
-        Ok(last.expect("count >= 1 guaranteed"))
+        last.ok_or(SummonFxError::ZeroTokenCount)
     }
 
     /// Submit a storm spell cascade (`storm_count` copies), batching excess copies automatically.
@@ -297,13 +338,14 @@ impl SummonChoreographer {
         if storm_count == 0 {
             return Err(SummonFxError::ZeroStormCount);
         }
-        if storm_count > self.telemetry.peak_storm_count {
-            self.telemetry.peak_storm_count = storm_count;
+        let eff_storm_count = storm_count.min(MAX_STORM_BATCH_COUNT);
+        if eff_storm_count > self.telemetry.peak_storm_count {
+            self.telemetry.peak_storm_count = eff_storm_count;
         }
-        let mut outcomes = Vec::with_capacity(storm_count as usize);
+        let mut outcomes = Vec::with_capacity(eff_storm_count as usize);
         let force_batch_after = u32::from(self.policy.min_storm_batch_count);
 
-        for i in 0..storm_count {
+        for i in 0..eff_storm_count {
             let outcome = if i < force_batch_after {
                 self.submit_non_token_summon(request, i + 1)?
             } else {

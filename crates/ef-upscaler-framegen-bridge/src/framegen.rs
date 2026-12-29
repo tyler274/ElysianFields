@@ -14,9 +14,9 @@ use crate::error::UpscalerError;
 pub enum FrameGenMode {
     /// No synthetic frames generated (1:1 render-to-present).
     Disabled,
-    /// One generated frame inserted between every pair of rendered frames (2× output rate).
+    /// One generated frame inserted between every pair of rendered frames (2x output rate).
     Interpolated2x,
-    /// Two generated frames inserted between every pair of rendered frames (3× output rate).
+    /// Two generated frames inserted between every pair of rendered frames (3x output rate).
     Interpolated3x,
 }
 
@@ -239,14 +239,24 @@ pub fn estimate_end_to_end_latency_ms(
     queue_depth: u32,
     reflex_enabled: bool,
 ) -> f32 {
+    let safe_base = if base_render_ms.is_finite() && base_render_ms > 0.0 {
+        base_render_ms
+    } else {
+        0.0
+    };
+    let safe_upscale = if upscale_ms.is_finite() && upscale_ms > 0.0 {
+        upscale_ms
+    } else {
+        0.0
+    };
     let effective_queue = if reflex_enabled {
         queue_depth.clamp(1, 1)
     } else {
         queue_depth.max(1)
     };
     let fg_overhead = estimate_framegen_overhead_ms(mode, display_width, display_height);
-    let interp_cadence_penalty = 0.5 * base_render_ms * mode.generated_frames_per_rendered() as f32;
-    base_render_ms * (effective_queue as f32) + upscale_ms + fg_overhead + interp_cadence_penalty
+    let interp_cadence_penalty = 0.5 * safe_base * mode.generated_frames_per_rendered() as f32;
+    safe_base * (effective_queue as f32) + safe_upscale + fg_overhead + interp_cadence_penalty
 }
 
 /// Build a fail-closed frame-generation pacing plan enforcing optical-flow/motion-vector
@@ -355,6 +365,11 @@ pub fn plan_frame_generation(
         request.queue_depth,
         reflex_pacing_active,
     );
+    if !estimated_latency_ms.is_finite() {
+        return Err(UpscalerError::NonFiniteValue(
+            "estimated_latency_ms overflowed to non-finite".to_owned(),
+        ));
+    }
     let latency_within_cap = estimated_latency_ms <= request.max_latency_cap_ms;
 
     let frame_time_ms = (request.base_render_ms + request.upscale_ms).max(1.0);

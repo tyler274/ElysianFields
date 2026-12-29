@@ -135,15 +135,15 @@ impl UpscalerBackend {
 /// Resolution scaling preset shared across all upscaler backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum QualityPreset {
-    /// 3.0× upscale factor (`1/3` linear render scale per axis).
+    /// 3.0x upscale factor (`1/3` linear render scale per axis).
     UltraPerformance,
-    /// 2.0× upscale factor (`1/2` linear render scale per axis).
+    /// 2.0x upscale factor (`1/2` linear render scale per axis).
     Performance,
-    /// 1.7× upscale factor (`~0.588` linear render scale per axis).
+    /// 1.7x upscale factor (`~0.588` linear render scale per axis).
     Balanced,
-    /// 1.5× upscale factor (`2/3` linear render scale per axis).
+    /// 1.5x upscale factor (`2/3` linear render scale per axis).
     Quality,
-    /// 1.0× native-resolution temporal anti-aliasing (DLAA-style).
+    /// 1.0x native-resolution temporal anti-aliasing (DLAA-style).
     Dlaa,
 }
 

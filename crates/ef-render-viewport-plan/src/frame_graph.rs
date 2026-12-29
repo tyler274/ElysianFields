@@ -1,5 +1,5 @@
 //! Multi-platform viewport render-graph planner with topological dependency
-//! validation, strict frame-time and VRAM budget audits, and automatic anti-moiré
+//! validation, strict frame-time and VRAM budget audits, and automatic anti-moire
 //! mip-bias planning for the anisotropic stockings & fishnets pass.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -21,7 +21,7 @@ const REF_PIXELS_1080P: f32 = 1920.0 * 1080.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PlatformRenderTarget {
     /// Desktop hardware RT (DLSS/XeSS/FSR + Ray Reconstruction + NRC + dedicated
-    /// anti-moiré anisotropic weave/sheer stockings & fishnets pass).
+    /// anti-moire anisotropic weave/sheer stockings & fishnets pass).
     DesktopHardwareRt,
     /// Mobile/handheld hybrid RT with half-resolution reflections and tile-friendly PBR.
     MobileHybridRt,
@@ -148,7 +148,7 @@ pub enum RenderPassKind {
     ClothHairAndHosierySim,
     /// Primary G-buffer geometry and 3D tabletop card slabs.
     GBufferAndCardSlabs,
-    /// Dedicated anti-moiré anisotropic weave, sheer nylon, fishnet, and lace micro-normal pass.
+    /// Dedicated anti-moire anisotropic weave, sheer nylon, fishnet, and lace micro-normal pass.
     StockingsFishnetsMicroNormal,
     /// Hardware ReSTIR DI/GI/PT or half-resolution hybrid reflection ray trace.
     PathTraceAndRestir,
@@ -235,7 +235,7 @@ pub struct ViewportRenderPlan {
     pub vram_budget_ok: bool,
     /// Whether the dedicated desktop anisotropic stockings/fishnets pass is active.
     pub hosiery_anisotropic_pass_active: bool,
-    /// Planned positive anti-moiré mip-bias (EV stops) for hosiery/fishnet fetches.
+    /// Planned positive anti-moire mip-bias (EV stops) for hosiery/fishnet fetches.
     pub hosiery_mip_bias_ev: f32,
     /// Selected render tier from `ef-render-pathtrace`.
     pub selected_tier: RenderTier,
@@ -263,6 +263,7 @@ pub fn validate_pass_dag(passes: &[RenderPassNode]) -> Result<Vec<String>, Viewp
     }
 
     for pass in passes {
+        let mut seen_deps: BTreeSet<&str> = BTreeSet::new();
         for dep in &pass.depends_on {
             if dep == &pass.pass_id {
                 return Err(ViewportPlanError::CycleDetected(pass.pass_id.clone()));
@@ -273,12 +274,15 @@ pub fn validate_pass_dag(passes: &[RenderPassNode]) -> Result<Vec<String>, Viewp
                     dependency: dep.clone(),
                 });
             }
+            if !seen_deps.insert(dep.as_str()) {
+                continue;
+            }
             dependents
                 .entry(dep.clone())
                 .or_default()
                 .push(pass.pass_id.clone());
             if let Some(deg) = indegree.get_mut(&pass.pass_id) {
-                *deg += 1;
+                *deg = deg.saturating_add(1);
             }
         }
     }
@@ -376,7 +380,7 @@ pub fn plan_viewport_render_graph(
         passes,
         total_estimated_ms,
         total_vram_mb,
-        frame_budget_ok: report.frame_within_budget && dag_ok,
+        frame_budget_ok: total_estimated_ms.is_finite() && report.frame_within_budget && dag_ok,
         vram_budget_ok: report.vram_within_budget && total_vram_mb <= target.vram_budget_mb(),
         hosiery_anisotropic_pass_active,
         hosiery_mip_bias_ev,
@@ -388,6 +392,7 @@ pub fn plan_viewport_render_graph(
 
 fn build_desktop_rt_passes(pixel_scale: f32, hero_3d_count: usize) -> (Vec<RenderPassNode>, bool) {
     let heroes = hero_3d_count as f32;
+    let hero_u32 = u32::try_from(hero_3d_count).unwrap_or(u32::MAX);
     let has_heroes = hero_3d_count > 0;
     let mut passes = Vec::with_capacity(if has_heroes { 10 } else { 9 });
 
@@ -406,21 +411,21 @@ fn build_desktop_rt_passes(pixel_scale: f32, hero_3d_count: usize) -> (Vec<Rende
         id_bvh,
         RenderPassKind::ShadowOrBvhBuild,
         0.75 + 0.22 * heroes,
-        64_u32.saturating_add(hero_3d_count as u32 * 18),
+        64_u32.saturating_add(hero_u32.saturating_mul(18)),
         &[],
     ));
     passes.push(pass(
         id_sim,
         RenderPassKind::ClothHairAndHosierySim,
         0.35 + 0.45 * heroes,
-        16_u32.saturating_add(hero_3d_count as u32 * 12),
+        16_u32.saturating_add(hero_u32.saturating_mul(12)),
         &[],
     ));
     passes.push(pass(
         id_gbuff,
         RenderPassKind::GBufferAndCardSlabs,
         1.10 * pixel_scale + 0.28 * heroes,
-        128_u32.saturating_add(hero_3d_count as u32 * 24),
+        128_u32.saturating_add(hero_u32.saturating_mul(24)),
         &[id_bvh, id_sim],
     ));
 
@@ -429,7 +434,7 @@ fn build_desktop_rt_passes(pixel_scale: f32, hero_3d_count: usize) -> (Vec<Rende
             id_hose,
             RenderPassKind::StockingsFishnetsMicroNormal,
             0.42 * pixel_scale + 0.36 * heroes,
-            40_u32.saturating_add(hero_3d_count as u32 * 16),
+            40_u32.saturating_add(hero_u32.saturating_mul(16)),
             &[id_gbuff, id_sim],
         ));
         vec![id_bvh, id_gbuff, id_hose]
@@ -488,6 +493,7 @@ fn build_mobile_hybrid_passes(
     hero_3d_count: usize,
 ) -> (Vec<RenderPassNode>, bool) {
     let heroes = hero_3d_count as f32;
+    let hero_u32 = u32::try_from(hero_3d_count).unwrap_or(u32::MAX);
     let id_bvh = RenderPassKind::ShadowOrBvhBuild.default_pass_id();
     let id_sim = RenderPassKind::ClothHairAndHosierySim.default_pass_id();
     let id_gbuff = RenderPassKind::GBufferAndCardSlabs.default_pass_id();
@@ -502,21 +508,21 @@ fn build_mobile_hybrid_passes(
             id_bvh,
             RenderPassKind::ShadowOrBvhBuild,
             0.95 + 0.30 * heroes,
-            24_u32.saturating_add(hero_3d_count as u32 * 8),
+            24_u32.saturating_add(hero_u32.saturating_mul(8)),
             &[],
         ),
         pass(
             id_sim,
             RenderPassKind::ClothHairAndHosierySim,
             0.55 + 0.65 * heroes,
-            10_u32.saturating_add(hero_3d_count as u32 * 6),
+            10_u32.saturating_add(hero_u32.saturating_mul(6)),
             &[],
         ),
         pass(
             id_gbuff,
             RenderPassKind::GBufferAndCardSlabs,
             2.15 * pixel_scale + 0.50 * heroes,
-            64_u32.saturating_add(hero_3d_count as u32 * 14),
+            64_u32.saturating_add(hero_u32.saturating_mul(14)),
             &[id_bvh, id_sim],
         ),
         pass(
@@ -562,6 +568,7 @@ fn build_mobile_hybrid_passes(
 
 fn build_webgpu_pbr_passes(pixel_scale: f32, hero_3d_count: usize) -> (Vec<RenderPassNode>, bool) {
     let heroes = hero_3d_count as f32;
+    let hero_u32 = u32::try_from(hero_3d_count).unwrap_or(u32::MAX);
     let id_bvh = RenderPassKind::ShadowOrBvhBuild.default_pass_id();
     let id_sim = RenderPassKind::ClothHairAndHosierySim.default_pass_id();
     let id_gbuff = RenderPassKind::GBufferAndCardSlabs.default_pass_id();
@@ -575,21 +582,21 @@ fn build_webgpu_pbr_passes(pixel_scale: f32, hero_3d_count: usize) -> (Vec<Rende
             id_bvh,
             RenderPassKind::ShadowOrBvhBuild,
             1.40 + 0.45 * heroes,
-            12_u32.saturating_add(hero_3d_count as u32 * 5),
+            12_u32.saturating_add(hero_u32.saturating_mul(5)),
             &[],
         ),
         pass(
             id_sim,
             RenderPassKind::ClothHairAndHosierySim,
             0.85 + 0.90 * heroes,
-            6_u32.saturating_add(hero_3d_count as u32 * 4),
+            6_u32.saturating_add(hero_u32.saturating_mul(4)),
             &[],
         ),
         pass(
             id_gbuff,
             RenderPassKind::GBufferAndCardSlabs,
             5.60 * pixel_scale + 1.15 * heroes,
-            24_u32.saturating_add(hero_3d_count as u32 * 6),
+            24_u32.saturating_add(hero_u32.saturating_mul(6)),
             &[id_bvh, id_sim],
         ),
         pass(

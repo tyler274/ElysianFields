@@ -215,8 +215,16 @@ pub fn build_summon_timeline(
         },
     ];
 
-    let rise_pos = Vec3Mm::new(req.target_mm.x, req.target_mm.y + 420, req.target_mm.z);
-    let hover_pos = Vec3Mm::new(req.target_mm.x, req.target_mm.y + 180, req.target_mm.z);
+    let rise_pos = Vec3Mm::new(
+        req.target_mm.x,
+        req.target_mm.y.saturating_add(420),
+        req.target_mm.z,
+    );
+    let hover_pos = Vec3Mm::new(
+        req.target_mm.x,
+        req.target_mm.y.saturating_add(180),
+        req.target_mm.z,
+    );
     let peak_scale = match req.archetype {
         CardArchetype::Commander => 1180,
         CardArchetype::Planeswalker => 1100,
@@ -412,6 +420,10 @@ pub fn build_summon_timeline(
     })
 }
 
+const fn midpoint_i32(a: i32, b: i32) -> i32 {
+    ((a as i64 + b as i64) / 2) as i32
+}
+
 /// Compile a deterministic combat clash or spell-stack FX timeline.
 pub fn build_combat_fx_timeline(
     timeline_id: u64,
@@ -501,9 +513,9 @@ pub fn build_combat_fx_timeline(
     };
     let max_emitters = mode.emitter_cap();
     let mid_pos = Vec3Mm::new(
-        (req.origin_mm.x + req.target_mm.x) / 2,
-        ((req.origin_mm.y + req.target_mm.y) / 2) + 520,
-        (req.origin_mm.z + req.target_mm.z) / 2,
+        midpoint_i32(req.origin_mm.x, req.target_mm.x),
+        midpoint_i32(req.origin_mm.y, req.target_mm.y).saturating_add(520),
+        midpoint_i32(req.origin_mm.z, req.target_mm.z),
     );
 
     let (end_solid, end_glitch) = match kind {

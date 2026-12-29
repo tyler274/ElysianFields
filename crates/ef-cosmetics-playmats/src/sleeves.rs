@@ -271,8 +271,8 @@ pub fn extract_svg_defs_ids(svg: &str) -> Vec<String> {
 /// Renders a self-contained procedural SVG card sleeve using only its unique `defs_prefix`.
 #[must_use]
 pub fn render_sleeve_svg(sleeve: &SleeveDefinition, width: u32, height: u32) -> String {
-    let w = width.max(100);
-    let h = height.max(140);
+    let w = width.clamp(100, crate::MAX_SVG_DIM);
+    let h = height.clamp(140, crate::MAX_SVG_DIM);
     let p = escape_xml(&sleeve.defs_prefix);
     let id_esc = escape_xml(&sleeve.id);
     let name_esc = escape_xml(&sleeve.name);

@@ -9,6 +9,7 @@ use ef_render_viewport_plan::{
 use serde::{Deserialize, Serialize};
 
 use crate::BridgeError;
+use crate::surface_and_frame_pacing_bounds::MAX_SURFACE_DIM;
 
 /// Canonical pixel formats referenced by render-pass color and depth attachments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -268,7 +269,11 @@ pub fn validate_pass_descriptors(
                     context: "color_attachment_label",
                 });
             }
-            if color.width == 0 || color.height == 0 {
+            if color.width == 0
+                || color.height == 0
+                || color.width > MAX_SURFACE_DIM
+                || color.height > MAX_SURFACE_DIM
+            {
                 return Err(BridgeError::InvalidAttachmentDimensions {
                     pass_id: pass.pass_id.clone(),
                     label: color.label.clone(),
@@ -291,7 +296,11 @@ pub fn validate_pass_descriptors(
                     context: "depth_attachment_label",
                 });
             }
-            if depth.width == 0 || depth.height == 0 {
+            if depth.width == 0
+                || depth.height == 0
+                || depth.width > MAX_SURFACE_DIM
+                || depth.height > MAX_SURFACE_DIM
+            {
                 return Err(BridgeError::InvalidAttachmentDimensions {
                     pass_id: pass.pass_id.clone(),
                     label: depth.label.clone(),
@@ -357,7 +366,11 @@ pub fn validate_pass_descriptors(
 pub fn compile_pass_descriptors(
     plan: &ViewportRenderPlan,
 ) -> Result<CompiledGpuPassGraph, BridgeError> {
-    if plan.width == 0 || plan.height == 0 {
+    if plan.width == 0
+        || plan.height == 0
+        || plan.width > MAX_SURFACE_DIM
+        || plan.height > MAX_SURFACE_DIM
+    {
         return Err(BridgeError::InvalidDimensions {
             width: plan.width,
             height: plan.height,
@@ -381,14 +394,19 @@ pub fn compile_pass_descriptors(
     validate_pass_descriptors(plan.target, &passes)?;
 
     let total_estimated_ms: f32 = passes.iter().map(|p| p.estimated_ms).sum();
+    if !total_estimated_ms.is_finite() {
+        return Err(BridgeError::InvalidPassTiming {
+            pass_id: "graph_total".to_owned(),
+            estimated_ms: total_estimated_ms,
+        });
+    }
     let total_vram_mb: u32 = passes
         .iter()
         .fold(0_u32, |acc, p| acc.saturating_add(p.vram_mb));
     let total_bind_entries: usize = passes
         .iter()
         .flat_map(|p| &p.bind_group_layouts)
-        .map(|g| g.entries.len())
-        .sum();
+        .fold(0_usize, |acc, g| acc.saturating_add(g.entries.len()));
     let webgpu_compatible = passes
         .iter()
         .flat_map(|p| &p.bind_group_layouts)
@@ -804,34 +822,57 @@ fn compute_graph_digest(
         }
     };
 
-    mix(&mut hash, target.label().as_bytes());
+    let mix_str = |h: &mut u64, s: &str| {
+        mix(h, &(s.len() as u64).to_le_bytes());
+        mix(h, s.as_bytes());
+    };
+
+    mix_str(&mut hash, target.label());
     mix(&mut hash, &width.to_le_bytes());
     mix(&mut hash, &height.to_le_bytes());
+    mix(&mut hash, &(passes.len() as u64).to_le_bytes());
     for pass in passes {
-        mix(&mut hash, pass.pass_id.as_bytes());
-        mix(&mut hash, pass.label.as_bytes());
+        mix_str(&mut hash, &pass.pass_id);
+        mix_str(&mut hash, &pass.label);
         mix(&mut hash, &pass.estimated_ms.to_bits().to_le_bytes());
         mix(&mut hash, &pass.vram_mb.to_le_bytes());
-        if let Some(d) = pass.dispatch_groups {
-            for dim in d {
-                mix(&mut hash, &dim.to_le_bytes());
+        match pass.dispatch_groups {
+            Some(d) => {
+                mix(&mut hash, &[1]);
+                for dim in d {
+                    mix(&mut hash, &dim.to_le_bytes());
+                }
             }
+            None => mix(&mut hash, &[0]),
         }
+        mix(
+            &mut hash,
+            &(pass.color_attachments.len() as u64).to_le_bytes(),
+        );
         for color in &pass.color_attachments {
-            mix(&mut hash, color.format.label().as_bytes());
+            mix_str(&mut hash, color.format.label());
             mix(&mut hash, &color.width.to_le_bytes());
             mix(&mut hash, &color.height.to_le_bytes());
         }
-        if let Some(depth) = &pass.depth_attachment {
-            mix(&mut hash, depth.format.label().as_bytes());
-            mix(&mut hash, &depth.width.to_le_bytes());
-            mix(&mut hash, &depth.height.to_le_bytes());
+        match &pass.depth_attachment {
+            Some(depth) => {
+                mix(&mut hash, &[1]);
+                mix_str(&mut hash, depth.format.label());
+                mix(&mut hash, &depth.width.to_le_bytes());
+                mix(&mut hash, &depth.height.to_le_bytes());
+            }
+            None => mix(&mut hash, &[0]),
         }
+        mix(
+            &mut hash,
+            &(pass.bind_group_layouts.len() as u64).to_le_bytes(),
+        );
         for layout in &pass.bind_group_layouts {
             mix(&mut hash, &layout.group.to_le_bytes());
+            mix(&mut hash, &(layout.entries.len() as u64).to_le_bytes());
             for entry in &layout.entries {
                 mix(&mut hash, &entry.binding.to_le_bytes());
-                mix(&mut hash, entry.resource_kind.label().as_bytes());
+                mix_str(&mut hash, entry.resource_kind.label());
             }
         }
     }

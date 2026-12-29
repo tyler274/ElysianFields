@@ -5,7 +5,19 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_render",
+    "zstd_rust",
+] }
 ef-render-viewport-plan.workspace = true
 serde.workspace = true
 serde_json.workspace = true

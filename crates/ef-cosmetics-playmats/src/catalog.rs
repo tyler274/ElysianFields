@@ -53,7 +53,7 @@ pub fn default_avatars() -> Vec<AvatarDefinition> {
         AvatarDefinition {
             id: "avatar.trailblazer".to_string(),
             name: "Starlight Explorer".to_string(),
-            silhouette_glyph: "✦".to_string(),
+            silhouette_glyph: "*".to_string(),
             frame_hex: "#d9b45b".to_string(),
             accent_hex: "#5897d4".to_string(),
             compliance: ComplianceTag::commercial("avatar.trailblazer"),
@@ -62,7 +62,7 @@ pub fn default_avatars() -> Vec<AvatarDefinition> {
         AvatarDefinition {
             id: "avatar.archivist".to_string(),
             name: "Express Archivist".to_string(),
-            silhouette_glyph: "◈".to_string(),
+            silhouette_glyph: "<>".to_string(),
             frame_hex: "#7ed6f5".to_string(),
             accent_hex: "#1f5952".to_string(),
             compliance: ComplianceTag::commercial("avatar.trailblazer"),
@@ -71,7 +71,7 @@ pub fn default_avatars() -> Vec<AvatarDefinition> {
         AvatarDefinition {
             id: "avatar.guardian".to_string(),
             name: "Bastion Warden".to_string(),
-            silhouette_glyph: "⬡".to_string(),
+            silhouette_glyph: "[]".to_string(),
             frame_hex: "#a4d8f0".to_string(),
             accent_hex: "#f0a254".to_string(),
             compliance: ComplianceTag::commercial("avatar.trailblazer"),
@@ -80,7 +80,7 @@ pub fn default_avatars() -> Vec<AvatarDefinition> {
         AvatarDefinition {
             id: "avatar.dreamweaver".to_string(),
             name: "Golden Hour Host".to_string(),
-            silhouette_glyph: "✧".to_string(),
+            silhouette_glyph: "+".to_string(),
             frame_hex: "#f0b95f".to_string(),
             accent_hex: "#ff72c6".to_string(),
             compliance: ComplianceTag::commercial("avatar.trailblazer"),
@@ -89,7 +89,7 @@ pub fn default_avatars() -> Vec<AvatarDefinition> {
         AvatarDefinition {
             id: "avatar.chronicle".to_string(),
             name: "Marble Scholar".to_string(),
-            silhouette_glyph: "◎".to_string(),
+            silhouette_glyph: "O".to_string(),
             frame_hex: "#f5d79b".to_string(),
             accent_hex: "#b87a52".to_string(),
             compliance: ComplianceTag::commercial("avatar.trailblazer"),
@@ -98,7 +98,7 @@ pub fn default_avatars() -> Vec<AvatarDefinition> {
         AvatarDefinition {
             id: "avatar.community_nc".to_string(),
             name: "Fan Showcase Portrait".to_string(),
-            silhouette_glyph: "✺".to_string(),
+            silhouette_glyph: "#".to_string(),
             frame_hex: "#7ef0ff".to_string(),
             accent_hex: "#ff9b54".to_string(),
             compliance: ComplianceTag::non_commercial(

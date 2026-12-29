@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 /// Target deployment envelope defining strict frame-time and VRAM arena caps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TargetProfile {
-    /// Desktop Tier 1–3 target at 60 Hz (`16.6 ms`).
+    /// Desktop Tier 1-3 target at 60 Hz (`16.6 ms`).
     Desktop60Hz,
-    /// Desktop Tier 1–3 target at 120 Hz real-frame budget (`8.3 ms`).
+    /// Desktop Tier 1-3 target at 120 Hz real-frame budget (`8.3 ms`).
     Desktop120Hz,
     /// Handheld APU / mobile flagship target at 60 Hz (`16.6 ms`).
     Handheld60Hz,
@@ -169,7 +169,10 @@ pub fn audit_frame_budget(
     } else {
         let pass_sum = timing.tracked_pass_sum_ms();
         let observed = timing.total_ms.max(pass_sum);
-        if observed > target_frame_ms {
+        if !observed.is_finite() {
+            violations.push("frame timing sample sum overflowed to non-finite value".to_owned());
+            (f32::NAN, false)
+        } else if observed > target_frame_ms {
             violations.push(format!(
                 "frame time {observed:.2} ms exceeds {target_frame_ms:.2} ms target"
             ));

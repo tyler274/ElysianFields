@@ -195,7 +195,8 @@ pub fn normalize_counters(counters: &[CounterEntry]) -> Vec<CounterEntry> {
         if entry.count == 0 {
             continue;
         }
-        *merged.entry(entry.kind).or_insert(0) += entry.count;
+        let slot: &mut u32 = merged.entry(entry.kind).or_insert(0);
+        *slot = slot.saturating_add(entry.count);
     }
     let mut out: Vec<CounterEntry> = merged
         .into_iter()
@@ -392,15 +393,21 @@ pub fn group_tokens(
                 .counters
                 .iter()
                 .find(|c| c.kind == CounterKind::PlusOnePlusOne)
-                .map_or(0i32, |c| c.count as i32);
+                .map_or(0u32, |c| c.count);
             let minus = key
                 .counters
                 .iter()
                 .find(|c| c.kind == CounterKind::MinusOneMinusOne)
-                .map_or(0i32, |c| c.count as i32);
-            let delta = plus - minus;
-            let effective_power = key.power.saturating_add(delta);
-            let effective_toughness = key.toughness.saturating_add(delta);
+                .map_or(0u32, |c| c.count);
+            let delta = i64::from(plus) - i64::from(minus);
+            let effective_power = i64::from(key.power)
+                .saturating_add(delta)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                as i32;
+            let effective_toughness = i64::from(key.toughness)
+                .saturating_add(delta)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                as i32;
             let expanded = expanded_groups.contains(&group_id);
             let display_label = if count > 1 {
                 format!(

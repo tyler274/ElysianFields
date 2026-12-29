@@ -6,7 +6,18 @@ license.workspace = true
 publish.workspace = true
 description = "Deterministic 3D hologram card summon choreography, HSR Path/Element VFX routing, combat clash/spell-stack FX, and combo board-clarity governor."
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_gizmos",
+    "bevy_pbr",
+] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -31,50 +31,57 @@ impl Vec3 {
         Self { x, y, z }
     }
 
+    /// Converts to a `glam::Vec3`.
+    pub const fn to_glam(self) -> glam::Vec3 {
+        glam::Vec3::new(self.x, self.y, self.z)
+    }
+
+    /// Converts from a `glam::Vec3`.
+    pub const fn from_glam(v: glam::Vec3) -> Self {
+        Self::new(v.x, v.y, v.z)
+    }
+
     /// Component-wise addition.
     pub fn add_vec(self, other: Self) -> Self {
-        Self::new(self.x + other.x, self.y + other.y, self.z + other.z)
+        Self::from_glam(self.to_glam() + other.to_glam())
     }
 
     /// Component-wise subtraction.
     pub fn sub_vec(self, other: Self) -> Self {
-        Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
+        Self::from_glam(self.to_glam() - other.to_glam())
     }
 
     /// Scalar multiplication.
     pub fn scale(self, s: f32) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+        Self::from_glam(self.to_glam() * s)
     }
 
     /// Dot product.
     pub fn dot(self, other: Self) -> f32 {
-        self.x * other.x + self.y * other.y + self.z * other.z
+        self.to_glam().dot(other.to_glam())
     }
 
     /// Cross product.
     pub fn cross(self, other: Self) -> Self {
-        Self::new(
-            self.y * other.z - self.z * other.y,
-            self.z * other.x - self.x * other.z,
-            self.x * other.y - self.y * other.x,
-        )
+        Self::from_glam(self.to_glam().cross(other.to_glam()))
     }
 
     /// Squared Euclidean length.
     pub fn length_sq(self) -> f32 {
-        self.dot(self)
+        self.to_glam().length_squared()
     }
 
     /// Euclidean length.
     pub fn length(self) -> f32 {
-        self.length_sq().sqrt()
+        self.to_glam().length()
     }
 
     /// Normalized unit vector, or [`Vec3::ZERO`] if degenerate.
     pub fn normalize(self) -> Self {
-        let len = self.length();
+        let g = self.to_glam();
+        let len = g.length();
         if len.is_finite() && len > RAY_EPSILON {
-            self.scale(1.0 / len)
+            Self::from_glam(g * (1.0 / len))
         } else {
             Self::ZERO
         }
@@ -82,20 +89,12 @@ impl Vec3 {
 
     /// Component-wise minimum.
     pub fn min(self, other: Self) -> Self {
-        Self::new(
-            self.x.min(other.x),
-            self.y.min(other.y),
-            self.z.min(other.z),
-        )
+        Self::from_glam(self.to_glam().min(other.to_glam()))
     }
 
     /// Component-wise maximum.
     pub fn max(self, other: Self) -> Self {
-        Self::new(
-            self.x.max(other.x),
-            self.y.max(other.y),
-            self.z.max(other.z),
-        )
+        Self::from_glam(self.to_glam().max(other.to_glam()))
     }
 
     /// Indexed component accessor (`0` = x, `1` = y, `2` = z).
@@ -109,7 +108,7 @@ impl Vec3 {
 
     /// Return `true` when all components are finite.
     pub fn is_finite(self) -> bool {
-        self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
+        self.to_glam().is_finite()
     }
 }
 
@@ -213,6 +212,17 @@ impl Aabb {
 
     /// Slab intersection test returning whether `ray` hits within `[ray.t_min, max_t]`.
     pub fn intersect(&self, ray: &Ray, max_t: f32) -> bool {
+        if !self.min.is_finite()
+            || !self.max.is_finite()
+            || self.min.x > self.max.x
+            || self.min.y > self.max.y
+            || self.min.z > self.max.z
+            || !ray.is_valid()
+            || !max_t.is_finite()
+            || max_t < ray.t_min
+        {
+            return false;
+        }
         let mut t_enter = ray.t_min;
         let mut t_exit = max_t;
 
@@ -287,26 +297,34 @@ impl Triangle {
         (self.v1 - self.v0).cross(self.v2 - self.v0).normalize()
     }
 
-    /// Möller-Trumbore ray-triangle intersection returning `(t, u, v)`.
+    /// Moller-Trumbore ray-triangle intersection returning `(t, u, v)`.
     pub fn intersect(&self, ray: &Ray, max_t: f32) -> Option<(f32, f32, f32)> {
+        if !ray.is_valid()
+            || !max_t.is_finite()
+            || !self.v0.is_finite()
+            || !self.v1.is_finite()
+            || !self.v2.is_finite()
+        {
+            return None;
+        }
         let edge1 = self.v1 - self.v0;
         let edge2 = self.v2 - self.v0;
         let pvec = ray.dir.cross(edge2);
         let det = edge1.dot(pvec);
-        if det.abs() < RAY_EPSILON {
+        if !det.is_finite() || det.abs() < RAY_EPSILON {
             return None;
         }
 
         let inv_det = 1.0 / det;
         let tvec = ray.origin - self.v0;
         let u = tvec.dot(pvec) * inv_det;
-        if !(0.0..=1.0).contains(&u) {
+        if !u.is_finite() || !(0.0..=1.0).contains(&u) {
             return None;
         }
 
         let qvec = tvec.cross(edge1);
         let v = ray.dir.dot(qvec) * inv_det;
-        if v < 0.0 || u + v > 1.0 {
+        if !v.is_finite() || v < 0.0 || u + v > 1.0 {
             return None;
         }
 
@@ -419,21 +437,36 @@ impl BvhTree {
         let mut best_hit: Option<RayHit> = None;
         let mut stack = Vec::with_capacity(64);
         stack.push(0usize);
+        let max_visits = self.nodes.len().saturating_mul(2).max(1);
+        let mut visits = 0usize;
 
         while let Some(node_idx) = stack.pop() {
-            let node = self.nodes[node_idx];
+            visits = visits.saturating_add(1);
+            if visits > max_visits {
+                break;
+            }
+            let Some(&node) = self.nodes.get(node_idx) else {
+                continue;
+            };
             if !node.bounds.intersect(ray, closest_t) {
                 continue;
             }
 
             match node.kind {
                 BvhNodeKind::Internal { left, right } => {
-                    stack.push(right);
-                    stack.push(left);
+                    if stack.len() < max_visits {
+                        stack.push(right);
+                        stack.push(left);
+                    }
                 }
                 BvhNodeKind::Leaf { start, count } => {
-                    for idx in start..(start + count) {
-                        let tri = self.triangles[idx];
+                    let Some(end) = start.checked_add(count) else {
+                        continue;
+                    };
+                    let Some(leaf_tris) = self.triangles.get(start..end) else {
+                        continue;
+                    };
+                    for (offset, &tri) in leaf_tris.iter().enumerate() {
                         if let Some((t, u, v)) = tri.intersect(ray, closest_t) {
                             closest_t = t;
                             best_hit = Some(RayHit {
@@ -442,7 +475,7 @@ impl BvhTree {
                                 normal: tri.normal(),
                                 u,
                                 v,
-                                triangle_index: idx,
+                                triangle_index: start + offset,
                                 material_id: tri.material_id,
                             });
                         }
@@ -543,7 +576,13 @@ pub fn evaluate_hosiery_ray_bounce(
     }
     validate_optical_params(params)?;
 
-    let area_stretch = (stretch_u * stretch_v).max(1.0e-4);
+    let area_stretch_raw = stretch_u * stretch_v;
+    if !area_stretch_raw.is_finite() {
+        return Err(PathTraceError::InvalidInput(
+            "hosiery stretch product must be finite",
+        ));
+    }
+    let area_stretch = area_stretch_raw.max(1.0e-4);
     let fiber = evaluate_hosiery_transmittance(cos_theta, area_stretch, params);
     let fishnet =
         evaluate_fishnet_coverage(uv, [stretch_u, stretch_v], HOSIERY_FILTER_WIDTH_MM, params);

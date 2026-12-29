@@ -302,9 +302,35 @@ pub enum TimelineError {
     /// `InstantTacticalSkip` timelines must never block turn progression.
     #[error("instant_tactical_skip timeline has non-zero blocking_duration_ms: {0}")]
     SkipModeBlocks(u64),
+    /// Timeline `total_duration_ms` exceeds the hard ceiling.
+    #[error("total_duration_ms ({duration_ms}ms) exceeds maximum ({max_ms}ms)")]
+    DurationTooLong {
+        /// Stored timeline total duration.
+        duration_ms: u64,
+        /// Hard maximum permitted duration.
+        max_ms: u64,
+    },
+    /// Timeline `blocking_duration_ms` exceeds `total_duration_ms`.
+    #[error(
+        "blocking_duration_ms ({blocking_duration_ms}ms) exceeds total_duration_ms ({total_duration_ms}ms)"
+    )]
+    BlockingPastEnd {
+        /// Stored blocking duration.
+        blocking_duration_ms: u64,
+        /// Stored total duration.
+        total_duration_ms: u64,
+    },
     /// A floating-point track parameter is non-finite (`NaN` or `inf`).
     #[error("non-finite float parameter '{field}' in keyframe {index}")]
     NonFiniteParameter {
+        /// Index of the offending keyframe.
+        index: usize,
+        /// Field name containing the invalid value.
+        field: &'static str,
+    },
+    /// A finite floating-point track parameter falls outside its documented domain.
+    #[error("float parameter '{field}' out of range in keyframe {index}")]
+    ParameterOutOfRange {
         /// Index of the offending keyframe.
         index: usize,
         /// Field name containing the invalid value.
@@ -383,7 +409,7 @@ impl ChoreographyPlayer {
         while let Some(kf) = self.choreography.keyframes.get(self.next_index) {
             if kf.time_ms <= self.elapsed_ms {
                 emitted.push(kf.clone());
-                self.next_index += 1;
+                self.next_index = self.next_index.saturating_add(1);
             } else {
                 break;
             }
@@ -510,6 +536,18 @@ pub fn validate_choreography(choreo: &CompiledChoreography) -> Result<(), Timeli
     {
         return Err(TimelineError::SkipModeBlocks(choreo.blocking_duration_ms));
     }
+    if choreo.total_duration_ms > crate::vfx_keyframe_and_duration_bounds::MAX_VFX_DURATION_MS {
+        return Err(TimelineError::DurationTooLong {
+            duration_ms: choreo.total_duration_ms,
+            max_ms: crate::vfx_keyframe_and_duration_bounds::MAX_VFX_DURATION_MS,
+        });
+    }
+    if choreo.blocking_duration_ms > choreo.total_duration_ms {
+        return Err(TimelineError::BlockingPastEnd {
+            blocking_duration_ms: choreo.blocking_duration_ms,
+            total_duration_ms: choreo.total_duration_ms,
+        });
+    }
 
     let mut prev_ms = 0_u64;
     for (index, kf) in choreo.keyframes.iter().enumerate() {
@@ -528,28 +566,50 @@ pub fn validate_choreography(choreo: &CompiledChoreography) -> Result<(), Timeli
             });
         }
         match &kf.track {
-            KeyframeTrack::VfxShader { intensity, .. } if !intensity.is_finite() => {
-                return Err(TimelineError::NonFiniteParameter {
-                    index,
-                    field: "intensity",
-                });
+            KeyframeTrack::VfxShader { intensity, .. } => {
+                if !intensity.is_finite() {
+                    return Err(TimelineError::NonFiniteParameter {
+                        index,
+                        field: "intensity",
+                    });
+                }
+                if !(0.0..=1.0).contains(intensity) {
+                    return Err(TimelineError::ParameterOutOfRange {
+                        index,
+                        field: "intensity",
+                    });
+                }
             }
             KeyframeTrack::CameraBeat {
                 shake_intensity, ..
-            } if !shake_intensity.is_finite() => {
-                return Err(TimelineError::NonFiniteParameter {
-                    index,
-                    field: "shake_intensity",
-                });
+            } => {
+                if !shake_intensity.is_finite() {
+                    return Err(TimelineError::NonFiniteParameter {
+                        index,
+                        field: "shake_intensity",
+                    });
+                }
+                if !(0.0..=1.0).contains(shake_intensity) {
+                    return Err(TimelineError::ParameterOutOfRange {
+                        index,
+                        field: "shake_intensity",
+                    });
+                }
             }
             KeyframeTrack::AudioSfx { duck_music_db, .. }
-            | KeyframeTrack::VoiceLineCue { duck_music_db, .. }
-                if !duck_music_db.is_finite() =>
-            {
-                return Err(TimelineError::NonFiniteParameter {
-                    index,
-                    field: "duck_music_db",
-                });
+            | KeyframeTrack::VoiceLineCue { duck_music_db, .. } => {
+                if !duck_music_db.is_finite() {
+                    return Err(TimelineError::NonFiniteParameter {
+                        index,
+                        field: "duck_music_db",
+                    });
+                }
+                if *duck_music_db > 0.0 {
+                    return Err(TimelineError::ParameterOutOfRange {
+                        index,
+                        field: "duck_music_db",
+                    });
+                }
             }
             _ => {}
         }
@@ -1253,7 +1313,7 @@ const fn sfx_cue_discriminant(cue: SfxCue) -> u8 {
     }
 }
 
-/// Compiles all `5 × 3 = 15` showcase choreographies and returns an aggregate verification report.
+/// Compiles all `5 x 3 = 15` showcase choreographies and returns an aggregate verification report.
 #[must_use]
 pub fn compile_vfx_choreography_showcase() -> ChoreographySuiteReport {
     let mut entries =
@@ -1264,7 +1324,7 @@ pub fn compile_vfx_choreography_showcase() -> ChoreographySuiteReport {
     let mut suite_digest = FNV_OFFSET_BASIS;
 
     for (idx, &kind) in ChoreographyKind::ALL.iter().enumerate() {
-        let object_id = 1_001_u64 + (idx as u64);
+        let object_id = 1_001_u64.saturating_add(idx as u64);
         for &pace_mode in &AnimationPaceMode::ALL {
             let compiled = compile_choreography(kind, object_id, pace_mode);
             let is_valid = validate_choreography(&compiled).is_ok();
@@ -1280,7 +1340,7 @@ pub fn compile_vfx_choreography_showcase() -> ChoreographySuiteReport {
             {
                 all_skip_modes_non_blocking = false;
             }
-            total_keyframes += compiled.keyframes.len();
+            total_keyframes = total_keyframes.saturating_add(compiled.keyframes.len());
             fnv_update(&mut suite_digest, &compiled.digest.to_le_bytes());
             entries.push(ChoreographySummary {
                 kind,

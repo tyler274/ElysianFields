@@ -9,7 +9,14 @@ description = "Yu-Gi-Oh-style 3D holographic summon choreography, Ultimate/Boss-
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+holo-gizmos = ["bevy-plugin", "bevy/bevy_gizmos"]
+holo-pbr = ["bevy-plugin", "bevy/bevy_pbr", "bevy/bevy_asset"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = ["std", "bevy_color"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

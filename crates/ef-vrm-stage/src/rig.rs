@@ -38,6 +38,9 @@ impl StageActorRig {
     }
 }
 
+/// Maximum absolute stage camera target coordinate in meters.
+pub const MAX_STAGE_TARGET_COORD_M: f32 = 10_000.0;
+
 /// Maps each logical [`StageZone`] to a distinct deterministic 3D world position.
 #[must_use]
 pub const fn stage_zone_position(zone: StageZone) -> Vec3 {
@@ -93,8 +96,32 @@ impl StageCameraRig {
             }
         };
 
-        self.position = target + pos_offset;
-        self.look_at = target + look_offset;
+        let safe_target = Vec3::new(
+            if target.x.is_finite() {
+                target
+                    .x
+                    .clamp(-MAX_STAGE_TARGET_COORD_M, MAX_STAGE_TARGET_COORD_M)
+            } else {
+                0.0
+            },
+            if target.y.is_finite() {
+                target
+                    .y
+                    .clamp(-MAX_STAGE_TARGET_COORD_M, MAX_STAGE_TARGET_COORD_M)
+            } else {
+                0.0
+            },
+            if target.z.is_finite() {
+                target
+                    .z
+                    .clamp(-MAX_STAGE_TARGET_COORD_M, MAX_STAGE_TARGET_COORD_M)
+            } else {
+                0.0
+            },
+        );
+
+        self.position = safe_target + pos_offset;
+        self.look_at = safe_target + look_offset;
         self.fov_deg = fov_deg;
         self.active_shot = shot;
     }

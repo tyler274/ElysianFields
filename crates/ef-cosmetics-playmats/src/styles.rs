@@ -202,7 +202,7 @@ pub fn default_card_styles() -> Vec<CardStyleSpec> {
             animated: true,
             reduced_motion_fallback: ReducedMotionStyle {
                 overlay_tag: "card_etched_brass_static".to_string(),
-                static_sheen_opacity_bps: 2600,
+                static_sheen_opacity_bps: 2400,
                 max_parallax_depth_bps: 0,
             },
             rarity: CosmeticRarity::Mythic,
@@ -223,7 +223,7 @@ pub fn default_card_styles() -> Vec<CardStyleSpec> {
             animated: true,
             reduced_motion_fallback: ReducedMotionStyle {
                 overlay_tag: "card_hologram_stellaron_static".to_string(),
-                static_sheen_opacity_bps: 2800,
+                static_sheen_opacity_bps: 2500,
                 max_parallax_depth_bps: 0,
             },
             rarity: CosmeticRarity::Signature,
@@ -282,8 +282,8 @@ pub fn render_style_overlay_svg(
     height: u32,
     reduced_motion: bool,
 ) -> String {
-    let w = width.max(100);
-    let h = height.max(140);
+    let w = width.clamp(100, crate::MAX_SVG_DIM);
+    let h = height.clamp(140, crate::MAX_SVG_DIM);
     let spec = default_card_styles()
         .into_iter()
         .find(|s| s.treatment == treatment)

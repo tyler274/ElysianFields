@@ -1,6 +1,8 @@
 //! Integration tests for WGSL shaders, Path/Element palettes, summon camera rail,
 //! boss-phase audio crossfades, and headless Bevy `0.20.1` plugin execution.
 
+#![forbid(unsafe_code)]
+
 use std::time::Duration;
 
 use bevy::MinimalPlugins;
@@ -333,4 +335,91 @@ fn serde_json_round_trip_audio_command_and_camera_rail_pose() {
     let pose_back: CameraRailPose =
         serde_json::from_str(&pose_json).expect("deserialize CameraRailPose");
     assert_eq!(pose_back, pose);
+}
+
+#[test]
+fn summon_burst_event_spawns_expands_and_retires_entity() {
+    use ef_vfx_summon::{SummonBurstEntity, SummonBurstEvent, VfxBurstMetrics};
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin, SummonVfxPlugin));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        200,
+    )));
+
+    app.world_mut().write_message(SummonBurstEvent {
+        burst_id: "burst-doomsday-roar".to_owned(),
+        path: PathIdentity::Destruction,
+        element: Some(ElementalType::Imaginary),
+        position: [0.0, 0.5, 0.0],
+        radius: 1.0,
+        duration_secs: 0.5,
+        intensity: 1.5,
+        is_boss_phase_transition: true,
+    });
+
+    // Tick 1: spawns burst and advances by 0s/initial virtual delta.
+    app.update();
+    // Tick 2: advances 200ms -> still active and radius expanded.
+    app.update();
+    {
+        let metrics = app.world().resource::<VfxBurstMetrics>();
+        assert_eq!(metrics.total_spawned, 1);
+        assert_eq!(metrics.active_count, 1);
+        assert_eq!(metrics.total_retired, 0);
+
+        let mut q = app.world_mut().query::<&SummonBurstEntity>();
+        let burst = q.iter(app.world()).next().expect("burst entity spawned");
+        assert_eq!(burst.burst_id, "burst-doomsday-roar");
+        assert!(burst.radius > 1.0);
+        assert!(burst.progress() > 0.0 && burst.progress() < 1.0);
+    }
+
+    // Ticks 3-5: retire burst after duration_secs expires.
+    for _ in 0..3 {
+        app.update();
+    }
+    let metrics = app.world().resource::<VfxBurstMetrics>();
+    assert_eq!(metrics.total_spawned, 1);
+    assert_eq!(metrics.total_retired, 1);
+    assert_eq!(metrics.active_count, 0);
+}
+
+#[test]
+fn deterministic_snapshot_and_ascii_safe_shader_and_audio_outputs() {
+    let catalog = ShaderAssetCatalog::embedded();
+    for (name, source) in catalog.entries() {
+        assert!(name.is_ascii(), "shader name not ASCII: {name}");
+        assert!(source.is_ascii(), "shader source not ASCII: {name}");
+    }
+
+    let seq_a = SummonSequence::new(
+        "seq-snapshot-01",
+        "Cocolia, Mother of Deception",
+        PathIdentity::Remembrance,
+        Some(ElementalType::Ice),
+        4.0,
+    );
+    let seq_b = SummonSequence::new(
+        "seq-snapshot-01",
+        "Cocolia, Mother of Deception",
+        PathIdentity::Remembrance,
+        Some(ElementalType::Ice),
+        4.0,
+    );
+    let pose_a = serde_json::to_string(&seq_a.sample_at(2.15)).expect("serialize pose a");
+    let pose_b = serde_json::to_string(&seq_b.sample_at(2.15)).expect("serialize pose b");
+    assert_eq!(pose_a, pose_b);
+    assert!(pose_a.is_ascii(), "camera pose JSON must be strictly ASCII");
+
+    let mut director = BossPhaseAudioDirector::with_initial_track("hoyo-space-walk");
+    let cmd = director.trigger_betrayal_stinger();
+    let cmd_json = serde_json::to_string(&cmd).expect("serialize audio command");
+    assert!(
+        cmd_json.is_ascii(),
+        "audio command JSON must be strictly ASCII"
+    );
+    let cmd_again: AudioCrossfadeCommand =
+        serde_json::from_str(&cmd_json).expect("deserialize audio command");
+    assert_eq!(cmd_again, cmd);
 }
