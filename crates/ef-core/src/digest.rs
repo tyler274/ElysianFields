@@ -3,6 +3,7 @@
 //! Provides:
 //! - 64-bit FNV-1a non-cryptographic checksums (`fnv1a_64`, `fnv1a_64_update`, `fnv1a_64_str`)
 //! - FIPS 180-4 SHA-256 digests (`sha256`, `sha256_hex`)
+//! - BLAKE3 digests via the workspace-locked `blake3` crate (`blake3_hash`, `blake3_hex`)
 //! - Lowercase hexadecimal formatting (`hex_encode`)
 
 /// Standard 64-bit FNV-1a offset basis.
@@ -359,6 +360,18 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex_encode(&sha256(bytes))
 }
 
+/// Computes the 32-byte BLAKE3 digest of `bytes`.
+#[must_use]
+pub fn blake3_hash(bytes: &[u8]) -> [u8; 32] {
+    *blake3::hash(bytes).as_bytes()
+}
+
+/// Computes the lowercase 64-character hexadecimal BLAKE3 digest of `bytes`.
+#[must_use]
+pub fn blake3_hex(bytes: &[u8]) -> String {
+    hex_encode(&blake3_hash(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,6 +433,19 @@ mod tests {
             ),
             "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
         );
+    }
+
+    #[test]
+    fn blake3_matches_official_vectors() {
+        assert_eq!(
+            blake3_hex(b""),
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
+        assert_eq!(
+            blake3_hex(b"abc"),
+            "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+        );
+        assert_eq!(blake3_hash(b"abc").len(), 32);
     }
 
     #[test]

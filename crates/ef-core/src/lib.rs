@@ -8,6 +8,7 @@
 //! - WCAG 2.1 AA theme tokens and contrast verification
 //! - Structured authentication/authorization refusal codes
 //! - Canonical pure-Rust digest (`digest`), deterministic PRNG (`prng`), and PCM audio (`pcm`) helpers
+//! - Re-exported `blake3` and `glam` crates for workspace-wide math and hashing reuse
 
 #![forbid(unsafe_code)]
 
@@ -24,11 +25,13 @@ pub mod subpath;
 pub mod telemetry;
 pub mod theme;
 
+pub use blake3;
 pub use digest::{
-    FNV1A_OFFSET_BASIS_64, FNV1A_PRIME_64, fnv1a_64, fnv1a_64_str, fnv1a_64_update, hex_encode,
-    sha256, sha256_hex,
+    FNV1A_OFFSET_BASIS_64, FNV1A_PRIME_64, blake3_hash, blake3_hex, fnv1a_64, fnv1a_64_str,
+    fnv1a_64_update, hex_encode, sha256, sha256_hex,
 };
 pub use error::{CoreError, IdError, SubpathError};
+pub use glam;
 pub use id::{
     AttemptId, ChatId, CitationId, CommandId, IdempotencyKey, PatientId, PhysicianId, PracticeId,
     RequestId, ResponseId, RunId, SessionId, SourceKey, TabId, TurnId, WorkItemId, WorkspaceId,
