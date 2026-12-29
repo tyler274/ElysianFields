@@ -34,10 +34,16 @@ use crate::ruleset_bridge::{
     effective_ruleset_to_config, validate_custom_deck_submission,
 };
 
-/// Converts an authoritative [`PlayerId`] (`1..=4`) back to a wire seat index (`0..=3`).
+/// Converts an authoritative [`PlayerId`] (`1..=4`) back to a wire seat index (`0..=3`),
+/// saturating at `u8::MAX` instead of wrapping for oversized IDs.
 #[must_use]
 pub const fn seat_u8(pid: PlayerId) -> u8 {
-    pid.0.saturating_sub(1) as u8
+    let idx = pid.0.saturating_sub(1);
+    if idx > u8::MAX as u32 {
+        u8::MAX
+    } else {
+        idx as u8
+    }
 }
 
 /// Converts a wire seat index (`0..=3`) to an authoritative [`PlayerId`] (`1..=4`),
@@ -335,10 +341,16 @@ pub fn card_view_to_gui(
 
     let mut counters = BTreeMap::new();
     if card.plus_one_counters > 0 {
-        counters.insert("+1/+1".to_owned(), card.plus_one_counters as i32);
+        counters.insert(
+            "+1/+1".to_owned(),
+            i32::try_from(card.plus_one_counters).unwrap_or(i32::MAX),
+        );
     }
     if card.marked_damage > 0 {
-        counters.insert("Damage".to_owned(), card.marked_damage as i32);
+        counters.insert(
+            "Damage".to_owned(),
+            i32::try_from(card.marked_damage).unwrap_or(i32::MAX),
+        );
     }
 
     let color_identity = color_identity_from_card(card);
@@ -608,8 +620,8 @@ pub fn project_snapshot_to_gui_view(
                 .filter(|c| !c.tapped && !c.mana_production.is_empty())
                 .map(|c| c.object_id.0)
                 .collect();
-            let available_mana =
-                mana_pool_total(&seat.mana_pool).saturating_add(untapped_mana_sources.len() as u32);
+            let available_mana = mana_pool_total(&seat.mana_pool)
+                .saturating_add(u32::try_from(untapped_mana_sources.len()).unwrap_or(u32::MAX));
 
             let hand: Vec<GuiCardView> = snapshot
                 .viewer_hand
@@ -764,9 +776,9 @@ pub fn project_snapshot_to_gui_view(
                     .max_land_drops
                     .saturating_sub(seat.land_drops_used)
                     .min(u32::from(u8::MAX)) as u8,
-                library_count: snapshot.viewer_library_count as u32,
-                graveyard_count: seat.graveyard_count as u32,
-                exile_count: exile_preview.len() as u32,
+                library_count: u32::try_from(snapshot.viewer_library_count).unwrap_or(u32::MAX),
+                graveyard_count: u32::try_from(seat.graveyard_count).unwrap_or(u32::MAX),
+                exile_count: u32::try_from(exile_preview.len()).unwrap_or(u32::MAX),
                 hand,
                 battlefield,
                 commanders,
@@ -779,7 +791,7 @@ pub fn project_snapshot_to_gui_view(
             (
                 LocalPlayerView {
                     seat: viewer_seat,
-                    player_name: format!("Player {}", viewer_seat + 1),
+                    player_name: format!("Player {}", u16::from(viewer_seat) + 1),
                     deck_name: DeckId::AstralExpress.display_name().to_owned(),
                     life: 40,
                     poison: 0,
@@ -809,11 +821,14 @@ pub fn project_snapshot_to_gui_view(
         .iter()
         .filter(|s| seat_u8(s.player) != viewer_seat)
         .map(|seat| {
-            let exile_count = snapshot
-                .exile_zone
-                .iter()
-                .filter(|c| c.owner == seat.player)
-                .count() as u32;
+            let exile_count = u32::try_from(
+                snapshot
+                    .exile_zone
+                    .iter()
+                    .filter(|c| c.owner == seat.player)
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
             let battlefield = seat
                 .battlefield
                 .iter()
@@ -858,9 +873,9 @@ pub fn project_snapshot_to_gui_view(
                     seat_u8(seat.player),
                     &commander_owner_by_obj,
                 ),
-                hand_count: seat.hand_count as u32,
-                library_count: seat.library_count as u32,
-                graveyard_count: seat.graveyard_count as u32,
+                hand_count: u32::try_from(seat.hand_count).unwrap_or(u32::MAX),
+                library_count: u32::try_from(seat.library_count).unwrap_or(u32::MAX),
+                graveyard_count: u32::try_from(seat.graveyard_count).unwrap_or(u32::MAX),
                 exile_count,
                 battlefield,
                 commanders,
@@ -885,7 +900,7 @@ pub fn project_snapshot_to_gui_view(
                 format!(
                     "T{} [P{}]: {}",
                     e.turn_number,
-                    seat_u8(e.actor) + 1,
+                    u16::from(seat_u8(e.actor)) + 1,
                     e.summary
                 )
             }
@@ -988,7 +1003,7 @@ pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSu
             .iter()
             .enumerate()
             .map(|(idx, s)| StandingEntry {
-                rank: (idx + 1) as u8,
+                rank: u8::try_from(idx.saturating_add(1)).unwrap_or(u8::MAX),
                 seat: seat_u8(s.player),
                 player_name: s.display_name.clone(),
                 deck_name: s.deck_id.display_name().to_owned(),
@@ -1008,11 +1023,15 @@ pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSu
     };
 
     let winner_seat = winner_opt.map_or(0, seat_u8);
-    let winner_name = snapshot
-        .seats
-        .iter()
-        .find(|s| seat_u8(s.player) == winner_seat)
-        .map_or_else(|| "Draw".to_owned(), |s| s.display_name.clone());
+    let winner_name = if winner_opt.is_some() {
+        snapshot
+            .seats
+            .iter()
+            .find(|s| seat_u8(s.player) == winner_seat)
+            .map_or_else(|| "Draw".to_owned(), |s| s.display_name.clone())
+    } else {
+        "Draw".to_owned()
+    };
 
     let mut dealt_by_seat: BTreeMap<u8, u16> = BTreeMap::new();
     let mut commander_owner_by_obj: BTreeMap<u64, u8> = BTreeMap::new();
@@ -1037,8 +1056,8 @@ pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSu
 
     let mut seats_sorted: Vec<&PublicSeatView> = snapshot.seats.iter().collect();
     seats_sorted.sort_by(|a, b| {
-        let a_win = seat_u8(a.player) == winner_seat;
-        let b_win = seat_u8(b.player) == winner_seat;
+        let a_win = winner_opt.is_some() && seat_u8(a.player) == winner_seat;
+        let b_win = winner_opt.is_some() && seat_u8(b.player) == winner_seat;
         b_win
             .cmp(&a_win)
             .then_with(|| {
@@ -1051,7 +1070,7 @@ pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSu
         .into_iter()
         .enumerate()
         .map(|(idx, s)| StandingEntry {
-            rank: (idx + 1) as u8,
+            rank: u8::try_from(idx.saturating_add(1)).unwrap_or(u8::MAX),
             seat: seat_u8(s.player),
             player_name: s.display_name.clone(),
             deck_name: s.deck_id.display_name().to_owned(),
@@ -1312,7 +1331,11 @@ impl LiveSessionPodHandler {
         if self.session.is_some() {
             return;
         }
+        let had_human = self.seats.iter().any(|s| s.seat == seat && !s.is_bot);
         self.seats.retain(|s| s.seat != seat || s.is_bot);
+        if had_human {
+            self.custom_decks.remove(&seat);
+        }
     }
 
     /// Adds the next default AI bot into the first open seat.
@@ -1363,7 +1386,8 @@ impl LiveSessionPodHandler {
             .position(|s| s.seat == seat && s.is_bot)
             .ok_or_else(|| format!("seat {seat} is not an AI bot"))?;
         self.seats.remove(idx);
-        let current_bots = self.seats.iter().filter(|s| s.is_bot).count() as u8;
+        let current_bots =
+            u8::try_from(self.seats.iter().filter(|s| s.is_bot).count()).unwrap_or(u8::MAX);
         if self.target_bots > current_bots {
             self.target_bots = current_bots;
         }
@@ -1371,14 +1395,17 @@ impl LiveSessionPodHandler {
     }
 
     fn fill_configured_bots(&mut self) {
-        let mut current_bots = self.seats.iter().filter(|s| s.is_bot).count() as u8;
+        let mut current_bots =
+            u8::try_from(self.seats.iter().filter(|s| s.is_bot).count()).unwrap_or(u8::MAX);
         let bot_decks = [
             DeckId::BelobogCitadel,
             DeckId::XianzhouLuofu,
             DeckId::PenaconyReverie,
             DeckId::AstralExpress,
         ];
-        while current_bots < self.target_bots && (self.seats.len() as u8) < self.max_seats {
+        while current_bots < self.target_bots
+            && u8::try_from(self.seats.len()).unwrap_or(u8::MAX) < self.max_seats
+        {
             let deck = bot_decks[usize::from(current_bots) % bot_decks.len()];
             if self.add_bot(deck).is_err() {
                 break;
@@ -1474,8 +1501,13 @@ impl PodCommandHandler for LiveSessionPodHandler {
         if let Some(session) = &self.session {
             match session.snapshot_for(seat_id(seat)) {
                 Ok(snapshot) => {
-                    return serde_json::to_string(&snapshot)
-                        .unwrap_or_else(|err| format!("{{\"error\":\"{err}\"}}"));
+                    return serde_json::to_string(&snapshot).unwrap_or_else(|err| {
+                        serde_json::json!({
+                            "error": err.to_string(),
+                            "viewer_seat": seat,
+                        })
+                        .to_string()
+                    });
                 }
                 Err(reason) => {
                     return serde_json::json!({
@@ -1592,7 +1624,13 @@ impl PodCommandHandler for SharedLiveSessionPodHandler {
 
     fn snapshot_json_for_seat(&self, seat: u8) -> String {
         self.0.lock().map_or_else(
-            |err| format!("{{\"error\":\"pod handler lock poisoned: {err}\"}}"),
+            |err| {
+                serde_json::json!({
+                    "error": format!("pod handler lock poisoned: {err}"),
+                    "viewer_seat": seat,
+                })
+                .to_string()
+            },
             |handler| handler.snapshot_json_for_seat(seat),
         )
     }
@@ -1653,5 +1691,207 @@ impl PodCommandHandler for SharedLiveSessionPodHandler {
             .lock()
             .ok()
             .and_then(|handler| handler.ruleset_json())
+    }
+}
+
+/// Converts a 0-based `DedicatedCommanderServer` [`RedactedTableSnapshot`] into the
+/// 1-based `PlayerId` convention expected by [`project_snapshot_to_gui_view`].
+///
+/// Idempotent when `snapshot` already uses 1-based `PlayerId`s (`LiveSessionPodHandler`).
+#[must_use]
+pub fn normalize_dedicated_snapshot(mut snapshot: RedactedTableSnapshot) -> RedactedTableSnapshot {
+    let uses_zero_based = snapshot.seats.iter().any(|s| s.player.0 == 0);
+    if !uses_zero_based {
+        return snapshot;
+    }
+    let bump = |pid: PlayerId| PlayerId(pid.0.saturating_add(1));
+    let bump_opt = |pid: Option<PlayerId>| pid.map(bump);
+
+    snapshot.viewer = bump(snapshot.viewer);
+    snapshot.active_player = bump(snapshot.active_player);
+    snapshot.priority_player = bump_opt(snapshot.priority_player);
+    snapshot.winner = bump_opt(snapshot.winner);
+    if let SessionPhase::GameOver { winner } = snapshot.session_phase {
+        snapshot.session_phase = SessionPhase::GameOver {
+            winner: bump_opt(winner),
+        };
+    }
+    for card in &mut snapshot.viewer_hand {
+        card.owner = bump(card.owner);
+        card.controller = bump(card.controller);
+    }
+    for seat in &mut snapshot.seats {
+        seat.player = bump(seat.player);
+        for card in seat
+            .graveyard
+            .iter_mut()
+            .chain(seat.battlefield.iter_mut())
+            .chain(seat.command_zone.iter_mut())
+        {
+            card.owner = bump(card.owner);
+            card.controller = bump(card.controller);
+        }
+    }
+    for card in &mut snapshot.exile_zone {
+        card.owner = bump(card.owner);
+        card.controller = bump(card.controller);
+    }
+    for item in &mut snapshot.stack_top_to_bottom {
+        item.controller = bump(item.controller);
+        for target in &mut item.targets {
+            if let ActionTarget::Player(pid) = target {
+                *pid = bump(*pid);
+            }
+        }
+    }
+    for entry in &mut snapshot.commander_damage_entries {
+        entry.defender = bump(entry.defender);
+    }
+    for atk in &mut snapshot.combat.attackers {
+        atk.defender = bump(atk.defender);
+    }
+    for pid in &mut snapshot.combat.awaiting_blockers_from {
+        *pid = bump(*pid);
+    }
+    for log in &mut snapshot.recent_log {
+        log.actor = bump(log.actor);
+    }
+    for emote in &mut snapshot.recent_emotes {
+        emote.seat = bump(emote.seat);
+    }
+    snapshot
+}
+
+/// Converts a strictly redacted [`ef_commander_dedicated_server::SpectatorTableSnapshot`]
+/// into a [`RedactedTableSnapshot`] with empty `viewer_hand` and `legal_actions` so spectators
+/// can reuse the Live Tabletop renderer with zero hidden-information leaks.
+#[must_use]
+pub fn spectator_snapshot_to_redacted(
+    spec: &ef_commander_dedicated_server::SpectatorTableSnapshot,
+) -> RedactedTableSnapshot {
+    let viewer = spec.seats.first().map_or(PlayerId(0), |s| s.player);
+    let seats = spec
+        .seats
+        .iter()
+        .map(|s| PublicSeatView {
+            player: s.player,
+            display_name: s.display_name.clone(),
+            role: s.role,
+            deck_id: s.deck_id,
+            life: s.life,
+            poison_counters: s.poison_counters,
+            status: s.status,
+            hand_count: s.hand_count,
+            library_count: s.library_count,
+            graveyard_count: s.graveyard_count,
+            graveyard: s.graveyard.iter().map(|c| c.card.clone()).collect(),
+            battlefield: s.battlefield.iter().map(|c| c.card.clone()).collect(),
+            command_zone: s.command_zone.iter().map(|c| c.card.clone()).collect(),
+            commander_tax: s.commander_tax.clone(),
+            mana_pool: s.mana_pool,
+            land_drops_used: s.land_drops_used,
+            max_land_drops: s.max_land_drops,
+            mulligans_taken: s.mulligans_taken,
+            has_kept_hand: s.has_kept_hand,
+            awaiting_bottom_count: 0,
+        })
+        .collect();
+    normalize_dedicated_snapshot(RedactedTableSnapshot {
+        viewer,
+        session_phase: spec.session_phase,
+        turn_number: spec.turn_number,
+        phase: spec.phase,
+        active_player: spec.active_player,
+        priority_player: spec.priority_player,
+        winner: spec.winner,
+        viewer_hand: Vec::new(),
+        viewer_library_count: 0,
+        seats,
+        stack_top_to_bottom: spec.stack_top_to_bottom.clone(),
+        exile_zone: spec.exile_zone.iter().map(|c| c.card.clone()).collect(),
+        combat: spec.combat.clone(),
+        commander_damage_matrix: spec.commander_damage_matrix.clone(),
+        commander_damage_entries: spec.commander_damage_entries.clone(),
+        legal_actions: Vec::new(),
+        recent_log: spec.recent_log.clone(),
+        recent_emotes: spec.recent_emotes.clone(),
+        replay_digest: spec.replay_digest,
+    })
+}
+
+/// Maps a [`ef_commander_dedicated_server::RoomSummary`] into the Lobby Browser ViewModel row.
+#[must_use]
+pub fn dedicated_room_summary_to_ux(
+    room: &ef_commander_dedicated_server::RoomSummary,
+) -> ef_arena_client_ux::RoomSummaryView {
+    use ef_arena_client_ux::{
+        LobbyRoomFormat, RoomLifecycleStatus, RoomPrivacy, RoomSummaryView, SpectatorPolicy,
+    };
+    let format = match room.format {
+        ef_format_ruleset_engine::FormatId::Commander => LobbyRoomFormat::Commander,
+        ef_format_ruleset_engine::FormatId::Brawl => LobbyRoomFormat::Brawl,
+        ef_format_ruleset_engine::FormatId::Oathbreaker => LobbyRoomFormat::Oathbreaker,
+        ef_format_ruleset_engine::FormatId::TinyLeaders => LobbyRoomFormat::TinyLeaders,
+        ef_format_ruleset_engine::FormatId::PauperCommander => LobbyRoomFormat::PauperCommander,
+        ef_format_ruleset_engine::FormatId::HsrPlanarCommander => LobbyRoomFormat::PlanarCommander,
+        ef_format_ruleset_engine::FormatId::Standard => LobbyRoomFormat::Standard,
+        ef_format_ruleset_engine::FormatId::Modern => LobbyRoomFormat::Modern,
+        _ => LobbyRoomFormat::Sandbox,
+    };
+    let status = match room.status {
+        ef_commander_dedicated_server::RoomStatus::Lobby => RoomLifecycleStatus::Waiting,
+        ef_commander_dedicated_server::RoomStatus::InProgress => RoomLifecycleStatus::InProgress,
+        ef_commander_dedicated_server::RoomStatus::GameOver => RoomLifecycleStatus::Finished,
+    };
+    let rule_zero_preset = if room.rule0_summary.is_empty() {
+        "Core".to_owned()
+    } else {
+        room.rule0_summary.join(", ")
+    };
+    RoomSummaryView {
+        room_id: room.room_id.0.clone(),
+        name: room.name.clone(),
+        host_name: room.admin_seat.map_or_else(
+            || "Server".to_owned(),
+            |s| format!("Seat {}", u16::from(s) + 1),
+        ),
+        format,
+        rule_zero_preset,
+        seated_count: u8::try_from(room.occupied_seats).unwrap_or(u8::MAX),
+        max_seats: room.max_seats,
+        spectator_count: u16::try_from(room.spectator_count).unwrap_or(u16::MAX),
+        spectator_policy: if room.allow_spectators {
+            SpectatorPolicy::Allowed
+        } else {
+            SpectatorPolicy::Disabled
+        },
+        privacy: if room.has_password {
+            RoomPrivacy::PasswordProtected
+        } else {
+            RoomPrivacy::Public
+        },
+        chess_clock_secs: u32::try_from(room.chess_clock_secs).unwrap_or(u32::MAX),
+        status,
+        latency_ms: 1,
+    }
+}
+
+/// Maps a Lobby Browser [`ef_arena_client_ux::LobbyRoomFormat`] to an engine [`ef_format_ruleset_engine::FormatId`].
+#[must_use]
+pub const fn engine_format_from_lobby_ux(
+    format: ef_arena_client_ux::LobbyRoomFormat,
+) -> ef_format_ruleset_engine::FormatId {
+    use ef_arena_client_ux::LobbyRoomFormat;
+    use ef_format_ruleset_engine::FormatId;
+    match format {
+        LobbyRoomFormat::Commander => FormatId::Commander,
+        LobbyRoomFormat::Brawl => FormatId::Brawl,
+        LobbyRoomFormat::Oathbreaker => FormatId::Oathbreaker,
+        LobbyRoomFormat::TinyLeaders => FormatId::TinyLeaders,
+        LobbyRoomFormat::PauperCommander => FormatId::PauperCommander,
+        LobbyRoomFormat::PlanarCommander => FormatId::HsrPlanarCommander,
+        LobbyRoomFormat::Standard => FormatId::Standard,
+        LobbyRoomFormat::Modern => FormatId::Modern,
+        LobbyRoomFormat::Sandbox => FormatId::Sandbox,
     }
 }

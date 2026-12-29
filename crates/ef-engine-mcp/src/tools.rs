@@ -1,4 +1,4 @@
-//! One hundred fifty-eight typed headless MCP and CLI tool handlers for Elysian Fields.
+//! One hundred sixty-four typed headless MCP and CLI tool handlers for Elysian Fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -65,6 +65,7 @@ use ef_card_assets::{
     CardAssetBuildConfig, CardAssetInput, generate_card_assets_for_inputs, penacony_asset_inputs,
     penacony_mythic_asset_inputs,
 };
+use ef_card_renderer_core::showcase_card_renderer_core;
 use ef_cloth_hair_sim::{
     HairNode, HairStrand, HairSupportZone, HosieryPreset, SimulationArenaBudget,
 };
@@ -73,11 +74,15 @@ use ef_commander_ai_playtest::{
 };
 use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
+use ef_commander_dedicated_server::showcase_dedicated_server;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
 use ef_commander_permutation_matrix::run_commander_permutation_matrix_showcase;
+use ef_commander_smart_bots::showcase_commander_smart_bots;
 use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
 use ef_currency_wars_market::run_currency_wars_market_showcase;
+use ef_decklist_import::showcase_import_report;
+use ef_design_workbench::showcase_design_workbench;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_diff_gameplay::{DiffFuzzConfig, run_gameplay_diff_suite};
 use ef_diff_gui::run_gui_diff_suite;
@@ -86,6 +91,7 @@ use ef_diff_render::{
     render_canonical_scene, run_render_diff_suite,
 };
 use ef_diff_triad_harness::run_diff_triad_harness_showcase;
+use ef_divergent_roguelike_session::showcase_divergent_roguelike;
 use ef_divergent_universe_equations::run_divergent_universe_showcase;
 use ef_draft_sealed_engine::{
     DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
@@ -139,9 +145,11 @@ use ef_hsr_story_campaign_complete::{
     MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
     run_story_campaign_complete_showcase,
 };
+use ef_hsr_story_mode_campaign::showcase_hsr_story_campaign;
 use ef_hsrmd_stage_compiler::run_hsrmd_stage_compiler_showcase;
 use ef_inscryption_genre_bridge::run_inscryption_genre_bridge_showcase;
 use ef_interactive_duel::{PlayMode as DuelPlayMode, run_interactive_duel_showcase};
+use ef_interactive_tutorial_flow::showcase_interactive_tutorial;
 use ef_layer_dependency_solver::run_layer_dependency_solver_showcase;
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
@@ -159,6 +167,7 @@ use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
 };
+use ef_mechanic_explainer::showcase_mechanic_explainer;
 use ef_meta_progression::{
     MAX_ASCENSION, RankTier, SAVE_SCHEMA_VERSION_V2, evaluate_meta_progression_showcase,
 };
@@ -229,6 +238,7 @@ use ef_neural_render_frontier::{
 use ef_oracle_rule_compiler::run_oracle_rule_compiler_showcase;
 use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showcase};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
+use ef_pvpve_raccoon_mode::showcase_pvpve_raccoon_mode;
 use ef_qa_corpus_extended::{
     ExtendedQaSoakReport, SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
@@ -250,6 +260,7 @@ use ef_render_viewport_plan::{
     validate_pass_dag,
 };
 use ef_replay_theater_format::run_replay_theater_showcase;
+use ef_rich_card_text::showcase_rich_card_text;
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
     retarget_clip, sample_clip,
@@ -285,6 +296,7 @@ use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_studio_cli_bridge::{BRIDGED_CRATE_NAMES, run_studio_cli_bridge_showcase};
+use ef_swarm_worktree::showcase_worktree_orchestrator;
 use ef_tabletop_hud_ux::run_tabletop_hud_ux_showcase;
 use ef_tutorial_campaign_coach::run_tutorial_campaign_coach_showcase;
 use ef_upscaler_framegen_bridge::{UpscalerBackend, run_upscaler_framegen_showcase};
@@ -448,7 +460,7 @@ pub fn resolve_default_gitattributes_path() -> Option<PathBuf> {
     root_candidate.is_file().then_some(root_candidate)
 }
 
-/// Returns all 158 registered typed tool definitions with JSON Schemas.
+/// Returns all 164 registered typed tool definitions with JSON Schemas.
 #[must_use]
 pub fn list_tool_definitions() -> Vec<ToolDefinition> {
     vec![
@@ -619,7 +631,7 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "inspect_hsr_set",
-            description: "Inspect HSR card set counts (penacony, penacony-set2, xianzhou, amphoreus, hss, jarilo-vi, or all — 356 full-descriptor records + 37 core catalog stats), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
+            description: "Inspect HSR card set counts (penacony, penacony-set2, xianzhou, amphoreus, hss, jarilo-vi, or all -- 356 full-descriptor records + 37 core catalog stats), sample commanders, hosiery-tagged count, and optionally run a deterministic 4-player Penacony Commander Draft simulation.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -2083,10 +2095,64 @@ pub fn list_tool_definitions() -> Vec<ToolDefinition> {
                 "additionalProperties": false
             }),
         },
+        ToolDefinition {
+            name: "decklist_import_report",
+            description: "Run ef-decklist-import showcase across supported external Commander decklist formats and return format-detection and round-trip verification JSON.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "dedicated_server_report",
+            description: "Run ef-commander-dedicated-server loopback showcase verifying multi-room hosting, Rule-0 hash sync, spectator redaction, reconnect catch-up, and replay determinism.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "worktree_orchestrator_report",
+            description: "Return ef-swarm-worktree orchestrator showcase metadata, subcommands, safety invariants, and sample parallel wave specification.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "design_workbench_report",
+            description: "Run ef-design-workbench showcase merging parallel custom card packs and emitting validation and deterministic balance analytics.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "card_renderer_and_explainer_report",
+            description: "Run ef-card-renderer-core, ef-rich-card-text, and ef-mechanic-explainer showcases and emit combined layout, contrast, tooltip, and rejection-code telemetry.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
+        ToolDefinition {
+            name: "playable_modes_hub_report",
+            description: "Run ef-hsr-story-mode-campaign, ef-divergent-roguelike-session, ef-pvpve-raccoon-mode, ef-commander-smart-bots, and ef-interactive-tutorial-flow showcases in one combined report.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
-/// Strictly dispatches one of the 158 typed tools with JSON arguments.
+/// Strictly dispatches one of the 164 typed tools with JSON arguments.
 pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
     let map = match args {
         Value::Null => serde_json::Map::new(),
@@ -2297,6 +2363,12 @@ pub fn call_tool(name: &str, args: Value) -> Result<Value, EngineMcpError> {
         "check_g50_formal_triad_release_gate_readiness" => {
             handle_check_g50_formal_triad_release_gate_readiness(&map)
         }
+        "decklist_import_report" => handle_decklist_import_report(&map),
+        "dedicated_server_report" => handle_dedicated_server_report(&map),
+        "worktree_orchestrator_report" => handle_worktree_orchestrator_report(&map),
+        "design_workbench_report" => handle_design_workbench_report(&map),
+        "card_renderer_and_explainer_report" => handle_card_renderer_and_explainer_report(&map),
+        "playable_modes_hub_report" => handle_playable_modes_hub_report(&map),
         other => Err(EngineMcpError::UnknownTool(other.to_owned())),
     }
 }
@@ -5596,15 +5668,23 @@ fn unique_smoke_temp_dir(label: &str) -> PathBuf {
 }
 
 fn validate_safe_path(raw: &str, param_name: &str) -> Result<PathBuf, EngineMcpError> {
+    if raw
+        .chars()
+        .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+    {
+        return Err(EngineMcpError::InvalidParams(format!(
+            "parameter '{param_name}' must not contain control or invisible/bidi characters"
+        )));
+    }
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(EngineMcpError::InvalidParams(format!(
             "parameter '{param_name}' must be non-empty"
         )));
     }
-    if trimmed.contains('\0') {
+    if ef_core::spoiler_norm::has_forbidden_percent_encoding(trimmed) {
         return Err(EngineMcpError::InvalidParams(format!(
-            "parameter '{param_name}' must not contain null bytes"
+            "parameter '{param_name}' must not contain forbidden percent-encoded sequences"
         )));
     }
     let path = Path::new(trimmed);
@@ -8326,7 +8406,7 @@ fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
             mana_value: 3,
             color_pips: BTreeMap::from([(Color::White, 1)]),
             rarity: Rarity::Mythic,
-            type_line: "Legendary Creature — Guide".to_owned(),
+            type_line: "Legendary Creature \u{2014} Guide".to_owned(),
             oracle_text: "Guide the table.".to_owned(),
             path_tag: Some("Harmony".to_owned()),
             land_kind: LandKind::NonLand,
@@ -8360,7 +8440,7 @@ fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Plains".to_owned(),
+            type_line: "Basic Land \u{2014} Plains".to_owned(),
             oracle_text: "Add W.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -8377,7 +8457,7 @@ fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Mountain".to_owned(),
+            type_line: "Basic Land \u{2014} Mountain".to_owned(),
             oracle_text: "Add R.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -8394,7 +8474,7 @@ fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Island".to_owned(),
+            type_line: "Basic Land \u{2014} Island".to_owned(),
             oracle_text: "Add U.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -8411,7 +8491,7 @@ fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Swamp".to_owned(),
+            type_line: "Basic Land \u{2014} Swamp".to_owned(),
             oracle_text: "Add B.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -8428,7 +8508,7 @@ fn build_deckbuilder_sample_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Forest".to_owned(),
+            type_line: "Basic Land \u{2014} Forest".to_owned(),
             oracle_text: "Add G.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -9362,7 +9442,7 @@ fn run_bevy_3d_tabletop_runtime_step(
         && telemetry.total_3d_count <= budget.max_total_3d_entities
         && telemetry.total_tokens_represented == expected_total_tokens;
 
-    // 150 ms TacticalFlatOverlay convergence (3 × 50 ms ticks).
+    // 150 ms TacticalFlatOverlay convergence (3 x 50 ms ticks).
     frame.toggle_clarity_mode();
     frame.toggle_clarity_mode();
     app.world_mut().resource_mut::<RuntimeTimeStep>().dt_secs = 0.05;
@@ -15260,6 +15340,266 @@ fn scan_proof_escapes_in_dir(
     escapes
 }
 
+fn match_rust_raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_') {
+        return None;
+    }
+    let mut j = if bytes[i] == b'r' {
+        i + 1
+    } else if (bytes[i] == b'b' || bytes[i] == b'c') && i + 1 < bytes.len() && bytes[i + 1] == b'r'
+    {
+        i + 2
+    } else {
+        return None;
+    };
+    let mut hashes = 0_usize;
+    while j < bytes.len() && bytes[j] == b'#' {
+        hashes += 1;
+        j += 1;
+    }
+    if j < bytes.len() && bytes[j] == b'"' {
+        Some((j, hashes))
+    } else {
+        None
+    }
+}
+
+fn match_rust_char_literal_end(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes[i] != b'\'' || i + 1 >= bytes.len() {
+        return None;
+    }
+    let c1 = bytes[i + 1];
+    if c1 == b'\n' || c1 == b'\'' {
+        return None;
+    }
+    let j = if c1 == b'\\' {
+        if i + 2 >= bytes.len() {
+            return None;
+        }
+        let esc = bytes[i + 2];
+        if esc == b'x' {
+            i + 5
+        } else if esc == b'u' && i + 3 < bytes.len() && bytes[i + 3] == b'{' {
+            let mut k = i + 4;
+            let mut found = None;
+            while k < bytes.len() && k <= i + 14 {
+                if bytes[k] == b'}' {
+                    found = Some(k + 1);
+                    break;
+                }
+                k += 1;
+            }
+            found?
+        } else {
+            i + 3
+        }
+    } else {
+        i + 2
+    };
+    if j < bytes.len() && bytes[j] == b'\'' {
+        Some(j + 1)
+    } else {
+        None
+    }
+}
+
+fn strip_rust_comments_and_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let n = bytes.len();
+    let mut out = Vec::with_capacity(n);
+    let mut i = 0_usize;
+    let mut block_depth = 0_usize;
+    let mut in_line_comment = false;
+    let mut in_string = false;
+
+    while i < n {
+        let b = bytes[i];
+        let nxt = if i + 1 < n { bytes[i + 1] } else { 0 };
+
+        if in_line_comment {
+            if b == b'\n' {
+                in_line_comment = false;
+                out.push(b'\n');
+            } else {
+                out.push(b' ');
+            }
+            i += 1;
+            continue;
+        }
+
+        if block_depth > 0 {
+            if b == b'/' && nxt == b'*' {
+                block_depth += 1;
+                out.extend_from_slice(b"  ");
+                i += 2;
+            } else if b == b'*' && nxt == b'/' {
+                block_depth -= 1;
+                out.extend_from_slice(b"  ");
+                i += 2;
+            } else if b == b'\n' {
+                out.push(b'\n');
+                i += 1;
+            } else {
+                out.push(b' ');
+                i += 1;
+            }
+            continue;
+        }
+
+        if in_string {
+            if b == b'\\' && i + 1 < n {
+                out.push(b' ');
+                out.push(if nxt == b'\n' { b'\n' } else { b' ' });
+                i += 2;
+            } else if b == b'"' {
+                in_string = false;
+                out.push(b' ');
+                i += 1;
+            } else if b == b'\n' {
+                out.push(b'\n');
+                i += 1;
+            } else {
+                out.push(b' ');
+                i += 1;
+            }
+            continue;
+        }
+
+        if b == b'/' && nxt == b'/' {
+            in_line_comment = true;
+            out.extend_from_slice(b"  ");
+            i += 2;
+            continue;
+        }
+        if b == b'/' && nxt == b'*' {
+            block_depth = 1;
+            out.extend_from_slice(b"  ");
+            i += 2;
+            continue;
+        }
+        if let Some((quote_idx, hashes)) = match_rust_raw_string_start(bytes, i) {
+            let mut closing = Vec::with_capacity(1 + hashes);
+            closing.push(b'"');
+            closing.resize(1 + hashes, b'#');
+            let mut k = quote_idx + 1;
+            let mut stop = n;
+            while k + closing.len() <= n {
+                if &bytes[k..k + closing.len()] == closing.as_slice() {
+                    stop = k + closing.len();
+                    break;
+                }
+                k += 1;
+            }
+            for &ch in &bytes[i..stop] {
+                out.push(if ch == b'\n' { b'\n' } else { b' ' });
+            }
+            i = stop;
+            continue;
+        }
+        if let Some(end) = match_rust_char_literal_end(bytes, i) {
+            for &ch in &bytes[i..end] {
+                out.push(if ch == b'\n' { b'\n' } else { b' ' });
+            }
+            i = end;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+
+        out.push(b);
+        i += 1;
+    }
+
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn count_kani_proof_attrs(stripped: &str) -> usize {
+    let bytes = stripped.as_bytes();
+    let n = bytes.len();
+    let mut i = 0_usize;
+    let mut count = 0_usize;
+    while i < n {
+        if bytes[i] != b'#' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < n && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= n || bytes[j] != b'[' {
+            i += 1;
+            continue;
+        }
+        j += 1;
+        while j < n && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j + 4 > n || &bytes[j..j + 4] != b"kani" {
+            i += 1;
+            continue;
+        }
+        j += 4;
+        while j < n && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j + 2 > n || &bytes[j..j + 2] != b"::" {
+            i += 1;
+            continue;
+        }
+        j += 2;
+        while j < n && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j + 5 > n || &bytes[j..j + 5] != b"proof" {
+            i += 1;
+            continue;
+        }
+        j += 5;
+        while j < n && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j < n && bytes[j] == b']' {
+            count += 1;
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    count
+}
+
+fn count_kani_harnesses_recursive(dir: &Path, count: &mut usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().and_then(|n| n.to_str()) == Some("target") {
+                continue;
+            }
+            count_kani_harnesses_recursive(&path, count);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs")
+            && let Ok(content) = fs::read_to_string(&path)
+        {
+            let stripped = strip_rust_comments_and_strings(&content);
+            *count += count_kani_proof_attrs(&stripped);
+        }
+    }
+}
+
+fn count_workspace_kani_harnesses(relative_dir: &str) -> usize {
+    let dir = resolve_workspace_file(relative_dir);
+    let mut count = 0_usize;
+    count_kani_harnesses_recursive(&dir, &mut count);
+    count
+}
+
 fn handle_check_g40_formal_ratchet_iv_summary(
     _map: &serde_json::Map<String, Value>,
 ) -> Result<Value, EngineMcpError> {
@@ -15286,7 +15626,7 @@ fn handle_check_g40_formal_ratchet_iv_summary(
         + FORMAL_KANI_FV4_HARNESS_COUNT
         + FORMAL_KANI_FV5_HARNESS_COUNT
         + FORMAL_KANI_FV6_HARNESS_COUNT;
-    let workspace_kani_harness_count = formal_kani_total + gpu_arena_kani_count;
+    let workspace_kani_harness_count = count_workspace_kani_harnesses("crates");
 
     let (verus_module_count, verus_proof_fn_count) =
         count_matching_lines_in_dir("formal/verus", "rs", |line| {
@@ -16482,7 +16822,7 @@ fn handle_check_g44_formal_ratchet_v_summary(
         + FORMAL_KANI_FV4_HARNESS_COUNT
         + FORMAL_KANI_FV5_HARNESS_COUNT
         + FORMAL_KANI_FV6_HARNESS_COUNT;
-    let workspace_kani_harness_count = formal_kani_total + gpu_arena_kani_count;
+    let workspace_kani_harness_count = count_workspace_kani_harnesses("crates");
 
     let (verus_module_count, verus_proof_fn_count) =
         count_matching_lines_in_dir("formal/verus", "rs", |line| {
@@ -18149,7 +18489,7 @@ fn handle_run_formal_ratchet_vi_showcase(
         + FORMAL_KANI_FV4_HARNESS_COUNT
         + FORMAL_KANI_FV5_HARNESS_COUNT
         + FORMAL_KANI_FV6_HARNESS_COUNT;
-    let workspace_kani_harness_count = formal_kani_total + gpu_arena_kani_count;
+    let workspace_kani_harness_count = count_workspace_kani_harnesses("crates");
 
     let (verus_module_count, verus_proof_fn_count) =
         count_matching_lines_in_dir("formal/verus", "rs", |line| {
@@ -18411,6 +18751,141 @@ fn handle_check_g50_formal_triad_release_gate_readiness(
     Ok(aggregate_g50_readiness(&fv6, &triad, &gate))
 }
 
+fn handle_decklist_import_report(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = showcase_import_report();
+    let passed = report.formats_tested > 0 && report.all_roundtrips_ok;
+    let payload = serde_json::to_value(&report)?;
+    Ok(json!({
+        "tool": "decklist_import_report",
+        "passed": passed,
+        "formats_tested": report.formats_tested,
+        "all_roundtrips_ok": report.all_roundtrips_ok,
+        "report": payload,
+    }))
+}
+
+fn handle_dedicated_server_report(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = showcase_dedicated_server().map_err(|err| {
+        EngineMcpError::InvalidParams(format!("dedicated server showcase failed: {err}"))
+    })?;
+    let passed = report.rooms_created >= 1
+        && report.spectator_redaction_verified
+        && report.reconnect_catchup_verified
+        && report.replay_verified;
+    let payload = serde_json::to_value(&report)?;
+    Ok(json!({
+        "tool": "dedicated_server_report",
+        "passed": passed,
+        "rooms_created": report.rooms_created,
+        "pod_seats": report.pod_seats,
+        "spectator_redaction_verified": report.spectator_redaction_verified,
+        "reconnect_catchup_verified": report.reconnect_catchup_verified,
+        "replay_verified": report.replay_verified,
+        "final_digest": report.final_digest,
+        "report": payload,
+    }))
+}
+
+fn handle_worktree_orchestrator_report(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = showcase_worktree_orchestrator();
+    let passed = !report.subcommands.is_empty() && !report.invariants.is_empty();
+    let payload = serde_json::to_value(&report)?;
+    Ok(json!({
+        "tool": "worktree_orchestrator_report",
+        "passed": passed,
+        "crate_name": report.crate_name,
+        "binary_name": report.binary_name,
+        "subcommand_count": report.subcommands.len(),
+        "invariant_count": report.invariants.len(),
+        "report": payload,
+    }))
+}
+
+fn handle_design_workbench_report(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let report = showcase_design_workbench();
+    let passed =
+        report.merge_valid && report.merged_card_count > 0 && report.sample_pack_count >= 2;
+    let payload = serde_json::to_value(&report)?;
+    Ok(json!({
+        "tool": "design_workbench_report",
+        "passed": passed,
+        "sample_pack_count": report.sample_pack_count,
+        "merged_card_count": report.merged_card_count,
+        "precon_count": report.precon_count,
+        "encounter_count": report.encounter_count,
+        "relic_count": report.relic_count,
+        "merge_valid": report.merge_valid,
+        "report": payload,
+    }))
+}
+
+fn handle_card_renderer_and_explainer_report(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let renderer = showcase_card_renderer_core();
+    let rich_text = showcase_rich_card_text();
+    let explainer = showcase_mechanic_explainer();
+    let renderer_ok = renderer.lod_count > 0
+        && renderer
+            .entries
+            .iter()
+            .all(|e| e.zero_primary_overlaps && e.all_in_bounds);
+    let rich_text_ok = rich_text.verbose_card_fits && rich_text.saga_card_fits;
+    let explainer_ok = explainer.total_mechanics > 0 && explainer.rejection_code_count > 0;
+    let passed = renderer_ok && rich_text_ok && explainer_ok;
+    Ok(json!({
+        "tool": "card_renderer_and_explainer_report",
+        "passed": passed,
+        "renderer_ok": renderer_ok,
+        "rich_text_ok": rich_text_ok,
+        "explainer_ok": explainer_ok,
+        "card_renderer": serde_json::to_value(&renderer)?,
+        "rich_card_text": serde_json::to_value(&rich_text)?,
+        "mechanic_explainer": serde_json::to_value(&explainer)?,
+    }))
+}
+
+fn handle_playable_modes_hub_report(
+    _map: &serde_json::Map<String, Value>,
+) -> Result<Value, EngineMcpError> {
+    let story = showcase_hsr_story_campaign();
+    let roguelike = showcase_divergent_roguelike();
+    let raccoon = showcase_pvpve_raccoon_mode();
+    let smart_bots = showcase_commander_smart_bots();
+    let tutorial = showcase_interactive_tutorial();
+    let story_ok = story.validation_passed && story.spoiler_findings_count == 0;
+    let roguelike_ok = roguelike.invariants_verified;
+    let raccoon_ok = raccoon.turn_one_betrayal_blocked && raccoon.conservation.conserved;
+    let smart_bots_ok = smart_bots.personalities.len() >= 4;
+    let tutorial_ok = tutorial.chapters_completed == 5
+        && tutorial.completion_percent == 100
+        && tutorial.mistake_undo_verified
+        && tutorial.save_round_trip_verified;
+    let passed = story_ok && roguelike_ok && raccoon_ok && smart_bots_ok && tutorial_ok;
+    Ok(json!({
+        "tool": "playable_modes_hub_report",
+        "passed": passed,
+        "story_ok": story_ok,
+        "roguelike_ok": roguelike_ok,
+        "raccoon_ok": raccoon_ok,
+        "smart_bots_ok": smart_bots_ok,
+        "tutorial_ok": tutorial_ok,
+        "story_campaign": serde_json::to_value(&story)?,
+        "divergent_roguelike": serde_json::to_value(&roguelike)?,
+        "pvpve_raccoon": serde_json::to_value(&raccoon)?,
+        "commander_smart_bots": serde_json::to_value(&smart_bots)?,
+        "interactive_tutorial": serde_json::to_value(&tutorial)?,
+    }))
+}
+
 fn format_g50_fv6_ci_result(res: &Result<Value, EngineMcpError>) -> (bool, String) {
     match res {
         Ok(v) => {
@@ -18617,147 +19092,5 @@ fn run_interactive_match_replay_parity_ci_check() -> (bool, String) {
     }
 }
 
-/// Computes a lowercase hexadecimal FIPS 180-4 SHA-256 digest with zero external dependencies.
-#[must_use]
-pub fn sha256_hex(data: &[u8]) -> String {
-    const K: [u32; 64] = [
-        0x428a_2f98,
-        0x7137_4491,
-        0xb5c0_fbcf,
-        0xe9b5_dba5,
-        0x3956_c25b,
-        0x59f1_11f1,
-        0x923f_82a4,
-        0xab1c_5ed5,
-        0xd807_aa98,
-        0x1283_5b01,
-        0x2431_85be,
-        0x550c_7dc3,
-        0x72be_5d74,
-        0x80de_b1fe,
-        0x9bdc_06a7,
-        0xc19b_f174,
-        0xe49b_69c1,
-        0xefbe_4786,
-        0x0fc1_9dc6,
-        0x240c_a1cc,
-        0x2de9_2c6f,
-        0x4a74_84aa,
-        0x5cb0_a9dc,
-        0x76f9_88da,
-        0x983e_5152,
-        0xa831_c66d,
-        0xb003_27c8,
-        0xbf59_7fc7,
-        0xc6e0_0bf3,
-        0xd5a7_9147,
-        0x06ca_6351,
-        0x1429_2967,
-        0x27b7_0a85,
-        0x2e1b_2138,
-        0x4d2c_6dfc,
-        0x5338_0d13,
-        0x650a_7354,
-        0x766a_0abb,
-        0x81c2_c92e,
-        0x9272_2c85,
-        0xa2bf_e8a1,
-        0xa81a_664b,
-        0xc24b_8b70,
-        0xc76c_51a3,
-        0xd192_e819,
-        0xd699_0624,
-        0xf40e_3585,
-        0x106a_a070,
-        0x19a4_c116,
-        0x1e37_6c08,
-        0x2748_774c,
-        0x34b0_bcb5,
-        0x391c_0cb3,
-        0x4ed8_aa4a,
-        0x5b9c_ca4f,
-        0x682e_6ff3,
-        0x748f_82ee,
-        0x78a5_636f,
-        0x84c8_7814,
-        0x8cc7_0208,
-        0x90be_fffa,
-        0xa450_6ceb,
-        0xbef9_a3f7,
-        0xc671_78f2,
-    ];
-
-    let mut h: [u32; 8] = [
-        0x6a09_e667,
-        0xbb67_ae85,
-        0x3c6e_f372,
-        0xa54f_f53a,
-        0x510e_527f,
-        0x9b05_688c,
-        0x1f83_d9ab,
-        0x5be0_cd19,
-    ];
-
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut padded = Vec::with_capacity(data.len() + 72);
-    padded.extend_from_slice(data);
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in padded.as_chunks::<64>().0 {
-        let mut w = [0u32; 64];
-        for (idx, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
-            w[idx] = u32::from_be_bytes(*word);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let temp1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(maj);
-
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-    }
-
-    let mut out = String::with_capacity(64);
-    for word in h {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{word:08x}");
-    }
-    out
-}
+/// Re-exported lowercase hexadecimal FIPS 180-4 SHA-256 digest from `ef_core::digest`.
+pub use ef_core::digest::sha256_hex;

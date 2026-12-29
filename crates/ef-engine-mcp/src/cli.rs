@@ -1072,6 +1072,24 @@ enum QaCmd {
     /// Check G50 Formal Proof Ratchet VI, differential triad harness, and live release gate readiness.
     #[command(name = "g50-readiness")]
     G50Readiness,
+    /// Run ef-decklist-import showcase across external Commander decklist formats.
+    #[command(name = "decklist-import-report")]
+    DecklistImportReport,
+    /// Run ef-commander-dedicated-server loopback showcase.
+    #[command(name = "dedicated-server-report")]
+    DedicatedServerReport,
+    /// Return ef-swarm-worktree orchestrator showcase metadata.
+    #[command(name = "worktree-orchestrator-report")]
+    WorktreeOrchestratorReport,
+    /// Run ef-design-workbench parallel pack merge and balance showcase.
+    #[command(name = "design-workbench-report")]
+    DesignWorkbenchReport,
+    /// Run ef-card-renderer-core, ef-rich-card-text, and ef-mechanic-explainer showcases.
+    #[command(name = "card-renderer-and-explainer-report")]
+    CardRendererAndExplainerReport,
+    /// Run story, roguelike, raccoon betrayal, smart bots, and interactive tutorial showcases.
+    #[command(name = "playable-modes-hub-report")]
+    PlayableModesHubReport,
 }
 #[derive(Debug, Subcommand)]
 enum GpuCmd {
@@ -1758,6 +1776,24 @@ pub enum CliCommand {
     QaG50Readiness {
         mode: CliOutputMode,
     },
+    QaDecklistImportReport {
+        mode: CliOutputMode,
+    },
+    QaDedicatedServerReport {
+        mode: CliOutputMode,
+    },
+    QaWorktreeOrchestratorReport {
+        mode: CliOutputMode,
+    },
+    QaDesignWorkbenchReport {
+        mode: CliOutputMode,
+    },
+    QaCardRendererAndExplainerReport {
+        mode: CliOutputMode,
+    },
+    QaPlayableModesHubReport {
+        mode: CliOutputMode,
+    },
     McpListTools {
         mode: CliOutputMode,
     },
@@ -2244,6 +2280,18 @@ impl GroupCmd {
                 CliCommand::QaLiveReleaseGateShowcase { mode }
             }
             Self::Qa(QaCmd::G50Readiness) => CliCommand::QaG50Readiness { mode },
+            Self::Qa(QaCmd::DecklistImportReport) => CliCommand::QaDecklistImportReport { mode },
+            Self::Qa(QaCmd::DedicatedServerReport) => CliCommand::QaDedicatedServerReport { mode },
+            Self::Qa(QaCmd::WorktreeOrchestratorReport) => {
+                CliCommand::QaWorktreeOrchestratorReport { mode }
+            }
+            Self::Qa(QaCmd::DesignWorkbenchReport) => CliCommand::QaDesignWorkbenchReport { mode },
+            Self::Qa(QaCmd::CardRendererAndExplainerReport) => {
+                CliCommand::QaCardRendererAndExplainerReport { mode }
+            }
+            Self::Qa(QaCmd::PlayableModesHubReport) => {
+                CliCommand::QaPlayableModesHubReport { mode }
+            }
             Self::Spectator(SpectatorCmd::Broadcast) => CliCommand::SpectatorBroadcast { mode },
             Self::Client(ClientCmd::Loop) => CliCommand::ClientLoop { mode },
             Self::Theater(TheaterCmd::Play) => CliCommand::TheaterPlay { mode },
@@ -3257,6 +3305,18 @@ fn dispatch_command(cmd: CliCommand) -> CliRunResult {
         }
         CliCommand::QaG50Readiness { mode } => {
             exec_unit("check_g50_formal_triad_release_gate_readiness", mode)
+        }
+        CliCommand::QaDecklistImportReport { mode } => exec_unit("decklist_import_report", mode),
+        CliCommand::QaDedicatedServerReport { mode } => exec_unit("dedicated_server_report", mode),
+        CliCommand::QaWorktreeOrchestratorReport { mode } => {
+            exec_unit("worktree_orchestrator_report", mode)
+        }
+        CliCommand::QaDesignWorkbenchReport { mode } => exec_unit("design_workbench_report", mode),
+        CliCommand::QaCardRendererAndExplainerReport { mode } => {
+            exec_unit("card_renderer_and_explainer_report", mode)
+        }
+        CliCommand::QaPlayableModesHubReport { mode } => {
+            exec_unit("playable_modes_hub_report", mode)
         }
     }
 }

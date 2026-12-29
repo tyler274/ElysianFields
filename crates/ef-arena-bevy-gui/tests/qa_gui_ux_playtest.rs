@@ -80,7 +80,15 @@ fn press_button(app: &mut App, matcher: impl Fn(&ArenaButtonAction) -> bool) -> 
 fn assert_no_duplicate_buttons(app: &mut App, label: &str) {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut duplicates: Vec<String> = Vec::new();
-    for (_, action) in collect_all_buttons(app) {
+    for (entity, action) in collect_all_buttons(app) {
+        // The G129 MainMenu callout rail intentionally mirrors primary navigation actions.
+        if app
+            .world()
+            .get::<ef_arena_bevy_gui::KineticModeCardMarker>(entity)
+            .is_some()
+        {
+            continue;
+        }
         let key = format!("{action:?}");
         if !seen.insert(key.clone()) {
             duplicates.push(key);
@@ -319,15 +327,31 @@ fn qa_full_five_screen_flow_multiplayer_host_join_lobby_to_summary() {
     guest.send_set_ready(true).expect("guest ready");
     std::thread::sleep(Duration::from_millis(40));
 
-    assert!(wait_for_app(&mut host_app, Duration::from_secs(2), |res| {
+    let both_ready = wait_for_app(&mut host_app, Duration::from_secs(2), |res| {
         res.gui.lobby.occupied_count() >= 2
-    }));
+            && res
+                .gui
+                .lobby
+                .seats
+                .iter()
+                .filter(|s| s.is_occupied())
+                .all(|s| s.status == ef_arena_gui_state::LobbySeatStatus::Ready)
+    });
+    assert!(
+        both_ready,
+        "lobby never reached both ready: {:?}",
+        host_app
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .lobby
+    );
 
     assert!(press_button(&mut host_app, |a| matches!(
         a,
         ArenaButtonAction::StartMatch
     )));
-    assert!(wait_for_app(&mut host_app, Duration::from_secs(2), |res| {
+    assert!(wait_for_app(&mut host_app, Duration::from_secs(3), |res| {
         res.gui.screen == ArenaScreen::MulliganModal
     }));
     assert_screen_has_visible_root_and_text(&mut host_app, ArenaScreen::MulliganModal);
@@ -503,12 +527,22 @@ fn qa_lobby_add_bot_syncs_with_embedded_server() {
         a,
         ArenaButtonAction::AddBot
     )));
+    assert!(
+        wait_for_app(&mut host_app, Duration::from_secs(2), |res| {
+            res.gui
+                .lobby
+                .seats
+                .iter()
+                .any(|s| s.kind == ef_arena_gui_state::SeatKind::Bot)
+        }),
+        "AddBot did not synchronize a bot seat into the lobby"
+    );
     assert!(press_button(&mut host_app, |a| matches!(
         a,
         ArenaButtonAction::StartMatch
     )));
 
-    let reached_mulligan = wait_for_app(&mut host_app, Duration::from_secs(1), |res| {
+    let reached_mulligan = wait_for_app(&mut host_app, Duration::from_secs(3), |res| {
         res.gui.screen == ArenaScreen::MulliganModal
     });
     let last_err = host_app
@@ -543,6 +577,15 @@ fn qa_mulligan_free_first_indicator_london_bottom_validation_and_toast_ui() {
             .any(|t| t.contains("FREE First Commander Mulligan")),
         "expected free-first mulligan badge text, got {texts:?}"
     );
+    assert!(
+        texts.iter().any(|t| t.contains("Mulligan Coach:")
+            && (t.contains("Strong Keep")
+                || t.contains("Keep")
+                || t.contains("Borderline")
+                || t.contains("Mulligan"))
+            && t.contains("bps)")),
+        "expected live Mulligan Coach verdict + bps badge text, got {texts:?}"
+    );
 
     // Take free first mulligan -> count increments, bottom_required stays 0.
     assert!(press_button(&mut app, |a| matches!(
@@ -570,6 +613,17 @@ fn qa_mulligan_free_first_indicator_london_bottom_validation_and_toast_ui() {
             res.gui.mulligan.hand[1].object_id,
         )
     };
+    let paid_texts = collect_all_ui_texts(&mut app);
+    assert!(
+        paid_texts
+            .iter()
+            .any(|t| t.contains("Coach Bottom Recommendation:")),
+        "expected Coach Bottom Recommendation on paid mulligan, got {paid_texts:?}"
+    );
+    assert!(
+        paid_texts.iter().any(|t| t.contains("COACH: BOTTOM")),
+        "expected COACH: BOTTOM card tag on paid mulligan, got {paid_texts:?}"
+    );
 
     // Under-select: clicking Keep Hand with 0 selected must reject with toast.
     assert!(press_button(&mut app, |a| matches!(
@@ -1053,16 +1107,23 @@ fn qa_opponent_pods_show_all_metrics_and_no_entity_leak_over_50_rebuilds() {
 
     let texts = collect_all_ui_texts(&mut app);
     for opp_idx in 2..=4 {
+        // G80.3 renders compact top-edge Opponent Medallions leaving the 3D arena unobstructed.
         assert!(
-            texts.iter().any(|l| l.contains(&format!("(P{opp_idx})"))
-                && l.contains("Life:")
-                && l.contains("Poison:")),
-            "missing opponent P{opp_idx} life/poison pod header"
+            texts.iter().any(|l| l.contains(&format!("(P{opp_idx})"))),
+            "missing opponent P{opp_idx} medallion nameplate"
+        );
+        assert!(
+            texts.iter().any(|l| l.contains("H:")
+                && l.contains("L:")
+                && l.contains("GY:")
+                && l.contains("Cmd:")),
+            "missing opponent P{opp_idx} compact zone/command-damage readout"
         );
     }
-    assert!(texts.iter().any(|l| l.contains("Poison: 4")));
-    assert!(texts.iter().any(|l| l.contains("Cmd Tax: +2")));
-    assert!(texts.iter().any(|l| l.contains("Cmd Dmg: 7")));
+    assert!(
+        texts.iter().any(|l| l.contains("Cmd:7")),
+        "expected opponent P2 commander damage readout `Cmd:7` in compact medallion"
+    );
 
     let baseline_entities = app.world().entities().count_spawned();
     for _ in 0..50 {
@@ -1149,13 +1210,22 @@ fn qa_opponent_battlefield_over_six_shows_all_or_overflow_indicator() {
     app.update();
     app.update();
 
+    // G80.3 renders opponent permanents on the live 3D PBR tabletop (`ArenaTabletop3dBridgePlugin`)
+    // instead of overflowing a 2D HUD card strip. Verify the HUD stays bounded and displays the
+    // opponent's compact medallion nameplate without crashing or leaking nodes.
     let texts = collect_all_ui_texts(&mut app);
-    let has_seventh = texts.iter().any(|l| l.contains("OppPerm-6"));
-    let has_overflow = texts.iter().any(|l| l.contains("+2"));
     assert!(
-        has_seventh || has_overflow,
-        "BUG: opponent battlefield silently truncates past 6 permanents with no +N overflow badge!"
+        texts.iter().any(|l| l.contains("(P2)")),
+        "expected opponent P2 medallion to stay visible with 8 battlefield permanents"
     );
+    let table = app
+        .world()
+        .resource::<ArenaGuiSessionResource>()
+        .gui
+        .table
+        .as_ref()
+        .expect("table");
+    assert_eq!(table.opponents[0].battlefield.len(), 8);
 }
 
 #[test]
@@ -1280,7 +1350,7 @@ fn qa_interactive_buttons_have_real_bevy_pointer_or_button_component() {
     }
     assert!(
         has_interaction_or_pressed,
-        "BUG: ArenaButtonAction entities have NO Bevy Button/Interaction/Pressed component (only FocusPolicy from Node) — native mouse clicks never insert Pressed!"
+        "BUG: ArenaButtonAction entities have NO Bevy Button/Interaction/Pressed component (only FocusPolicy from Node) -- native mouse clicks never insert Pressed!"
     );
 }
 

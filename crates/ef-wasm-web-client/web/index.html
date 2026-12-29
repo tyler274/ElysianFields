@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en" data-kinetic-theme="punk-cutout" data-reduced-motion="false">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Elysian Fields - Browser Commander Client</title>
+    <link rel="preload" as="image" href="assets/art/p5_main_menu_hero_keyart.jpg" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="brand" data-nav="MainMenu" role="button" tabindex="0" title="Return to Main Menu" aria-label="Elysian Fields - Return to Main Menu">
+          <span class="brand-sigil" aria-hidden="true">
+            <svg class="ef-emblem-brand" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="30" height="30" focusable="false">
+              <polygon points="100,12 126,34 156,22 146,56 178,76 154,140 100,190 46,140 22,76 54,56 44,22 74,34" fill="#0E0D12"/>
+              <polygon points="100,24 120,42 144,34 136,62 164,78 144,132 100,176 56,132 36,78 64,62 56,34 80,42" fill="#E3B23C"/>
+              <polygon points="100,36 150,76 134,128 100,164 66,128 50,76" fill="#D91E2A" stroke="#0E0D12" stroke-width="4"/>
+              <polyline points="58,92 100,126 142,92" fill="none" stroke="#F7F3EA" stroke-width="7" stroke-linejoin="miter"/>
+              <polygon points="119.8,62.2 110,82 119.8,101.8 100,92 80.2,101.8 90,82 80.2,62.2 100,72" fill="#F7F3EA" stroke="#0E0D12" stroke-width="2.5"/>
+              <polygon points="100,66 112,82 100,98 88,82" fill="#D91E2A"/>
+            </svg>
+          </span>
+          <div>
+            <strong>ELYSIAN FIELDS</strong>
+            <small id="wasm-status-pill" class="status-pill">Loading WASM...</small>
+          </div>
+        </div>
+        <nav class="top-nav" aria-label="Primary navigation">
+          <button type="button" class="nav-btn" data-nav="MainMenu" title="Open Main Menu" aria-label="Main Menu">Main Menu</button>
+          <button type="button" class="nav-btn" data-nav="Deckbuilder" title="Open Deckbuilder and Analytics" aria-label="Deckbuilder">Deckbuilder</button>
+          <button type="button" class="nav-btn" data-nav="Lobby" title="Open Lobby and Rule-0 Settings" aria-label="Lobby and Rule-0">Lobby &amp; Rule-0</button>
+          <button type="button" class="nav-btn" data-nav="Tabletop" title="Open Commander Tabletop" aria-label="Tabletop">Tabletop</button>
+        </nav>
+        <div class="topbar-meta">
+          <button type="button" id="profile-open-btn" class="btn" title="Player profile, win-rate bps &amp; .efreplay launcher">
+            Profile
+          </button>
+          <button type="button" id="chat-open-btn" class="btn" title="4-player table chat &amp; redacted whispers">
+            Chat
+          </button>
+          <button type="button" id="mixer-open-btn" class="btn" title="Live 7-stem audio mixer &amp; Commercial fallback gate">
+            Mixer
+          </button>
+          <button type="button" id="politics-open-btn" class="btn" title="4-player truces, goad status, Monarch crown &amp; Ante escrow">
+            Politics
+          </button>
+          <button type="button" id="replay-open-btn" class="btn" title="Replay theater scrubber with hidden-info redaction">
+            Replay
+          </button>
+          <button type="button" id="campaign-open-btn" class="btn" title="8-seat draft pod, HSR story campaign &amp; weather thunder delay">
+            Modes
+          </button>
+          <button type="button" id="lapidary-open-btn" class="btn" title="Lapidary gem-cutting, Intaglio forge &amp; extraction raid satchel">
+            Lapidary
+          </button>
+          <button type="button" id="settings-open-btn" class="btn" title="Zero-restart live graphics settings &amp; VRAM budget estimator">
+            Settings
+          </button>
+          <button type="button" id="shortcuts-open-btn" class="btn" title="Keyboard shortcuts, radial menu &amp; WCAG A11y">
+            A11y
+          </button>
+          <button type="button" id="onboarding-open-btn" class="btn" title="5-Color Challenge &amp; HSR mentor onboarding">
+            Onboarding
+          </button>
+          <button type="button" id="cosmetics-open-btn" class="btn" title="Pick procedural SVG sleeve &amp; planetary playmat">
+            Cosmetics
+          </button>
+          <button type="button" id="glossary-open-btn" class="btn btn-glossary" title="Search all 99 MTG &amp; HSR mechanics offline">
+            Glossary (<span id="glossary-count-badge">99</span>)
+          </button>
+          <div class="kinetic-theme-switcher" role="group" aria-label="Kinetic theme presets">
+            <button type="button" class="theme-chip active" data-theme-preset="punk-cutout" aria-pressed="true" title="PunkCutout diagonal crimson theme">P5</button>
+            <button type="button" class="theme-chip" data-theme-preset="painterly-serif" aria-pressed="false" title="PainterlySerif gilded filigree theme">Metaphor</button>
+            <button type="button" class="theme-chip" data-theme-preset="sticker-orbit" aria-pressed="false" title="StickerOrbit bold pop-sticker theme">ZZZ</button>
+            <button type="button" id="reduced-motion-toggle-btn" class="theme-chip theme-chip-motion" aria-pressed="false" title="Toggle kinetic motion and slash wipe">Motion: ON</button>
+          </div>
+          <span id="active-format-badge" class="badge badge-gold">Commander</span>
+          <span id="ws-badge" class="badge badge-muted">Offline</span>
+        </div>
+      </header>
+
+      <main id="screen-root" class="screen-root">
+        <div class="loading-card">
+          <h1>Initializing Rules Engine</h1>
+          <p>Loading compiled WebAssembly bundle <code>pkg/ef_wasm_web_client.wasm</code>...</p>
+        </div>
+      </main>
+
+      <div id="kinetic-slash-wipe" class="kinetic-slash-wipe" aria-hidden="true"></div>
+
+      <aside id="inspector-drawer" class="inspector-drawer" aria-label="Card Inspector and Mechanic Explainer" hidden></aside>
+
+      <div id="glossary-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="glossary-modal-title" hidden>
+        <div class="modal-panel glossary-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="glossary-modal-title" style="margin:0;color:var(--gold);">Offline Mechanic Glossary</h2>
+              <small id="glossary-subtitle" class="muted">99 MTG &amp; HSR rules, keywords, and synergy entries</small>
+            </div>
+            <button type="button" id="glossary-close-btn" class="btn" aria-label="Close Glossary">&times; Close</button>
+          </div>
+          <div class="glossary-search-row">
+            <input id="glossary-search-input" type="text" placeholder="Search keywords, mechanics, CR citations (e.g. flying, ward, landfall, commander tax)..." autocomplete="off" />
+          </div>
+          <div id="glossary-results-list" class="glossary-results"></div>
+        </div>
+      </div>
+
+      <div id="cosmetics-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cosmetics-modal-title" hidden>
+        <div class="modal-panel cosmetics-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="cosmetics-modal-title" style="margin:0;color:var(--gold);">Sleeves &amp; Planetary Playmats</h2>
+              <small class="muted">12 procedural SVG sleeves &amp; 7 planetary playmat palettes (offline)</small>
+            </div>
+            <button type="button" id="cosmetics-close-btn" class="btn" aria-label="Close Cosmetics">&times; Close</button>
+          </div>
+          <div id="cosmetics-modal-body" class="cosmetics-body"></div>
+        </div>
+      </div>
+
+      <div id="zone-browser-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="zone-browser-title" hidden>
+        <div class="modal-panel zone-browser-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="zone-browser-title" style="margin:0;color:var(--gold);">Zone Browser</h2>
+              <small class="muted">Seat-redacted Graveyard, Exile &amp; Command Zone inspector</small>
+            </div>
+            <button type="button" id="zone-browser-close-btn" class="btn" aria-label="Close Zone Browser">&times; Close</button>
+          </div>
+          <div id="zone-browser-body" class="zone-browser-body"></div>
+        </div>
+      </div>
+
+      <div id="onboarding-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboarding-modal-title" hidden>
+        <div class="modal-panel onboarding-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="onboarding-modal-title" style="margin:0;color:var(--gold);">5-Color Challenge &amp; HSR Onboarding</h2>
+              <small class="muted">W Gepard &middot; U Dan Heng &middot; B Kafka &middot; R Himeko &middot; G March 7th</small>
+            </div>
+            <button type="button" id="onboarding-close-btn" class="btn" aria-label="Close Onboarding">&times; Close</button>
+          </div>
+          <div id="onboarding-modal-body" class="onboarding-body"></div>
+        </div>
+      </div>
+
+      <div id="profile-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="profile-modal-title" style="margin:0;color:var(--gold);">Player Profile &amp; Replays</h2>
+              <small class="muted">Pure-integer bps win-rates, commander leaderboard &amp; .efreplay launcher</small>
+            </div>
+            <button type="button" id="profile-close-btn" class="btn" aria-label="Close Profile">&times; Close</button>
+          </div>
+          <div id="profile-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="chat-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="chat-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="chat-modal-title" style="margin:0;color:var(--gold);">Table Chat &amp; Redacted Whispers</h2>
+              <small class="muted">4-player political callouts with strict seat &amp; spectator redaction</small>
+            </div>
+            <button type="button" id="chat-close-btn" class="btn" aria-label="Close Chat">&times; Close</button>
+          </div>
+          <div id="chat-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="mixer-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mixer-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="mixer-modal-title" style="margin:0;color:var(--gold);">7-Stem Audio Mixer</h2>
+              <small class="muted">HOYO-MiX &amp; Voicebox stems with fail-closed Commercial fallback gate</small>
+            </div>
+            <button type="button" id="mixer-close-btn" class="btn" aria-label="Close Mixer">&times; Close</button>
+          </div>
+          <div id="mixer-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="politics-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="politics-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="politics-modal-title" style="margin:0;color:var(--gold);">Commander Politics &amp; Ante Escrow</h2>
+              <small class="muted">4-seat truces, goad toggles, single-holder Monarch crown &amp; starter-deck lock</small>
+            </div>
+            <button type="button" id="politics-close-btn" class="btn" aria-label="Close Politics">&times; Close</button>
+          </div>
+          <div id="politics-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="replay-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="replay-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="replay-modal-title" style="margin:0;color:var(--gold);">Replay Theater</h2>
+              <small class="muted">Public-zone turn scrubber T1..=T8 with hidden-info redaction</small>
+            </div>
+            <button type="button" id="replay-close-btn" class="btn" aria-label="Close Replay">&times; Close</button>
+          </div>
+          <div id="replay-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="campaign-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="campaign-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="campaign-modal-title" style="margin:0;color:var(--gold);">Draft, Story &amp; Weather Modes</h2>
+              <small class="muted">8-seat booster draft pod, 6-chapter HSR campaign &amp; 343 m/s thunder acoustics</small>
+            </div>
+            <button type="button" id="campaign-close-btn" class="btn" aria-label="Close Modes">&times; Close</button>
+          </div>
+          <div id="campaign-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="lapidary-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lapidary-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="lapidary-modal-title" style="margin:0;color:var(--gold);">Lapidary &amp; Intaglio Forge</h2>
+              <small class="muted">Live Snell optics, GemCAD cut grading &amp; extraction raid satchel (offline)</small>
+            </div>
+            <button type="button" id="lapidary-close-btn" class="btn" aria-label="Close Lapidary">&times; Close</button>
+          </div>
+          <div id="lapidary-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="settings-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" data-vram-tiers="2g,4g,6g,8g,12g,16g,24g" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="settings-modal-title" style="margin:0;color:var(--gold);">Live Settings &amp; VRAM Budget</h2>
+              <small class="muted">Zero-restart quality toggles, accessibility &amp; 7-tier memory headroom estimator</small>
+            </div>
+            <button type="button" id="settings-close-btn" class="btn" aria-label="Close Settings">&times; Close</button>
+          </div>
+          <div id="settings-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="odds-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="odds-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="odds-modal-title" style="margin:0;color:var(--gold);">Live Draw-Odds Overlay</h2>
+              <small class="muted">Hypergeometric estimates from your remaining library only (privacy-safe)</small>
+            </div>
+            <button type="button" id="odds-close-btn" class="btn" aria-label="Close Odds">&times; Close</button>
+          </div>
+          <div id="odds-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <div id="shortcuts-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" hidden>
+        <div class="modal-panel g77-modal">
+          <div class="modal-header">
+            <div>
+              <h2 id="shortcuts-modal-title" style="margin:0;color:var(--gold);">Shortcuts &amp; Accessibility</h2>
+              <small class="muted">Rebindable chords, 8-wedge radial menu &amp; WCAG contrast checks</small>
+            </div>
+            <button type="button" id="shortcuts-close-btn" class="btn" aria-label="Close Shortcuts">&times; Close</button>
+          </div>
+          <div id="shortcuts-modal-body" class="g77-modal-body"></div>
+        </div>
+      </div>
+
+      <aside id="toast-stack" class="toast-stack" aria-live="polite"></aside>
+      <div id="card-keyword-tooltip" role="tooltip" aria-hidden="true" hidden></div>
+    </div>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

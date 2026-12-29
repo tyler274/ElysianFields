@@ -1,0 +1,60 @@
+[package]
+name = "ef-bevy-web-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Thin Bevy 0.20.1 Browser WASM (WebGL2/WebGPU) and Mobile (android-game-activity) runner wiring ef-arena-bevy-gui and ef-mobile-touch-shell."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Headless-testable 3D PBR tabletop + Arena HUD bridge (no winit/OS display required).
+tabletop-3d = [
+    "bevy/bevy_render",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_ui_render",
+    "bevy/default_font",
+    "dep:ef-arena-table-ux",
+    "dep:ef-bevy-table-3d",
+    "dep:ef-mtg-rules",
+    "dep:ef-procedural-card-art",
+    "ef-bevy-table-3d/3d-pbr",
+]
+# Real Bevy 0.20.1 browser GPU backends + 3D PBR tabletop (`EfTabletop3dScenePlugin`).
+webgl2 = ["tabletop-3d", "bevy/webgl2", "bevy/bevy_winit", "bevy/custom_cursor", "bevy/png"]
+webgpu = ["tabletop-3d", "bevy/webgpu", "bevy/bevy_winit", "bevy/custom_cursor", "bevy/png"]
+native-window = ["ef-arena-bevy-gui/native-window"]
+mobile = ["tabletop-3d", "bevy/android-game-activity", "bevy/bevy_winit", "bevy/custom_cursor", "bevy/png"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_input_focus",
+    "bevy_state",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_window",
+] }
+ef-arena-bevy-gui.workspace = true
+ef-arena-table-ux = { workspace = true, optional = true }
+ef-bevy-table-3d = { workspace = true, optional = true }
+ef-mobile-touch-shell.workspace = true
+ef-mtg-rules = { workspace = true, optional = true }
+ef-procedural-card-art = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = { workspace = true }
+wasm-bindgen = { workspace = true }
+web-sys = { workspace = true }

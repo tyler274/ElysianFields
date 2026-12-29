@@ -156,7 +156,7 @@ class CiTimingsTests(unittest.TestCase):
                     "--summary",
                     str(out_md),
                 ],
-                api=_fake_api(event="pull_request", native_secs=870, total_end_sec=880),
+                api=_fake_api(event="pull_request", native_secs=1590, total_end_sec=1600),
             )
             self.assertEqual(rc, 1)
             md = out_md.read_text(encoding="utf-8")
@@ -180,7 +180,7 @@ class CiTimingsTests(unittest.TestCase):
                     str(BUDGETS_PATH),
                     "--check-budgets",
                     "--test-extra-secs",
-                    "1500",
+                    "2100",
                     "--output",
                     str(out_html),
                     "--summary",
@@ -320,7 +320,7 @@ class CiTimingsTests(unittest.TestCase):
             "conclusion": None,
             "run_started_at": _ts(0),
         }
-        # Two consecutive jobs within per-job limits (800s + 760s = 1560s > 1500s pr_feedback_secs).
+        # Two consecutive jobs within per-job limits (1100s + 1060s = 2160s > 2100s pr_feedback_secs).
         jobs_payload = {
             "total_count": 2,
             "jobs": [
@@ -329,15 +329,15 @@ class CiTimingsTests(unittest.TestCase):
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": _ts(0),
-                    "completed_at": _ts(800),
+                    "completed_at": _ts(1100),
                     "steps": [],
                 },
                 {
                     "name": "Rust native (shard 2/16)",
                     "status": "completed",
                     "conclusion": "success",
-                    "started_at": _ts(800),
-                    "completed_at": _ts(1560),
+                    "started_at": _ts(1100),
+                    "completed_at": _ts(2160),
                     "steps": [],
                 },
             ],
@@ -475,13 +475,13 @@ class CiTimingsTests(unittest.TestCase):
         self.assertIn("Active execution: **240.0s", md_ok)
 
         durs_bad = list(durs_ok)
-        durs_bad[2] = 870
+        durs_bad[2] = 1590
         rc_bad, md_bad = _run_case(durs_bad, 240)
         self.assertEqual(rc_bad, 1)
         self.assertIn("BUDGET BREACH", md_bad)
         self.assertIn("Rust native (shard 3/16)", md_bad)
 
-        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 875)
+        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 1595)
         self.assertEqual(rc_desk_bad, 1)
         self.assertIn("BUDGET BREACH", md_desk_bad)
         self.assertIn("Rust native (desktop & release)", md_desk_bad)

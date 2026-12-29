@@ -64,7 +64,12 @@ pub const fn wire_seat_to_player(seat: u8) -> PlayerId {
 /// Converts a [`PlayerId`] (`1..=4`) back to a wire seat index (`0..=3`).
 #[must_use]
 pub const fn player_to_wire_seat(player: PlayerId) -> u8 {
-    player.0.saturating_sub(1) as u8
+    let raw = player.0.saturating_sub(1);
+    if raw > u8::MAX as u32 {
+        u8::MAX
+    } else {
+        raw as u8
+    }
 }
 
 /// Parses a deck identifier string from either `ef-commander-live-session` (`snake_case`)

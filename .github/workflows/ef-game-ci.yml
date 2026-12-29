@@ -112,8 +112,12 @@ jobs:
           print(f"Clean-room crate audit OK: {scanned} file(s) scanned, 0 violations.")
           PY
 
-  game-engine-ci:
-    name: Game engine CI
+  game-engine-shard:
+    name: Game engine CI (shard ${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -146,9 +150,12 @@ jobs:
           shared-key: ef-game-ci-v2
           cache-on-failure: false
       - name: Check formatting
+        if: matrix.shard == 1
         run: cargo fmt --all --check
-      - name: Discover workspace ef-* crates
+      - name: Discover workspace ef-* crates for shard
         id: discover
+        env:
+          MATRIX_SHARD: ${{ matrix.shard }}
         run: |
           python3 - <<'PY'
           import os
@@ -157,6 +164,8 @@ jobs:
           from pathlib import Path
 
           root = Path(".")
+          shard = int(os.environ["MATRIX_SHARD"])
+          total_shards = 4
           workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
           members = workspace.get("workspace", {}).get("members", [])
 
@@ -168,7 +177,7 @@ jobs:
               tok for tok in desktop_raw.split() if tok != "-p"
           }
 
-          headless_ef = []
+          headless_weighted = []
           desktop_ef = []
           for member in members:
               if not member.startswith("crates/ef-"):
@@ -183,17 +192,33 @@ jobs:
               if name in desktop_set:
                   desktop_ef.append(name)
               else:
-                  headless_ef.append(name)
+                  tests_dir = root / member / "tests"
+                  weight = 1 + (len(list(tests_dir.glob("*.rs"))) if tests_dir.is_dir() else 0)
+                  headless_weighted.append((weight, name))
 
-          headless_args = " ".join(f"-p {name}" for name in headless_ef)
-          desktop_args = " ".join(f"-p {name}" for name in desktop_ef)
+          # Greedy least-loaded bin packing balances test-binary count across all 4 shards.
+          headless_weighted.sort(key=lambda item: (-item[0], item[1]))
+          buckets = [[] for _ in range(total_shards)]
+          loads = [0] * total_shards
+          for weight, name in headless_weighted:
+              pick = min(range(total_shards), key=lambda i: (loads[i], i))
+              buckets[pick].append(name)
+              loads[pick] += weight
+
+          shard_headless = sorted(buckets[shard - 1])
+          shard_desktop = sorted(desktop_ef) if shard == 2 else []
+          headless_args = " ".join(f"-p {name}" for name in shard_headless)
+          desktop_args = " ".join(f"-p {name}" for name in shard_desktop)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"headless_args={headless_args}\n")
               fh.write(f"desktop_args={desktop_args}\n")
 
-          print(f"Discovered {len(headless_ef)} headless ef-* crate(s) and {len(desktop_ef)} desktop ef-* crate(s).")
+          print(
+              f"Shard {shard}/{total_shards}: {len(shard_headless)} headless ef-* crate(s) "
+              f"(weight {loads[shard - 1]}, all loads={loads}) and {len(shard_desktop)} desktop ef-* crate(s)."
+          )
           PY
-      - name: Run Clippy on workspace ef-* crates
+      - name: Run Clippy on shard ef-* crates
         env:
           HEADLESS_ARGS: ${{ steps.discover.outputs.headless_args }}
           DESKTOP_ARGS: ${{ steps.discover.outputs.desktop_args }}
@@ -207,21 +232,63 @@ jobs:
             # shellcheck disable=SC2086
             cargo clippy --all-targets ${DESKTOP_ARGS} -- -D warnings
           fi
-      - name: Run tests across all workspace ef-* crates
+      - name: Run tests across shard ef-* crates
         env:
           HEADLESS_ARGS: ${{ steps.discover.outputs.headless_args }}
           DESKTOP_ARGS: ${{ steps.discover.outputs.desktop_args }}
         run: |
           set -euo pipefail
           if [ -n "${HEADLESS_ARGS}" ]; then
-            # shellcheck disable=SC2086
-            cargo test --locked ${HEADLESS_ARGS}
+            read -r -a raw_tokens <<< "${HEADLESS_ARGS}"
+            crates=()
+            for tok in "${raw_tokens[@]}"; do
+              if [ "$tok" != "-p" ]; then
+                crates+=("$tok")
+              fi
+            done
+            total="${#crates[@]}"
+            batch_size=30
+            idx=0
+            batch_num=0
+            while [ "$idx" -lt "$total" ]; do
+              batch_num=$((batch_num + 1))
+              batch_args=()
+              for ((j = idx; j < idx + batch_size && j < total; j++)); do
+                batch_args+=(-p "${crates[j]}")
+              done
+              echo "=== Headless test batch ${batch_num} (crates $((idx + 1))..$((j)) of ${total}) ==="
+              cargo test --locked "${batch_args[@]}"
+              find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' ! -name 'build_script_*' -delete 2>/dev/null || true
+              df -h /
+              idx="$j"
+            done
           fi
           if [ -n "${DESKTOP_ARGS}" ]; then
             # shellcheck disable=SC2086
             cargo test --locked ${DESKTOP_ARGS}
+            find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' ! -name 'build_script_*' -delete 2>/dev/null || true
+            df -h /
           fi
       - name: Run ef-cli CI verification gates
+        if: matrix.shard == 4
         run: cargo run --locked -p ef-engine-mcp --bin ef-cli -- ci verify --json
       - name: Run headless vertical slice
+        if: matrix.shard == 4
         run: cargo run --locked -p ef-game-app -- --headless-vertical-slice
+
+  game-engine-ci:
+    name: Game engine CI
+    needs: [game-engine-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all 4 Game engine CI shards to pass
+        env:
+          SHARD_RESULT: ${{ needs.game-engine-shard.result }}
+        run: |
+          echo "game-engine-shard result: ${SHARD_RESULT}"
+          if [ "${SHARD_RESULT}" != "success" ]; then
+            echo "Game engine CI failed: shard matrix result was ${SHARD_RESULT}" >&2
+            exit 1
+          fi

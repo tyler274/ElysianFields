@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <title>Elysian Fields — Bevy 0.20.1 Arena Commander</title>
+    <style>
+      :root {
+        --bg-deep: #070a12;
+        --bg-panel: rgba(16, 23, 38, 0.94);
+        --border-gold: rgba(201, 156, 76, 0.55);
+        --gold: #e6b85c;
+        --crimson: #e05d6f;
+        --text-main: #edf2ff;
+        --text-muted: #98a8c7;
+        --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: radial-gradient(circle at 25% 0%, #1a2440 0%, var(--bg-deep) 60%);
+        color: var(--text-main);
+        font-family: var(--font-ui);
+      }
+
+      #canvas-host {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+          env(safe-area-inset-bottom) env(safe-area-inset-left);
+        display: flex;
+        align-items: stretch;
+        justify-content: stretch;
+      }
+
+      #bevy-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+        touch-action: none;
+      }
+
+      .overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.5rem;
+        background: rgba(7, 10, 18, 0.88);
+        backdrop-filter: blur(8px);
+        transition: opacity 220ms ease;
+      }
+
+      .overlay[hidden] {
+        display: none;
+      }
+
+      .card {
+        max-width: 520px;
+        width: 100%;
+        padding: 1.75rem 2rem;
+        border-radius: 14px;
+        background: var(--bg-panel);
+        border: 1px solid var(--border-gold);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+        text-align: center;
+      }
+
+      .card h1 {
+        margin: 0 0 0.5rem;
+        font-size: 1.45rem;
+        letter-spacing: 0.08em;
+        color: var(--gold);
+      }
+
+      .card p {
+        margin: 0 0 1rem;
+        font-size: 0.92rem;
+        line-height: 1.5;
+        color: var(--text-muted);
+      }
+
+      .spinner {
+        width: 40px;
+        height: 40px;
+        margin: 0 auto 1rem;
+        border-radius: 50%;
+        border: 3px solid rgba(230, 184, 92, 0.22);
+        border-top-color: var(--gold);
+        animation: spin 0.85s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .error-banner {
+        position: fixed;
+        left: 50%;
+        bottom: max(1rem, env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        z-index: 30;
+        width: min(640px, calc(100vw - 2rem));
+        padding: 0.9rem 1.15rem;
+        border-radius: 10px;
+        background: rgba(38, 12, 18, 0.96);
+        border: 1px solid var(--crimson);
+        color: #ffd6dc;
+        font-size: 0.86rem;
+        line-height: 1.45;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+      }
+
+      .error-banner[hidden] {
+        display: none;
+      }
+
+      .error-banner strong {
+        display: block;
+        color: #ff99a8;
+        margin-bottom: 0.25rem;
+      }
+
+      .error-banner code {
+        color: var(--gold);
+        font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="canvas-host">
+      <canvas id="bevy-canvas" tabindex="0" aria-label="Elysian Fields Bevy Arena Game"></canvas>
+    </main>
+
+    <section id="loading-overlay" class="overlay" aria-live="polite">
+      <div class="card">
+        <div class="spinner" aria-hidden="true"></div>
+        <h1>ELYSIAN FIELDS</h1>
+        <p id="loading-status">
+          Initializing Bevy 0.20.1 runtime and loading <code>./bevy_pkg/bevy_app.wasm</code>...
+        </p>
+        <p style="font-size: 0.78rem; margin-bottom: 0">
+          Requires WebGL2 or WebGPU. Solo vs smart bots runs offline in your browser.
+        </p>
+      </div>
+    </section>
+
+    <aside id="gpu-error-banner" class="error-banner" role="alert" hidden>
+      <strong id="gpu-error-title">Graphics Initialization Failed</strong>
+      <span id="gpu-error-message"></span>
+    </aside>
+
+    <script type="module">
+      const loadingOverlay = document.getElementById("loading-overlay");
+      const loadingStatus = document.getElementById("loading-status");
+      const errorBanner = document.getElementById("gpu-error-banner");
+      const errorTitle = document.getElementById("gpu-error-title");
+      const errorMessage = document.getElementById("gpu-error-message");
+      const canvas = document.getElementById("bevy-canvas");
+
+      function showError(title, detail) {
+        errorTitle.textContent = title;
+        errorMessage.textContent = detail;
+        errorBanner.hidden = false;
+        loadingOverlay.hidden = true;
+      }
+
+      function normalizeSubpathBase(pathname) {
+        const raw = typeof pathname === "string" ? pathname.trim() : "/";
+        const pathOnly = raw.split("?")[0].split("#")[0];
+        if (!pathOnly || pathOnly === "/") {
+          return "/";
+        }
+        const parts = pathOnly
+          .split("/")
+          .filter((seg) => seg.length > 0 && seg !== "." && seg !== "..");
+        if (!pathOnly.endsWith("/") && parts.length > 0 && parts[parts.length - 1].includes(".")) {
+          parts.pop();
+        }
+        return parts.length === 0 ? "/" : `/${parts.join("/")}/`;
+      }
+
+      function checkCrossOriginIsolation() {
+        const isolated = Boolean(window.crossOriginIsolated);
+        const hasSab = typeof SharedArrayBuffer !== "undefined";
+        return {
+          isolated,
+          hasSab,
+          note: isolated && hasSab
+            ? "COOP/COEP active"
+            : "COOP/COEP headers missing (Cross-Origin-Opener-Policy: same-origin, Cross-Origin-Embedder-Policy: require-corp)",
+        };
+      }
+
+      function computeClampedDpr() {
+        const raw = Number(window.devicePixelRatio);
+        const isMobile = Boolean(
+          window.matchMedia && window.matchMedia("(pointer: coarse)").matches
+        );
+        const cap = isMobile ? 2.0 : 2.5;
+        if (!Number.isFinite(raw) || raw <= 0) {
+          return 1.0;
+        }
+        return Math.min(cap, Math.max(1.0, raw));
+      }
+
+      async function detectGraphicsSupport() {
+        const hasWebGpuApi = typeof navigator.gpu !== "undefined" && navigator.gpu !== null;
+        let hasWebGpuAdapter = false;
+        if (hasWebGpuApi && typeof navigator.gpu.requestAdapter === "function") {
+          try {
+            const adapter = await navigator.gpu.requestAdapter();
+            hasWebGpuAdapter = Boolean(adapter);
+          } catch {
+            hasWebGpuAdapter = false;
+          }
+        }
+        let hasWebGl2 = false;
+        try {
+          hasWebGl2 = Boolean(canvas.getContext("webgl2"));
+        } catch {
+          hasWebGl2 = false;
+        }
+        const backend = hasWebGpuApi && hasWebGpuAdapter
+          ? "webgpu"
+          : hasWebGl2
+            ? (hasWebGpuApi ? "webgl2-fallback" : "webgl2")
+            : "unavailable";
+        return { hasWebGpuApi, hasWebGpuAdapter, hasWebGl2, backend };
+      }
+
+      canvas.addEventListener("webglcontextlost", (event) => {
+        event.preventDefault();
+        showError(
+          "WebGL2 Context Lost",
+          "The browser reclaimed the graphics context. Reload the page or close heavy GPU tabs."
+        );
+      });
+
+      window.addEventListener("unhandledrejection", (event) => {
+        event.preventDefault();
+        const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
+        showError(
+          "Runtime Promise Rejected",
+          `Unexpected browser runtime failure (${reason}).`
+        );
+      });
+
+      async function boot() {
+        const basePath = normalizeSubpathBase(window.location.pathname);
+        const isolation = checkCrossOriginIsolation();
+        const dpr = computeClampedDpr();
+        canvas.dataset.efSubpath = basePath;
+        canvas.dataset.efDpr = String(dpr);
+        canvas.dataset.efIsolated = String(isolation.isolated);
+
+        const { backend } = await detectGraphicsSupport();
+        canvas.dataset.efBackend = backend;
+        if (backend === "unavailable") {
+          showError(
+            "WebGL2 / WebGPU Unavailable",
+            "This browser or device does not expose WebGL2 or WebGPU. Enable hardware acceleration or switch to a modern Chromium, Firefox, or Safari release."
+          );
+          return;
+        }
+
+        const glueUrl = `${basePath}bevy_pkg/bevy_app.js`;
+        const wasmUrl = `${basePath}bevy_pkg/bevy_app.wasm`;
+        try {
+          loadingStatus.textContent = backend === "webgpu"
+            ? `WebGPU adapter ready (DPR ${dpr}) - loading Bevy 0.20.1 bundle...`
+            : backend === "webgl2-fallback"
+              ? `WebGPU adapter unavailable - falling back to WebGL2 (DPR ${dpr})...`
+              : `WebGL2 ready (DPR ${dpr}) - loading Bevy 0.20.1 bundle...`;
+
+          const wasmGlue = await import(glueUrl);
+          await wasmGlue.default({ module_or_path: wasmUrl });
+          loadingOverlay.hidden = true;
+          canvas.focus();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          // winit throws a sentinel control-flow exception when handing ownership to the browser loop.
+          if (message.includes("Using exceptions for control flow")) {
+            loadingOverlay.hidden = true;
+            canvas.focus();
+            return;
+          }
+          showError(
+            "Bevy WASM Launch Failed",
+            `Could not initialize ${glueUrl} (${message}). Status: ${isolation.note}. Build it with ./scripts/build_bevy_wasm.sh.`
+          );
+        }
+      }
+
+      boot();
+    </script>
+  </body>
+</html>

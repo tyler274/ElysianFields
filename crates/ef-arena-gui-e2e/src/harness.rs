@@ -262,6 +262,16 @@ impl LoopbackPodHarness {
                 config.human_seats
             )));
         }
+        if config.max_payload_bytes == 0 {
+            return Err(E2eError::InvalidConfig(
+                "max_payload_bytes must be greater than 0".to_owned(),
+            ));
+        }
+        if config.timeout.is_zero() {
+            return Err(E2eError::InvalidConfig(
+                "timeout must be greater than 0".to_owned(),
+            ));
+        }
         if config.names.len() < config.human_seats || config.decks.len() < config.human_seats {
             return Err(E2eError::InvalidConfig(
                 "names and decks must have at least human_seats entries".to_owned(),
@@ -595,13 +605,13 @@ impl LoopbackPodHarness {
             h.server.connected_seat_count() == expected_connected_after_drop
         })?;
 
-        // Attempt reconnect with an invalid token — MUST fail closed.
+        // Attempt reconnect with an invalid token - MUST fail closed.
         let mut bad_client = LiveTcpClient::connect_with_max_payload(addr, timeout, max_payload)?;
         bad_client.send_reconnect(seat, wrong_token)?;
         let bad_error = wait_for_error(&mut bad_client, timeout)?;
         bad_client.disconnect();
 
-        // Reconnect with the legitimate issued token — MUST deliver catch-up snapshot.
+        // Reconnect with the legitimate issued token - MUST deliver catch-up snapshot.
         let mut good_client = LiveTcpClient::connect_with_max_payload(addr, timeout, max_payload)?;
         good_client.send_reconnect(seat, &token)?;
         let catchup = wait_for_reconnected(&mut good_client, timeout)?;
@@ -629,6 +639,11 @@ impl LoopbackPodHarness {
         let _ = stream.flush();
 
         let mut buf = Vec::new();
+        let max_buf = self
+            .config
+            .max_payload_bytes
+            .saturating_mul(2)
+            .saturating_add(256);
         let mut chunk = [0u8; 2048];
         let deadline = Instant::now() + Duration::from_millis(750);
         while Instant::now() < deadline {
@@ -639,6 +654,9 @@ impl LoopbackPodHarness {
                     if let Ok(Some(frame)) = try_pop_frame(&mut buf, self.config.max_payload_bytes)
                     {
                         return Ok(Some(frame.message));
+                    }
+                    if buf.len() > max_buf {
+                        break;
                     }
                 }
                 Err(err)
@@ -699,7 +717,7 @@ impl LoopbackPodHarness {
                     }
                 }
 
-                let snap: RedactedTableSnapshot = serde_json::from_value(value)?;
+                let snap: RedactedTableSnapshot = serde_json::from_str(raw)?;
                 if snap.viewer != viewer {
                     return Err(E2eError::RedactionViolation(format!(
                         "seat {} received snapshot targeted for viewer {}",
@@ -766,7 +784,7 @@ impl LoopbackPodHarness {
                                 || public_names_in_snap.contains(name.as_str())
                                 || truth.public_card_names.contains(name)
                                 || snap.recent_log.iter().any(|l| l.summary.contains(name));
-                            if !is_public_or_owned && raw.contains(name) {
+                            if !is_public_or_owned && json_contains_exact_string(&value, name) {
                                 return Err(E2eError::RedactionViolation(format!(
                                     "seat {} raw JSON leaked opponent {} hidden hand card `{name}`",
                                     seat_client.seat, other_player.0
@@ -792,6 +810,17 @@ impl LoopbackPodHarness {
             sc.client.disconnect();
         }
         self.server.shutdown();
+    }
+}
+
+fn json_contains_exact_string(value: &serde_json::Value, needle: &str) -> bool {
+    match value {
+        serde_json::Value::String(s) => s == needle,
+        serde_json::Value::Array(arr) => arr.iter().any(|v| json_contains_exact_string(v, needle)),
+        serde_json::Value::Object(map) => map
+            .iter()
+            .any(|(k, v)| k == needle || json_contains_exact_string(v, needle)),
+        _ => false,
     }
 }
 

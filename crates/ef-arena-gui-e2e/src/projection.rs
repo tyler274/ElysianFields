@@ -147,11 +147,14 @@ pub fn project_table_view(snapshot: &RedactedTableSnapshot) -> GuiTableView {
         })
         .collect();
 
-    let local_seat_view = snapshot
+    let Some(local_seat_view) = snapshot
         .seats
         .iter()
         .find(|s| s.player == snapshot.viewer)
-        .unwrap_or_else(|| &snapshot.seats[0]);
+        .or_else(|| snapshot.seats.first())
+    else {
+        return empty_table_view(snapshot);
+    };
 
     let local_player = project_local_player(
         local_seat_view,
@@ -310,9 +313,9 @@ pub fn project_match_summary(
                         .contains_key(&entry.commander_object_id.0.to_string())
                 })
                 .map(|entry| entry.damage.min(u32::from(u16::MAX)) as u16)
-                .sum();
+                .fold(0u16, u16::saturating_add);
             StandingEntry {
-                rank: (idx + 1) as u8,
+                rank: u8::try_from(idx.saturating_add(1)).unwrap_or(u8::MAX),
                 seat: player_to_wire_seat(s.player),
                 player_name: s.display_name.clone(),
                 deck_name: s.deck_id.display_name().to_owned(),
@@ -517,12 +520,12 @@ fn project_local_player(
         .map(|c| project_card_view(c, CardZone::Exile, 0, LegalityStatus::NotPlayable))
         .collect();
 
-    let available_mana = seat.mana_pool.total()
-        + seat
-            .battlefield
+    let available_mana = seat.mana_pool.total().saturating_add(
+        seat.battlefield
             .iter()
             .filter(|c| c.kind == CardKind::Land && !c.tapped)
-            .count() as u32;
+            .count() as u32,
+    );
 
     LocalPlayerView {
         seat: player_to_wire_seat(seat.player),
@@ -638,7 +641,10 @@ fn project_card_view(
 
     let mut counters = BTreeMap::new();
     if card.plus_one_counters > 0 {
-        counters.insert("+1/+1".to_owned(), card.plus_one_counters as i32);
+        counters.insert(
+            "+1/+1".to_owned(),
+            i32::try_from(card.plus_one_counters).unwrap_or(i32::MAX),
+        );
     }
 
     GuiCardView {
@@ -716,6 +722,50 @@ fn map_phase(phase: Phase) -> PhaseStop {
         Phase::Combat(CombatStep::CombatDamage | CombatStep::EndOfCombat) => PhaseStop::Damage,
         Phase::PostcombatMain => PhaseStop::Main2,
         Phase::Ending(EndingStep::End | EndingStep::Cleanup) => PhaseStop::End,
+    }
+}
+
+fn empty_table_view(snapshot: &RedactedTableSnapshot) -> GuiTableView {
+    let viewer_seat = player_to_wire_seat(snapshot.viewer);
+    GuiTableView {
+        turn_number: snapshot.turn_number,
+        active_seat: player_to_wire_seat(snapshot.active_player),
+        priority_seat: snapshot.priority_player.map_or(
+            player_to_wire_seat(snapshot.active_player),
+            player_to_wire_seat,
+        ),
+        current_phase: map_phase(snapshot.phase),
+        combat_mode: CombatStepMode::None,
+        local_player: LocalPlayerView {
+            seat: viewer_seat,
+            player_name: String::new(),
+            deck_name: String::new(),
+            life: 0,
+            poison: 0,
+            commander_tax: 0,
+            commander_damage_taken: BTreeMap::new(),
+            mana_pool_summary: "{0}".to_owned(),
+            available_mana: 0,
+            land_drops_remaining: 0,
+            library_count: 0,
+            graveyard_count: 0,
+            exile_count: 0,
+            hand: Vec::new(),
+            battlefield: Vec::new(),
+            commanders: Vec::new(),
+            graveyard_preview: Vec::new(),
+            exile_preview: Vec::new(),
+            turn_state: SeatTurnState::Idle,
+        },
+        opponents: Vec::new(),
+        stack: Vec::new(),
+        token_clusters: Vec::new(),
+        legal_attacker_ids: Vec::new(),
+        legal_blocker_ids: Vec::new(),
+        legal_target_ids: Vec::new(),
+        auto_tap_preview_ids: Vec::new(),
+        action_log_entries: Vec::new(),
+        winner_seat: snapshot.winner.map(player_to_wire_seat),
     }
 }
 

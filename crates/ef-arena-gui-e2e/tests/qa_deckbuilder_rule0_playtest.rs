@@ -392,7 +392,7 @@ fn colorless_commander_enforces_color_identity_in_deckbuilder() {
         mana_value: 5,
         color_pips: Default::default(),
         rarity: Rarity::Mythic,
-        type_line: "Legendary Artifact Creature — Golem".to_owned(),
+        type_line: "Legendary Artifact Creature \u{2014} Golem".to_owned(),
         oracle_text: String::new(),
         path_tag: None,
         land_kind: LandKind::NonLand,
