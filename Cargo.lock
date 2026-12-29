@@ -3807,6 +3807,8 @@ dependencies = [
 name = "ef-core"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "glam",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4406,15 +4408,6 @@ dependencies = [
  "ef-vrm-summon-rig-bridge",
  "ef-ws-multiplayer-gateway",
  "ef-xmage-log-oracle",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ef-game-core"
-version = "0.1.0"
-dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",

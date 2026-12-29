@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "merge_candidate_count": 0,
+  "direct_external_deps_count": 0,
+  "duplicate_patterns": {
+    "decklist_visibility_enum": 2,
+    "encode_wav_fn": 2,
+    "fnv1a_fn": 40,
+    "math_struct": 4,
+    "sha256_fn": 16,
+    "splitmix64_struct": 4,
+    "xorshift_struct": 0
+  }
+}

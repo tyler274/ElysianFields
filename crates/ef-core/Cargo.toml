@@ -7,6 +7,8 @@ publish.workspace = true
 description = "Shared headless pure-Rust domain foundation for Elysian Fields: typed IDs, product boundaries, /elysianfields subpath normalization, 9-locale i18n, WCAG AA theme tokens, and structured refusals."
 
 [dependencies]
+blake3 = { workspace = true }
+glam = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
