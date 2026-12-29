@@ -433,7 +433,7 @@ pub fn scene_uniform_bytes(scene: CanonicalDiffScene, width: u32, height: u32) -
     out
 }
 
-/// Compute `(x, y, z)` workgroup dispatch dimensions covering `width × height`.
+/// Compute `(x, y, z)` workgroup dispatch dimensions covering `width x height`.
 #[must_use]
 pub const fn workgroup_dispatch_size(width: u32, height: u32) -> (u32, u32, u32) {
     (
@@ -443,7 +443,7 @@ pub const fn workgroup_dispatch_size(width: u32, height: u32) -> (u32, u32, u32)
     )
 }
 
-/// Evaluate the exact CPU reference RGBA8 pixel for `scene` at `(x, y)` in a `width × height` image.
+/// Evaluate the exact CPU reference RGBA8 pixel for `scene` at `(x, y)` in a `width x height` image.
 #[must_use]
 pub fn evaluate_scene_pixel(
     scene: CanonicalDiffScene,
@@ -452,6 +452,9 @@ pub fn evaluate_scene_pixel(
     width: u32,
     height: u32,
 ) -> [u8; 4] {
+    if width == 0 || height == 0 {
+        return [0, 0, 0, 0];
+    }
     match scene {
         CanonicalDiffScene::CardFoilTabletop => eval_card_foil_tabletop(x, y, width, height),
         CanonicalDiffScene::HosierySheerGradient => {
@@ -462,12 +465,15 @@ pub fn evaluate_scene_pixel(
     }
 }
 
-/// Render a full deterministic CPU reference frame for `scene` at `width × height`.
+/// Render a full deterministic CPU reference frame for `scene` at `width x height`.
 pub fn render_cpu_reference(
     scene: CanonicalDiffScene,
     width: u32,
     height: u32,
 ) -> Result<RgbaFrame, ef_diff_render::DiffRenderError> {
+    if width == 0 || height == 0 {
+        return RgbaFrame::new(width, height, Vec::new());
+    }
     let len = (width as usize).saturating_mul(height as usize);
     let mut pixels = Vec::with_capacity(len);
     for y in 0..height {
@@ -480,7 +486,11 @@ pub fn render_cpu_reference(
 
 #[inline]
 fn clamp01(x: f32) -> f32 {
-    x.clamp(0.0, 1.0)
+    if !x.is_finite() {
+        0.0
+    } else {
+        x.clamp(0.0, 1.0)
+    }
 }
 
 #[inline]

@@ -8,6 +8,7 @@
 
 :8080 {
 	header {
+		defer
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"

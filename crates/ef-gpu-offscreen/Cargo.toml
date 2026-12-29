@@ -9,10 +9,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bevy-gemcut-core = { path = "../bevy-gemcut-core" }
+bevy-kinetic-ui = { path = "../bevy-kinetic-ui" }
+bevy-wesl-gemstone.workspace = true
+bevy-wesl-hair = { path = "../bevy-wesl-hair" }
+bevy-wesl-hosiery.workspace = true
+bevy-wesl-wetness = { path = "../bevy-wesl-wetness" }
 ef-diff-render.workspace = true
 ef-gpu-arena-verifier.workspace = true
+ef-core = { workspace = true }
+ef-gpu-compute-kernels = { path = "../ef-gpu-compute-kernels" }
 ef-gpu-ecs-swarms.workspace = true
 ef-gpu-golden.workspace = true
+ef-live-settings = { path = "../ef-live-settings" }
 ef-render-viewport-plan.workspace = true
 ef-shader-lab.workspace = true
 ef-viewport-wgpu-bridge.workspace = true
