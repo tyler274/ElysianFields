@@ -119,11 +119,18 @@ jobs:
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          df -h /
       - name: Install fast Linux linker (lld + clang)
         run: |
           sudo apt-get update -qq
@@ -136,9 +143,8 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: ef-game-ci-v1
-          shared-key: ef-game-ci-v1
-          cache-on-failure: true
+          shared-key: ef-game-ci-v2
+          cache-on-failure: false
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Discover workspace ef-* crates
