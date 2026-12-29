@@ -412,20 +412,26 @@ pub struct HarvestPlan {
 }
 
 fn validate_character_name(character: &str) -> Result<String, VoiceCatalogError> {
+    if character
+        .chars()
+        .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+    {
+        return Err(VoiceCatalogError::InvalidCharacterName(
+            "character name must not contain control or invisible/bidi characters".to_owned(),
+        ));
+    }
     let trimmed = character.trim();
     if trimmed.is_empty() {
         return Err(VoiceCatalogError::InvalidCharacterName(
             "character name must not be empty".to_owned(),
         ));
     }
-    if trimmed.contains("..") {
+    if trimmed.contains("..")
+        || trimmed.contains('\\')
+        || ef_core::spoiler_norm::has_forbidden_percent_encoding(trimmed)
+    {
         return Err(VoiceCatalogError::InvalidCharacterName(
-            "character name must not contain path traversal '..'".to_owned(),
-        ));
-    }
-    if trimmed.chars().any(char::is_control) {
-        return Err(VoiceCatalogError::InvalidCharacterName(
-            "character name must not contain control characters".to_owned(),
+            "character name must not contain path traversal or encoded separators".to_owned(),
         ));
     }
     Ok(trimmed.to_owned())

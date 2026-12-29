@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod hsr_manifest_bridge;
 pub mod normalizer;
 pub mod sources;
+pub mod voice_licensing_and_fallback;
 
 use thiserror::Error;
 
@@ -43,6 +44,12 @@ pub use sources::{
     MIN_POLITE_DELAY_MS, WikiFranchise, WikiSourceDescriptor, all_source_descriptors,
     build_harvest_url, format_harvest_plan_text, format_sources_text, is_english_voice_filename,
     plan_harvest, source_descriptor,
+};
+pub use voice_licensing_and_fallback::{
+    DEFAULT_OMNIVOICE_DESIGN_PROMPT, FallbackRouteKind, LicensedRouteFlags,
+    LicensedVoiceResolution, NormalizedLicensedVoiceEntry, VOICE_LICENSING_KANI_HARNESS_COUNT,
+    is_voice_metadata_spoiler_gated, normalize_licensed_voice_entry, resolve_licensed_route_flags,
+    resolve_licensed_voice_route, scrub_voice_metadata_spoilers,
 };
 
 /// Typed errors returned by `ef-wiki-voice-catalog`.

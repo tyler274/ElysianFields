@@ -203,21 +203,30 @@ pub struct CommercialOnboardingStub {
     pub notes: String,
 }
 
+fn is_invisible_format_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_invisible_format_char(ch)
+}
+
 /// Returns `true` when `input` contains the restricted spoiler token
-/// (case-insensitive ASCII match).
+/// (case-insensitive ASCII match, ignoring zero-width and BiDi format characters).
 #[must_use]
 pub fn contains_spoiler_token(input: &str) -> bool {
-    let bytes = input.as_bytes();
     let needle_len = FORBIDDEN_SPOILER_BYTES.len();
-    if bytes.len() < needle_len {
+    let stripped: Vec<u8> = input
+        .chars()
+        .filter(|ch| !is_invisible_format_char(*ch))
+        .flat_map(|ch| {
+            let mut buf = [0_u8; 4];
+            ch.encode_utf8(&mut buf).to_owned().into_bytes()
+        })
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+    if stripped.len() < needle_len {
         return false;
     }
-    bytes.windows(needle_len).any(|window| {
-        window
-            .iter()
-            .zip(FORBIDDEN_SPOILER_BYTES.iter())
-            .all(|(actual, expected)| actual.to_ascii_lowercase() == *expected)
-    })
+    stripped
+        .windows(needle_len)
+        .any(|window| window == FORBIDDEN_SPOILER_BYTES)
 }
 
 /// Replaces any case-insensitive occurrence of the restricted spoiler token
@@ -252,6 +261,10 @@ pub fn sanitize_text(input: &str) -> (String, bool) {
             out.push_str(&to_ascii_display(&input[idx..idx + ch_len]));
         }
         idx += ch_len;
+    }
+
+    if !scrubbed && contains_spoiler_token(input) {
+        return (SPOILER_REDACTED_MARKER.to_owned(), true);
     }
 
     (out, scrubbed)
@@ -511,7 +524,7 @@ pub fn parse_hsr_cast_manifest_yaml(yaml: &str) -> Result<HsrCastManifest, HsrMa
     let mut active_block_scalar = false;
 
     for (idx, raw_line) in yaml.lines().enumerate() {
-        let line_no = idx + 1;
+        let line_no = idx.saturating_add(1);
         let line = raw_line.trim_end_matches('\r');
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -713,14 +726,17 @@ pub fn audit_hsr_cast_manifest(manifest: &HsrCastManifest) -> HsrManifestAuditRe
 
     for entry in &manifest.entries {
         if entry.spoiler_scrubbed {
-            spoiler_scrubbed_entries += 1;
+            spoiler_scrubbed_entries = spoiler_scrubbed_entries.saturating_add(1);
         }
 
         match entry.non_commercial_only {
-            Some(true) => non_commercial_only_count += 1,
-            Some(false) => commercial_eligible_flag_count += 1,
+            Some(true) => non_commercial_only_count = non_commercial_only_count.saturating_add(1),
+            Some(false) => {
+                commercial_eligible_flag_count = commercial_eligible_flag_count.saturating_add(1);
+            }
             None => {
-                missing_non_commercial_flag_count += 1;
+                missing_non_commercial_flag_count =
+                    missing_non_commercial_flag_count.saturating_add(1);
                 findings.push(AuditFinding {
                     severity: AuditSeverity::Error,
                     code: "missing_non_commercial_flag".to_owned(),

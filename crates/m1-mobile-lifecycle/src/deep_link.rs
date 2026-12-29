@@ -14,6 +14,9 @@ const ALLOWED_HTTPS_SCHEME: &str = "https";
 const ALLOWED_HTTPS_HOST: &str = "dabney.moe";
 const REQUIRED_HTTPS_SUBPATH_PREFIX: &str = "/elysianfields/";
 
+/// Maximum accepted byte length for an untrusted deep-link URI.
+pub const MAX_DEEP_LINK_URI_LEN: usize = 2_048;
+
 const MIN_TOKEN_LEN: usize = 16;
 const MAX_TOKEN_LEN: usize = 256;
 
@@ -127,6 +130,8 @@ pub enum DeepLinkResolution {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeepLinkError {
     EmptyUri,
+    UriTooLong { len: usize, max: usize },
+    InvalidControlCharacter,
     MissingScheme,
     UntrustedScheme { scheme: String },
     UntrustedHost { host: String },
@@ -143,6 +148,12 @@ impl fmt::Display for DeepLinkError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyUri => write!(f, "deep-link URI is empty"),
+            Self::UriTooLong { len, max } => {
+                write!(f, "deep-link URI length {len} exceeds maximum {max}")
+            }
+            Self::InvalidControlCharacter => {
+                write!(f, "deep-link URI contains disallowed control character")
+            }
             Self::MissingScheme => write!(f, "deep-link URI is missing a scheme delimiter"),
             Self::UntrustedScheme { scheme } => {
                 write!(f, "deep-link scheme `{scheme}` is not trusted")
@@ -176,6 +187,8 @@ impl std::error::Error for DeepLinkError {
             Self::InvalidToken(err) => Some(err),
             Self::InvalidRecordId(err) => Some(err),
             Self::EmptyUri
+            | Self::UriTooLong { .. }
+            | Self::InvalidControlCharacter
             | Self::MissingScheme
             | Self::UntrustedScheme { .. }
             | Self::UntrustedHost { .. }
@@ -186,6 +199,19 @@ impl std::error::Error for DeepLinkError {
             | Self::DuplicateQueryParameter { .. } => None,
         }
     }
+}
+
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
 impl DeepLinkRoute {
@@ -200,9 +226,21 @@ impl DeepLinkRoute {
     /// - `https://dabney.moe/elysianfields/record?id=<record_id>`
     /// - `https://dabney.moe/elysianfields/vitals`
     pub fn parse(raw_uri: &str) -> Result<Self, DeepLinkError> {
+        if raw_uri
+            .chars()
+            .any(|ch| ch.is_control() || is_invisible_format_char(ch))
+        {
+            return Err(DeepLinkError::InvalidControlCharacter);
+        }
         let trimmed = raw_uri.trim();
         if trimmed.is_empty() {
             return Err(DeepLinkError::EmptyUri);
+        }
+        if trimmed.len() > MAX_DEEP_LINK_URI_LEN {
+            return Err(DeepLinkError::UriTooLong {
+                len: trimmed.len(),
+                max: MAX_DEEP_LINK_URI_LEN,
+            });
         }
 
         // Strip any URL fragment before inspecting path and query.
@@ -219,7 +257,13 @@ impl DeepLinkRoute {
             _ => return Err(DeepLinkError::UntrustedScheme { scheme }),
         };
 
-        if route_segment.contains("..") {
+        let lower_route = route_segment.to_ascii_lowercase();
+        if route_segment.contains("..")
+            || route_segment.contains('\\')
+            || ["%2e", "%2f", "%5c", "%00", "%25"]
+                .iter()
+                .any(|pat| lower_route.contains(pat))
+        {
             return Err(DeepLinkError::PathTraversalNotAllowed);
         }
 

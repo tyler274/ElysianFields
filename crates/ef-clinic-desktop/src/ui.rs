@@ -980,7 +980,7 @@ fn spawn_clinic_desktop_ui_system(
                 ));
             });
 
-            // 4. Privacy Cover Modal (`ZIndex(100)`) — opaque veil concealing PHI
+            // 4. Privacy Cover Modal (`ZIndex(100)`) - opaque veil concealing PHI
             let mut privacy_a11y = accesskit::Node::new(accesskit::Role::Dialog);
             privacy_a11y.set_label(translate(locale, UiKey::PrivacyCoverTitle));
             privacy_a11y.set_modal();

@@ -4,8 +4,54 @@
 //! generation, and dual-profile licensing audits.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+const MAX_MANIFEST_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_bounded_file(path: &Path, label: &str) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|err| {
+        format!(
+            "failed to stat {label} '{}': {}",
+            to_ascii_display(&path.display().to_string()),
+            to_ascii_display(&err.to_string())
+        )
+    })?;
+    if meta.len() > MAX_MANIFEST_FILE_BYTES {
+        return Err(format!(
+            "{label} '{}' exceeds maximum {} bytes",
+            to_ascii_display(&path.display().to_string()),
+            MAX_MANIFEST_FILE_BYTES
+        ));
+    }
+    let file = fs::File::open(path).map_err(|err| {
+        format!(
+            "failed to read {label} '{}': {}",
+            to_ascii_display(&path.display().to_string()),
+            to_ascii_display(&err.to_string())
+        )
+    })?;
+    let mut raw = String::new();
+    let read_bytes = file
+        .take(MAX_MANIFEST_FILE_BYTES.saturating_add(1))
+        .read_to_string(&mut raw)
+        .map_err(|err| {
+            format!(
+                "failed to read {label} '{}': {}",
+                to_ascii_display(&path.display().to_string()),
+                to_ascii_display(&err.to_string())
+            )
+        })?;
+    if (read_bytes as u64) > MAX_MANIFEST_FILE_BYTES {
+        return Err(format!(
+            "{label} '{}' grew past maximum {} bytes",
+            to_ascii_display(&path.display().to_string()),
+            MAX_MANIFEST_FILE_BYTES
+        ));
+    }
+    Ok(raw)
+}
 
 use clap::{Parser, Subcommand, ValueEnum};
 use ef_wiki_voice_catalog::{
@@ -190,13 +236,7 @@ fn run() -> Result<bool, String> {
             profile,
             format,
         } => {
-            let raw = fs::read_to_string(&manifest).map_err(|err| {
-                format!(
-                    "failed to read manifest '{}': {}",
-                    to_ascii_display(&manifest.display().to_string()),
-                    to_ascii_display(&err.to_string())
-                )
-            })?;
+            let raw = read_bounded_file(&manifest, "manifest")?;
             let parsed: VoiceCatalogManifest =
                 serde_json::from_str(&raw).map_err(|err| to_ascii_display(&err.to_string()))?;
             let report = audit_catalog(&parsed, profile.into());
@@ -212,13 +252,7 @@ fn run() -> Result<bool, String> {
             include_stubs,
             format,
         } => {
-            let raw = fs::read_to_string(&manifest).map_err(|err| {
-                format!(
-                    "failed to read HSR cast manifest '{}': {}",
-                    to_ascii_display(&manifest.display().to_string()),
-                    to_ascii_display(&err.to_string())
-                )
-            })?;
+            let raw = read_bounded_file(&manifest, "HSR cast manifest")?;
             let parsed = parse_hsr_cast_manifest_yaml(&raw)
                 .map_err(|err| to_ascii_display(&err.to_string()))?;
             let report = audit_hsr_cast_manifest(&parsed);

@@ -3,6 +3,8 @@
 //! Runs both interactively on Linux/macOS/Windows via `WinitSettings::desktop_app()`
 //! and deterministically in `--headless-smoke` mode for CI qualification.
 
+#![forbid(unsafe_code)]
+
 pub mod clipboard;
 pub mod config;
 pub mod demo;
@@ -180,7 +182,7 @@ fn run_windowed_gpu_app(
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "Elysian Fields — Curie Clinic".to_owned(),
+            title: "Elysian Fields - Curie Clinic".to_owned(),
             resolution: (1280, 820).into(),
             ..default()
         }),

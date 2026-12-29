@@ -304,10 +304,15 @@ impl MobileWasmRuntime {
                 Ok(())
             }
             MobileWasmCommand::SetSoftKeyboardInset { bottom_inset_px } => {
+                let safe_inset = if bottom_inset_px.is_finite() {
+                    bottom_inset_px.clamp(0.0, 4_096.0)
+                } else {
+                    0.0
+                };
                 self.app
                     .world_mut()
                     .resource_mut::<MobileClientCommandQueue>()
-                    .push(MobileClientCommand::SetSoftKeyboardInsetPx(bottom_inset_px));
+                    .push(MobileClientCommand::SetSoftKeyboardInsetPx(safe_inset));
                 self.app.update();
                 Ok(())
             }
@@ -595,56 +600,56 @@ mod tests {
             (
                 "iw-IL",
                 "he",
-                "עברית",
+                "\u{05E2}\u{05D1}\u{05E8}\u{05D9}\u{05EA}",
                 "rtl",
                 "right",
                 "left",
-                "שָׁלוֹם מְטוּפָּל — בדיקת HbA1c 6.8%",
+                "\u{05E9}\u{05B8}\u{05C1}\u{05DC}\u{05D5}\u{05B9}\u{05DD} \u{05DE}\u{05B0}\u{05D8}\u{05D5}\u{05BC}\u{05E4}\u{05B8}\u{05BC}\u{05DC} \u{2014} \u{05D1}\u{05D3}\u{05D9}\u{05E7}\u{05EA} HbA1c 6.8%",
             ),
             (
                 "ar",
                 "ar",
-                "العربية",
+                "\u{0627}\u{0644}\u{0639}\u{0631}\u{0628}\u{064A}\u{0629}",
                 "rtl",
                 "right",
                 "left",
-                "ضَغْطُ الدَّمِ 122/78 — فحص HbA1c 6.8%",
+                "\u{0636}\u{064E}\u{063A}\u{0652}\u{0637}\u{064F} \u{0627}\u{0644}\u{062F}\u{064E}\u{0651}\u{0645}\u{0650} 122/78 \u{2014} \u{0641}\u{062D}\u{0635} HbA1c 6.8%",
             ),
             (
                 "zh-Hans",
                 "zh-Hans",
-                "简体中文",
+                "\u{7B80}\u{4F53}\u{4E2D}\u{6587}",
                 "ltr",
                 "left",
                 "right",
-                "临床随访：血压 122/78 mmHg",
+                "\u{4E34}\u{5E8A}\u{968F}\u{8BBF}\u{FF1A}\u{8840}\u{538B} 122/78 mmHg",
             ),
             (
                 "ja",
                 "ja",
-                "日本語",
+                "\u{65E5}\u{672C}\u{8A9E}",
                 "ltr",
                 "left",
                 "right",
-                "臨床経過：血圧 122/78 mmHg",
+                "\u{81E8}\u{5E8A}\u{7D4C}\u{904E}\u{FF1A}\u{8840}\u{5727} 122/78 mmHg",
             ),
             (
                 "vi",
                 "vi",
-                "Tiếng Việt",
+                "Ti\u{1EBF}ng Vi\u{1EC7}t",
                 "ltr",
                 "left",
                 "right",
-                "Nguyễn Thị Hương — Đánh giá lâm sàng",
+                "Nguy\u{1EC5}n Th\u{1ECB} H\u{01B0}\u{01A1}ng \u{2014} \u{0110}\u{00E1}nh gi\u{00E1} l\u{00E2}m s\u{00E0}ng",
             ),
             (
                 "hi",
                 "hi",
-                "हिन्दी",
+                "\u{0939}\u{093F}\u{0928}\u{094D}\u{0926}\u{0940}",
                 "ltr",
                 "left",
                 "right",
-                "चिकित्सा मूल्यांकन · रक्तचाप 122/78",
+                "\u{091A}\u{093F}\u{0915}\u{093F}\u{0924}\u{094D}\u{0938}\u{093E} \u{092E}\u{0942}\u{0932}\u{094D}\u{092F}\u{093E}\u{0902}\u{0915}\u{0928} \u{00B7} \u{0930}\u{0915}\u{094D}\u{0924}\u{091A}\u{093E}\u{092A} 122/78",
             ),
         ];
 

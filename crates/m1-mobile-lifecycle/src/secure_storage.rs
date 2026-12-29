@@ -191,7 +191,9 @@ impl SecureStorageAdapter for PersistentMockKeychain {
                 backend: self.backend,
             });
         }
-        guard.entries.insert(key, value.as_bytes().to_vec());
+        if let Some(mut old) = guard.entries.insert(key, value.as_bytes().to_vec()) {
+            old.fill(0);
+        }
         Ok(())
     }
 

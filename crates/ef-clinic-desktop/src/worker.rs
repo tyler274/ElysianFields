@@ -22,6 +22,22 @@ use ef_clinic_workflows::today::{RenderedTodayItem, ScheduledVisitEntry, TodayCh
 use ef_core::{ChatId, IdempotencyKey, SessionId, SourceKey, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+/// Maximum HTTP response byte size accepted by the live background worker (16 MiB).
+pub const MAX_HTTP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum HTTP response header block size accepted by the live background worker (64 KiB).
+pub const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
+
+/// Validates a single API URL path segment against traversal, separators, and control chars.
+#[must_use]
+pub fn is_safe_api_path_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && !segment.contains(['/', '\\', '?', '#', '%'])
+        && !segment.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
 /// Typed origin of a live reply card returned by `ef-clinic-server`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -687,6 +703,17 @@ fn http_json_request(
     use std::io::{Read, Write};
     use std::net::TcpStream;
 
+    if !path.starts_with('/') || path.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("invalid HTTP request path".to_owned());
+    }
+    if session_id
+        .as_str()
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("invalid session token for HTTP Authorization header".to_owned());
+    }
+
     let mut stream = TcpStream::connect_timeout(&socket_addr, timeout)
         .map_err(|err| format!("failed to connect to {socket_addr}: {err}"))?;
     stream
@@ -727,26 +754,48 @@ fn http_json_request(
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
+                if raw.len().saturating_add(n) > MAX_HTTP_RESPONSE_BYTES {
+                    return Err(format!(
+                        "HTTP response from {path} exceeded max allowed size of {MAX_HTTP_RESPONSE_BYTES} bytes"
+                    ));
+                }
                 raw.extend_from_slice(&buf[..n]);
-                if header_end.is_none()
-                    && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-                {
-                    header_end = Some(pos);
-                    let head = String::from_utf8_lossy(&raw[..pos]);
-                    for line in head.lines().skip(1) {
-                        if let Some((k, v)) = line.split_once(':')
-                            && k.trim().eq_ignore_ascii_case("content-length")
-                            && let Ok(len) = v.trim().parse::<usize>()
-                        {
-                            content_length = Some(len);
-                            break;
+                if header_end.is_none() {
+                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        if pos > MAX_HTTP_HEADER_BYTES {
+                            return Err(format!(
+                                "HTTP response headers from {path} exceeded {MAX_HTTP_HEADER_BYTES} bytes"
+                            ));
                         }
+                        header_end = Some(pos);
+                        let head = String::from_utf8_lossy(&raw[..pos]);
+                        for line in head.lines().skip(1) {
+                            if let Some((k, v)) = line.split_once(':')
+                                && k.trim().eq_ignore_ascii_case("content-length")
+                            {
+                                let len = v.trim().parse::<usize>().map_err(|err| {
+                                    format!("invalid Content-Length header from {path}: {err}")
+                                })?;
+                                if len > MAX_HTTP_RESPONSE_BYTES {
+                                    return Err(format!(
+                                        "HTTP Content-Length from {path} exceeded {MAX_HTTP_RESPONSE_BYTES} bytes"
+                                    ));
+                                }
+                                content_length = Some(len);
+                                break;
+                            }
+                        }
+                    } else if raw.len() > MAX_HTTP_HEADER_BYTES {
+                        return Err(format!(
+                            "HTTP response headers from {path} exceeded {MAX_HTTP_HEADER_BYTES} bytes"
+                        ));
                     }
                 }
                 if let (Some(pos), Some(len)) = (header_end, content_length)
-                    && raw.len() >= pos + 4 + len
+                    && let Some(frame_end) = pos.checked_add(4).and_then(|v| v.checked_add(len))
+                    && raw.len() >= frame_end
                 {
-                    raw.truncate(pos + 4 + len);
+                    raw.truncate(frame_end);
                     break;
                 }
             }
@@ -816,6 +865,11 @@ fn execute_fetch_workflow_snapshot(
         }
     };
 
+    if !is_safe_api_path_segment(workspace_id.as_str()) {
+        return LivePromptOutcome::WorkflowFailed {
+            detail: "invalid workspace_id path segment".to_owned(),
+        };
+    }
     let memory_path = format!(
         "/elysianfields/api/workspaces/{}/memory",
         workspace_id.as_str()
@@ -894,6 +948,11 @@ fn execute_reply_card_mutation(
     action: &str,
     body_json: Option<&str>,
 ) -> LivePromptOutcome {
+    if !is_safe_api_path_segment(conversation_id) || !is_safe_api_path_segment(action) {
+        return LivePromptOutcome::WorkflowFailed {
+            detail: "invalid reply mutation path segment".to_owned(),
+        };
+    }
     let path = format!("/elysianfields/api/replies/{conversation_id}/{action}");
     let (status, resp_body) = match http_json_request(
         socket_addr,
@@ -927,6 +986,11 @@ fn execute_copy_reply(
     workspace_id: WorkspaceId,
     conversation_id: &str,
 ) -> LivePromptOutcome {
+    if !is_safe_api_path_segment(conversation_id) {
+        return LivePromptOutcome::WorkflowFailed {
+            detail: "invalid conversation_id path segment".to_owned(),
+        };
+    }
     let path = format!("/elysianfields/api/replies/{conversation_id}/copy");
     let (status, resp_body) = match http_json_request(
         socket_addr,
@@ -1016,6 +1080,11 @@ fn execute_issue_connected_care_invite(
     patient_id: &str,
     expected_dob: &str,
 ) -> LivePromptOutcome {
+    if !is_safe_api_path_segment(workspace_id.as_str()) {
+        return LivePromptOutcome::WorkflowFailed {
+            detail: "invalid workspace_id path segment".to_owned(),
+        };
+    }
     let path = format!(
         "/elysianfields/api/workspaces/{}/connected-care/invitations",
         workspace_id.as_str()

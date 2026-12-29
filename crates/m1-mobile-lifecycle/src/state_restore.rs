@@ -11,6 +11,9 @@ const MAGIC: [u8; 4] = *b"EFSS";
 const FORMAT_VERSION: u8 = 1;
 const MAX_RECORD_ID_LEN: usize = 128;
 
+/// Maximum serialized byte size allowed for [`SavedScreenState`] frames (256 KiB).
+pub const MAX_SAVED_STATE_BYTES: usize = 256 * 1024;
+
 const ROUTE_TAG_HOME: u8 = 1;
 const ROUTE_TAG_SIGN_IN: u8 = 2;
 const ROUTE_TAG_CONVERSATION: u8 = 3;
@@ -224,6 +227,12 @@ impl std::error::Error for StateCodecError {
 impl SavedScreenState {
     /// Serializes this screen state into a deterministic, checksummed binary frame.
     pub fn encode(&self) -> Result<Vec<u8>, StateCodecError> {
+        if self.draft_text.len() > MAX_SAVED_STATE_BYTES {
+            return Err(StateCodecError::FieldTooLarge {
+                field: "draft_text",
+                len: self.draft_text.len(),
+            });
+        }
         let mut out = Vec::with_capacity(64 + self.draft_text.len());
         out.extend_from_slice(&MAGIC);
         out.push(FORMAT_VERSION);
@@ -272,6 +281,12 @@ impl SavedScreenState {
 
     /// Decodes and validates a binary frame produced by [`Self::encode`].
     pub fn decode(bytes: &[u8]) -> Result<Self, StateCodecError> {
+        if bytes.len() > MAX_SAVED_STATE_BYTES {
+            return Err(StateCodecError::FieldTooLarge {
+                field: "frame",
+                len: bytes.len(),
+            });
+        }
         if bytes.len() < MAGIC.len() + 1 + 4 {
             return Err(StateCodecError::TruncatedInput {
                 expected_bytes: MAGIC.len() + 1 + 4,

@@ -58,7 +58,7 @@ impl InMemoryClipboard {
     }
 
     pub fn push(&mut self, text: String) {
-        if self.entries.len() >= self.capacity {
+        while self.entries.len() >= self.capacity {
             let _ = self.entries.pop_front();
         }
         self.entries.push_back(text);

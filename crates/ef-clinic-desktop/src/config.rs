@@ -195,7 +195,7 @@ impl DesktopLaunchConfig {
     /// Canonical CLI usage text returned for `--help`.
     #[must_use]
     pub fn usage_text() -> &'static str {
-        "Elysian Fields — Curie Clinic Desktop (Bevy 0.20.1)\n\
+        "Elysian Fields - Curie Clinic Desktop (Bevy 0.20.1)\n\
          \n\
          USAGE:\n\
            ef-clinic-desktop [OPTIONS]\n\
@@ -446,6 +446,12 @@ pub fn parse_server_socket_addr(raw: &str) -> Result<SocketAddr, DesktopConfigEr
             reason: "URL must not be empty".to_owned(),
         });
     }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(DesktopConfigError::InvalidServerUrl {
+            url: raw.to_owned(),
+            reason: "URL must not contain whitespace or control characters".to_owned(),
+        });
+    }
     let without_scheme = if let Some(rest) = trimmed.strip_prefix("http://") {
         rest
     } else if trimmed.starts_with("https://") {
@@ -458,7 +464,7 @@ pub fn parse_server_socket_addr(raw: &str) -> Result<SocketAddr, DesktopConfigEr
     };
 
     let authority = without_scheme
-        .split('/')
+        .split(['/', '?', '#'])
         .next()
         .unwrap_or("")
         .trim_end_matches('/');
@@ -468,8 +474,20 @@ pub fn parse_server_socket_addr(raw: &str) -> Result<SocketAddr, DesktopConfigEr
             reason: "missing host:port authority".to_owned(),
         });
     }
+    if authority.contains('@') || authority.contains('\\') {
+        return Err(DesktopConfigError::InvalidServerUrl {
+            url: raw.to_owned(),
+            reason: "URL authority must not contain '@' or '\\'".to_owned(),
+        });
+    }
 
     if let Ok(addr) = authority.parse::<SocketAddr>() {
+        if addr.port() == 0 {
+            return Err(DesktopConfigError::InvalidServerUrl {
+                url: raw.to_owned(),
+                reason: "port must be in 1..=65535".to_owned(),
+            });
+        }
         return Ok(addr);
     }
 
@@ -479,7 +497,7 @@ pub fn parse_server_socket_addr(raw: &str) -> Result<SocketAddr, DesktopConfigEr
         format!("{authority}:80")
     };
 
-    host_port
+    let resolved = host_port
         .to_socket_addrs()
         .map_err(|err| DesktopConfigError::InvalidServerUrl {
             url: raw.to_owned(),
@@ -489,5 +507,12 @@ pub fn parse_server_socket_addr(raw: &str) -> Result<SocketAddr, DesktopConfigEr
         .ok_or_else(|| DesktopConfigError::InvalidServerUrl {
             url: raw.to_owned(),
             reason: format!("no socket address resolved for '{host_port}'"),
-        })
+        })?;
+    if resolved.port() == 0 {
+        return Err(DesktopConfigError::InvalidServerUrl {
+            url: raw.to_owned(),
+            reason: "port must be in 1..=65535".to_owned(),
+        });
+    }
+    Ok(resolved)
 }

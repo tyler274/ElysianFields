@@ -479,26 +479,33 @@ pub fn poll_live_server_worker_system(
             },
             LiveWorkerResponse::VerifyDob { result } => match result {
                 Ok(outcome) => {
-                    let message = match &outcome {
-                        DobVerificationOutcome::Verified { preview } => {
-                            desktop.practice_preview_name =
-                                format!("{} - {}", preview.practice_name, preview.physician_name);
-                            format!(
-                                "DOB verified for {} (select Share to enable sharing).",
-                                preview.practice_name
-                            )
-                        }
-                        DobVerificationOutcome::Mismatch { remaining_attempts } => {
-                            format!(
-                                "Date of birth did not match ({remaining_attempts} attempt(s) remaining)."
-                            )
-                        }
-                        DobVerificationOutcome::LockedOut => {
-                            "Invitation locked after repeated DOB mismatches.".to_owned()
-                        }
-                    };
-                    mobile_state.last_dob_outcome = Some(outcome);
-                    desktop.set_status_message(message);
+                    if matches!(
+                        mobile_state.auth_device.screen(),
+                        ef_mobile_domain::MobileClientScreen::SignedIn { .. }
+                    ) {
+                        let message = match &outcome {
+                            DobVerificationOutcome::Verified { preview } => {
+                                desktop.practice_preview_name = format!(
+                                    "{} - {}",
+                                    preview.practice_name, preview.physician_name
+                                );
+                                format!(
+                                    "DOB verified for {} (select Share to enable sharing).",
+                                    preview.practice_name
+                                )
+                            }
+                            DobVerificationOutcome::Mismatch { remaining_attempts } => {
+                                format!(
+                                    "Date of birth did not match ({remaining_attempts} attempt(s) remaining)."
+                                )
+                            }
+                            DobVerificationOutcome::LockedOut => {
+                                "Invitation locked after repeated DOB mismatches.".to_owned()
+                            }
+                        };
+                        mobile_state.last_dob_outcome = Some(outcome);
+                        desktop.set_status_message(message);
+                    }
                 }
                 Err(err) => {
                     mobile_state.errors.push(err.to_string());
@@ -507,8 +514,13 @@ pub fn poll_live_server_worker_system(
             },
             LiveWorkerResponse::ShareConnectedCare { result } => match result {
                 Ok(standing) => {
-                    mobile_state.last_connection_standing = Some(standing);
-                    desktop.set_status_message("Connected Care sharing is now active.");
+                    if matches!(
+                        mobile_state.auth_device.screen(),
+                        ef_mobile_domain::MobileClientScreen::SignedIn { .. }
+                    ) {
+                        mobile_state.last_connection_standing = Some(standing);
+                        desktop.set_status_message("Connected Care sharing is now active.");
+                    }
                 }
                 Err(err) => {
                     mobile_state.errors.push(err.to_string());
@@ -517,11 +529,16 @@ pub fn poll_live_server_worker_system(
             },
             LiveWorkerResponse::SendForMyDoctor { result } => match result {
                 Ok(envelope) => {
-                    mobile_state.sent_envelopes.push(envelope);
-                    let total = mobile_state.sent_envelopes.len();
-                    desktop.set_status_message(format!(
-                        "Curated note #{total} delivered to your doctor."
-                    ));
+                    if matches!(
+                        mobile_state.auth_device.screen(),
+                        ef_mobile_domain::MobileClientScreen::SignedIn { .. }
+                    ) {
+                        mobile_state.sent_envelopes.push(envelope);
+                        let total = mobile_state.sent_envelopes.len();
+                        desktop.set_status_message(format!(
+                            "Curated note #{total} delivered to your doctor."
+                        ));
+                    }
                 }
                 Err(err) => {
                     mobile_state.errors.push(err.to_string());

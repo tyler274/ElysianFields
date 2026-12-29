@@ -5275,6 +5275,7 @@ name = "ef-wiki-voice-catalog"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
