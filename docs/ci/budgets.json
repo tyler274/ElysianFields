@@ -1,13 +1,13 @@
 {
   "version": 1,
   "baseline_source": "docs/ci/dabney-moe-website-ci-baseline.md",
-  "pr_feedback_secs": 1500,
-  "merge_to_live_secs": 1800,
+  "pr_feedback_secs": 2100,
+  "merge_to_live_secs": 2400,
   "client_only_merge_secs": 240,
   "per_job_budgets": {
     "scope": 90,
     "lightweight": 240,
-    "rust-native": 840,
+    "rust-native": 1200,
     "rust-wasm": 1380,
     "cargo-deny": 180,
     "deploy-client": 120

@@ -115,7 +115,7 @@ jobs:
   game-engine-ci:
     name: Game engine CI
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
@@ -214,12 +214,35 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${HEADLESS_ARGS}" ]; then
-            # shellcheck disable=SC2086
-            cargo test --locked ${HEADLESS_ARGS}
+            read -r -a raw_tokens <<< "${HEADLESS_ARGS}"
+            crates=()
+            for tok in "${raw_tokens[@]}"; do
+              if [ "$tok" != "-p" ]; then
+                crates+=("$tok")
+              fi
+            done
+            total="${#crates[@]}"
+            batch_size=40
+            idx=0
+            batch_num=0
+            while [ "$idx" -lt "$total" ]; do
+              batch_num=$((batch_num + 1))
+              batch_args=()
+              for ((j = idx; j < idx + batch_size && j < total; j++)); do
+                batch_args+=(-p "${crates[j]}")
+              done
+              echo "=== Headless test batch ${batch_num} (crates $((idx + 1))..$((j)) of ${total}) ==="
+              cargo test --locked "${batch_args[@]}"
+              find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' ! -name 'build_script_*' -delete 2>/dev/null || true
+              df -h /
+              idx="$j"
+            done
           fi
           if [ -n "${DESKTOP_ARGS}" ]; then
             # shellcheck disable=SC2086
             cargo test --locked ${DESKTOP_ARGS}
+            find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' ! -name 'build_script_*' -delete 2>/dev/null || true
+            df -h /
           fi
       - name: Run ef-cli CI verification gates
         run: cargo run --locked -p ef-engine-mcp --bin ef-cli -- ci verify --json
