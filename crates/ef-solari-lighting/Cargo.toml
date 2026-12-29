@@ -8,6 +8,17 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+solari-live = [
+    "bevy/bevy_pbr",
+    "bevy/bevy_solari",
+    "bevy/bevy_render",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_asset",
+    "bevy/zstd_rust",
+]
+
 [dependencies]
 bevy = { workspace = true, features = ["bevy_light"] }
 ef-cloth-hair-sim.workspace = true

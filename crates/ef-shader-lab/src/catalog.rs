@@ -269,7 +269,7 @@ pub fn verify_hosiery_uniform_layout() -> Result<u32, ShaderLabError> {
     Ok(layout.byte_size)
 }
 
-/// Exact byte size of `UnifiedPathReservoir` in `restir_di_gi.wgsl` (4 × 16-byte vectors).
+/// Exact byte size of `UnifiedPathReservoir` in `restir_di_gi.wgsl` (4 x 16-byte vectors).
 pub const UNIFIED_PATH_RESERVOIR_BYTES: u32 = 64;
 
 /// Verify via `naga` reflection that `UnifiedPathReservoir` in `restir_di_gi.wgsl`

@@ -1372,8 +1372,10 @@ dependencies = [
  "derive_more",
  "fixedbitset",
  "indexmap",
+ "lz4_flex",
  "nonmax",
  "offset-allocator",
+ "range-alloc",
  "smallvec",
  "static_assertions",
  "thiserror 2.0.21",
@@ -4877,8 +4879,10 @@ dependencies = [
 name = "ef-neural-render-frontier"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-asset-baker",
  "ef-cloth-hair-sim",
+ "ef-core",
  "ef-render-pathtrace",
  "ef-shader-lab",
  "ef-viewport-wgpu-bridge",
@@ -5317,6 +5321,7 @@ dependencies = [
 name = "ef-shader-lab"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-cloth-hair-sim",
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
@@ -5616,6 +5621,8 @@ dependencies = [
 name = "ef-virtual-geometry"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "ef-gpu-arena-verifier",
  "ef-neural-render-frontier",
  "ef-render-pathtrace",
@@ -6805,6 +6812,15 @@ dependencies = [
  "scoped-tls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "lz4_flex"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a027efd2ad3c4dbb4123b5c018e3efbe7f6236da7c7612f122dad030f5d2de5"
+dependencies = [
+ "twox-hash",
 ]
 
 [[package]]

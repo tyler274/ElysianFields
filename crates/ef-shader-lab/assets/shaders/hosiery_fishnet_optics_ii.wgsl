@@ -139,7 +139,7 @@ fn cs_hosiery_fishnet_optics_ii(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dq = lattice_dist(q, pitch);
     let dist_cord = min(dp, dq) - radius;
 
-    // Anti-moiré band limiting without derivative instructions (compute-safe).
+    // Anti-moire band limiting without derivative instructions (compute-safe).
     let pixel_fw = (38.0 / f32(w)) * (1.0 + clamp(uniforms.moire_filter_strength, 0.0, 1.0) * 1.5);
     let half_aa = max(0.5 * pixel_fw, 0.015);
     var mesh_cov = 1.0 - smoothstep_manual(-half_aa, half_aa, dist_cord);

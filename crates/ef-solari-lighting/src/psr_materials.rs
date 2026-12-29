@@ -252,6 +252,12 @@ pub fn route_hosiery_material(
     cos_theta_v: f32,
     area_stretch: f32,
 ) -> Result<PsrRoutingRule, SolariError> {
+    if !cos_theta_v.is_finite() || !(0.0..=1.0).contains(&cos_theta_v) {
+        return Err(SolariError::NonFiniteOrOutOfRange("cos_theta_v"));
+    }
+    if !area_stretch.is_finite() || area_stretch <= 0.0 {
+        return Err(SolariError::NonFiniteOrOutOfRange("area_stretch"));
+    }
     let params = preset.optical_params();
     let sample = evaluate_hosiery_transmittance(cos_theta_v, area_stretch, &params);
     let is_open_lattice = matches!(

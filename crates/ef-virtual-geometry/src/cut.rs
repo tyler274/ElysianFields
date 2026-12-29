@@ -11,8 +11,8 @@ use crate::{
 pub const DEFAULT_MAX_SSE_PX: f32 = 1.0;
 
 const EPS: f32 = 1.0e-6;
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
+const FNV_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
+const FNV_PRIME: u64 = ef_core::digest::FNV1A_PRIME_64;
 
 /// Inward-facing frustum plane: point `p` is inside when `dot(normal, p) + distance >= 0`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -202,13 +202,23 @@ impl CameraView {
     /// Compute projected screen-space error in pixels for a world error and bounding sphere.
     #[must_use]
     pub fn projected_error_px(&self, error_world: f32, bounds: &BoundingSphere) -> f32 {
-        if error_world <= 0.0 {
+        if !error_world.is_finite()
+            || error_world <= 0.0
+            || !self.near_plane.is_finite()
+            || self.near_plane <= 0.0
+            || !self.fov_y_radians.is_finite()
+        {
             return 0.0;
         }
-        let dist = (bounds.distance_to_point(self.position) - bounds.radius).max(self.near_plane);
+        let raw_dist = bounds.distance_to_point(self.position) - bounds.radius;
+        if !raw_dist.is_finite() {
+            return 0.0;
+        }
+        let dist = raw_dist.max(self.near_plane);
         let tan_half_y = (self.fov_y_radians * 0.5).tan().max(EPS);
         let proj_factor = (self.viewport_height_px as f32) / (2.0 * tan_half_y);
-        error_world * proj_factor / dist
+        let result = error_world * proj_factor / dist;
+        if result.is_finite() { result } else { 0.0 }
     }
 }
 
@@ -265,7 +275,7 @@ pub fn is_cone_backfacing(cam_pos: [f32; 3], sphere: &BoundingSphere, cone: &Nor
         sphere.center[2] - cam_pos[2],
     ];
     let dist = dot3(to_center, to_center).sqrt();
-    if dist <= sphere.radius {
+    if !dist.is_finite() || dist <= sphere.radius {
         return false;
     }
     let projected = dot3(to_center, cone.axis);

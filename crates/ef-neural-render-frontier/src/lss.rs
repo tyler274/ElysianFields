@@ -10,6 +10,9 @@ use crate::FrontierError;
 const EPS_LEN: f32 = 1.0e-6;
 const EPS_QUAD: f32 = 1.0e-9;
 
+/// Hard upper bound on generated hosiery-cord LSS primitives per call.
+pub const MAX_LSS_HOSIERY_CORDS: usize = 65_536;
+
 /// Single Linear Swept Sphere primitive defined by two endpoints and radii.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LssSegment {
@@ -50,6 +53,14 @@ impl LssSegment {
         let max_x = (self.p0[0] + self.r0).max(self.p1[0] + self.r1);
         let max_y = (self.p0[1] + self.r0).max(self.p1[1] + self.r1);
         let max_z = (self.p0[2] + self.r0).max(self.p1[2] + self.r1);
+        if [min_x, min_y, min_z, max_x, max_y, max_z]
+            .iter()
+            .any(|v| !v.is_finite())
+        {
+            return Err(FrontierError::NonFiniteOutput(
+                "lss aabb bounds overflowed to non-finite",
+            ));
+        }
         Ok(Aabb {
             min: Vec3::new(min_x, min_y, min_z),
             max: Vec3::new(max_x, max_y, max_z),
@@ -193,7 +204,7 @@ pub fn build_lss_from_cloth_hair_budget(
         strands
             .iter()
             .map(|s| s.nodes.len().saturating_sub(1))
-            .sum(),
+            .fold(0_usize, usize::saturating_add),
     );
 
     for (strand_idx, strand) in strands.iter().enumerate() {
@@ -238,6 +249,13 @@ pub fn build_lss_hosiery_cords(
         return Err(FrontierError::InvalidConfig(
             "hosiery cord_count must be positive",
         ));
+    }
+    if cord_count > MAX_LSS_HOSIERY_CORDS {
+        return Err(FrontierError::BudgetExceeded {
+            resource: "hosiery_cords",
+            requested: cord_count,
+            limit: MAX_LSS_HOSIERY_CORDS,
+        });
     }
     let optical = preset.optical_params();
     let radius_m = (optical.cord_radius_mm * 0.001).max(1.0e-5);

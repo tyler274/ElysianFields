@@ -13,8 +13,7 @@ use crate::{
 /// Maximum number of bone influences allowed in a single cluster's skinning palette.
 pub const MAX_BONES_PER_CLUSTER: usize = 32;
 
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
+const FNV_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Conservative maximum displacement and scale bounds for a single skeletal bone.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -107,23 +106,11 @@ fn expand_normal_cone(cone: NormalCone, max_rotation_rad: f32) -> NormalCone {
 fn compute_skinned_digest(clusters: &[SkinnedClusterAssembly]) -> u64 {
     let mut h = FNV_OFFSET_BASIS;
     for c in clusters {
-        for b in c.cluster_id.to_le_bytes() {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(FNV_PRIME);
-        }
-        for b in c.envelope_bounds.radius.to_bits().to_le_bytes() {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(FNV_PRIME);
-        }
+        h = ef_core::digest::fnv1a_64_update(h, &c.cluster_id.to_le_bytes());
+        h = ef_core::digest::fnv1a_64_update(h, &c.envelope_bounds.radius.to_bits().to_le_bytes());
         for bw in &c.bone_palette {
-            for b in bw.bone_index.to_le_bytes() {
-                h ^= u64::from(b);
-                h = h.wrapping_mul(FNV_PRIME);
-            }
-            for b in bw.max_weight.to_bits().to_le_bytes() {
-                h ^= u64::from(b);
-                h = h.wrapping_mul(FNV_PRIME);
-            }
+            h = ef_core::digest::fnv1a_64_update(h, &bw.bone_index.to_le_bytes());
+            h = ef_core::digest::fnv1a_64_update(h, &bw.max_weight.to_bits().to_le_bytes());
         }
     }
     h

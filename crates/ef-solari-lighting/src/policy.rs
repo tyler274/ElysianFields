@@ -261,9 +261,11 @@ pub fn specular_lobe_sampling_probability(
         ));
     }
 
-    let total = spec_lum + diff_lum;
+    let spec = f64::from(spec_lum);
+    let diff = f64::from(diff_lum);
+    let total = spec + diff;
     let energy_prob = if total > 0.0 {
-        (spec_lum / total).clamp(0.0, 1.0)
+        ((spec / total) as f32).clamp(0.0, 1.0)
     } else {
         0.0
     };
