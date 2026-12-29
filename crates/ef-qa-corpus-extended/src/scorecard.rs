@@ -1,5 +1,7 @@
 //! Fail-closed release readiness scorecard derived from [`ExtendedQaSoakReport`].
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::soak::{ExtendedQaSoakReport, SoakAxisKind};
@@ -55,11 +57,21 @@ pub fn compute_release_readiness_scorecard(
         }
     }
 
+    let mut seen_axes = BTreeSet::new();
     let mut verified_passed = 0usize;
     let mut observed_violations = 0usize;
     for result in &report.results {
+        if !seen_axes.insert(result.axis) {
+            blocking_issues.push(format!("duplicate soak axis: {}", result.axis.as_str()));
+        }
         observed_violations = observed_violations.saturating_add(result.violations);
-        if result.passed && result.violations == 0 {
+        if result.checks_run == 0 {
+            blocking_issues.push(format!(
+                "axis {} executed zero checks: {}",
+                result.axis.as_str(),
+                result.detail
+            ));
+        } else if result.passed && result.violations == 0 {
             verified_passed = verified_passed.saturating_add(1);
         } else {
             blocking_issues.push(format!(

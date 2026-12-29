@@ -4623,6 +4623,9 @@ dependencies = [
 name = "ef-procedural-card-art"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-art-pipeline-manifest",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

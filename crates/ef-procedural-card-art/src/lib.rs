@@ -5,14 +5,58 @@
 //! Every generated SVG targets `viewBox="0 0 320 200"` with digest-scoped `<defs>`
 //! IDs so multiple cards rendered onto the same HTML/WASM page never collide.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod kinetic_and_weather;
+pub mod kinetic_menu_art;
 pub mod model;
+pub mod raster;
 pub mod render;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    CachedCardArtHandles, CardArtCacheStats, CardArtImageCache, CardArtRenderRequest,
+    CardArtSystemSet, DEFAULT_CARD_ART_CACHE_CAPACITY, ProceduralCardArtBevyPlugin,
+    rgba8_buffer_to_bevy_image,
+};
+
+pub use kinetic_and_weather::{
+    CardRarity, DEFAULT_KINETIC_HEIGHT, DEFAULT_KINETIC_WIDTH, GeneratedProceduralAsset,
+    GeneratedProceduralPack, HalftoneConfig, HalftoneGradient, JaggedMaskConfig,
+    KEYWORD_BADGE_HEIGHT, KEYWORD_BADGE_WIDTH, KeywordBadgeKind, KineticSlashConfig,
+    LIGHTNING_SHEET_COLS, LIGHTNING_SHEET_ROWS, MANA_GLYPH_SIZE, ManaGlyphKind,
+    PROCEDURAL_SYNTHESIS_PROVENANCE_PREFIX, ProceduralAssetProvenance, RARITY_FRAME_HEIGHT,
+    RARITY_FRAME_WIDTH, RarityFramePalette, WEATHER_TEXTURE_SIZE, generate_procedural_asset_pack,
+    rarity_frame_palette, register_generated_pack_in_manifest, render_halftone_dot_screen_rgba8,
+    render_halftone_dot_screen_svg, render_iridescent_foil_micromask_rgba8,
+    render_jagged_panel_mask_rgba8, render_jagged_panel_mask_svg, render_keyword_badge_rgba8,
+    render_keyword_badge_svg, render_kinetic_slash_banner_rgba8, render_kinetic_slash_banner_svg,
+    render_lightning_sprite_sheet_rgba8, render_mana_glyph_rgba8, render_mana_glyph_svg,
+    render_mana_token_rgba8, render_mana_token_svg, render_rain_rivulet_normal_flow_rgba8,
+    render_rarity_card_frame_rgba8, render_rarity_card_frame_svg,
+    render_wet_cobblestone_puddle_rgba8,
+};
+
+pub use kinetic_menu_art::{
+    KINETIC_MENU_ART_DIR, KINETIC_MENU_ART_KANI_HARNESS_COUNT, KINETIC_MENU_ASSET_COUNT,
+    KineticArtStyle, KineticMenuAssetId, KineticMenuAssetSpec, KineticMenuPackReport,
+    KineticMenuSvgError, KineticSvgAudit, MAX_KINETIC_SVG_BYTES, is_allowed_svg_tag_pure,
+    is_svg_byte_size_allowed_pure, kinetic_menu_asset_manifest, validate_kinetic_menu_pack,
+    validate_kinetic_svg,
+};
 pub use model::{
     ArtPalette, ArtSubjectKind, CardArtSpec, PlanetaryBackdrop, Rgb8, art_spec_for_card,
+};
+pub use raster::{
+    CARD_FACE_HEIGHT, CARD_FACE_WIDTH, CardFaceRasterInput, CardLayoutMotif, EIGHT_HSR_PATHS,
+    HsrPathEmblemPalette, Rgba8Buffer, bake_count_badge_rgba8, bake_dfc_badge_rgba8,
+    bake_path_emblem_badge_rgba8, draw_hsr_path_emblem_rgba8, format_ascii_count_badge,
+    hsr_path_emblem_palette, infer_layout_motif, render_card_face_rgba8,
+    render_card_face_with_count_rgba8, render_card_face_with_layout_rgba8,
+    render_card_foil_mr_rgba8, render_hsr_path_emblem_rgba8, sanitize_ascii_badge_label,
 };
 pub use render::{
     ART_VIEWBOX_HEIGHT, ART_VIEWBOX_WIDTH, MAX_SVG_BYTES, escape_xml, generate_card_art_svg,
@@ -25,16 +69,8 @@ pub enum ProceduralArtError {
     Serialization(String),
 }
 
-/// Deterministic 64-bit FNV-1a hash used for name seeding and digest-scoped SVG IDs.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a checksum re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// One-shot helper generating a complete SVG illustration directly from card metadata.
 #[must_use]
@@ -78,69 +114,79 @@ pub struct CardArtShowcase {
 #[must_use]
 pub fn showcase_procedural_card_art() -> CardArtShowcase {
     let samples: [(&str, &str, &str, Option<&str>); 21] = [
-        ("Plains", "Basic Land — Plains", "W", None),
-        ("Island", "Basic Land — Island", "U", None),
-        ("Swamp", "Basic Land — Swamp", "B", None),
-        ("Mountain", "Basic Land — Mountain", "R", None),
-        ("Forest", "Basic Land — Forest", "G", None),
+        ("Plains", "Basic Land \u{2014} Plains", "W", None),
+        ("Island", "Basic Land \u{2014} Island", "U", None),
+        ("Swamp", "Basic Land \u{2014} Swamp", "B", None),
+        ("Mountain", "Basic Land \u{2014} Mountain", "R", None),
+        ("Forest", "Basic Land \u{2014} Forest", "G", None),
         ("Command Tower", "Land", "WUBRG", None),
-        ("Hallowed Fountain", "Land — Plains Island", "WU", None),
+        (
+            "Hallowed Fountain",
+            "Land \u{2014} Plains Island",
+            "WU",
+            None,
+        ),
         ("Sol Ring", "Artifact", "C", None),
         ("Starlight Volley", "Instant", "U", None),
         ("Astral Convergence", "Sorcery", "UB", None),
-        ("Cloud-Piercer Lance", "Artifact — Equipment", "W", None),
-        ("Amber Covenant", "Enchantment — Aura", "W", None),
+        (
+            "Cloud-Piercer Lance",
+            "Artifact \u{2014} Equipment",
+            "W",
+            None,
+        ),
+        ("Amber Covenant", "Enchantment \u{2014} Aura", "W", None),
         (
             "Gepard, Shield of Belobog",
-            "Legendary Creature — Guard",
+            "Legendary Creature \u{2014} Guard",
             "W",
             Some("Preservation"),
         ),
         (
             "Jingliu, Lunar Edge",
-            "Legendary Creature — Warrior",
+            "Legendary Creature \u{2014} Warrior",
             "BR",
             Some("Destruction"),
         ),
         (
             "Seele, Quantum Surge",
-            "Legendary Creature — Rogue",
+            "Legendary Creature \u{2014} Rogue",
             "UG",
             Some("Hunt"),
         ),
         (
             "Herta, Station Genius",
-            "Legendary Creature — Artificer",
+            "Legendary Creature \u{2014} Artificer",
             "U",
             Some("Erudition"),
         ),
         (
             "Robin, Reverie Voice",
-            "Legendary Creature — Bard",
+            "Legendary Creature \u{2014} Bard",
             "WU",
             Some("Harmony"),
         ),
         (
             "Acheron, Horizon Drift",
-            "Legendary Creature — Ronin",
+            "Legendary Creature \u{2014} Ronin",
             "B",
             Some("Nihility"),
         ),
         (
             "Luocha, Arbor Physician",
-            "Legendary Creature — Cleric",
+            "Legendary Creature \u{2014} Cleric",
             "WG",
             Some("Abundance"),
         ),
         (
             "Black Swan, Memory Weaver",
-            "Legendary Creature — Seer",
+            "Legendary Creature \u{2014} Seer",
             "UB",
             Some("Remembrance"),
         ),
         (
             "Sparkle, Masked Trickster",
-            "Legendary Creature — Fool",
+            "Legendary Creature \u{2014} Fool",
             "RB",
             Some("Elation"),
         ),
@@ -251,35 +297,35 @@ mod tests {
 
     #[test]
     fn plains_resolves_and_renders() {
-        let spec = art_spec_for_card("Plains", "Basic Land — Plains", "W", None);
+        let spec = art_spec_for_card("Plains", "Basic Land \u{2014} Plains", "W", None);
         assert_eq!(spec.subject, ArtSubjectKind::Plains);
         assert_valid_svg_envelope(&generate_card_art_svg(&spec), &spec);
     }
 
     #[test]
     fn island_resolves_and_renders() {
-        let spec = art_spec_for_card("Island", "Basic Land — Island", "U", None);
+        let spec = art_spec_for_card("Island", "Basic Land \u{2014} Island", "U", None);
         assert_eq!(spec.subject, ArtSubjectKind::Island);
         assert_valid_svg_envelope(&generate_card_art_svg(&spec), &spec);
     }
 
     #[test]
     fn swamp_resolves_and_renders() {
-        let spec = art_spec_for_card("Swamp", "Basic Land — Swamp", "B", None);
+        let spec = art_spec_for_card("Swamp", "Basic Land \u{2014} Swamp", "B", None);
         assert_eq!(spec.subject, ArtSubjectKind::Swamp);
         assert_valid_svg_envelope(&generate_card_art_svg(&spec), &spec);
     }
 
     #[test]
     fn mountain_resolves_and_renders() {
-        let spec = art_spec_for_card("Mountain", "Basic Land — Mountain", "R", None);
+        let spec = art_spec_for_card("Mountain", "Basic Land \u{2014} Mountain", "R", None);
         assert_eq!(spec.subject, ArtSubjectKind::Mountain);
         assert_valid_svg_envelope(&generate_card_art_svg(&spec), &spec);
     }
 
     #[test]
     fn forest_resolves_and_renders() {
-        let spec = art_spec_for_card("Forest", "Basic Land — Forest", "G", None);
+        let spec = art_spec_for_card("Forest", "Basic Land \u{2014} Forest", "G", None);
         assert_eq!(spec.subject, ArtSubjectKind::Forest);
         assert_valid_svg_envelope(&generate_card_art_svg(&spec), &spec);
     }
@@ -294,7 +340,12 @@ mod tests {
 
     #[test]
     fn dual_and_sanctuary_land_resolves() {
-        let spec = art_spec_for_card("Hallowed Fountain", "Land — Plains Island", "WU", None);
+        let spec = art_spec_for_card(
+            "Hallowed Fountain",
+            "Land \u{2014} Plains Island",
+            "WU",
+            None,
+        );
         assert_eq!(spec.subject, ArtSubjectKind::DualOrSanctuaryLand);
         assert_valid_svg_envelope(&generate_card_art_svg(&spec), &spec);
     }
@@ -322,11 +373,11 @@ mod tests {
         assert_eq!(sorcery.subject, ArtSubjectKind::SorceryRitual);
         assert_valid_svg_envelope(&generate_card_art_svg(&sorcery), &sorcery);
 
-        let equip = art_spec_for_card("Dawn Blade", "Artifact — Equipment", "W", None);
+        let equip = art_spec_for_card("Dawn Blade", "Artifact \u{2014} Equipment", "W", None);
         assert_eq!(equip.subject, ArtSubjectKind::EquipmentSword);
         assert_valid_svg_envelope(&generate_card_art_svg(&equip), &equip);
 
-        let aura = art_spec_for_card("Prism Bond", "Enchantment — Aura", "WU", None);
+        let aura = art_spec_for_card("Prism Bond", "Enchantment \u{2014} Aura", "WU", None);
         assert_eq!(aura.subject, ArtSubjectKind::EnchantmentAura);
         assert_valid_svg_envelope(&generate_card_art_svg(&aura), &aura);
     }
@@ -463,20 +514,20 @@ mod tests {
     #[test]
     fn twenty_unique_cards_produce_distinct_deterministic_svgs() {
         let cards = [
-            ("Plains", "Basic Land — Plains", "W", None),
-            ("Island", "Basic Land — Island", "U", None),
-            ("Swamp", "Basic Land — Swamp", "B", None),
-            ("Mountain", "Basic Land — Mountain", "R", None),
-            ("Forest", "Basic Land — Forest", "G", None),
+            ("Plains", "Basic Land \u{2014} Plains", "W", None),
+            ("Island", "Basic Land \u{2014} Island", "U", None),
+            ("Swamp", "Basic Land \u{2014} Swamp", "B", None),
+            ("Mountain", "Basic Land \u{2014} Mountain", "R", None),
+            ("Forest", "Basic Land \u{2014} Forest", "G", None),
             ("Command Tower", "Land", "WUBRG", None),
             ("Sol Ring", "Artifact", "C", None),
             ("Arcane Signet", "Artifact", "C", None),
-            ("Silvermane Bastion", "Land — Plains", "W", None),
-            ("Tidal Archive", "Land — Island", "U", None),
+            ("Silvermane Bastion", "Land \u{2014} Plains", "W", None),
+            ("Tidal Archive", "Land \u{2014} Island", "U", None),
             ("Starfall Bolt", "Instant", "R", None),
             ("Quantum Shift", "Sorcery", "U", None),
-            ("Astral Halberd", "Artifact — Equipment", "W", None),
-            ("Echoing Vow", "Enchantment — Aura", "WU", None),
+            ("Astral Halberd", "Artifact \u{2014} Equipment", "W", None),
+            ("Echoing Vow", "Enchantment \u{2014} Aura", "WU", None),
             ("March of Ice", "Creature", "W", Some("Preservation")),
             ("Blade of Ruin", "Creature", "BR", Some("Destruction")),
             ("Arrow of Lan", "Creature", "G", Some("Hunt")),
@@ -519,7 +570,7 @@ mod tests {
     #[test]
     fn xml_special_characters_are_escaped() {
         let nasty = "Sword <of> Fire & \"Ice\" 'Now'";
-        let spec = art_spec_for_card(nasty, "Artifact — Equipment", "UR", None);
+        let spec = art_spec_for_card(nasty, "Artifact \u{2014} Equipment", "UR", None);
         let svg = generate_card_art_svg(&spec);
         assert_valid_svg_envelope(&svg, &spec);
         let title_start = svg.find("<title>").unwrap() + 7;
