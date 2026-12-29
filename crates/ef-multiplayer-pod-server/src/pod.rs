@@ -34,19 +34,8 @@ pub const DEFAULT_RECONNECT_GRACE_MS: u64 = 120_000;
 /// Exact byte length of a valid hex-encoded FNV-1a resume token.
 pub const RESUME_TOKEN_HEX_LEN: usize = 16;
 
-const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV1A_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-/// Computes a deterministic 64-bit FNV-1a hash over `bytes`.
-#[must_use]
-pub fn fnv1a_64_bytes(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a hash re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64 as fnv1a_64_bytes;
 
 /// Derives a deterministic 16-hex-character resume token bound to `(pod_id, seat_index, seed)`.
 #[must_use]
@@ -117,9 +106,34 @@ pub struct PodConfig {
     pub clock_config: ClockConfig,
 }
 
+fn validate_no_control_or_invisible(
+    field: &'static str,
+    value: &str,
+    reject_empty: bool,
+) -> Result<(), PodServerError> {
+    if reject_empty && value.trim().is_empty() {
+        return Err(PodServerError::InvalidIdentifier {
+            field,
+            reason: "must not be empty",
+        });
+    }
+    if value
+        .chars()
+        .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+    {
+        return Err(PodServerError::InvalidIdentifier {
+            field,
+            reason: "must not contain control or invisible/bidi characters",
+        });
+    }
+    Ok(())
+}
+
 impl PodConfig {
     /// Builds a default configuration for a `capacity`-player (`4..=6`) pod.
     pub fn new(pod_id: impl Into<String>, capacity: usize) -> Result<Self, PodServerError> {
+        let pod_id = pod_id.into();
+        validate_no_control_or_invisible("pod_id", &pod_id, true)?;
         if !(MIN_POD_SEATS..=MAX_POD_SEATS).contains(&capacity) {
             return Err(PodServerError::InvalidSeatCount {
                 count: capacity,
@@ -128,7 +142,7 @@ impl PodConfig {
             });
         }
         Ok(Self {
-            pod_id: pod_id.into(),
+            pod_id,
             capacity,
             seed: DEFAULT_POD_SEED,
             reconnect_grace_ms: DEFAULT_RECONNECT_GRACE_MS,
@@ -530,6 +544,9 @@ impl PodView {
     /// Returns `true` if `secret_token` appears anywhere in the serialized view JSON.
     #[must_use]
     pub fn exposes_secret(&self, secret_token: &str) -> bool {
+        if secret_token.is_empty() {
+            return false;
+        }
         serde_json::to_string(self).is_ok_and(|json| json.contains(secret_token))
     }
 }
@@ -597,6 +614,7 @@ pub struct PodServer {
 impl PodServer {
     /// Creates a fresh open pod server validated against `config`.
     pub fn new(config: PodConfig) -> Result<Self, PodServerError> {
+        validate_no_control_or_invisible("pod_id", &config.pod_id, true)?;
         if !(MIN_POD_SEATS..=MAX_POD_SEATS).contains(&config.capacity) {
             return Err(PodServerError::InvalidSeatCount {
                 count: config.capacity,
@@ -798,6 +816,11 @@ impl PodServer {
         }
 
         let name = display_name.into();
+        let deck = deck_name.into();
+        let commander = commander_name.into();
+        validate_no_control_or_invisible("display_name", &name, false)?;
+        validate_no_control_or_invisible("deck_name", &deck, false)?;
+        validate_no_control_or_invisible("commander_name", &commander, false)?;
         let token = derive_pod_resume_token(&self.config.pod_id, seat_index, self.config.seed);
         zones.seat_index = seat_index;
         zones.display_name = name.clone();
@@ -807,8 +830,8 @@ impl PodServer {
             InternalPodSeat {
                 seat_index,
                 display_name: name.clone(),
-                deck_name: deck_name.into(),
-                commander_name: commander_name.into(),
+                deck_name: deck,
+                commander_name: commander,
                 ready: false,
                 eliminated: false,
                 rule0_accepted: false,
@@ -995,6 +1018,7 @@ impl PodServer {
         spectator_id: impl Into<String>,
     ) -> Result<(), PodServerError> {
         let id = spectator_id.into();
+        validate_no_control_or_invisible("spectator_id", &id, true)?;
         let _ = self.spectators.insert(id, self.server_time_ms);
         Ok(())
     }
@@ -1341,6 +1365,11 @@ impl PodServer {
                 grace_window_ms: self.config.reconnect_grace_ms,
             });
         }
+        // Preserve the original disconnect timestamp on duplicate disconnects so clients
+        // cannot indefinitely extend the reconnect grace window.
+        if matches!(member.connection, SeatConnection::Disconnected { .. }) {
+            return Ok(current_seq);
+        }
         member.connection = SeatConnection::Disconnected {
             disconnected_at_ms: now,
             last_seen_seq: current_seq,
@@ -1414,6 +1443,11 @@ impl PodServer {
                 }
             }
             SeatConnection::Connected => {}
+        }
+
+        if member_snapshot.eliminated {
+            self.reconnects_rejected = self.reconnects_rejected.saturating_add(1);
+            return Err(PodServerError::SeatEliminated { seat });
         }
 
         if !constant_time_eq(

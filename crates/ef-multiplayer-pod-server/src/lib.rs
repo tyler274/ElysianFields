@@ -7,6 +7,9 @@ pub mod clock;
 pub mod error;
 pub mod host;
 pub mod pod;
+pub mod pod_isolation_and_replay;
+#[cfg(feature = "bevy-replicon-plugin")]
+pub mod replicon_plugin;
 pub mod report;
 
 pub use clock::{
@@ -21,6 +24,21 @@ pub use pod::{
     MIN_POD_SEATS, PodAction, PodCatchUpResponse, PodConfig, PodDealRecord, PodDealTerms, PodEvent,
     PodServer, PodSummary, PodView, PodVoteRecord, PublicSeatSummary, RESUME_TOKEN_HEX_LEN,
     ReconnectRequest, SeatConnection, derive_pod_resume_token, fnv1a_64_bytes,
+};
+pub use pod_isolation_and_replay::{
+    AnteVote, POD_ANTE_SEAT_COUNT, POD_ISOLATION_KANI_HARNESS_COUNT, PodAnteConsensusReport,
+    PodIsolationError, PodReplayCursor, PodScopedEnvelope, PodSeatBinding, PodSeatDeckSnapshot,
+    RECONNECT_REPLAY_WINDOW_SIZE, RedactedPodSeatSnapshot, ReplayCursorDecision, ct_eq_bytes,
+    evaluate_four_seat_ante_consensus, evaluate_replay_cursor, redact_pod_seat_snapshot,
+    validate_pod_command_scope, verify_unique_pod_registry,
+};
+#[cfg(feature = "bevy-replicon-plugin")]
+pub use replicon_plugin::{
+    MultiplayerPodRepliconPlugin, MultiplayerPodRepliconProtocolPlugin,
+    MultiplayerPodRepliconState, PodLifecycleSnapshot, PodPrivateDealWhisper, PodPrivateSeatHand,
+    PodPublicClockStatus, PodServerResumeToken, audit_pod_tier2_filter_guard,
+    audit_pod_tier3_resume_tokens, build_pod_server_replicon_app, pod_seat_filter_or_deny_all,
+    spawn_pod_lifecycle_entities, spawn_pod_private_hand, spawn_pod_private_hand_deny_all,
 };
 pub use report::{
     MultiplayerPodServerReport, ReconnectChecks, SecurityAndBridgeChecks, TimeoutChecks,

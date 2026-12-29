@@ -521,8 +521,9 @@ fn estimate_draw_calls(clusters: &[PermanentCluster], stack_overlay: &StackOverl
         };
         calls = calls.saturating_add(cluster_calls);
     }
-    let stack_calls =
-        u32::try_from(stack_overlay.clusters.len()).unwrap_or(0) * DRAW_CALLS_PER_STACK_CLUSTER;
+    let stack_calls = u32::try_from(stack_overlay.clusters.len())
+        .unwrap_or(u32::MAX)
+        .saturating_mul(DRAW_CALLS_PER_STACK_CLUSTER);
     calls.saturating_add(stack_calls)
 }
 
@@ -602,7 +603,7 @@ fn build_hesitation_hint_queue(
             trigger_reason: HintTriggerReason::HesitationAssist,
             guidance_level: GuidanceLevel::HandHeld,
             urgency_score: 520u32.saturating_add(hesitation_secs.min(600)),
-            headline: "Take Your Time — Clarity & Rewind Available".to_owned(),
+            headline: "Take Your Time - Clarity & Rewind Available".to_owned(),
             plain_language_hint: format!(
                 "Paused for {hesitation_secs}s. {mode_note} Safe rewind is enabled."
             ),

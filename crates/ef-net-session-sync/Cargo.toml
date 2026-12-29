@@ -8,11 +8,32 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-replicon-plugin = [
+    "dep:bevy",
+    "dep:bevy_replicon",
+    "dep:ef-replicon-commander-sync",
+    "dep:ef-table-chat-whispers",
+]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon = { workspace = true, optional = true }
 ef-commander-lobby.workspace = true
 ef-match-controller.workspace = true
 ef-net-commander.workspace = true
+ef-replicon-commander-sync = { workspace = true, optional = true }
 ef-spectator-broadcast-ui.workspace = true
+ef-table-chat-whispers = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[[test]]
+name = "replicon_plugin_integration"
+required-features = ["bevy-replicon-plugin"]

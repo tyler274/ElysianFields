@@ -312,7 +312,7 @@ fn bright_summon_backdrop_selects_dark_protective_halo_meeting_wcag_aa() {
     let halo = select_contrast_halo_for_backdrop(
         HaloTargetRole::TokenCountBadge,
         'W',
-        "☀",
+        "\u{2600}",
         "#F4F1DE",
         BRIGHT_SUMMON_BACKDROP_HEX,
         WCAG_AA_MIN_CONTRAST_X100,

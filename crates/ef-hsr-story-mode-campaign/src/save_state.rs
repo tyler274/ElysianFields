@@ -16,6 +16,9 @@ pub const CAMPAIGN_SAVE_SCHEMA_V1: u32 = 1;
 /// Maximum serialized JSON payload accepted during load (`64 KiB`).
 pub const MAX_CAMPAIGN_SAVE_BYTES: usize = 64 * 1024;
 
+/// Maximum UTF-8 byte length permitted for `player_id`.
+pub const MAX_PLAYER_ID_BYTES: usize = 128;
+
 /// Bitmask covering the 6 canonical planetary chapter clear bits (`bits 0..6`).
 pub const CAMPAIGN_CLEAR_VALID_MASK: u32 = (1_u32 << CAMPAIGN_CHAPTER_COUNT) - 1;
 
@@ -58,11 +61,7 @@ impl CampaignSaveState {
     /// Creates a fresh, sealed save state for `player_id`.
     pub fn new_default(player_id: impl Into<String>) -> Result<Self, CampaignError> {
         let player_id = player_id.into();
-        if player_id.trim().is_empty() {
-            return Err(CampaignError::InvalidSave(
-                "player_id must not be empty".to_owned(),
-            ));
-        }
+        validate_player_id(&player_id)?;
 
         let mut unlocked_decks = BTreeSet::new();
         unlocked_decks.insert("starter-astral-express".to_owned());
@@ -128,11 +127,7 @@ impl CampaignSaveState {
                 self.schema_version
             )));
         }
-        if self.player_id.trim().is_empty() {
-            return Err(CampaignError::InvalidSave(
-                "player_id must not be empty".to_owned(),
-            ));
-        }
+        validate_player_id(&self.player_id)?;
         if (self.campaign_clear_bitset & !CAMPAIGN_CLEAR_VALID_MASK) != 0 {
             return Err(CampaignError::InvalidSave(format!(
                 "unexpected high bits set in campaign_clear_bitset: {:#x}",
@@ -184,6 +179,12 @@ impl CampaignSaveState {
         profile_json: &str,
     ) -> Result<String, CampaignError> {
         self.verify()?;
+        if profile_json.len() > MAX_CAMPAIGN_SAVE_BYTES {
+            return Err(CampaignError::InvalidSave(format!(
+                "profile payload ({} bytes) exceeds limit ({MAX_CAMPAIGN_SAVE_BYTES})",
+                profile_json.len()
+            )));
+        }
         let mut root: Value = serde_json::from_str(profile_json)
             .map_err(|e| CampaignError::InvalidSave(format!("profile json decode failed: {e}")))?;
         let obj = root.as_object_mut().ok_or_else(|| {
@@ -193,10 +194,12 @@ impl CampaignSaveState {
         let existing_bits = obj
             .get("campaign_clear_bitset")
             .and_then(Value::as_u64)
-            .unwrap_or(0) as u32;
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0)
+            & CAMPAIGN_CLEAR_VALID_MASK;
         obj.insert(
             "campaign_clear_bitset".to_owned(),
-            Value::from(existing_bits | self.campaign_clear_bitset),
+            Value::from(existing_bits | (self.campaign_clear_bitset & CAMPAIGN_CLEAR_VALID_MASK)),
         );
 
         merge_string_set_field(obj, "unlocked_decks", &self.unlocked_decks);
@@ -222,6 +225,12 @@ impl CampaignSaveState {
     /// `SaveProfileV1` JSON document (`player_id`, `campaign_clear_bitset`,
     /// `unlocked_decks`, `unlocked_cosmetics`, `revision`).
     pub fn import_from_save_profile_json(profile_json: &str) -> Result<Self, CampaignError> {
+        if profile_json.len() > MAX_CAMPAIGN_SAVE_BYTES {
+            return Err(CampaignError::InvalidSave(format!(
+                "profile payload ({} bytes) exceeds limit ({MAX_CAMPAIGN_SAVE_BYTES})",
+                profile_json.len()
+            )));
+        }
         let root: Value = serde_json::from_str(profile_json)
             .map_err(|e| CampaignError::InvalidSave(format!("profile json decode failed: {e}")))?;
         let obj = root.as_object().ok_or_else(|| {
@@ -236,7 +245,8 @@ impl CampaignSaveState {
         let bits = obj
             .get("campaign_clear_bitset")
             .and_then(Value::as_u64)
-            .unwrap_or(0) as u32;
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0);
         state.campaign_clear_bitset = bits & CAMPAIGN_CLEAR_VALID_MASK;
         read_string_set_field(obj, "unlocked_decks", &mut state.unlocked_decks);
         read_string_set_field(obj, "unlocked_cosmetics", &mut state.unlocked_cosmetics);
@@ -244,6 +254,26 @@ impl CampaignSaveState {
         let _ = state.reseal()?;
         Ok(state)
     }
+}
+
+fn validate_player_id(player_id: &str) -> Result<(), CampaignError> {
+    if player_id.trim().is_empty() {
+        return Err(CampaignError::InvalidSave(
+            "player_id must not be empty".to_owned(),
+        ));
+    }
+    if player_id.len() > MAX_PLAYER_ID_BYTES {
+        return Err(CampaignError::InvalidSave(format!(
+            "player_id length {} exceeds limit ({MAX_PLAYER_ID_BYTES})",
+            player_id.len()
+        )));
+    }
+    if player_id.chars().any(char::is_control) {
+        return Err(CampaignError::InvalidSave(
+            "player_id must not contain control characters".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 fn merge_string_set_field(

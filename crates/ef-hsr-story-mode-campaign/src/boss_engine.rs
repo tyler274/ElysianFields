@@ -94,7 +94,7 @@ impl BossEncounterState {
             ),
             None => (
                 1,
-                format!("Emblem — {}", chapter.boss_name),
+                format!("Emblem - {}", chapter.boss_name),
                 String::new(),
                 format!("ost.{}.phase1", chapter.chapter_id.slug()),
             ),

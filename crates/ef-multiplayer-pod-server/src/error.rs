@@ -158,6 +158,14 @@ pub enum PodServerError {
     /// Multiplayer table vote validation failure.
     #[error("vote error: {0}")]
     VoteError(String),
+    /// Identifier or display metadata was empty or contained control/invisible characters.
+    #[error("invalid {field}: {reason}")]
+    InvalidIdentifier {
+        /// Offending field name.
+        field: &'static str,
+        /// Pure-ASCII validation failure reason.
+        reason: &'static str,
+    },
     /// Multiplayer table deal validation failure.
     #[error("deal error: {0}")]
     DealError(String),

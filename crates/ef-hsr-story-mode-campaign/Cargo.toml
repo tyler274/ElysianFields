@@ -18,3 +18,12 @@ ef-hsr-set-luofu-penacony.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+ef-card-summon-3d-fx.workspace = true
+ef-commander-deck-compiler.workspace = true
+ef-commander-dedicated-server.workspace = true
+ef-commander-live-session.workspace = true
+ef-decklist-import.workspace = true
+ef-mtg-deckbuilder.workspace = true
+ef-mtg-rules.workspace = true

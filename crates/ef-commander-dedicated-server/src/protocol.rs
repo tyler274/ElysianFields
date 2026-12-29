@@ -9,13 +9,18 @@ use ef_commander_live_session::{
 };
 use ef_commander_tcp_net::{
     CHANNEL_CONTROL, CHANNEL_SYNC, FRAME_MAGIC, FrameHeader, HEADER_LEN, HEADER_PREFIX_LEN,
-    PROTOCOL_VERSION, SERVER_SEAT_ID, TcpNetError, compute_frame_checksum, encode_raw_frame,
-    validate_channel_id, validate_seat_id,
+    MAX_JSON_NESTING_DEPTH, PROTOCOL_VERSION, SERVER_SEAT_ID, TcpNetError, compute_frame_checksum,
+    encode_raw_frame, validate_channel_id, validate_json_nesting_depth, validate_seat_id,
 };
-use ef_format_ruleset_engine::{EffectiveRuleset, FormatId, LobbyRulesetOverride, Rule0DiffEntry};
+use ef_format_ruleset_engine::{
+    AnteRulesetMode, DecklistVisibility, EffectiveRuleset, ForgedVariantPolicy, FormatId,
+    LobbyRulesetOverride, Rule0DiffEntry,
+};
 use ef_mtg_deckbuilder::DeckList;
 use ef_mtg_rules::{ManaPool, Phase, PlayerId, PlayerStatus};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use crate::ante::{AnteEscrowState, AnteSeatStatus, AnteSettlementLedger, AnteStakeItem};
 
 /// Default maximum payload bytes per `EFNT` frame on the dedicated server (256 KiB).
 ///
@@ -108,8 +113,18 @@ pub struct RoomSeatView {
     /// Selected live-session Commander deck blueprint.
     pub deck_id: DeckId,
     /// Optional custom deck name submitted for Rule-0 validation.
+    /// Redacted (`None`) for non-owners when room `DecklistVisibility` is `closed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_deck_name: Option<String>,
+    /// Whether the server host has validated this seat's deck against the effective ruleset.
+    #[serde(default)]
+    pub deck_validated: bool,
+    /// Total card count of this seat's active deck (commander + companion + mainboard).
+    #[serde(default)]
+    pub deck_card_count: usize,
+    /// `true` when this seat's decklist details are redacted for the recipient viewer.
+    #[serde(default = "default_true")]
+    pub decklist_redacted: bool,
     /// Whether this seat is controlled by an AI bot.
     pub is_bot: bool,
     /// Whether this seat currently has an active TCP connection.
@@ -122,6 +137,34 @@ pub struct RoomSeatView {
     pub remaining_clock_ms: u64,
     /// Current server-side priority auto-yield setting.
     pub auto_yield: AutoYieldMode,
+    /// Arena-style smart auto-pass when this seat has zero meaningful non-pass legal moves.
+    #[serde(default = "default_true")]
+    pub auto_pass_no_moves: bool,
+}
+
+/// Per-viewer decklist projection for a single occupied seat.
+///
+/// Under [`DecklistVisibility::Closed`], non-owners and spectators receive only
+/// `deck_validated` and `deck_card_count`, with `custom_deck_name` and `visible_decklist`
+/// omitted from serialized JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeatDecklistView {
+    /// Seat index (`0..4`).
+    pub seat: u8,
+    /// Display name of the player or bot.
+    pub player_name: String,
+    /// Whether the server host validated this seat's deck against the active effective ruleset.
+    pub deck_validated: bool,
+    /// Total card count of this seat's active deck (commander + companion + mainboard).
+    pub deck_card_count: usize,
+    /// Optional custom deck name (omitted for non-owners when visibility is `closed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_deck_name: Option<String>,
+    /// `true` when this seat's decklist contents are redacted for the requesting viewer.
+    pub decklist_redacted: bool,
+    /// Validated decklist visible to the owner, or to all peers/spectators when `open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_decklist: Option<DeckList>,
 }
 
 /// Public summary of a spectator observing a room.
@@ -276,6 +319,9 @@ pub struct SpectatorSeatView {
     pub remaining_clock_ms: u64,
     /// Active auto-yield mode for this seat.
     pub auto_yield: AutoYieldMode,
+    /// Arena-style smart auto-pass when this seat has zero meaningful non-pass legal moves.
+    #[serde(default = "default_true")]
+    pub auto_pass_no_moves: bool,
 }
 
 /// Strictly redacted table snapshot delivered to spectators.
@@ -417,8 +463,27 @@ pub enum DedicatedClientMsg {
         /// Desired auto-yield mode.
         mode: AutoYieldMode,
     },
+    /// Enable or disable Arena-style smart auto-pass when this seat has zero legal moves.
+    SetAutoPassNoMoves {
+        /// `true` (default) to automatically pass priority when no meaningful moves exist.
+        enabled: bool,
+    },
     /// Request the deterministic `.efreplay` JSONL recording for the current room.
     RequestReplay,
+    /// Request per-viewer projected decklists for all occupied seats in the current room.
+    RequestSeatDecklists,
+    /// Opt in or opt out of unanimous ante wagering for the caller's seat.
+    SetAnteConsent {
+        /// Explicit opt-in consent flag (`true` to consent, `false` to withdraw).
+        opted_in: bool,
+    },
+    /// Submit non-soulbound ante stake items and current starter-deck floor count.
+    SubmitAnteStake {
+        /// Proposed staked cards (soulbound starter cards are unconditionally rejected).
+        cards: Vec<AnteStakeItem>,
+        /// Caller's legal starter deck count (must be `>= 1`).
+        legal_starter_deck_count: usize,
+    },
     /// Keepalive ping carrying a caller nonce.
     Ping {
         /// Nonce echoed in `Pong`.
@@ -431,7 +496,9 @@ impl DedicatedClientMsg {
     #[must_use]
     pub const fn channel_id(&self) -> u8 {
         match self {
-            Self::SubmitCommand { .. } | Self::SetAutoYield { .. } => CHANNEL_SYNC,
+            Self::SubmitCommand { .. }
+            | Self::SetAutoYield { .. }
+            | Self::SetAutoPassNoMoves { .. } => CHANNEL_SYNC,
             Self::ListRooms
             | Self::CreateRoom(_)
             | Self::JoinRoom { .. }
@@ -446,6 +513,9 @@ impl DedicatedClientMsg {
             | Self::UpdateRule0Override { .. }
             | Self::StartMatch
             | Self::RequestReplay
+            | Self::RequestSeatDecklists
+            | Self::SetAnteConsent { .. }
+            | Self::SubmitAnteStake { .. }
             | Self::Ping { .. } => CHANNEL_CONTROL,
         }
     }
@@ -569,6 +639,9 @@ pub enum DedicatedServerMsg {
         clocks_ms: Vec<(u8, u64)>,
         /// Active auto-yield mode `(seat, mode)` for every seat.
         auto_yields: Vec<(u8, AutoYieldMode)>,
+        /// Per-seat smart auto-pass-when-no-legal-moves setting `(seat, enabled)`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        auto_pass_no_moves: Vec<(u8, bool)>,
     },
     /// Updated public snapshot for a spectator (never contains hidden hand/library data).
     SpectatorSnapshot {
@@ -582,6 +655,9 @@ pub enum DedicatedServerMsg {
         clocks_ms: Vec<(u8, u64)>,
         /// Active auto-yield mode `(seat, mode)` for every seat.
         auto_yields: Vec<(u8, AutoYieldMode)>,
+        /// Per-seat smart auto-pass-when-no-legal-moves setting `(seat, enabled)`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        auto_pass_no_moves: Vec<(u8, bool)>,
     },
     /// Authoritative rejection of a gameplay command.
     CommandRejected {
@@ -639,6 +715,15 @@ pub enum DedicatedServerMsg {
         /// Number of priority passes executed.
         passes: usize,
     },
+    /// Notification emitted when the server smartly auto-passes a seat with zero legal moves.
+    AutoPassNoMovesApplied {
+        /// Room identifier.
+        room_id: RoomId,
+        /// Auto-passing seat index.
+        seat: u8,
+        /// Number of priority passes executed.
+        passes: usize,
+    },
     /// Exported `.efreplay` JSONL transcript for the room.
     ReplayExport {
         /// Room identifier.
@@ -649,6 +734,29 @@ pub enum DedicatedServerMsg {
         record_count: usize,
         /// Final authoritative FNV-1a replay digest.
         final_digest: u64,
+    },
+    /// Per-viewer projected decklist response to `RequestSeatDecklists`.
+    SeatDecklists {
+        /// Active room decklist visibility policy.
+        visibility: DecklistVisibility,
+        /// Per-seat decklist views redacted for the requesting viewer.
+        entries: Vec<SeatDecklistView>,
+    },
+    /// Broadcast whenever ante consent, stakes, escrow state, or settlement updates.
+    AnteStatusUpdated {
+        /// Room identifier.
+        room_id: RoomId,
+        /// Active room ante mode (`disabled` by default).
+        ante_mode: AnteRulesetMode,
+        /// Active forged variant legality policy (`tournament_normalized` by default).
+        forged_variant_policy: ForgedVariantPolicy,
+        /// Current escrow lifecycle state.
+        escrow_state: AnteEscrowState,
+        /// Per-seat consent and format-normalized stake summary (zero unplayed decklist leakage).
+        seats: Vec<AnteSeatStatus>,
+        /// Single-shot atomic settlement ledger, emitted once on match completion.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settlement_ledger: Option<AnteSettlementLedger>,
     },
     /// Keepalive echo matching a client `Ping`.
     Pong {
@@ -673,7 +781,8 @@ impl DedicatedServerMsg {
             | Self::SpectatorMatchStarted { .. }
             | Self::PlayerSnapshot { .. }
             | Self::SpectatorSnapshot { .. }
-            | Self::AutoYieldApplied { .. } => CHANNEL_SYNC,
+            | Self::AutoYieldApplied { .. }
+            | Self::AutoPassNoMovesApplied { .. } => CHANNEL_SYNC,
             Self::RoomList { .. }
             | Self::RoomCreated { .. }
             | Self::JoinedRoom { .. }
@@ -690,6 +799,8 @@ impl DedicatedServerMsg {
             | Self::PeerReconnected { .. }
             | Self::SeatClockExpired { .. }
             | Self::ReplayExport { .. }
+            | Self::SeatDecklists { .. }
+            | Self::AnteStatusUpdated { .. }
             | Self::Pong { .. }
             | Self::Error { .. }
             | Self::ServerShuttingDown => CHANNEL_CONTROL,
@@ -772,7 +883,17 @@ pub fn try_pop_client_frame(
     buf: &mut Vec<u8>,
     max_payload_bytes: usize,
 ) -> Result<Option<DecodedDedicatedFrame<DedicatedClientMsg>>, TcpNetError> {
-    try_pop_typed_frame(buf, max_payload_bytes)
+    let Some(frame) = try_pop_typed_frame::<DedicatedClientMsg>(buf, max_payload_bytes)? else {
+        return Ok(None);
+    };
+    let expected = frame.message.channel_id();
+    if frame.header.channel_id != expected {
+        return Err(TcpNetError::ChannelMismatch {
+            expected,
+            got: frame.header.channel_id,
+        });
+    }
+    Ok(Some(frame))
 }
 
 /// Attempts to pop and validate the next [`DedicatedServerMsg`] `EFNT` frame from `buf`.
@@ -780,7 +901,17 @@ pub fn try_pop_server_frame(
     buf: &mut Vec<u8>,
     max_payload_bytes: usize,
 ) -> Result<Option<DecodedDedicatedFrame<DedicatedServerMsg>>, TcpNetError> {
-    try_pop_typed_frame(buf, max_payload_bytes)
+    let Some(frame) = try_pop_typed_frame::<DedicatedServerMsg>(buf, max_payload_bytes)? else {
+        return Ok(None);
+    };
+    let expected = frame.message.channel_id();
+    if frame.header.channel_id != expected {
+        return Err(TcpNetError::ChannelMismatch {
+            expected,
+            got: frame.header.channel_id,
+        });
+    }
+    Ok(Some(frame))
 }
 
 /// Reuses `ef-commander-tcp-net`'s exact `EFNT` header validation and FNV-1a checksum logic.
@@ -824,7 +955,12 @@ fn try_pop_typed_frame<T: DeserializeOwned>(
     }
 
     let header = FrameHeader::from_bytes(&buf[..HEADER_LEN], max_payload_bytes)?;
-    let total_len = HEADER_LEN + header.payload_len as usize;
+    let total_len = HEADER_LEN.checked_add(header.payload_len as usize).ok_or(
+        TcpNetError::PayloadTooLarge {
+            actual: header.payload_len as usize,
+            max: max_payload_bytes,
+        },
+    )?;
     if buf.len() < total_len {
         return Ok(None);
     }
@@ -837,6 +973,7 @@ fn try_pop_typed_frame<T: DeserializeOwned>(
             actual: computed,
         });
     }
+    validate_json_nesting_depth(payload, MAX_JSON_NESTING_DEPTH)?;
     let message: T = serde_json::from_slice(payload)?;
     buf.drain(..total_len);
     Ok(Some(DecodedDedicatedFrame { header, message }))

@@ -366,8 +366,19 @@ pub fn clamp_summon_silhouettes(
 
 /// Fraction (`0.0..=1.0`) of `zone` covered by `silhouette`.
 fn intersection_fraction_of_zone(silhouette: NormalizedRect, zone: NormalizedRect) -> f32 {
+    if !silhouette.x.is_finite()
+        || !silhouette.y.is_finite()
+        || !silhouette.width.is_finite()
+        || !silhouette.height.is_finite()
+        || !zone.x.is_finite()
+        || !zone.y.is_finite()
+        || !zone.width.is_finite()
+        || !zone.height.is_finite()
+    {
+        return 0.0;
+    }
     let zone_area = zone.width.max(0.0) * zone.height.max(0.0);
-    if zone_area <= f32::EPSILON {
+    if !zone_area.is_finite() || zone_area <= f32::EPSILON {
         return 0.0;
     }
     let ix0 = silhouette.x.max(zone.x);
@@ -376,5 +387,10 @@ fn intersection_fraction_of_zone(silhouette: NormalizedRect, zone: NormalizedRec
     let iy1 = (silhouette.y + silhouette.height.max(0.0)).min(zone.y + zone.height.max(0.0));
     let iw = (ix1 - ix0).max(0.0);
     let ih = (iy1 - iy0).max(0.0);
-    ((iw * ih) / zone_area).clamp(0.0, 1.0)
+    let raw = (iw * ih) / zone_area;
+    if raw.is_finite() {
+        raw.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }

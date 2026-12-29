@@ -9,12 +9,33 @@ description = "Multi-room dedicated Commander TCP server with lobby admin author
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-replicon-plugin = [
+    "dep:bevy",
+    "dep:bevy_replicon",
+    "dep:ef-replicon-transport",
+    "dep:ef-replicon-commander-sync",
+    "dep:ef-table-chat-whispers",
+]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon = { workspace = true, optional = true }
+ef-commander-deck-compiler.workspace = true
 ef-commander-live-session.workspace = true
 ef-commander-tcp-net.workspace = true
 ef-format-ruleset-engine.workspace = true
 ef-mtg-deckbuilder.workspace = true
 ef-mtg-rules.workspace = true
+ef-replicon-commander-sync = { workspace = true, optional = true }
+ef-replicon-transport = { workspace = true, optional = true }
+ef-table-chat-whispers = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -27,3 +48,7 @@ ef-commander-rules-bridge.workspace = true
 ef-decklist-import.workspace = true
 ef-mtg-mechanics.workspace = true
 ef-mtg-politics.workspace = true
+
+[[test]]
+name = "replicon_plugin_integration"
+required-features = ["bevy-replicon-plugin"]

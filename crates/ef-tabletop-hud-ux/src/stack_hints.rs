@@ -55,7 +55,7 @@ pub struct StackVisualizerEntry {
     pub controller: PlayerId,
     /// Number of consecutive identical entries compressed into this slot.
     pub compressed_count: usize,
-    /// Cumulative preview summary (for example `"×4 → 4 dmg"`).
+    /// Cumulative preview summary (for example `"x4 -> 4 dmg"`).
     pub cumulative_summary: String,
     /// Target signature string shown in inspector tooltips.
     pub target_signature: String,
@@ -168,7 +168,7 @@ pub fn build_stack_and_priority_hud(
             let badge_text = if badge_parts.is_empty() {
                 "WAITING".to_owned()
             } else {
-                badge_parts.join(" · ")
+                badge_parts.join(" | ")
             };
             PriorityMarker {
                 player_id,

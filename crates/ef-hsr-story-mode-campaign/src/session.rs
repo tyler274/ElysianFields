@@ -426,7 +426,10 @@ impl StoryCampaignSession {
 
         self.active_node_id = Some(node_id_owned);
         self.active_music_stem_cue = node_stem;
-        self.save_state.active_chapter = chapter_id;
+        if self.save_state.active_chapter != chapter_id {
+            self.save_state.active_chapter = chapter_id;
+            let _ = self.save_state.reseal()?;
+        }
         self.emitted_beats.extend(beats.iter().cloned());
         self.event_seq = self.event_seq.saturating_add(1);
         self.active_boss = boss_state;
@@ -576,11 +579,12 @@ impl StoryCampaignSession {
         let newly_cleared = !self.save_state.is_chapter_cleared(chapter_id);
         self.save_state.cleared_node_ids.insert(node_id.clone());
         self.save_state.mark_chapter_cleared(chapter_id);
-        *self
+        let clear_count = self
             .save_state
             .chapter_clear_counts
             .entry(slug.clone())
-            .or_insert(0) += 1;
+            .or_insert(0);
+        *clear_count = clear_count.saturating_add(1);
 
         let turns = boss_snapshot.turn_count.max(1);
         self.save_state
@@ -653,7 +657,22 @@ impl StoryCampaignSession {
             .collect();
 
         let check_text = |entity_id: &str, text: &str, findings: &mut Vec<CampaignLintFinding>| {
-            let lower = text.to_ascii_lowercase();
+            let lower: String = text
+                .chars()
+                .filter(|c| {
+                    !matches!(
+                        *c,
+                        '\u{00AD}'
+                            | '\u{061C}'
+                            | '\u{180E}'
+                            | '\u{200B}'..='\u{200F}'
+                            | '\u{202A}'..='\u{202E}'
+                            | '\u{2060}'..='\u{2069}'
+                            | '\u{FEFF}'
+                    )
+                })
+                .flat_map(char::to_lowercase)
+                .collect();
             for needle in &clean_needles {
                 if lower.contains(needle) {
                     findings.push(CampaignLintFinding {
@@ -695,6 +714,9 @@ impl StoryCampaignSession {
             check_text(&ch.encounter_id, &ch.title, &mut findings);
             check_text(&ch.encounter_id, &ch.boss_name, &mut findings);
             check_text(&ch.encounter_id, &ch.arena_cue_id, &mut findings);
+            for emblem in &ch.starting_emblems {
+                check_text(&ch.encounter_id, emblem, &mut findings);
+            }
             for node in &ch.nodes {
                 check_text(&node.node_id, &node.title, &mut findings);
                 check_text(&node.node_id, &node.objective, &mut findings);

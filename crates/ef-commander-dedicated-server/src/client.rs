@@ -254,9 +254,19 @@ impl DedicatedServerClient {
         self.send(DedicatedClientMsg::SetAutoYield { mode })
     }
 
+    /// Configures per-seat smart auto-pass when zero meaningful non-pass moves exist.
+    pub fn set_auto_pass_no_moves(&mut self, enabled: bool) -> Result<(), TcpNetError> {
+        self.send(DedicatedClientMsg::SetAutoPassNoMoves { enabled })
+    }
+
     /// Requests the deterministic `.efreplay` JSONL recording for the current room.
     pub fn request_replay(&mut self) -> Result<(), TcpNetError> {
         self.send(DedicatedClientMsg::RequestReplay)
+    }
+
+    /// Requests per-viewer projected decklists for all occupied seats in the current room.
+    pub fn request_seat_decklists(&mut self) -> Result<(), TcpNetError> {
+        self.send(DedicatedClientMsg::RequestSeatDecklists)
     }
 
     /// Sends a keepalive ping.
@@ -289,8 +299,10 @@ fn run_io(
 ) {
     let mut read_buf = Vec::new();
     let mut write_buf = Vec::new();
+    let max_read_buf = max_payload_bytes.saturating_mul(4).saturating_add(256);
     let mut next_seq: u64 = 1;
     let mut last_server_seq: u64 = 0;
+    let mut has_seen_server_seq = false;
     let mut closed = false;
 
     while !closed {
@@ -365,6 +377,13 @@ fn run_io(
                 Ok(n) => {
                     did_work = true;
                     read_buf.extend_from_slice(&chunk[..n]);
+                    if read_buf.len() > max_read_buf {
+                        let _ = event_tx.send(DedicatedServerMsg::Error {
+                            message: "server frame buffer exceeded limit".to_string(),
+                        });
+                        closed = true;
+                        break;
+                    }
                 }
                 Err(err) if err.kind() == ErrorKind::WouldBlock => break,
                 Err(err) if err.kind() == ErrorKind::Interrupted => continue,
@@ -379,6 +398,17 @@ fn run_io(
             match try_pop_server_frame(&mut read_buf, max_payload_bytes) {
                 Ok(Some(frame)) => {
                     did_work = true;
+                    if has_seen_server_seq && frame.header.seq <= last_server_seq {
+                        let _ = event_tx.send(DedicatedServerMsg::Error {
+                            message: format!(
+                                "non-monotonic server sequence number: got {}, expected > {last_server_seq}",
+                                frame.header.seq
+                            ),
+                        });
+                        closed = true;
+                        break;
+                    }
+                    has_seen_server_seq = true;
                     last_server_seq = frame.header.seq;
                     update_bound_seat(&frame.message, &shared);
                     let shutting_down =

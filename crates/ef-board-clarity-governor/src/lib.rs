@@ -12,6 +12,7 @@ pub mod hitbox;
 pub mod occlusion;
 pub mod report;
 pub mod storm;
+pub mod token_stack_grouping_and_cap_bounds;
 
 pub use arrows::{
     DEFAULT_FOUR_PLAYER_ARROW_BUDGET, DeclutteredArrowReport, SeatArrowSummary,
@@ -44,6 +45,12 @@ pub use storm::{
     BASE_BEAT_DURATION_MS, CompressedStormBeat, INSTANT_SKIP_DURATION_MS,
     MAX_COMBO_STORM_DURATION_MS, STORM_TRIGGER_THRESHOLD, StormParityVerification,
     StormPlaybackMode, StormPlaybackPlan, plan_combo_storm, verify_storm_skip_parity,
+};
+pub use token_stack_grouping_and_cap_bounds::{
+    GroupedTokenStack, MAX_DISPLAY_BADGE_MULTIPLICITY, MAX_VISIBLE_TOKEN_STACKS,
+    TOKEN_STACK_GROUP_BOUNDS_KANI_HARNESS_COUNT, TokenGroupingError, TokenGroupingPlan,
+    TokenStackInput, check_stack_conservation_pure, clamp_badge_display_pure,
+    group_token_stacks_bounded, split_visible_and_overflow_pure,
 };
 
 /// Deterministic FNV-1a 64-bit hash over ordered string segments.

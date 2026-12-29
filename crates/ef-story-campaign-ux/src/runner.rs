@@ -406,7 +406,7 @@ impl StoryEncounterSession {
             "Re-tap matching land",
         );
 
-        let damage_to_phase2 = (self.boss_life - threshold).max(1);
+        let damage_to_phase2 = self.boss_life.saturating_sub(threshold).max(1);
         let _ = self.apply_boss_damage(damage_to_phase2);
         self.current_turn = 3;
         let _ = self.evaluate_boss_phase_transition(self.boss_life.saturating_sub(4), 3);

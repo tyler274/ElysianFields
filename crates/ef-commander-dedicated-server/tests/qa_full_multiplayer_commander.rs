@@ -1018,6 +1018,10 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     p0.set_auto_yield(AutoYieldMode::None).expect("p0 manual");
     p1.set_auto_yield(AutoYieldMode::None).expect("p1 manual");
     p3.set_auto_yield(AutoYieldMode::None).expect("p3 manual");
+    p0.set_auto_pass_no_moves(false).expect("p0 manual pass");
+    p1.set_auto_pass_no_moves(false).expect("p1 manual pass");
+    p2.set_auto_pass_no_moves(false).expect("p2 manual pass");
+    p3.set_auto_pass_no_moves(false).expect("p3 manual pass");
 
     let p2_token = tokens[2].clone();
     p2.disconnect();
