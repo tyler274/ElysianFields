@@ -260,7 +260,10 @@ jobs:
       needs.scope.outputs.wasm == 'true' ||
       needs.scope.outputs.client_only == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -274,9 +277,8 @@ jobs:
       - name: Cache wasm32 Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: wasm32-v3
           shared-key: wasm32-v3
-          cache-on-failure: true
+          cache-on-failure: false
       - name: Select Wasm-targeted workspace crates
         id: wasm-crates
         run: |

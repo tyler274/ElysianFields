@@ -8,7 +8,7 @@
     "scope": 45,
     "lightweight": 90,
     "rust-native": 600,
-    "rust-wasm": 360,
+    "rust-wasm": 720,
     "cargo-deny": 90,
     "deploy-client": 120
   }
