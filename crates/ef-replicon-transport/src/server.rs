@@ -558,7 +558,7 @@ fn accept_tcp_peers(
             events.write(ServerTransportEvent::FrameRejected {
                 reason: "max_connections reached".to_owned(),
             });
-            drop(stream);
+            let _rejected = stream;
             continue;
         }
         if let Err(err) = stream.set_nonblocking(true) {
@@ -1114,9 +1114,9 @@ fn reap_closed_conns(
             continue;
         };
         match conn.transport {
-            ConnTransport::Tcp { stream, .. } => {
-                drop(stream);
-            }
+            ConnTransport::Tcp {
+                stream: _closed, ..
+            } => {}
             ConnTransport::Ws { ws_id } => {
                 let _removed = handle.ws_to_conn.remove(&ws_id);
                 if let Some(ws) = handle.ws_transport.as_mut() {
