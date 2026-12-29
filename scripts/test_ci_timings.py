@@ -156,7 +156,7 @@ class CiTimingsTests(unittest.TestCase):
                     "--summary",
                     str(out_md),
                 ],
-                api=_fake_api(event="pull_request", native_secs=1230, total_end_sec=1240),
+                api=_fake_api(event="pull_request", native_secs=1590, total_end_sec=1600),
             )
             self.assertEqual(rc, 1)
             md = out_md.read_text(encoding="utf-8")
@@ -475,13 +475,13 @@ class CiTimingsTests(unittest.TestCase):
         self.assertIn("Active execution: **240.0s", md_ok)
 
         durs_bad = list(durs_ok)
-        durs_bad[2] = 1230
+        durs_bad[2] = 1590
         rc_bad, md_bad = _run_case(durs_bad, 240)
         self.assertEqual(rc_bad, 1)
         self.assertIn("BUDGET BREACH", md_bad)
         self.assertIn("Rust native (shard 3/16)", md_bad)
 
-        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 1235)
+        rc_desk_bad, md_desk_bad = _run_case(durs_ok, 1595)
         self.assertEqual(rc_desk_bad, 1)
         self.assertIn("BUDGET BREACH", md_desk_bad)
         self.assertIn("Rust native (desktop & release)", md_desk_bad)
