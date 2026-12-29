@@ -1,6 +1,7 @@
 //! Live `wgpu 30.0.2` offscreen compute harness with zero-leak staging readback
 //! verification, differential metric scoring, and explicit headless/Wasm contracts.
 
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 use ef_diff_render::{CanonicalDiffScene, RgbaFrame, compare_frames, fnv1a_frame_hash};
 use ef_gpu_arena_verifier::{
     ArenaError, GpuArenaAllocator, GpuArenaKind, HOSIERY_UNIFORM_ALIGNMENT_BYTES, align_up_checked,
@@ -149,7 +150,7 @@ pub struct OffscreenCaptureResult {
     pub ssim: f32,
     /// Maximum single-channel absolute byte delta (`0..=255`).
     pub max_channel_delta: u8,
-    /// Combined OKLab ΔE and Sobel edge perceptual error.
+    /// Combined OKLab Delta E and Sobel edge perceptual error.
     pub perceptual_edge_err: f32,
     /// Live staging arena bytes remaining after explicit free and `end_frame()`.
     pub arena_live_bytes_after_free: u64,
@@ -164,7 +165,7 @@ pub struct OffscreenCaptureResult {
 }
 
 /// Aggregated report covering all six offscreen capture & compute verification scenes
-/// (Scenes 1–4 canonical optical captures, Scene 5 GPU-ECS swarm compute & compaction,
+/// (Scenes 1-4 canonical optical captures, Scene 5 GPU-ECS swarm compute & compaction,
 /// and Scene 6 sheer/fishnet hosiery PSR + cooperative-vector neural BRDF optical render).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OffscreenSuiteReport {
@@ -178,7 +179,7 @@ pub struct OffscreenSuiteReport {
     pub adapter_name: String,
     /// Driver fingerprint key formatted via `ef-gpu-golden::DriverFingerprint`.
     pub driver_key: String,
-    /// Per-scene capture outcomes in canonical order (Scenes 1–4).
+    /// Per-scene capture outcomes in canonical order (Scenes 1-4).
     pub results: Vec<OffscreenCaptureResult>,
     /// Scene 5: Live `wgpu 30.0.2` GPU-ECS swarm compute dispatch & compaction telemetry.
     pub swarm_compute_scene: Option<SwarmComputeSceneResult>,
@@ -354,7 +355,7 @@ pub fn run_offscreen_capture_suite(width: u32, height: u32) -> OffscreenSuiteRep
     }
 }
 
-/// Execute the canonical 512×512 offscreen GPU showcase suite across all 4 scenes.
+/// Execute the canonical 512x512 offscreen GPU showcase suite across all 4 scenes.
 #[must_use]
 pub fn run_gpu_offscreen_showcase() -> OffscreenSuiteReport {
     run_offscreen_capture_suite(CANONICAL_CAPTURE_SIZE, CANONICAL_CAPTURE_SIZE)
@@ -410,10 +411,11 @@ fn finalize_suite_report(
         + usize::from(hosiery_optical_scene.is_some());
     let total_arena_live_bytes_after_free = results
         .iter()
-        .map(|r| r.arena_live_bytes_after_free)
-        .sum::<u64>()
-        + swarm_compute_scene.as_ref().map_or(0, |s| s.leaked_bytes)
-        + hosiery_optical_scene.as_ref().map_or(0, |h| h.leaked_bytes);
+        .fold(0_u64, |acc, r| {
+            acc.saturating_add(r.arena_live_bytes_after_free)
+        })
+        .saturating_add(swarm_compute_scene.as_ref().map_or(0, |s| s.leaked_bytes))
+        .saturating_add(hosiery_optical_scene.as_ref().map_or(0, |h| h.leaked_bytes));
     let swarm_passed = swarm_compute_scene
         .as_ref()
         .is_some_and(|s| s.passed && s.leaked_bytes == 0);
@@ -426,33 +428,18 @@ fn finalize_suite_report(
         && swarm_passed
         && hosiery_passed;
 
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for byte in width
-        .to_le_bytes()
-        .into_iter()
-        .chain(height.to_le_bytes())
-        .chain((backend_kind as u32).to_le_bytes())
-    {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &width.to_le_bytes());
+    hash = fnv1a_64_update(hash, &height.to_le_bytes());
+    hash = fnv1a_64_update(hash, &(backend_kind as u32).to_le_bytes());
     for res in &results {
-        for byte in res.digest.to_le_bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
+        hash = fnv1a_64_update(hash, &res.digest.to_le_bytes());
     }
     if let Some(ref s) = swarm_compute_scene {
-        for byte in s.digest.to_le_bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
+        hash = fnv1a_64_update(hash, &s.digest.to_le_bytes());
     }
     if let Some(ref h) = hosiery_optical_scene {
-        for byte in h.digest.to_le_bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
+        hash = fnv1a_64_update(hash, &h.digest.to_le_bytes());
     }
 
     OffscreenSuiteReport {
@@ -752,6 +739,14 @@ mod native {
             .get_mapped_range()
             .map_err(|err| OffscreenError::BufferMap(err.to_string()))?;
         let raw_bytes: &[u8] = &view;
+        if raw_bytes.len() as u64 != pixel_bytes {
+            let actual = raw_bytes.len();
+            drop(view);
+            readback_buf.unmap();
+            return Err(OffscreenError::BufferMap(format!(
+                "readback size mismatch: got {actual} bytes, expected {pixel_bytes}"
+            )));
+        }
         let pixel_count = (width as usize) * (height as usize);
         let mut pixels = Vec::with_capacity(pixel_count);
         for chunk in raw_bytes.as_chunks::<4>().0 {

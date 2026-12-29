@@ -161,6 +161,7 @@ members = [
     "crates/ef-replay-theater-format",
     "crates/ef-rich-card-text",
     "crates/ef-rig-anim",
+    "crates/ef-roguelike-bevy-screens",
     "crates/ef-roguelike-core",
     "crates/ef-roguelike-pvpve",
     "crates/ef-roguelike-run-engine",
@@ -233,6 +234,7 @@ members = [
     "crates/bevy-binaural-dsp",
     "crates/ef-live-settings",
     "crates/ef-art-pipeline-manifest",
+    "crates/ef-lapidary-bevy-ui",
     "crates/ef-perf-bench-suite",
 ]
 
@@ -426,6 +428,8 @@ avian-avbd-cloth = { path = "crates/avian-avbd-cloth" }
 avian-fluid-sim = { path = "crates/avian-fluid-sim" }
 bevy-any-hair = { path = "crates/bevy-any-hair" }
 bevy-gemcut-core = { path = "crates/bevy-gemcut-core" }
+bevy-wesl-gemstone = { path = "crates/bevy-wesl-gemstone" }
+bevy-wesl-hosiery = { path = "crates/bevy-wesl-hosiery" }
 ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
 ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
 ef-gemology-catalog = { path = "crates/ef-gemology-catalog" }
@@ -458,6 +462,31 @@ winit = { version = "0.30.13", default-features = false, features = [
     "wayland-dlopen",
     "wayland-csd-adwaita-notitle",
 ] }
+ef-arena-board-presets = { path = "crates/ef-arena-board-presets" }
+ef-bevy-ecs-tabletop = { path = "crates/ef-bevy-ecs-tabletop" }
+ef-card-search-filter = { path = "crates/ef-card-search-filter" }
+ef-commander-matchmaker = { path = "crates/ef-commander-matchmaker" }
+ef-commander-synergy-graph = { path = "crates/ef-commander-synergy-graph" }
+ef-cosmetics-playmats = { path = "crates/ef-cosmetics-playmats" }
+ef-deck-share-diff-ux = { path = "crates/ef-deck-share-diff-ux" }
+ef-deck-upgrade-advisor = { path = "crates/ef-deck-upgrade-advisor" }
+ef-divergent-roguelike-session = { path = "crates/ef-divergent-roguelike-session" }
+ef-draft-sealed-gui-ux = { path = "crates/ef-draft-sealed-gui-ux" }
+ef-hsr-story-mode-campaign = { path = "crates/ef-hsr-story-mode-campaign" }
+ef-live-match-spectator-hud = { path = "crates/ef-live-match-spectator-hud" }
+ef-mana-autotapper-ux = { path = "crates/ef-mana-autotapper-ux" }
+ef-match-stats-profile-ux = { path = "crates/ef-match-stats-profile-ux" }
+ef-mobile-touch-shell = { path = "crates/ef-mobile-touch-shell" }
+ef-mulligan-keep-coach = { path = "crates/ef-mulligan-keep-coach" }
+ef-pvpve-raccoon-mode = { path = "crates/ef-pvpve-raccoon-mode" }
+ef-quests-mastery-pass = { path = "crates/ef-quests-mastery-pass" }
+ef-replicon-transport = { path = "crates/ef-replicon-transport" }
+ef-scryfall-bulk-ingest = { path = "crates/ef-scryfall-bulk-ingest" }
+ef-sideboard-bo3-ux = { path = "crates/ef-sideboard-bo3-ux" }
+ef-stack-trigger-ux = { path = "crates/ef-stack-trigger-ux" }
+ef-swarm-worktree = { path = "crates/ef-swarm-worktree" }
+ef-tabletop-shortcuts-a11y = { path = "crates/ef-tabletop-shortcuts-a11y" }
+ef-voice-emote-director = { path = "crates/ef-voice-emote-director" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }

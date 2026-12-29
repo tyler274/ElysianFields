@@ -1,0 +1,29 @@
+[package]
+name = "ef-lapidary-bevy-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Headless-safe Bevy 0.20.1 Lapidary Bench 3D state bridge, Extraction Satchel HUD, and Opt-In Unanimous Ante Wager modal with kinetic UI choreography."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_render",
+    "bevy_ui",
+    "bevy_ui_render",
+    "zstd_rust",
+] }
+bevy-gemcut-core = { path = "../bevy-gemcut-core" }
+bevy-kinetic-ui = { path = "../bevy-kinetic-ui" }
+bevy-wesl-gemstone.workspace = true
+ef-lapidary-extraction = { path = "../ef-lapidary-extraction" }
+serde.workspace = true
+thiserror.workspace = true

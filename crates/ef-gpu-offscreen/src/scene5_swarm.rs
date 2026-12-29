@@ -6,6 +6,7 @@
 //! zero NaN/overflow values, the packed 48-byte `FrameStatGpu` telemetry record, and
 //! zero leaked bytes via `ef-gpu-arena-verifier`.
 
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 use ef_gpu_arena_verifier::{GpuArenaAllocator, GpuArenaKind, align_up_checked};
 use ef_gpu_ecs_swarms::{
     FRAME_STAT_FLAG_CAPTURE_READY, FRAME_STAT_FLAG_COMPACTED, FRAME_STAT_GPU_ALIGN,
@@ -617,23 +618,17 @@ pub(crate) fn finalize_swarm_result(
     });
 
     // Deterministic FNV-1a digest over counters + FrameStatGpu bytes + sorted alive entity IDs.
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    let mix = |h: &mut u64, bytes: &[u8]| {
-        for &b in bytes {
-            *h ^= u64::from(b);
-            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    mix(&mut hash, &entity_count.to_le_bytes());
+    let mut hash = FNV1A_OFFSET_BASIS_64;
+    hash = fnv1a_64_update(hash, &entity_count.to_le_bytes());
     for v in rb.step_counters {
-        mix(&mut hash, &v.to_le_bytes());
+        hash = fnv1a_64_update(hash, &v.to_le_bytes());
     }
     for v in rb.compact_args {
-        mix(&mut hash, &v.to_le_bytes());
+        hash = fnv1a_64_update(hash, &v.to_le_bytes());
     }
-    mix(&mut hash, &encoded_stat);
+    hash = fnv1a_64_update(hash, &encoded_stat);
     for &alive in &rb.entity_alive {
-        mix(&mut hash, &alive.to_le_bytes());
+        hash = fnv1a_64_update(hash, &alive.to_le_bytes());
     }
 
     let passed = conservation_ok

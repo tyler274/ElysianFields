@@ -1,5 +1,5 @@
 //! Scene 6: Live `wgpu 30.0.2` sheer/fishnet hosiery PSR & cooperative-vector neural BRDF
-//! optical render into a `512×512` RGBA buffer.
+//! optical render into a `512x512` RGBA buffer.
 //!
 //! Compiles and dispatches the real `ef-shader-lab` compute shaders
 //! (`hosiery_transmission_psr.wgsl` + `coop_vec_hosiery_mlp.wgsl`), composites their
@@ -12,7 +12,6 @@ use ef_gpu_arena_verifier::{GpuArenaAllocator, GpuArenaKind, align_up_checked};
 use serde::{Deserialize, Serialize};
 
 use crate::harness::{ExecutionBackendKind, OffscreenError, STAGING_ALIGNMENT_BYTES};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::shaders::workgroup_dispatch_size;
 
 /// Embedded WGSL source for `hosiery_transmission_psr.wgsl` from `ef-shader-lab`.
@@ -45,7 +44,7 @@ pub const COOP_VEC_UNIFORM_BYTES: usize = 64;
 pub const COOP_VEC_QUERY_BYTES: usize = 32;
 /// Byte size of `CoopVecBrdfOutput` (16 bytes).
 pub const COOP_VEC_OUTPUT_BYTES: usize = 16;
-/// Total FP32 weights in the 8→8→4 cooperative-vector MLP (180 floats).
+/// Total FP32 weights in the 8->8->4 cooperative-vector MLP (180 floats).
 pub const COOP_VEC_TOTAL_WEIGHTS: usize = 180;
 
 const MAT_HOSIERY: u32 = 2;
@@ -415,7 +414,7 @@ pub struct HosieryOpticalSceneResult {
     pub ssim: f32,
     /// Maximum single-channel byte delta (`0..=255`).
     pub max_channel_delta: u8,
-    /// Combined OKLab ΔE and Sobel edge perceptual error.
+    /// Combined OKLab Delta E and Sobel edge perceptual error.
     pub perceptual_edge_err: f32,
     /// Count of non-finite (NaN/Inf) float entries observed across GPU read-backs (must be `0`).
     pub nan_pixel_count: u64,
@@ -448,7 +447,7 @@ pub fn build_coop_vec_weights() -> Vec<f32> {
     weights
 }
 
-/// Build deterministic PSR surface inputs and cooperative-vector queries for `width × height`.
+/// Build deterministic PSR surface inputs and cooperative-vector queries for `width x height`.
 #[must_use]
 pub fn build_optical_inputs(
     width: u32,
@@ -822,7 +821,7 @@ fn eval_coop_vec_pixel(
     }
 }
 
-/// Composite PSR guides and both neural BRDF branches into a `width × height` RGBA8 image.
+/// Composite PSR guides and both neural BRDF branches into a `width x height` RGBA8 image.
 pub(crate) fn composite_optical_frame(
     width: u32,
     height: u32,
@@ -830,7 +829,20 @@ pub(crate) fn composite_optical_frame(
     coop_hosiery: &[CoopVecBrdfOutputGpu],
     coop_foil: &[CoopVecBrdfOutputGpu],
 ) -> Result<(RgbaFrame, u64, u64, u64, u64, u64), OffscreenError> {
-    let pixel_count = (width as usize) * (height as usize);
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(OffscreenError::InvalidDimensions { width, height })?;
+    if guides.len() < pixel_count
+        || coop_hosiery.len() < pixel_count
+        || coop_foil.len() < pixel_count
+    {
+        return Err(OffscreenError::BufferMap(format!(
+            "short optical buffer: expected {pixel_count} elements (guides={}, hosiery={}, foil={})",
+            guides.len(),
+            coop_hosiery.len(),
+            coop_foil.len()
+        )));
+    }
     let mut pixels = Vec::with_capacity(pixel_count);
     let mut nan_count = 0_u64;
     let mut non_zero_count = 0_u64;

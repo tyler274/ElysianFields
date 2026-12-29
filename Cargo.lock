@@ -4106,10 +4106,19 @@ dependencies = [
 name = "ef-gpu-offscreen"
 version = "0.1.0"
 dependencies = [
+ "bevy-gemcut-core",
+ "bevy-kinetic-ui",
+ "bevy-wesl-gemstone",
+ "bevy-wesl-hair",
+ "bevy-wesl-hosiery",
+ "bevy-wesl-wetness",
+ "ef-core",
  "ef-diff-render",
  "ef-gpu-arena-verifier",
+ "ef-gpu-compute-kernels",
  "ef-gpu-ecs-swarms",
  "ef-gpu-golden",
+ "ef-live-settings",
  "ef-render-viewport-plan",
  "ef-shader-lab",
  "ef-viewport-wgpu-bridge",
@@ -4330,6 +4339,19 @@ dependencies = [
  "ef-story-duel",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-lapidary-bevy-ui"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy-gemcut-core",
+ "bevy-kinetic-ui",
+ "bevy-wesl-gemstone",
+ "ef-lapidary-extraction",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -5278,6 +5300,20 @@ dependencies = [
  "ef-asset-pipeline",
  "ef-cloth-hair-sim",
  "ef-stage3d-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-roguelike-bevy-screens"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-commander-live-session",
+ "ef-divergent-roguelike-session",
+ "ef-mtg-rules",
+ "ef-pvpve-raccoon-mode",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

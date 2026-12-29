@@ -892,9 +892,6 @@ def run_playwright_ux_qa(
                     r_search = page.goto(f"{public_origin}/dei/search", wait_until="load")
                     search_status = r_search.status if r_search is not None else 0
                     search_metrics = page.evaluate(_public_dei_probe_js())
-                    if screenshot_dir is not None:
-                        shot = screenshot_dir / _shot_name(engine, multi_engine, "public_dei")
-                        page.screenshot(path=str(shot), full_page=True)
 
                     r_inv = page.goto(f"{public_origin}/invite", wait_until="load")
                     inv_status = r_inv.status if r_inv is not None else 0
@@ -912,6 +909,10 @@ def run_playwright_ux_qa(
                         console_errors,
                         page_errors,
                     )
+                    if screenshot_dir is not None:
+                        page.goto(f"{public_origin}/dei/search", wait_until="load")
+                        shot = screenshot_dir / _shot_name(engine, multi_engine, "public_dei")
+                        page.screenshot(path=str(shot), full_page=True)
                 finally:
                     ctx.close()
 
