@@ -9,10 +9,31 @@ description = "Interactive Match Replay Theater, timeline scrubber, Fog-of-War p
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_animation",
+    "bevy_ui",
+    "bevy_feathers",
+] }
+ef-commander-deck-compiler.workspace = true
 ef-commander-live-session.workspace = true
 ef-format-ruleset-engine.workspace = true
+ef-mtg-deckbuilder.workspace = true
 ef-mtg-rules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+ef-commander-dedicated-server.workspace = true
+ef-library-scry-tutor-ux = { path = "../ef-library-scry-tutor-ux" }
+ef-tabletop-audio-haptics = { path = "../ef-tabletop-audio-haptics" }
+
+[[test]]
+name = "bevy_plugin_tests"
+required-features = ["bevy-plugin"]

@@ -256,7 +256,7 @@ impl HighlightScanner {
         );
         if removed_count >= 3 || is_wipe_keyword {
             let caption = if removed_count >= 3 {
-                format!("{removed_count} permanents cleared — {}", record.summary)
+                format!("{removed_count} permanents cleared - {}", record.summary)
             } else {
                 record.summary.clone()
             };
@@ -325,7 +325,7 @@ impl HighlightScanner {
                     self.push(
                         HighlightKind::CounterspellWar,
                         "Counterspell War".to_owned(),
-                        format!("Back-to-back counters — {}", record.summary),
+                        format!("Back-to-back counters - {}", record.summary),
                         turn,
                         prev_f,
                         frame_idx,
@@ -552,6 +552,7 @@ mod tests {
             effective_ruleset_hash: 0,
             starting_life: 40,
             chess_clock_secs: 0,
+            custom_decks: Vec::new(),
         }
     }
 

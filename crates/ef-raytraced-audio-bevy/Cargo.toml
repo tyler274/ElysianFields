@@ -1,0 +1,28 @@
+[package]
+name = "ef-raytraced-audio-bevy"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room Bevy 0.20.1 plugin integrating ray-traced 3D acoustics, binaural HRTF DSP, indoor/outdoor weather rain-muffling, 343 m/s lightning-to-thunder delay scheduling, and Deaf/HoH acoustic accessibility visualizers."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_light",
+    "bevy_pbr",
+    "bevy_render",
+    "zstd_rust",
+] }
+bevy-binaural-dsp = { path = "../bevy-binaural-dsp" }
+bevy-raytraced-audio = { path = "../bevy-raytraced-audio" }
+bevy-weather-core = { path = "../bevy-weather-core", features = ["bevy-plugin"] }
+ef-audio-playback-bridge.workspace = true
+serde.workspace = true
+thiserror.workspace = true

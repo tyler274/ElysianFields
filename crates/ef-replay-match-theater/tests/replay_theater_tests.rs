@@ -66,6 +66,7 @@ fn build_header(
         effective_ruleset_hash: effective.effective_ruleset_hash,
         starting_life: effective.ruleset.starting_life,
         chess_clock_secs: 0,
+        custom_decks: Vec::new(),
     }
 }
 
@@ -838,7 +839,7 @@ fn highlight_auto_bookmarks_board_wipe_via_emote_and_unit_check() {
         0,
         ClientCommand::ChatEmote {
             emote_id: "wipe".to_owned(),
-            message: "Wrath of God — board wipe incoming!".to_owned(),
+            message: "Wrath of God - board wipe incoming!".to_owned(),
         },
     ));
     let (_, jsonl) = record_scripted(header, script);
@@ -1039,4 +1040,98 @@ fn analytics_digest_deterministic_and_json_roundtrip() {
     let showcase_json = showcase_replay_match_theater_json();
     let parsed_json: Value = serde_json::from_str(&showcase_json).expect("showcase json");
     assert_eq!(parsed_json["room_id"], "showcase-g66");
+}
+
+#[test]
+fn showcase_and_highlights_are_ascii_safe_and_deterministic() {
+    let first = showcase_replay_match_theater();
+    let second = showcase_replay_match_theater();
+    assert_eq!(first, second);
+
+    let first_json = showcase_replay_match_theater_json();
+    let second_json = showcase_replay_match_theater_json();
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "showcase JSON contains non-ASCII chars"
+    );
+
+    let header = build_header(
+        "ascii-check",
+        99,
+        four_seats(),
+        LobbyRulesetOverride::none(),
+    );
+    let mut script = keep_all_four();
+    script.push((
+        0,
+        ClientCommand::ChatEmote {
+            emote_id: "wipe".to_owned(),
+            message: "Wrath of God - board wipe incoming!".to_owned(),
+        },
+    ));
+    script.push((
+        1,
+        ClientCommand::ChatEmote {
+            emote_id: "counter1".to_owned(),
+            message: "Counterspell on the wipe!".to_owned(),
+        },
+    ));
+    script.push((
+        2,
+        ClientCommand::ChatEmote {
+            emote_id: "counter2".to_owned(),
+            message: "Negate your counterspell!".to_owned(),
+        },
+    ));
+    let (_, jsonl) = record_scripted(header, script);
+    let player_a = ReplayTheaterPlayer::from_efreplay_jsonl(&jsonl).expect("load a");
+    let player_b = ReplayTheaterPlayer::from_efreplay_jsonl(&jsonl).expect("load b");
+
+    assert_eq!(player_a.highlights(), player_b.highlights());
+    assert_eq!(player_a.analytics(), player_b.analytics());
+    assert_eq!(
+        player_a.analytics().analytics_digest,
+        player_b.analytics().analytics_digest
+    );
+
+    for marker in player_a.highlights() {
+        assert!(
+            marker.title.is_ascii(),
+            "non-ASCII highlight title: {:?}",
+            marker.title
+        );
+        assert!(
+            marker.summary.is_ascii(),
+            "non-ASCII highlight summary: {:?}",
+            marker.summary
+        );
+        assert!(
+            marker.kind.as_str().is_ascii(),
+            "non-ASCII highlight kind: {:?}",
+            marker.kind.as_str()
+        );
+    }
+
+    let counter_war = player_a
+        .highlights()
+        .iter()
+        .find(|m| m.kind == HighlightKind::CounterspellWar)
+        .expect("counterspell war highlight present");
+    assert!(counter_war.summary.contains("Back-to-back counters - "));
+
+    let analytics_json = serde_json::to_string(player_a.analytics()).expect("serialize analytics");
+    assert!(
+        analytics_json.is_ascii(),
+        "analytics JSON contains non-ASCII chars"
+    );
+    let restored_analytics: PostGameAnalytics =
+        serde_json::from_str(&analytics_json).expect("deserialize analytics");
+    assert_eq!(&restored_analytics, player_a.analytics());
+
+    let frame_a = player_a.current_view().expect("frame a");
+    let frame_b = player_b.current_view().expect("frame b");
+    assert_eq!(frame_a, frame_b);
+    let frame_json = serde_json::to_string(&frame_a).expect("serialize frame");
+    assert!(frame_json.is_ascii(), "frame JSON contains non-ASCII chars");
 }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ef_commander_live_session::{CommanderLiveSession, SessionConfig, SessionPhase};
+use ef_commander_live_session::{CommanderLiveSession, SessionPhase};
 use ef_mtg_rules::{Phase, PlayerId};
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use crate::analytics::{AnalyticsAccumulator, PostGameAnalytics};
 use crate::highlights::{FrameObservation, HighlightMarker, HighlightScanner};
 use crate::perspective::{PerspectiveMode, TheaterFrameView, build_theater_frame_view};
 use crate::schema::{
-    ParsedReplay, ReplayCommandRecord, ReplayTheaterError, apply_starting_life,
+    ParsedReplay, ReplayCommandRecord, ReplayTheaterError, init_replay_session,
     parse_efreplay_jsonl,
 };
 
@@ -208,10 +208,7 @@ impl ReplayTheaterPlayer {
         let interval = checkpoint_interval.max(1);
         let header = &replay.header;
 
-        let mut session =
-            CommanderLiveSession::new(SessionConfig::new(header.seed, header.seats.clone()))
-                .map_err(|err| ReplayTheaterError::SessionInit(err.to_string()))?;
-        apply_starting_life(&mut session, header.starting_life);
+        let mut session = init_replay_session(header)?;
 
         let mut checkpoints = BTreeMap::new();
         let _ = checkpoints.insert(0, session.clone());
@@ -243,7 +240,7 @@ impl ReplayTheaterPlayer {
         let mut analytics_acc = AnalyticsAccumulator::new(header, &session);
 
         for (idx, rec) in replay.commands.iter().enumerate() {
-            let frame_idx = idx + 1;
+            let frame_idx = idx.saturating_add(1);
             let prev_active_pid = session.active_player();
             let prev_commander_tax = match &rec.command {
                 ef_commander_live_session::ClientCommand::CastCommander { object_id, .. }
@@ -476,7 +473,7 @@ impl ReplayTheaterPlayer {
         if self.current_frame >= self.max_frame() {
             return Ok(false);
         }
-        let target = self.current_frame + 1;
+        let target = self.current_frame.saturating_add(1);
         let _ = self.scrub_to_frame(target)?;
         Ok(true)
     }
@@ -568,7 +565,7 @@ impl ReplayTheaterPlayer {
             .unwrap_or(usize::MAX)
             .min(remaining);
         if advance > 0 {
-            let target = self.current_frame + advance;
+            let target = self.current_frame.saturating_add(advance);
             let _ = self.scrub_to_frame(target)?;
         }
         if self.current_frame >= self.max_frame() {

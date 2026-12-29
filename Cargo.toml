@@ -91,6 +91,7 @@ members = [
     "crates/ef-harness",
     "crates/ef-holo-summon-director",
     "crates/ef-hsr-planar-expansion",
+    "crates/ef-hsr-character-materials",
     "crates/ef-hsr-set-amphoreus-cosmos",
     "crates/ef-hsr-set-herta-belobog",
     "crates/ef-hsr-set-luofu-penacony",
@@ -158,6 +159,7 @@ members = [
     "crates/ef-quests-mastery-pass",
     "crates/ef-raccoon-betrayal-director",
     "crates/ef-ranked-season-ops",
+    "crates/ef-raytraced-audio-bevy",
     "crates/ef-recursive-subgame-engine",
     "crates/ef-release-packager",
     "crates/ef-render-pathtrace",
@@ -501,7 +503,9 @@ ef-swarm-worktree = { path = "crates/ef-swarm-worktree" }
 ef-table-chat-whispers = { path = "crates/ef-table-chat-whispers" }
 ef-tabletop-shortcuts-a11y = { path = "crates/ef-tabletop-shortcuts-a11y" }
 ef-voice-emote-director = { path = "crates/ef-voice-emote-director" }
+ef-hsr-character-materials = { path = "crates/ef-hsr-character-materials" }
 ef-interactive-tutorial-flow = { path = "crates/ef-interactive-tutorial-flow" }
+ef-stem-mixer-hud = { path = "crates/ef-stem-mixer-hud" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }

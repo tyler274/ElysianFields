@@ -3088,8 +3088,11 @@ dependencies = [
 name = "ef-audio-playback-bridge"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-audio-director",
+ "ef-core",
  "ef-stage3d-theater-player",
+ "ef-stem-mixer-hud",
  "ef-voice-cast-bridge",
  "serde",
  "serde_json",
@@ -4365,6 +4368,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-hsr-character-materials"
+version = "0.1.0"
+dependencies = [
+ "avian-avbd-cloth",
+ "avian-fluid-sim",
+ "bevy",
+ "bevy-wesl-hosiery",
+ "ef-hoyo-model-catalog",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-hsr-planar-expansion"
 version = "0.1.0"
 dependencies = [
@@ -5404,6 +5421,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-raytraced-audio-bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy-binaural-dsp",
+ "bevy-raytraced-audio",
+ "bevy-weather-core",
+ "ef-audio-playback-bridge",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-recursive-subgame-engine"
 version = "0.1.0"
 dependencies = [
@@ -5455,9 +5485,15 @@ dependencies = [
 name = "ef-replay-match-theater"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-commander-deck-compiler",
+ "ef-commander-dedicated-server",
  "ef-commander-live-session",
  "ef-format-ruleset-engine",
+ "ef-library-scry-tutor-ux",
+ "ef-mtg-deckbuilder",
  "ef-mtg-rules",
+ "ef-tabletop-audio-haptics",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5734,10 +5770,18 @@ dependencies = [
 name = "ef-stage3d-theater-player"
 version = "0.1.0"
 dependencies = [
+ "avian-avbd-cloth",
+ "avian-fluid-sim",
+ "bevy",
+ "bevy-wesl-hosiery",
  "ef-audio-director",
+ "ef-core",
+ "ef-hoyo-model-catalog",
+ "ef-hsr-character-materials",
  "ef-stage3d-core",
  "ef-vfx-timeline",
  "ef-voice-cast-bridge",
+ "ef-vrm-summon-rig-bridge",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

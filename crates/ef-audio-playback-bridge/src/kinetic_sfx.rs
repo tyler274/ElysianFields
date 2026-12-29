@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AudioPlaybackError;
 use crate::mixer::{
-    DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE_HZ, encode_wav_pcm_s16le, equal_power_crossfade_gains,
-    fnv1a_bytes, parse_and_verify_wav_header, soft_knee_limit,
+    DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE_HZ, encode_wav_pcm_s16le, fnv1a_bytes,
+    parse_and_verify_wav_header, soft_knee_limit,
 };
 
 /// Attenuation applied to general kinetic UI SFX when `REDUCED_MOTION` is active.
@@ -449,15 +449,8 @@ pub fn sanitize_gain_db(gain_db: f32) -> f32 {
     }
 }
 
-/// Computes constant-power stereo panning gains `(left_gain, right_gain)` for `pan` in `[-1.0, 1.0]`.
-///
-/// Guarantees `left_gain^2 + right_gain^2 == 1.0` across the entire clamped domain.
-#[must_use]
-pub fn constant_power_pan_gains(pan: f32) -> (f32, f32) {
-    let norm = (sanitize_pan(pan) + 1.0) * 0.5;
-    let (l, r) = equal_power_crossfade_gains(norm);
-    (l.clamp(0.0, 1.0), r.clamp(0.0, 1.0))
-}
+/// Canonical constant-power stereo panning re-exported from `ef-core`.
+pub use ef_core::pcm::constant_power_pan_gains;
 
 /// Computes a stereo pan value from a horizontal camera yaw sweep delta in degrees.
 #[must_use]

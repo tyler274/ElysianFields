@@ -61,7 +61,7 @@ pub struct AudioPlaybackReport {
     pub stem_timeline: Vec<StemTimelineEntry>,
     /// Ordered music director cue events emitted across Phase 1 -> Phase 2.
     pub music_events: Vec<MusicCueEvent>,
-    /// Minimum linear music gain observed during dialogue ducking (`≈ 0.5012` at `-6 dB`).
+    /// Minimum linear music gain observed during dialogue ducking (`~ 0.5012` at `-6 dB`).
     pub ducking_gain_min: f32,
     /// Maximum linear music gain observed outside dialogue ducking (`1.0`).
     pub ducking_gain_max: f32,
@@ -71,11 +71,11 @@ pub struct AudioPlaybackReport {
     pub phase_transition_marker_ms: u64,
     /// Duration of the equal-power Phase 1 -> Phase 2 crossfade in milliseconds.
     pub crossfade_duration_ms: u32,
-    /// Minimum squared equal-power sum observed across the crossfade (`≈ 1.0`).
+    /// Minimum squared equal-power sum observed across the crossfade (`~ 1.0`).
     pub crossfade_power_min: f32,
-    /// Maximum squared equal-power sum observed across the crossfade (`≈ 1.0`).
+    /// Maximum squared equal-power sum observed across the crossfade (`~ 1.0`).
     pub crossfade_power_max: f32,
-    /// Count of cloned voices rerouted to `Aha · Calibre narrator` fallback.
+    /// Count of cloned voices rerouted to `Aha | Calibre narrator` fallback.
     pub fallback_count: usize,
     /// Per-speaker voice resolutions after licensing enforcement.
     pub voice_resolutions: Vec<ResolvedVoiceCue>,
@@ -288,7 +288,7 @@ pub fn build_audio_playback_report(
 
 /// Runs the deterministic self-contained HSR audio playback bridge showcase under
 /// [`DistributionProfile::Commercial`], proving cloned voices fall back cleanly to
-/// `Aha · Calibre narrator` (`00613a3b-6460-4b4c-81df-13b06418310e`).
+/// `Aha | Calibre narrator` (`00613a3b-6460-4b4c-81df-13b06418310e`).
 ///
 /// # Panics
 /// Never panics for the embedded deterministic showcase bundle.
