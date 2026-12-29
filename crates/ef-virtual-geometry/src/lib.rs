@@ -2,11 +2,31 @@
 //! Hierarchical meshlet DAG, screen-space error cut selection, skinned meshlet assemblies,
 //! distance voxel / `TTB-DVSM` far-field fallback, and 64 KB demand-paged cluster residency pool.
 
+pub mod cluster_lod_and_triangle_budget_bounds;
 pub mod cut;
 pub mod dag;
 pub mod far_field;
+#[cfg(feature = "meshlet-live")]
+pub mod meshlet_live;
 pub mod pool;
 pub mod skinned;
+
+pub use cluster_lod_and_triangle_budget_bounds::{
+    CANONICAL_MAX_CLUSTER_TRIS, CANONICAL_MIN_CLUSTER_TRIS, DEFAULT_TRIANGLE_BUDGET,
+    MAX_CLUSTERS_CAP, MAX_LOD_LEVEL, MAX_TRIANGLE_BUDGET, TriangleBudgetState,
+    VIRTUAL_GEOM_BOUNDS_KANI_HARNESS_COUNT, VirtualGeomBoundsError,
+    allocate_triangles_bounded_pure, checked_cluster_tris_pure, clamp_cluster_index_pure,
+    clamp_lod_level_pure, is_lod_transition_monotonic_pure, validate_cluster_index,
+    validate_cluster_index_pure,
+};
+
+#[cfg(feature = "meshlet-live")]
+pub use meshlet_live::{
+    BYTES_PER_CLUSTER_SLOT, DEFAULT_CLUSTER_BUFFER_SLOTS, EfMeshletLodTag,
+    EfVirtualGeometryMeshletPlugin, MeshletCapabilityReport, MeshletLiveConfig,
+    UPSTREAM_MAX_CLUSTER_BUFFER_SLOTS, cluster_buffer_slots_for_dag, inspect_meshlet_wgpu_support,
+    meshlet_vram_estimate_bytes, required_meshlet_wgpu_features, spawn_meshlet_mesh_3d,
+};
 
 use ef_neural_render_frontier::{BakedFastWeightMlp, DvsmFastWeightConfig};
 use serde::{Deserialize, Serialize};
@@ -694,5 +714,64 @@ mod tests {
         let pool_rt: ClusterResidencyPool = serde_json::from_str(&pool_json).expect("de pool");
         assert_eq!(pool, pool_rt);
         assert!(pool_rt.check_invariants().is_ok());
+    }
+
+    #[test]
+    fn diagnostics_errors_and_report_json_are_ascii_safe() {
+        let errors = [
+            VirtualGeometryError::InvalidInput("grid dimensions must be non-zero"),
+            VirtualGeometryError::NonFiniteValue("bounding sphere"),
+            VirtualGeometryError::DagInvariant("level_count out of bounds"),
+            VirtualGeometryError::BonePaletteExceeded {
+                cluster_id: 3,
+                bone_count: 40,
+                limit: MAX_BONES_PER_CLUSTER,
+            },
+            VirtualGeometryError::KvCacheForbidden { observed_bytes: 64 },
+            VirtualGeometryError::PoolOffsetOverflow,
+            VirtualGeometryError::PoolInvariant("bijection violated"),
+        ];
+        for err in errors {
+            let msg = err.to_string();
+            assert!(
+                msg.is_ascii(),
+                "non-ASCII VirtualGeometryError message: {msg}"
+            );
+        }
+
+        let dag = small_dag(16, 16);
+        assert!(dag.name.is_ascii());
+        let mlp = BakedFastWeightMlp::bake_deterministic(
+            "ascii_backdrop",
+            DvsmFastWeightConfig::default(),
+            0xA5C1_1001,
+        )
+        .expect("bake dvsm");
+        assert!(mlp.scene_id.is_ascii());
+    }
+
+    #[test]
+    fn showcase_snapshot_json_and_digests_are_byte_deterministic() {
+        let first = run_virtual_geometry_showcase();
+        let second = run_virtual_geometry_showcase();
+        let first_json = serde_json::to_string(&first).expect("serialize first report");
+        let second_json = serde_json::to_string(&second).expect("serialize second report");
+        assert_eq!(first_json, second_json);
+        assert!(first_json.is_ascii());
+        assert_eq!(first.dag_digest, second.dag_digest);
+        assert_ne!(first.dag_digest, 0);
+        assert_eq!(first.far_field_kv_cache_bytes, 0);
+        assert!(first.skinned_envelopes_sound);
+        assert!(first.pool_stats.conservation_ok);
+
+        let dag = small_dag(24, 24);
+        let cam = CameraView::default();
+        let cut_a = select_lod_cut(&dag, &cam, DEFAULT_MAX_SSE_PX).expect("cut a");
+        let cut_b = select_lod_cut(&dag, &cam, DEFAULT_MAX_SSE_PX).expect("cut b");
+        assert_eq!(cut_a.cut_digest, cut_b.cut_digest);
+        assert_eq!(
+            serde_json::to_string(&cut_a).expect("ser cut a"),
+            serde_json::to_string(&cut_b).expect("ser cut b")
+        );
     }
 }

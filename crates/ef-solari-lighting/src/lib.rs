@@ -6,9 +6,21 @@
 pub mod dlss5_neural_policy;
 pub mod dual_tlas;
 pub mod envmap_cdf;
+#[cfg(feature = "solari-live")]
+pub mod live;
+pub mod planetary_presets;
 pub mod policy;
 pub mod psr_materials;
 pub mod vrpt_clusters;
+
+#[cfg(feature = "solari-live")]
+pub use live::{
+    ActivePlanetarySolariPreset, EfSolariLivePlugin, SolariCapabilityReport, SolariFallbackMode,
+    SolariLiveConfig, SwitchPlanetarySolariPreset, apply_planetary_solari_preset_system,
+    build_directional_light_from_preset, build_global_ambient_light_from_preset,
+    build_solari_lighting_component, inspect_solari_wgpu_support, is_mesh_solari_raytracing_ready,
+    prepare_solari_camera_components, required_solari_wgpu_features, spawn_raytracing_mesh_3d,
+};
 
 use ef_cloth_hair_sim::HosieryPreset;
 use ef_render_viewport_plan::PlatformRenderTarget;
@@ -26,13 +38,18 @@ pub use dlss5_neural_policy::{
     select_solari_fallback_mode_pure, validate_dlss5_policy_scalars_pure,
     validate_semantic_class_id, validate_solari_dlss5_policy,
 };
-
 pub use dual_tlas::{
     DualTlasArena, DualTlasBudgetAudit, TLAS_ALIGNMENT_BYTES, TlasFrameSlot,
     UPSTREAM_TLAS_INSTANCE_ENTRY_BYTES, UpstreamHookDescriptor, UpstreamSolariHookKind,
 };
 pub use envmap_cdf::{
     EnvMapCdf2D, EnvMapSample, PlanetaryArena, PlanetaryLightingPreset, planetary_lighting_preset,
+};
+pub use planetary_presets::{
+    DestinationSolariPreset, ExposureContrastBounds, HosierySheenMode, PlanetaryDestination,
+    SheenMaterialFlags, all_destination_solari_presets, apply_reduced_motion_calm_lock,
+    destination_preset_to_bevy_lights, destination_solari_preset, destination_solari_preset_digest,
+    route_destination_sheen_psr, validate_destination_solari_preset,
 };
 pub use policy::{
     DEFAULT_MANY_LIGHT_THRESHOLD, DEFAULT_PRIMARY_VERTEX_ROUGHNESS_MIN, DIELECTRIC_SPECULAR_FLOOR,
@@ -832,5 +849,105 @@ mod tests {
         let cdf_json = serde_json::to_string(&cdf).expect("serialize cdf");
         let cdf_decoded: EnvMapCdf2D = serde_json::from_str(&cdf_json).expect("deserialize cdf");
         assert_eq!(cdf, cdf_decoded);
+    }
+
+    #[test]
+    fn diagnostics_labels_and_errors_are_ascii_safe() {
+        for policy in [
+            SolariRestirPolicy::OffWithDlssRr45,
+            SolariRestirPolicy::UnifiedOptIn,
+            SolariRestirPolicy::DisabledMobileWebGpu,
+        ] {
+            let label = policy.label();
+            assert!(!label.is_empty() && label.is_ascii());
+        }
+        for arena in PlanetaryArena::ALL {
+            let label = arena.label();
+            assert!(!label.is_empty() && label.is_ascii());
+        }
+        for class in [
+            PsrMaterialClass::Metal,
+            PsrMaterialClass::Dielectric,
+            PsrMaterialClass::HolographicCardFoil,
+            PsrMaterialClass::AlphaMaskedSheerHosiery,
+            PsrMaterialClass::RefractiveFishnetHosiery,
+        ] {
+            let label = class.label();
+            assert!(!label.is_empty() && label.is_ascii());
+        }
+        for active in [false, true] {
+            for hook in DualTlasArena::upstream_hooks(active) {
+                assert!(!hook.pass_name.is_empty() && hook.pass_name.is_ascii());
+            }
+        }
+
+        let errors = [
+            SolariError::SpatialRadiusHalvingBanned,
+            SolariError::InvalidPolicy("invalid policy"),
+            SolariError::NonFiniteOrOutOfRange("roughness"),
+            SolariError::TlasCapacityExceeded {
+                requested_instances: 65,
+                max_instances: 64,
+            },
+            SolariError::TlasLeakDetected { leaked_bytes: 128 },
+            SolariError::InvalidGuideBuffer("missing depth"),
+            SolariError::InvalidCdfInput("zero dims"),
+            SolariError::CdfNormalizationFailed("sum mismatch"),
+            SolariError::InvalidVrptBudget("empty tiles"),
+            SolariError::ArithmeticOverflow("tlas bytes"),
+        ];
+        for err in errors {
+            let msg = err.to_string();
+            assert!(msg.is_ascii(), "non-ASCII SolariError message: {msg}");
+        }
+    }
+
+    #[test]
+    fn showcase_snapshot_preserves_dlss_rr_default_off_and_hosiery_psr_invariants() {
+        let first = run_solari_lighting_showcase();
+        let second = run_solari_lighting_showcase();
+        let first_json = serde_json::to_string(&first).expect("serialize first showcase");
+        let second_json = serde_json::to_string(&second).expect("serialize second showcase");
+        assert_eq!(first_json, second_json);
+        assert!(first_json.is_ascii());
+        assert_eq!(first.report_digest, second.report_digest);
+
+        let desktop = &first.viewport_mappings[0];
+        assert_eq!(desktop.target, PlatformRenderTarget::DesktopHardwareRt);
+        assert!(desktop.policy.dlss_rr_45_active);
+        assert_eq!(
+            desktop.policy.restir_policy,
+            SolariRestirPolicy::OffWithDlssRr45
+        );
+        assert_eq!(desktop.policy.unified_reservoir_bytes, 0);
+        assert!(!desktop.policy.allow_spatial_radius_halving);
+
+        let catalog = canonical_psr_catalog().expect("canonical psr catalog");
+        let catalog_json = serde_json::to_string(&catalog).expect("serialize psr catalog");
+        assert!(catalog_json.is_ascii());
+        for preset in HosieryPreset::ALL {
+            let rule = catalog
+                .iter()
+                .find(|r| r.source_hosiery_preset == Some(preset))
+                .expect("hosiery preset present in catalog");
+            assert!(rule.requires_any_hit_shader);
+            match preset {
+                HosieryPreset::FishnetFine
+                | HosieryPreset::FishnetWide
+                | HosieryPreset::LaceGarterTrim => {
+                    assert_eq!(
+                        rule.material_class,
+                        PsrMaterialClass::RefractiveFishnetHosiery
+                    );
+                    assert_eq!(rule.action, RayRoutingAction::RefractiveContinue);
+                }
+                _ => {
+                    assert_eq!(
+                        rule.material_class,
+                        PsrMaterialClass::AlphaMaskedSheerHosiery
+                    );
+                }
+            }
+        }
     }
 }

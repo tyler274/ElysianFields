@@ -8,7 +8,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_render",
+    "bevy_solari",
+    "zstd_rust",
+] }
 ef-asset-baker.workspace = true
 ef-cloth-hair-sim.workspace = true
 ef-render-pathtrace.workspace = true
@@ -17,3 +30,4 @@ ef-viewport-wgpu-bridge.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }

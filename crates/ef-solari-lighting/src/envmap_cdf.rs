@@ -426,6 +426,12 @@ impl EnvMapCdf2D {
                 "total weighted luminance must be strictly positive",
             ));
         }
+        let total_luminance = grand_total as f32;
+        if !total_luminance.is_finite() || total_luminance <= 0.0 {
+            return Err(SolariError::InvalidCdfInput(
+                "total weighted luminance must fit in finite positive f32",
+            ));
+        }
 
         let mut marginal_cdf = Vec::with_capacity(height);
         let mut conditional_cdfs = Vec::with_capacity(expected_len);
@@ -466,7 +472,7 @@ impl EnvMapCdf2D {
             marginal_cdf,
             conditional_cdfs,
             pdf_table,
-            total_luminance: grand_total as f32,
+            total_luminance,
             atmosphere_inner_radius_m: preset.atmosphere.inner_radius,
             atmosphere_outer_radius_m: preset.atmosphere.outer_radius,
             envmap_intensity: preset.environment_map.intensity,
@@ -531,6 +537,23 @@ impl EnvMapCdf2D {
         if !v.is_finite() || !(0.0..=1.0).contains(&v) {
             return Err(SolariError::NonFiniteOrOutOfRange("sample v"));
         }
+        if self.width == 0 || self.height == 0 {
+            return Err(SolariError::CdfNormalizationFailed(
+                "CDF dimensions must be non-zero",
+            ));
+        }
+        let expected = self
+            .width
+            .checked_mul(self.height)
+            .ok_or(SolariError::ArithmeticOverflow("envmap texel count"))?;
+        if self.marginal_cdf.len() != self.height
+            || self.conditional_cdfs.len() != expected
+            || self.pdf_table.len() != expected
+        {
+            return Err(SolariError::CdfNormalizationFailed(
+                "CDF table length mismatch",
+            ));
+        }
 
         let texel_y = binary_search_cdf(&self.marginal_cdf, v);
         let row_start = texel_y * self.width;
@@ -552,12 +575,20 @@ impl EnvMapCdf2D {
         if !tolerance.is_finite() || tolerance <= 0.0 {
             return Err(SolariError::InvalidCdfInput("tolerance must be positive"));
         }
+        if self.width == 0 || self.height == 0 {
+            return Err(SolariError::CdfNormalizationFailed(
+                "CDF dimensions must be non-zero",
+            ));
+        }
         if self.marginal_cdf.len() != self.height {
             return Err(SolariError::CdfNormalizationFailed(
                 "marginal_cdf length mismatch",
             ));
         }
-        let expected = self.width * self.height;
+        let expected = self
+            .width
+            .checked_mul(self.height)
+            .ok_or(SolariError::ArithmeticOverflow("envmap texel count"))?;
         if self.conditional_cdfs.len() != expected || self.pdf_table.len() != expected {
             return Err(SolariError::CdfNormalizationFailed(
                 "conditional or pdf table length mismatch",

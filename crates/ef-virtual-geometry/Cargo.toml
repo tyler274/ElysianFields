@@ -8,7 +8,19 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+meshlet-live = [
+    "dep:bevy",
+    "bevy/bevy_pbr",
+    "bevy/meshlet",
+    "bevy/bevy_render",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_asset",
+]
+
 [dependencies]
+bevy = { workspace = true, optional = true }
 ef-gpu-arena-verifier.workspace = true
 ef-neural-render-frontier.workspace = true
 ef-render-pathtrace.workspace = true
@@ -16,3 +28,4 @@ ef-shader-lab.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }

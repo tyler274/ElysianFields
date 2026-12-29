@@ -3,6 +3,7 @@
 //! Models compact view-dependent neural radiance evaluation for holographic card dioramas
 //! and distant planar backdrops without autoregressive history buffers.
 
+use ef_core::digest::{fnv1a_64, fnv1a_64_update};
 use serde::{Deserialize, Serialize};
 
 use crate::FrontierError;
@@ -16,8 +17,6 @@ pub const DVSM_MAX_HIDDEN_DIM: usize = 128;
 /// Hard upper bound on fast-weight MLP depth.
 pub const DVSM_MAX_LAYERS: usize = 8;
 
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
 const EPS_DIR: f32 = 1.0e-6;
 
 /// Configuration for a zero-KV-cache `TTB-DVSM` fast-weight MLP.
@@ -158,7 +157,7 @@ impl BakedFastWeightMlp {
             ));
         }
 
-        let mut rng_state = seed ^ fnv1a_bytes(scene_id.as_bytes());
+        let mut rng_state = seed ^ fnv1a_64(scene_id.as_bytes());
         let mut layers = Vec::with_capacity(config.layer_count);
 
         for layer_idx in 0..config.layer_count {
@@ -366,11 +365,10 @@ fn sigmoid(x: f32) -> f32 {
 }
 
 fn next_u64(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    let mut rng = ef_core::prng::SplitMix64::new(*state);
+    let value = rng.next_u64();
+    *state = rng.state();
+    value
 }
 
 fn next_signed_f32(state: &mut u64) -> f32 {
@@ -378,38 +376,23 @@ fn next_signed_f32(state: &mut u64) -> f32 {
     unit * 2.0 - 1.0
 }
 
-fn fnv1a_bytes(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
-}
-
 fn compute_mlp_digest(
     config: &DvsmFastWeightConfig,
     scene_id: &str,
     layers: &[FastWeightLayer],
 ) -> u64 {
-    let mut hash = fnv1a_bytes(scene_id.as_bytes());
+    let mut hash = fnv1a_64(scene_id.as_bytes());
     for word in [
         config.hidden_dim as u64,
         config.layer_count as u64,
         config.kv_cache_bytes as u64,
         u64::from(config.max_radiance.to_bits()),
     ] {
-        for b in word.to_le_bytes() {
-            hash ^= u64::from(b);
-            hash = hash.wrapping_mul(FNV_PRIME);
-        }
+        hash = fnv1a_64_update(hash, &word.to_le_bytes());
     }
     for layer in layers {
         for val in layer.weights.iter().chain(layer.bias.iter()) {
-            for b in val.to_bits().to_le_bytes() {
-                hash ^= u64::from(b);
-                hash = hash.wrapping_mul(FNV_PRIME);
-            }
+            hash = fnv1a_64_update(hash, &val.to_bits().to_le_bytes());
         }
     }
     hash

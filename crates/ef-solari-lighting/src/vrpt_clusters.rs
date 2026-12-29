@@ -82,7 +82,12 @@ pub fn score_skinned_cluster_priorities(
         let dy = cluster.envelope_bounds.center[1] - camera.position[1];
         let dz = cluster.envelope_bounds.center[2] - camera.position[2];
         let dist = (dx * dx + dy * dy + dz * dz).sqrt().max(0.25);
-        let projected_weight = (cluster.envelope_bounds.radius / dist).clamp(0.05, 4.0);
+        let raw_weight = cluster.envelope_bounds.radius / dist;
+        let projected_weight = if raw_weight.is_finite() {
+            raw_weight.clamp(0.05, 4.0)
+        } else {
+            0.05
+        };
         let bone_factor = 1.0 + (cluster.bone_palette.len() as f32) * 0.08;
         scores.push((cluster.cluster_id, projected_weight * bone_factor));
     }
@@ -128,16 +133,25 @@ pub fn allocate_vrpt_ray_budget(
                 "tile skinned_cluster_priority",
             ));
         }
-        let edge_boost = if tile.silhouette_edge { 1.65 } else { 1.0 };
-        let light_boost = 1.0 + ((1.0 + tile.cluster_light_count as f32).ln() * 0.25);
-        let skin_boost = 1.0 + tile.skinned_cluster_priority * 0.45;
-        let base_signal = 0.20 + tile.variance * 4.0;
+        let edge_boost = if tile.silhouette_edge {
+            1.65_f64
+        } else {
+            1.0_f64
+        };
+        let light_boost = 1.0_f64 + ((1.0_f64 + f64::from(tile.cluster_light_count)).ln() * 0.25);
+        let skin_boost = 1.0_f64 + f64::from(tile.skinned_cluster_priority) * 0.45;
+        let base_signal = 0.20_f64 + f64::from(tile.variance) * 4.0_f64;
         let score = base_signal
             * edge_boost
             * light_boost
             * skin_boost
-            * tile.material_class.vrpt_priority_weight();
-        scores.push(score.max(1.0e-4) as f64);
+            * f64::from(tile.material_class.vrpt_priority_weight());
+        let clamped_score = if score.is_finite() {
+            score.clamp(1.0e-4, 1.0e12)
+        } else {
+            1.0e12
+        };
+        scores.push(clamped_score);
     }
 
     let mut rays = vec![min_rays_per_tile; tiles.len()];

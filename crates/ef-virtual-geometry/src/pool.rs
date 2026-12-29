@@ -173,7 +173,10 @@ impl ClusterResidencyPool {
             return Err(VirtualGeometryError::PoolOffsetOverflow);
         }
 
-        let page_index = (arena_handle.byte_offset / CLUSTER_PAGE_BYTES) as u32;
+        let Ok(page_index) = u32::try_from(arena_handle.byte_offset / CLUSTER_PAGE_BYTES) else {
+            self.arena.free(arena_handle)?;
+            return Err(VirtualGeometryError::PoolOffsetOverflow);
+        };
         if page_index as usize >= self.page_capacity || self.pages[page_index as usize].is_some() {
             self.arena.free(arena_handle)?;
             return Err(VirtualGeometryError::PoolInvariant(

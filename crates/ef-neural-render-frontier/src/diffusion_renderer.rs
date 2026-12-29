@@ -11,8 +11,7 @@ use crate::FrontierError;
 /// Current serialized schema version for [`DiffusionRelightManifest`].
 pub const DIFFUSION_MANIFEST_SCHEMA_VERSION: u32 = 1;
 
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
+const FNV_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 const EPS_DIR: f32 = 1.0e-6;
 
 /// Required intrinsic G-buffer channels decomposed by inverse rendering.
@@ -275,9 +274,9 @@ impl ForwardRelightPass {
         let len_sq = self.key_light_dir[0] * self.key_light_dir[0]
             + self.key_light_dir[1] * self.key_light_dir[1]
             + self.key_light_dir[2] * self.key_light_dir[2];
-        if len_sq <= EPS_DIR * EPS_DIR {
+        if !len_sq.is_finite() || len_sq <= EPS_DIR * EPS_DIR {
             return Err(FrontierError::InvalidManifest(
-                "forward relight key_light_dir must be non-zero",
+                "forward relight key_light_dir must be finite and non-zero",
             ));
         }
         if self
@@ -428,12 +427,8 @@ impl DiffusionRelightManifest {
     }
 }
 
-fn mix_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
+fn mix_bytes(hash: u64, bytes: &[u8]) -> u64 {
+    ef_core::digest::fnv1a_64_update(hash, bytes)
 }
 
 fn mix_u64(hash: u64, value: u64) -> u64 {

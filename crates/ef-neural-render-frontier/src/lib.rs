@@ -4,11 +4,21 @@
 //! hosiery-cord primitives, cooperative-vector (`8DNA`) neural BRDF MLPs, and multi-layer
 //! reservoir splatting thresholds.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod coop_vec_mlp;
 pub mod diffusion_renderer;
 pub mod dlss5_semantic_adapter;
 pub mod dvsm;
 pub mod lss;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    NeuralFrontierBackendMode, NeuralFrontierCapabilityResource, NeuralFrontierSystemSet,
+    NeuralRenderFrontierBevyPlugin, UpdateNeuralFrontierConfigCommand,
+    ValidateDiffusionManifestCommand, build_neural_solari_lighting,
+    evaluate_frontier_solari_bridge, required_frontier_solari_features,
+};
 
 use ef_cloth_hair_sim::{
     HairNode, HairStrand, HairSupportZone, HosieryPreset, SimulationArenaBudget,

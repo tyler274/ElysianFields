@@ -14,8 +14,7 @@ pub const COOP_VEC_TILE_WIDTH: usize = 8;
 pub const COOP_VEC_INPUT_DIM: usize = 8;
 
 const EPS_LEN: f32 = 1.0e-6;
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
+const FNV_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Supported material archetypes for compact cooperative-vector neural BRDF inference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -137,11 +136,8 @@ impl CoopVecBrdfMlp {
         seed_tag: u64,
     ) -> Self {
         let hidden_dim = COOP_VEC_TILE_WIDTH;
-        let mut state = FNV_OFFSET_BASIS ^ seed_tag;
-        for byte in material.label().as_bytes() {
-            state ^= u64::from(*byte);
-            state = state.wrapping_mul(FNV_PRIME);
-        }
+        let state_init = FNV_OFFSET_BASIS ^ seed_tag;
+        let mut state = ef_core::digest::fnv1a_64_update(state_init, material.label().as_bytes());
 
         let mut w0 = Vec::with_capacity(hidden_dim * COOP_VEC_INPUT_DIM);
         for _ in 0..(hidden_dim * COOP_VEC_INPUT_DIM) {
@@ -189,9 +185,21 @@ impl CoopVecBrdfMlp {
                 "coop-vec BRDF hidden_dim must be a positive multiple of 8",
             ));
         }
-        if self.w0.len() != self.hidden_dim * self.input_dim
+        let expected_w0 =
+            self.hidden_dim
+                .checked_mul(self.input_dim)
+                .ok_or(FrontierError::InvalidConfig(
+                    "coop-vec BRDF hidden_dim * input_dim overflow",
+                ))?;
+        let expected_w1 = self
+            .hidden_dim
+            .checked_mul(3)
+            .ok_or(FrontierError::InvalidConfig(
+                "coop-vec BRDF 3 * hidden_dim overflow",
+            ))?;
+        if self.w0.len() != expected_w0
             || self.b0.len() != self.hidden_dim
-            || self.w1.len() != 3 * self.hidden_dim
+            || self.w1.len() != expected_w1
             || self.b1.len() != 3
         {
             return Err(FrontierError::InvalidConfig(
@@ -494,11 +502,8 @@ fn sigmoid(x: f32) -> f32 {
 }
 
 fn next_signed_f32(state: &mut u64) -> f32 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^= z >> 31;
-    let unit = ((z >> 40) as u32) as f32 / ((1u32 << 24) as f32);
-    unit * 2.0 - 1.0
+    let mut rng = ef_core::prng::SplitMix64::new(*state);
+    let value = rng.next_f32_signed();
+    *state = rng.state();
+    value
 }

@@ -189,11 +189,10 @@ pub fn build_far_field_plan(
             }
             FarFieldMode::VoxelProxy => {
                 voxel_count += 1;
-                let inv = 1.0 / threshold.voxel_cell_size;
                 let cell_origin = [
-                    (cluster.bounds.center[0] * inv).floor() as i32,
-                    (cluster.bounds.center[1] * inv).floor() as i32,
-                    (cluster.bounds.center[2] * inv).floor() as i32,
+                    finite_voxel_coord(cluster.bounds.center[0], threshold.voxel_cell_size),
+                    finite_voxel_coord(cluster.bounds.center[1], threshold.voxel_cell_size),
+                    finite_voxel_coord(cluster.bounds.center[2], threshold.voxel_cell_size),
                 ];
                 (
                     Some(VoxelProxyDescriptor {
@@ -254,4 +253,18 @@ pub fn build_far_field_plan(
         kv_cache_bytes: 0,
         assignments,
     })
+}
+
+fn finite_voxel_coord(coord: f32, cell_size: f32) -> i32 {
+    if !coord.is_finite() || !cell_size.is_finite() || cell_size <= 0.0 {
+        return 0;
+    }
+    let scaled = coord / cell_size;
+    if scaled.is_finite() {
+        scaled.floor().clamp(i32::MIN as f32, i32::MAX as f32) as i32
+    } else if scaled.is_sign_negative() {
+        i32::MIN
+    } else {
+        i32::MAX
+    }
 }

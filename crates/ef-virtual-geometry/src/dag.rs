@@ -1,5 +1,6 @@
 //! Hierarchical meshlet DAG builder with cluster bounds, normal cones, and monotonic error.
 
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
 use ef_render_pathtrace::{Aabb, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -15,8 +16,6 @@ pub const MAX_DAG_LEVELS: usize = 16;
 const GROUP_FAN_IN: usize = 4;
 const EPS: f32 = 1.0e-6;
 const CONE_UNCULLABLE_CUTOFF: f32 = 1.0;
-const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01B3;
 
 /// Bounding sphere enclosing a cluster or cluster group in object/world space.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -398,40 +397,32 @@ fn quantize_coord(v: f32, lo: f32, hi: f32) -> u32 {
     (t * ((1_u32 << 20) as f32)) as u32
 }
 
-fn fnv1a_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
-}
-
 fn compute_dag_digest(clusters: &[ClusterNode], level_count: u32) -> u64 {
-    let mut h = FNV_OFFSET_BASIS;
-    h = fnv1a_bytes(h, &level_count.to_le_bytes());
-    h = fnv1a_bytes(h, &(clusters.len() as u64).to_le_bytes());
+    let mut h = FNV1A_OFFSET_BASIS_64;
+    h = fnv1a_64_update(h, &level_count.to_le_bytes());
+    h = fnv1a_64_update(h, &(clusters.len() as u64).to_le_bytes());
     for c in clusters {
-        h = fnv1a_bytes(h, &c.id.to_le_bytes());
-        h = fnv1a_bytes(h, &c.lod_level.to_le_bytes());
-        h = fnv1a_bytes(h, &c.group_id.to_le_bytes());
-        h = fnv1a_bytes(h, &c.triangle_count.to_le_bytes());
-        h = fnv1a_bytes(h, &[u8::from(c.is_tail_cluster)]);
+        h = fnv1a_64_update(h, &c.id.to_le_bytes());
+        h = fnv1a_64_update(h, &c.lod_level.to_le_bytes());
+        h = fnv1a_64_update(h, &c.group_id.to_le_bytes());
+        h = fnv1a_64_update(h, &c.triangle_count.to_le_bytes());
+        h = fnv1a_64_update(h, &[u8::from(c.is_tail_cluster)]);
         for v in c.bounds.center {
-            h = fnv1a_bytes(h, &v.to_bits().to_le_bytes());
+            h = fnv1a_64_update(h, &v.to_bits().to_le_bytes());
         }
-        h = fnv1a_bytes(h, &c.bounds.radius.to_bits().to_le_bytes());
-        h = fnv1a_bytes(h, &c.error.to_bits().to_le_bytes());
+        h = fnv1a_64_update(h, &c.bounds.radius.to_bits().to_le_bytes());
+        h = fnv1a_64_update(h, &c.error.to_bits().to_le_bytes());
         match c.parent_error {
             Some(pe) => {
-                h = fnv1a_bytes(h, &[1]);
-                h = fnv1a_bytes(h, &pe.to_bits().to_le_bytes());
+                h = fnv1a_64_update(h, &[1]);
+                h = fnv1a_64_update(h, &pe.to_bits().to_le_bytes());
             }
             None => {
-                h = fnv1a_bytes(h, &[0]);
+                h = fnv1a_64_update(h, &[0]);
             }
         }
         for &child in &c.child_ids {
-            h = fnv1a_bytes(h, &child.to_le_bytes());
+            h = fnv1a_64_update(h, &child.to_le_bytes());
         }
     }
     h

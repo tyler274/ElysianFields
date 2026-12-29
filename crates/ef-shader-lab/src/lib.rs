@@ -2,9 +2,18 @@
 //! WGSL shader validation, resource reflection, ABI checking, and multi-backend
 //! cross-compilation (`WGSL`, `SPIR-V`, `MSL`) powered by `naga 30.0.2`.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod catalog;
 pub mod dlss5_neural_pt;
 pub mod reflector;
+pub mod wesl_pipeline;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    RegisterCustomWgslCommand, ShaderLabBevyPlugin, ShaderLabCatalogResource, ShaderLabSystemSet,
+    build_bevy_shader,
+};
 
 pub use catalog::{
     BVH_PATHTRACE_INLINE_WGSL, CARD_FOIL_TABLETOP_WGSL, CLOTH_HAIR_COMPUTE_SHADERS,
@@ -29,6 +38,12 @@ pub use reflector::{
     CompiledShaderArtifact, ReflectedBinding, ReflectedStructLayout, ReflectedStructMember,
     ShaderLabError, ShaderTargetBackend, ShaderValidationReport, cross_compile_wgsl,
     reflect_struct_layout, validate_and_reflect_wgsl,
+};
+pub use wesl_pipeline::{
+    WESL_CARD_FOIL_TABLETOP, WESL_COMMON_MATH, WESL_GPU_ECS_SWARM_STEP, WESL_HOLOGRAM_AVATAR,
+    WESL_HOSIERY_ANISOTROPIC, WESL_PBR_SHEEN, WeslCompileOptions, WeslCompiledShader, WeslError,
+    WeslFeatureFlags, WeslModuleId, WeslPermutationReport, WeslSuiteReport, compile_wesl_module,
+    compile_wesl_source, validate_all_wesl_permutations, verify_wesl_syntax_hygiene,
 };
 
 #[cfg(test)]
