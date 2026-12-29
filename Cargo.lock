@@ -4334,6 +4334,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-lapidary-bevy-ui"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy-gemcut-core",
+ "bevy-kinetic-ui",
+ "bevy-wesl-gemstone",
+ "ef-lapidary-extraction",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-lapidary-extraction"
 version = "0.1.0"
 dependencies = [

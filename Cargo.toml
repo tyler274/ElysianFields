@@ -233,6 +233,7 @@ members = [
     "crates/bevy-binaural-dsp",
     "crates/ef-live-settings",
     "crates/ef-art-pipeline-manifest",
+    "crates/ef-lapidary-bevy-ui",
     "crates/ef-perf-bench-suite",
 ]
 
@@ -426,6 +427,7 @@ avian-avbd-cloth = { path = "crates/avian-avbd-cloth" }
 avian-fluid-sim = { path = "crates/avian-fluid-sim" }
 bevy-any-hair = { path = "crates/bevy-any-hair" }
 bevy-gemcut-core = { path = "crates/bevy-gemcut-core" }
+bevy-wesl-gemstone = { path = "crates/bevy-wesl-gemstone" }
 ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
 ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
 ef-gemology-catalog = { path = "crates/ef-gemology-catalog" }
