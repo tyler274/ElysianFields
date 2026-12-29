@@ -170,7 +170,7 @@ pub struct CastManifestEntry {
     pub design_prompt: String,
     /// Commercially cleared fallback voice UUID (`CANONICAL_NARRATOR_FALLBACK_ID`).
     pub fallback_voice_id: String,
-    /// Human-readable fallback voice label (e.g. `"Aha · Calibre narrator"`).
+    /// Human-readable fallback voice label (e.g. `"Aha | Calibre narrator"`).
     pub fallback_voice_name: String,
     /// Acting direction style note.
     pub style: String,
@@ -182,7 +182,7 @@ impl CastManifestEntry {
     /// Returns `true` if this speaker represents a non-commercial cloned voice.
     #[must_use]
     pub fn is_cloned_voice(&self) -> bool {
-        self.non_commercial_only || self.voice_type.eq_ignore_ascii_case("cloned")
+        self.non_commercial_only || self.voice_type.trim().eq_ignore_ascii_case("cloned")
     }
 
     /// Converts this record into an `ef_audio_director::AudioAssetLicense` for gate auditing.
@@ -997,7 +997,7 @@ pub fn parse_cast_manifest(raw: &str) -> Result<Vec<CastManifestEntry>, AudioPla
                 non_commercial_only: true,
                 design_prompt: String::new(),
                 fallback_voice_id: CANONICAL_NARRATOR_FALLBACK_ID.to_owned(),
-                fallback_voice_name: "Aha · Calibre narrator".to_owned(),
+                fallback_voice_name: "Aha \u{00B7} Calibre narrator".to_owned(),
                 style: String::new(),
                 avatar_path: None,
             });
@@ -1207,47 +1207,47 @@ bosses:
     narrative_trigger: The Antimatter Engine exposes its core and the Stellaron flares awake.
 "#;
 
-const EMBEDDED_PRONUNCIATION_YAML: &str = r#"schema_version: '1.0'
+const EMBEDDED_PRONUNCIATION_YAML: &str = "schema_version: '1.0'
 default_language: en
 entries:
 - term: Aeon
   respelling: Ee-on
-  ipa: /ˈiː.ɒn/
+  ipa: /\u{02C8}i\u{02D0}.\u{0252}n/
   omnivoice_phoneme: '[IY1 AA0 N]'
 - term: Akivili
   respelling: Ah-kee-vee-lee
-  ipa: /ˌɑː.kiˈviː.li/
+  ipa: /\u{02CC}\u{0251}\u{02D0}.ki\u{02C8}vi\u{02D0}.li/
   omnivoice_phoneme: '[AA0 K IY0 V IY1 L IY0]'
 - term: Qlipoth
   respelling: Klee-poth
-  ipa: /ˈkliː.pɒθ/
+  ipa: /\u{02C8}kli\u{02D0}.p\u{0252}\u{03B8}/
   omnivoice_phoneme: '[K L IY1 P AA0 TH]'
 - term: Stellaron
   respelling: Stel-uh-ron
-  ipa: /ˈstɛl.ə.rɒn/
+  ipa: /\u{02C8}st\u{025B}l.\u{0259}.r\u{0252}n/
   omnivoice_phoneme: '[S T EH1 L AH0 R AA0 N]'
 - term: Jarilo
   respelling: Jah-ree-loh
-  ipa: /dʒəˈriː.loʊ/
+  ipa: /d\u{0292}\u{0259}\u{02C8}ri\u{02D0}.lo\u{028A}/
   omnivoice_phoneme: '[JH AH0 R IY1 L OW0]'
 - term: Penacony
   respelling: Pen-uh-koh-nee
-  ipa: /pɛn.əˈkoʊ.ni/
+  ipa: /p\u{025B}n.\u{0259}\u{02C8}ko\u{028A}.ni/
   omnivoice_phoneme: '[P EH0 N AH0 K OW1 N IY0]'
-"#;
+";
 
-const EMBEDDED_CAST_MANIFEST_YAML: &str = r#"schema_version: '1.0'
+const EMBEDDED_CAST_MANIFEST_YAML: &str = "schema_version: '1.0'
 cast:
   narrator:
     id: narrator
-    canonical_name: Aha · Calibre narrator
+    canonical_name: Aha \u{00B7} Calibre narrator
     voice_id: 00613a3b-6460-4b4c-81df-13b06418310e
     style: wry cosmic storyteller narrator, clear resonant poise
     non_commercial_only: false
     voice_type: preset
     design_prompt: Warm resonant baritone-tenor cosmic storyteller with crisp diction and dry timing.
     fallback_voice_id: 00613a3b-6460-4b4c-81df-13b06418310e
-    fallback_voice_name: Aha · Calibre narrator
+    fallback_voice_name: Aha \u{00B7} Calibre narrator
   stelle:
     id: stelle
     canonical_name: Stelle
@@ -1257,7 +1257,7 @@ cast:
     voice_type: cloned
     design_prompt: Young adult woman in her early twenties, calm contralto-mezzo register, dry understated delivery.
     fallback_voice_id: 00613a3b-6460-4b4c-81df-13b06418310e
-    fallback_voice_name: Aha · Calibre narrator
+    fallback_voice_name: Aha \u{00B7} Calibre narrator
   dan_heng:
     id: dan_heng
     canonical_name: Dan Heng
@@ -1267,7 +1267,7 @@ cast:
     voice_type: cloned
     design_prompt: Composed young man, smooth low tenor-baritone, analytical and measured delivery.
     fallback_voice_id: 00613a3b-6460-4b4c-81df-13b06418310e
-    fallback_voice_name: Aha · Calibre narrator
+    fallback_voice_name: Aha \u{00B7} Calibre narrator
   march_7th:
     id: march_7th
     canonical_name: March 7th
@@ -1277,8 +1277,8 @@ cast:
     voice_type: cloned
     design_prompt: Young woman with bright mezzo-soprano timbre, animated natural rhythm, warm earnest tone.
     fallback_voice_id: 00613a3b-6460-4b4c-81df-13b06418310e
-    fallback_voice_name: Aha · Calibre narrator
-"#;
+    fallback_voice_name: Aha \u{00B7} Calibre narrator
+";
 
 const EMBEDDED_SAMPLE_ACT_JSON: &str = r#"{
   "schema_version": "1.0",

@@ -1,0 +1,20 @@
+[package]
+name = "ef-hsr-character-materials"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Game-side HoYoverse character material, garter-strap rigging, skindentation, soft-tissue jiggle, and abyssal-void preset registry keeping all character IP outside upstreamable physics and shader crates."
+
+[lints]
+workspace = true
+
+[dependencies]
+avian-avbd-cloth = { workspace = true }
+avian-fluid-sim = { workspace = true }
+bevy = { workspace = true, features = ["std"] }
+bevy-wesl-hosiery = { workspace = true }
+ef-hoyo-model-catalog = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

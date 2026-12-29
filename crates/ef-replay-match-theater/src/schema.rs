@@ -3,16 +3,25 @@
 //! Mirrors the `.efreplay` v1 format without pulling in native-only networking crates so
 //! replay loading, verification, and scrubbing run identically on desktop and `wasm32`.
 
-use ef_commander_live_session::{ClientCommand, CommanderLiveSession, SeatConfig};
+use ef_commander_deck_compiler::{
+    CardCatalogResolver, CompilerDeckInput, CompilerOptions, DeckCardInput, UnknownCardPolicy,
+    compile_commander_deck, load_payload_into_session,
+};
+use ef_commander_live_session::{ClientCommand, CommanderLiveSession, SeatConfig, SessionConfig};
 use ef_format_ruleset_engine::{
     FormatId, LobbyRulesetOverride, apply_ruleset_override, builtin_ruleset,
 };
+use ef_mtg_deckbuilder::{DeckEntry, DeckList};
 use ef_mtg_rules::{Phase, PlayerId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Current `.efreplay` JSONL schema version.
 pub const REPLAY_FORMAT_VERSION: u32 = 1;
+/// Maximum allowed `.efreplay` JSONL transcript size in bytes (`16 MiB`).
+pub const MAX_REPLAY_JSONL_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum allowed command records accepted in one `.efreplay` transcript.
+pub const MAX_REPLAY_COMMANDS: usize = 50_000;
 
 /// Errors produced while parsing, verifying, scrubbing, or rendering a replay transcript.
 #[derive(Debug, Error)]
@@ -136,6 +145,9 @@ pub struct ReplayHeader {
     pub starting_life: i32,
     /// Configured chess clock seconds per seat (`0` = disabled).
     pub chess_clock_secs: u64,
+    /// Optional custom submitted decks per seat (`(seat_index, deck_list)`) loaded at match start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_decks: Vec<(u8, DeckList)>,
 }
 
 /// One sequenced gameplay command recorded into `.efreplay` JSONL.
@@ -193,6 +205,12 @@ pub struct ParsedReplay {
 
 /// Parses and structurally validates a `.efreplay` JSONL transcript (without executing it).
 pub fn parse_efreplay_jsonl(jsonl: &str) -> Result<ParsedReplay, ReplayTheaterError> {
+    if jsonl.len() > MAX_REPLAY_JSONL_BYTES {
+        return Err(ReplayTheaterError::Structure(format!(
+            "replay JSONL exceeds maximum size ({} > {MAX_REPLAY_JSONL_BYTES} bytes)",
+            jsonl.len()
+        )));
+    }
     let mut header: Option<ReplayHeader> = None;
     let mut commands: Vec<ReplayCommandRecord> = Vec::new();
     let mut footer: Option<ReplayFooter> = None;
@@ -202,7 +220,7 @@ pub fn parse_efreplay_jsonl(jsonl: &str) -> Result<ParsedReplay, ReplayTheaterEr
         if trimmed.is_empty() {
             continue;
         }
-        let line_no = idx + 1;
+        let line_no = idx.saturating_add(1);
         let parsed: ReplayLine =
             serde_json::from_str(trimmed).map_err(|source| ReplayTheaterError::Json {
                 line: line_no,
@@ -232,6 +250,11 @@ pub fn parse_efreplay_jsonl(jsonl: &str) -> Result<ParsedReplay, ReplayTheaterEr
                     return Err(ReplayTheaterError::Structure(
                         "command record appeared after footer".to_owned(),
                     ));
+                }
+                if commands.len() >= MAX_REPLAY_COMMANDS {
+                    return Err(ReplayTheaterError::Structure(format!(
+                        "replay exceeds maximum command count ({MAX_REPLAY_COMMANDS})"
+                    )));
                 }
                 commands.push(c);
             }
@@ -335,4 +358,95 @@ pub fn apply_starting_life(session: &mut CommanderLiveSession, starting_life: i3
             pstate.life = starting_life;
         }
     }
+}
+
+/// Derives the deterministic per-seat RNG seed used when instantiating a custom deck.
+///
+/// Mirrors `ef-commander-dedicated-server`'s `custom_deck_seat_seed` so custom-deck
+/// `.efreplay` exports reconstruct bit-identically inside [`crate::ReplayTheaterPlayer`].
+const fn custom_deck_seat_seed(match_seed: u64, seat_idx: u8) -> u64 {
+    match_seed.wrapping_add(
+        (seat_idx as u64)
+            .wrapping_add(1)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15),
+    )
+}
+
+fn deck_list_to_compiler_input(
+    deck: &DeckList,
+    format: FormatId,
+    rule0_override: &LobbyRulesetOverride,
+) -> CompilerDeckInput {
+    let map_entries = |entries: &[DeckEntry]| -> Vec<DeckCardInput> {
+        entries
+            .iter()
+            .map(|entry| {
+                DeckCardInput::new(entry.quantity, entry.name.clone())
+                    .with_printing(entry.set_code.clone(), entry.collector_number.clone())
+            })
+            .collect()
+    };
+
+    let deck_name = deck
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Custom Submitted Deck")
+        .to_owned();
+
+    CompilerDeckInput {
+        deck_name,
+        commanders: map_entries(&deck.commander),
+        companions: map_entries(&deck.companion),
+        mainboard: map_entries(&deck.deck),
+        sideboard: map_entries(&deck.sideboard),
+        format: Some(format),
+        ruleset_override: Some(rule0_override.clone()),
+    }
+}
+
+/// Initializes a replay session from `header`, applying Rule-0 starting life and loading
+/// any custom submitted decks in the exact deterministic order used by the dedicated server.
+pub(crate) fn init_replay_session(
+    header: &ReplayHeader,
+) -> Result<CommanderLiveSession, ReplayTheaterError> {
+    let mut session =
+        CommanderLiveSession::new(SessionConfig::new(header.seed, header.seats.clone()))
+            .map_err(|err| ReplayTheaterError::SessionInit(err.to_string()))?;
+    apply_starting_life(&mut session, header.starting_life);
+
+    if !header.custom_decks.is_empty() {
+        let resolver = CardCatalogResolver::default_offline();
+        let options = CompilerOptions {
+            unknown_card_policy: UnknownCardPolicy::Strict,
+            admin_seat: 0,
+            actor_seat: 0,
+            ..CompilerOptions::default()
+        };
+        for (seat_idx, custom_deck) in &header.custom_decks {
+            let input =
+                deck_list_to_compiler_input(custom_deck, header.format, &header.rule0_override);
+            let compiled = compile_commander_deck(&input, &resolver, &options).map_err(|err| {
+                ReplayTheaterError::SessionInit(format!(
+                    "seat {seat_idx} custom deck compile failed: {err}"
+                ))
+            })?;
+            let payload = compiled.to_deck_payload();
+            let seat_seed = custom_deck_seat_seed(header.seed, *seat_idx);
+            let _commanders = load_payload_into_session(
+                &payload,
+                &mut session,
+                PlayerId(u32::from(*seat_idx)),
+                seat_seed,
+            )
+            .map_err(|err| {
+                ReplayTheaterError::SessionInit(format!(
+                    "seat {seat_idx} custom deck instantiation failed: {err}"
+                ))
+            })?;
+        }
+    }
+
+    Ok(session)
 }

@@ -291,10 +291,11 @@ pub struct DynamicIntensityTransition {
     pub narrator_cue: Option<AhaNarratorCueHook>,
 }
 
-/// Checks that `text` is pure ASCII and free of the early-volume forbidden narrator name.
+/// Checks that `text` is printable ASCII (no control chars) and free of the
+/// early-volume forbidden narrator name.
 #[must_use]
 pub fn is_spoiler_safe_ascii(text: &str) -> bool {
-    if !text.is_ascii() {
+    if !text.is_ascii() || text.bytes().any(|b| b.is_ascii_control()) {
         return false;
     }
     let forbidden = String::from_utf8(vec![b'n', b'i', b'h', b'i', b'l', b'u', b'x'])

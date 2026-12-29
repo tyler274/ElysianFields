@@ -8,7 +8,6 @@ use ef_audio_director::{
     AudioBus, CombatMusicDirector, DEFAULT_DUCK_ATTENUATION_DB, MixerState, MusicCueEvent,
     MusicState, WorldAlbum, db_to_linear,
 };
-use ef_stage3d_theater_player::{FNV1A_OFFSET_BASIS, FNV1A_PRIME};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AudioPlaybackError;
@@ -21,6 +20,8 @@ pub const DEFAULT_CHANNELS: u16 = 2;
 pub const DEFAULT_BITS_PER_SAMPLE: u16 = 16;
 /// Standard RIFF/WAVE PCM header length in bytes.
 pub const WAV_HEADER_BYTES: usize = 44;
+/// Maximum permitted boss-phase mix duration in milliseconds (5 minutes).
+pub const MAX_MIX_DURATION_MS: u32 = 300_000;
 
 /// A scheduled dialogue/narration window that triggers `-6.0 dB` music ducking.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -101,9 +102,12 @@ impl MixerRenderConfig {
                 ),
             });
         }
-        if self.total_duration_ms == 0 {
+        if self.total_duration_ms == 0 || self.total_duration_ms > MAX_MIX_DURATION_MS {
             return Err(AudioPlaybackError::InvalidMixerConfig {
-                reason: "total_duration_ms must be > 0".to_owned(),
+                reason: format!(
+                    "total_duration_ms ({}) out of [1, {MAX_MIX_DURATION_MS}]",
+                    self.total_duration_ms
+                ),
             });
         }
         if self.phase_transition_ms >= self.total_duration_ms {
@@ -127,6 +131,21 @@ impl MixerRenderConfig {
                 ),
             });
         }
+        for win in &self.dialogue_windows {
+            if !win.stereo_pan.is_finite() {
+                return Err(AudioPlaybackError::InvalidMixerConfig {
+                    reason: format!("dialogue cue `{}` has non-finite stereo_pan", win.cue_id),
+                });
+            }
+            if !win.fundamental_hz.is_finite() || win.fundamental_hz < 0.0 {
+                return Err(AudioPlaybackError::InvalidMixerConfig {
+                    reason: format!(
+                        "dialogue cue `{}` has invalid fundamental_hz ({})",
+                        win.cue_id, win.fundamental_hz
+                    ),
+                });
+            }
+        }
         Ok(())
     }
 }
@@ -138,7 +157,7 @@ pub struct MixMetrics {
     pub sample_rate_hz: u32,
     /// Number of stereo sample frames rendered.
     pub frame_count: usize,
-    /// Minimum linear ducking gain applied to the music bus (`≈ 0.5012` for `-6 dB`).
+    /// Minimum linear ducking gain applied to the music bus (`~ 0.5012` for `-6 dB`).
     pub ducking_gain_min: f32,
     /// Maximum linear ducking gain applied to the music bus (`1.0` when idle).
     pub ducking_gain_max: f32,
@@ -194,7 +213,7 @@ pub struct WavHeaderInfo {
 
 /// Computes equal-power crossfade gains `(phase1_gain, phase2_gain)` for normalized progress `t`.
 ///
-/// Always satisfies `phase1_gain^2 + phase2_gain^2 ≈ 1.0` for `t in [0.0, 1.0]`.
+/// Always satisfies `phase1_gain^2 + phase2_gain^2 ~ 1.0` for `t in [0.0, 1.0]`.
 #[must_use]
 pub fn equal_power_crossfade_gains(t: f32) -> (f32, f32) {
     let clamped = if t.is_finite() {
@@ -203,37 +222,14 @@ pub fn equal_power_crossfade_gains(t: f32) -> (f32, f32) {
         0.0
     };
     let angle = clamped * FRAC_PI_2;
-    (angle.cos(), angle.sin())
+    (angle.cos().clamp(0.0, 1.0), angle.sin().clamp(0.0, 1.0))
 }
 
-/// Soft-knee limiter preserving clean headroom strictly below `1.0` (`[-0.98, 0.98]`).
-#[must_use]
-pub fn soft_knee_limit(sample: f32) -> f32 {
-    if !sample.is_finite() {
-        return 0.0;
-    }
-    let threshold = 0.75_f32;
-    let abs = sample.abs();
-    if abs <= threshold {
-        sample
-    } else {
-        let sign = sample.signum();
-        let excess = abs - threshold;
-        let compressed = threshold + 0.23_f32 * (excess / (0.23_f32 + excess));
-        (sign * compressed).clamp(-0.98, 0.98)
-    }
-}
+/// Canonical soft-knee limiter re-exported from `ef-core`.
+pub use ef_core::pcm::soft_knee_limit;
 
-/// Computes a deterministic 64-bit FNV-1a checksum over an arbitrary byte slice.
-#[must_use]
-pub fn fnv1a_bytes(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64 as fnv1a_bytes;
 
 /// Renders a deterministic Boss Phase 1 -> Phase 2 stereo mix with equal-power crossfade,
 /// `ef_audio_director::MixerState` `-6 dB` dialogue ducking, soft-knee limiting, and RIFF/WAV export.
@@ -244,12 +240,21 @@ pub fn render_boss_phase_mix(
 
     let sample_rate = config.sample_rate_hz;
     let total_frames =
-        ((u64::from(config.total_duration_ms) * u64::from(sample_rate)) / 1_000) as usize;
+        usize::try_from((u64::from(config.total_duration_ms) * u64::from(sample_rate)) / 1_000)
+            .map_err(|err| AudioPlaybackError::InvalidMixerConfig {
+                reason: format!("mix frame count overflows platform usize: {err}"),
+            })?;
     let transition_start_frame =
-        ((u64::from(config.phase_transition_ms) * u64::from(sample_rate)) / 1_000) as usize;
-    let crossfade_frames = (((u64::from(config.crossfade_duration_ms) * u64::from(sample_rate))
-        / 1_000) as usize)
-        .max(1);
+        usize::try_from((u64::from(config.phase_transition_ms) * u64::from(sample_rate)) / 1_000)
+            .map_err(|err| AudioPlaybackError::InvalidMixerConfig {
+            reason: format!("phase transition frame index overflows platform usize: {err}"),
+        })?;
+    let crossfade_frames =
+        usize::try_from((u64::from(config.crossfade_duration_ms) * u64::from(sample_rate)) / 1_000)
+            .map_err(|err| AudioPlaybackError::InvalidMixerConfig {
+                reason: format!("crossfade frame count overflows platform usize: {err}"),
+            })?
+            .max(1);
     let transition_end_frame = transition_start_frame.saturating_add(crossfade_frames);
 
     let mut director =
@@ -353,13 +358,17 @@ pub fn render_boss_phase_mix(
         let limited_r = soft_knee_limit(right);
 
         for sample in [limited_l, limited_r] {
-            if !sample.is_finite() {
-                nan_or_inf_samples += 1;
-            } else if sample.abs() >= 1.0 {
-                clipped_samples += 1;
-            }
-            peak_amplitude = peak_amplitude.max(sample.abs());
-            let clamped = sample.clamp(-1.0, 1.0);
+            let finite_sample = if sample.is_finite() {
+                if sample.abs() >= 1.0 {
+                    clipped_samples = clipped_samples.saturating_add(1);
+                }
+                sample
+            } else {
+                nan_or_inf_samples = nan_or_inf_samples.saturating_add(1);
+                0.0
+            };
+            peak_amplitude = peak_amplitude.max(finite_sample.abs());
+            let clamped = finite_sample.clamp(-1.0, 1.0);
             pcm_f32.push(clamped);
             pcm_i16.push((clamped * f32::from(i16::MAX)).round() as i16);
         }
@@ -400,97 +409,21 @@ pub fn encode_wav_pcm_s16le(
     sample_rate_hz: u32,
     channels: u16,
 ) -> Result<Vec<u8>, AudioPlaybackError> {
-    if sample_rate_hz == 0 || channels == 0 {
-        return Err(AudioPlaybackError::InvalidWav {
-            reason: "sample_rate_hz and channels must be > 0".to_owned(),
-        });
-    }
-    if !samples.len().is_multiple_of(usize::from(channels)) {
-        return Err(AudioPlaybackError::InvalidWav {
-            reason: format!(
-                "interleaved sample count {} is not divisible by channel count {}",
-                samples.len(),
-                channels
-            ),
-        });
-    }
-    let data_len = samples
-        .len()
-        .checked_mul(2)
-        .ok_or_else(|| AudioPlaybackError::InvalidWav {
-            reason: "WAV data size overflow".to_owned(),
-        })?;
-    let data_len_u32 = u32::try_from(data_len).map_err(|err| AudioPlaybackError::InvalidWav {
-        reason: format!("WAV data size exceeds u32 RIFF limit: {err}"),
-    })?;
-    let riff_chunk_size =
-        36_u32
-            .checked_add(data_len_u32)
-            .ok_or_else(|| AudioPlaybackError::InvalidWav {
-                reason: "RIFF chunk size overflow".to_owned(),
-            })?;
-    let block_align = channels * (DEFAULT_BITS_PER_SAMPLE / 8);
-    let byte_rate = sample_rate_hz * u32::from(block_align);
-
-    let mut out = Vec::with_capacity(WAV_HEADER_BYTES + data_len);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&riff_chunk_size.to_le_bytes());
-    out.extend_from_slice(b"WAVE");
-    out.extend_from_slice(b"fmt ");
-    out.extend_from_slice(&16_u32.to_le_bytes());
-    out.extend_from_slice(&1_u16.to_le_bytes()); // PCM format
-    out.extend_from_slice(&channels.to_le_bytes());
-    out.extend_from_slice(&sample_rate_hz.to_le_bytes());
-    out.extend_from_slice(&byte_rate.to_le_bytes());
-    out.extend_from_slice(&block_align.to_le_bytes());
-    out.extend_from_slice(&DEFAULT_BITS_PER_SAMPLE.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_len_u32.to_le_bytes());
-    for sample in samples {
-        out.extend_from_slice(&sample.to_le_bytes());
-    }
-    Ok(out)
+    ef_core::pcm::wav_from_pcm_i16_le(samples, sample_rate_hz, channels).map_err(|err| {
+        AudioPlaybackError::InvalidWav {
+            reason: err.to_string(),
+        }
+    })
 }
 
 /// Parses and validates a standard 44-byte RIFF/WAVE PCM header.
 pub fn parse_and_verify_wav_header(wav_bytes: &[u8]) -> Result<WavHeaderInfo, AudioPlaybackError> {
-    if wav_bytes.len() < WAV_HEADER_BYTES {
-        return Err(AudioPlaybackError::InvalidWav {
-            reason: format!(
-                "buffer length {} is shorter than 44-byte RIFF/WAV header",
-                wav_bytes.len()
-            ),
-        });
-    }
-    if &wav_bytes[0..4] != b"RIFF" || &wav_bytes[8..12] != b"WAVE" {
-        return Err(AudioPlaybackError::InvalidWav {
-            reason: "missing RIFF/WAVE magic signature".to_owned(),
-        });
-    }
-    if &wav_bytes[12..16] != b"fmt " || &wav_bytes[36..40] != b"data" {
-        return Err(AudioPlaybackError::InvalidWav {
-            reason: "expected fmt and data chunks in canonical 44-byte layout".to_owned(),
-        });
-    }
-    let riff_size = u32::from_le_bytes([wav_bytes[4], wav_bytes[5], wav_bytes[6], wav_bytes[7]]);
-    let fmt_size = u32::from_le_bytes([wav_bytes[16], wav_bytes[17], wav_bytes[18], wav_bytes[19]]);
-    let audio_format = u16::from_le_bytes([wav_bytes[20], wav_bytes[21]]);
-    let channels = u16::from_le_bytes([wav_bytes[22], wav_bytes[23]]);
-    let sample_rate_hz =
-        u32::from_le_bytes([wav_bytes[24], wav_bytes[25], wav_bytes[26], wav_bytes[27]]);
-    let byte_rate =
-        u32::from_le_bytes([wav_bytes[28], wav_bytes[29], wav_bytes[30], wav_bytes[31]]);
-    let block_align = u16::from_le_bytes([wav_bytes[32], wav_bytes[33]]);
-    let bits_per_sample = u16::from_le_bytes([wav_bytes[34], wav_bytes[35]]);
-    let data_bytes =
-        u32::from_le_bytes([wav_bytes[40], wav_bytes[41], wav_bytes[42], wav_bytes[43]]);
-
-    if fmt_size != 16 || audio_format != 1 {
-        return Err(AudioPlaybackError::InvalidWav {
-            reason: format!("unsupported fmt_size={fmt_size} audio_format={audio_format}"),
-        });
-    }
-    let expected_len = usize::try_from(data_bytes)
+    let header = ef_core::pcm::parse_wav_header(wav_bytes).map_err(|err| {
+        AudioPlaybackError::InvalidWav {
+            reason: err.to_string(),
+        }
+    })?;
+    let expected_len = usize::try_from(header.data_bytes)
         .ok()
         .and_then(|d| d.checked_add(WAV_HEADER_BYTES))
         .ok_or_else(|| AudioPlaybackError::InvalidWav {
@@ -501,19 +434,20 @@ pub fn parse_and_verify_wav_header(wav_bytes: &[u8]) -> Result<WavHeaderInfo, Au
             reason: "data chunk byte count does not match WAV buffer length".to_owned(),
         });
     }
-    if riff_size != 36_u32.saturating_add(data_bytes) {
+    let riff_size = u32::from_le_bytes([wav_bytes[4], wav_bytes[5], wav_bytes[6], wav_bytes[7]]);
+    if riff_size != 36_u32.saturating_add(header.data_bytes) {
         return Err(AudioPlaybackError::InvalidWav {
             reason: "RIFF chunk size header mismatch".to_owned(),
         });
     }
 
     Ok(WavHeaderInfo {
-        audio_format,
-        channels,
-        sample_rate_hz,
-        byte_rate,
-        block_align,
-        bits_per_sample,
-        data_bytes,
+        audio_format: 1,
+        channels: header.channels,
+        sample_rate_hz: header.sample_rate_hz,
+        byte_rate: header.byte_rate,
+        block_align: header.block_align,
+        bits_per_sample: header.bits_per_sample,
+        data_bytes: header.data_bytes,
     })
 }

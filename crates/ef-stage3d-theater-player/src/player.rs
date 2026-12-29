@@ -22,9 +22,8 @@ use ef_voice_cast_bridge::{
 use serde::{Deserialize, Serialize};
 
 use crate::timeline::{
-    CameraShotKind, FNV1A_OFFSET_BASIS, PlaybackSpeedMode, TheaterCueFrame, TheaterPlayerError,
-    VisemeHint, compute_frames_digest, fnv1a_str, fnv1a_u8, fnv1a_u32, fnv1a_u64, format_act_id,
-    validate_cue_timeline, volume_book_ordinal,
+    CameraShotKind, PlaybackSpeedMode, TheaterCueFrame, TheaterPlayerError, VisemeHint,
+    compute_frames_digest, format_act_id, validate_cue_timeline, volume_book_ordinal,
 };
 
 /// Immutable compiled act timeline sealed with a deterministic FNV-1a digest.
@@ -374,24 +373,21 @@ impl Stage3dTheaterPlayer {
     /// loaded act digests, active act index, cursor, and emitted frame count.
     #[must_use]
     pub fn playback_digest(&self) -> u64 {
-        let mut hash = FNV1A_OFFSET_BASIS;
-        hash = fnv1a_str(hash, self.speed_mode.label());
-        hash = fnv1a_u8(
-            hash,
-            match self.distribution_profile {
-                DistributionProfile::NonCommercial => 0,
-                DistributionProfile::Commercial => 1,
-            },
-        );
-        hash = fnv1a_u32(hash, self.max_unlocked_book);
-        hash = fnv1a_u64(hash, self.active_act_index as u64);
-        hash = fnv1a_u64(hash, self.cursor_ms);
-        hash = fnv1a_u64(hash, self.next_frame_index as u64);
-        hash = fnv1a_u64(hash, self.acts.len() as u64);
+        let mut h = ef_core::digest::Fnv1a64Hasher::new();
+        h.write_str(self.speed_mode.label());
+        h.write_u8(match self.distribution_profile {
+            DistributionProfile::NonCommercial => 0,
+            DistributionProfile::Commercial => 1,
+        });
+        h.write_u32(self.max_unlocked_book);
+        h.write_u64(self.active_act_index as u64);
+        h.write_u64(self.cursor_ms);
+        h.write_u64(self.next_frame_index as u64);
+        h.write_u64(self.acts.len() as u64);
         for act in &self.acts {
-            hash = fnv1a_u64(hash, act.digest);
+            h.write_u64(act.digest);
         }
-        hash
+        h.finish()
     }
 }
 

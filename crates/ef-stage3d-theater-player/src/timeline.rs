@@ -8,10 +8,8 @@ use thiserror::Error;
 
 use ef_audio_director::MusicState;
 
-/// FNV-1a 64-bit offset basis used for deterministic timeline and playback digests.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// FNV-1a 64-bit prime multiplier.
-pub const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
+/// Canonical 64-bit FNV-1a offset basis re-exported from `ef-core`.
+pub use ef_core::digest::FNV1A_OFFSET_BASIS_64 as FNV1A_OFFSET_BASIS;
 
 /// Playback speed profile trading cinematic pacing for rapid review or instant skip.
 #[derive(
@@ -393,7 +391,11 @@ pub fn volume_book_ordinal(volume_id: &str) -> u32 {
         _ => {
             if let Some(rest) = lower.strip_prefix("book-") {
                 let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-                digits.parse::<u32>().unwrap_or(u32::MAX)
+                digits
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|&n| n >= 1)
+                    .unwrap_or(u32::MAX)
             } else if lower.starts_with("n1-") || lower.starts_with("nc") {
                 1
             } else if lower.starts_with("n2-") {
@@ -435,6 +437,15 @@ pub fn validate_cue_timeline(
                 act_id: act_id.to_owned(),
                 index,
                 prev_ms: frame.frame_ms,
+                curr_ms: frame.end_ms,
+            });
+        }
+        let expected_end_ms = frame.frame_ms.saturating_add(frame.duration_ms);
+        if frame.end_ms != expected_end_ms {
+            return Err(TheaterPlayerError::TimelineNotMonotonic {
+                act_id: act_id.to_owned(),
+                index,
+                prev_ms: expected_end_ms,
                 curr_ms: frame.end_ms,
             });
         }
@@ -480,84 +491,69 @@ pub fn compute_frames_digest(
     distribution_profile: DistributionProfile,
     max_unlocked_book: u32,
 ) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
-    hash = fnv1a_str(hash, act_id);
-    hash = fnv1a_str(hash, speed_mode.label());
-    hash = fnv1a_u8(
-        hash,
-        match distribution_profile {
-            DistributionProfile::NonCommercial => 0,
-            DistributionProfile::Commercial => 1,
-        },
-    );
-    hash = fnv1a_u32(hash, max_unlocked_book);
-    hash = fnv1a_u64(hash, frames.len() as u64);
+    let mut h = ef_core::digest::Fnv1a64Hasher::new();
+    h.write_str(act_id);
+    h.write_str(speed_mode.label());
+    h.write_u8(match distribution_profile {
+        DistributionProfile::NonCommercial => 0,
+        DistributionProfile::Commercial => 1,
+    });
+    h.write_u32(max_unlocked_book);
+    h.write_u64(frames.len() as u64);
 
     for frame in frames {
-        hash = fnv1a_u64(hash, frame.frame_ms);
-        hash = fnv1a_u64(hash, frame.duration_ms);
-        hash = fnv1a_u64(hash, frame.end_ms);
-        hash = fnv1a_str(hash, &frame.audio_cue_id);
-        hash = fnv1a_str(hash, &frame.speaker);
-        hash = fnv1a_str(hash, &frame.resolved_voice_id);
-        hash = fnv1a_u8(hash, u8::from(frame.fallback_applied));
-        hash = fnv1a_str(hash, &frame.viseme_hint.channel);
-        hash = fnv1a_f32(hash, frame.viseme_hint.weight);
-        hash = fnv1a_str(hash, &frame.subtitle_text);
-        hash = fnv1a_str(hash, frame.music_state.as_str());
-        hash = fnv1a_f32(hash, frame.music_gain_db);
-        hash = fnv1a_str(hash, frame.camera_shot.label());
-        hash = fnv1a_u8(hash, u8::from(frame.spoiler_safe));
-        if let Some(choreo) = &frame.vfx_choreography {
-            hash = fnv1a_u8(hash, 1);
-            hash = fnv1a_u64(hash, choreo.digest);
+        h.write_u64(frame.frame_ms);
+        h.write_u64(frame.duration_ms);
+        h.write_u64(frame.end_ms);
+        h.write_str(&frame.audio_cue_id);
+        h.write_str(&frame.speaker);
+        h.write_str(&frame.resolved_voice_id);
+        h.write_bool(frame.fallback_applied);
+        h.write_str(&frame.viseme_hint.channel);
+        let vw = if frame.viseme_hint.weight.is_nan() {
+            f32::NAN
+        } else if frame.viseme_hint.weight == 0.0 {
+            0.0
         } else {
-            hash = fnv1a_u8(hash, 0);
+            frame.viseme_hint.weight
+        };
+        h.write_u32(vw.to_bits());
+        h.write_str(&frame.subtitle_text);
+        h.write_str(frame.music_state.as_str());
+        let mg = if frame.music_gain_db.is_nan() {
+            f32::NAN
+        } else if frame.music_gain_db == 0.0 {
+            0.0
+        } else {
+            frame.music_gain_db
+        };
+        h.write_u32(mg.to_bits());
+        h.write_str(frame.camera_shot.label());
+        h.write_bool(frame.spoiler_safe);
+        if let Some(choreo) = &frame.vfx_choreography {
+            h.write_u8(1);
+            h.write_u64(choreo.digest);
+        } else {
+            h.write_u8(0);
         }
     }
 
-    hash
+    h.finish()
 }
 
-/// Folds a raw byte slice into a running FNV-1a 64-bit hash.
-#[must_use]
-pub fn fnv1a_bytes(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a prime and updater re-exported from `ef-core`.
+pub use ef_core::digest::{FNV1A_PRIME_64 as FNV1A_PRIME, fnv1a_64_update as fnv1a_bytes};
 
-/// Folds a length-prefixed UTF-8 string into a running FNV-1a 64-bit hash.
-#[must_use]
-pub fn fnv1a_str(hash: u64, value: &str) -> u64 {
-    let hash = fnv1a_u64(hash, value.len() as u64);
-    fnv1a_bytes(hash, value.as_bytes())
-}
-
-/// Folds a single byte into a running FNV-1a 64-bit hash.
-#[must_use]
-pub fn fnv1a_u8(hash: u64, value: u8) -> u64 {
-    fnv1a_bytes(hash, &[value])
-}
-
-/// Folds a little-endian `u32` into a running FNV-1a 64-bit hash.
-#[must_use]
-pub fn fnv1a_u32(hash: u64, value: u32) -> u64 {
-    fnv1a_bytes(hash, &value.to_le_bytes())
-}
-
-/// Folds a little-endian `u64` into a running FNV-1a 64-bit hash.
-#[must_use]
-pub fn fnv1a_u64(hash: u64, value: u64) -> u64 {
-    fnv1a_bytes(hash, &value.to_le_bytes())
-}
-
-/// Folds a canonicalized `f32` (`-0.0` normalized to `0.0`) into a running FNV-1a 64-bit hash.
+/// Folds a canonicalized `f32` (`-0.0` normalized to `0.0`, `NaN` canonicalized) into a running FNV-1a 64-bit hash.
 #[must_use]
 pub fn fnv1a_f32(hash: u64, value: f32) -> u64 {
-    let normalized = if value == 0.0 { 0.0 } else { value };
+    let normalized = if value.is_nan() {
+        f32::NAN
+    } else if value == 0.0 {
+        0.0
+    } else {
+        value
+    };
     fnv1a_bytes(hash, &normalized.to_bits().to_le_bytes())
 }
 

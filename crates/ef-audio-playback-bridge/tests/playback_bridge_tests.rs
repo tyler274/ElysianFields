@@ -29,7 +29,7 @@ fn sample_cloned_entry(
         non_commercial_only: true,
         design_prompt: design_prompt.to_owned(),
         fallback_voice_id: fallback_id.to_owned(),
-        fallback_voice_name: "Aha · Calibre narrator".to_owned(),
+        fallback_voice_name: "Aha \u{00B7} Calibre narrator".to_owned(),
         style: "deadpan".to_owned(),
         avatar_path: None,
     }
@@ -164,7 +164,7 @@ fn pronunciation_manifest_parses_json_array() {
         {
             "term": "Amphoreus",
             "respelling": "Am-for-ee-us",
-            "ipa": "/æmˈfɔːr.i.əs/",
+            "ipa": "/\u00e6m\u02c8f\u0254\u02d0r.i.\u0259s/",
             "omnivoice_phoneme": "[AE0 M F AO1 R IY0 AH0 S]"
         }
     ]"#;
@@ -179,13 +179,13 @@ fn cast_manifest_parses_json_object() {
         "cast": {
             "narrator": {
                 "id": "narrator",
-                "canonical_name": "Aha · Calibre narrator",
+                "canonical_name": "Aha \u00b7 Calibre narrator",
                 "voice_id": "00613a3b-6460-4b4c-81df-13b06418310e",
                 "voice_type": "preset",
                 "non_commercial_only": false,
                 "design_prompt": "Warm baritone-tenor cosmic storyteller.",
                 "fallback_voice_id": "00613a3b-6460-4b4c-81df-13b06418310e",
-                "fallback_voice_name": "Aha · Calibre narrator",
+                "fallback_voice_name": "Aha \u00b7 Calibre narrator",
                 "style": "wry",
                 "avatar_path": null
             }
@@ -287,7 +287,7 @@ fn boss_phase_one_to_two_crossfade_emits_stinger_and_smooth_power() {
 fn dialogue_ducking_envelope_hits_minus_6db_and_recovers() {
     let config = MixerRenderConfig::showcase_default(WorldAlbum::Hss);
     let mix = render_boss_phase_mix(&config).expect("render mix");
-    let expected = db_to_linear(DEFAULT_DUCK_ATTENUATION_DB); // ≈ 0.5012
+    let expected = db_to_linear(DEFAULT_DUCK_ATTENUATION_DB); // ~ 0.5012
 
     assert!(
         (mix.metrics.ducking_gain_min - expected).abs() < 0.015,

@@ -86,12 +86,12 @@ pub struct TheaterSeatView {
     pub status: PlayerStatus,
     /// Number of cards in hand (always public).
     pub hand_count: usize,
-    /// Hand card identities — `Some` ONLY for `Seat(this_seat)` or `Omniscient`.
+    /// Hand card identities - `Some` ONLY for `Seat(this_seat)` or `Omniscient`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand_cards: Option<Vec<TheaterCardView>>,
     /// Number of cards in library (always public).
     pub library_count: usize,
-    /// Library card identities — `Some` ONLY in `Omniscient` mode.
+    /// Library card identities - `Some` ONLY in `Omniscient` mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_cards: Option<Vec<TheaterCardView>>,
     /// Number of cards in graveyard.
@@ -149,7 +149,7 @@ pub struct TheaterFrameView {
     pub commander_damage_matrix: BTreeMap<String, u32>,
     /// Structured commander damage ledger entries.
     pub commander_damage_entries: Vec<CommanderDamageEntry>,
-    /// Legal actions — `Some` ONLY in `PerspectiveMode::Seat(i)` for seat `i`.
+    /// Legal actions - `Some` ONLY in `PerspectiveMode::Seat(i)` for seat `i`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legal_actions: Option<Vec<LegalActionSummary>>,
     /// Deterministic replay digest of the underlying authoritative state.

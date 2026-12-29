@@ -285,15 +285,19 @@ impl AnalyticsAccumulator {
 
         match &record.command {
             ClientCommand::PlayLand { .. } => {
-                *self.lands_played.entry(actor_pid).or_insert(0) += 1;
+                let entry = self.lands_played.entry(actor_pid).or_insert(0);
+                *entry = entry.saturating_add(1);
             }
             ClientCommand::CastSpell { object_id, .. } => {
-                *self.spells_cast.entry(actor_pid).or_insert(0) += 1;
+                let entry = self.spells_cast.entry(actor_pid).or_insert(0);
+                *entry = entry.saturating_add(1);
                 self.bump_card_cast(curr_session, *object_id, actor_seat, false);
             }
             ClientCommand::CastCommander { object_id, .. } => {
-                *self.spells_cast.entry(actor_pid).or_insert(0) += 1;
-                *self.commander_casts.entry(actor_pid).or_insert(0) += 1;
+                let spells = self.spells_cast.entry(actor_pid).or_insert(0);
+                *spells = spells.saturating_add(1);
+                let casts = self.commander_casts.entry(actor_pid).or_insert(0);
+                *casts = casts.saturating_add(1);
                 let max_tax = self.max_commander_tax_paid.entry(actor_pid).or_insert(0);
                 if prev_commander_tax > *max_tax {
                     *max_tax = prev_commander_tax;
@@ -305,9 +309,11 @@ impl AnalyticsAccumulator {
                 from_command_zone,
                 ..
             } => {
-                *self.spells_cast.entry(actor_pid).or_insert(0) += 1;
+                let spells = self.spells_cast.entry(actor_pid).or_insert(0);
+                *spells = spells.saturating_add(1);
                 if *from_command_zone {
-                    *self.commander_casts.entry(actor_pid).or_insert(0) += 1;
+                    let casts = self.commander_casts.entry(actor_pid).or_insert(0);
+                    *casts = casts.saturating_add(1);
                     let max_tax = self.max_commander_tax_paid.entry(actor_pid).or_insert(0);
                     if prev_commander_tax > *max_tax {
                         *max_tax = prev_commander_tax;
@@ -576,9 +582,10 @@ impl AnalyticsAccumulator {
 
         let mut highlight_counts: BTreeMap<String, usize> = BTreeMap::new();
         for h in highlights {
-            *highlight_counts
+            let entry = highlight_counts
                 .entry(h.kind.as_str().to_owned())
-                .or_insert(0) += 1;
+                .or_insert(0);
+            *entry = entry.saturating_add(1);
         }
 
         let mut analytics = PostGameAnalytics {

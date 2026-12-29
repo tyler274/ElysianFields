@@ -148,6 +148,7 @@ pub fn showcase_replay_match_theater() -> ReplayMatchTheaterShowcase {
             effective_ruleset_hash: effective.effective_ruleset_hash,
             starting_life: effective.ruleset.starting_life,
             chess_clock_secs: 0,
+            custom_decks: Vec::new(),
         },
         footer: ReplayFooter {
             total_commands: commands.len(),

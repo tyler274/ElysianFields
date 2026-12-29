@@ -8,11 +8,36 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = [
+    "dep:bevy",
+    "dep:avian-avbd-cloth",
+    "dep:avian-fluid-sim",
+    "dep:bevy-wesl-hosiery",
+    "dep:ef-hsr-character-materials",
+    "ef-vrm-summon-rig-bridge/bevy-plugin",
+]
+
 [dependencies]
+ef-core = { workspace = true }
+avian-avbd-cloth = { workspace = true, optional = true }
+avian-fluid-sim = { workspace = true, optional = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_animation",
+    "bevy_asset",
+    "bevy_gltf",
+    "gltf_animation",
+] }
+bevy-wesl-hosiery = { workspace = true, optional = true }
 ef-audio-director.workspace = true
+ef-hoyo-model-catalog.workspace = true
+ef-hsr-character-materials = { workspace = true, optional = true }
 ef-stage3d-core.workspace = true
 ef-vfx-timeline.workspace = true
 ef-voice-cast-bridge.workspace = true
+ef-vrm-summon-rig-bridge.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

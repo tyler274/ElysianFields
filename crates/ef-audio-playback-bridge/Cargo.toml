@@ -9,9 +9,27 @@ description = "Offline hsr_by_brando HOYO-MiX stem mixer, Boss Phase 1->2 duckin
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = [
+    "dep:bevy",
+    "dep:ef-stem-mixer-hud",
+    "ef-stem-mixer-hud/bevy-plugin",
+]
+bevy-audio-live = [
+    "bevy-plugin",
+    "ef-stem-mixer-hud/bevy-audio-live",
+    "bevy/bevy_asset",
+    "bevy/bevy_audio",
+    "bevy/wav",
+]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = ["std"] }
 ef-audio-director.workspace = true
 ef-stage3d-theater-player.workspace = true
+ef-stem-mixer-hud = { workspace = true, optional = true }
 ef-voice-cast-bridge.workspace = true
 serde.workspace = true
 serde_json.workspace = true

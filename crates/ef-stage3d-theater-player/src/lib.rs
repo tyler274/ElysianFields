@@ -1,9 +1,37 @@
 #![forbid(unsafe_code)]
 //! Synchronized Stage3D act playback timeline bridging audio, voice, VFX, and Spoiler Firewall.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod destination_cues;
 pub mod player;
+#[cfg(feature = "bevy-plugin")]
+pub mod pmx_stage_actor;
 pub mod timeline;
+pub mod weather_lighting_and_act_sync;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    LoadTheaterActMessage, SelectTheaterActMessage, SetTheaterPlayingMessage,
+    SetTheaterSpeedMessage, Stage3dTheaterBevyPlugin, Stage3dTheaterConfig, Stage3dTheaterResource,
+    Stage3dTheaterSystemSet, TheaterActorGltfDriver, TheaterCueFrameEmittedMessage,
+    default_theater_gltf_scene_label,
+};
+#[cfg(feature = "bevy-plugin")]
+pub use pmx_stage_actor::{
+    STAGE3D_NARRATOR_FALLBACK_UUID, STAGE3D_PHYSICS_FIXED_DT, STAGE3D_PHYSICS_FIXED_HZ,
+    Stage3dAbyssalShaderDescriptor, Stage3dActorRole, Stage3dActorTelemetry,
+    Stage3dHosieryShaderDescriptor, Stage3dPhysicsShowcaseConfig, Stage3dPhysicsShowcasePlugin,
+    Stage3dPhysicsSystemSet, Stage3dPmxActorBinding, Stage3dPmxError, Stage3dShowcaseCastMember,
+    Stage3dShowcaseTelemetrySummary, WetExposureMode, resolve_character_preset,
+    spawn_stage3d_showcase_cast, validated_character_presets,
+};
+
+pub use destination_cues::{
+    StageAhaNarratorCue, StageDestinationCueFrame, StageIntensityLayer, StagePlanetaryDestination,
+    build_destination_cue_plan, compile_act_with_destination_cues, destination_cues_digest,
+    is_stage_text_spoiler_safe_ascii, map_theater_frame_to_destination_cue,
+};
 pub use ef_audio_director::{MusicCueEvent, MusicState, WorldAlbum};
 pub use ef_stage3d_core::{DistributionProfile, Stage3dAct};
 pub use player::{
@@ -13,6 +41,14 @@ pub use timeline::{
     CameraShotKind, FNV1A_OFFSET_BASIS, FNV1A_PRIME, PlaybackSpeedMode, TheaterCueFrame,
     TheaterPlayerError, VisemeHint, compute_frames_digest, format_act_id, validate_cue_timeline,
     volume_book_ordinal,
+};
+pub use weather_lighting_and_act_sync::{
+    MAIN_BOOK_ACT_COUNT, NOVELLA_ACT_COUNT, REDUCED_MOTION_MAX_FLASH_BPS, STAGE_MAX_BPS,
+    STAGE_MAX_THUNDER_DISTANCE_M, STAGE_SPOILER_MARKER, STAGE_THUNDER_SPEED_M_PER_S,
+    StageActSyncCue, StageRgb8, StageWeatherActSyncBundle, StageWeatherLightingCue,
+    StageWeatherMode, StageWorkKind, build_stage_weather_act_bundle, build_stage_weather_lighting,
+    clamp_stage_flash_bps, is_valid_act_number, required_act_count, schedule_stage_act_sync,
+    scrub_stage_caption_ascii, stage_caption_has_spoiler, stage_thunder_delay_ms,
 };
 
 #[cfg(test)]
@@ -747,5 +783,38 @@ mod tests {
             .compile_act(&act, WorldAlbum::Hss)
             .expect_err("bad schema version must fail");
         assert!(matches!(err, TheaterPlayerError::InvalidActSchema { .. }));
+    }
+
+    #[test]
+    fn compile_act_with_destination_cues_wires_all_six_destinations() {
+        let player = Stage3dTheaterPlayer::new(
+            PlaybackSpeedMode::Normal1x,
+            DistributionProfile::Commercial,
+            1,
+        );
+        let act = sample_act("book-01", 1);
+        for dest in StagePlanetaryDestination::ALL {
+            let (compiled, cues) = compile_act_with_destination_cues(&player, &act, dest, false)
+                .expect("destination compile");
+            assert_eq!(compiled.frames.len(), cues.len());
+            assert!(cues.iter().all(|c| c.spoiler_safe));
+            assert!(
+                cues.iter()
+                    .all(|c| c.lighting_preset_id == dest.lighting_preset_id())
+            );
+            assert!(cues.iter().all(|c| c.lighting_preset_id.is_ascii()));
+            for cue in &cues {
+                if let Some(hook) = &cue.narrator_cue {
+                    assert_eq!(hook.resolved_voice_id, CANONICAL_NARRATOR_FALLBACK_ID);
+                }
+            }
+            let (_, calm_cues) = compile_act_with_destination_cues(&player, &act, dest, true)
+                .expect("calm destination compile");
+            assert!(calm_cues.iter().all(|c| c.reduced_motion_calm));
+            assert_ne!(
+                destination_cues_digest(&cues),
+                destination_cues_digest(&calm_cues)
+            );
+        }
     }
 }
