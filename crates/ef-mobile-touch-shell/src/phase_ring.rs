@@ -71,7 +71,7 @@ pub struct PhaseRingConfig {
 impl Default for PhaseRingConfig {
     fn default() -> Self {
         Self {
-            // Sweeps comfortably around a right thumb from 180° (left) clockwise up to 270° (straight up).
+            // Sweeps comfortably around a right thumb from 180 deg (left) clockwise up to 270 deg (straight up).
             right_handed_start_ddeg: 1_800,
             sweep_ddeg: 900,
             inner_radius_bps: 5_200,

@@ -6,13 +6,23 @@ license.workspace = true
 publish.workspace = true
 description = "Unified native-window (Linux x11/wayland, macOS, Windows) and Wasm (/elysianfields) entry harness and launch profiles."
 
+[features]
+default = []
+bevy-plugin = [
+    "dep:bevy",
+    "bevy/bevy_state",
+    "bevy/bevy_window",
+]
+
 [lints]
 workspace = true
 
 [dependencies]
+bevy = { workspace = true, optional = true, features = ["std"] }
 ef-interactive-duel.workspace = true
 ef-live-window-bridge.workspace = true
 ef-playable-shell.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }

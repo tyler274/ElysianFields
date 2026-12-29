@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use ef_cloth_hair_sim::{
     BodyCapsule, ClothEdgeConstraint, ClothSolver, ClothVertex, FIXED_DT, GarmentPanel,
     HOSIERY_WGSL_SHADER, HairNode, HairSolver, HairStrand, HairSupportZone, HosieryOpticalParams,
@@ -384,4 +386,111 @@ fn serde_json_round_trip_params_and_hair_strand() {
     let encoded_strand = serde_json::to_string(&strand).unwrap();
     let decoded_strand: HairStrand = serde_json::from_str(&encoded_strand).unwrap();
     assert_eq!(strand, decoded_strand);
+}
+
+#[test]
+fn hosiery_wgsl_labels_and_errors_are_ascii_safe() {
+    assert!(HOSIERY_WGSL_SHADER.is_ascii());
+    validate_hosiery_shader().unwrap();
+    for token in [
+        "fwidth(",
+        "exp(",
+        "smoothstep(",
+        "evaluate_diamond_fishnet",
+        "knot_bulge_strength",
+        "extinction_sigma",
+        "rest_thickness",
+    ] {
+        assert!(
+            HOSIERY_WGSL_SHADER.contains(token),
+            "missing hosiery WGSL invariant token: {token}"
+        );
+    }
+
+    let errors = [
+        SimError::BudgetExceeded {
+            resource: "hair_nodes",
+            requested: 10,
+            limit: 4,
+        },
+        SimError::InvalidInput("panel rest_uv_area must be finite and positive"),
+    ];
+    for err in errors {
+        let msg = err.to_string();
+        assert!(msg.is_ascii(), "non-ASCII SimError message: {msg}");
+    }
+}
+
+#[test]
+fn hosiery_and_solver_snapshots_are_deterministic_and_ascii_safe() {
+    let build_hosiery_snapshot = || -> String {
+        let entries: Vec<_> = HosieryPreset::ALL
+            .iter()
+            .map(|preset| {
+                let params = preset.optical_params();
+                let trans = evaluate_hosiery_transmittance(0.72, 1.15, &params);
+                let fish = evaluate_fishnet_coverage([1.5, 2.25], [1.1, 1.05], 0.15, &params);
+                assert!((0.0..=1.0).contains(&trans.transmittance));
+                assert!((trans.transmittance + trans.opacity - 1.0).abs() < 1.0e-6);
+                assert!((0.0..=1.0).contains(&fish.coverage));
+                assert!((0.0..=1.0).contains(&fish.knot_bulge_normal_offset));
+                assert!((0.0..=1.0).contains(&fish.ambient_occlusion));
+                if matches!(
+                    params.pattern,
+                    PatternKind::FishnetDiamond | PatternKind::FishnetHex | PatternKind::LaceTrim
+                ) {
+                    assert!(params.knot_bulge_strength > 0.0);
+                    let hole = evaluate_fishnet_coverage(
+                        [
+                            0.0,
+                            0.5 * params.lattice_pitch_mm * std::f32::consts::SQRT_2,
+                        ],
+                        [1.0, 1.0],
+                        0.1,
+                        &params,
+                    );
+                    let knot = evaluate_fishnet_coverage([0.0, 0.0], [1.0, 1.0], 0.1, &params);
+                    assert!(knot.coverage >= hole.coverage);
+                    assert!(knot.knot_bulge_normal_offset > 0.0);
+                } else {
+                    assert!((fish.coverage - 1.0).abs() < 1.0e-6);
+                    assert_eq!(fish.knot_bulge_normal_offset, 0.0);
+                }
+                (params, trans, fish)
+            })
+            .collect();
+        serde_json::to_string(&entries).expect("serialize hosiery snapshot")
+    };
+
+    let hosiery_a = build_hosiery_snapshot();
+    let hosiery_b = build_hosiery_snapshot();
+    assert_eq!(hosiery_a, hosiery_b);
+    assert!(hosiery_a.is_ascii());
+
+    let run_solvers = || -> (String, String) {
+        let mut hair = HairSolver::new(SimulationArenaBudget::default());
+        hair.add_strand(build_vertical_strand(6, 0.05)).unwrap();
+        let mut cloth = ClothSolver::new(SimulationArenaBudget::default());
+        cloth.add_panel(build_cloth_quad_panel()).unwrap();
+        let capsule = BodyCapsule {
+            center_a: [-0.2, -0.2, 0.04],
+            center_b: [0.3, -0.2, 0.04],
+            radius: 0.05,
+        };
+        for _ in 0..24 {
+            hair.step([0.0, -9.81, 0.3], &[capsule], 4).unwrap();
+            cloth.step([0.0, -9.81, 0.3], &[capsule]).unwrap();
+        }
+        (
+            serde_json::to_string(&hair).expect("serialize hair solver"),
+            serde_json::to_string(&cloth).expect("serialize cloth solver"),
+        )
+    };
+
+    let (hair_a, cloth_a) = run_solvers();
+    let (hair_b, cloth_b) = run_solvers();
+    assert_eq!(hair_a, hair_b);
+    assert_eq!(cloth_a, cloth_b);
+    assert!(hair_a.is_ascii());
+    assert!(cloth_a.is_ascii());
 }

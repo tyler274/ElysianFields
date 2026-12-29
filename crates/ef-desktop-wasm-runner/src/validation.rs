@@ -16,6 +16,8 @@ use crate::profile::{
 pub const CANONICAL_WASM_SUBPATH: &str = "/elysianfields";
 /// Maximum permitted CLI arguments accepted by [`parse_and_validate_args`].
 pub const MAX_CLI_ARGS: usize = 64;
+/// Maximum permitted environment entries inspected by [`parse_and_validate_args`].
+pub const MAX_ENV_VARS: usize = 1_024;
 /// Maximum permitted player identifier length in UTF-8 bytes.
 pub const MAX_PLAYER_ID_LEN: usize = 64;
 /// Maximum permitted scripted actions in a single `PlayModeScripted` invocation.
@@ -279,17 +281,20 @@ pub fn validate_launch_config(config: &LaunchConfig) -> Result<(), RunnerError> 
         });
     }
 
+    // Reject control, zero-width, and BiDi characters on raw input before trimming
+    // so leading/trailing CR/LF, NUL, or C1 controls (e.g. U+0085) cannot slip past.
+    if config.player_id.chars().any(is_forbidden_player_id_char) {
+        return Err(RunnerError::InvalidPlayerId {
+            player_id: config.player_id.clone(),
+            reason: "player_id must not contain control, zero-width, or BiDi formatting characters"
+                .to_owned(),
+        });
+    }
     let pid_trimmed = config.player_id.trim();
     if pid_trimmed.is_empty() || pid_trimmed.len() > MAX_PLAYER_ID_LEN {
         return Err(RunnerError::InvalidPlayerId {
             player_id: config.player_id.clone(),
             reason: format!("length must be 1..={MAX_PLAYER_ID_LEN} non-whitespace bytes"),
-        });
-    }
-    if pid_trimmed.chars().any(char::is_control) {
-        return Err(RunnerError::InvalidPlayerId {
-            player_id: config.player_id.clone(),
-            reason: "player_id must not contain control characters".to_owned(),
         });
     }
 
@@ -416,6 +421,12 @@ pub fn parse_and_validate_args(
         return Err(RunnerError::TooManyArgs {
             count: args.len(),
             max: MAX_CLI_ARGS,
+        });
+    }
+    if env.len() > MAX_ENV_VARS {
+        return Err(RunnerError::TooManyArgs {
+            count: env.len(),
+            max: MAX_ENV_VARS,
         });
     }
 
@@ -669,8 +680,20 @@ fn next_flag_value(args: &[String], idx: &mut usize, flag: &str) -> Result<Strin
         })
 }
 
+fn is_forbidden_player_id_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_control_or_invisible_char(ch)
+}
+
 fn parse_u32(flag: &str, raw: &str) -> Result<u32, RunnerError> {
-    raw.trim()
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(RunnerError::InvalidFlagValue {
+            flag: flag.to_owned(),
+            value: raw.to_owned(),
+            reason: "expected unsigned ASCII decimal 32-bit integer".to_owned(),
+        });
+    }
+    trimmed
         .parse::<u32>()
         .map_err(|err| RunnerError::InvalidFlagValue {
             flag: flag.to_owned(),
@@ -680,7 +703,15 @@ fn parse_u32(flag: &str, raw: &str) -> Result<u32, RunnerError> {
 }
 
 fn parse_u64(flag: &str, raw: &str) -> Result<u64, RunnerError> {
-    raw.trim()
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(RunnerError::InvalidFlagValue {
+            flag: flag.to_owned(),
+            value: raw.to_owned(),
+            reason: "expected unsigned ASCII decimal 64-bit integer".to_owned(),
+        });
+    }
+    trimmed
         .parse::<u64>()
         .map_err(|err| RunnerError::InvalidFlagValue {
             flag: flag.to_owned(),

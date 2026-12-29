@@ -2558,6 +2558,8 @@ dependencies = [
 name = "ef-asset-streaming"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "ef-gpu-arena-verifier",
  "ef-render-viewport-plan",
  "serde",
@@ -2829,6 +2831,7 @@ dependencies = [
 name = "ef-cloth-hair-sim"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3165,6 +3168,8 @@ dependencies = [
 name = "ef-desktop-wasm-runner"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "ef-interactive-duel",
  "ef-live-window-bridge",
  "ef-playable-shell",
@@ -4207,6 +4212,8 @@ dependencies = [
 name = "ef-mobile-touch-shell"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

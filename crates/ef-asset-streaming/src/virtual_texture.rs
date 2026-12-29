@@ -158,7 +158,12 @@ impl VirtualTextureDesc {
 
     /// Number of tiles along X and Y at a specific mip level.
     pub fn tiles_at_mip(&self, mip: u8) -> Result<(u16, u16), StreamingError> {
-        if mip >= self.mip_count {
+        if self.tile_size_px == 0 {
+            return Err(StreamingError::InvalidTextureConfig {
+                reason: "tile_size_px must be non-zero".to_owned(),
+            });
+        }
+        if mip >= self.mip_count || mip >= MAX_TRACKED_MIPS {
             return Err(StreamingError::InvalidMipLevel {
                 texture_id: self.texture_id,
                 mip,

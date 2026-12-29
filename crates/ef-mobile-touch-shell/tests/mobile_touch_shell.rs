@@ -836,7 +836,7 @@ fn frame_pacer_thermal_throttle_downgrades_immediately_and_recovers_stepwise() {
     assert_eq!(t2.to_mode, FramePacerMode::BatterySaver30);
     assert_eq!(pacer.thermal_state, ThermalState::Serious);
 
-    // Cool to 38.5°C: still inside Fair hysteresis band (> 37.0°C), no recovery to 120.
+    // Cool to 38.5 degC: still inside Fair hysteresis band (> 37.0 degC), no recovery to 120.
     assert_eq!(pacer.update(default_power(3_000, 385)).unwrap(), None);
     assert_eq!(pacer.thermal_state, ThermalState::Fair);
     // Wait full dwell -> recovers one step 30 -> 60 only.
@@ -845,7 +845,7 @@ fn frame_pacer_thermal_throttle_downgrades_immediately_and_recovers_stepwise() {
     // Stays capped at 60 even after another dwell because Fair has not exited.
     assert_eq!(pacer.update(default_power(15_000, 385)).unwrap(), None);
 
-    // Drop below 37.0°C -> Nominal, dwell starts.
+    // Drop below 37.0 degC -> Nominal, dwell starts.
     assert_eq!(pacer.update(default_power(16_000, 360)).unwrap(), None);
     assert_eq!(pacer.thermal_state, ThermalState::Nominal);
     // Before 5s dwell expires: still 60.
@@ -1157,4 +1157,164 @@ fn showcase_mobile_touch_shell_exercises_all_subsystems_deterministically() {
     let json = showcase_mobile_touch_shell_json();
     assert!(json.contains("state_digest"));
     assert!(json.contains("FoldableUnfolded"));
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinch-zoom camera controller, safe-area clamping & ASCII HUD labels
+// ---------------------------------------------------------------------------
+
+#[test]
+fn pinch_zoom_camera_clamps_zoom_pan_and_handles_long_press_restore() {
+    use ef_mobile_touch_shell::PinchZoomCameraState;
+
+    let mut cam = PinchZoomCameraState::with_bounds(8_000, 20_000, 120, 90).unwrap();
+    assert_eq!(cam.current_zoom_bps, 10_000);
+    assert_eq!(cam.camera_distance_factor_bps(), 10_000);
+    assert_eq!(cam.hud_label(), "CAM BF");
+    assert_eq!(cam.format_zoom_hud(), "ZOOM 1.00x");
+
+    let changed = cam.apply_gesture(&RecognizedGesture::TwoFingerPinchZoom {
+        layer: ZoomLayer::Stack,
+        scale_bps: 35_000,
+        delta_bps: 25_000,
+        focal_x_px: 400,
+        focal_y_px: 250,
+    });
+    assert!(changed);
+    assert_eq!(cam.active_layer, ZoomLayer::Stack);
+    assert_eq!(cam.current_zoom_bps, 20_000);
+    assert_eq!(cam.target_zoom_bps, 20_000);
+    assert_eq!(cam.focal_x_px, 400);
+    assert_eq!(cam.focal_y_px, 250);
+    assert_eq!(cam.camera_distance_factor_bps(), 5_000);
+    assert_eq!(cam.hud_label(), "CAM STK");
+    assert_eq!(cam.format_zoom_hud(), "ZOOM 2.00x");
+
+    cam.set_pan_clamped(500, -500);
+    assert_eq!((cam.pan_x_px, cam.pan_y_px), (120, -90));
+    cam.pan_by(-30, 200);
+    assert_eq!((cam.pan_x_px, cam.pan_y_px), (90, 90));
+
+    cam.reset();
+    assert_eq!(cam.current_zoom_bps, 10_000);
+    assert_eq!((cam.pan_x_px, cam.pan_y_px), (0, 0));
+
+    assert!(cam.apply_gesture(&RecognizedGesture::LongPressZoom {
+        target_id: "card-1".to_owned(),
+        layer: ZoomLayer::Battlefield,
+        scale_bps: 18_000,
+    }));
+    assert_eq!(cam.target_zoom_bps, 18_000);
+    cam.step_towards_target(5_000);
+    assert_eq!(cam.current_zoom_bps, 14_000);
+    assert!(cam.release_long_press_zoom());
+    assert_eq!(cam.target_zoom_bps, 10_000);
+
+    assert!(PinchZoomCameraState::with_bounds(20_000, 10_000, 100, 100).is_err());
+    assert!(PinchZoomCameraState::with_bounds(8_000, 20_000, -1, 100).is_err());
+}
+
+#[test]
+fn safe_area_insets_clamp_proportionally_and_expose_thumb_zone() {
+    let insets = SafeAreaInsets {
+        top_px: 300,
+        right_px: 300,
+        bottom_px: 300,
+        left_px: 100,
+    };
+    let clamped = insets.clamped_to(200, 300);
+    assert_eq!(clamped.left_px + clamped.right_px, 200);
+    assert_eq!(clamped.top_px + clamped.bottom_px, 300);
+    assert_eq!(clamped.left_px, 50);
+    assert_eq!(clamped.right_px, 150);
+    assert_eq!(clamped.top_px, 150);
+    assert_eq!(clamped.bottom_px, 150);
+
+    let empty = SafeAreaInsets::default();
+    assert!(empty.is_empty());
+    let floored = empty.with_thumb_floor(48, 16);
+    assert_eq!(floored.bottom_px, 48);
+    assert_eq!(floored.left_px, 16);
+    assert_eq!(floored.right_px, 16);
+    assert_eq!(floored.top_px, 0);
+
+    let layout = compute_responsive_layout(
+        ViewportMetrics::phone_portrait_default(),
+        Handedness::RightHanded,
+    )
+    .unwrap();
+    let (cx, cy) = layout.clamp_point_to_safe_area(-50, 9_999);
+    assert_eq!(cx, layout.safe_rect.x_px);
+    assert_eq!(cy, layout.safe_rect.bottom_px() - 1);
+    assert!(layout.is_in_thumb_zone(
+        layout.phase_ring_bounds.x_px + 2,
+        layout.phase_ring_bounds.y_px + 2
+    ));
+    assert!(!layout.is_in_thumb_zone(layout.safe_rect.x_px + 2, layout.safe_rect.y_px + 2));
+}
+
+#[test]
+fn all_mobile_hud_labels_are_strictly_ascii() {
+    let mut labels = Vec::new();
+    for slot in TurnPhaseSlot::ALL {
+        labels.push(slot.short_label());
+    }
+    for bp in [
+        LayoutBreakpoint::PhonePortrait,
+        LayoutBreakpoint::PhoneLandscape,
+        LayoutBreakpoint::Tablet,
+        LayoutBreakpoint::FoldableUnfolded,
+    ] {
+        labels.push(bp.hud_label());
+    }
+    for mode in [
+        FramePacerMode::BatterySaver30,
+        FramePacerMode::Balanced60,
+        FramePacerMode::Performance120,
+    ] {
+        labels.push(mode.hud_label());
+    }
+    for layer in [ZoomLayer::Battlefield, ZoomLayer::Stack] {
+        labels.push(layer.hud_label());
+    }
+    let actions = [
+        ShellAction::ActionHubPressed,
+        ShellAction::PhaseStopToggled {
+            slot: TurnPhaseSlot::Combat,
+            stop_enabled: true,
+        },
+        ShellAction::Gesture(RecognizedGesture::TapInspect {
+            target_id: "c1".to_owned(),
+            x_px: 0,
+            y_px: 0,
+        }),
+        ShellAction::Gesture(RecognizedGesture::LongPressZoom {
+            target_id: "c1".to_owned(),
+            layer: ZoomLayer::Stack,
+            scale_bps: 18_000,
+        }),
+        ShellAction::Gesture(RecognizedGesture::SwipeUpCast {
+            target_id: "c1".to_owned(),
+            delta_y_px: 120,
+            velocity_px_per_sec: 800,
+        }),
+        ShellAction::Gesture(RecognizedGesture::DoubleTapTapLand {
+            target_id: "l1".to_owned(),
+        }),
+        ShellAction::Gesture(RecognizedGesture::TwoFingerPinchZoom {
+            layer: ZoomLayer::Battlefield,
+            scale_bps: 15_000,
+            delta_bps: 5_000,
+            focal_x_px: 100,
+            focal_y_px: 100,
+        }),
+    ];
+    for action in &actions {
+        labels.push(action.hud_label());
+    }
+
+    for label in labels {
+        assert!(!label.is_empty());
+        assert!(label.is_ascii(), "non-ASCII HUD label detected: {label:?}");
+    }
 }

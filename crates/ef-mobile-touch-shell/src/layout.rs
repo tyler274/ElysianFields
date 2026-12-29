@@ -336,6 +336,10 @@ pub fn classify_breakpoint(viewport: ViewportMetrics) -> LayoutBreakpoint {
     }
 }
 
+fn pct_u32(value: u32, pct: u32) -> u32 {
+    (u64::from(value).saturating_mul(u64::from(pct)) / 100) as u32
+}
+
 /// Computes safe-area-respecting zone rectangles for any supported breakpoint.
 pub fn compute_responsive_layout(
     viewport: ViewportMetrics,
@@ -378,10 +382,10 @@ pub fn compute_responsive_layout(
         card_scale_bps,
     ) = match breakpoint {
         LayoutBreakpoint::PhonePortrait => {
-            let hand_h = safe_h * 22 / 100;
-            let ring_size = (safe_w * 42 / 100).min(safe_h * 28 / 100);
-            let stack_w = safe_w * 34 / 100;
-            let stack_h = safe_h * 34 / 100;
+            let hand_h = pct_u32(safe_h, 22);
+            let ring_size = pct_u32(safe_w, 42).min(pct_u32(safe_h, 28));
+            let stack_w = pct_u32(safe_w, 34);
+            let stack_h = pct_u32(safe_h, 34);
             let bf_h = safe_h.saturating_sub(hand_h);
             let ring_x = match handedness {
                 Handedness::RightHanded => safe_rect.right_px().saturating_sub(ring_size as i32),
@@ -400,7 +404,7 @@ pub fn compute_responsive_layout(
                 },
                 ScreenRect {
                     x_px: stack_x,
-                    y_px: safe_rect.y_px.saturating_add((safe_h * 14 / 100) as i32),
+                    y_px: safe_rect.y_px.saturating_add(pct_u32(safe_h, 14) as i32),
                     width_px: stack_w,
                     height_px: stack_h,
                 },
@@ -422,9 +426,9 @@ pub fn compute_responsive_layout(
             )
         }
         LayoutBreakpoint::PhoneLandscape => {
-            let hand_h = safe_h * 26 / 100;
-            let ring_size = (safe_h * 58 / 100).min(safe_w * 28 / 100);
-            let stack_w = safe_w * 22 / 100;
+            let hand_h = pct_u32(safe_h, 26);
+            let ring_size = pct_u32(safe_h, 58).min(pct_u32(safe_w, 28));
+            let stack_w = pct_u32(safe_w, 22);
             let bf_w = safe_w.saturating_sub(stack_w);
             let bf_h = safe_h.saturating_sub(hand_h);
             let (bf_x, stack_x, ring_x) = match handedness {
@@ -470,9 +474,9 @@ pub fn compute_responsive_layout(
             )
         }
         LayoutBreakpoint::Tablet => {
-            let hand_h = safe_h * 20 / 100;
-            let stack_w = safe_w * 20 / 100;
-            let ring_size = (safe_h * 34 / 100).min(safe_w * 24 / 100);
+            let hand_h = pct_u32(safe_h, 20);
+            let stack_w = pct_u32(safe_w, 20);
+            let ring_size = pct_u32(safe_h, 34).min(pct_u32(safe_w, 24));
             let bf_w = safe_w.saturating_sub(stack_w);
             let bf_h = safe_h.saturating_sub(hand_h);
             let (bf_x, stack_x, ring_x) = match handedness {
@@ -530,8 +534,8 @@ pub fn compute_responsive_layout(
             let left_pane_w = safe_w.saturating_sub(hinge_w) / 2;
             let right_pane_x = hinge_rect.right_px();
             let right_pane_w = safe_rect.right_px().saturating_sub(right_pane_x).max(0) as u32;
-            let hand_h = safe_h * 22 / 100;
-            let ring_size = (safe_h * 34 / 100).min(right_pane_w.min(left_pane_w) * 70 / 100);
+            let hand_h = pct_u32(safe_h, 22);
+            let ring_size = pct_u32(safe_h, 34).min(pct_u32(right_pane_w.min(left_pane_w), 70));
             let bf_h = safe_h.saturating_sub(hand_h);
 
             // Keep battlefield & stack separated across the hinge crease.

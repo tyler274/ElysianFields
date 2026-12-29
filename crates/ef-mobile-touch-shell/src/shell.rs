@@ -29,6 +29,18 @@ pub enum ShellAction {
     Gesture(RecognizedGesture),
 }
 
+impl ShellAction {
+    /// ASCII-only HUD label describing this semantic shell action.
+    #[must_use]
+    pub const fn hud_label(&self) -> &'static str {
+        match self {
+            Self::ActionHubPressed => "RESOLVE",
+            Self::PhaseStopToggled { .. } => "PHASE STOP",
+            Self::Gesture(gesture) => gesture.hud_label(),
+        }
+    }
+}
+
 /// Complete serializable snapshot of the shell state including its FNV-1a 64-bit digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileTouchShellSnapshot {

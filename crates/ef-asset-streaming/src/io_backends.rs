@@ -130,16 +130,8 @@ pub const fn default_backend_for_target(target: PlatformRenderTarget) -> IoBacke
     }
 }
 
-/// Deterministic FNV-1a 64-bit checksum used for archive and completion verification.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3_u64);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 /// Asynchronous page read request submitted to an [`AsyncPageIoBackend`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

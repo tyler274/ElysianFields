@@ -3,9 +3,27 @@
 //! launch profile validator, argv/env parser, and deterministic smoke runner bridging
 //! `ef-playable-shell`, `ef-interactive-duel`, and `ef-live-window-bridge`.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod canvas_and_frame_step_bounds;
 pub mod profile;
 pub mod runner;
 pub mod validation;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    DesktopWasmRunnerBevyPlugin, DesktopWasmRunnerResource, RunnerApplyConfigCommand,
+    RunnerLifecycleState, RunnerSystemSet, RunnerTransitionCommand, RunnerViewportState,
+    primary_window_descriptor,
+};
+pub use canvas_and_frame_step_bounds::{
+    ClampedCanvasMetrics, DEFAULT_DPR_SCALE_BPS, DEFAULT_FRAME_STEP_US,
+    DESKTOP_WASM_BOUNDS_KANI_HARNESS_COUNT, MAX_CANVAS_DIM, MAX_DPR_SCALE_BPS, MAX_FRAME_STEP_US,
+    MIN_CANVAS_DIM, MIN_DPR_SCALE_BPS, MIN_FRAME_STEP_US, RunnerBoundsError, clamp_canvas_dim,
+    clamp_canvas_resolution, clamp_dpr_scale_bps, clamp_frame_step_us, clamp_u32, clamp_u64,
+    compute_canvas_metrics_clamped, default_desktop_canvas_metrics,
+    scale_canvas_dim_by_dpr_clamped, validate_canvas_and_step_params,
+};
 
 pub use profile::{
     DEFAULT_DESKTOP_HEIGHT, DEFAULT_DESKTOP_WIDTH, DEFAULT_LAUNCH_SEED, DEFAULT_OFFSCREEN_DIM,

@@ -14,6 +14,17 @@ pub enum ZoomLayer {
     Stack,
 }
 
+impl ZoomLayer {
+    /// ASCII-only HUD label for the target zoom layer.
+    #[must_use]
+    pub const fn hud_label(self) -> &'static str {
+        match self {
+            Self::Battlefield => "BATTLEFIELD",
+            Self::Stack => "STACK",
+        }
+    }
+}
+
 /// Persisted clamped zoom state (basis points: `10_000 == 1.0x`) for each layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ZoomState {
@@ -202,6 +213,20 @@ pub enum RecognizedGesture {
     },
 }
 
+impl RecognizedGesture {
+    /// ASCII-only HUD label summarizing the recognized gesture.
+    #[must_use]
+    pub const fn hud_label(&self) -> &'static str {
+        match self {
+            Self::TapInspect { .. } => "TAP INSPECT",
+            Self::LongPressZoom { .. } => "LONG PRESS ZOOM",
+            Self::SwipeUpCast { .. } => "SWIPE CAST",
+            Self::DoubleTapTapLand { .. } => "DOUBLE TAP LAND",
+            Self::TwoFingerPinchZoom { .. } => "PINCH ZOOM",
+        }
+    }
+}
+
 /// Previous completed tap retained for double-tap detection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingTap {
@@ -320,9 +345,16 @@ impl GestureRecognizer {
         emitted
     }
 
+    fn safe_zoom_bounds(&self) -> (u32, u32) {
+        let min_z = self.config.min_zoom_bps.max(1);
+        let max_z = self.config.max_zoom_bps.max(min_z);
+        (min_z, max_z)
+    }
+
     /// Smoothly clamps and updates zoom for `layer` directly (e.g. reset button).
     pub fn set_zoom_bps(&mut self, layer: ZoomLayer, target_bps: u32) -> u32 {
-        let clamped = target_bps.clamp(self.config.min_zoom_bps, self.config.max_zoom_bps);
+        let (min_z, max_z) = self.safe_zoom_bounds();
+        let clamped = target_bps.clamp(min_z, max_z);
         self.zoom.set(layer, clamped);
         clamped
     }
@@ -351,11 +383,9 @@ impl GestureRecognizer {
                 down_ms,
                 ..
             } if now_ms.saturating_sub(down_ms) >= self.config.long_press_ms => {
+                let (min_z, max_z) = self.safe_zoom_bounds();
                 let prior_scale_bps = self.zoom.get(layer);
-                let scale_bps = self
-                    .config
-                    .long_press_zoom_bps
-                    .clamp(self.config.min_zoom_bps, self.config.max_zoom_bps);
+                let scale_bps = self.config.long_press_zoom_bps.clamp(min_z, max_z);
                 self.zoom.set(layer, scale_bps);
                 self.last_tap = None;
                 self.phase = GesturePhase::LongPressActive {
@@ -529,21 +559,21 @@ impl GestureRecognizer {
                     secondary_y_px = y_px;
                 }
 
+                let (min_z, max_z) = self.safe_zoom_bounds();
                 let cur_dist =
                     distance_px(primary_x_px, primary_y_px, secondary_x_px, secondary_y_px).max(1);
                 let raw_scale = u64::from(base_scale_bps).saturating_mul(u64::from(cur_dist))
                     / u64::from(initial_dist_px.max(1));
-                let raw_clamped = raw_scale.clamp(
-                    u64::from(self.config.min_zoom_bps),
-                    u64::from(self.config.max_zoom_bps),
-                ) as i64;
+                let raw_clamped = raw_scale.clamp(u64::from(min_z), u64::from(max_z)) as i64;
                 let current_bps = i64::from(self.zoom.get(layer));
-                let smoothed = current_bps
-                    + (raw_clamped - current_bps) * i64::from(self.config.pinch_smoothing_bps)
-                        / i64::from(BPS_ONE);
-                let next_scale_bps =
-                    (smoothed as u32).clamp(self.config.min_zoom_bps, self.config.max_zoom_bps);
-                let delta_bps = (i64::from(next_scale_bps) - current_bps) as i32;
+                let smoothing_bps =
+                    i64::from(self.config.pinch_smoothing_bps.clamp(1, BPS_ONE as u32));
+                let smoothed =
+                    current_bps + (raw_clamped - current_bps) * smoothing_bps / i64::from(BPS_ONE);
+                let next_scale_bps = smoothed.clamp(i64::from(min_z), i64::from(max_z)) as u32;
+                let delta_bps = (i64::from(next_scale_bps) - current_bps)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                    as i32;
                 self.zoom.set(layer, next_scale_bps);
 
                 let focal_x_px = (i64::from(primary_x_px) + i64::from(secondary_x_px)) / 2;
@@ -608,10 +638,8 @@ impl GestureRecognizer {
 
                 // A release past long_press_ms without a preceding Tick triggers LongPressZoom.
                 if timestamp_ms.saturating_sub(down_ms) >= self.config.long_press_ms {
-                    let scale_bps = self
-                        .config
-                        .long_press_zoom_bps
-                        .clamp(self.config.min_zoom_bps, self.config.max_zoom_bps);
+                    let (min_z, max_z) = self.safe_zoom_bounds();
+                    let scale_bps = self.config.long_press_zoom_bps.clamp(min_z, max_z);
                     self.zoom.set(layer, scale_bps);
                     self.last_tap = None;
                     return Some(RecognizedGesture::LongPressZoom {
@@ -741,7 +769,7 @@ impl GestureRecognizer {
         if abs_dx > max_dx {
             return None;
         }
-        let dt_ms = up_ms.saturating_sub(down_ms).max(1) as i64;
+        let dt_ms = i64::try_from(up_ms.saturating_sub(down_ms).max(1)).unwrap_or(i64::MAX);
         let velocity_px_per_sec = upward_dy.saturating_mul(1_000) / dt_ms;
         Some(RecognizedGesture::SwipeUpCast {
             target_id: target_id.to_owned(),

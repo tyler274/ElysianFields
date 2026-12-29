@@ -11,8 +11,7 @@ use ef_live_window_bridge::{
     target_platform_matrix,
 };
 use ef_playable_shell::{
-    FNV1A_64_OFFSET_BASIS, FNV1A_64_PRIME, PlayableShell, RawGamepadButton, RawKey,
-    RenderBudgetTier, StreamingBudgetCheck, TouchGesture,
+    PlayableShell, RawGamepadButton, RawKey, RenderBudgetTier, StreamingBudgetCheck, TouchGesture,
 };
 use serde::{Deserialize, Serialize};
 
@@ -280,11 +279,13 @@ pub fn run_desktop_wasm_runner_showcase() -> Result<DesktopWasmRunnerReport, Run
         && excessive_frame_budget_rejected
         && nonzero_skip_rejected;
 
-    let mut report_digest = FNV1A_64_OFFSET_BASIS;
+    let mut report_digest = ef_core::digest::FNV1A_OFFSET_BASIS_64;
     for r in &receipts {
-        fnv1a_update(&mut report_digest, &r.receipt_digest.to_le_bytes());
+        report_digest =
+            ef_core::digest::fnv1a_64_update(report_digest, &r.receipt_digest.to_le_bytes());
     }
-    fnv1a_update(&mut report_digest, &[u8::from(all_profiles_passed)]);
+    report_digest =
+        ef_core::digest::fnv1a_64_update(report_digest, &[u8::from(all_profiles_passed)]);
 
     Ok(DesktopWasmRunnerReport {
         profiles_exercised: receipts.len(),
@@ -305,13 +306,6 @@ pub fn run_desktop_wasm_runner_showcase_json() -> Result<String, RunnerError> {
     serde_json::to_string_pretty(&report).map_err(|err| RunnerError::Serialization(err.to_string()))
 }
 
-fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
-    for &b in bytes {
-        *hash ^= u64::from(b);
-        *hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-}
-
 fn compute_receipt_digest(
     config: &LaunchConfig,
     session_digest: u64,
@@ -320,16 +314,15 @@ fn compute_receipt_digest(
     frames: u64,
     all_passed: bool,
 ) -> u64 {
-    let mut hash = FNV1A_64_OFFSET_BASIS;
-    fnv1a_update(&mut hash, config.profile.slug().as_bytes());
-    fnv1a_update(&mut hash, config.play_mode.slug().as_bytes());
-    fnv1a_update(&mut hash, &config.seed.to_le_bytes());
-    fnv1a_update(&mut hash, &config.resolution.width.to_le_bytes());
-    fnv1a_update(&mut hash, &config.resolution.height.to_le_bytes());
-    fnv1a_update(&mut hash, &session_digest.to_le_bytes());
-    fnv1a_update(&mut hash, &save_checksum.to_le_bytes());
-    fnv1a_update(&mut hash, &focus_node_id.to_le_bytes());
-    fnv1a_update(&mut hash, &frames.to_le_bytes());
-    fnv1a_update(&mut hash, &[u8::from(all_passed)]);
-    hash
+    let mut hash = ef_core::digest::FNV1A_OFFSET_BASIS_64;
+    hash = ef_core::digest::fnv1a_64_update(hash, config.profile.slug().as_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, config.play_mode.slug().as_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &config.seed.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &config.resolution.width.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &config.resolution.height.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &session_digest.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &save_checksum.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &focus_node_id.to_le_bytes());
+    hash = ef_core::digest::fnv1a_64_update(hash, &frames.to_le_bytes());
+    ef_core::digest::fnv1a_64_update(hash, &[u8::from(all_passed)])
 }

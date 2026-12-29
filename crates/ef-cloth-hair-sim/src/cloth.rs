@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::hair::{BodyCapsule, FIXED_DT, add3, cross3, dot3, is_finite3, len3, scale3, sub3};
+use crate::hair::{
+    BodyCapsule, FIXED_DT, MAX_SUBSTEPS, add3, cross3, is_finite3, len3, scale3, sub3,
+};
 use crate::memory::{SimError, SimulationArenaBudget};
 
 const EPS_WEIGHT: f32 = 1.0e-12;
@@ -193,8 +195,8 @@ impl ClothSolver {
 
     /// Advance all garment panels by one `FIXED_DT` (120 Hz) frame.
     pub fn step(&mut self, gravity: [f32; 3], capsules: &[BodyCapsule]) -> Result<(), SimError> {
-        if self.substeps == 0 {
-            return Err(SimError::InvalidInput("substeps must be at least 1"));
+        if self.substeps == 0 || self.substeps > MAX_SUBSTEPS {
+            return Err(SimError::InvalidInput("substeps must be in 1..=64"));
         }
         if !is_finite3(gravity) {
             return Err(SimError::InvalidInput("gravity must be finite"));
@@ -260,11 +262,10 @@ impl ClothSolver {
                     }
 
                     let delta = sub3(panel.vertices[edge.b].pos, panel.vertices[edge.a].pos);
-                    let dist_sq = dot3(delta, delta);
-                    if !dist_sq.is_finite() || dist_sq <= EPS_WEIGHT {
+                    let dist = len3(delta);
+                    if !dist.is_finite() || dist <= 1.0e-6 {
                         continue;
                     }
-                    let dist = dist_sq.sqrt();
                     let constraint = dist - edge.rest_length;
                     let d_lambda = (-constraint - alpha_tilde * *lambda) / w_sum;
                     if !d_lambda.is_finite() {
