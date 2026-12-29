@@ -4922,6 +4922,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-perf-bench-suite"
+version = "0.1.0"
+dependencies = [
+ "bevy-any-hair",
+ "bevy-binaural-dsp",
+ "bevy-gemcut-core",
+ "bevy-raytraced-audio",
+ "clap",
+ "ef-arena-ux",
+ "ef-commander-chaos-simulator",
+ "ef-commander-lobby",
+ "ef-decklist-import",
+ "ef-live-settings",
+ "ef-mtg-bot-ai",
+ "ef-mtg-corpus-verifier",
+ "ef-procedural-card-art",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-pgwire"
 version = "0.1.0"
 dependencies = [

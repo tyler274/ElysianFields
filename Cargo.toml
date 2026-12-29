@@ -227,6 +227,7 @@ members = [
     "crates/bevy-binaural-dsp",
     "crates/ef-live-settings",
     "crates/ef-art-pipeline-manifest",
+    "crates/ef-perf-bench-suite",
 ]
 
 [workspace.package]

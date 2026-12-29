@@ -1,0 +1,36 @@
+[package]
+name = "ef-perf-bench-suite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Standalone pure-Rust performance benchmark suite and fail-closed JSON regression ratchet for headless simulation, parsers, corpus verification, gemcut optics, and hair grooming."
+
+[lints]
+workspace = true
+
+[lib]
+name = "ef_perf_bench_suite"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ef-perf-cli"
+path = "src/main.rs"
+
+[dependencies]
+bevy-any-hair = { path = "../bevy-any-hair" }
+bevy-binaural-dsp = { path = "../bevy-binaural-dsp" }
+bevy-gemcut-core = { path = "../bevy-gemcut-core" }
+bevy-raytraced-audio = { path = "../bevy-raytraced-audio" }
+clap.workspace = true
+ef-arena-ux = { path = "../ef-arena-ux" }
+ef-commander-chaos-simulator.workspace = true
+ef-commander-lobby = { path = "../ef-commander-lobby" }
+ef-decklist-import.workspace = true
+ef-live-settings = { path = "../ef-live-settings" }
+ef-mtg-bot-ai.workspace = true
+ef-mtg-corpus-verifier = { path = "../ef-mtg-corpus-verifier" }
+ef-procedural-card-art = { path = "../ef-procedural-card-art" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
