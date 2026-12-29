@@ -4,6 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod arena_fan_polish;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod controller;
 pub mod digest;
 pub mod drag;
@@ -13,6 +16,18 @@ pub mod layout;
 pub mod mana;
 pub mod showcase;
 
+pub use arena_fan_polish::{
+    AUTOPASS_DIM_BPS, ArenaFanCardInput, ArenaFanCardSlot, ArenaFanLayout, AutoPassDimmingMode,
+    FanArcConfig, FanViewportPreset, INTERRUPT_UNPLAYABLE_DIM_BPS, MAX_POLISH_FAN_CARDS,
+    PlayableHaloKind, REST_SCALE_BPS, compute_arena_fan_layout, compute_clamped_spacing_bps,
+    eval_quad_bezier_clamped, resolve_card_dim_bps, resolve_dimming_mode,
+};
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    CARD_SLAB_HEIGHT, CARD_SLAB_THICKNESS, CARD_SLAB_WIDTH, HandCardEntity, HandCardSpringLift,
+    HandLayoutSyncEvent, TabletopHandLayoutBevyPlugin, TabletopHandLayoutResource,
+    spawn_hand_card_slab,
+};
 pub use controller::HandFanController;
 pub use digest::{fnv1a_64, json_digest};
 pub use drag::{

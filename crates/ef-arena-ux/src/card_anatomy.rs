@@ -888,10 +888,12 @@ pub struct OracleTextBoxSpec {
     pub fit: OracleTextFit,
 }
 
+const MAX_ORACLE_FONT_PX: u32 = 1_024;
+
 /// Solves deterministic font scaling and line wrapping so oracle text never overflows its box.
 #[must_use]
 pub fn fit_oracle_text(tokens: &[InlineTextToken], params: OracleTextBoxParams) -> OracleTextFit {
-    let base_font = params.base_font_px.max(1);
+    let base_font = params.base_font_px.clamp(1, MAX_ORACLE_FONT_PX);
     let min_font = params.min_font_px.clamp(1, base_font);
     let box_width = params.box_width_px.max(1);
     let box_height = params.box_height_px;
@@ -941,7 +943,10 @@ pub fn fit_oracle_text(tokens: &[InlineTextToken], params: OracleTextBoxParams) 
                 && !last.ends_with("...")
             {
                 if last.len() > 3 {
-                    let keep = last.len() - 3;
+                    let mut keep = last.len() - 3;
+                    while keep > 0 && !last.is_char_boundary(keep) {
+                        keep -= 1;
+                    }
                     last.truncate(keep);
                     let trimmed = last.trim_end().to_owned();
                     *last = format!("{trimmed}...");
@@ -1024,7 +1029,7 @@ fn build_wrap_atoms(tokens: &[InlineTextToken], char_adv: u32, sym_adv: u32) -> 
                 for ch in text.chars() {
                     if ch == '\n' {
                         if !current.is_empty() {
-                            let w = u32::try_from(current.len())
+                            let w = u32::try_from(current.chars().count())
                                 .unwrap_or(u32::MAX)
                                 .saturating_mul(char_adv);
                             atoms.push(WrapAtom {
@@ -1042,7 +1047,7 @@ fn build_wrap_atoms(tokens: &[InlineTextToken], char_adv: u32, sym_adv: u32) -> 
                         });
                     } else if ch.is_ascii_whitespace() {
                         if !current.is_empty() {
-                            let w = u32::try_from(current.len())
+                            let w = u32::try_from(current.chars().count())
                                 .unwrap_or(u32::MAX)
                                 .saturating_mul(char_adv);
                             atoms.push(WrapAtom {
@@ -1063,7 +1068,7 @@ fn build_wrap_atoms(tokens: &[InlineTextToken], char_adv: u32, sym_adv: u32) -> 
                     }
                 }
                 if !current.is_empty() {
-                    let w = u32::try_from(current.len())
+                    let w = u32::try_from(current.chars().count())
                         .unwrap_or(u32::MAX)
                         .saturating_mul(char_adv);
                     atoms.push(WrapAtom {
@@ -1137,7 +1142,7 @@ fn wrap_tokens(
             while offset < chars.len() {
                 let end = (offset + max_chars).min(chars.len());
                 let slice: String = chars[offset..end].iter().collect();
-                let slice_w = u32::try_from(slice.len())
+                let slice_w = u32::try_from(end - offset)
                     .unwrap_or(u32::MAX)
                     .saturating_mul(char_adv);
                 if end < chars.len() {

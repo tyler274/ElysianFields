@@ -257,10 +257,27 @@ impl Bo3DecklistPool {
         out_from_main: &[u32],
         in_from_side: &[u32],
     ) -> Result<Bo3PoolCounts, MulliganSideboardError> {
-        let main_before = u16::try_from(self.maindeck_cards.len()).unwrap_or(u16::MAX);
-        let side_before = u16::try_from(self.sideboard_cards.len()).unwrap_or(u16::MAX);
-        let to_side = u16::try_from(out_from_main.len()).unwrap_or(u16::MAX);
-        let to_main = u16::try_from(in_from_side.len()).unwrap_or(u16::MAX);
+        let Ok(main_before) = u16::try_from(self.maindeck_cards.len()) else {
+            return Err(MulliganSideboardError::InvalidBo3Swap {
+                main: u16::MAX,
+                side: u16::try_from(self.sideboard_cards.len()).unwrap_or(u16::MAX),
+            });
+        };
+        let Ok(side_before) = u16::try_from(self.sideboard_cards.len()) else {
+            return Err(MulliganSideboardError::InvalidBo3Swap {
+                main: main_before,
+                side: u16::MAX,
+            });
+        };
+        let (Ok(to_side), Ok(to_main)) = (
+            u16::try_from(out_from_main.len()),
+            u16::try_from(in_from_side.len()),
+        ) else {
+            return Err(MulliganSideboardError::InvalidBo3Swap {
+                main: main_before,
+                side: side_before,
+            });
+        };
         let check = apply_bo3_swap_pure(main_before, side_before, to_side, to_main);
         if !check.valid {
             return Err(MulliganSideboardError::InvalidBo3Swap {

@@ -4,11 +4,12 @@ use std::collections::BTreeMap;
 
 use ef_stack_trigger_ux::{
     AlternativeCostOption, CostComponentKind, CostConfig, CostLineItem, LegalActionAvailability,
-    ModalOption, ModalRequirements, PendingTrigger, PhaseId, PriorityHoldMode, PriorityStopReason,
-    SeatId, StackItemInput, StackItemKind, StackPriorityController, StackUxError, TargetArrow,
-    TargetCandidate, TargetRequirements, TargetSelectionSession, TargetZone, TriggerHeuristicRole,
-    TriggerOrderQueue, apnap_interleave, fnv1a_64, showcase_stack_trigger_ux,
-    showcase_stack_trigger_ux_json,
+    LegalMovesSummary, ModalOption, ModalRequirements, PendingTrigger, PhaseId, PriorityHoldMode,
+    PriorityPreferences, PriorityStopReason, SeatId, SeatPriorityCheck, StackItemInput,
+    StackItemKind, StackPriorityController, StackUxError, TargetArrow, TargetCandidate,
+    TargetRequirements, TargetSelectionSession, TargetZone, TriggerHeuristicRole,
+    TriggerOrderQueue, apnap_interleave, fnv1a_64, next_seat_needing_priority,
+    should_auto_pass_priority, showcase_stack_trigger_ux, showcase_stack_trigger_ux_json,
 };
 
 fn target_arrow(id: &str, label: &str, zone: TargetZone, seat: Option<SeatId>) -> TargetArrow {
@@ -1058,4 +1059,340 @@ fn showcase_helper_and_json_produce_valid_deterministic_payload() {
     let json = showcase_stack_trigger_ux_json();
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed["state_digest"], s1.state_digest);
+}
+
+#[test]
+fn auto_pass_defaults_true_and_supports_set_and_toggle() {
+    let mut prefs = PriorityPreferences::new();
+    assert!(prefs.auto_pass_when_no_legal_moves());
+    assert!(PriorityPreferences::default().auto_pass_when_no_legal_moves());
+
+    prefs.set_auto_pass_when_no_legal_moves(false);
+    assert!(!prefs.auto_pass_when_no_legal_moves());
+    assert!(prefs.toggle_auto_pass_when_no_legal_moves());
+    assert!(prefs.auto_pass_when_no_legal_moves());
+    assert!(!prefs.toggle_auto_pass_when_no_legal_moves());
+    assert!(!prefs.auto_pass_when_no_legal_moves());
+}
+
+#[test]
+fn auto_pass_passes_when_no_meaningful_moves_and_pure_mana_taps_do_not_block() {
+    let prefs = PriorityPreferences::new();
+    // Empty LegalMovesSummary represents a board where only pure mana abilities exist.
+    let pure_mana_only = LegalMovesSummary::default();
+    assert_eq!(pure_mana_only.total_meaningful_moves(), 0);
+    assert!(should_auto_pass_priority(
+        SeatId(0),
+        &prefs,
+        false,
+        &pure_mana_only
+    ));
+}
+
+#[test]
+fn auto_pass_returns_false_when_preference_disabled() {
+    let mut prefs = PriorityPreferences::new();
+    prefs.set_auto_pass_when_no_legal_moves(false);
+    assert!(!should_auto_pass_priority(
+        SeatId(0),
+        &prefs,
+        false,
+        &LegalMovesSummary::default()
+    ));
+}
+
+#[test]
+fn auto_pass_is_overridden_by_full_control_modes() {
+    let empty = LegalMovesSummary::default();
+    let mut this_phase = PriorityPreferences::new();
+    this_phase.set_mode(PriorityHoldMode::FullControlThisPhase);
+    assert!(!should_auto_pass_priority(
+        SeatId(0),
+        &this_phase,
+        false,
+        &empty
+    ));
+
+    let mut hold_full = PriorityPreferences::new();
+    hold_full.set_mode(PriorityHoldMode::HoldFullControl);
+    assert!(!should_auto_pass_priority(
+        SeatId(0),
+        &hold_full,
+        false,
+        &empty
+    ));
+
+    // Reverting FullControlThisPhase on phase advance restores smart auto-pass.
+    this_phase.on_phase_advance();
+    assert!(should_auto_pass_priority(
+        SeatId(0),
+        &this_phase,
+        false,
+        &empty
+    ));
+}
+
+#[test]
+fn auto_pass_is_overridden_by_pinned_phase_stop() {
+    let prefs = PriorityPreferences::new();
+    assert!(!should_auto_pass_priority(
+        SeatId(0),
+        &prefs,
+        true,
+        &LegalMovesSummary::default()
+    ));
+}
+
+#[test]
+fn auto_pass_is_overridden_by_pending_choice() {
+    let prefs = PriorityPreferences::new();
+    let pending = LegalMovesSummary {
+        pending_choice: true,
+        ..LegalMovesSummary::default()
+    };
+    assert_eq!(pending.total_meaningful_moves(), 0);
+    assert!(!should_auto_pass_priority(
+        SeatId(0),
+        &prefs,
+        false,
+        &pending
+    ));
+}
+
+#[test]
+fn auto_pass_holds_for_each_meaningful_move_category() {
+    let prefs = PriorityPreferences::new();
+    let cases = [
+        LegalMovesSummary {
+            playable_lands: 1,
+            ..LegalMovesSummary::default()
+        },
+        LegalMovesSummary {
+            castable_spells: 1,
+            ..LegalMovesSummary::default()
+        },
+        LegalMovesSummary {
+            non_mana_abilities: 1,
+            ..LegalMovesSummary::default()
+        },
+        LegalMovesSummary {
+            legal_attackers: 2,
+            ..LegalMovesSummary::default()
+        },
+        LegalMovesSummary {
+            legal_blockers: 3,
+            ..LegalMovesSummary::default()
+        },
+    ];
+    for moves in cases {
+        assert!(moves.total_meaningful_moves() > 0);
+        assert!(!should_auto_pass_priority(SeatId(0), &prefs, false, &moves));
+    }
+
+    let combined = LegalMovesSummary {
+        playable_lands: 1,
+        castable_spells: 2,
+        non_mana_abilities: 3,
+        legal_attackers: 4,
+        legal_blockers: 5,
+        pending_choice: false,
+    };
+    assert_eq!(combined.total_meaningful_moves(), 15);
+}
+
+#[test]
+fn auto_pass_deserializes_legacy_json_without_field_as_true() {
+    let legacy_prefs_json = r#"{
+        "mode": "Normal",
+        "always_yield_abilities": [],
+        "resolve_all_except_triggers": false,
+        "phase_stops": []
+    }"#;
+    let prefs: PriorityPreferences = serde_json::from_str(legacy_prefs_json).unwrap();
+    assert!(prefs.auto_pass_when_no_legal_moves());
+
+    let explicit_false_json = r#"{
+        "mode": "Normal",
+        "always_yield_abilities": [],
+        "resolve_all_except_triggers": false,
+        "auto_pass_when_no_legal_moves": false,
+        "phase_stops": []
+    }"#;
+    let disabled: PriorityPreferences = serde_json::from_str(explicit_false_json).unwrap();
+    assert!(!disabled.auto_pass_when_no_legal_moves());
+
+    let ctrl_json = r#"{
+        "viewer_seat": 0,
+        "active_seat": 1,
+        "phase": "FirstMain",
+        "next_item_id": 1,
+        "stack": [],
+        "pending_trigger_queues": {},
+        "priority": {
+            "mode": "Normal",
+            "always_yield_abilities": [],
+            "resolve_all_except_triggers": false,
+            "phase_stops": []
+        },
+        "active_selection": null,
+        "resolved_history": []
+    }"#;
+    let ctrl = StackPriorityController::from_json(ctrl_json).unwrap();
+    assert!(ctrl.priority_prefs().auto_pass_when_no_legal_moves());
+}
+
+#[test]
+fn next_seat_needing_priority_preserves_four_player_seat_independence() {
+    let auto_pass_on = PriorityPreferences::new();
+    let mut auto_pass_off = PriorityPreferences::new();
+    auto_pass_off.set_auto_pass_when_no_legal_moves(false);
+
+    let no_moves = LegalMovesSummary::default();
+    let has_instant = LegalMovesSummary {
+        castable_spells: 1,
+        ..LegalMovesSummary::default()
+    };
+    let has_ability = LegalMovesSummary {
+        non_mana_abilities: 1,
+        ..LegalMovesSummary::default()
+    };
+
+    // Seat 0 auto-passes (no moves), Seats 1..3 each stop independently.
+    let table = [
+        SeatPriorityCheck {
+            seat: SeatId(0),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(1),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: has_instant,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(2),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: has_ability,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(3),
+            prefs: &auto_pass_off,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+    ];
+    assert_eq!(
+        next_seat_needing_priority(&table, SeatId(0)),
+        Some(SeatId(1))
+    );
+    assert_eq!(
+        next_seat_needing_priority(&table, SeatId(2)),
+        Some(SeatId(2))
+    );
+    assert_eq!(
+        next_seat_needing_priority(&table, SeatId(3)),
+        Some(SeatId(3))
+    );
+
+    // Only Seat 2 has a pinned stop while all other seats auto-pass.
+    let pinned_table = [
+        SeatPriorityCheck {
+            seat: SeatId(0),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(1),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(2),
+            prefs: &auto_pass_on,
+            current_step_pinned: true,
+            moves: no_moves,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(3),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+    ];
+    assert_eq!(
+        next_seat_needing_priority(&pinned_table, SeatId(3)),
+        Some(SeatId(2))
+    );
+
+    // Every seat auto-passes -> None.
+    let all_pass = [
+        SeatPriorityCheck {
+            seat: SeatId(0),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+        SeatPriorityCheck {
+            seat: SeatId(1),
+            prefs: &auto_pass_on,
+            current_step_pinned: false,
+            moves: no_moves,
+        },
+    ];
+    assert_eq!(next_seat_needing_priority(&all_pass, SeatId(0)), None);
+    assert_eq!(next_seat_needing_priority(&[], SeatId(0)), None);
+}
+
+#[test]
+fn auto_pass_saturating_add_handles_usize_max_and_pass_turn_respects_toggle() {
+    let huge = LegalMovesSummary {
+        playable_lands: usize::MAX,
+        castable_spells: 10,
+        ..LegalMovesSummary::default()
+    };
+    assert_eq!(huge.total_meaningful_moves(), usize::MAX);
+
+    let mut pass_turn_disabled = PriorityPreferences::new();
+    pass_turn_disabled.set_mode(PriorityHoldMode::PassTurn);
+    pass_turn_disabled.set_auto_pass_when_no_legal_moves(false);
+    assert!(!should_auto_pass_priority(
+        SeatId(0),
+        &pass_turn_disabled,
+        false,
+        &LegalMovesSummary::default()
+    ));
+
+    let mut pass_turn_enabled = PriorityPreferences::new();
+    pass_turn_enabled.set_mode(PriorityHoldMode::PassTurn);
+    assert!(should_auto_pass_priority(
+        SeatId(0),
+        &pass_turn_enabled,
+        false,
+        &LegalMovesSummary::default()
+    ));
+}
+
+#[test]
+fn stack_trigger_showcase_snapshot_is_ascii_safe_and_deterministic() {
+    let first = showcase_stack_trigger_ux();
+    let second = showcase_stack_trigger_ux();
+    assert_eq!(first, second);
+    assert_eq!(first.state_digest, second.state_digest);
+
+    let first_json = showcase_stack_trigger_ux_json();
+    let second_json = showcase_stack_trigger_ux_json();
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "stack trigger showcase JSON contains non-ASCII chars"
+    );
+
+    let restored: ef_stack_trigger_ux::StackTriggerUxShowcase =
+        serde_json::from_str(&first_json).expect("round-trip showcase JSON");
+    assert_eq!(restored, first);
 }

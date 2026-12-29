@@ -2,11 +2,16 @@
 //! Headless Arena-grade UX brain: auto-tapper, priority stops, previews, and tooltips.
 
 pub mod auto_tap;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod card_anatomy;
 pub mod mulligan_and_turn_stop_ux;
 pub mod preview;
 pub mod priority_stops;
 pub mod tooltips;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::ArenaUxBevyPlugin;
 
 pub use auto_tap::{AutoTapError, ManaSourceSpec, SourcePriority, TapPlan, auto_tap_for_cost};
 pub use card_anatomy::{

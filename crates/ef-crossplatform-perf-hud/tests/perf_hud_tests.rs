@@ -4,12 +4,13 @@ use std::collections::BTreeSet;
 
 use ef_crossplatform_perf_hud::{
     AccessibilitySettings, AdaptiveQualityController, BROWSER_WASM_HEAP_BUDGET_MB,
-    BudgetBreachAlert, ColorblindPalette, CrossPlatformPerfHud, FRAME_WINDOW_LEN, FrameProfiler,
-    FrameSample, GpuArenaTelemetry, HysteresisConfig, LivePoliteness, MOBILE_MIN_TOUCH_TARGET_DP,
-    ManaColor, MobileGraphicsApi, NarrationTrigger, PerfHudError, PerfHudSnapshot,
-    PlatformCapabilities, PlatformTarget, RenderQualityTier, ScreenReaderRole, SummonShaderMode,
-    ThermalState, TransitionReason, UpscalerMode, UpscalerSupport, WCAG_AAA_MIN_CONTRAST_X100,
-    build_mana_palette, compute_wcag_contrast_ratio_x100, nearest_rank_percentile, negotiate_tier,
+    BudgetBreachAlert, ColorblindPalette, CrossPlatformPerfHud, FRAME_WINDOW_LEN,
+    FrameBudgetAlarmFlags, FrameProfiler, FrameSample, GpuArenaTelemetry, HysteresisConfig,
+    LivePoliteness, MOBILE_MIN_TOUCH_TARGET_DP, ManaColor, MobileGraphicsApi, NarrationTrigger,
+    PerfHudError, PerfHudSnapshot, PlatformCapabilities, PlatformTarget, RenderQualityTier,
+    ScreenReaderRole, SummonShaderMode, ThermalState, TransitionReason, UpscalerMode,
+    UpscalerSupport, WCAG_AAA_MIN_CONTRAST_X100, build_mana_palette,
+    compute_wcag_contrast_ratio_x100, nearest_rank_percentile, negotiate_tier,
     showcase_crossplatform_perf_hud,
 };
 
@@ -649,4 +650,264 @@ fn showcase_crossplatform_perf_hud_reports_all_three_tiers_and_aaa_contrast() {
     let roundtrip: ef_crossplatform_perf_hud::PerfHudShowcaseSummary =
         serde_json::from_str(&json).expect("deserialize showcase");
     assert_eq!(roundtrip, summary);
+}
+
+#[test]
+fn deterministic_snapshot_and_ascii_safe_labels_and_announcements() {
+    let s1 = showcase_crossplatform_perf_hud();
+    let s2 = showcase_crossplatform_perf_hud();
+    assert_eq!(s1, s2);
+
+    let json1 = serde_json::to_string(&s1).expect("serialize first showcase");
+    let json2 = serde_json::to_string(&s2).expect("serialize second showcase");
+    assert_eq!(json1, json2);
+    assert!(json1.is_ascii(), "showcase JSON must be strictly ASCII");
+
+    for tier in RenderQualityTier::ALL {
+        assert!(tier.as_str().is_ascii());
+    }
+    for palette in ColorblindPalette::ALL {
+        assert!(palette.as_str().is_ascii());
+        for glyph in build_mana_palette(palette) {
+            assert!(glyph.letter_badge.is_ascii());
+            assert!(glyph.shape_name.is_ascii());
+            assert!(glyph.ascii_symbol.is_ascii());
+            assert!(glyph.foreground_hex.is_ascii());
+            assert!(glyph.background_hex.is_ascii());
+        }
+    }
+
+    let hud = CrossPlatformPerfHud::with_defaults(PlatformCapabilities::desktop_rtx_4090());
+    let triggers = [
+        NarrationTrigger::CardCast {
+            caster: "Stelle".to_string(),
+            card_name: "Astral Conduit".to_string(),
+            mana_cost: "1WUBRGC".to_string(),
+            targets: vec!["Cocolia".to_string()],
+        },
+        NarrationTrigger::CombatDamage {
+            source: "Star Dragon".to_string(),
+            target: "Bob".to_string(),
+            amount: 7,
+            is_commander_damage: true,
+        },
+        NarrationTrigger::LifeUpdate {
+            player: "Alice".to_string(),
+            old_life: 20,
+            new_life: 16,
+        },
+        NarrationTrigger::CommanderDamageUpdate {
+            victim: "Bob".to_string(),
+            commander_owner: "Alice".to_string(),
+            commander_name: "Astral Regent".to_string(),
+            total_damage: 21,
+        },
+        NarrationTrigger::PriorityPrompt {
+            player: "Bob".to_string(),
+            phase: "Declare Blockers".to_string(),
+            stack_depth: 2,
+            action_hint: "Press Space to pass.".to_string(),
+        },
+    ];
+    for trigger in &triggers {
+        let ann = hud.narrate(trigger);
+        assert!(ann.label.is_ascii(), "label not ASCII: {}", ann.label);
+        assert!(
+            ann.description.is_ascii(),
+            "description not ASCII: {}",
+            ann.description
+        );
+    }
+
+    let mut snap_hud =
+        CrossPlatformPerfHud::with_defaults(PlatformCapabilities::browser_webgpu_isolated());
+    snap_hud.arena_mut().record_alloc(32 * 1024 * 1024);
+    let _ = snap_hud.record_frame(FrameSample {
+        frame_us: 12_345,
+        draw_calls: 420,
+        hologram_summons: 3,
+        network_rtt_ms: 28,
+    });
+    let snap_a = snap_hud.snapshot_json().expect("first snapshot json");
+    let snap_b = snap_hud.snapshot_json().expect("second snapshot json");
+    assert_eq!(snap_a, snap_b);
+    assert!(snap_a.is_ascii(), "snapshot JSON must be strictly ASCII");
+}
+
+#[test]
+fn frame_profiler_cache_footprint_and_alarm_flag_size() {
+    assert!(std::mem::size_of::<FrameProfiler>() <= 4_096);
+    assert_eq!(std::mem::size_of::<FrameBudgetAlarmFlags>(), 2);
+}
+
+#[test]
+fn frame_profiler_incremental_sorted_matches_exact_sort_under_churn() {
+    let mut profiler = FrameProfiler::new(FRAME_WINDOW_LEN);
+    let mut oracle: std::collections::VecDeque<u64> =
+        std::collections::VecDeque::with_capacity(FRAME_WINDOW_LEN);
+
+    // Deterministic xorshift64 stream with deliberate duplicates.
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    for step in 0..1_200_u32 {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let frame_us = if step % 9 == 0 {
+            8_333
+        } else {
+            1_000 + (state % 40_000)
+        };
+        profiler.push(FrameSample {
+            frame_us,
+            draw_calls: step % 500,
+            hologram_summons: step % 8,
+            network_rtt_ms: 20,
+        });
+        if oracle.len() == FRAME_WINDOW_LEN {
+            let _ = oracle.pop_front();
+        }
+        oracle.push_back(frame_us);
+
+        let mut expected: Vec<u64> = oracle.iter().copied().collect();
+        expected.sort_unstable();
+        assert_eq!(profiler.as_sorted_us_slice(), expected.as_slice());
+
+        let pct = profiler.percentiles();
+        assert_eq!(pct.sample_count, expected.len());
+        assert_eq!(pct.min_frame_us, expected[0]);
+        assert_eq!(pct.max_frame_us, expected[expected.len() - 1]);
+        assert_eq!(pct.p50_frame_us, nearest_rank_percentile(&expected, 50));
+        assert_eq!(pct.p95_frame_us, nearest_rank_percentile(&expected, 95));
+        assert_eq!(pct.p99_frame_us, nearest_rank_percentile(&expected, 99));
+        let sum: u128 = expected.iter().map(|&v| u128::from(v)).sum();
+        assert_eq!(pct.avg_frame_us, (sum / expected.len() as u128) as u64);
+    }
+
+    profiler.clear();
+    assert!(profiler.is_empty());
+    assert_eq!(profiler.percentiles().sample_count, 0);
+}
+
+#[test]
+fn frame_profiler_clamps_capacity_and_compares_logical_fifo_order() {
+    let min_prof = FrameProfiler::new(0);
+    assert_eq!(min_prof.capacity(), 1);
+    let max_prof = FrameProfiler::new(10_000);
+    assert_eq!(max_prof.capacity(), FRAME_WINDOW_LEN);
+
+    let mut rotated = FrameProfiler::new(3);
+    for us in [10_u64, 20, 30, 40, 50] {
+        rotated.push(FrameSample {
+            frame_us: us,
+            draw_calls: 1,
+            hologram_summons: 0,
+            network_rtt_ms: 5,
+        });
+    }
+    let mut fresh = FrameProfiler::new(3);
+    for us in [30_u64, 40, 50] {
+        fresh.push(FrameSample {
+            frame_us: us,
+            draw_calls: 1,
+            hologram_summons: 0,
+            network_rtt_ms: 5,
+        });
+    }
+    assert_eq!(rotated, fresh);
+
+    // Reverse JSON key order must deserialize identically.
+    let reordered = r#"{"samples":[{"frame_us":30,"draw_calls":1,"hologram_summons":0,"network_rtt_ms":5},{"frame_us":40,"draw_calls":1,"hologram_summons":0,"network_rtt_ms":5},{"frame_us":50,"draw_calls":1,"hologram_summons":0,"network_rtt_ms":5}],"window_capacity":3}"#;
+    let decoded: FrameProfiler = serde_json::from_str(reordered).expect("deserialize reordered");
+    assert_eq!(decoded, fresh);
+}
+
+#[test]
+fn platform_budget_alarm_flags_cover_desktop_webgpu_webgl2_and_mobile() {
+    let mut desktop = CrossPlatformPerfHud::with_defaults(PlatformCapabilities::desktop_rtx_4090());
+    let _ = desktop.record_frame(FrameSample {
+        frame_us: 9_000,
+        draw_calls: 500,
+        hologram_summons: 4,
+        network_rtt_ms: 15,
+    });
+    assert!(
+        desktop
+            .alarm_flags()
+            .contains(FrameBudgetAlarmFlags::DESKTOP_RTX_BUDGET_BREACH)
+    );
+    assert!(
+        desktop
+            .alarm_flags()
+            .contains(FrameBudgetAlarmFlags::FRAME_P95_BREACH)
+    );
+    assert!(desktop.alarm_flags().any_platform_budget_breach());
+
+    let mut webgpu =
+        CrossPlatformPerfHud::with_defaults(PlatformCapabilities::browser_webgpu_isolated());
+    let _ = webgpu.record_frame(FrameSample {
+        frame_us: 20_000,
+        draw_calls: 300,
+        hologram_summons: 2,
+        network_rtt_ms: 25,
+    });
+    assert!(
+        webgpu
+            .alarm_flags()
+            .contains(FrameBudgetAlarmFlags::BROWSER_WEBGPU_BUDGET_BREACH)
+    );
+
+    let mut webgl2 = CrossPlatformPerfHud::with_defaults(PlatformCapabilities::BrowserWasm {
+        webgpu_available: false,
+        webgl2_available: true,
+        coop_coep_isolated: false,
+        wasm_heap_limit_mb: 192,
+    });
+    let _ = webgl2.record_frame(FrameSample {
+        frame_us: 40_000,
+        draw_calls: 100,
+        hologram_summons: 1,
+        network_rtt_ms: 30,
+    });
+    assert!(
+        webgl2
+            .alarm_flags()
+            .contains(FrameBudgetAlarmFlags::BROWSER_WEBGL2_BUDGET_BREACH)
+    );
+
+    let mut mobile =
+        CrossPlatformPerfHud::with_defaults(PlatformCapabilities::mobile_vulkan_nominal());
+    let _ = mobile.record_frame(FrameSample {
+        frame_us: 22_000,
+        draw_calls: 200,
+        hologram_summons: 2,
+        network_rtt_ms: 40,
+    });
+    assert!(
+        mobile
+            .alarm_flags()
+            .contains(FrameBudgetAlarmFlags::MOBILE_BUDGET_BREACH)
+    );
+
+    // Snapshot alarm flags match cached hot-path flags.
+    assert_eq!(mobile.snapshot().alarm_flags, mobile.alarm_flags());
+}
+
+#[test]
+fn hot_path_record_frame_throughput_sanity() {
+    let mut hud = CrossPlatformPerfHud::with_defaults(PlatformCapabilities::desktop_rtx_4090());
+    let started = std::time::Instant::now();
+    for i in 0..20_000_u64 {
+        let _ = hud.record_frame(FrameSample {
+            frame_us: 5_500 + (i % 2_000),
+            draw_calls: 900,
+            hologram_summons: 6,
+            network_rtt_ms: 18,
+        });
+    }
+    let elapsed = started.elapsed();
+    assert!(hud.alarm_flags().is_empty());
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "20k record_frame calls exceeded generous debug ceiling: {elapsed:?}"
+    );
 }

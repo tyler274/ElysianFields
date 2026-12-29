@@ -151,11 +151,25 @@ pub fn build_decklist_sidebar(
     let groups = grouped
         .into_iter()
         .map(|(category, cards)| {
-            let cat_total: u32 = cards.iter().map(|c| c.total_count).sum();
-            let cat_drawn: u32 = cards.iter().map(|c| c.drawn_count).sum();
-            let cat_remaining: u32 = cards.iter().map(|c| c.remaining_count).sum();
+            let cat_total: u32 = cards
+                .iter()
+                .map(|c| c.total_count)
+                .fold(0u32, u32::saturating_add);
+            let cat_drawn: u32 = cards
+                .iter()
+                .map(|c| c.drawn_count)
+                .fold(0u32, u32::saturating_add);
+            let cat_remaining: u32 = cards
+                .iter()
+                .map(|c| c.remaining_count)
+                .fold(0u32, u32::saturating_add);
             let cat_hand = if reveal_hand {
-                Some(cards.iter().filter_map(|c| c.in_hand_count).sum::<u32>())
+                Some(
+                    cards
+                        .iter()
+                        .filter_map(|c| c.in_hand_count)
+                        .fold(0u32, u32::saturating_add),
+                )
             } else {
                 None
             };

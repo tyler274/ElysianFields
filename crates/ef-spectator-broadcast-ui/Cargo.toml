@@ -5,7 +5,19 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy", "dep:bevy_replicon"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+    "bevy_ui",
+    "bevy_feathers",
+] }
+bevy_replicon = { workspace = true, optional = true }
 ef-arena-table-ux.workspace = true
 ef-commander-lobby.workspace = true
 ef-mtg-rules.workspace = true
@@ -15,3 +27,7 @@ thiserror.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "bevy_plugin_tests"
+required-features = ["bevy-plugin"]

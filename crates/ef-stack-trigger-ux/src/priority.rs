@@ -114,17 +114,35 @@ impl PriorityDecision {
     }
 }
 
+const fn default_true() -> bool {
+    true
+}
+
 /// Per-player priority hold mode, always-yield ability keys, and phase stop pins.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriorityPreferences {
     mode: PriorityHoldMode,
     always_yield_abilities: BTreeSet<String>,
     resolve_all_except_triggers: bool,
+    #[serde(default = "default_true")]
+    auto_pass_when_no_legal_moves: bool,
     phase_stops: BTreeSet<(SeatId, PhaseId)>,
 }
 
+impl Default for PriorityPreferences {
+    fn default() -> Self {
+        Self {
+            mode: PriorityHoldMode::default(),
+            always_yield_abilities: BTreeSet::new(),
+            resolve_all_except_triggers: false,
+            auto_pass_when_no_legal_moves: true,
+            phase_stops: BTreeSet::new(),
+        }
+    }
+}
+
 impl PriorityPreferences {
-    /// Creates default Arena-style preferences (`Normal`, no yields, no pinned stops).
+    /// Creates default Arena-style preferences (`Normal`, auto-pass enabled, no yields, no pinned stops).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -195,6 +213,23 @@ impl PriorityPreferences {
 
     pub fn set_resolve_all_except_triggers(&mut self, enabled: bool) {
         self.resolve_all_except_triggers = enabled;
+    }
+
+    /// Returns whether smart auto-pass skips priority when no meaningful legal moves exist.
+    #[must_use]
+    pub const fn auto_pass_when_no_legal_moves(&self) -> bool {
+        self.auto_pass_when_no_legal_moves
+    }
+
+    /// Enables or disables smart auto-pass when no meaningful legal moves exist.
+    pub fn set_auto_pass_when_no_legal_moves(&mut self, enabled: bool) {
+        self.auto_pass_when_no_legal_moves = enabled;
+    }
+
+    /// Toggles smart auto-pass when no meaningful legal moves exist and returns the new value.
+    pub fn toggle_auto_pass_when_no_legal_moves(&mut self) -> bool {
+        self.auto_pass_when_no_legal_moves = !self.auto_pass_when_no_legal_moves;
+        self.auto_pass_when_no_legal_moves
     }
 
     /// Toggles a manual phase stop on `(target_seat, phase)`. Returns `true` if now pinned.
@@ -313,4 +348,104 @@ pub fn should_pause_for_player(
     }
 
     PriorityDecision::pause(PriorityStopReason::InstantSpeedActionAvailable, mode)
+}
+
+/// Summary of meaningful legal moves available to a single seat at a priority window.
+///
+/// Pure mana abilities are intentionally excluded so tapping lands or mana rocks
+/// alone never holds priority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub struct LegalMovesSummary {
+    pub playable_lands: usize,
+    /// Castable spells across hand, command zone, exile, and graveyard.
+    pub castable_spells: usize,
+    /// Non-mana activated abilities (pure mana taps do not hold priority).
+    pub non_mana_abilities: usize,
+    /// Legal attackers (only counted during `DeclareAttackers`).
+    pub legal_attackers: usize,
+    /// Legal blockers (only counted during `DeclareBlockers`).
+    pub legal_blockers: usize,
+    /// Pending mandatory/interactive choice (scry, modal, target, trigger order, discard).
+    pub pending_choice: bool,
+}
+
+impl LegalMovesSummary {
+    /// Returns the total count of non-mana meaningful moves across all categories.
+    #[must_use]
+    pub const fn total_meaningful_moves(&self) -> usize {
+        self.playable_lands
+            .saturating_add(self.castable_spells)
+            .saturating_add(self.non_mana_abilities)
+            .saturating_add(self.legal_attackers)
+            .saturating_add(self.legal_blockers)
+    }
+}
+
+/// Pure per-seat decision matching MTG Arena smart auto-pass semantics.
+///
+/// Returns `true` only when `auto_pass_when_no_legal_moves` is enabled, the seat
+/// is not in Full Control, no manual stop is pinned on the current step, no choice
+/// is pending, and zero meaningful non-mana moves are available.
+#[must_use]
+pub fn should_auto_pass_priority(
+    _seat: SeatId,
+    prefs: &PriorityPreferences,
+    current_step_pinned: bool,
+    moves: &LegalMovesSummary,
+) -> bool {
+    if !prefs.auto_pass_when_no_legal_moves() {
+        return false;
+    }
+    if matches!(
+        prefs.mode(),
+        PriorityHoldMode::FullControlThisPhase | PriorityHoldMode::HoldFullControl
+    ) {
+        return false;
+    }
+    if current_step_pinned || moves.pending_choice {
+        return false;
+    }
+    if moves.total_meaningful_moves() > 0 {
+        return false;
+    }
+    true
+}
+
+/// Per-seat priority state evaluated by [`next_seat_needing_priority`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeatPriorityCheck<'a> {
+    pub seat: SeatId,
+    pub prefs: &'a PriorityPreferences,
+    pub current_step_pinned: bool,
+    pub moves: LegalMovesSummary,
+}
+
+/// Evaluates seats in cyclic order starting at `start_seat` and returns the first
+/// seat that does not auto-pass under its own preferences and legal moves.
+///
+/// Returns `None` if `seats` is empty or every seat auto-passes.
+#[must_use]
+pub fn next_seat_needing_priority(
+    seats: &[SeatPriorityCheck<'_>],
+    start_seat: SeatId,
+) -> Option<SeatId> {
+    if seats.is_empty() {
+        return None;
+    }
+    let start_idx = seats
+        .iter()
+        .position(|entry| entry.seat == start_seat)
+        .unwrap_or(0);
+    for offset in 0..seats.len() {
+        let entry = &seats[(start_idx + offset) % seats.len()];
+        if !should_auto_pass_priority(
+            entry.seat,
+            entry.prefs,
+            entry.current_step_pinned,
+            &entry.moves,
+        ) {
+            return Some(entry.seat);
+        }
+    }
+    None
 }

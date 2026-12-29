@@ -8,8 +8,14 @@
 //! 3. Mobile Android/iOS (Vulkan/Metal -> ThermalSaver, >= 48dp touch targets, 30/60 FPS cap)
 
 pub mod accessibility;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod negotiator;
 pub mod profiler;
+pub mod vram_estimator_and_frametime_budget_bounds;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::CrossplatformPerfHudBevyPlugin;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -31,9 +37,18 @@ pub use negotiator::{
     build_tier_profile, negotiate_tier,
 };
 pub use profiler::{
-    BudgetBreachAlert, FRAME_WINDOW_LEN, FramePercentiles, FrameProfiler, FrameSample,
-    GpuArenaSnapshot, GpuArenaTelemetry, HIGH_RTT_THRESHOLD_MS, PerfHudSnapshot, evaluate_alerts,
-    nearest_rank_percentile,
+    BudgetBreachAlert, FRAME_WINDOW_LEN, FrameBudgetAlarmFlags, FramePercentiles, FrameProfiler,
+    FrameSample, GpuArenaSnapshot, GpuArenaTelemetry, HIGH_RTT_THRESHOLD_MS, PerfHudSnapshot,
+    evaluate_alarm_flags, evaluate_alerts, nearest_rank_percentile,
+};
+pub use vram_estimator_and_frametime_budget_bounds::{
+    CANONICAL_PERF_HUD_VRAM_TIERS, DESKTOP_VRAM_BUDGET_MB, FPS_60_BUDGET_US, FPS_120_BUDGET_US,
+    FPS_144_BUDGET_US, FRAMETIME_WARN_PCT, FrametimeBudgetVerdict, FrametimeTarget,
+    MOBILE_VRAM_BUDGET_MB, PerfHudVramTierBandSummary, VRAM_FRAMETIME_BOUNDS_KANI_HARNESS_COUNT,
+    VramBudgetEstimate, VramHeadroomTier, VramSettingEstimateInput, WASM_VRAM_BUDGET_MB,
+    apply_zero_restart_preset_pure, classify_usage_against_budget_pure, estimate_vram_budget_pure,
+    evaluate_p95_frametime_pure, highest_sustainable_fps_target_pure, platform_vram_budget_mb_pure,
+    summarize_vram_bands_across_tiers,
 };
 
 /// Typed errors emitted by [`CrossPlatformPerfHud`].
@@ -55,6 +70,8 @@ pub struct CrossPlatformPerfHud {
     focus_ring: FocusRingState,
     wasm_heap_used_mb: u32,
     network_rtt_ms: u32,
+    #[serde(default)]
+    last_alarm_flags: FrameBudgetAlarmFlags,
 }
 
 impl CrossPlatformPerfHud {
@@ -84,6 +101,7 @@ impl CrossPlatformPerfHud {
             focus_ring,
             wasm_heap_used_mb: 0,
             network_rtt_ms: 0,
+            last_alarm_flags: FrameBudgetAlarmFlags::NONE,
         }
     }
 
@@ -93,7 +111,8 @@ impl CrossPlatformPerfHud {
         Self::new(capabilities, AccessibilitySettings::default())
     }
 
-    /// Records a frame sample and runs one adaptive quality hysteresis evaluation step.
+    /// Records a frame sample and runs one adaptive quality hysteresis evaluation step
+    /// with zero heap allocation.
     pub fn record_frame(&mut self, sample: FrameSample) -> TransitionEvent {
         self.network_rtt_ms = sample.network_rtt_ms;
         self.profiler.push(sample);
@@ -106,7 +125,37 @@ impl CrossPlatformPerfHud {
             self.arena
                 .set_budget_bytes(self.negotiator.active_profile().arena_budget_bytes);
         }
+        self.last_alarm_flags = evaluate_alarm_flags(
+            self.negotiator.active_profile(),
+            percentiles,
+            Some(sample),
+            self.arena.snapshot(),
+            self.wasm_heap_used_mb,
+            self.network_rtt_ms,
+            self.negotiator.thermal_state(),
+        );
         event
+    }
+
+    /// Returns the zero-allocation alarm flags computed on the latest telemetry update.
+    #[must_use]
+    pub const fn alarm_flags(&self) -> FrameBudgetAlarmFlags {
+        self.last_alarm_flags
+    }
+
+    /// Recomputes live alarm flags from current profiler, arena, heap, RTT, and thermal state
+    /// with zero heap allocation.
+    #[must_use]
+    pub fn current_alarm_flags(&self) -> FrameBudgetAlarmFlags {
+        evaluate_alarm_flags(
+            self.negotiator.active_profile(),
+            self.profiler.percentiles(),
+            self.profiler.latest(),
+            self.arena.snapshot(),
+            self.wasm_heap_used_mb,
+            self.network_rtt_ms,
+            self.negotiator.thermal_state(),
+        )
     }
 
     /// Updates thermal state and triggers immediate throttling when pressure is serious/critical.
@@ -116,6 +165,7 @@ impl CrossPlatformPerfHud {
             self.arena
                 .set_budget_bytes(self.negotiator.active_profile().arena_budget_bytes);
         }
+        self.last_alarm_flags = self.current_alarm_flags();
         event
     }
 
@@ -126,12 +176,14 @@ impl CrossPlatformPerfHud {
             self.arena
                 .set_budget_bytes(self.negotiator.active_profile().arena_budget_bytes);
         }
+        self.last_alarm_flags = self.current_alarm_flags();
         event
     }
 
     /// Updates observed browser WASM heap usage in megabytes.
     pub fn record_wasm_heap_mb(&mut self, used_mb: u32) {
         self.wasm_heap_used_mb = used_mb;
+        self.last_alarm_flags = self.current_alarm_flags();
     }
 
     /// Returns a mutable reference to the GPU-arena memory telemetry tracker.
@@ -212,6 +264,15 @@ impl CrossPlatformPerfHud {
         let percentiles = self.profiler.percentiles();
         let latest = self.profiler.latest();
         let arena = self.arena.snapshot();
+        let alarm_flags = evaluate_alarm_flags(
+            profile,
+            percentiles,
+            latest,
+            arena,
+            self.wasm_heap_used_mb,
+            self.network_rtt_ms,
+            self.negotiator.thermal_state(),
+        );
         let alerts = evaluate_alerts(
             profile,
             percentiles,
@@ -234,6 +295,7 @@ impl CrossPlatformPerfHud {
             network_rtt_ms: self.network_rtt_ms,
             thermal_state: self.negotiator.thermal_state(),
             reduced_motion_active: self.accessibility.reduced_motion,
+            alarm_flags,
             alerts,
         }
     }

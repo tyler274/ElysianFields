@@ -86,7 +86,7 @@ impl LibraryCard {
         let name_str = name.into();
         Self {
             card_id: card_id.into(),
-            type_line: format!("Basic Land — {subtype}"),
+            type_line: format!("Basic Land - {subtype}"),
             name: name_str,
             mana_value: 0,
             mana_cost: String::new(),
@@ -155,7 +155,7 @@ impl LibraryCard {
             } else {
                 format!("{supers} {main}")
             };
-            self.type_line = format!("{prefix} — {}", self.subtypes.join(" "));
+            self.type_line = format!("{prefix} - {}", self.subtypes.join(" "));
         }
         self
     }

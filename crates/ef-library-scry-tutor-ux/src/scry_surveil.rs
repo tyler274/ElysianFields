@@ -169,14 +169,16 @@ impl ScrySurveilModal {
         target_index: Option<usize>,
     ) -> Result<(), LibraryModalError> {
         self.ensure_known_card(card_id)?;
-        self.remove_from_lanes(card_id);
-        let idx = target_index.unwrap_or(self.top_order.len());
-        if idx > self.top_order.len() {
+        let already_in_top = self.top_order.iter().any(|id| id == card_id);
+        let post_len = self.top_order.len() - usize::from(already_in_top);
+        let idx = target_index.unwrap_or(post_len);
+        if idx > post_len {
             return Err(LibraryModalError::IndexOutOfBounds {
                 index: idx,
-                len: self.top_order.len() + 1,
+                len: post_len + 1,
             });
         }
+        self.remove_from_lanes(card_id);
         self.top_order.insert(idx, card_id.to_owned());
         Ok(())
     }
@@ -188,14 +190,16 @@ impl ScrySurveilModal {
         target_index: Option<usize>,
     ) -> Result<(), LibraryModalError> {
         self.ensure_known_card(card_id)?;
-        self.remove_from_lanes(card_id);
-        let idx = target_index.unwrap_or(self.secondary_order.len());
-        if idx > self.secondary_order.len() {
+        let already_in_secondary = self.secondary_order.iter().any(|id| id == card_id);
+        let post_len = self.secondary_order.len() - usize::from(already_in_secondary);
+        let idx = target_index.unwrap_or(post_len);
+        if idx > post_len {
             return Err(LibraryModalError::IndexOutOfBounds {
                 index: idx,
-                len: self.secondary_order.len() + 1,
+                len: post_len + 1,
             });
         }
+        self.remove_from_lanes(card_id);
         self.secondary_order.insert(idx, card_id.to_owned());
         Ok(())
     }
@@ -330,7 +334,7 @@ impl ScrySurveilModal {
 
     /// Projects this modal for `viewer_seat`.
     ///
-    /// Opponents receive only counts and opaque card-back slots — never card names or IDs.
+    /// Opponents receive only counts and opaque card-back slots - never card names or IDs.
     #[must_use]
     pub fn view_for_seat(&self, viewer_seat: SeatId) -> ScrySurveilSeatView {
         let is_owner = viewer_seat == self.owner_seat;

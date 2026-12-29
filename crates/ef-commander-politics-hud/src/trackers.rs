@@ -432,6 +432,51 @@ impl SpecialTrackersState {
             .collect()
     }
 
+    /// Validates internal tracker invariants after deserialization.
+    pub(crate) fn validate_layout(&self, expected_seat_count: u8) -> Result<(), PoliticsHudError> {
+        if self.seat_count != expected_seat_count {
+            return Err(PoliticsHudError::Serialization(format!(
+                "trackers seat_count {} does not match pod seat_count {expected_seat_count}",
+                self.seat_count
+            )));
+        }
+        if self.seat_counters.len() != usize::from(expected_seat_count) {
+            return Err(PoliticsHudError::Serialization(format!(
+                "seat_counters length {} does not match seat_count {expected_seat_count}",
+                self.seat_counters.len()
+            )));
+        }
+        if let Some(m) = self.monarch
+            && m >= expected_seat_count
+        {
+            return Err(PoliticsHudError::Serialization(format!(
+                "monarch seat {m} out of range for {expected_seat_count}-seat pod"
+            )));
+        }
+        if let Some(i) = self.initiative
+            && i >= expected_seat_count
+        {
+            return Err(PoliticsHudError::Serialization(format!(
+                "initiative seat {i} out of range for {expected_seat_count}-seat pod"
+            )));
+        }
+        for (idx, c) in self.seat_counters.iter().enumerate() {
+            if usize::from(c.seat) != idx {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "seat_counters entry at index {idx} has mismatched seat {}",
+                    c.seat
+                )));
+            }
+            if c.ring_tempts_level > MAX_RING_TEMPTS_LEVEL {
+                return Err(PoliticsHudError::Serialization(format!(
+                    "seat {} ring_tempts_level {} exceeds max {MAX_RING_TEMPTS_LEVEL}",
+                    c.seat, c.ring_tempts_level
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Appends canonical string segments for FNV-1a state digesting.
     pub fn append_digest_parts(&self, parts: &mut Vec<String>) {
         parts.push(format!(

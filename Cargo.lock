@@ -923,6 +923,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_feathers"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17d0409c14ba21a6c188ae87fe3609f71670bd323dc63b9725a0acf4cbbe2150"
+dependencies = [
+ "accesskit",
+ "bevy_a11y",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_derive",
+ "bevy_ecs",
+ "bevy_input",
+ "bevy_input_focus",
+ "bevy_log",
+ "bevy_math",
+ "bevy_picking",
+ "bevy_platform",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_scene",
+ "bevy_shader",
+ "bevy_text",
+ "bevy_ui",
+ "bevy_ui_render",
+ "bevy_ui_widgets",
+ "bevy_window",
+ "smol_str",
+]
+
+[[package]]
 name = "bevy_gizmos"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1122,6 +1154,7 @@ dependencies = [
  "bevy_diagnostic",
  "bevy_ecs",
  "bevy_extract",
+ "bevy_feathers",
  "bevy_gizmos",
  "bevy_gizmos_render",
  "bevy_gltf",
@@ -1151,6 +1184,7 @@ dependencies = [
  "bevy_transform",
  "bevy_ui",
  "bevy_ui_render",
+ "bevy_ui_widgets",
  "bevy_utils",
  "bevy_window",
  "bevy_winit",
@@ -1535,6 +1569,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_scene"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "afae77d736b996cc89f542510ded9923df7fabeeb2c8c1bddf8efa1397994c60"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_derive",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_platform",
+ "bevy_reflect",
+ "bevy_scene_macros",
+ "bevy_utils",
+ "smallvec",
+ "thiserror 2.0.21",
+ "tracing",
+ "variadics_please",
+]
+
+[[package]]
+name = "bevy_scene_macros"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0461a8968b37cee3e1fa249323515f171ba9fe2daeb26cc2e75343ff10f50079"
+dependencies = [
+ "bevy_ecs_macro_logic",
+ "bevy_macro_utils",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bevy_shader"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1853,6 +1921,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_ui_widgets"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41147a5459b0eaa5534e0a2c4f73999608bd21b369632cf5f3039e0d7d90e2d3"
+dependencies = [
+ "accesskit",
+ "bevy_a11y",
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_input",
+ "bevy_input_focus",
+ "bevy_log",
+ "bevy_math",
+ "bevy_picking",
+ "bevy_platform",
+ "bevy_reflect",
+ "bevy_text",
+ "bevy_time",
+ "bevy_ui",
+ "bevy_window",
+ "parley",
+ "smol_str",
+ "web-sys",
+]
+
+[[package]]
 name = "bevy_utils"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1872,7 +1967,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "796034cbdfa9e8c3f512d659a10b110d7a11004253061a007184451013e7f23f"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
+ "bevy_image",
  "bevy_input",
  "bevy_math",
  "bevy_platform",
@@ -2716,6 +2813,7 @@ dependencies = [
 name = "ef-arena-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-mtg-cards",
  "ef-mtg-rules",
  "ef-mtg-tutorial",
@@ -3219,6 +3317,7 @@ dependencies = [
 name = "ef-commander-politics-hud"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3303,6 +3402,7 @@ dependencies = [
 name = "ef-crossplatform-perf-hud"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3513,6 +3613,8 @@ dependencies = [
 name = "ef-draft-sealed-gui-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "ef-draft-sealed-engine",
  "ef-hsr-sets",
  "ef-mtg-deckbuilder",
@@ -3899,6 +4001,7 @@ dependencies = [
 name = "ef-gpu-ecs-swarms"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-cloth-hair-sim",
  "ef-gpu-arena-verifier",
  "ef-shader-lab",
@@ -4203,6 +4306,8 @@ dependencies = [
 name = "ef-library-scry-tutor-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4243,6 +4348,8 @@ dependencies = [
 name = "ef-live-match-spectator-hud"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5203,6 +5310,8 @@ dependencies = [
 name = "ef-sideboard-bo3-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5241,6 +5350,8 @@ dependencies = [
 name = "ef-spectator-broadcast-ui"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "bevy_replicon",
  "ef-arena-table-ux",
  "ef-commander-lobby",
  "ef-mtg-rules",
@@ -5253,6 +5364,8 @@ dependencies = [
 name = "ef-stack-trigger-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5361,6 +5474,9 @@ dependencies = [
 name = "ef-tabletop-hand-layout"
 version = "0.1.0"
 dependencies = [
+ "avian3d",
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

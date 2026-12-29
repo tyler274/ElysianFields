@@ -8,7 +8,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+parallel-native = ["bevy-plugin", "bevy/multi_threaded"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = ["std", "bevy_state", "bevy_render"] }
 ef-cloth-hair-sim.workspace = true
 ef-gpu-arena-verifier.workspace = true
 ef-shader-lab.workspace = true

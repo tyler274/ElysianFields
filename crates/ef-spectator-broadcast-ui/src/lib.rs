@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 pub mod anti_snipe_and_caster_guard;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod commander_broadcast_overlay;
 pub mod moments;
 pub mod overlay;
@@ -13,6 +15,15 @@ pub use anti_snipe_and_caster_guard::{
     MAX_ANTI_SNIPE_DELAY_TICKS, MAX_ANTI_SNIPE_RING_CAPACITY, TopDeckOddsBps, clamp_bps,
     compute_top_deck_odds_bps, is_frame_delay_cleared, project_caster_frame_redacted,
     validate_win_prob_bps_distribution,
+};
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    BroadcastActionErrorEvent, BroadcastAdvanceTickEvent, BroadcastClipRow, BroadcastHeaderText,
+    BroadcastPinClipEvent, BroadcastPushSnapshotEvent, BroadcastRedactionMetrics, BroadcastSeatRow,
+    BroadcastSetModeEvent, CasterBoothVisibilityFilter, ReplicatedBroadcastHeader,
+    ReplicatedBroadcastSeatPanel, ReplicatedCasterHandPanel, ServerOnlyBroadcastSecret,
+    SpectatorBroadcastBevyPlugin, SpectatorBroadcastRoot, SpectatorBroadcastState,
 };
 pub use commander_broadcast_overlay::{
     BROADCAST_OVERLAY_KANI_HARNESS_COUNT, BroadcastOverlayConfig, CommanderBroadcastOverlay,

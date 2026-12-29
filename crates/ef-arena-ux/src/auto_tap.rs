@@ -155,7 +155,7 @@ pub fn auto_tap_for_cost(
         };
         let _ = remaining_colors.remove(&next_color);
 
-        for _ in 0..amount {
+        for paid in 0..amount {
             if let Some(idx) = candidates
                 .iter()
                 .enumerate()
@@ -166,13 +166,14 @@ pub fn auto_tap_for_cost(
                 produced_pool.add(ManaUnit::Colored(next_color), 1);
             } else {
                 let entry = missing_colored.entry(next_color).or_insert(0);
-                *entry = entry.saturating_add(1);
+                *entry = entry.saturating_add(amount.saturating_sub(paid));
+                break;
             }
         }
     }
 
     // 2. Satisfy strictly colorless pips.
-    for _ in 0..parsed.colorless {
+    for paid in 0..parsed.colorless {
         if let Some(idx) = candidates
             .iter()
             .enumerate()
@@ -182,7 +183,8 @@ pub fn auto_tap_for_cost(
             tapped_sources.push(candidates[idx].object_id);
             produced_pool.add(ManaUnit::Colorless, 1);
         } else {
-            missing_generic = missing_generic.saturating_add(1);
+            missing_generic = missing_generic.saturating_add(parsed.colorless.saturating_sub(paid));
+            break;
         }
     }
 
@@ -209,7 +211,7 @@ pub fn auto_tap_for_cost(
     }
 
     // 4. Satisfy generic pips with any remaining mana-producing source.
-    for _ in 0..parsed.generic {
+    for paid in 0..parsed.generic {
         if let Some((idx, unit)) = candidates.iter().enumerate().find_map(|(i, src)| {
             if used[i] {
                 return None;
@@ -227,7 +229,8 @@ pub fn auto_tap_for_cost(
             tapped_sources.push(candidates[idx].object_id);
             produced_pool.add(unit, 1);
         } else {
-            missing_generic = missing_generic.saturating_add(1);
+            missing_generic = missing_generic.saturating_add(parsed.generic.saturating_sub(paid));
+            break;
         }
     }
 

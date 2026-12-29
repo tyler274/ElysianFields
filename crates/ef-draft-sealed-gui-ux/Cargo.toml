@@ -9,7 +9,24 @@ description = "Desktop and WASM Arena-style 8-player Booster Draft pod and 6-pac
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_feathers",
+    "bevy_input_focus",
+    "bevy_state",
+    "bevy_text",
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_window",
+] }
 ef-draft-sealed-engine.workspace = true
 ef-hsr-sets.workspace = true
 ef-mtg-deckbuilder.workspace = true

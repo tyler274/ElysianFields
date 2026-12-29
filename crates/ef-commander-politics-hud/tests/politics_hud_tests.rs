@@ -578,3 +578,23 @@ fn showcase_helper_populates_rich_4_seat_snapshot() {
     assert_eq!(snap.commander_alerts.len(), 1);
     assert_ne!(snap.digest, 0);
 }
+
+#[test]
+fn politics_snapshot_is_ascii_safe_and_deterministic() {
+    let first = showcase_commander_politics_hud();
+    let second = showcase_commander_politics_hud();
+    assert_eq!(first, second);
+    assert_eq!(first.digest, second.digest);
+
+    let first_json = serde_json::to_string_pretty(&first).expect("serialize showcase");
+    let second_json = serde_json::to_string_pretty(&second).expect("serialize showcase");
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "politics showcase snapshot JSON contains non-ASCII chars"
+    );
+
+    let restored: ef_commander_politics_hud::PoliticsHudSnapshot =
+        serde_json::from_str(&first_json).expect("deserialize showcase");
+    assert_eq!(restored, first);
+}

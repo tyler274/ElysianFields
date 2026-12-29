@@ -617,20 +617,27 @@ pub fn compute_hand_fan(
                 // Immediate neighbor receives full push; outer neighbors smoothly retain
                 // at least enough push to keep ordering monotonic and uncrushed.
                 let decay_bps = (10_000 - ((dist - 1) * 1_200)).max(3_500);
-                let shift = (left_push * decay_bps) / 10_000;
-                card_layout.x_bps = (card_layout.x_bps - shift).max(200);
+                let shift = ((i64::from(left_push) * i64::from(decay_bps)) / 10_000) as i32;
+                card_layout.x_bps = card_layout.x_bps.saturating_sub(shift).max(200);
                 // Keep outer neighbors strictly to the left of the immediate neighbor.
                 if dist > 1 {
-                    let max_allowed = hover_x - min_center_sep - ((dist - 1) * 160);
+                    let max_allowed = hover_x
+                        .saturating_sub(min_center_sep)
+                        .saturating_sub(dist.saturating_sub(1).saturating_mul(160));
                     card_layout.x_bps = card_layout.x_bps.min(max_allowed.max(200));
                 }
             } else if idx > h_idx && right_push > 0 {
                 let dist = (idx - h_idx) as i32;
                 let decay_bps = (10_000 - ((dist - 1) * 1_200)).max(3_500);
-                let shift = (right_push * decay_bps) / 10_000;
-                card_layout.x_bps = (card_layout.x_bps + shift).min(VIEWPORT_MAX_BPS - 200);
+                let shift = ((i64::from(right_push) * i64::from(decay_bps)) / 10_000) as i32;
+                card_layout.x_bps = card_layout
+                    .x_bps
+                    .saturating_add(shift)
+                    .min(VIEWPORT_MAX_BPS - 200);
                 if dist > 1 {
-                    let min_allowed = hover_x + min_center_sep + ((dist - 1) * 160);
+                    let min_allowed = hover_x
+                        .saturating_add(min_center_sep)
+                        .saturating_add(dist.saturating_sub(1).saturating_mul(160));
                     card_layout.x_bps = card_layout
                         .x_bps
                         .max(min_allowed.min(VIEWPORT_MAX_BPS - 200));

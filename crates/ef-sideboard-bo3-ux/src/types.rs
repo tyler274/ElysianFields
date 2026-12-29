@@ -257,13 +257,19 @@ impl DeckPool {
     /// Total number of cards in the mainboard.
     #[must_use]
     pub fn mainboard_count(&self) -> u32 {
-        self.mainboard.values().copied().sum()
+        self.mainboard
+            .values()
+            .copied()
+            .fold(0u32, u32::saturating_add)
     }
 
     /// Total number of cards in the sideboard.
     #[must_use]
     pub fn sideboard_count(&self) -> u32 {
-        self.sideboard.values().copied().sum()
+        self.sideboard
+            .values()
+            .copied()
+            .fold(0u32, u32::saturating_add)
     }
 
     /// Combined card multiset across mainboard and sideboard.
@@ -271,7 +277,8 @@ impl DeckPool {
     pub fn combined_multiset(&self) -> BTreeMap<String, u32> {
         let mut combined = self.mainboard.clone();
         for (card, count) in &self.sideboard {
-            *combined.entry(card.clone()).or_insert(0) += *count;
+            let entry = combined.entry(card.clone()).or_insert(0);
+            *entry = entry.saturating_add(*count);
         }
         combined
     }

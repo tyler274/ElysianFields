@@ -112,7 +112,7 @@ fn build_illegal_tooltip(
 
     match guidance {
         GuidanceLevel::HandHeld => UiTooltipCard {
-            headline: format!("Not yet — let's adjust {action_label}"),
+            headline: format!("Not yet - let's adjust {action_label}"),
             body: format!(
                 "No worries! You tried \"{action_label}\": {hint} You can safely rewind to try another option."
             ),

@@ -209,7 +209,7 @@ pub fn build_mana_palette(palette: ColorblindPalette) -> Vec<ManaPipGlyph> {
 #[must_use]
 pub fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
     let raw = hex.strip_prefix('#').unwrap_or(hex);
-    if raw.len() != 6 || !raw.is_ascii() {
+    if raw.len() != 6 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let r = u8::from_str_radix(&raw[0..2], 16).ok()?;
@@ -542,24 +542,24 @@ impl FocusRingState {
 
     /// Moves focus forward with wrap-around and makes the ring visible.
     pub fn focus_next(&mut self) -> Option<&str> {
-        if self.ordered_nodes.is_empty() {
+        let len = self.ordered_nodes.len();
+        if len == 0 {
             return None;
         }
-        self.active_index = (self.active_index + 1) % self.ordered_nodes.len();
+        let cur = self.active_index % len;
+        self.active_index = if cur + 1 >= len { 0 } else { cur + 1 };
         self.ring_visible = true;
         self.current_node()
     }
 
     /// Moves focus backward with wrap-around and makes the ring visible.
     pub fn focus_prev(&mut self) -> Option<&str> {
-        if self.ordered_nodes.is_empty() {
+        let len = self.ordered_nodes.len();
+        if len == 0 {
             return None;
         }
-        self.active_index = if self.active_index == 0 {
-            self.ordered_nodes.len() - 1
-        } else {
-            self.active_index - 1
-        };
+        let cur = self.active_index % len;
+        self.active_index = if cur == 0 { len - 1 } else { cur - 1 };
         self.ring_visible = true;
         self.current_node()
     }

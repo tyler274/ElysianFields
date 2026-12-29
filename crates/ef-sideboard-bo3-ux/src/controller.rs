@@ -774,7 +774,7 @@ impl Bo3SideboardController {
         match self.phase {
             Bo3Phase::Sideboarding { upcoming_game } => {
                 format!(
-                    "Bo3 {score} · Game {upcoming_game} Sideboarding · {}",
+                    "Bo3 {score} | Game {upcoming_game} Sideboarding | {}",
                     self.formatted_timer()
                 )
             }
@@ -782,16 +782,16 @@ impl Bo3SideboardController {
                 upcoming_game,
                 chooser,
             } => {
-                format!("Bo3 {score} · Game {upcoming_game} Play/Draw ({chooser})")
+                format!("Bo3 {score} | Game {upcoming_game} Play/Draw ({chooser})")
             }
             Bo3Phase::ReadyToPlayGame {
                 game_number,
                 starting_player,
             } => {
-                format!("Bo3 {score} · Game {game_number} Ready ({starting_player} on the Play)")
+                format!("Bo3 {score} | Game {game_number} Ready ({starting_player} on the Play)")
             }
             Bo3Phase::MatchComplete { winner } => {
-                format!("Bo3 {score} · Match Complete ({winner} Wins)")
+                format!("Bo3 {score} | Match Complete ({winner} Wins)")
             }
         }
     }
@@ -851,5 +851,6 @@ fn apply_move(
     } else {
         let _ = from.insert(card.to_owned(), remaining);
     }
-    *to.entry(card.to_owned()).or_insert(0) += count;
+    let entry = to.entry(card.to_owned()).or_insert(0);
+    *entry = entry.saturating_add(count);
 }

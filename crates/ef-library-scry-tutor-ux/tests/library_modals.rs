@@ -960,3 +960,94 @@ fn json_round_trip_controller_and_views() {
     let view_rt: ModalViewForSeat = serde_json::from_str(&view_json).unwrap();
     assert_eq!(view, view_rt);
 }
+
+#[test]
+fn card_type_lines_redacted_views_and_showcase_are_ascii_only() {
+    let land = LibraryCard::basic_land("l1", "Plains", "Plains");
+    assert_eq!(land.type_line, "Basic Land - Plains");
+    assert!(land.type_line.is_ascii());
+
+    let creature = LibraryCard::spell(
+        "cr1",
+        "Silvermane Recruit",
+        2,
+        "{1}{W}",
+        vec![CardType::Creature],
+        vec![CardColor::White],
+    )
+    .with_subtypes(vec!["Human", "Soldier"])
+    .with_pt("2/2");
+    assert_eq!(creature.type_line, "Creature - Human Soldier");
+    assert!(creature.type_line.is_ascii());
+
+    let mut ctrl = LibraryModalController::new();
+    ctrl.open_scry(0, "Preordain", sample_scry_cards()).unwrap();
+    for seat in [0, 1] {
+        let json = serde_json::to_string(&ctrl.view_for_seat(seat).unwrap()).unwrap();
+        assert!(json.is_ascii(), "scry seat {seat} JSON must be ASCII-only");
+    }
+
+    ctrl.open_mulligan_bottom(0, sample_opening_seven(), 2)
+        .unwrap();
+    for seat in [0, 1] {
+        let json = serde_json::to_string(&ctrl.view_for_seat(seat).unwrap()).unwrap();
+        assert!(
+            json.is_ascii(),
+            "mulligan seat {seat} JSON must be ASCII-only"
+        );
+    }
+
+    ctrl.open_tutor(
+        0,
+        "Demonic Tutor",
+        sample_tutor_library(),
+        TutorPredicate::AnyCard,
+        TutorDestination::Hand,
+        false,
+    )
+    .unwrap();
+    for seat in [0, 1] {
+        let json = serde_json::to_string(&ctrl.view_for_seat(seat).unwrap()).unwrap();
+        assert!(json.is_ascii(), "tutor seat {seat} JSON must be ASCII-only");
+    }
+
+    let showcase = showcase_library_scry_tutor_ux();
+    for line in [
+        showcase.scry_log.as_str(),
+        showcase.surveil_log.as_str(),
+        showcase.mulligan_log.as_str(),
+        showcase.tutor_log.as_str(),
+        showcase.cascade_log.as_str(),
+        showcase.digest.as_str(),
+    ] {
+        assert!(line.is_ascii(), "showcase log must be ASCII-only: {line}");
+    }
+    let showcase_json = showcase_library_scry_tutor_ux_json();
+    assert!(showcase_json.is_ascii());
+}
+
+#[test]
+fn showcase_snapshot_is_byte_identical_and_controller_digest_is_stable() {
+    let json_1 = showcase_library_scry_tutor_ux_json();
+    let json_2 = showcase_library_scry_tutor_ux_json();
+    assert_eq!(json_1, json_2);
+    assert!(json_1.is_ascii());
+
+    let parsed: ef_library_scry_tutor_ux::LibraryScryTutorShowcase =
+        serde_json::from_str(&json_1).expect("deserialize showcase");
+    let json_3 = serde_json::to_string_pretty(&parsed).expect("re-serialize showcase");
+    assert_eq!(json_3, json_1);
+
+    let mut ctrl = LibraryModalController::new();
+    ctrl.open_scry(0, "Preordain", sample_scry_cards()).unwrap();
+    ctrl.scry_surveil_mut()
+        .unwrap()
+        .move_to_secondary("c1", None)
+        .unwrap();
+    let snap_1 = serde_json::to_string_pretty(&ctrl).unwrap();
+    assert!(snap_1.is_ascii());
+    let restored: LibraryModalController = serde_json::from_str(&snap_1).unwrap();
+    let snap_2 = serde_json::to_string_pretty(&restored).unwrap();
+    assert_eq!(snap_1, snap_2);
+    assert_eq!(ctrl.state_digest(), restored.state_digest());
+}
