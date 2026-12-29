@@ -1,0 +1,30 @@
+[package]
+name = "ef-interactive-tutorial-flow"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "MTG Arena-style 5-chapter hand-holding interactive onboarding tutorial flow engine with spotlight highlights, mistake-forgiving undo, 3-tier adaptive hints, scripted opponent turns, and persistent progress saves."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
+[dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_color",
+    "bevy_gizmos",
+    "bevy_picking",
+] }
+ef-decklist-import.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[[test]]
+name = "bevy_plugin_tests"
+required-features = ["bevy-plugin"]

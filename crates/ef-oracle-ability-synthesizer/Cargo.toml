@@ -10,6 +10,12 @@ description = "Generalized MTG Oracle text to executable rules-engine IR compile
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+ef-card-art-audio-pipeline.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-scryfall-bulk-ingest.workspace = true

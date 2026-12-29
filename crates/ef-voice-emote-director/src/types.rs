@@ -18,71 +18,23 @@ pub const FALLBACK_VOICE_ID: &str = "00613a3b-6460-4b4c-81df-13b06418310e";
 /// Basis-point denominator representing `100.00%` gain.
 pub const BPS_SCALE: u16 = 10_000;
 
-/// FNV-1a 64-bit offset basis.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+/// Canonical 64-bit FNV-1a constants and updater re-exported from `ef-core`.
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_PRIME,
+    fnv1a_64_update as fnv1a_extend,
+};
 
-/// FNV-1a 64-bit prime multiplier.
-pub const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
+/// Canonical `SplitMix64` PRNG re-exported from `ef-core`.
+pub use ef_core::prng::SplitMix64;
 
-/// Extends an FNV-1a 64-bit accumulator with raw bytes.
-#[must_use]
-pub fn fnv1a_extend(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
-
-/// Extends an FNV-1a 64-bit accumulator with a little-endian `u64`.
-#[must_use]
-pub fn fnv1a_u64(hash: u64, value: u64) -> u64 {
-    fnv1a_extend(hash, &value.to_le_bytes())
-}
-
-/// Extends an FNV-1a 64-bit accumulator with a `bool` byte.
-#[must_use]
-pub fn fnv1a_bool(hash: u64, value: bool) -> u64 {
-    fnv1a_extend(hash, &[u8::from(value)])
-}
-
-/// Extends an FNV-1a 64-bit accumulator with a length-prefixed UTF-8 string.
-#[must_use]
-pub fn fnv1a_str(hash: u64, text: &str) -> u64 {
-    let h = fnv1a_u64(hash, text.len() as u64);
-    fnv1a_extend(h, text.as_bytes())
-}
-
-/// Deterministic, dependency-free `SplitMix64` PRNG for reproducible cue rotation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    /// Constructs a new `SplitMix64` generator from an explicit seed.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Returns the raw internal state for snapshotting and FNV-1a hashing.
-    #[must_use]
-    pub const fn state(self) -> u64 {
-        self.state
-    }
-
-    /// Advances the generator and returns the next uniformly distributed `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
+/// Modulo-mapped index sampling preserving exact cue rotation order.
+pub trait SplitMixNextIndexExt {
     /// Samples a deterministic index in `0..upper` without floating point math.
-    pub fn next_index(&mut self, upper: usize) -> usize {
+    fn next_index(&mut self, upper: usize) -> usize;
+}
+
+impl SplitMixNextIndexExt for SplitMix64 {
+    fn next_index(&mut self, upper: usize) -> usize {
         if upper <= 1 {
             return 0;
         }
@@ -230,7 +182,9 @@ pub fn is_valid_omnivoice_tag(tag: &str) -> bool {
     }
     if let Some(pause_body) = inner.strip_prefix("pause:") {
         if let Some(ms_raw) = pause_body.strip_suffix("ms") {
-            return ms_raw.parse::<u32>().is_ok_and(|ms| ms > 0 && ms <= 10_000);
+            return !ms_raw.is_empty()
+                && ms_raw.bytes().all(|b| b.is_ascii_digit())
+                && ms_raw.parse::<u32>().is_ok_and(|ms| ms > 0 && ms <= 10_000);
         }
         if let Some(sec_raw) = pause_body.strip_suffix('s') {
             return is_positive_decimal_seconds(sec_raw);
@@ -266,16 +220,16 @@ fn is_positive_decimal_seconds(raw: &str) -> bool {
     let Ok(whole_num) = whole.parse::<u32>() else {
         return false;
     };
-    let frac_num = if let Some(f) = frac {
+    let has_nonzero_frac = if let Some(f) = frac {
         if f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()) {
             return false;
         }
-        f.parse::<u32>().unwrap_or(0)
+        f.bytes().any(|b| b != b'0')
     } else {
-        0
+        false
     };
-    let is_positive = whole_num > 0 || frac_num > 0;
-    let within_limit = whole_num < 10 || (whole_num == 10 && frac_num == 0);
+    let is_positive = whole_num > 0 || has_nonzero_frac;
+    let within_limit = whole_num < 10 || (whole_num == 10 && !has_nonzero_frac);
     is_positive && within_limit
 }
 
@@ -365,25 +319,35 @@ impl VoiceCueDescriptor {
     /// Extends an FNV-1a accumulator with this cue's deterministic fields.
     #[must_use]
     pub fn hash_into(&self, mut hash: u64) -> u64 {
-        hash = fnv1a_str(hash, &self.cue_id);
-        hash = fnv1a_str(hash, self.event_kind.as_str());
-        hash = fnv1a_str(hash, &self.speaker_id);
-        hash = fnv1a_str(hash, &self.display_line);
-        hash = fnv1a_u64(hash, self.omnivoice_tags.len() as u64);
+        let put_u64 = |h: &mut u64, v: u64| {
+            *h = fnv1a_extend(*h, &v.to_le_bytes());
+        };
+        let put_bool = |h: &mut u64, v: bool| {
+            *h = fnv1a_extend(*h, &[u8::from(v)]);
+        };
+        let put_str = |h: &mut u64, s: &str| {
+            *h = fnv1a_extend(*h, &(s.len() as u64).to_le_bytes());
+            *h = fnv1a_extend(*h, s.as_bytes());
+        };
+        put_str(&mut hash, &self.cue_id);
+        put_str(&mut hash, self.event_kind.as_str());
+        put_str(&mut hash, &self.speaker_id);
+        put_str(&mut hash, &self.display_line);
+        put_u64(&mut hash, self.omnivoice_tags.len() as u64);
         for tag in &self.omnivoice_tags {
-            hash = fnv1a_str(hash, tag);
+            put_str(&mut hash, tag);
         }
-        hash = fnv1a_u64(hash, u64::from(self.priority.rank()));
-        hash = fnv1a_u64(hash, self.cooldown_ms);
-        hash = fnv1a_u64(hash, self.estimated_duration_ms);
-        hash = fnv1a_bool(hash, self.commercial_safe);
-        hash = fnv1a_str(hash, &self.fallback_voice_id);
-        hash = fnv1a_bool(hash, self.fallback_applied);
+        put_u64(&mut hash, u64::from(self.priority.rank()));
+        put_u64(&mut hash, self.cooldown_ms);
+        put_u64(&mut hash, self.estimated_duration_ms);
+        put_bool(&mut hash, self.commercial_safe);
+        put_str(&mut hash, &self.fallback_voice_id);
+        put_bool(&mut hash, self.fallback_applied);
         if let Some(ref orig) = self.original_speaker_id {
-            hash = fnv1a_bool(hash, true);
-            hash = fnv1a_str(hash, orig);
+            put_bool(&mut hash, true);
+            put_str(&mut hash, orig);
         } else {
-            hash = fnv1a_bool(hash, false);
+            put_bool(&mut hash, false);
         }
         hash
     }

@@ -1,0 +1,27 @@
+[package]
+name = "ef-stem-mixer-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Live HOYO-MiX and Voicebox 7-stem mixer HUD with pure-integer centi-dB gain math, automatic speech ducking, scene-phase crossfades, instant 0 ms accessibility skip, and fail-closed commercial voice licensing gate."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+bevy-audio-live = [
+    "bevy-plugin",
+    "bevy/bevy_asset",
+    "bevy/bevy_audio",
+    "bevy/wav",
+]
+
+[dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

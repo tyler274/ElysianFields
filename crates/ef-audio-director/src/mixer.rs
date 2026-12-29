@@ -20,6 +20,8 @@ pub const DEFAULT_MYTHIC_ATTACK_MS: u32 = 25;
 pub const DEFAULT_MYTHIC_HOLD_MS: u32 = 250;
 /// Default release time in milliseconds after the mythic ETB hold expires.
 pub const DEFAULT_MYTHIC_RELEASE_MS: u32 = 400;
+/// Maximum concurrent active cues retained in [`MixerState`].
+pub const MAX_ACTIVE_CUES: usize = 256;
 
 /// Logical mix buses routed into the master output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -124,10 +126,10 @@ impl DuckingRule {
                 ),
             });
         }
-        if !self.attenuation_db.is_finite() || self.attenuation_db > 0.0 {
+        if !self.attenuation_db.is_finite() || !(-144.0..=0.0).contains(&self.attenuation_db) {
             return Err(AudioDirectorError::InvalidDuckingRule {
                 reason: format!(
-                    "attenuation_db ({}) must be finite and <= 0.0",
+                    "attenuation_db ({}) must be finite and within [-144.0, 0.0]",
                     self.attenuation_db
                 ),
             });
@@ -201,7 +203,12 @@ impl DuckingEnvelope {
     /// Current attenuation emitted by this envelope in decibels (`<= 0.0`).
     #[must_use]
     pub fn current_attenuation_db(&self) -> f32 {
-        (self.depth * f64::from(self.rule.attenuation_db)) as f32
+        let out = self.depth * f64::from(self.rule.attenuation_db);
+        if out.is_finite() {
+            (out as f32).min(0.0)
+        } else {
+            0.0
+        }
     }
 
     fn advance(&mut self, active: bool, dt_ms: u32) {
@@ -318,7 +325,7 @@ impl MixerState {
         bus: AudioBus,
         gain_db: f32,
     ) -> Result<(), AudioDirectorError> {
-        if !gain_db.is_finite() {
+        if !gain_db.is_finite() || !(-144.0..=24.0).contains(&gain_db) {
             return Err(AudioDirectorError::InvalidGain {
                 gain_db: format!("{gain_db}"),
             });
@@ -364,10 +371,15 @@ impl MixerState {
     }
 
     /// Registers an active cue on `bus` for `duration_ms` milliseconds.
-    /// Zero-duration cues are ignored.
+    /// Zero-duration cues are ignored. When [`MAX_ACTIVE_CUES`] is reached,
+    /// the oldest cue is evicted to keep memory strictly bounded.
     pub fn trigger_cue(&mut self, bus: AudioBus, cue_id: impl Into<String>, duration_ms: u32) {
         if duration_ms == 0 {
             return;
+        }
+        if self.active_cues.len() >= MAX_ACTIVE_CUES {
+            let overflow = self.active_cues.len() - MAX_ACTIVE_CUES + 1;
+            let _ = self.active_cues.drain(0..overflow);
         }
         self.active_cues.push(ActiveCue {
             cue_id: cue_id.into(),
@@ -422,16 +434,22 @@ impl MixerState {
 
     /// Computes effective gain (in dB) for any bus, applying the strongest active ducking
     /// attenuation targeting that bus (avoiding double-ducking when multiple triggers overlap).
+    /// Always returns a finite value clamped to `[-144.0, 24.0]` dB.
     #[must_use]
     pub fn effective_bus_gain_db(&self, bus: AudioBus) -> f32 {
-        let base_db = self.bus_base_gain_db(bus);
+        let raw_base = self.bus_base_gain_db(bus);
+        let base_db = if raw_base.is_finite() {
+            raw_base.clamp(-144.0, 24.0)
+        } else {
+            0.0
+        };
         let strongest_duck_db = self
             .envelopes
             .iter()
             .filter(|env| env.rule.target_bus == bus)
             .map(DuckingEnvelope::current_attenuation_db)
             .fold(0.0_f32, f32::min);
-        base_db + strongest_duck_db
+        (base_db + strongest_duck_db).clamp(-144.0, 24.0)
     }
 
     /// Effective gain of the `Music` bus in decibels (e.g. `-6.0` during active ducking).
@@ -447,8 +465,17 @@ impl MixerState {
     }
 }
 
-/// Converts a decibel gain value to a linear amplitude ratio.
+/// Converts a decibel gain value to a linear amplitude ratio, returning `0.0`
+/// for `NaN`, `-Inf`, or overflowing results.
 #[must_use]
 pub fn db_to_linear(db: f32) -> f32 {
-    10_f32.powf(db / 20.0)
+    if !db.is_finite() {
+        return 0.0;
+    }
+    let ratio = 10_f32.powf(db / 20.0);
+    if ratio.is_finite() && ratio >= 0.0 {
+        ratio
+    } else {
+        0.0
+    }
 }

@@ -72,7 +72,7 @@ fn cryptic_command_modal_choose_two() {
     let ir = synth(
         "Cryptic Command",
         "Instant",
-        "Choose two —\n• Counter target spell.\n• Return target permanent to its owner's hand.\n• Tap all creatures your opponents control.\n• Draw a card.",
+        "Choose two \u{2014}\n\u{2022} Counter target spell.\n\u{2022} Return target permanent to its owner's hand.\n\u{2022} Tap all creatures your opponents control.\n\u{2022} Draw a card.",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
     assert_eq!(ir.modals.len(), 1);
@@ -137,7 +137,7 @@ fn tendrils_of_agony_storm_life_swing() {
 fn maelstrom_wanderer_double_cascade_and_haste_grant() {
     let ir = synth(
         "Maelstrom Wanderer",
-        "Legendary Creature — Elemental",
+        "Legendary Creature \u{2014} Elemental",
         "Creatures you control have haste.\nCascade, cascade",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
@@ -155,7 +155,7 @@ fn maelstrom_wanderer_double_cascade_and_haste_grant() {
 fn golgari_grave_troll_counters_regenerate_dredge() {
     let ir = synth(
         "Golgari Grave-Troll",
-        "Creature — Skeleton Troll",
+        "Creature \u{2014} Skeleton Troll",
         "This creature enters with a +1/+1 counter on it for each creature card in your graveyard.\n{1}, Remove a +1/+1 counter from this creature: Regenerate this creature.\nDredge 6 (If you would draw a card, you may mill six cards instead.)",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
@@ -185,8 +185,8 @@ fn golgari_grave_troll_counters_regenerate_dredge() {
 fn urzas_saga_chapters_i_ii_iii() {
     let ir = synth(
         "Urza's Saga",
-        "Enchantment Land — Urza's Saga",
-        "I — Urza's Saga gains \"{T}: Add {C}.\"\nII — Urza's Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token.\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
+        "Enchantment Land \u{2014} Urza's Saga",
+        "I \u{2014} Urza's Saga gains \"{T}: Add {C}.\"\nII \u{2014} Urza's Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token.\"\nIII \u{2014} Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
     assert_eq!(ir.saga_chapters.len(), 3);
@@ -209,8 +209,8 @@ fn urzas_saga_chapters_i_ii_iii() {
 fn saga_shared_chapter_numbers() {
     let ir = synth(
         "Sample Saga",
-        "Enchantment — Saga",
-        "I, II — Scry 2.\nIII — Draw two cards.",
+        "Enchantment \u{2014} Saga",
+        "I, II \u{2014} Scry 2.\nIII \u{2014} Draw two cards.",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
     assert_eq!(ir.saga_chapters.len(), 2);
@@ -246,7 +246,7 @@ fn shahrazad_start_subgame() {
 fn jace_the_mind_sculptor_loyalty_abilities_unicode_minus() {
     let ir = synth(
         "Jace, the Mind Sculptor",
-        "Legendary Planeswalker — Jace",
+        "Legendary Planeswalker \u{2014} Jace",
         "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n\u{2212}1: Return target creature to its owner's hand.\n\u{2212}12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
@@ -285,7 +285,7 @@ fn jace_the_mind_sculptor_loyalty_abilities_unicode_minus() {
 fn lightning_greaves_equip_and_granted_keywords() {
     let ir = synth(
         "Lightning Greaves",
-        "Artifact — Equipment",
+        "Artifact \u{2014} Equipment",
         "Equipped creature has haste and shroud.\nEquip {0}",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
@@ -301,7 +301,7 @@ fn lightning_greaves_equip_and_granted_keywords() {
 fn craterhoof_behemoth_etb_pump_and_haste() {
     let ir = synth(
         "Craterhoof Behemoth",
-        "Creature — Beast",
+        "Creature \u{2014} Beast",
         "Haste\nWhen Craterhoof Behemoth enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
@@ -369,7 +369,7 @@ fn farewell_modal_choose_one_or_more() {
     let ir = synth(
         "Farewell",
         "Sorcery",
-        "Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards.",
+        "Choose one or more \u{2014}\n\u{2022} Exile all artifacts.\n\u{2022} Exile all creatures.\n\u{2022} Exile all enchantments.\n\u{2022} Exile all graveyards.",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
     assert_eq!(ir.modals.len(), 1);
@@ -392,7 +392,7 @@ fn farewell_modal_choose_one_or_more() {
 fn commander_partner_background_and_companion() {
     let partner = synth(
         "Thrasios, Triton Hero",
-        "Legendary Creature — Merfolk Wizard",
+        "Legendary Creature \u{2014} Merfolk Wizard",
         "Partner",
     );
     assert!(partner.keywords.contains(&KeywordAbility::Partner));
@@ -400,7 +400,7 @@ fn commander_partner_background_and_companion() {
 
     let partner_with = synth(
         "Pir, Imaginative Rascal",
-        "Legendary Creature — Human",
+        "Legendary Creature \u{2014} Human",
         "Partner with Toothy, Imaginary Friend",
     );
     assert!(partner_with.keywords.contains(&KeywordAbility::PartnerWith(
@@ -409,15 +409,15 @@ fn commander_partner_background_and_companion() {
 
     let bg = synth(
         "Wilson, Refined Grizzly",
-        "Legendary Creature — Bear Warrior",
+        "Legendary Creature \u{2014} Bear Warrior",
         "Choose a Background",
     );
     assert!(bg.keywords.contains(&KeywordAbility::ChooseABackground));
 
     let comp = synth(
         "Lurrus of the Dream-Den",
-        "Legendary Creature — Cat Nightmare",
-        "Companion — Each permanent card in your starting deck has mana value 2 or less.\nLifelink",
+        "Legendary Creature \u{2014} Cat Nightmare",
+        "Companion \u{2014} Each permanent card in your starting deck has mana value 2 or less.\nLifelink",
     );
     assert!(
         comp.keywords
@@ -431,7 +431,7 @@ fn commander_partner_background_and_companion() {
 fn evergreen_keyword_line_parsing() {
     let ir = synth(
         "Akroma, Angel of Wrath",
-        "Legendary Creature — Angel",
+        "Legendary Creature \u{2014} Angel",
         "Flying, first strike, vigilance, trample, haste, protection from black and from red",
     );
     assert_eq!(ir.grade, CompilationGrade::Full);
@@ -536,8 +536,8 @@ fn cost_reduction_and_alternate_cost_keywords() {
 fn landfall_and_constellation_ability_words() {
     let ir_land = synth(
         "Scute Swarm",
-        "Creature — Insect",
-        "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token.",
+        "Creature \u{2014} Insect",
+        "Landfall \u{2014} Whenever a land you control enters, create a 1/1 green Insect creature token.",
     );
     assert_eq!(ir_land.grade, CompilationGrade::Full);
     assert!(ir_land.keywords.contains(&KeywordAbility::Landfall));
@@ -554,8 +554,8 @@ fn landfall_and_constellation_ability_words() {
 
     let ir_const = synth(
         "Eidolon of Blossoms",
-        "Enchantment Creature — Spirit",
-        "Constellation — Whenever an enchantment you control enters, draw a card.",
+        "Enchantment Creature \u{2014} Spirit",
+        "Constellation \u{2014} Whenever an enchantment you control enters, draw a card.",
     );
     assert_eq!(ir_const.grade, CompilationGrade::Full);
     assert!(ir_const.keywords.contains(&KeywordAbility::Constellation));
@@ -566,21 +566,21 @@ fn landfall_and_constellation_ability_words() {
 fn trigger_event_variants_coverage() {
     let dies = synth(
         "Zulaport Cutthroat",
-        "Creature — Human Rogue Ally",
+        "Creature \u{2014} Human Rogue Ally",
         "Whenever a creature you control dies, each opponent loses 1 life and you gain 1 life.",
     );
     assert_eq!(dies.triggers[0].event, TriggerEvent::Dies);
 
     let atk = synth(
         "Hero of Bladehold",
-        "Creature — Human Knight",
+        "Creature \u{2014} Human Knight",
         "Whenever Hero of Bladehold attacks, create two 1/1 white Soldier creature tokens.",
     );
     assert_eq!(atk.triggers[0].event, TriggerEvent::Attacks);
 
     let dmg = synth(
         "Edric",
-        "Legendary Creature — Elf Rogue",
+        "Legendary Creature \u{2014} Elf Rogue",
         "Whenever a creature deals combat damage to one of your opponents, draw a card.",
     );
     assert_eq!(dmg.triggers[0].event, TriggerEvent::DealsCombatDamage);
@@ -594,14 +594,14 @@ fn trigger_event_variants_coverage() {
 
     let end_step = synth(
         "Consecrated Sphinx",
-        "Creature — Sphinx",
+        "Creature \u{2014} Sphinx",
         "At the beginning of your end step, draw a card.",
     );
     assert_eq!(end_step.triggers[0].event, TriggerEvent::EndStep);
 
     let draw = synth(
         "Psychosis Crawler",
-        "Artifact Creature — Phyrexian Construct",
+        "Artifact Creature \u{2014} Phyrexian Construct",
         "Whenever you draw a card, each opponent loses 1 life.",
     );
     assert_eq!(draw.triggers[0].event, TriggerEvent::DrawCard);
@@ -698,12 +698,12 @@ fn reminder_text_and_normalization_helpers() {
     );
     assert!(norm.contains("~"));
     assert!(norm.contains("-1"));
-    assert!(norm.contains("—"));
+    assert!(norm.contains("\u{2014}"));
 }
 
 #[test]
 fn vanilla_creature_is_full_and_gibberish_is_fallback() {
-    let vanilla = synth("Grizzly Bears", "Creature — Bear", "");
+    let vanilla = synth("Grizzly Bears", "Creature \u{2014} Bear", "");
     assert_eq!(vanilla.grade, CompilationGrade::Full);
     assert!(vanilla.unsupported_clauses.is_empty());
 
@@ -722,7 +722,7 @@ fn batch_coverage_telemetry_mixed_grades_and_determinism() {
         OracleCardInput::new("Sol Ring", "Artifact", "{T}: Add {C}{C}."),
         OracleCardInput::new(
             "Partial Card",
-            "Creature — Weird",
+            "Creature \u{2014} Weird",
             "Flying\nFlorb the quantum pancake.",
         ),
         OracleCardInput::new("Fallback Card", "Artifact", "Unrecognized esoteric ritual."),
@@ -756,7 +756,7 @@ fn ir_serde_json_round_trip() {
     let ir = synth(
         "Cryptic Command",
         "Instant",
-        "Choose two —\n• Counter target spell.\n• Draw a card.",
+        "Choose two \u{2014}\n\u{2022} Counter target spell.\n\u{2022} Draw a card.",
     );
     let json = serde_json::to_string(&ir).expect("serialize IR");
     let back: crate::CompiledAbilityIr = serde_json::from_str(&json).expect("deserialize IR");

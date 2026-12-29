@@ -1,0 +1,26 @@
+[package]
+name = "ef-card-art-audio-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust offline card art, HOYO-MiX OST phase-transition, voice-cue, foil/hosiery material, and Git-LFS manifest pipeline."
+
+[features]
+default = []
+bevy-plugin = [
+    "dep:bevy",
+    "bevy/bevy_asset",
+    "bevy/bevy_audio",
+    "bevy/wav",
+]
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

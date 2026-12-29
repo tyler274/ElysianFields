@@ -5,9 +5,11 @@
 //! pure-ASCII [`DirectedAudioCue`] records while enforcing the commercial narrator
 //! UUID gate (`00613a3b-6460-4b4c-81df-13b06418310e`) and spoiler firewall.
 
+use ef_core::spoiler_norm::{SPOILER_BOOK_5A_INDEX, contains_gated_spoiler};
 use ef_stage3d_core::DistributionProfile;
 use serde::{Deserialize, Serialize};
 
+use crate::local_llm_persona::format_speaker_display_name;
 use crate::types::{
     AHA_NARRATOR_SPEAKER_ID, BPS_SCALE, CuePriority, FALLBACK_VOICE_ID, VoiceCueDescriptor,
     VoiceEventKind, is_valid_omnivoice_tag,
@@ -21,10 +23,6 @@ pub const TOKEN_EXPLOSION_THRESHOLD: u32 = 100_000;
 
 /// Commander tax threshold at which Aeon Aha comments on steep recast cost (`>= +6`).
 pub const COMMANDER_TAX_SPIKE_THRESHOLD: u8 = 6;
-
-/// Lowercase ASCII fragments of the restricted v4.x frame-narrator true name.
-const RESTRICTED_SPOILER_PREFIX: &[u8] = b"nihi";
-const RESTRICTED_SPOILER_SUFFIX: &[u8] = b"lux";
 
 /// Mirrors the persona directive payload from `ef-live-ai-director` without adding
 /// a cross-crate dependency.
@@ -283,10 +281,17 @@ fn route_persona_directive(
     let valid_style = !directive.qwen_tts_style.trim().is_empty()
         && is_printable_ascii(&directive.qwen_tts_style)
         && !contains_spoiler_leak(&directive.qwen_tts_style);
-    let valid_cue = is_printable_ascii(&directive.omnivoice_cue)
-        && !contains_spoiler_leak(&directive.omnivoice_cue)
-        && directive.omnivoice_cue.starts_with('[')
-        && directive.omnivoice_cue.ends_with(']');
+    let cue = directive.omnivoice_cue.as_str();
+    let valid_cue = is_printable_ascii(cue)
+        && !contains_spoiler_leak(cue)
+        && cue
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .is_some_and(|inner| {
+                !inner.is_empty()
+                    && !inner.contains(['[', ']'])
+                    && (!inner.starts_with("pause:") || is_valid_omnivoice_tag(cue))
+            });
 
     if !valid_speaker || !valid_line || !valid_style || !valid_cue {
         let mut fallback = build_aha_cue(
@@ -320,6 +325,25 @@ fn route_persona_directive(
             fallback_applied: false,
             trigger_reason: NarrationTriggerReason::PersonaOverlay,
         },
+        DistributionProfile::Commercial
+            if directive.speaker_id.trim() == AHA_NARRATOR_SPEAKER_ID =>
+        {
+            DirectedAudioCue {
+                cue_id: format!("persona_{AHA_NARRATOR_SPEAKER_ID}_{}", event_kind.as_str()),
+                event_kind,
+                speaker_id: AHA_NARRATOR_SPEAKER_ID.to_owned(),
+                line: directive.banter_line.clone(),
+                omnivoice_tag: directive.omnivoice_cue.clone(),
+                qwen_tts_style: directive.qwen_tts_style.clone(),
+                stem_intensity_bps: intensity,
+                priority: event_kind.default_priority(),
+                voice_id: FALLBACK_VOICE_ID.to_owned(),
+                fallback_voice_id: FALLBACK_VOICE_ID.to_owned(),
+                non_commercial_only: false,
+                fallback_applied: false,
+                trigger_reason: NarrationTriggerReason::PersonaOverlay,
+            }
+        }
         DistributionProfile::Commercial => DirectedAudioCue {
             cue_id: format!(
                 "persona_{}_{}.commercial_fallback",
@@ -330,7 +354,8 @@ fn route_persona_directive(
             speaker_id: AHA_NARRATOR_SPEAKER_ID.to_owned(),
             line: format!(
                 "As {} puts it: {}",
-                directive.speaker_id, directive.banter_line
+                format_speaker_display_name(&directive.speaker_id),
+                directive.banter_line
             ),
             omnivoice_tag: "[heh]".to_owned(),
             qwen_tts_style: "wry_narrator_commercial".to_owned(),
@@ -398,17 +423,8 @@ pub fn is_printable_ascii(text: &str) -> bool {
 }
 
 /// Returns `true` when `text` contains the restricted v4.x frame-narrator spoiler token
-/// in any ASCII casing.
+/// in any casing, separator, zero-width, or confusable form.
 #[must_use]
 pub fn contains_spoiler_leak(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let prefix_len = RESTRICTED_SPOILER_PREFIX.len();
-    let needle_len = prefix_len + RESTRICTED_SPOILER_SUFFIX.len();
-    if bytes.len() < needle_len {
-        return false;
-    }
-    bytes.windows(needle_len).any(|window| {
-        window[..prefix_len].eq_ignore_ascii_case(RESTRICTED_SPOILER_PREFIX)
-            && window[prefix_len..].eq_ignore_ascii_case(RESTRICTED_SPOILER_SUFFIX)
-    })
+    contains_gated_spoiler(text, SPOILER_BOOK_5A_INDEX - 1)
 }

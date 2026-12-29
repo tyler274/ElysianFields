@@ -9,11 +9,22 @@ description = "3D HRTF/VBAP spatial audio director bridging HOYO-MiX boss-phase 
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = [
+    "dep:bevy",
+    "bevy/bevy_asset",
+    "bevy/bevy_audio",
+    "bevy/wav",
+]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = ["std"] }
 ef-audio-director.workspace = true
 ef-audio-playback-bridge.workspace = true
 ef-voice-cast-bridge.workspace = true
 ef-stage3d-core.workspace = true
+glam = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

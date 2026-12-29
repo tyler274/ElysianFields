@@ -1,0 +1,22 @@
+[package]
+name = "ef-commander-smart-bots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Tactical 4-player Commander AI opponents with five HSR character personalities, redacted multi-factor threat evaluation, smart combat/mulligan planning, and full-match simulation."
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-commander-live-session.workspace = true
+ef-core.workspace = true
+ef-mtg-bot-ai.workspace = true
+ef-mtg-rules.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+ef-crossplatform-perf-hud.workspace = true
+ef-interactive-tutorial-flow.workspace = true

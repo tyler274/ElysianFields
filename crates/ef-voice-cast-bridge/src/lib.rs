@@ -2,10 +2,32 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod commercial_cast_fallback;
+pub mod commercial_fallback_and_spoiler_audit;
 pub mod manifest;
 pub mod subtitles;
 pub mod tags;
 
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    VoiceCastBridgeBevyPlugin, VoiceCastBridgeResource, VoiceCastCueEmission,
+    VoiceCastProfileCommand, VoiceCastResolveCommand, VoiceCastSystemSet, VoiceCastVolumeCommand,
+};
+
+pub use commercial_cast_fallback::{
+    CAST_FALLBACK_KANI_HARNESS_COUNT, CAST_SPOILER_BOOK_5A_INDEX, CAST_SPOILER_MARKER,
+    CastGateFlags, CastRouteKind, CommercialCastInput, CommercialCastResolution,
+    DEFAULT_CAST_DESIGN_PROMPT, evaluate_cast_gate_pure, resolve_commercial_cast_member,
+    scrub_cast_metadata_spoiler,
+};
+pub use commercial_fallback_and_spoiler_audit::{
+    CAST_AUDIT_KANI_HARNESS_COUNT, CastAuditEntry, CastAuditError, CastEntryAuditOutcome,
+    MAX_DESIGN_PROMPT_BYTES, MIN_DESIGN_PROMPT_BYTES, audit_cast_batch,
+    audit_cast_entry_commercial_and_spoiler, check_commercial_fallback_allowed_pure,
+    is_design_prompt_len_valid_pure, is_valid_narrator_uuid_exact, validate_design_prompt,
+};
 pub use ef_stage3d_core::DistributionProfile;
 pub use manifest::{
     DEFAULT_FALLBACK_NARRATOR_ID, OfflineVoiceManifest, ResolvedVoiceCue, VoiceBridgeError,

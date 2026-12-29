@@ -36,32 +36,11 @@ pub fn transpose_millihz(base_millihz: u32, semitones: u8) -> u32 {
 }
 
 /// Deterministic FNV-1a 64-bit hash seed.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// Deterministic FNV-1a 64-bit prime.
-pub const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Feeds raw bytes into an FNV-1a 64-bit accumulator.
-#[must_use]
-pub fn fnv1a_extend(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
-
-/// Feeds a `u64` (little-endian) into an FNV-1a 64-bit accumulator.
-#[must_use]
-pub fn fnv1a_u64(hash: u64, value: u64) -> u64 {
-    fnv1a_extend(hash, &value.to_le_bytes())
-}
-
-/// Feeds a `str` prefixed by its length into an FNV-1a 64-bit accumulator.
-#[must_use]
-pub fn fnv1a_str(hash: u64, s: &str) -> u64 {
-    let with_len = fnv1a_u64(hash, s.len() as u64);
-    fnv1a_extend(with_len, s.as_bytes())
-}
+/// Canonical 64-bit FNV-1a constants and updater re-exported from `ef-core`.
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_PRIME,
+    fnv1a_64_update as fnv1a_extend,
+};
 
 /// Canonical mana colors for distinct WUBRG+C audio chimes and land thuds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

@@ -47,7 +47,7 @@ pub struct SpatialAudioDirectorReport {
     pub crossfade_power_min: f32,
     /// Maximum squared equal-power sum across Phase 1 -> Phase 2 crossfade.
     pub crossfade_power_max: f32,
-    /// Minimum linear ducking gain on music bus (`≈ 0.5012` at `-6 dB`).
+    /// Minimum linear ducking gain on music bus (`~ 0.5012` at `-6 dB`).
     pub ducking_gain_min: f32,
     /// Maximum linear ducking gain on music bus (`1.0` when idle).
     pub ducking_gain_max: f32,
@@ -57,7 +57,7 @@ pub struct SpatialAudioDirectorReport {
     pub music_events: Vec<MusicCueEvent>,
     /// Per-cue voice resolution and 3D panning traces.
     pub cue_traces: Vec<SpatialCueTrace>,
-    /// Count of cloned voices rerouted to `Aha · Calibre narrator` fallback.
+    /// Count of cloned voices rerouted to `Aha - Calibre narrator` fallback.
     pub fallback_count: usize,
     /// Per-speaker voice resolutions after licensing enforcement.
     pub voice_resolutions: Vec<ResolvedVoiceCue>,
@@ -238,7 +238,7 @@ pub fn build_spatial_audio_report(
 /// Runs the deterministic self-contained spatial audio director showcase under
 /// [`DistributionProfile::Commercial`], bridging HOYO-MiX boss-phase stems, Stage3D
 /// coordinates, `-6.0 dB` voice ducking, VBAP 5.1 surround + stereo WAV, and fail-closed
-/// `Aha · Calibre narrator` fallback.
+/// `Aha - Calibre narrator` fallback.
 ///
 /// # Panics
 /// Never panics for the embedded deterministic showcase bundle.

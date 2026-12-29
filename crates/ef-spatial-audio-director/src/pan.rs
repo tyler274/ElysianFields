@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::SpatialAudioError;
 
-/// Speed of sound in dry air at 20 °C (used strictly for ITD delay, never Doppler pitch shift).
+/// Speed of sound in dry air at 20 C (used strictly for ITD delay, never Doppler pitch shift).
 pub const SPEED_OF_SOUND_MPS: f32 = 343.0;
 /// Effective spherical-head radius in meters (canonical 17.5 cm interaural diameter).
 pub const DEFAULT_HEAD_RADIUS_M: f32 = 0.0875;
@@ -34,94 +34,54 @@ const VBAP_51_RING: [(f32, usize); 5] = [
 /// Right-handed 3D vector used for listener and Stage3D actor coordinates.
 ///
 /// Convention: `+X` = listener right (stage right), `+Y` = up, `-Z` = forward (upstage).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Vec3 {
-    /// Horizontal right/left coordinate in meters.
-    pub x: f32,
-    /// Vertical elevation coordinate in meters.
-    pub y: f32,
-    /// Depth coordinate in meters (`-Z` is forward into the stage).
-    pub z: f32,
-}
+pub use glam::Vec3;
 
-impl Vec3 {
-    /// Origin vector `(0.0, 0.0, 0.0)`.
-    pub const ZERO: Self = Self {
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-    };
-
-    /// Constructs a new 3D vector.
-    #[must_use]
-    pub const fn new(x: f32, y: f32, z: f32) -> Self {
-        Self { x, y, z }
-    }
-
-    /// Returns `true` when all components are finite (`!NaN` and `!Inf`).
-    #[must_use]
-    pub const fn is_finite(self) -> bool {
-        self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
-    }
-
+/// Compatibility helpers for `glam::Vec3` preserving spatial-audio naming and NaN safety.
+pub trait SpatialVec3Ext {
     /// Scalar multiplication.
     #[must_use]
-    pub fn scale(self, s: f32) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+    fn scale(self, s: f32) -> Self;
+
+    /// Clamped linear interpolation (`NaN`/`Inf` `t` treated as `0.0`).
+    #[must_use]
+    fn lerp_clamped(self, other: Self, t: f32) -> Self;
+
+    /// Squared Euclidean length.
+    #[must_use]
+    fn length_sq(self) -> f32;
+
+    /// Euclidean distance between two points.
+    #[must_use]
+    fn distance_to(self, other: Self) -> f32;
+
+    /// Returns a unit vector, or `Vec3::ZERO` if zero-length or non-finite.
+    #[must_use]
+    fn normalize_or_zero(self) -> Self;
+}
+
+impl SpatialVec3Ext for Vec3 {
+    fn scale(self, s: f32) -> Self {
+        self * s
     }
 
-    /// Linear interpolation between `self` (`t = 0`) and `other` (`t = 1`).
-    #[must_use]
-    pub fn lerp(self, other: Self, t: f32) -> Self {
+    fn lerp_clamped(self, other: Self, t: f32) -> Self {
         let clamped = if t.is_finite() {
             t.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        Self::new(
-            self.x + (other.x - self.x) * clamped,
-            self.y + (other.y - self.y) * clamped,
-            self.z + (other.z - self.z) * clamped,
-        )
+        self.lerp(other, clamped)
     }
 
-    /// Euclidean dot product.
-    #[must_use]
-    pub fn dot(self, other: Self) -> f32 {
-        self.x * other.x + self.y * other.y + self.z * other.z
+    fn length_sq(self) -> f32 {
+        self.length_squared()
     }
 
-    /// Right-handed cross product.
-    #[must_use]
-    pub fn cross(self, other: Self) -> Self {
-        Self::new(
-            self.y * other.z - self.z * other.y,
-            self.z * other.x - self.x * other.z,
-            self.x * other.y - self.y * other.x,
-        )
+    fn distance_to(self, other: Self) -> f32 {
+        self.distance(other)
     }
 
-    /// Squared Euclidean length.
-    #[must_use]
-    pub fn length_sq(self) -> f32 {
-        self.dot(self)
-    }
-
-    /// Euclidean length.
-    #[must_use]
-    pub fn length(self) -> f32 {
-        self.length_sq().sqrt()
-    }
-
-    /// Euclidean distance between two points.
-    #[must_use]
-    pub fn distance_to(self, other: Self) -> f32 {
-        (self - other).length()
-    }
-
-    /// Returns a unit vector, or `Vec3::ZERO` if zero-length or non-finite.
-    #[must_use]
-    pub fn normalize_or_zero(self) -> Self {
+    fn normalize_or_zero(self) -> Self {
         if !self.is_finite() {
             return Self::ZERO;
         }
@@ -129,30 +89,8 @@ impl Vec3 {
         if !len.is_finite() || len <= 1.0e-6 {
             Self::ZERO
         } else {
-            self.scale(1.0 / len)
+            self * (1.0 / len)
         }
-    }
-}
-
-impl Default for Vec3 {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
-impl std::ops::Add for Vec3 {
-    type Output = Self;
-
-    fn add(self, other: Self) -> Self {
-        Self::new(self.x + other.x, self.y + other.y, self.z + other.z)
-    }
-}
-
-impl std::ops::Sub for Vec3 {
-    type Output = Self;
-
-    fn sub(self, other: Self) -> Self {
-        Self::new(self.x - other.x, self.y - other.y, self.z - other.z)
     }
 }
 
@@ -220,9 +158,9 @@ pub struct ListenerBasis {
     pub position: Vec3,
     /// Unit forward vector.
     pub forward: Vec3,
-    /// Unit right vector (`forward × up`).
+    /// Unit right vector (`forward x up`).
     pub right: Vec3,
-    /// Unit orthogonalized up vector (`right × forward`).
+    /// Unit orthogonalized up vector (`right x forward`).
     pub up: Vec3,
 }
 
@@ -374,7 +312,7 @@ pub struct SpatialPanResult {
     pub attenuation_gain: f32,
     /// Subtle monotonic distance air-presence multiplier in `[0.55, 1.0]`.
     pub air_absorption_gain: f32,
-    /// Equal-power pre-attenuation stereo gains `[L, R]` (`L^2 + R^2 ≈ 1.0`).
+    /// Equal-power pre-attenuation stereo gains `[L, R]` (`L^2 + R^2 ~ 1.0`).
     pub stereo_gains: [f32; 2],
     /// Stereo gains scaled by `attenuation_gain`.
     pub stereo_attenuated: [f32; 2],
@@ -421,7 +359,7 @@ pub fn stage_zone_position_with_pan(zone: StageZone, stereo_pan: f32) -> Vec3 {
 
 /// Computes symmetric equal-power stereo panning gains `[L, R]` for `azimuth_rad`.
 ///
-/// Guarantees `L^2 + R^2 ≈ 1.0`, exact mirror symmetry under `azimuth -> -azimuth`,
+/// Guarantees `L^2 + R^2 ~ 1.0`, exact mirror symmetry under `azimuth -> -azimuth`,
 /// and zero `NaN` values.
 #[must_use]
 pub fn compute_stereo_gains(azimuth_rad: f32) -> [f32; 2] {
@@ -432,13 +370,13 @@ pub fn compute_stereo_gains(azimuth_rad: f32) -> [f32; 2] {
     };
     let pan = safe_az.sin().clamp(-1.0, 1.0);
     let angle = (pan + 1.0) * 0.5 * FRAC_PI_2;
-    [angle.cos(), angle.sin()]
+    [angle.cos().clamp(0.0, 1.0), angle.sin().clamp(0.0, 1.0)]
 }
 
 /// Computes energy-normalized 2D pairwise VBAP gains for ITU-R BS.775 5.1 surround
 /// `[FL, FR, C, LFE, RL, RR]`.
 ///
-/// Guarantees `sum(g_i^2) ≈ 1.0` across the full `360°` horizontal ring, `LFE == 0.0`
+/// Guarantees `sum(g_i^2) ~ 1.0` across the full `360 deg` horizontal ring, `LFE == 0.0`
 /// for point sources, exact mirror symmetry under `azimuth -> -azimuth`, and zero `NaN`.
 #[must_use]
 pub fn compute_vbap_51_gains(azimuth_rad: f32) -> [f32; 6] {
@@ -455,10 +393,10 @@ pub fn compute_vbap_51_gains(azimuth_rad: f32) -> [f32; 6] {
 
     // Find enclosing adjacent pair on the 5-speaker horizontal ring.
     let (a_deg, a_idx, b_deg, b_idx) = if az_deg < VBAP_51_RING[0].0 {
-        // Rear-left wrap arc: RR (+110° -> -250°) to RL (-110°)
+        // Rear-left wrap arc: RR (+110 deg -> -250 deg) to RL (-110 deg)
         (110.0 - 360.0, 5, VBAP_51_RING[0].0, VBAP_51_RING[0].1)
     } else if az_deg >= VBAP_51_RING[4].0 {
-        // Rear-right wrap arc: RR (+110°) to RL (-110° -> +250°)
+        // Rear-right wrap arc: RR (+110 deg) to RL (-110 deg -> +250 deg)
         (VBAP_51_RING[4].0, VBAP_51_RING[4].1, -110.0 + 360.0, 4)
     } else {
         let mut pair = (
@@ -543,20 +481,15 @@ pub fn compute_air_absorption_gain(distance_m: f32, max_distance_m: f32) -> f32 
     (1.0 - 0.45 * frac).clamp(0.55, 1.0)
 }
 
-/// Wraps any finite angle in radians into `[-PI, PI]`.
+/// Wraps any finite angle in radians into `[-PI, PI]` in O(1) time.
 #[must_use]
 pub fn wrap_angle_pi(angle_rad: f32) -> f32 {
     if !angle_rad.is_finite() {
         return 0.0;
     }
-    let mut a = angle_rad;
-    while a > PI {
-        a -= 2.0 * PI;
-    }
-    while a < -PI {
-        a += 2.0 * PI;
-    }
-    a
+    let pi = std::f64::consts::PI;
+    let tau = std::f64::consts::TAU;
+    ((f64::from(angle_rad) + pi).rem_euclid(tau) - pi) as f32
 }
 
 /// Returns the centered, unattenuated, zero-ITD pan result used for non-diegetic narration
@@ -604,6 +537,12 @@ pub fn compute_spatial_pan_from_basis(
 
     let delta = source_pos - basis.position;
     let distance_m = delta.length();
+    if !delta.is_finite() || !distance_m.is_finite() {
+        return Err(SpatialAudioError::InvalidSourcePosition {
+            source_id: source_id.to_owned(),
+            reason: "relative source distance must be finite".to_owned(),
+        });
+    }
     let attenuation_gain = attenuation.gain_for_distance(distance_m);
     let air_absorption_gain = compute_air_absorption_gain(distance_m, attenuation.max_distance_m);
 

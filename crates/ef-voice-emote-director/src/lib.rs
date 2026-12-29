@@ -10,23 +10,42 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod catalog;
 pub mod director;
 pub mod dynamic_narrator;
+pub mod emote_cooldown_and_commercial_voice_bounds;
 pub mod error;
 pub mod local_llm_persona;
 pub mod narrator_events;
 pub mod showcase;
 pub mod types;
+pub mod weather_and_commercial_cues;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    VoiceEmoteCueEmission, VoiceEmoteDirectorBevyPlugin, VoiceEmoteDirectorResource,
+    VoiceEmoteEventCommand, VoiceEmoteProfileCommand, VoiceEmoteSystemSet, VoiceEmoteTickCommand,
+    voice_bps_to_linear,
+};
 
 pub use catalog::{CANONICAL_SPEAKERS, canonical_voice_cues};
-pub use director::{VoiceEmoteDirector, validate_config, validate_cue_catalog};
+pub use director::{
+    MAX_DIRECTOR_JSON_BYTES, VoiceEmoteDirector, validate_config, validate_cue_catalog,
+};
 pub use dynamic_narrator::{
     COMMANDER_TAX_SPIKE_THRESHOLD, DirectedAudioCue, DynamicNarrationContext,
     MIRACLE_TOPDECK_OUTS_BPS, NarrationTriggerReason, PersonaDirectiveMirror,
     TOKEN_EXPLOSION_THRESHOLD, contains_spoiler_leak, is_printable_ascii, route_dynamic_narration,
 };
 pub use ef_stage3d_core::DistributionProfile;
+pub use emote_cooldown_and_commercial_voice_bounds::{
+    DEFAULT_EMOTE_COOLDOWN_MS, EMOTE_WINDOW_MS, EmoteRateDecision, EmoteRateLimiter,
+    EmoteSuppressionReason, MAX_EMOTE_COOLDOWN_MS, MAX_EMOTES_PER_WINDOW, MAX_VOICE_SEATS,
+    MIN_EMOTE_COOLDOWN_MS, SeatEmoteSlotState, can_emit_emote_pure, clamp_emote_cooldown_ms,
+    is_commercial_route_verified,
+};
 pub use error::VoiceDirectorError;
 pub use local_llm_persona::{
     BANTER_SCHEMA_VERSION, BanterCueOutput, BanterRequestContext, BanterTriggerEvent,
@@ -58,6 +77,15 @@ pub use types::{
     AHA_NARRATOR_PERSONA, AHA_NARRATOR_SPEAKER_ID, ActiveCueState, BPS_SCALE, CuePriority,
     DirectorCounters, DirectorSnapshot, DispatchDecision, DuckEnvelopeState, FALLBACK_VOICE_ID,
     FNV1A_OFFSET_BASIS, FNV1A_PRIME, SplitMix64, SuppressionReason, VoiceCueDescriptor,
-    VoiceDirectorConfig, VoiceEventKind, fnv1a_bool, fnv1a_extend, fnv1a_str, fnv1a_u64,
-    is_valid_omnivoice_tag, validate_omnivoice_tags,
+    VoiceDirectorConfig, VoiceEventKind, fnv1a_extend, is_valid_omnivoice_tag,
+    validate_omnivoice_tags,
+};
+pub use weather_and_commercial_cues::{
+    BOOK_5A_SPOILER_GATE_CHAPTER, CommercialVoiceRoute, DEFAULT_REACTION_LAG_MS,
+    LapidaryFanfareCue, MAX_REACTION_LAG_MS, MAX_THUNDER_DISTANCE_M, SPOILER_REDACTION_TOKEN,
+    THUNDER_SPEED_OF_SOUND_M_PER_S, WeatherBanterCue, WeatherCommercialCueBundle,
+    build_weather_commercial_cue_bundle, contains_gated_alias, default_lapidary_callout,
+    default_weather_banter_line, lapidary_fanfare_timing, resolve_commercial_voice_route,
+    schedule_lapidary_fanfare_cue, schedule_weather_banter_cue, scrub_spoiler_pure_ascii,
+    thunder_propagation_delay_ms, thunder_reaction_delay_ms,
 };

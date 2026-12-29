@@ -18,6 +18,7 @@ use crate::dynamic_narrator::{
     DirectedAudioCue, NarrationTriggerReason, contains_spoiler_leak, is_printable_ascii,
 };
 use crate::error::VoiceDirectorError;
+use crate::local_llm_persona::format_speaker_display_name;
 use crate::types::{
     AHA_NARRATOR_SPEAKER_ID, BPS_SCALE, CuePriority, FALLBACK_VOICE_ID, VoiceEventKind,
 };
@@ -40,20 +41,19 @@ pub const ESSEX_MIN_FIRE_BPS: u16 = 8_500;
 /// Maximum `windowing_penalty` (BPS) allowed for `EssexCrystalMasterwork`.
 pub const ESSEX_MAX_WINDOWING_PENALTY_BPS: u16 = 500;
 
-/// Decklist visibility mode mirroring `ef-format-ruleset-engine::DecklistVisibility`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DecklistVisibilityMode {
-    /// Hidden decklists; unplayed tech reveals as a surprise.
-    Closed,
-    /// Fully revealed registered decklists.
-    Open,
+/// Canonical decklist visibility mode reused from `ef-mtg-deckbuilder`.
+pub use ef_mtg_deckbuilder::DecklistVisibility as DecklistVisibilityMode;
+
+/// Compatibility label helper for [`DecklistVisibilityMode`].
+pub trait DecklistVisibilityLabelExt {
+    /// Canonical pure-ASCII label.
+    #[allow(clippy::wrong_self_convention)]
+    #[must_use]
+    fn as_str(self) -> &'static str;
 }
 
-impl DecklistVisibilityMode {
-    /// Canonical pure-ASCII label.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
+impl DecklistVisibilityLabelExt for DecklistVisibilityMode {
+    fn as_str(self) -> &'static str {
         match self {
             Self::Closed => "closed",
             Self::Open => "open",
@@ -862,6 +862,13 @@ pub fn build_local_llm_cue_prompt(
 pub fn try_parse_local_llm_response(
     raw_json: &str,
 ) -> Result<LocalLlmCueResponse, VoiceDirectorError> {
+    if raw_json.len() > crate::director::MAX_DIRECTOR_JSON_BYTES {
+        return Err(VoiceDirectorError::JsonCodec(format!(
+            "local LLM response JSON length {} exceeds max {}",
+            raw_json.len(),
+            crate::director::MAX_DIRECTOR_JSON_BYTES
+        )));
+    }
     let resp: LocalLlmCueResponse =
         serde_json::from_str(raw_json).map_err(|e| VoiceDirectorError::JsonCodec(e.to_string()))?;
 
@@ -928,7 +935,7 @@ pub fn resolve_local_llm_cue_or_fallback(
             let line = if commercial_rerouted {
                 format!(
                     "As {} puts it: {}",
-                    resp.speaker_id.trim(),
+                    format_speaker_display_name(&resp.speaker_id),
                     resp.line.trim()
                 )
             } else {

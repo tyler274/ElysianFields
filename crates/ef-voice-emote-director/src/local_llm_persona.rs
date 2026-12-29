@@ -7,6 +7,9 @@
 //! loopback-validated configuration placeholder for host runtimes that inject a custom
 //! [`LocalLlmBackend`].
 
+use ef_core::spoiler_norm::{
+    SPOILER_BOOK_5A_INDEX, contains_gated_spoiler, normalize_spoiler_scan_key,
+};
 use ef_stage3d_core::DistributionProfile;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -56,6 +59,37 @@ pub const COMMERCIAL_NARRATOR_FALLBACK_UUID: &str = FALLBACK_VOICE_ID;
 
 /// Restricted v4.x frame-narrator token constructed via `concat!` to keep source clean.
 const RESTRICTED_FRAME_NAME: &str = concat!("ni", "hilux");
+
+/// Formats a raw speaker identifier into a reader-facing display name for
+/// narrator commercial-fallback framing (e.g. `"stelle"` -> `"Stelle"`,
+/// `"dan_heng"` -> `"Dan Heng"`, `"march_7th"` -> `"March 7th"`).
+pub(crate) fn format_speaker_display_name(raw_id: &str) -> String {
+    let trimmed = raw_id.trim();
+    if trimmed.is_empty() {
+        return "Narrator".to_owned();
+    }
+    if let Some(persona) = PersonaId::from_speaker_id(trimmed) {
+        return persona.voice_card().display_name.to_owned();
+    }
+    let mut parts = Vec::new();
+    for word in trimmed.split(|c: char| c == '_' || c.is_ascii_whitespace()) {
+        if word.is_empty() {
+            continue;
+        }
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            let mut formatted = String::with_capacity(word.len());
+            formatted.push(first.to_ascii_uppercase());
+            formatted.push_str(chars.as_str());
+            parts.push(formatted);
+        }
+    }
+    if parts.is_empty() {
+        "Narrator".to_owned()
+    } else {
+        parts.join(" ")
+    }
+}
 
 /// Canonical set of 8 voiced character and frame-narrator personas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -666,6 +700,13 @@ never leak future-chapter lore or restricted narrator identities.",
 
     /// Deserializes a request from OpenAI-compatible wire JSON.
     pub fn from_json(raw: &str) -> Result<Self, VoiceDirectorError> {
+        if raw.len() > crate::director::MAX_DIRECTOR_JSON_BYTES {
+            return Err(VoiceDirectorError::JsonCodec(format!(
+                "chat request JSON length {} exceeds max {}",
+                raw.len(),
+                crate::director::MAX_DIRECTOR_JSON_BYTES
+            )));
+        }
         serde_json::from_str(raw).map_err(|e| VoiceDirectorError::JsonCodec(e.to_string()))
     }
 }
@@ -715,6 +756,13 @@ impl LocalLlmChatResponse {
 
     /// Deserializes a response from OpenAI-compatible wire JSON.
     pub fn from_json(raw: &str) -> Result<Self, VoiceDirectorError> {
+        if raw.len() > crate::director::MAX_DIRECTOR_JSON_BYTES {
+            return Err(VoiceDirectorError::JsonCodec(format!(
+                "chat response JSON length {} exceeds max {}",
+                raw.len(),
+                crate::director::MAX_DIRECTOR_JSON_BYTES
+            )));
+        }
         serde_json::from_str(raw).map_err(|e| VoiceDirectorError::JsonCodec(e.to_string()))
     }
 }
@@ -951,26 +999,21 @@ impl SpoilerScanResult {
 }
 
 /// Checks whether `text` violates any chapter-indexed Spoiler Firewall rule at `current_chapter`.
+///
+/// Delegates Unicode confusable/homoglyph/zero-width normalization to `ef_core::spoiler_norm`.
 #[must_use]
 pub fn detect_chapter_spoilers(text: &str, current_chapter: u16) -> Vec<&'static str> {
     let mut hits = Vec::new();
     let lower = text.to_ascii_lowercase();
-    let compact: String = lower
-        .bytes()
-        .filter(|b| b.is_ascii_alphanumeric())
-        .map(char::from)
-        .collect();
+    let normalized = normalize_spoiler_scan_key(text);
     for rule in SPOILER_GATE_RULES {
         if current_chapter >= rule.min_chapter {
             continue;
         }
-        let rule_compact: String = rule
-            .token_lower
-            .bytes()
-            .filter(|b| b.is_ascii_alphanumeric())
-            .map(char::from)
-            .collect();
-        if lower.contains(rule.token_lower) || compact.contains(&rule_compact) {
+        let frame_hit = rule.rule_id == "frame_true_name_v4"
+            && contains_gated_spoiler(text, SPOILER_BOOK_5A_INDEX - 1);
+        let rule_compact = normalize_spoiler_scan_key(rule.token_lower);
+        if frame_hit || lower.contains(rule.token_lower) || normalized.contains(&rule_compact) {
             hits.push(rule.rule_id);
         }
     }
@@ -1056,6 +1099,11 @@ pub const fn is_within_latency_budget(elapsed_ms: u64, budget_ms: u64) -> bool {
 /// Checks whether a URL string points exclusively to a localhost loopback address.
 #[must_use]
 pub fn is_loopback_endpoint_url(url: &str) -> bool {
+    // Reject control characters and non-ASCII bytes before trimming whitespace so
+    // leading/trailing CR/LF, NUL, or C1 controls (e.g. U+0085) cannot slip past.
+    if !is_printable_ascii(url) {
+        return false;
+    }
     let trimmed = url.trim();
     let rest = trimmed
         .strip_prefix("http://")
@@ -1063,13 +1111,44 @@ pub fn is_loopback_endpoint_url(url: &str) -> bool {
     let Some(authority_and_path) = rest else {
         return false;
     };
-    let authority = authority_and_path.split('/').next().unwrap_or_default();
-    let host = if let Some(ipv6) = authority.strip_prefix('[') {
-        ipv6.split(']').next().unwrap_or_default()
+    let authority = authority_and_path
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    if authority.is_empty()
+        || authority.contains(['@', '\\'])
+        || authority.bytes().any(|b| b.is_ascii_whitespace())
+    {
+        return false;
+    }
+    let (host, port_opt, is_bracketed_ipv6) = if let Some(ipv6_rest) = authority.strip_prefix('[') {
+        let Some((addr, after_bracket)) = ipv6_rest.split_once(']') else {
+            return false;
+        };
+        if after_bracket.is_empty() {
+            (addr, None, true)
+        } else if let Some(port) = after_bracket.strip_prefix(':') {
+            (addr, Some(port), true)
+        } else {
+            return false;
+        }
+    } else if let Some((h, port)) = authority.split_once(':') {
+        (h, Some(port), false)
     } else {
-        authority.split(':').next().unwrap_or_default()
+        (authority, None, false)
     };
-    matches!(host, "127.0.0.1" | "localhost" | "::1")
+    if let Some(port_str) = port_opt
+        && (port_str.is_empty()
+            || !port_str.bytes().all(|b| b.is_ascii_digit())
+            || port_str.parse::<u16>().is_err())
+    {
+        return false;
+    }
+    if is_bracketed_ipv6 {
+        host == "::1"
+    } else {
+        host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+    }
 }
 
 /// Resolves speaker ID, voice ID, non-commercial flag, and fallback flag for a licensing profile.
@@ -1140,6 +1219,19 @@ pub fn generate_banter_cue(
             "empty_response: missing assistant choice".to_owned(),
         );
     };
+
+    if content.len() > crate::director::MAX_DIRECTOR_JSON_BYTES {
+        return build_offline_fallback(
+            ctx,
+            response.latency_ms,
+            false,
+            format!(
+                "payload_too_large: {} > {}",
+                content.len(),
+                crate::director::MAX_DIRECTOR_JSON_BYTES
+            ),
+        );
+    }
 
     let payload: BanterWirePayload = match serde_json::from_str(content) {
         Ok(parsed) => parsed,
@@ -1601,9 +1693,11 @@ fn replace_ascii_case_insensitive(input: &str, needle_lower: &str, replacement: 
         {
             out.push_str(replacement);
             i += needle_bytes.len();
+        } else if let Some(ch) = input[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
         } else {
-            out.push(input.as_bytes()[i] as char);
-            i += 1;
+            break;
         }
     }
     out

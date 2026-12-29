@@ -86,6 +86,9 @@ impl NonVerbalTag {
             _ => {
                 if let Some(rest) = lower.strip_prefix("pause:") {
                     let digits = rest.trim().strip_suffix("ms").unwrap_or(rest.trim()).trim();
+                    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                        return None;
+                    }
                     let ms = digits.parse::<u32>().ok()?;
                     return Some(Self::PauseMs(ms));
                 }
@@ -212,7 +215,7 @@ impl PronunciationLexicon {
                     output.push_str(phonetic);
                     counts
                         .entry(key)
-                        .and_modify(|(_, _, n)| *n += 1)
+                        .and_modify(|(_, _, n)| *n = n.saturating_add(1))
                         .or_insert_with(|| (word.to_owned(), phonetic.clone(), 1));
                 } else {
                     output.push_str(word);
@@ -287,7 +290,10 @@ pub fn format_tagged_line(
                         let key = sub.term.to_ascii_lowercase();
                         merged_counts
                             .entry(key)
-                            .and_modify(|existing| existing.occurrences += sub.occurrences)
+                            .and_modify(|existing| {
+                                existing.occurrences =
+                                    existing.occurrences.saturating_add(sub.occurrences);
+                            })
                             .or_insert(sub);
                     }
                 }
