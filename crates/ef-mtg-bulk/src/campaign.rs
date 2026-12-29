@@ -8,6 +8,12 @@ use ef_mtg_importer::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::bulk_catalog_index_and_chunk_bounds::clamp_bulk_chunk_size_pure;
+
+/// Maximum balanced swarm lanes allocated by [`run_bulk_atomic_campaign`]
+/// to prevent unbounded allocations when passing `lane_count` to the worklist builder.
+pub const MAX_BULK_SWARM_LANES: usize = 256;
+
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
@@ -150,8 +156,8 @@ pub fn run_bulk_atomic_campaign(
     cr_rules_text: Option<&str>,
 ) -> BulkSwarmCampaignReport {
     let started = Instant::now();
-    let batch_size = cfg.batch_size.max(1);
-    let lane_count = cfg.lane_count.max(1);
+    let batch_size = clamp_bulk_chunk_size_pure(cfg.batch_size);
+    let lane_count = cfg.lane_count.clamp(1, MAX_BULK_SWARM_LANES);
     let effective_cr = if cfg.cr_rules_enabled {
         cr_rules_text
     } else {
@@ -174,9 +180,10 @@ pub fn run_bulk_atomic_campaign(
         };
         let chunk_report = synthesize_set_rules(&chunk_import, effective_cr);
 
-        auto_complete_count += chunk_report.auto_complete_count;
-        partial_assist_count += chunk_report.partial_assist_count;
-        manual_swarm_count += chunk_report.manual_swarm_count;
+        auto_complete_count = auto_complete_count.saturating_add(chunk_report.auto_complete_count);
+        partial_assist_count =
+            partial_assist_count.saturating_add(chunk_report.partial_assist_count);
+        manual_swarm_count = manual_swarm_count.saturating_add(chunk_report.manual_swarm_count);
         for card in &chunk_report.cards {
             coverage_sum += f64::from(card.coverage_pct);
         }
@@ -355,12 +362,13 @@ fn compute_campaign_hash(
     hasher.finish()
 }
 
-/// Returns the percentage of cards in `report` that remain in manual swarm tier.
+/// Returns the percentage of cards in `report` that remain in manual swarm tier (`0.0..=100.0`).
 #[must_use]
 pub fn manual_swarm_pct(report: &BulkSwarmCampaignReport) -> f32 {
     if report.total_cards == 0 {
         0.0
     } else {
-        ((report.manual_swarm_count as f64 / report.total_cards as f64) * 100.0) as f32
+        (((report.manual_swarm_count as f64 / report.total_cards as f64) * 100.0) as f32)
+            .clamp(0.0, 100.0)
     }
 }

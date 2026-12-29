@@ -10,6 +10,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use ef_core::digest::fnv1a_64;
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64, fnv1a_64_update};
+pub use ef_core::prng::SplitMix64;
 use ef_mtg_full_rules_audit::{
     DEFAULT_AUDIT_MAX_DEPTH, LoopGuardOutcome, evaluate_mandatory_loop_guard,
 };
@@ -342,48 +345,13 @@ pub struct ChaosBatchMetrics {
     pub batch_digest: u64,
 }
 
-/// Deterministic SplitMix64 PRNG (zero external dependencies, `wasm32`-clean).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    /// Creates a new SplitMix64 generator seeded with `seed`.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
+pub(crate) fn next_usize_mod(rng: &mut SplitMix64, bound: usize) -> usize {
+    if bound == 0 {
+        return 0;
     }
-
-    /// Emits the next pseudo-random `u64` value.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Emits a deterministic index in `0..bound` (returns `0` when `bound == 0`).
-    pub fn next_usize(&mut self, bound: usize) -> usize {
-        if bound == 0 {
-            return 0;
-        }
-        let val = self.next_u64();
-        let rem = val % (bound as u64);
-        usize::try_from(rem).unwrap_or(0)
-    }
-}
-
-/// Deterministic 64-bit FNV-1a hash used for platform-independent digests.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
+    let val = rng.next_u64();
+    let rem = val % (bound as u64);
+    usize::try_from(rem).unwrap_or(0)
 }
 
 /// Selects the Commander pod format across a deterministic 60% 4p / 25% 5p / 15% 6p mix.
@@ -437,7 +405,7 @@ pub fn run_chaos_simulation(config: &ChaosSimConfig) -> Result<ChaosBatchMetrics
     let mut total_optional_loop_escapes = 0usize;
     let mut by_scenario: BTreeMap<String, usize> = BTreeMap::new();
     let mut invariants = InvariantAuditSummary::default();
-    let mut batch_hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut batch_hash: u64 = FNV1A_OFFSET_BASIS_64;
 
     for pod_index in 0..config.total_pods {
         let format = select_pod_format(pod_index);
@@ -502,10 +470,7 @@ pub fn run_chaos_simulation(config: &ChaosSimConfig) -> Result<ChaosBatchMetrics
         let scenario_key = format!("{scenario:?}");
         *by_scenario.entry(scenario_key).or_insert(0) += 1;
 
-        for byte in result.pod_digest.to_le_bytes() {
-            batch_hash ^= u64::from(byte);
-            batch_hash = batch_hash.wrapping_mul(0x0100_0000_01b3);
-        }
+        batch_hash = fnv1a_64_update(batch_hash, &result.pod_digest.to_le_bytes());
     }
 
     // Fold aggregate totals into the final batch digest so summary drift is always detected.
@@ -513,10 +478,7 @@ pub fn run_chaos_simulation(config: &ChaosSimConfig) -> Result<ChaosBatchMetrics
         "pods={}|4p={pods_4p}|5p={pods_5p}|6p={pods_6p}|w={winner_pods}|sim={simultaneous_draw_pods}|loop={mandatory_loop_draw_pods}|cap={loop_step_cap_pods}|turn={turn_cap_pods}|el={total_eliminations}|ck={total_commander_damage_kills}|tax={max_commander_tax_observed}|mon={total_monarch_swings}|goad={total_goad_applications}|sub={total_subgame_cap_rejections}|inv={}",
         config.total_pods, invariants.total_violations
     );
-    for byte in summary_bytes.as_bytes() {
-        batch_hash ^= u64::from(*byte);
-        batch_hash = batch_hash.wrapping_mul(0x0100_0000_01b3);
-    }
+    batch_hash = fnv1a_64_update(batch_hash, summary_bytes.as_bytes());
 
     Ok(ChaosBatchMetrics {
         total_pods: config.total_pods,
@@ -668,7 +630,7 @@ pub fn simulate_chaos_pod(
     let mut outcome = PodOutcomeKind::TurnCapReached;
     let mut winner_player_id = None;
 
-    let starting_offset = rng.next_usize(seat_count);
+    let starting_offset = next_usize_mod(&mut rng, seat_count);
 
     for turn in 1..=config.max_turns_per_pod {
         let alive_indices = alive_seat_indices(&state);
@@ -693,7 +655,7 @@ pub fn simulate_chaos_pod(
             .retain(|g| g.expires_before_player != active_pid);
 
         // Mana generation & checked spending: never allows negative mana pools.
-        let mana_added = 2 + i32::try_from(rng.next_usize(4)).unwrap_or(0);
+        let mana_added = 2 + i32::try_from(next_usize_mod(&mut rng, 4)).unwrap_or(0);
         state.seats[active_idx].mana_pool =
             state.seats[active_idx].mana_pool.saturating_add(mana_added);
 
@@ -759,7 +721,7 @@ pub fn simulate_chaos_pod(
             ChaosScenario::CommanderDamageLethal => {
                 step = step.saturating_add(1);
                 if let Some(target_idx) = pick_opponent_idx(&state, active_idx, &mut rng) {
-                    let dmg = 7 + u32::try_from(rng.next_usize(8)).unwrap_or(0);
+                    let dmg = 7 + u32::try_from(next_usize_mod(&mut rng, 8)).unwrap_or(0);
                     let entry = state.seats[target_idx]
                         .commander_damage_taken
                         .entry(active_pid)
@@ -811,20 +773,20 @@ pub fn simulate_chaos_pod(
             }
             ChaosScenario::CombinedChaos => {
                 step = step.saturating_add(1);
-                if rng.next_usize(3) == 0 {
+                if next_usize_mod(&mut rng, 3) == 0 {
                     let (casts, tax) = cast_commander_with_tax(&mut state, active_idx);
                     if casts {
                         commander_casts_observed = commander_casts_observed.saturating_add(1);
                         max_commander_tax = max_commander_tax.max(tax);
                     }
                 }
-                if rng.next_usize(2) == 0 {
+                if next_usize_mod(&mut rng, 2) == 0 {
                     let (ms, ga, ua) = run_politics_turn(&mut state, active_idx, &mut rng);
                     monarch_swings = monarch_swings.saturating_add(ms);
                     goad_applications = goad_applications.saturating_add(ga);
                     undercity_advances = undercity_advances.saturating_add(ua);
                 }
-                if rng.next_usize(5) == 0 {
+                if next_usize_mod(&mut rng, 5) == 0 {
                     let (max_d, rejects) = run_recursive_subgame_stress(
                         &mut state,
                         config.max_subgame_depth,
@@ -834,7 +796,7 @@ pub fn simulate_chaos_pod(
                     subgame_cap_rejections = subgame_cap_rejections.saturating_add(rejects);
                 }
                 if let Some(target_idx) = pick_opponent_idx(&state, active_idx, &mut rng) {
-                    let dmg = 6 + u32::try_from(rng.next_usize(10)).unwrap_or(0);
+                    let dmg = 6 + u32::try_from(next_usize_mod(&mut rng, 10)).unwrap_or(0);
                     let entry = state.seats[target_idx]
                         .commander_damage_taken
                         .entry(active_pid)
@@ -844,7 +806,7 @@ pub fn simulate_chaos_pod(
                         .life
                         .saturating_sub(i32::try_from(dmg).unwrap_or(0));
                 }
-                if rng.next_usize(12) == 0 && turn >= 3 {
+                if next_usize_mod(&mut rng, 12) == 0 && turn >= 3 {
                     push_spell_from_hand(&mut state, active_idx);
                     let trace = build_repeating_trace(pod_seed, turn, config.max_loop_steps);
                     loop_steps_executed =
@@ -963,7 +925,7 @@ fn pick_opponent_idx(state: &PodState, active_idx: usize, rng: &mut SplitMix64) 
     if opps.is_empty() {
         None
     } else {
-        Some(opps[rng.next_usize(opps.len())])
+        Some(opps[next_usize_mod(rng, opps.len())])
     }
 }
 

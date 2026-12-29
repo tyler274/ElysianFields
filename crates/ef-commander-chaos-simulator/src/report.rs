@@ -82,7 +82,11 @@ pub fn verify_bridged_crates(seed: u64) -> Result<BridgedCratesSummary, ChaosSim
         max_turns_per_pod: 20,
         max_actions_per_turn: 6,
     })?;
-    let ai_playtest_bps_sum: u32 = playtest.seat_stats.iter().map(|s| s.win_rate_bps).sum();
+    let ai_playtest_bps_sum: u32 = playtest
+        .seat_stats
+        .iter()
+        .map(|s| s.win_rate_bps)
+        .fold(0_u32, u32::saturating_add);
     let bps_ok = if playtest.winners_decided > 0 {
         ai_playtest_bps_sum == TOTAL_BASIS_POINTS
     } else {
