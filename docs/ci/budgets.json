@@ -5,11 +5,11 @@
   "merge_to_live_secs": 1080,
   "client_only_merge_secs": 240,
   "per_job_budgets": {
-    "scope": 45,
-    "lightweight": 90,
+    "scope": 90,
+    "lightweight": 240,
     "rust-native": 840,
     "rust-wasm": 720,
-    "cargo-deny": 90,
+    "cargo-deny": 180,
     "deploy-client": 120
   }
 }
