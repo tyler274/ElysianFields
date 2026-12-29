@@ -121,9 +121,11 @@ mod pbr_adapter_tests {
     use bevy::prelude::*;
     use bevy::state::app::StatesPlugin;
     use ef_bevy_table_3d::{
-        Card3dEntity, Card3dFaceSpec, CardFaceTextureCache, EfTabletop3dScenePlugin,
-        MAX_TOKEN_FAN_TOTAL_MESHES_AT_1M, SwarmBadgeAdapter, SwarmClusterTransform,
-        Table3dSceneConfig, TokenFanLayerMesh, bake_swarm_badge_face_rgba8, transform_is_finite,
+        Card3dEntity, Card3dFaceSpec, CardFaceCacheKey, CardFaceTextureCache,
+        EfTabletop3dScenePlugin, MAX_TOKEN_FAN_TOTAL_MESHES_AT_1M, SwarmBadgeAdapter,
+        SwarmClusterTransform, Table3dSceneConfig, TokenFanLayerMesh,
+        apply_swarm_badge_to_face_input, compose_card_face_with_pips_and_bevel,
+        transform_is_finite,
     };
     use ef_mtg_rules::ObjectId;
     use ef_procedural_card_art::{CARD_FACE_HEIGHT, CARD_FACE_WIDTH};
@@ -202,7 +204,14 @@ mod pbr_adapter_tests {
             .world()
             .get::<SwarmBadgeAdapter>(scute_ent)
             .expect("adapter");
-        let expected_rgba = bake_swarm_badge_face_rgba8(&face_spec.input, badge);
+        let mut expected_input = face_spec.input.clone();
+        apply_swarm_badge_to_face_input(badge, &mut expected_input);
+        let expected_key = CardFaceCacheKey::from(&expected_input);
+        let expected_rgba = compose_card_face_with_pips_and_bevel(
+            &expected_input,
+            expected_key.layout_motif,
+            badge.count,
+        );
 
         let cache = app.world().resource::<CardFaceTextureCache>();
         let (_, img_handle) = cache

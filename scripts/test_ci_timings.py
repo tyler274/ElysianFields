@@ -180,7 +180,7 @@ class CiTimingsTests(unittest.TestCase):
                     str(BUDGETS_PATH),
                     "--check-budgets",
                     "--test-extra-secs",
-                    "900",
+                    "1500",
                     "--output",
                     str(out_html),
                     "--summary",
@@ -320,7 +320,7 @@ class CiTimingsTests(unittest.TestCase):
             "conclusion": None,
             "run_started_at": _ts(0),
         }
-        # Two consecutive jobs within per-job limits (500s + 450s = 950s > 900s pr_feedback_secs).
+        # Two consecutive jobs within per-job limits (800s + 760s = 1560s > 1500s pr_feedback_secs).
         jobs_payload = {
             "total_count": 2,
             "jobs": [
@@ -329,15 +329,15 @@ class CiTimingsTests(unittest.TestCase):
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": _ts(0),
-                    "completed_at": _ts(500),
+                    "completed_at": _ts(800),
                     "steps": [],
                 },
                 {
                     "name": "Rust native (shard 2/16)",
                     "status": "completed",
                     "conclusion": "success",
-                    "started_at": _ts(500),
-                    "completed_at": _ts(950),
+                    "started_at": _ts(800),
+                    "completed_at": _ts(1560),
                     "steps": [],
                 },
             ],
