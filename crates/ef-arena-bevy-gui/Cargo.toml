@@ -14,16 +14,63 @@ native-window = [
     "bevy/bevy_render",
     "bevy/bevy_core_pipeline",
     "bevy/bevy_ui_render",
+    "bevy/custom_cursor",
     "bevy/default_font",
     "bevy/png",
     "bevy/x11",
     "bevy/wayland",
+    "dep:ef-arena-table-ux",
+    "dep:ef-bevy-renderer",
+    "dep:ef-bevy-table-3d",
+    "dep:ef-card-summon-3d-fx",
+    "dep:ef-live-window-bridge",
+    "dep:ef-render-pathtrace",
+    "dep:ef-render-viewport-plan",
+    "dep:ef-shader-lab",
+    "dep:ef-upscaler-framegen-bridge",
+    "dep:ef-vfx-timeline",
+    "dep:ef-viewport-wgpu-bridge",
+    "ef-arena-table-ux/bevy-plugin",
+    "ef-bevy-table-3d/3d-pbr",
+    "ef-bevy-renderer/3d-pbr",
+    "ef-procedural-card-art/bevy-plugin",
+    "ef-render-viewport-plan/bevy-plugin",
+    "ef-vfx-summon/vfx-gizmos",
+    "ef-vfx-summon/vfx-pbr",
+    "ef-vrm-stage/vrm-animation",
+    "ef-holo-summon-director/holo-gizmos",
+    "ef-holo-summon-director/holo-pbr",
+    "ef-cloth-hair-sim/cloth-gizmos",
+]
+audio-live = [
+    "dep:ef-audio-director",
+    "dep:ef-card-art-audio-pipeline",
+    "dep:ef-spatial-audio-director",
+    "dep:ef-voice-cast-bridge",
+    "ef-stem-mixer-hud/bevy-audio-live",
+    "ef-audio-playback-bridge/bevy-audio-live",
+    "ef-audio-director/bevy-plugin",
+    "ef-spatial-audio-director/bevy-plugin",
+    "ef-tabletop-audio-haptics/bevy-plugin",
+    "ef-voice-emote-director/bevy-plugin",
+]
+solari-live = [
+    "dep:ef-neural-render-frontier",
+    "dep:ef-solari-lighting",
+    "ef-solari-lighting/solari-live",
+]
+meshlet-live = [
+    "dep:ef-virtual-geometry",
+    "ef-virtual-geometry/meshlet-live",
 ]
 
 [lints]
 workspace = true
 
 [dependencies]
+avian3d.workspace = true
+bevy-kinetic-ui = { path = "../bevy-kinetic-ui" }
+bevy-weather-core = { path = "../bevy-weather-core", features = ["bevy-plugin"] }
 bevy = { workspace = true, features = [
     "std",
     "async_executor",
@@ -35,13 +82,117 @@ bevy = { workspace = true, features = [
     "bevy_ui",
     "bevy_window",
 ] }
+bevy_replicon.workspace = true
+ef-arena-board-presets = { workspace = true, features = ["bevy-plugin"] }
+ef-arena-client-ux.workspace = true
 ef-arena-deckbuilder-ui.workspace = true
 ef-arena-gui-state.workspace = true
+ef-arena-onboarding-quests = { path = "../ef-arena-onboarding-quests", features = ["bevy-plugin"] }
+ef-arena-playable-slice = { workspace = true, features = ["bevy-plugin"] }
+ef-arena-table-ux = { workspace = true, optional = true }
+ef-arena-telemetry-hud = { workspace = true, features = ["bevy-plugin"] }
+ef-arena-ux = { workspace = true, features = ["bevy-plugin"] }
+ef-asset-streaming = { workspace = true, features = ["bevy-plugin"] }
+ef-audio-director = { workspace = true, optional = true }
+ef-audio-playback-bridge = { workspace = true, features = ["bevy-plugin"] }
+ef-bevy-ecs-tabletop.workspace = true
+ef-bevy-renderer = { workspace = true, optional = true }
+ef-bevy-rules-ecs.workspace = true
+ef-bevy-table-3d = { workspace = true, optional = true }
+ef-card-art-audio-pipeline = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-card-renderer-core.workspace = true
+ef-card-search-filter.workspace = true
+ef-card-summon-3d-fx = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-cloth-hair-sim = { workspace = true, features = ["bevy-plugin"] }
+ef-combat-choreography-ux = { path = "../ef-combat-choreography-ux", features = ["bevy-plugin"] }
+ef-commander-dedicated-server = { workspace = true, features = ["bevy-replicon-plugin"] }
+ef-commander-lobby = { path = "../ef-commander-lobby" }
 ef-commander-live-session.workspace = true
+ef-commander-matchmaker.workspace = true
+ef-commander-politics-hud = { path = "../ef-commander-politics-hud", features = ["bevy-plugin"] }
+ef-commander-smart-bots.workspace = true
+ef-commander-synergy-graph = { path = "../ef-commander-synergy-graph" }
 ef-commander-tcp-net.workspace = true
+ef-cosmetics-playmats = { workspace = true, features = ["bevy-plugin"] }
+ef-crossplatform-perf-hud = { workspace = true, features = ["bevy-plugin"] }
+ef-deck-collection-manager.workspace = true
+ef-deck-share-diff-ux = { path = "../ef-deck-share-diff-ux" }
+ef-deck-upgrade-advisor.workspace = true
+ef-decklist-import.workspace = true
+ef-design-workbench.workspace = true
+ef-desktop-wasm-runner = { workspace = true, features = ["bevy-plugin"] }
+ef-divergent-roguelike-session = { path = "../ef-divergent-roguelike-session" }
+ef-draft-sealed-gui-ux = { workspace = true, features = ["bevy-plugin"] }
 ef-format-ruleset-engine.workspace = true
+ef-game-shell.workspace = true
+ef-gpu-ecs-swarms = { workspace = true, features = ["bevy-plugin"] }
+ef-holo-summon-director = { workspace = true, features = ["bevy-plugin"] }
+ef-hsr-set-amphoreus-cosmos.workspace = true
+ef-hsr-set-dfc-sagas.workspace = true
+ef-hsr-set-herta-belobog = { path = "../ef-hsr-set-herta-belobog" }
+ef-hsr-set-luofu-penacony.workspace = true
+ef-hsr-story-mode-campaign = { path = "../ef-hsr-story-mode-campaign" }
+ef-interactive-tutorial-flow = { workspace = true, features = ["bevy-plugin"] }
+ef-lapidary-bevy-ui = { path = "../ef-lapidary-bevy-ui" }
+ef-library-scry-tutor-ux = { path = "../ef-library-scry-tutor-ux", features = ["bevy-plugin"] }
+ef-live-ai-director.workspace = true
+ef-live-match-spectator-hud = { workspace = true, features = ["bevy-plugin"] }
+ef-live-settings = { path = "../ef-live-settings", features = ["bevy-plugin"] }
+ef-live-window-bridge = { workspace = true, optional = true }
+ef-mana-autotapper-ux = { path = "../ef-mana-autotapper-ux" }
+ef-match-stats-profile-ux = { path = "../ef-match-stats-profile-ux" }
+ef-mechanic-explainer.workspace = true
+ef-mobile-touch-shell = { workspace = true, features = ["bevy-plugin"] }
+ef-mtg-bot-ai.workspace = true
 ef-mtg-deckbuilder.workspace = true
 ef-mtg-rules.workspace = true
+ef-multiplayer-pod-server = { workspace = true, features = ["bevy-replicon-plugin"] }
+ef-net-commander.workspace = true
+ef-net-session-sync = { workspace = true, features = ["bevy-replicon-plugin"] }
+ef-net-transport = { workspace = true, features = ["bevy-plugin"] }
+ef-neural-render-frontier = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-procedural-card-art.workspace = true
+ef-mulligan-keep-coach = { path = "../ef-mulligan-keep-coach" }
+ef-pvpve-raccoon-mode = { path = "../ef-pvpve-raccoon-mode" }
+ef-quests-mastery-pass.workspace = true
+ef-raytraced-audio-bevy = { path = "../ef-raytraced-audio-bevy" }
+ef-render-pathtrace = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-render-viewport-plan = { workspace = true, optional = true }
+ef-replay-match-theater = { path = "../ef-replay-match-theater", features = ["bevy-plugin"] }
+ef-replicon-commander-sync.workspace = true
+ef-replicon-transport.workspace = true
+ef-rich-card-text.workspace = true
+ef-rig-anim = { workspace = true, features = ["bevy-plugin"] }
+ef-roguelike-bevy-screens = { path = "../ef-roguelike-bevy-screens", features = ["bevy-plugin"] }
+ef-roguelike-ui.workspace = true
+ef-scene-studio.workspace = true
+ef-shader-lab = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-sideboard-bo3-ux = { workspace = true, features = ["bevy-plugin"] }
+ef-solari-lighting = { workspace = true, optional = true }
+ef-spatial-audio-director = { workspace = true, optional = true }
+ef-spectator-broadcast-ui = { workspace = true, features = ["bevy-plugin"] }
+ef-stack-trigger-ux = { workspace = true, features = ["bevy-plugin"] }
+ef-stage3d-theater-player = { workspace = true, features = ["bevy-plugin"] }
+ef-stem-mixer-hud = { path = "../ef-stem-mixer-hud", features = ["bevy-plugin"] }
+ef-story-campaign-ux = { workspace = true, features = ["bevy-plugin"] }
+ef-table-chat-whispers = { path = "../ef-table-chat-whispers", features = ["bevy-plugin"] }
+ef-tabletop-3d.workspace = true
+ef-tabletop-audio-haptics = { path = "../ef-tabletop-audio-haptics" }
+ef-tabletop-hand-layout = { path = "../ef-tabletop-hand-layout", features = ["bevy-plugin"] }
+ef-tabletop-hud-ux = { workspace = true, features = ["bevy-plugin"] }
+ef-tabletop-shortcuts-a11y = { path = "../ef-tabletop-shortcuts-a11y", features = ["bevy-plugin"] }
+ef-targeting-arrow-ux = { path = "../ef-targeting-arrow-ux", features = ["bevy-plugin"] }
+ef-turn-phase-cinema-ux = { path = "../ef-turn-phase-cinema-ux", features = ["bevy-plugin"] }
+ef-upscaler-framegen-bridge = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-vfx-summon.workspace = true
+ef-vfx-timeline = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-viewport-wgpu-bridge = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-virtual-geometry = { workspace = true, optional = true }
+ef-voice-cast-bridge = { workspace = true, optional = true, features = ["bevy-plugin"] }
+ef-voice-emote-director.workspace = true
+ef-vrm-stage.workspace = true
+ef-vrm-summon-rig-bridge = { workspace = true, features = ["bevy-plugin"] }
+ef-ws-multiplayer-gateway = { workspace = true, features = ["bevy-replicon-plugin"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

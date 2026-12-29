@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Unified headless developer CLI (`ef-cli`) and pure-Rust stdio JSON-RPC 2.0
 //! MCP server (`ef-engine-mcp`) for Elysian Fields.
 

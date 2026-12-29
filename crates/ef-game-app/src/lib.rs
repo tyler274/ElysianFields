@@ -1,6 +1,6 @@
 //! Runnable Elysian Fields headless vertical-slice orchestration library.
 //!
-//! Unites all thirty-eight vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
+//! Unites all forty-nine vertical-slice pillars on top of Bevy `0.20.1`, Avian `0.8`,
 //! `bevy_replicon 0.45`, and `AccessKit 0.24.1` without requiring a GPU or window:
 //! 1. Act 0 Herta Space Station guided tutorial (`ef-game-shell`, `ef-arena-ux`,
 //!    `ef-tabletop-3d`, `ef-vfx-summon`)
@@ -72,7 +72,7 @@
 //!     & 64 B `UnifiedPathReservoir` ABI), Bevy `0.20.1` 6-node `EfRenderGraph`
 //!     with zero-growth double-buffered extraction, 300-frame profiler, RTXDI
 //!     3.0 `ReconnectionMode::Footprint`, and DLSS-RR auto-decorrelation, plus
-//!     4-scene 512×512 offscreen GPU capture with zero leaked bytes
+//!     4-scene 512x512 offscreen GPU capture with zero leaked bytes
 //!     (`ef-shader-lab`, `ef-bevy-renderer`, `ef-gpu-offscreen`)
 //! 19. Neural rendering frontier: `TTB-DVSM` `O(1)` fast-weight novel-view
 //!     synthesis (`kv_cache_bytes == 0`), *DiffusionRenderer* 5-channel inverse
@@ -81,7 +81,7 @@
 //!     BRDF MLP, and multi-layer reservoir splatting disocclusion thresholds
 //!     (`ef-neural-render-frontier`)
 //! 20. Virtual geometry & asset streaming: hierarchical meshlet DAG
-//!     (`64`–`128` tris/cluster), `<= 1.0 px` SSE gap-free cut selection, skinned
+//!     (`64`-`128` tris/cluster), `<= 1.0 px` SSE gap-free cut selection, skinned
 //!     meshlet assemblies, `64 KB` demand-paged cluster residency pool, sparse
 //!     virtual texturing (`16x` anisotropic border `>= 4 px`), per-frame upload
 //!     caps (`<= 4 MiB` Desktop, `<= 1.5 MiB` Mobile/WebGPU), and fence-pinned
@@ -96,8 +96,8 @@
 //!     `ef-live-client-loop`, 120-frame 1,024-token + 2,048-VFX SoA ping-pong
 //!     compaction soak, 48 B 16-byte-aligned `FrameStatGpu` ring, and exact arena
 //!     zero-leak conservation (`ef-ecs-verifier`, `ef-gpu-ecs-swarms`)
-//! 23. Full CR 613/614–616/727 rules parity, playable Bevy arena slice & complete
-//!     Book 1–5B HSR story campaign: 112 deterministic rules/Commander fixtures,
+//! 23. Full CR 613/614-616/727 rules parity, playable Bevy arena slice & complete
+//!     Book 1-5B HSR story campaign: 112 deterministic rules/Commander fixtures,
 //!     onboarding/tutorial/match/rematch + 1,000-token GPU swarm clarity + static
 //!     and runtime ECS schedule audit, and 7 Main Books + 16 Novellas (51 acts,
 //!     416 unique cards, Spoiler Firewall, Commercial narrator fallback & 0 ms skip)
@@ -179,15 +179,27 @@
 //!     (`ef-divergent-universe-equations`, `ef-currency-wars-market`,
 //!     `ef-raccoon-betrayal-director`)
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use accesskit::Role;
+pub mod startup_services;
+pub use startup_services::{
+    LiveTabletopServicesPlugin, SpatialAudioStartupState, attach_live_tabletop_services,
+    build_live_tabletop_services_app, compute_thunder_delay_ms_finite,
+    sync_spatial_audio_from_visual_fidelity_system,
+};
+
 use avian3d::prelude::{Collider, RigidBody};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::{Quat, State, Transform, Vec3, With};
+use ef_arena_bevy_gui::run_arena_bevy_gui_showcase;
+use ef_arena_board_presets::showcase_arena_board_presets;
+use ef_arena_deckbuilder_ui::run_arena_deckbuilder_ui_showcase;
 use ef_arena_playable_slice::run_playable_arena_slice_showcase;
 use ef_arena_table_ux::{
     ArenaTableLayoutFrame, ArrowFilterMode, ArrowKind, Board3dBudget, CameraFocusTarget,
@@ -232,6 +244,8 @@ use ef_campaign_meta::{
     canonical_campaign_chapters, find_station, load_and_verify_campaign_json, save_campaign_json,
     verify_campaign_spoiler_firewall,
 };
+use ef_card_renderer_core::showcase_card_renderer_core;
+use ef_card_search_filter::showcase_card_search_filter;
 use ef_cloth_hair_sim::{
     BodyCapsule, HairNode, HairStrand, HairSupportZone, HosieryPreset, SimulationArenaBudget,
 };
@@ -240,22 +254,33 @@ use ef_commander_ai_playtest::{
 };
 use ef_commander_chaos_simulator::run_commander_chaos_sim_showcase;
 use ef_commander_deck_harvester::run_deck_harvester_showcase;
+use ef_commander_dedicated_server::showcase_dedicated_server;
 use ef_commander_full_corpus::run_full_card_commander_corpus_showcase;
 use ef_commander_lobby::{RoomPhase, simulate_commander_lobby_session};
+use ef_commander_matchmaker::showcase_commander_matchmaker;
 use ef_commander_permutation_matrix::run_commander_permutation_matrix_showcase;
+use ef_commander_politics_hud::showcase_commander_politics_hud;
+use ef_commander_smart_bots::showcase_commander_smart_bots;
 use ef_corpus_ingestor_bridge::run_corpus_ingestor_bridge_showcase;
+use ef_cosmetics_playmats::showcase_cosmetics_playmats;
 use ef_currency_wars::{
     BondBreakpoint, CurrencyBoard, EconomyWallet, EquipmentComponent, OfferState, RoundOutcome,
     ShopOffer, StarRank, UnitPosition, default_unit_pool, evaluate_bonds, synthesize,
 };
 use ef_currency_wars_market::run_currency_wars_market_showcase;
+use ef_deck_collection_manager::showcase_deck_collection_manager;
+use ef_deck_upgrade_advisor::showcase_deck_upgrade_advisor;
+use ef_decklist_import::showcase_import_report;
+use ef_design_workbench::showcase_design_workbench;
 use ef_desktop_wasm_runner::{LaunchProfileKind, run_desktop_wasm_runner_showcase};
 use ef_diff_triad_harness::run_diff_triad_harness_showcase;
+use ef_divergent_roguelike_session::showcase_divergent_roguelike;
 use ef_divergent_universe_equations::run_divergent_universe_showcase;
 use ef_draft_sealed_engine::{
     DEFAULT_DRAFT_SEATS, DEFAULT_PACK_SIZE, DEFAULT_PACKS_PER_SEAT, DEFAULT_POD_TOTAL_CARDS,
     SEALED_PACK_COUNT, SEALED_POOL_SIZE, run_draft_sealed_showcase,
 };
+use ef_draft_sealed_gui_ux::showcase_draft_sealed_gui_ux;
 use ef_ecs_verifier::run_ecs_verifier_showcase;
 use ef_formal_proofs::{
     KANI_FV4_HARNESS_COUNT as FORMAL_KANI_FV4_HARNESS_COUNT,
@@ -287,6 +312,7 @@ use ef_hsr_planar_expansion::{
     CARDS_PER_EXPANSION_SET, ExpansionSetCode, TOTAL_EXPANSION_CARDS,
     run_hsr_planar_expansion_showcase,
 };
+use ef_hsr_set_dfc_sagas::showcase_hsr_dfc_sagas;
 use ef_hsr_sets::{
     ALL_HSR_RECORDS_SIZE, AMPHOREUS_SET_SIZE, BossPhaseSaga, BossPhaseSpec, ElementalType,
     PENACONY_SET_SIZE, PENACONY_SET2_SIZE, PathIdentity, PlanarSetId, XIANZHOU_LUOFU_SET_SIZE,
@@ -296,12 +322,14 @@ use ef_hsr_story_campaign_complete::{
     MAIN_BOOK_COUNT, NOVELLA_COUNT, TOTAL_PLANAR_CARDS, TOTAL_STAGE_PLAY_ACTS,
     run_story_campaign_complete_showcase,
 };
+use ef_hsr_story_mode_campaign::showcase_hsr_story_campaign;
 use ef_hsrmd_stage_compiler::run_hsrmd_stage_compiler_showcase;
 use ef_inscryption_genre_bridge::run_inscryption_genre_bridge_showcase;
 use ef_interactive_duel::{
     DEFAULT_SESSION_SEED, InteractiveSession, PlayMode as DuelPlayMode,
     run_interactive_duel_showcase,
 };
+use ef_interactive_tutorial_flow::showcase_interactive_tutorial;
 use ef_layer_dependency_solver::run_layer_dependency_solver_showcase;
 use ef_lfs_publisher::{
     CDN_PACK_SCHEMA_VERSION, CdnPackIndex, PromoteConfig, build_cdn_pack_index,
@@ -309,6 +337,7 @@ use ef_lfs_publisher::{
 };
 use ef_live_ai_director::{DifficultyTier, run_live_ai_director_showcase};
 use ef_live_client_loop::{ClientScreen, run_live_client_loop_showcase};
+use ef_live_match_spectator_hud::showcase_live_match_spectator_hud;
 use ef_live_release_gate::run_live_release_gate_showcase;
 use ef_live_window_bridge::{
     BridgeMode, bridge_frame_from_session, run_live_window_bridge_showcase,
@@ -321,7 +350,9 @@ use ef_match_controller::{
     MatchCommand, MatchController, MatchFormatConfig, MatchPhase, evaluate_arena_parity_matrix,
     replay_transcript,
 };
+use ef_mechanic_explainer::showcase_mechanic_explainer;
 use ef_meta_progression::{RankTier, SAVE_SCHEMA_VERSION_V2, evaluate_meta_progression_showcase};
+use ef_mobile_touch_shell::showcase_mobile_touch_shell;
 use ef_mtg_bulk::{
     BulkImportConfig, CoverageRatchetBaseline, archetype_100_atomic_json, enforce_ratchet,
     generate_synthetic_scale_corpus, manual_swarm_pct, run_bulk_atomic_campaign,
@@ -373,9 +404,11 @@ use ef_neural_render_frontier::{
 use ef_oracle_rule_compiler::run_oracle_rule_compiler_showcase;
 use ef_playable_shell::{LaunchModeId, RenderBudgetTier, run_playable_shell_showcase};
 use ef_pvpve_betrayal_engine::{RaidPhase, simulate_pvpve_raccoon_betrayal};
+use ef_pvpve_raccoon_mode::showcase_pvpve_raccoon_mode;
 use ef_qa_corpus_extended::{
     SoakAxisKind, compute_release_readiness_scorecard, run_extended_qa_soak,
 };
+use ef_quests_mastery_pass::showcase_quests_mastery_pass;
 use ef_raccoon_betrayal_director::run_raccoon_betrayal_director_showcase;
 use ef_ranked_season_ops::run_ranked_season_ops_showcase;
 use ef_recursive_subgame_engine::run_recursive_subgame_showcase;
@@ -393,6 +426,7 @@ use ef_render_viewport_plan::{
     plan_all_platform_viewports_showcase, validate_hosiery_spec, validate_pass_dag,
 };
 use ef_replay_theater_format::run_replay_theater_showcase;
+use ef_rich_card_text::showcase_rich_card_text;
 use ef_rig_anim::{
     HumanoidSkeleton, RetargetConfig, build_stage3d_beat_clip, extract_cloth_collider_capsules,
     retarget_clip,
@@ -416,6 +450,7 @@ use ef_shader_lab::{
     ShaderId, UNIFIED_PATH_RESERVOIR_BYTES, run_shader_lab_showcase,
     verify_unified_path_reservoir_layout,
 };
+use ef_sideboard_bo3_ux::showcase_sideboard_bo3_ux;
 use ef_solari_lighting::{
     DEFAULT_MANY_LIGHT_THRESHOLD, DIELECTRIC_SPECULAR_FLOOR, PlanetaryArena, SolariError,
     SolariRestirPolicy, planetary_lighting_preset, policy_for_platform,
@@ -423,10 +458,12 @@ use ef_solari_lighting::{
 };
 use ef_spatial_audio_director::run_spatial_audio_director_showcase;
 use ef_spectator_broadcast_ui::{TOTAL_WIN_PROB_BPS, simulate_spectator_broadcast_showcase};
+use ef_stack_trigger_ux::showcase_stack_trigger_ux;
 use ef_stage3d_core::{CameraShot, Stage3dAct, map_beat_to_vrm_pose};
 use ef_stage3d_theater_player::{CameraShotKind, MusicState, run_stage3d_theater_showcase};
 use ef_story_campaign_ux::run_story_campaign_showcase;
 use ef_studio_cli_bridge::{BRIDGED_CRATE_NAMES, run_studio_cli_bridge_showcase};
+use ef_swarm_worktree::showcase_worktree_orchestrator;
 use ef_tabletop_3d::{
     CardPoseState, TabletopCard, TutorialHighlightPulse, build_headless_tabletop_app,
     spawn_card_slab,
@@ -448,11 +485,13 @@ use ef_viewport_wgpu_bridge::{
 };
 use ef_virtual_geometry::{CLUSTER_PAGE_BYTES, DEFAULT_MAX_SSE_PX, run_virtual_geometry_showcase};
 use ef_voice_cast_bridge::{DEFAULT_FALLBACK_NARRATOR_ID, resolve_voice_cast_cue_showcase};
+use ef_voice_emote_director::showcase_voice_emote_director;
 use ef_vrm_stage::{
     SpeakingState, StageActorRig, StageCameraRig, StagePlaybackMode, StageTheaterController,
     VoiceboxEndpoint, build_headless_stage_app,
 };
 use ef_vrm_summon_rig_bridge::run_vrm_summon_rig_showcase;
+use ef_ws_multiplayer_gateway::showcase_ws_multiplayer_gateway;
 use ef_xmage_log_oracle::run_xmage_log_oracle_showcase_result;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -709,6 +748,36 @@ pub enum VerticalSliceError {
     /// Pillar 39 (Formal Proof Ratchet VI, Differential Triad Harness & Live Release Gate) invariant failed.
     #[error("pillar 39 (formal ratchet vi, diff triad harness and live release gate) failed: {0}")]
     FormalRatchetViTriadAndReleaseGate(String),
+    /// Pillar 40 (Multiplayer Commander Dedicated Server, Deckbuilder UI & Decklist Import) invariant failed.
+    #[error("pillar 40 (multiplayer commander, deckbuilder and decklist import) failed: {0}")]
+    MultiplayerCommanderAndDeckbuilder(String),
+    /// Pillar 41 (Story, Divergent Roguelike, Raccoon Betrayal, Smart Bots & Tutorial Hub) invariant failed.
+    #[error("pillar 41 (story, roguelike, betrayal, smart bots and tutorial hub) failed: {0}")]
+    StoryRoguelikeBetrayalAndTutorialHub(String),
+    /// Pillar 42 (Card Renderer Core, Rich Card Text & Mechanic Explainer) invariant failed.
+    #[error("pillar 42 (card renderer, rich card text and mechanic explainer) failed: {0}")]
+    CardRendererAndMechanicExplainer(String),
+    /// Pillar 43 (Browser WASM WebSocket Gateway & Arena Bevy GUI Showcase) invariant failed.
+    #[error("pillar 43 (browser wasm gateway and arena bevy gui) failed: {0}")]
+    BrowserWasmGatewayAndArenaGui(String),
+    /// Pillar 44 (Parallel Worktree Orchestrator & Design Workbench) invariant failed.
+    #[error("pillar 44 (worktree orchestrator and design workbench) failed: {0}")]
+    WorktreeOrchestratorAndDesignWorkbench(String),
+    /// Pillar 45 (Deck Collection Manager, Deck Upgrade Advisor & Card Search Filter) invariant failed.
+    #[error("pillar 45 (deck collection, upgrade advisor and card search) failed: {0}")]
+    DeckCollectionUpgradeAndSearch(String),
+    /// Pillar 46 (HSR DFC Sagas, Draft/Sealed GUI UX & Bo3 Sideboard UX) invariant failed.
+    #[error("pillar 46 (hsr dfc sagas, limited gui and sideboard bo3) failed: {0}")]
+    HsrDfcSagasLimitedAndSideboard(String),
+    /// Pillar 47 (Commander Politics HUD, Stack/Trigger UX & Arena Board Presets) invariant failed.
+    #[error("pillar 47 (commander politics hud, stack trigger ux and board presets) failed: {0}")]
+    CommanderPoliticsStackAndBoardPresets(String),
+    /// Pillar 48 (Commander Matchmaker, Quests/Mastery Pass & Cosmetics/Playmats) invariant failed.
+    #[error("pillar 48 (commander matchmaker, quests mastery and cosmetics) failed: {0}")]
+    MatchmakerQuestsAndCosmetics(String),
+    /// Pillar 49 (Mobile Touch Shell, Voice/Emote Director & Live Match Spectator HUD) invariant failed.
+    #[error("pillar 49 (mobile touch, voice emote and spectator hud) failed: {0}")]
+    MobileTouchVoiceEmoteAndSpectatorHud(String),
 }
 
 /// Pass/fail status shared across pillar telemetry sections.
@@ -1105,7 +1174,190 @@ pub struct VerticalSliceReport {
     pub recursive_subgames_layers_and_permutations: RecursiveSubgamesLayersAndPermutationsReport,
     pub divergent_currency_and_raccoon_betrayal: DivergentCurrencyAndRaccoonBetrayalReport,
     pub formal_ratchet_vi_triad_and_release_gate: FormalRatchetViTriadAndReleaseGateReport,
+    pub multiplayer_commander_and_deckbuilder: MultiplayerCommanderAndDeckbuilderReport,
+    pub story_roguelike_betrayal_and_tutorial_hub: StoryRoguelikeBetrayalAndTutorialHubReport,
+    pub card_renderer_and_mechanic_explainer: CardRendererAndMechanicExplainerReport,
+    pub browser_wasm_gateway_and_arena_gui: BrowserWasmGatewayAndArenaGuiReport,
+    pub worktree_orchestrator_and_design_workbench: WorktreeOrchestratorAndDesignWorkbenchReport,
+    pub deck_collection_upgrade_and_search: DeckCollectionUpgradeAndSearchReport,
+    pub hsr_dfc_sagas_limited_and_sideboard: HsrDfcSagasLimitedAndSideboardReport,
+    pub commander_politics_stack_and_board_presets: CommanderPoliticsStackAndBoardPresetsReport,
+    pub matchmaker_quests_and_cosmetics: MatchmakerQuestsAndCosmeticsReport,
+    pub mobile_touch_voice_emote_and_spectator_hud: MobileTouchVoiceEmoteAndSpectatorHudReport,
     pub all_pillars_passed: bool,
+}
+
+/// Telemetry captured for Pillar 40: Dedicated Multiplayer Commander Server,
+/// Arena Deckbuilder UI & 13-Format Decklist Importer.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MultiplayerCommanderAndDeckbuilderReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub server_rooms_created: usize,
+    pub server_pod_seats: usize,
+    pub server_spectator_redaction_verified: bool,
+    pub server_reconnect_catchup_verified: bool,
+    pub server_replay_verified: bool,
+    pub deckbuilder_catalog_card_count: usize,
+    pub deckbuilder_all_checks_passed: bool,
+    pub import_formats_tested: usize,
+    pub import_all_roundtrips_ok: bool,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 41: Playable HSR Story Campaign, Divergent
+/// Roguelike, Trashy Raccoon 1v3 Mode, Smart Commander Bots & Interactive Tutorial.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoryRoguelikeBetrayalAndTutorialHubReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub story_chapter_count: usize,
+    pub story_total_cards: usize,
+    pub story_validation_passed: bool,
+    pub roguelike_nodes_cleared: usize,
+    pub roguelike_invariants_verified: bool,
+    pub raccoon_turn_one_betrayal_blocked: bool,
+    pub raccoon_conserved: bool,
+    pub smart_bot_personality_count: usize,
+    pub tutorial_chapters_completed: usize,
+    pub tutorial_completion_percent: u8,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 42: Card Renderer Core, Rich Card Text &
+/// Mechanic Explainer.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardRendererAndMechanicExplainerReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub renderer_lod_count: usize,
+    pub renderer_total_svg_bytes: usize,
+    pub renderer_all_clean: bool,
+    pub rich_text_verbose_card_fits: bool,
+    pub rich_text_saga_card_fits: bool,
+    pub explainer_total_mechanics: usize,
+    pub explainer_rejection_code_count: usize,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 43: Browser WASM WebSocket Gateway &
+/// Arena Bevy GUI Showcase.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserWasmGatewayAndArenaGuiReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub gateway_healthz_verified: bool,
+    pub gateway_ws_handshake_verified: bool,
+    pub gateway_efnt_relay_verified: bool,
+    pub gui_solo_flow_verified: bool,
+    pub gui_multiplayer_lobby_verified: bool,
+    pub gui_hidden_info_isolated: bool,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 44: Parallel Worktree Orchestrator &
+/// Design Workbench.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeOrchestratorAndDesignWorkbenchReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub worktree_subcommand_count: usize,
+    pub worktree_invariant_count: usize,
+    pub workbench_sample_pack_count: usize,
+    pub workbench_merged_card_count: usize,
+    pub workbench_merge_valid: bool,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 45: Deck Collection Manager, Deck Upgrade
+/// Advisor & Card Search Filter (`ef-deck-collection-manager`,
+/// `ef-deck-upgrade-advisor`, `ef-card-search-filter`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeckCollectionUpgradeAndSearchReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub collection_deck_count: usize,
+    pub collection_json_roundtrip_ok: bool,
+    pub advisor_catalog_size: usize,
+    pub advisor_recommendation_count: usize,
+    pub search_catalog_size: usize,
+    pub search_matched_count: usize,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 46: HSR DFC/Sagas Set, Draft/Sealed GUI UX
+/// & Bo3 Sideboard UX (`ef-hsr-set-dfc-sagas`, `ef-draft-sealed-gui-ux`,
+/// `ef-sideboard-bo3-ux`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HsrDfcSagasLimitedAndSideboardReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub dfc_card_count: usize,
+    pub dfc_pack_valid: bool,
+    pub draft_seat_count: usize,
+    pub draft_redaction_verified: bool,
+    pub sealed_deck_legal: bool,
+    pub sideboard_lurrus_still_legal: bool,
+    pub sideboard_reverted_cleanly: bool,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 47: Commander Politics HUD, Stack/Trigger UX
+/// & Arena Board Presets (`ef-commander-politics-hud`, `ef-stack-trigger-ux`,
+/// `ef-arena-board-presets`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommanderPoliticsStackAndBoardPresetsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub politics_seat_count: u8,
+    pub politics_deal_count: usize,
+    pub stack_ordered_trigger_count: usize,
+    pub board_preset_count: usize,
+    pub board_raw_token_count: usize,
+    pub board_grouped_stack_count: usize,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 48: Commander Matchmaker, Quests/Mastery Pass
+/// & Cosmetics/Playmats (`ef-commander-matchmaker`, `ef-quests-mastery-pass`,
+/// `ef-cosmetics-playmats`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchmakerQuestsAndCosmeticsReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub matchmaker_matched_pod_count: usize,
+    pub matchmaker_swiss_player_count: usize,
+    pub quests_mastery_level: u8,
+    pub quests_roundtrip_verified: bool,
+    pub cosmetics_sleeve_count: usize,
+    pub cosmetics_playmat_count: usize,
+    pub cosmetics_commercial_fallback_active: bool,
+    pub pillar_digest: u64,
+}
+
+/// Telemetry captured for Pillar 49: Mobile Touch Shell, Voice/Emote Director
+/// & Live Match Spectator HUD (`ef-mobile-touch-shell`,
+/// `ef-voice-emote-director`, `ef-live-match-spectator-hud`).
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MobileTouchVoiceEmoteAndSpectatorHudReport {
+    pub status: PillarStatus,
+    pub passed: bool,
+    pub mobile_breakpoint_count: usize,
+    pub mobile_json_roundtrip_ok: bool,
+    pub voice_catalog_cue_count: usize,
+    pub voice_covered_event_count: usize,
+    pub spectator_win_prob_conserved: bool,
+    pub spectator_anti_snipe_verified: bool,
+    pub spectator_bookmark_count: usize,
+    pub pillar_digest: u64,
 }
 
 /// Telemetry captured for Pillar 39: Formal Proof Ratchet VI (`FV6`),
@@ -2282,7 +2534,7 @@ pub struct RoguelikePvpveAndMetaReport {
     pub pillar_digest: u64,
 }
 
-/// Executes all thirty-eight headless Elysian Fields vertical-slice pillars end-to-end.
+/// Executes all forty-nine headless Elysian Fields vertical-slice pillars end-to-end.
 pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSliceError> {
     let mut shell_app = build_headless_shell_app();
     shell_app.update();
@@ -2344,6 +2596,22 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         run_pillar_38_divergent_currency_and_raccoon_betrayal()?;
     let formal_ratchet_vi_triad_and_release_gate =
         run_pillar_39_formal_ratchet_vi_triad_and_release_gate()?;
+    let multiplayer_commander_and_deckbuilder =
+        run_pillar_40_multiplayer_commander_and_deckbuilder()?;
+    let story_roguelike_betrayal_and_tutorial_hub =
+        run_pillar_41_story_roguelike_betrayal_and_tutorial_hub()?;
+    let card_renderer_and_mechanic_explainer =
+        run_pillar_42_card_renderer_and_mechanic_explainer()?;
+    let browser_wasm_gateway_and_arena_gui = run_pillar_43_browser_wasm_gateway_and_arena_gui()?;
+    let worktree_orchestrator_and_design_workbench =
+        run_pillar_44_worktree_orchestrator_and_design_workbench()?;
+    let deck_collection_upgrade_and_search = run_pillar_45_deck_collection_upgrade_and_search()?;
+    let hsr_dfc_sagas_limited_and_sideboard = run_pillar_46_hsr_dfc_sagas_limited_and_sideboard()?;
+    let commander_politics_stack_and_board_presets =
+        run_pillar_47_commander_politics_stack_and_board_presets()?;
+    let matchmaker_quests_and_cosmetics = run_pillar_48_matchmaker_quests_and_cosmetics()?;
+    let mobile_touch_voice_emote_and_spectator_hud =
+        run_pillar_49_mobile_touch_voice_emote_and_spectator_hud()?;
 
     let all_pillars_passed = act0_tutorial.status == PillarStatus::Passed
         && commander_skirmish.status == PillarStatus::Passed
@@ -2417,7 +2685,27 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         && divergent_currency_and_raccoon_betrayal.status == PillarStatus::Passed
         && divergent_currency_and_raccoon_betrayal.passed
         && formal_ratchet_vi_triad_and_release_gate.status == PillarStatus::Passed
-        && formal_ratchet_vi_triad_and_release_gate.passed;
+        && formal_ratchet_vi_triad_and_release_gate.passed
+        && multiplayer_commander_and_deckbuilder.status == PillarStatus::Passed
+        && multiplayer_commander_and_deckbuilder.passed
+        && story_roguelike_betrayal_and_tutorial_hub.status == PillarStatus::Passed
+        && story_roguelike_betrayal_and_tutorial_hub.passed
+        && card_renderer_and_mechanic_explainer.status == PillarStatus::Passed
+        && card_renderer_and_mechanic_explainer.passed
+        && browser_wasm_gateway_and_arena_gui.status == PillarStatus::Passed
+        && browser_wasm_gateway_and_arena_gui.passed
+        && worktree_orchestrator_and_design_workbench.status == PillarStatus::Passed
+        && worktree_orchestrator_and_design_workbench.passed
+        && deck_collection_upgrade_and_search.status == PillarStatus::Passed
+        && deck_collection_upgrade_and_search.passed
+        && hsr_dfc_sagas_limited_and_sideboard.status == PillarStatus::Passed
+        && hsr_dfc_sagas_limited_and_sideboard.passed
+        && commander_politics_stack_and_board_presets.status == PillarStatus::Passed
+        && commander_politics_stack_and_board_presets.passed
+        && matchmaker_quests_and_cosmetics.status == PillarStatus::Passed
+        && matchmaker_quests_and_cosmetics.passed
+        && mobile_touch_voice_emote_and_spectator_hud.status == PillarStatus::Passed
+        && mobile_touch_voice_emote_and_spectator_hud.passed;
 
     Ok(VerticalSliceReport {
         schema_version: VERTICAL_SLICE_SCHEMA_VERSION.to_owned(),
@@ -2461,6 +2749,16 @@ pub fn run_headless_vertical_slice() -> Result<VerticalSliceReport, VerticalSlic
         recursive_subgames_layers_and_permutations,
         divergent_currency_and_raccoon_betrayal,
         formal_ratchet_vi_triad_and_release_gate,
+        multiplayer_commander_and_deckbuilder,
+        story_roguelike_betrayal_and_tutorial_hub,
+        card_renderer_and_mechanic_explainer,
+        browser_wasm_gateway_and_arena_gui,
+        worktree_orchestrator_and_design_workbench,
+        deck_collection_upgrade_and_search,
+        hsr_dfc_sagas_limited_and_sideboard,
+        commander_politics_stack_and_board_presets,
+        matchmaker_quests_and_cosmetics,
+        mobile_touch_voice_emote_and_spectator_hud,
         all_pillars_passed,
     })
 }
@@ -4074,7 +4372,7 @@ fn pillar9_catalog() -> CardCatalogSnapshot {
             mana_value: 3,
             color_pips: BTreeMap::from([(Color::White, 1)]),
             rarity: Rarity::Mythic,
-            type_line: "Legendary Creature — Guide".to_owned(),
+            type_line: "Legendary Creature \u{2014} Guide".to_owned(),
             oracle_text: "Guide the table.".to_owned(),
             path_tag: Some("Harmony".to_owned()),
             land_kind: LandKind::NonLand,
@@ -4091,7 +4389,7 @@ fn pillar9_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Mountain".to_owned(),
+            type_line: "Basic Land \u{2014} Mountain".to_owned(),
             oracle_text: "Add R.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -4108,7 +4406,7 @@ fn pillar9_catalog() -> CardCatalogSnapshot {
             mana_value: 0,
             color_pips: BTreeMap::new(),
             rarity: Rarity::Common,
-            type_line: "Basic Land — Plains".to_owned(),
+            type_line: "Basic Land \u{2014} Plains".to_owned(),
             oracle_text: "Add W.".to_owned(),
             path_tag: None,
             land_kind: LandKind::BasicLand,
@@ -8739,6 +9037,451 @@ fn run_pillar_39_formal_ratchet_vi_triad_and_release_gate()
         gate_voice_licensing_passed: gate_a.voice_report.passed,
         gate_signature_fnv1a64_hex: gate_a.signature.payload_fnv1a64_hex,
         gate_deterministic,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_40_multiplayer_commander_and_deckbuilder()
+-> Result<MultiplayerCommanderAndDeckbuilderReport, VerticalSliceError> {
+    let srv = showcase_dedicated_server()
+        .map_err(|err| VerticalSliceError::MultiplayerCommanderAndDeckbuilder(err.to_string()))?;
+    let db = run_arena_deckbuilder_ui_showcase();
+    let imp = showcase_import_report();
+    let passed = srv.rooms_created >= 1
+        && srv.spectator_redaction_verified
+        && srv.reconnect_catchup_verified
+        && srv.replay_verified
+        && db.all_checks_passed
+        && imp.formats_tested > 0
+        && imp.all_roundtrips_ok;
+    if !passed {
+        return Err(VerticalSliceError::MultiplayerCommanderAndDeckbuilder(
+            format!(
+                "srv_ok={} db_ok={} imp_ok={}",
+                srv.replay_verified, db.all_checks_passed, imp.all_roundtrips_ok
+            ),
+        ));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "srv={}|db={}|imp={}|{passed}",
+            srv.final_digest, db.final_state_digest, imp.formats_tested
+        )
+        .as_bytes(),
+    );
+    Ok(MultiplayerCommanderAndDeckbuilderReport {
+        status: PillarStatus::Passed,
+        passed,
+        server_rooms_created: srv.rooms_created,
+        server_pod_seats: srv.pod_seats,
+        server_spectator_redaction_verified: srv.spectator_redaction_verified,
+        server_reconnect_catchup_verified: srv.reconnect_catchup_verified,
+        server_replay_verified: srv.replay_verified,
+        deckbuilder_catalog_card_count: db.catalog_card_count,
+        deckbuilder_all_checks_passed: db.all_checks_passed,
+        import_formats_tested: imp.formats_tested,
+        import_all_roundtrips_ok: imp.all_roundtrips_ok,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_41_story_roguelike_betrayal_and_tutorial_hub()
+-> Result<StoryRoguelikeBetrayalAndTutorialHubReport, VerticalSliceError> {
+    let story = showcase_hsr_story_campaign();
+    let roguelike = showcase_divergent_roguelike();
+    let raccoon = showcase_pvpve_raccoon_mode();
+    let bots = showcase_commander_smart_bots();
+    let tutorial = showcase_interactive_tutorial();
+    let passed = story.validation_passed
+        && story.spoiler_findings_count == 0
+        && roguelike.invariants_verified
+        && raccoon.turn_one_betrayal_blocked
+        && raccoon.conservation.conserved
+        && bots.personalities.len() >= 4
+        && tutorial.chapters_completed == 5
+        && tutorial.completion_percent == 100
+        && tutorial.mistake_undo_verified
+        && tutorial.save_round_trip_verified;
+    if !passed {
+        return Err(VerticalSliceError::StoryRoguelikeBetrayalAndTutorialHub(
+            format!(
+                "story={} rogue={} rac={} bots={} tut={}",
+                story.validation_passed,
+                roguelike.invariants_verified,
+                raccoon.conservation.conserved,
+                bots.personalities.len(),
+                tutorial.chapters_completed
+            ),
+        ));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "story={}|rogue={}|rac={}|tut={}|{passed}",
+            story.determinism_digest,
+            roguelike.replay_digest,
+            raccoon.replay_digest,
+            tutorial.digest
+        )
+        .as_bytes(),
+    );
+    Ok(StoryRoguelikeBetrayalAndTutorialHubReport {
+        status: PillarStatus::Passed,
+        passed,
+        story_chapter_count: story.chapter_count,
+        story_total_cards: story.total_cards,
+        story_validation_passed: story.validation_passed,
+        roguelike_nodes_cleared: roguelike.nodes_cleared,
+        roguelike_invariants_verified: roguelike.invariants_verified,
+        raccoon_turn_one_betrayal_blocked: raccoon.turn_one_betrayal_blocked,
+        raccoon_conserved: raccoon.conservation.conserved,
+        smart_bot_personality_count: bots.personalities.len(),
+        tutorial_chapters_completed: tutorial.chapters_completed,
+        tutorial_completion_percent: tutorial.completion_percent,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_42_card_renderer_and_mechanic_explainer()
+-> Result<CardRendererAndMechanicExplainerReport, VerticalSliceError> {
+    let renderer = showcase_card_renderer_core();
+    let rich_text = showcase_rich_card_text();
+    let explainer = showcase_mechanic_explainer();
+    let renderer_all_clean = renderer.lod_count > 0
+        && renderer
+            .entries
+            .iter()
+            .all(|e| e.zero_primary_overlaps && e.all_in_bounds);
+    let passed = renderer_all_clean
+        && rich_text.verbose_card_fits
+        && rich_text.saga_card_fits
+        && explainer.total_mechanics > 0
+        && explainer.rejection_code_count > 0;
+    if !passed {
+        return Err(VerticalSliceError::CardRendererAndMechanicExplainer(
+            format!(
+                "renderer={renderer_all_clean} verbose={} saga={} mechanics={}",
+                rich_text.verbose_card_fits, rich_text.saga_card_fits, explainer.total_mechanics
+            ),
+        ));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "renderer={}|text={}|explainer={}|{passed}",
+            renderer.combined_digest_fnv1a, rich_text.verbose_digest_hex, explainer.catalog_digest
+        )
+        .as_bytes(),
+    );
+    Ok(CardRendererAndMechanicExplainerReport {
+        status: PillarStatus::Passed,
+        passed,
+        renderer_lod_count: renderer.lod_count,
+        renderer_total_svg_bytes: renderer.total_svg_bytes,
+        renderer_all_clean,
+        rich_text_verbose_card_fits: rich_text.verbose_card_fits,
+        rich_text_saga_card_fits: rich_text.saga_card_fits,
+        explainer_total_mechanics: explainer.total_mechanics,
+        explainer_rejection_code_count: explainer.rejection_code_count,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_43_browser_wasm_gateway_and_arena_gui()
+-> Result<BrowserWasmGatewayAndArenaGuiReport, VerticalSliceError> {
+    let gw = showcase_ws_multiplayer_gateway()
+        .map_err(|err| VerticalSliceError::BrowserWasmGatewayAndArenaGui(err.to_string()))?;
+    let gui = run_arena_bevy_gui_showcase()
+        .map_err(|err| VerticalSliceError::BrowserWasmGatewayAndArenaGui(err.to_string()))?;
+    let passed = gw.healthz_verified
+        && gw.ws_handshake_verified
+        && gw.efnt_relay_verified
+        && gui.solo_flow_verified
+        && gui.multiplayer_lobby_verified
+        && gui.hidden_info_isolated;
+    if !passed {
+        return Err(VerticalSliceError::BrowserWasmGatewayAndArenaGui(format!(
+            "gw=({},{},{}) gui=({},{},{})",
+            gw.healthz_verified,
+            gw.ws_handshake_verified,
+            gw.efnt_relay_verified,
+            gui.solo_flow_verified,
+            gui.multiplayer_lobby_verified,
+            gui.hidden_info_isolated
+        )));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "gw={}|gui={}|{passed}",
+            gw.peak_active_ws_clients, gui.outcome_digest
+        )
+        .as_bytes(),
+    );
+    Ok(BrowserWasmGatewayAndArenaGuiReport {
+        status: PillarStatus::Passed,
+        passed,
+        gateway_healthz_verified: gw.healthz_verified,
+        gateway_ws_handshake_verified: gw.ws_handshake_verified,
+        gateway_efnt_relay_verified: gw.efnt_relay_verified,
+        gui_solo_flow_verified: gui.solo_flow_verified,
+        gui_multiplayer_lobby_verified: gui.multiplayer_lobby_verified,
+        gui_hidden_info_isolated: gui.hidden_info_isolated,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_44_worktree_orchestrator_and_design_workbench()
+-> Result<WorktreeOrchestratorAndDesignWorkbenchReport, VerticalSliceError> {
+    let wt = showcase_worktree_orchestrator();
+    let wb = showcase_design_workbench();
+    let passed = !wt.subcommands.is_empty()
+        && !wt.invariants.is_empty()
+        && wb.merge_valid
+        && wb.merged_card_count > 0
+        && wb.sample_pack_count >= 2;
+    if !passed {
+        return Err(VerticalSliceError::WorktreeOrchestratorAndDesignWorkbench(
+            format!(
+                "wt_cmds={} wb_valid={} wb_cards={}",
+                wt.subcommands.len(),
+                wb.merge_valid,
+                wb.merged_card_count
+            ),
+        ));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "wt={}|wb={}|{passed}",
+            wt.subcommands.len(),
+            wb.merged_card_count
+        )
+        .as_bytes(),
+    );
+    Ok(WorktreeOrchestratorAndDesignWorkbenchReport {
+        status: PillarStatus::Passed,
+        passed,
+        worktree_subcommand_count: wt.subcommands.len(),
+        worktree_invariant_count: wt.invariants.len(),
+        workbench_sample_pack_count: wb.sample_pack_count,
+        workbench_merged_card_count: wb.merged_card_count,
+        workbench_merge_valid: wb.merge_valid,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_45_deck_collection_upgrade_and_search()
+-> Result<DeckCollectionUpgradeAndSearchReport, VerticalSliceError> {
+    let collection = showcase_deck_collection_manager();
+    let advisor = showcase_deck_upgrade_advisor();
+    let search = showcase_card_search_filter();
+    let passed = collection.deck_count >= 3
+        && collection.json_roundtrip_ok
+        && advisor.catalog_size > 0
+        && advisor.recommendation_count > 0
+        && search.catalog_size > 0
+        && !search.matched_names.is_empty();
+    if !passed {
+        return Err(VerticalSliceError::DeckCollectionUpgradeAndSearch(format!(
+            "decks={} rt={} advisor_recs={} search_hits={}",
+            collection.deck_count,
+            collection.json_roundtrip_ok,
+            advisor.recommendation_count,
+            search.matched_names.len()
+        )));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "col={}|adv={}|src={}|{passed}",
+            collection.vault_digest, advisor.digest, search.digest
+        )
+        .as_bytes(),
+    );
+    Ok(DeckCollectionUpgradeAndSearchReport {
+        status: PillarStatus::Passed,
+        passed,
+        collection_deck_count: collection.deck_count,
+        collection_json_roundtrip_ok: collection.json_roundtrip_ok,
+        advisor_catalog_size: advisor.catalog_size,
+        advisor_recommendation_count: advisor.recommendation_count,
+        search_catalog_size: search.catalog_size,
+        search_matched_count: search.matched_names.len(),
+        pillar_digest,
+    })
+}
+
+fn run_pillar_46_hsr_dfc_sagas_limited_and_sideboard()
+-> Result<HsrDfcSagasLimitedAndSideboardReport, VerticalSliceError> {
+    let dfc = showcase_hsr_dfc_sagas();
+    let limited = showcase_draft_sealed_gui_ux();
+    let sideboard = showcase_sideboard_bo3_ux();
+    let passed = dfc.card_count > 0
+        && dfc.pack_valid
+        && dfc.issue_count == 0
+        && limited.draft_seat_count == 8
+        && limited.redaction_verified
+        && limited.sealed_deck_legal
+        && sideboard.lurrus_still_legal
+        && sideboard.reverted_cleanly;
+    if !passed {
+        return Err(VerticalSliceError::HsrDfcSagasLimitedAndSideboard(format!(
+            "dfc_valid={} issues={} draft_redacted={} sealed_legal={} sb_reverted={}",
+            dfc.pack_valid,
+            dfc.issue_count,
+            limited.redaction_verified,
+            limited.sealed_deck_legal,
+            sideboard.reverted_cleanly
+        )));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "dfc={}|lim={}|sb={}|{passed}",
+            dfc.card_count, limited.total_pod_cards, sideboard.showcase_digest
+        )
+        .as_bytes(),
+    );
+    Ok(HsrDfcSagasLimitedAndSideboardReport {
+        status: PillarStatus::Passed,
+        passed,
+        dfc_card_count: dfc.card_count,
+        dfc_pack_valid: dfc.pack_valid,
+        draft_seat_count: limited.draft_seat_count,
+        draft_redaction_verified: limited.redaction_verified,
+        sealed_deck_legal: limited.sealed_deck_legal,
+        sideboard_lurrus_still_legal: sideboard.lurrus_still_legal,
+        sideboard_reverted_cleanly: sideboard.reverted_cleanly,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_47_commander_politics_stack_and_board_presets()
+-> Result<CommanderPoliticsStackAndBoardPresetsReport, VerticalSliceError> {
+    let politics = showcase_commander_politics_hud();
+    let stack = showcase_stack_trigger_ux();
+    let board = showcase_arena_board_presets();
+    let passed = politics.seat_count == 4
+        && !politics.deals.is_empty()
+        && !stack.ordered_triggers_bottom_to_top.is_empty()
+        && board.preset_count > 0
+        && board.raw_token_count > board.grouped_stack_count;
+    if !passed {
+        return Err(VerticalSliceError::CommanderPoliticsStackAndBoardPresets(
+            format!(
+                "seats={} deals={} triggers={} presets={} tokens={}->{}",
+                politics.seat_count,
+                politics.deals.len(),
+                stack.ordered_triggers_bottom_to_top.len(),
+                board.preset_count,
+                board.raw_token_count,
+                board.grouped_stack_count
+            ),
+        ));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "pol={}|stk={}|brd={}|{passed}",
+            politics.digest, stack.state_digest, board.snapshot_digest
+        )
+        .as_bytes(),
+    );
+    Ok(CommanderPoliticsStackAndBoardPresetsReport {
+        status: PillarStatus::Passed,
+        passed,
+        politics_seat_count: politics.seat_count,
+        politics_deal_count: politics.deals.len(),
+        stack_ordered_trigger_count: stack.ordered_triggers_bottom_to_top.len(),
+        board_preset_count: board.preset_count,
+        board_raw_token_count: board.raw_token_count,
+        board_grouped_stack_count: board.grouped_stack_count,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_48_matchmaker_quests_and_cosmetics()
+-> Result<MatchmakerQuestsAndCosmeticsReport, VerticalSliceError> {
+    let matchmaker = showcase_commander_matchmaker();
+    let quests = showcase_quests_mastery_pass()
+        .map_err(|err| VerticalSliceError::MatchmakerQuestsAndCosmetics(err.to_string()))?;
+    let cosmetics = showcase_cosmetics_playmats();
+    let passed = !matchmaker.matched_pods.is_empty()
+        && !matchmaker.swiss_standings.is_empty()
+        && quests.mastery_level >= 1
+        && quests.roundtrip_verified
+        && cosmetics.sleeve_count > 0
+        && cosmetics.playmat_count > 0
+        && cosmetics.svg_checks.zero_external_urls_ok
+        && cosmetics.runtime_checks.commercial_fallback_active
+        && cosmetics.runtime_checks.json_roundtrip_digest_match;
+    if !passed {
+        return Err(VerticalSliceError::MatchmakerQuestsAndCosmetics(format!(
+            "pods={} swiss={} mastery={} rt={} comm_fb={}",
+            matchmaker.matched_pods.len(),
+            matchmaker.swiss_standings.len(),
+            quests.mastery_level,
+            quests.roundtrip_verified,
+            cosmetics.runtime_checks.commercial_fallback_active
+        )));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "mm={}|q={}|cos={}|{passed}",
+            matchmaker.digest_hex, quests.profile_digest, cosmetics.combined_digest_fnv1a
+        )
+        .as_bytes(),
+    );
+    Ok(MatchmakerQuestsAndCosmeticsReport {
+        status: PillarStatus::Passed,
+        passed,
+        matchmaker_matched_pod_count: matchmaker.matched_pods.len(),
+        matchmaker_swiss_player_count: matchmaker.swiss_standings.len(),
+        quests_mastery_level: quests.mastery_level,
+        quests_roundtrip_verified: quests.roundtrip_verified,
+        cosmetics_sleeve_count: cosmetics.sleeve_count,
+        cosmetics_playmat_count: cosmetics.playmat_count,
+        cosmetics_commercial_fallback_active: cosmetics.runtime_checks.commercial_fallback_active,
+        pillar_digest,
+    })
+}
+
+fn run_pillar_49_mobile_touch_voice_emote_and_spectator_hud()
+-> Result<MobileTouchVoiceEmoteAndSpectatorHudReport, VerticalSliceError> {
+    let mobile = showcase_mobile_touch_shell();
+    let voice = showcase_voice_emote_director();
+    let spectator = showcase_live_match_spectator_hud();
+    let passed = !mobile.breakpoints_verified.is_empty()
+        && mobile.json_round_trip_ok
+        && voice.catalog_cue_count > 0
+        && voice.covered_event_count >= 12
+        && spectator.win_prob_conservation_verified
+        && spectator.anti_snipe_redaction_verified
+        && spectator.bookmark_count > 0;
+    if !passed {
+        return Err(VerticalSliceError::MobileTouchVoiceEmoteAndSpectatorHud(
+            format!(
+                "bp={} mob_rt={} cues={} events={} wp={} anti_snipe={}",
+                mobile.breakpoints_verified.len(),
+                mobile.json_round_trip_ok,
+                voice.catalog_cue_count,
+                voice.covered_event_count,
+                spectator.win_prob_conservation_verified,
+                spectator.anti_snipe_redaction_verified
+            ),
+        ));
+    }
+    let pillar_digest = fnv1a_64(
+        format!(
+            "mob={}|vox={}|spec={}|{passed}",
+            mobile.state_digest, voice.commercial_digest, spectator.digest_fnv1a_64
+        )
+        .as_bytes(),
+    );
+    Ok(MobileTouchVoiceEmoteAndSpectatorHudReport {
+        status: PillarStatus::Passed,
+        passed,
+        mobile_breakpoint_count: mobile.breakpoints_verified.len(),
+        mobile_json_roundtrip_ok: mobile.json_round_trip_ok,
+        voice_catalog_cue_count: voice.catalog_cue_count,
+        voice_covered_event_count: voice.covered_event_count,
+        spectator_win_prob_conserved: spectator.win_prob_conservation_verified,
+        spectator_anti_snipe_verified: spectator.anti_snipe_redaction_verified,
+        spectator_bookmark_count: spectator.bookmark_count,
         pillar_digest,
     })
 }

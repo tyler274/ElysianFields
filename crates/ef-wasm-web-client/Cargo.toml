@@ -1,0 +1,48 @@
+[package]
+name = "ef-wasm-web-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Browser WASM Arena controller, raw linear-memory JSON FFI bridge, and self-contained offline dark-fantasy web client for Elysian Fields."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-arena-board-presets = { path = "../ef-arena-board-presets" }
+ef-arena-client-ux.workspace = true
+ef-arena-deckbuilder-ui.workspace = true
+ef-arena-gui-state.workspace = true
+ef-arena-onboarding-quests = { path = "../ef-arena-onboarding-quests" }
+ef-card-renderer-core.workspace = true
+ef-card-search-filter = { path = "../ef-card-search-filter" }
+ef-combat-choreography-ux = { path = "../ef-combat-choreography-ux" }
+ef-commander-deck-compiler.workspace = true
+ef-commander-live-session.workspace = true
+ef-commander-synergy-graph = { path = "../ef-commander-synergy-graph" }
+ef-cosmetics-playmats = { path = "../ef-cosmetics-playmats" }
+ef-crossplatform-perf-hud.workspace = true
+ef-deck-collection-manager = { path = "../ef-deck-collection-manager" }
+ef-deck-share-diff-ux = { path = "../ef-deck-share-diff-ux" }
+ef-decklist-import.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-mana-autotapper-ux = { path = "../ef-mana-autotapper-ux" }
+ef-match-stats-profile-ux = { path = "../ef-match-stats-profile-ux" }
+ef-mechanic-explainer.workspace = true
+ef-mtg-rules.workspace = true
+ef-mulligan-keep-coach = { path = "../ef-mulligan-keep-coach" }
+ef-rich-card-text.workspace = true
+ef-stack-trigger-ux = { path = "../ef-stack-trigger-ux" }
+ef-stem-mixer-hud = { path = "../ef-stem-mixer-hud" }
+ef-table-chat-whispers = { path = "../ef-table-chat-whispers" }
+ef-tabletop-hand-layout = { path = "../ef-tabletop-hand-layout" }
+ef-tabletop-shortcuts-a11y = { path = "../ef-tabletop-shortcuts-a11y" }
+ef-targeting-arrow-ux = { path = "../ef-targeting-arrow-ux" }
+ef-turn-phase-cinema-ux = { path = "../ef-turn-phase-cinema-ux" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

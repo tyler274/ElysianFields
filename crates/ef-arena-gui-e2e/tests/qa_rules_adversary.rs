@@ -2049,7 +2049,7 @@ fn qa_probe_land_cannot_block_immortally() {
         },
     );
     if blk_result.is_err() {
-        // Land was illegally allowed to block — check if it even dies after taking 10 dmg!
+        // Land was illegally allowed to block -- check if it even dies after taking 10 dmg!
         advance_to_phase_tcp(&mut harness, Phase::Combat(CombatStep::CombatDamage));
         let snap = latest_snapshot_across_seats(&mut harness);
         let p2_life = snap

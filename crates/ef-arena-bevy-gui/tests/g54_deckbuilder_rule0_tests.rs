@@ -255,3 +255,118 @@ fn lobby_rule0_admin_broadcasts_over_tcp_and_blocks_non_admin() {
         .resource_mut::<ArenaGuiSessionResource>()
         .disconnect_network();
 }
+
+#[test]
+fn universal_import_export_pills_warnings_and_lobby_rule0() {
+    use ef_arena_bevy_gui::build_headless_arena_app_with_deck;
+    use ef_arena_deckbuilder_ui::DecklistFormat;
+
+    let moxfield_with_warning_and_banned = "\
+Name: Rule Zero Moxfield Test
+
+COMMANDER:
+1 Sunday, Harmonious Choir
+
+DECK:
+??? ignored malformed line
+1 Sol Ring
+1 Mana Crypt
+1 Swords to Plowshares
+1 Counterspell
+47 Plains
+48 Island
+";
+
+    let mut app = build_headless_arena_app_with_deck(
+        ArenaGuiLaunchConfig::default(),
+        Some((moxfield_with_warning_and_banned.to_owned(), None)),
+    );
+    app.update();
+
+    {
+        let mut res = app.world_mut().resource_mut::<ArenaGuiSessionResource>();
+        assert_eq!(
+            res.deckbuilder.detected_import_format,
+            Some(DecklistFormat::MoxfieldText)
+        );
+        assert!(
+            !res.deckbuilder.import_warnings.is_empty(),
+            "expected import warning for malformed line"
+        );
+        assert!(
+            res.gui
+                .toasts
+                .iter()
+                .any(|t| t.severity == ToastSeverity::Warning && t.code == "IMPORT_WARNING"),
+            "expected Warning toast for import warning"
+        );
+        res.process_input(ArenaUiInput::OpenDeckbuilder);
+        res.apply_deckbuilder_input(DeckbuilderInput::SetExportFormat {
+            format: DecklistFormat::ArchidektText,
+        });
+    }
+    app.update();
+
+    let texts = collect_all_ui_text(&mut app);
+    for needle in [
+        "Detected: moxfield_text",
+        "Moxfield",
+        "Archidekt",
+        "MTGA",
+        "MTGO .dek",
+        "EDHREC",
+        "Cockatrice .cod",
+        "CSV",
+        "JSON",
+        "Warning:",
+    ] {
+        assert!(
+            texts.iter().any(|t| t.contains(needle)),
+            "expected Deckbuilder Import/Export panel to render `{needle}`"
+        );
+    }
+
+    // Use in Lobby fails while Mana Crypt is banned under default Commander rules.
+    {
+        let mut res = app.world_mut().resource_mut::<ArenaGuiSessionResource>();
+        let deck_name = res.deckbuilder.deck_name.clone();
+        let deck_id = res.active_custom_deck_slug();
+        let mtga_text = res
+            .deckbuilder
+            .export_decklist(DecklistFormat::ArchidektText);
+        res.process_input(ArenaUiInput::UseDeckInLobby {
+            deck_id: deck_id.clone(),
+            deck_name: deck_name.clone(),
+            mtga_text: mtga_text.clone(),
+        });
+        assert!(
+            res.gui
+                .toasts
+                .iter()
+                .any(|t| t.code == "DECK_ILLEGAL" && t.severity == ToastSeverity::RulesViolation),
+            "expected DECK_ILLEGAL toast before Rule-0 unban"
+        );
+
+        // Now apply Lobby Admin Rule-0 unban for Mana Crypt and resubmit the Archidekt deck.
+        res.gui.toasts.clear();
+        res.rule0_draft
+            .unbanned_cards
+            .insert("Mana Crypt".to_owned());
+        let effective = ef_arena_bevy_gui::ruleset_bridge::apply_config_to_effective_ruleset(
+            0,
+            0,
+            &res.rule0_draft,
+        )
+        .expect("apply Rule-0 unban");
+        res.sync_ruleset_to_gui_and_deckbuilder(effective);
+        res.process_input(ArenaUiInput::UseDeckInLobby {
+            deck_id,
+            deck_name,
+            mtga_text,
+        });
+        assert!(
+            res.gui.toasts.iter().any(|t| t.code == "CUSTOM_DECK_OK"),
+            "expected Archidekt-exported deck with Mana Crypt to pass after Rule-0 unban"
+        );
+    }
+}

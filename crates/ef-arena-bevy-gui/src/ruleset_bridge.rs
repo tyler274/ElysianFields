@@ -7,11 +7,26 @@ use ef_arena_deckbuilder_ui::{
     FormatBanlistAnnotations, FormatId as DbFormatId, sample_deckbuilder_catalog,
 };
 use ef_commander_live_session::{CustomDeckSubmission, LobbyRulesetConfig};
+use ef_decklist_import::import_decklist as import_universal_decklist;
 use ef_format_ruleset_engine::{
-    EffectiveRuleset, FormatId as EngineFormatId, LobbyRulesetOverride, apply_ruleset_override,
-    builtin_ruleset, default_extended_catalog, validate_deck_against_ruleset,
+    DecklistVisibility, EffectiveRuleset, FormatId as EngineFormatId, LobbyRulesetOverride,
+    apply_ruleset_override, builtin_ruleset, default_extended_catalog,
+    validate_deck_against_ruleset,
 };
-use ef_mtg_deckbuilder::{CardCatalogSnapshot, DeckEntry, DeckList, parse_decklist};
+use ef_mtg_deckbuilder::{CardCatalogSnapshot, DeckEntry, DeckList};
+
+/// Scrubs non-ASCII and control characters from diagnostic strings so UI toasts remain pure ASCII.
+fn scrub_ascii_diagnostic(raw: &str) -> String {
+    raw.chars()
+        .map(|ch| {
+            if ch.is_ascii() && (0x20..=0x7E).contains(&(ch as u8)) {
+                ch
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
 
 /// Iconic cards exposed as quick-toggle buttons inside the Lobby Admin Rule-0 Editor Panel.
 pub const QUICK_RULE0_CARDS: &[&str] = &[
@@ -36,6 +51,95 @@ Deck
 1 Rhystic Study
 45 Plains
 49 Island";
+
+/// Compact archetype preset definition exposed by the Desktop Deckbuilder quick-load strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeckArchetypePreset {
+    /// Stable slug used to track active quick-load selection.
+    pub id: &'static str,
+    /// Short pure-ASCII display label shown on the quick-load pill button.
+    pub label: &'static str,
+    /// Concise pure-ASCII role summary displayed in the readout line.
+    pub role: &'static str,
+    /// Offline MTGA-format Commander decklist imported verbatim on click.
+    pub decklist_mtga: &'static str,
+}
+
+/// Three offline Commander archetype presets matching Browser WASM Deckbuilder quick-load parity.
+pub const DECKBUILDER_ARCHETYPE_PRESETS: [DeckArchetypePreset; 3] = [
+    DeckArchetypePreset {
+        id: "midrange_ramp",
+        label: "Midrange Ramp",
+        role: "Clean WUBG mana, removal, and card draw",
+        decklist_mtga: "\
+Commander
+1 Atraxa, Praetors' Voice
+
+Deck
+1 Sol Ring
+1 Arcane Signet
+1 Command Tower
+1 Swords to Plowshares
+1 Counterspell
+1 Rhystic Study
+24 Plains
+24 Island
+23 Swamp
+22 Forest",
+    },
+    DeckArchetypePreset {
+        id: "tempo_control",
+        label: "Tempo Control",
+        role: "Low-curve WU interaction and fast answers",
+        decklist_mtga: "\
+Commander
+1 Sunday, Harmonious Choir
+
+Deck
+1 Sol Ring
+1 Arcane Signet
+1 Command Tower
+1 Swords to Plowshares
+1 Counterspell
+1 Rhystic Study
+47 Plains
+46 Island",
+    },
+    DeckArchetypePreset {
+        id: "rule0_showcase",
+        label: "Rule-0 Showcase",
+        role: "Flags Mana Crypt and off-color Lightning Bolt live",
+        decklist_mtga: "\
+Commander
+1 Atraxa, Praetors' Voice
+
+Deck
+1 Sol Ring
+1 Arcane Signet
+1 Command Tower
+1 Counterspell
+1 Mana Crypt
+1 Lightning Bolt
+24 Plains
+24 Island
+23 Swamp
+22 Forest",
+    },
+];
+
+/// Formats the pure-ASCII readout line for the Desktop Deckbuilder 3-archetype quick-load strip.
+#[must_use]
+pub fn format_deck_archetype_readout(active_id: Option<&str>) -> String {
+    if let Some(id) = active_id
+        && let Some(preset) = DECKBUILDER_ARCHETYPE_PRESETS.iter().find(|p| p.id == id)
+    {
+        return format!(
+            "Archetype: {} | {} | Starters: IMMUNE",
+            preset.label, preset.role
+        );
+    }
+    "Archetype: Custom / None | Select a 1-click preset to update pips, curve, and legality | Starters: IMMUNE".to_owned()
+}
 
 /// Parses a format slug into an [`EngineFormatId`], defaulting to [`EngineFormatId::Commander`].
 #[must_use]
@@ -138,15 +242,27 @@ pub fn effective_ruleset_to_config(effective: &EffectiveRuleset) -> LobbyRuleset
     }
 }
 
-/// Converts a wire [`LobbyRulesetConfig`] into an [`EffectiveRuleset`],
-/// enforcing Lobby Admin authorization via `ef-format-ruleset-engine`.
-pub fn apply_config_to_effective_ruleset(
-    admin_seat: u8,
-    actor_seat: u8,
+/// Pure-ASCII pill label for a [`DecklistVisibility`] policy state.
+#[must_use]
+pub const fn decklist_visibility_badge(visibility: DecklistVisibility) -> &'static str {
+    match visibility {
+        DecklistVisibility::Closed => "Decklists: CLOSED",
+        DecklistVisibility::Open => "Decklists: OPEN",
+    }
+}
+
+/// Converts a wire [`LobbyRulesetConfig`] and explicit [`DecklistVisibility`] into a
+/// [`LobbyRulesetOverride`] ready for dedicated-server Rule-0 updates.
+pub fn lobby_ruleset_override_from_config(
     cfg: &LobbyRulesetConfig,
-) -> Result<EffectiveRuleset, String> {
-    let format = EngineFormatId::parse_slug(&cfg.format_id)
-        .ok_or_else(|| format!("unknown format_id '{}'", cfg.format_id))?;
+    decklist_visibility: DecklistVisibility,
+) -> Result<LobbyRulesetOverride, String> {
+    let format = EngineFormatId::parse_slug(&cfg.format_id).ok_or_else(|| {
+        format!(
+            "unknown format_id '{}'",
+            scrub_ascii_diagnostic(&cfg.format_id)
+        )
+    })?;
     let base = builtin_ruleset(format);
     let mut ov = LobbyRulesetOverride::none();
     ov.disable_banlist = cfg.disable_banlist;
@@ -197,9 +313,44 @@ pub fn apply_config_to_effective_ruleset(
     if cfg.free_commander_tax != base.commander.free_commander_tax {
         ov.free_commander_tax_override = Some(cfg.free_commander_tax);
     }
+    ov.decklist_visibility = Some(decklist_visibility);
     ov.custom_label = cfg.custom_label.clone();
+    Ok(ov)
+}
 
-    apply_ruleset_override(&base, &ov, admin_seat, actor_seat).map_err(|err| err.to_string())
+/// Converts a wire [`LobbyRulesetConfig`] into an [`EffectiveRuleset`],
+/// enforcing Lobby Admin authorization via `ef-format-ruleset-engine`.
+pub fn apply_config_to_effective_ruleset(
+    admin_seat: u8,
+    actor_seat: u8,
+    cfg: &LobbyRulesetConfig,
+) -> Result<EffectiveRuleset, String> {
+    apply_config_to_effective_ruleset_with_visibility(
+        admin_seat,
+        actor_seat,
+        cfg,
+        DecklistVisibility::Closed,
+    )
+}
+
+/// Converts a wire [`LobbyRulesetConfig`] and [`DecklistVisibility`] into an
+/// [`EffectiveRuleset`], enforcing Lobby Admin authorization.
+pub fn apply_config_to_effective_ruleset_with_visibility(
+    admin_seat: u8,
+    actor_seat: u8,
+    cfg: &LobbyRulesetConfig,
+    decklist_visibility: DecklistVisibility,
+) -> Result<EffectiveRuleset, String> {
+    let format = EngineFormatId::parse_slug(&cfg.format_id).ok_or_else(|| {
+        format!(
+            "unknown format_id '{}'",
+            scrub_ascii_diagnostic(&cfg.format_id)
+        )
+    })?;
+    let base = builtin_ruleset(format);
+    let ov = lobby_ruleset_override_from_config(cfg, decklist_visibility)?;
+    apply_ruleset_override(&base, &ov, admin_seat, actor_seat)
+        .map_err(|err| scrub_ascii_diagnostic(&err.to_string()))
 }
 
 /// Extracts [`FormatBanlistAnnotations`] from an [`EffectiveRuleset`] so the Deckbuilder UI
@@ -225,6 +376,50 @@ pub fn baseline_config_for_format(format: EngineFormatId) -> LobbyRulesetConfig 
     effective_ruleset_to_config(&effective)
 }
 
+/// Parses a raw universal decklist text into an [`ef_mtg_deckbuilder::DeckList`].
+pub fn raw_decklist_to_deck_list(
+    raw: &str,
+    format_hint: Option<ef_decklist_import::DecklistFormat>,
+) -> Result<DeckList, String> {
+    let imported = import_universal_decklist(raw, format_hint)
+        .map_err(|err| scrub_ascii_diagnostic(&format!("Decklist import error: {err}")))?;
+    let mut deck = DeckList::new();
+    deck.name = imported.deck_name;
+    let push_merged = |target: &mut Vec<DeckEntry>, entry: &ef_decklist_import::DeckEntry| {
+        let name = if entry.normalized_name.trim().is_empty() {
+            entry.raw_name.as_str()
+        } else {
+            entry.normalized_name.as_str()
+        };
+        if let Some(existing) = target
+            .iter_mut()
+            .find(|e| e.name.eq_ignore_ascii_case(name))
+        {
+            existing.quantity = existing.quantity.saturating_add(entry.quantity);
+        } else {
+            target.push(DeckEntry::with_printing(
+                entry.quantity,
+                name,
+                entry.set_code.clone(),
+                entry.collector_number.clone(),
+            ));
+        }
+    };
+    for entry in &imported.commanders {
+        push_merged(&mut deck.commander, entry);
+    }
+    for entry in &imported.companions {
+        push_merged(&mut deck.companion, entry);
+    }
+    for entry in &imported.mainboard {
+        push_merged(&mut deck.deck, entry);
+    }
+    for entry in &imported.sideboard {
+        push_merged(&mut deck.sideboard, entry);
+    }
+    Ok(deck)
+}
+
 /// Parses a [`CustomDeckSubmission`] into a [`DeckList`] and validates it against `ruleset`
 /// using the full `ef-format-ruleset-engine` legality engine.
 ///
@@ -237,7 +432,7 @@ pub fn validate_custom_deck_submission(
     let deck_list = if let Some(raw) = &submission.mtga_text
         && !raw.trim().is_empty()
     {
-        parse_decklist(raw).map_err(|err| format!("MTGA deck parse error: {err}"))?
+        raw_decklist_to_deck_list(raw, None)?
     } else {
         let mut deck = DeckList::new();
         if let Some(cmdr) = &submission.commander_name {
@@ -271,10 +466,10 @@ pub fn validate_custom_deck_submission(
         } else {
             parts.join("; ")
         };
-        return Err(format!(
+        return Err(scrub_ascii_diagnostic(&format!(
             "Deck '{}' is illegal in {}: {summary}",
             submission.name, ruleset.ruleset.display_name
-        ));
+        )));
     }
 
     let deck_name = if submission.name.trim().is_empty() {

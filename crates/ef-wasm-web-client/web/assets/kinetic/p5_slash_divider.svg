@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 80" width="640" height="80">
+<defs>
+    <linearGradient id="slash-crimson" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8F0F1A"/>
+      <stop offset="50%" stop-color="#D91E2A"/>
+      <stop offset="100%" stop-color="#FF3B47"/>
+    </linearGradient>
+    <linearGradient id="slash-gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8E6520"/>
+      <stop offset="55%" stop-color="#E3B23C"/>
+      <stop offset="100%" stop-color="#F7F3EA"/>
+    </linearGradient>
+  </defs>
+  <polygon points="8,54 252,18 632,26 420,64" fill="#0E0D12"/>
+  <polygon points="24,44 264,12 620,22 406,54" fill="url(#slash-crimson)"/>
+  <polygon points="48,38 282,19 596,25 384,45" fill="#F7F3EA"/>
+  <polygon points="108,36 296,24 558,28 360,40" fill="#0E0D12"/>
+  <polygon points="14,66 206,58 188,69" fill="url(#slash-gold)"/>
+  <polygon points="434,14 612,8 574,19" fill="url(#slash-gold)"/>
+  <polygon points="304,8 326,34 348,14 334,42 356,72 322,48 292,70 308,40" fill="#E3B23C" stroke="#0E0D12" stroke-width="2.5"/>
+</svg>

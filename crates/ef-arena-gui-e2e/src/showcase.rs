@@ -136,6 +136,5 @@ pub fn run_arena_gui_e2e_showcase() -> ArenaGuiE2eShowcaseReport {
 /// Serializes [`run_arena_gui_e2e_showcase`] as pretty JSON.
 #[must_use]
 pub fn run_arena_gui_e2e_showcase_json() -> String {
-    serde_json::to_string_pretty(&run_arena_gui_e2e_showcase())
-        .expect("showcase report must serialize to JSON")
+    serde_json::to_string_pretty(&run_arena_gui_e2e_showcase()).unwrap_or_else(|_| "{}".to_owned())
 }

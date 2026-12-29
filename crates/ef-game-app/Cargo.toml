@@ -20,6 +20,9 @@ native-window = [
     "bevy/wayland",
     "ef-arena-bevy-gui/native-window",
 ]
+audio-live = ["ef-arena-bevy-gui/audio-live"]
+solari-live = ["ef-solari-lighting/solari-live", "ef-arena-bevy-gui/solari-live"]
+meshlet-live = ["ef-virtual-geometry/meshlet-live", "ef-arena-bevy-gui/meshlet-live"]
 
 [dependencies]
 accesskit = { workspace = true }
@@ -38,6 +41,8 @@ bevy = { workspace = true, features = [
 bevy_replicon = { workspace = true }
 clap = { workspace = true }
 ef-arena-bevy-gui = { workspace = true }
+ef-arena-board-presets = { workspace = true }
+ef-arena-deckbuilder-ui = { workspace = true }
 ef-arena-gui-e2e = { workspace = true }
 ef-arena-gui-state = { workspace = true }
 ef-arena-playable-slice = { workspace = true }
@@ -54,22 +59,36 @@ ef-bevy-table-3d = { workspace = true }
 ef-board-clarity-governor = { workspace = true }
 ef-campaign-meta = { workspace = true }
 ef-card-assets = { workspace = true }
+ef-card-renderer-core = { workspace = true }
+ef-card-search-filter = { workspace = true }
 ef-cloth-hair-sim = { workspace = true }
 ef-commander-ai-playtest = { workspace = true }
 ef-commander-chaos-simulator = { workspace = true }
+ef-commander-deck-compiler = { workspace = true }
 ef-commander-deck-harvester = { workspace = true }
+ef-commander-dedicated-server = { workspace = true }
 ef-commander-full-corpus = { workspace = true }
 ef-commander-live-session = { workspace = true }
 ef-commander-lobby = { workspace = true }
+ef-commander-matchmaker = { workspace = true }
 ef-commander-permutation-matrix = { workspace = true }
+ef-commander-politics-hud = { path = "../ef-commander-politics-hud" }
+ef-commander-smart-bots = { workspace = true }
 ef-commander-tcp-net = { workspace = true }
 ef-corpus-ingestor-bridge = { workspace = true }
+ef-cosmetics-playmats = { workspace = true }
 ef-currency-wars = { workspace = true }
 ef-currency-wars-market = { workspace = true }
+ef-deck-collection-manager = { workspace = true }
+ef-deck-upgrade-advisor = { workspace = true }
+ef-decklist-import = { workspace = true }
+ef-design-workbench = { workspace = true }
 ef-desktop-wasm-runner = { workspace = true }
 ef-diff-triad-harness = { workspace = true }
+ef-divergent-roguelike-session = { workspace = true }
 ef-divergent-universe-equations = { workspace = true }
 ef-draft-sealed-engine = { workspace = true }
+ef-draft-sealed-gui-ux = { workspace = true }
 ef-ecs-verifier = { workspace = true }
 ef-formal-proofs = { workspace = true }
 ef-game-shell = { workspace = true }
@@ -82,20 +101,26 @@ ef-gpu-offscreen = { workspace = true }
 ef-gpu-pathtrace-tabletop = { workspace = true }
 ef-holo-summon-director = { workspace = true }
 ef-hsr-planar-expansion = { workspace = true }
+ef-hsr-set-dfc-sagas = { workspace = true }
 ef-hsr-sets = { workspace = true }
 ef-hsr-story-campaign-complete = { workspace = true }
+ef-hsr-story-mode-campaign = { workspace = true }
 ef-hsrmd-stage-compiler = { workspace = true }
 ef-inscryption-genre-bridge = { workspace = true }
 ef-interactive-duel = { workspace = true }
+ef-interactive-tutorial-flow = { workspace = true }
 ef-layer-dependency-solver = { workspace = true }
 ef-lfs-publisher = { workspace = true }
 ef-live-ai-director = { workspace = true }
 ef-live-client-loop = { workspace = true }
+ef-live-match-spectator-hud = { workspace = true }
 ef-live-release-gate = { workspace = true }
 ef-live-window-bridge = { workspace = true }
 ef-loom-concurrency = { workspace = true }
 ef-match-controller = { workspace = true }
+ef-mechanic-explainer = { workspace = true }
 ef-meta-progression = { workspace = true }
+ef-mobile-touch-shell = { workspace = true }
 ef-mtg-bulk = { workspace = true }
 ef-mtg-card-factory = { workspace = true }
 ef-mtg-catalog-scale = { workspace = true }
@@ -116,7 +141,9 @@ ef-neural-render-frontier = { workspace = true }
 ef-oracle-rule-compiler = { workspace = true }
 ef-playable-shell = { workspace = true }
 ef-pvpve-betrayal-engine = { workspace = true }
+ef-pvpve-raccoon-mode = { workspace = true }
 ef-qa-corpus-extended = { workspace = true }
+ef-quests-mastery-pass = { workspace = true }
 ef-raccoon-betrayal-director = { workspace = true }
 ef-ranked-season-ops = { workspace = true }
 ef-recursive-subgame-engine = { workspace = true }
@@ -124,6 +151,7 @@ ef-release-packager = { workspace = true }
 ef-render-pathtrace = { workspace = true }
 ef-render-viewport-plan = { workspace = true }
 ef-replay-theater-format = { workspace = true }
+ef-rich-card-text = { workspace = true }
 ef-rig-anim = { workspace = true }
 ef-roguelike-core = { workspace = true }
 ef-roguelike-pvpve = { workspace = true }
@@ -131,14 +159,17 @@ ef-roguelike-run-engine = { workspace = true }
 ef-scene-studio = { workspace = true }
 ef-set-ingest-cli = { workspace = true }
 ef-shader-lab = { workspace = true }
+ef-sideboard-bo3-ux = { workspace = true }
 ef-solari-lighting = { workspace = true }
 ef-spatial-audio-director = { workspace = true }
 ef-spectator-broadcast-ui = { workspace = true }
+ef-stack-trigger-ux = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-stage3d-theater-player = { workspace = true }
 ef-story-campaign-ux = { workspace = true }
 ef-story-duel = { workspace = true }
 ef-studio-cli-bridge = { workspace = true }
+ef-swarm-worktree = { workspace = true }
 ef-tabletop-3d = { workspace = true }
 ef-tabletop-hud-ux = { workspace = true }
 ef-tutorial-campaign-coach = { workspace = true }
@@ -148,8 +179,10 @@ ef-vfx-timeline = { workspace = true }
 ef-viewport-wgpu-bridge = { workspace = true }
 ef-virtual-geometry = { workspace = true }
 ef-voice-cast-bridge = { workspace = true }
+ef-voice-emote-director = { workspace = true }
 ef-vrm-stage = { workspace = true }
 ef-vrm-summon-rig-bridge = { workspace = true }
+ef-ws-multiplayer-gateway = { workspace = true }
 ef-xmage-log-oracle = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

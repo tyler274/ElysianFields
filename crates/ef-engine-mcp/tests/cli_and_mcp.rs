@@ -3253,32 +3253,28 @@ fn g28_gpu_arena_formal_proofs_loom_and_ratchet_tools_pass_end_to_end() {
     assert_eq!(ratchet["prover_count"].as_u64(), Some(5));
     assert!(
         ratchet["kani_harnesses"].as_u64().unwrap_or(0) >= 17,
-        "expected monotonic Kani ratchet >= 17, got {}",
+        "expected monotonic kani ratchet >= 17, got {}",
         ratchet["kani_harnesses"]
     );
     assert!(
         ratchet["verus_proof_fns"].as_u64().unwrap_or(0) >= 24,
-        "expected monotonic Verus proof-fn ratchet >= 24, got {}",
+        "expected monotonic verus proof ratchet >= 24, got {}",
         ratchet["verus_proof_fns"]
     );
-    assert!(
-        ratchet["verus_vcs"].as_u64().unwrap_or(0) >= 49,
-        "expected monotonic Verus VC ratchet >= 49, got {}",
-        ratchet["verus_vcs"]
-    );
+    assert_eq!(ratchet["verus_vcs"].as_u64(), Some(49));
     assert!(
         ratchet["loom_models"].as_u64().unwrap_or(0) >= 10,
-        "expected monotonic Loom model ratchet >= 10, got {}",
+        "expected monotonic loom_models ratchet >= 10, got {}",
         ratchet["loom_models"]
     );
     assert!(
         ratchet["loom_async_models"].as_u64().unwrap_or(0) >= 5,
-        "expected monotonic Loom async ratchet >= 5, got {}",
+        "expected monotonic loom_async_models ratchet >= 5, got {}",
         ratchet["loom_async_models"]
     );
     assert!(
         ratchet["lean_theorems"].as_u64().unwrap_or(0) >= 17,
-        "expected monotonic Lean theorem ratchet >= 17, got {}",
+        "expected monotonic lean theorem ratchet >= 17, got {}",
         ratchet["lean_theorems"]
     );
     assert_eq!(ratchet["lean_version"].as_str(), Some("4.35"));
