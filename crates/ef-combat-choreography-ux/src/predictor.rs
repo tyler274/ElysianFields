@@ -411,19 +411,22 @@ pub fn predict_combat_outcomes(
                             if assigned > 0 {
                                 pending_damage.push(((*bid).to_owned(), assigned, atk_deathtouch));
                                 remaining -= assigned;
-                                total_dealt_this_step += assigned;
+                                total_dealt_this_step =
+                                    total_dealt_this_step.saturating_add(assigned);
                                 let map = if is_first_strike_step {
                                     &mut split_fs
                                 } else {
                                     &mut split_reg
                                 };
-                                *map.entry((attacker_id.clone(), (*bid).to_owned()))
-                                    .or_insert(0) += assigned;
+                                let split_entry = map
+                                    .entry((attacker_id.clone(), (*bid).to_owned()))
+                                    .or_insert(0);
+                                *split_entry = split_entry.saturating_add(assigned);
                             }
                         }
 
                         if remaining > 0 && atk_trample {
-                            total_dealt_this_step += remaining;
+                            total_dealt_this_step = total_dealt_this_step.saturating_add(remaining);
                             apply_defender_damage(
                                 attacker_id,
                                 attacker.is_commander,
@@ -449,8 +452,8 @@ pub fn predict_combat_outcomes(
                         }
                     }
                     if atk_lifelink {
-                        *lifelink_by_seat.entry(attacker.controller).or_insert(0) +=
-                            total_dealt_this_step;
+                        let ll = lifelink_by_seat.entry(attacker.controller).or_insert(0);
+                        *ll = ll.saturating_add(total_dealt_this_step);
                     }
                 }
             }
@@ -484,7 +487,8 @@ pub fn predict_combat_outcomes(
                         }
                     }
                     if blk_lifelink {
-                        *lifelink_by_seat.entry(blocker.controller).or_insert(0) += dmg;
+                        let ll = lifelink_by_seat.entry(blocker.controller).or_insert(0);
+                        *ll = ll.saturating_add(dmg);
                     }
                 }
             }
@@ -509,7 +513,9 @@ pub fn predict_combat_outcomes(
     let mut defender_outcomes_map: BTreeMap<SeatId, DefenderOutcome> = BTreeMap::new();
     for (seat, defender) in defenders {
         let taken = player_dmg_by_seat.get(seat).copied().unwrap_or(0);
-        let projected_life = defender.life.saturating_sub(taken as i32);
+        let projected_life = i64::from(defender.life)
+            .saturating_sub(i64::from(taken))
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
 
         let mut commander_damage_totals = defender.commander_damage_received.clone();
         for ((d_seat, cmdr_id), &added) in &cmdr_dmg_added {
@@ -661,7 +667,7 @@ pub fn predict_combat_outcomes(
                     let key = (id.clone(), bid.clone());
                     let assigned_first_strike = split_fs.get(&key).copied().unwrap_or(0);
                     let assigned_regular = split_reg.get(&key).copied().unwrap_or(0);
-                    let total_assigned = assigned_first_strike + assigned_regular;
+                    let total_assigned = assigned_first_strike.saturating_add(assigned_regular);
                     let lethal_threshold = split_threshold.get(&key).copied().unwrap_or(0);
                     Some(BlockerDamageSplit {
                         blocker_id: bid.clone(),
@@ -709,7 +715,9 @@ pub fn predict_combat_outcomes(
         .map(|seat| {
             let lifelink_gained = lifelink_by_seat.get(&seat).copied().unwrap_or(0);
             let damage_taken = player_dmg_by_seat.get(&seat).copied().unwrap_or(0);
-            let net_delta = (lifelink_gained as i32).saturating_sub(damage_taken as i32);
+            let net_delta = i64::from(lifelink_gained)
+                .saturating_sub(i64::from(damage_taken))
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
             SeatLifeDelta {
                 seat,
                 lifelink_gained,
@@ -782,11 +790,13 @@ fn apply_defender_damage(
 ) {
     match target {
         AttackTarget::Player { seat } => {
-            *player_dmg_by_seat.entry(*seat).or_insert(0) += amount;
+            let entry = player_dmg_by_seat.entry(*seat).or_insert(0);
+            *entry = entry.saturating_add(amount);
             if is_commander {
-                *cmdr_dmg_added
+                let cmdr_entry = cmdr_dmg_added
                     .entry((*seat, attacker_id.to_owned()))
-                    .or_insert(0) += amount;
+                    .or_insert(0);
+                *cmdr_entry = cmdr_entry.saturating_add(amount);
             }
             if let Some(state) = live.get_mut(attacker_id) {
                 state.damage_to_player = state.damage_to_player.saturating_add(amount);
@@ -798,7 +808,8 @@ fn apply_defender_damage(
         AttackTarget::Planeswalker {
             planeswalker_id, ..
         } => {
-            *pw_dmg_by_id.entry(planeswalker_id.clone()).or_insert(0) += amount;
+            let pw_entry = pw_dmg_by_id.entry(planeswalker_id.clone()).or_insert(0);
+            *pw_entry = pw_entry.saturating_add(amount);
             if let Some(state) = live.get_mut(attacker_id) {
                 state.damage_to_planeswalker = state.damage_to_planeswalker.saturating_add(amount);
                 if is_trample {

@@ -72,7 +72,7 @@ impl TurnPhaseCinemaState {
         }
     }
 
-    /// Enqueues a `YOUR TURN — TURN N` or `<Player>'s TURN` banner depending on `viewer_seat`.
+    /// Enqueues a `YOUR TURN - TURN N` or `<Player>'s TURN` banner depending on `viewer_seat`.
     pub fn trigger_turn_banner(
         &mut self,
         viewer_seat: SeatId,

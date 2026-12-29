@@ -8,7 +8,7 @@ use ef_turn_phase_cinema_ux::{
     ease_out_cubic_bps, showcase_turn_phase_cinema_ux, showcase_turn_phase_cinema_ux_json,
 };
 
-// ── 11-Step Phase Rail & Stop Pin Tests ──────────────────────────────────────
+// -- 11-Step Phase Rail & Stop Pin Tests --------------------------------------
 
 #[test]
 fn phase_rail_contains_all_eleven_steps_in_order() {
@@ -161,13 +161,13 @@ fn rail_snapshot_reflects_active_passed_next_stop_and_priority() {
     assert!(snapshot[8].is_next_stop);
 }
 
-// ── Banner Queue & Reduced-Motion Tests ──────────────────────────────────────
+// -- Banner Queue & Reduced-Motion Tests --------------------------------------
 
 #[test]
 fn banner_headlines_match_all_seven_iconic_variants() {
     assert_eq!(
         BannerKind::YourTurn { turn_number: 4 }.headline(),
-        "YOUR TURN — TURN 4"
+        "YOUR TURN - TURN 4"
     );
     assert_eq!(
         BannerKind::PlayerTurn {
@@ -294,7 +294,7 @@ fn banner_manual_skip_promotes_next_queued_banner() {
     assert_eq!(queue.history[0].state, BannerVisualState::Skipped);
 }
 
-// ── Card-Flight Cubic Arc Tweens & Trigger Popout Tests ──────────────────────
+// -- Card-Flight Cubic Arc Tweens & Trigger Popout Tests ----------------------
 
 #[test]
 fn ease_out_cubic_bps_is_exact_at_anchors_and_monotonic() {
@@ -427,7 +427,7 @@ fn reduced_motion_flights_and_popouts_complete_instantly() {
     assert_eq!(track.completed_popouts_count, 1);
 }
 
-// ── Emote Wheel, Anti-Spam Token Bucket & Mute Tests ─────────────────────────
+// -- Emote Wheel, Anti-Spam Token Bucket & Mute Tests -------------------------
 
 #[test]
 fn emote_wheel_exposes_all_ten_hsr_commander_emotes() {
@@ -545,7 +545,7 @@ fn emote_prune_expired_removes_only_elapsed_bubbles() {
     assert_eq!(wheel.active_emotes[0].seat, 1);
 }
 
-// ── Unified State, FNV-1a Digest, JSON Round-Trip & Showcase Tests ───────────
+// -- Unified State, FNV-1a Digest, JSON Round-Trip & Showcase Tests -----------
 
 #[test]
 fn unified_state_coordinates_ability_alert_and_clock_ticks() {
@@ -649,7 +649,7 @@ fn showcase_helper_produces_valid_summary_and_json() {
     assert_eq!(a.next_meaningful_stop, Some(PhaseRailStep::EndStep));
     assert_eq!(
         a.active_banner_headline.as_deref(),
-        Some("YOUR TURN — TURN 3")
+        Some("YOUR TURN - TURN 3")
     );
     assert_eq!(a.active_flight_count, 1);
     assert_eq!(a.active_popout_count, 1);
@@ -658,6 +658,287 @@ fn showcase_helper_produces_valid_summary_and_json() {
     assert_eq!(a.rate_limited_count, 0);
 
     let json = showcase_turn_phase_cinema_ux_json();
-    assert!(json.contains("YOUR TURN — TURN 3"));
+    assert!(json.contains("YOUR TURN - TURN 3"));
     assert!(json.contains(&a.digest_hex));
+}
+
+#[test]
+fn all_user_facing_cinema_strings_are_ascii_safe() {
+    for step in PhaseRailStep::ALL {
+        assert!(step.label().is_ascii(), "non-ASCII step label");
+        assert!(step.short_label().is_ascii(), "non-ASCII step short label");
+    }
+
+    let banners = [
+        BannerKind::YourTurn { turn_number: 1 },
+        BannerKind::PlayerTurn {
+            player_name: "Stelle".to_owned(),
+            turn_number: 2,
+        },
+        BannerKind::CombatPhase,
+        BannerKind::TriggeredAbility {
+            source_name: "Jing Yuan".to_owned(),
+        },
+        BannerKind::CommanderCast {
+            commander_name: "Dan Heng".to_owned(),
+            cast_count: 3,
+        },
+        BannerKind::BossPhaseTransition {
+            phase_number: 2,
+            boss_name: "Cocolia".to_owned(),
+        },
+        BannerKind::RaccoonBetrayal {
+            traitor_name: "Stelle".to_owned(),
+        },
+    ];
+    for kind in banners {
+        let headline = kind.headline();
+        let subtitle = kind.subtitle();
+        assert!(headline.is_ascii(), "non-ASCII banner headline: {headline}");
+        assert!(subtitle.is_ascii(), "non-ASCII banner subtitle: {subtitle}");
+    }
+
+    for emote in EmoteKind::ALL {
+        assert!(emote.label().is_ascii(), "non-ASCII emote label");
+        assert!(emote.code().is_ascii(), "non-ASCII emote code");
+    }
+
+    let errors = [
+        CinemaUxError::ZeroFlightDuration,
+        CinemaUxError::ZeroPopoutDuration,
+        CinemaUxError::InvalidStepIndex(11),
+        CinemaUxError::EmoteRateLimited {
+            seat: 0,
+            retry_after_ms: 4_000,
+        },
+    ];
+    for err in errors {
+        assert!(err.to_string().is_ascii(), "non-ASCII error display: {err}");
+    }
+
+    let showcase = showcase_turn_phase_cinema_ux();
+    if let Some(headline) = &showcase.active_banner_headline {
+        assert!(headline.is_ascii());
+    }
+    assert!(showcase_turn_phase_cinema_ux_json().is_ascii());
+}
+
+#[test]
+fn deterministic_snapshot_phase_rail_flight_tweens_and_emote_wheel() {
+    let mut rail = PhaseRailState::new(3, 0, 0, PhaseRailStep::Main1);
+    rail.set_stop_pin(0, PhaseRailStep::EndStep, StopPinScope::OwnTurn, true);
+    rail.set_stop_pin(0, PhaseRailStep::Upkeep, StopPinScope::Both, true);
+    rail.set_auto_pass(0, AutoPassMode::PassUntilResponse);
+
+    let slots: Vec<(u8, PhaseRailStep, SlotTimeline, SlotStopPin, bool, bool)> = rail
+        .rail_snapshot(0)
+        .into_iter()
+        .map(|s| {
+            (
+                s.index,
+                s.step,
+                s.timeline,
+                s.stop_pin,
+                s.is_next_stop,
+                s.has_priority_indicator,
+            )
+        })
+        .collect();
+    assert_eq!(slots.len(), 11);
+    assert_eq!(
+        slots,
+        vec![
+            (
+                0,
+                PhaseRailStep::Untap,
+                SlotTimeline::Passed,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                1,
+                PhaseRailStep::Upkeep,
+                SlotTimeline::Passed,
+                SlotStopPin::Both,
+                false,
+                false
+            ),
+            (
+                2,
+                PhaseRailStep::Draw,
+                SlotTimeline::Passed,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                3,
+                PhaseRailStep::Main1,
+                SlotTimeline::Active,
+                SlotStopPin::None,
+                false,
+                true
+            ),
+            (
+                4,
+                PhaseRailStep::BeginCombat,
+                SlotTimeline::Upcoming,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                5,
+                PhaseRailStep::DeclareAttackers,
+                SlotTimeline::Upcoming,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                6,
+                PhaseRailStep::DeclareBlockers,
+                SlotTimeline::Upcoming,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                7,
+                PhaseRailStep::CombatDamage,
+                SlotTimeline::Upcoming,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                8,
+                PhaseRailStep::Main2,
+                SlotTimeline::Upcoming,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+            (
+                9,
+                PhaseRailStep::EndStep,
+                SlotTimeline::Upcoming,
+                SlotStopPin::Own,
+                true,
+                false
+            ),
+            (
+                10,
+                PhaseRailStep::Cleanup,
+                SlotTimeline::Upcoming,
+                SlotStopPin::None,
+                false,
+                false
+            ),
+        ]
+    );
+
+    let mut track = FlightAndPopoutTrack::new(false);
+    let mut flight_samples = Vec::new();
+    for kind in FlightKind::ALL {
+        let _id = track.spawn_flight("c-snap", "Snapshot Card", 0, kind);
+        let tween = track.flights.last().unwrap();
+        let samples: Vec<(i32, i32, u32, u32)> = [0_u32, 2_500, 5_000, 7_500, 10_000]
+            .into_iter()
+            .map(|t| {
+                let (pt, scale, eased) = tween.sample_at_bps(t);
+                (pt.x_bps, pt.y_bps, scale, eased)
+            })
+            .collect();
+        flight_samples.push((kind, samples));
+    }
+    assert_eq!(
+        flight_samples,
+        vec![
+            (
+                FlightKind::LibraryToHand,
+                vec![
+                    (8_900, 7_900, 6_500, 0),
+                    (6_646, 7_745, 8_523, 5_781),
+                    (5_488, 7_787, 9_562, 8_750),
+                    (5_061, 8_110, 9_945, 9_844),
+                    (5_000, 8_800, 10_000, 10_000),
+                ]
+            ),
+            (
+                FlightKind::HandToStack,
+                vec![
+                    (5_000, 8_800, 10_000, 0),
+                    (6_503, 5_547, 9_538, 5_781),
+                    (7_275, 4_025, 9_300, 8_750),
+                    (7_559, 3_841, 9_213, 9_844),
+                    (7_600, 4_600, 9_200, 10_000),
+                ]
+            ),
+            (
+                FlightKind::StackToBattlefield,
+                vec![
+                    (7_600, 4_600, 9_200, 0),
+                    (6_097, 4_731, 8_276, 5_781),
+                    (5_325, 4_900, 7_800, 8_750),
+                    (5_041, 5_219, 7_625, 9_844),
+                    (5_000, 5_800, 7_600, 10_000),
+                ]
+            ),
+            (
+                FlightKind::BattlefieldToGraveyard,
+                vec![
+                    (5_000, 5_800, 7_600, 0),
+                    (7_370, 5_812, 6_676, 5_781),
+                    (8_587, 5_900, 6_200, 8_750),
+                    (9_036, 6_137, 6_025, 9_844),
+                    (9_100, 6_600, 6_000, 10_000),
+                ]
+            ),
+            (
+                FlightKind::CommandZoneToStack,
+                vec![
+                    (1_100, 7_600, 8_200, 0),
+                    (4_857, 4_816, 9_529, 5_781),
+                    (6_787, 3_575, 10_212, 8_750),
+                    (7_498, 3_597, 10_464, 9_844),
+                    (7_600, 4_600, 10_500, 10_000),
+                ]
+            ),
+            (
+                FlightKind::GraveyardToCommandZone,
+                vec![
+                    (9_100, 6_600, 6_000, 0),
+                    (4_476, 6_203, 7_271, 5_781),
+                    (2_100, 6_175, 7_925, 8_750),
+                    (1_225, 6_609, 8_165, 9_844),
+                    (1_100, 7_600, 8_200, 10_000),
+                ]
+            ),
+        ]
+    );
+
+    let mut wheel = EmoteWheelController::new(3_000);
+    let e1 = wheel.send_emote(0, EmoteKind::Hello, 100);
+    let e2 = wheel.send_emote(0, EmoteKind::Truce, 200);
+    let e3 = wheel.send_emote(0, EmoteKind::RulesAreMadeToBeBroken, 300);
+    let e4 = wheel.send_emote(0, EmoteKind::Oops, 400);
+    assert!(matches!(e1, EmoteDispatchOutcome::Displayed(_)));
+    assert!(matches!(e2, EmoteDispatchOutcome::Displayed(_)));
+    assert!(matches!(e3, EmoteDispatchOutcome::Displayed(_)));
+    assert_eq!(
+        e4,
+        EmoteDispatchOutcome::RateLimited {
+            retry_after_ms: 9_700
+        }
+    );
+
+    let showcase = showcase_turn_phase_cinema_ux();
+    assert_eq!(showcase.digest_hex, "5898c0dacdc186e6");
+    let json = showcase_turn_phase_cinema_ux_json();
+    assert!(json.is_ascii());
+    let decoded: ef_turn_phase_cinema_ux::TurnPhaseCinemaShowcase =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded, showcase);
 }

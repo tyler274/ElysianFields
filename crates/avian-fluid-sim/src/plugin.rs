@@ -634,11 +634,12 @@ fn update_gpu_dispatch_plan(
     if !config.enabled {
         return;
     }
-    plan.frame_tick += 1;
+    plan.frame_tick = plan.frame_tick.saturating_add(1);
 
     let wg = 256u32;
     let mut push_pass = |kind: GpuPassKind, target_index: u32, items: usize, buffer_bytes: u64| {
-        let groups = ((items as u32).saturating_add(wg - 1) / wg).max(1);
+        let items_u32 = u32::try_from(items).unwrap_or(u32::MAX);
+        let groups = (items_u32.saturating_add(wg - 1) / wg).max(1);
         plan.passes.push(GpuDispatchPass {
             kind,
             target_index,
@@ -646,7 +647,7 @@ fn update_gpu_dispatch_plan(
             workgroup_size: [wg, 1, 1],
             buffer_bytes,
         });
-        plan.total_buffer_bytes += buffer_bytes;
+        plan.total_buffer_bytes = plan.total_buffer_bytes.saturating_add(buffer_bytes);
     };
 
     for (idx, vol) in dfsph_query.iter().enumerate() {
@@ -656,14 +657,14 @@ fn update_gpu_dispatch_plan(
         let n = vol.solver.particle_count();
         let layout = vol.solver.spatial_hash_layout();
         let hash_bytes = layout.total_bytes();
-        let p_bytes = (n as u64) * 64;
-        let idx = idx as u32;
+        let p_bytes = (n as u64).saturating_mul(64);
+        let idx = u32::try_from(idx).unwrap_or(u32::MAX);
         push_pass(GpuPassKind::SpatialHashCount, idx, n, hash_bytes);
         push_pass(
             GpuPassKind::SpatialHashPrefixSum,
             idx,
             layout.table_size as usize,
-            layout.counts_bytes + layout.offsets_bytes,
+            layout.counts_bytes.saturating_add(layout.offsets_bytes),
         );
         push_pass(GpuPassKind::SpatialHashScatter, idx, n, hash_bytes);
         push_pass(GpuPassKind::DfsphDensityAlpha, idx, n, p_bytes);
@@ -678,12 +679,22 @@ fn update_gpu_dispatch_plan(
         }
         let n = vol.solver.particle_count();
         let g = vol.solver.grid_node_count();
-        let p_bytes = (n as u64) * 128;
-        let g_bytes = (g as u64) * 24;
-        let idx = idx as u32;
-        push_pass(GpuPassKind::MixedMpmP2G, idx, n, p_bytes + g_bytes);
+        let p_bytes = (n as u64).saturating_mul(128);
+        let g_bytes = (g as u64).saturating_mul(24);
+        let idx = u32::try_from(idx).unwrap_or(u32::MAX);
+        push_pass(
+            GpuPassKind::MixedMpmP2G,
+            idx,
+            n,
+            p_bytes.saturating_add(g_bytes),
+        );
         push_pass(GpuPassKind::MixedMpmGridSolve, idx, g, g_bytes);
-        push_pass(GpuPassKind::MixedMpmG2P, idx, n, p_bytes + g_bytes);
+        push_pass(
+            GpuPassKind::MixedMpmG2P,
+            idx,
+            n,
+            p_bytes.saturating_add(g_bytes),
+        );
     }
 
     for (idx, target) in cloth_query.iter().enumerate() {
@@ -691,8 +702,8 @@ fn update_gpu_dispatch_plan(
             continue;
         }
         let v = target.vertices.len();
-        let bytes = (v as u64) * 32;
-        let idx = idx as u32;
+        let bytes = (v as u64).saturating_mul(32);
+        let idx = u32::try_from(idx).unwrap_or(u32::MAX);
         push_pass(GpuPassKind::WetClothSample, idx, v, bytes);
         push_pass(GpuPassKind::WetClothDrainage, idx, v, bytes);
     }

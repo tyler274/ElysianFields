@@ -9,7 +9,19 @@ description = "MTG Arena-grade turn banner queue, 11-step interactive phase rail
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_animation",
+    "bevy_ui",
+] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

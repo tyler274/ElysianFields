@@ -3,7 +3,6 @@
 use serde::{Deserialize, Serialize};
 
 const EPS_LEN_SQ: f32 = 1.0e-12;
-const SLERP_DOT_THRESHOLD: f32 = 0.9995;
 
 /// Three-dimensional Cartesian vector (`f32`).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -43,86 +42,89 @@ impl Vec3 {
         [self.x, self.y, self.z]
     }
 
+    /// Converts to a `glam::Vec3`.
+    #[must_use]
+    pub const fn to_glam(self) -> glam::Vec3 {
+        glam::Vec3::new(self.x, self.y, self.z)
+    }
+
+    /// Converts from a `glam::Vec3`.
+    #[must_use]
+    pub const fn from_glam(v: glam::Vec3) -> Self {
+        Self::new(v.x, v.y, v.z)
+    }
+
     /// Component-wise addition.
     #[must_use]
     #[allow(clippy::should_implement_trait)]
     pub fn add(self, rhs: Self) -> Self {
-        Self::new(self.x + rhs.x, self.y + rhs.y, self.z + rhs.z)
+        Self::from_glam(self.to_glam() + rhs.to_glam())
     }
 
     /// Component-wise subtraction.
     #[must_use]
     #[allow(clippy::should_implement_trait)]
     pub fn sub(self, rhs: Self) -> Self {
-        Self::new(self.x - rhs.x, self.y - rhs.y, self.z - rhs.z)
+        Self::from_glam(self.to_glam() - rhs.to_glam())
     }
 
     /// Uniform scalar multiplication.
     #[must_use]
     pub fn scale(self, s: f32) -> Self {
-        Self::new(self.x * s, self.y * s, self.z * s)
+        Self::from_glam(self.to_glam() * s)
     }
 
     /// Component-wise (Hadamard) multiplication.
     #[must_use]
     pub fn mul_components(self, rhs: Self) -> Self {
-        Self::new(self.x * rhs.x, self.y * rhs.y, self.z * rhs.z)
+        Self::from_glam(self.to_glam() * rhs.to_glam())
     }
 
     /// Euclidean dot product.
     #[must_use]
     pub fn dot(self, rhs: Self) -> f32 {
-        self.x * rhs.x + self.y * rhs.y + self.z * rhs.z
+        self.to_glam().dot(rhs.to_glam())
     }
 
     /// Right-handed cross product.
     #[must_use]
     pub fn cross(self, rhs: Self) -> Self {
-        Self::new(
-            self.y * rhs.z - self.z * rhs.y,
-            self.z * rhs.x - self.x * rhs.z,
-            self.x * rhs.y - self.y * rhs.x,
-        )
+        Self::from_glam(self.to_glam().cross(rhs.to_glam()))
     }
 
     /// Squared Euclidean length.
     #[must_use]
     pub fn length_sq(self) -> f32 {
-        self.dot(self)
+        self.to_glam().length_squared()
     }
 
     /// Euclidean length.
     #[must_use]
     pub fn length(self) -> f32 {
-        self.length_sq().sqrt()
+        self.to_glam().length()
     }
 
     /// Returns a unit vector pointing in the same direction, or [`Self::ZERO`] if degenerate.
     #[must_use]
     pub fn normalize(self) -> Self {
-        let len_sq = self.length_sq();
+        let g = self.to_glam();
+        let len_sq = g.length_squared();
         if !len_sq.is_finite() || len_sq <= EPS_LEN_SQ {
             return Self::ZERO;
         }
-        let inv = len_sq.sqrt().recip();
-        self.scale(inv)
+        Self::from_glam(g * len_sq.sqrt().recip())
     }
 
     /// Linearly interpolates between `self` and `rhs` using clamped `alpha` in `[0.0, 1.0]`.
     #[must_use]
     pub fn lerp(self, rhs: Self, alpha: f32) -> Self {
-        let t = clamp01(alpha);
-        Self::new(
-            self.x + (rhs.x - self.x) * t,
-            self.y + (rhs.y - self.y) * t,
-            self.z + (rhs.z - self.z) * t,
-        )
+        Self::from_glam(self.to_glam().lerp(rhs.to_glam(), clamp01(alpha)))
     }
 
     /// Returns `true` when all components are finite.
     #[must_use]
     pub fn is_finite(self) -> bool {
-        self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
+        self.to_glam().is_finite()
     }
 }
 
@@ -157,6 +159,18 @@ impl Quat {
         [self.x, self.y, self.z, self.w]
     }
 
+    /// Converts to a `glam::Quat`.
+    #[must_use]
+    pub const fn to_glam(self) -> glam::Quat {
+        glam::Quat::from_xyzw(self.x, self.y, self.z, self.w)
+    }
+
+    /// Converts from a `glam::Quat`.
+    #[must_use]
+    pub fn from_glam(q: glam::Quat) -> Self {
+        Self::new(q.x, q.y, q.z, q.w)
+    }
+
     /// Constructs a unit quaternion from an axis vector and rotation angle in radians.
     ///
     /// Returns [`Self::IDENTITY`] if `axis` is near-zero or any input is non-finite.
@@ -169,9 +183,7 @@ impl Quat {
         if unit.length_sq() <= EPS_LEN_SQ {
             return Self::IDENTITY;
         }
-        let half = 0.5 * angle_rad;
-        let (sin_h, cos_h) = half.sin_cos();
-        Self::new(unit.x * sin_h, unit.y * sin_h, unit.z * sin_h, cos_h).normalize()
+        Self::from_glam(glam::Quat::from_axis_angle(unit.to_glam(), angle_rad)).normalize()
     }
 
     /// Builds a rotation quaternion from intrinsic XYZ Euler angles (radians).
@@ -187,12 +199,7 @@ impl Quat {
     #[must_use]
     #[allow(clippy::should_implement_trait)]
     pub fn mul(self, rhs: Self) -> Self {
-        Self::new(
-            self.w * rhs.x + self.x * rhs.w + self.y * rhs.z - self.z * rhs.y,
-            self.w * rhs.y - self.x * rhs.z + self.y * rhs.w + self.z * rhs.x,
-            self.w * rhs.z + self.x * rhs.y - self.y * rhs.x + self.z * rhs.w,
-            self.w * rhs.w - self.x * rhs.x - self.y * rhs.y - self.z * rhs.z,
-        )
+        Self::from_glam(self.to_glam() * rhs.to_glam())
     }
 
     /// Returns the conjugate `(-x, -y, -z, w)`.
@@ -204,13 +211,13 @@ impl Quat {
     /// Squared Euclidean norm.
     #[must_use]
     pub fn norm_sq(self) -> f32 {
-        self.dot(self)
+        self.to_glam().length_squared()
     }
 
     /// Euclidean norm.
     #[must_use]
     pub fn norm(self) -> f32 {
-        self.norm_sq().sqrt()
+        self.to_glam().length()
     }
 
     /// Normalizes the quaternion to unit length, returning [`Self::IDENTITY`] if degenerate.
@@ -220,14 +227,13 @@ impl Quat {
         if !n_sq.is_finite() || n_sq <= EPS_LEN_SQ {
             return Self::IDENTITY;
         }
-        let inv = n_sq.sqrt().recip();
-        Self::new(self.x * inv, self.y * inv, self.z * inv, self.w * inv)
+        Self::from_glam(self.to_glam().normalize())
     }
 
     /// Four-component dot product.
     #[must_use]
     pub fn dot(self, rhs: Self) -> f32 {
-        self.x * rhs.x + self.y * rhs.y + self.z * rhs.z + self.w * rhs.w
+        self.to_glam().dot(rhs.to_glam())
     }
 
     /// Shortest-arc spherical linear interpolation returning a unit quaternion.
@@ -235,48 +241,14 @@ impl Quat {
     pub fn slerp(self, rhs: Self, alpha: f32) -> Self {
         let t = clamp01(alpha);
         let a = self.normalize();
-        let mut b = rhs.normalize();
-        let mut cos_theta = a.dot(b);
-
-        if cos_theta < 0.0 {
-            b = Self::new(-b.x, -b.y, -b.z, -b.w);
-            cos_theta = -cos_theta;
-        }
-
-        if cos_theta > SLERP_DOT_THRESHOLD {
-            return Self::new(
-                a.x + (b.x - a.x) * t,
-                a.y + (b.y - a.y) * t,
-                a.z + (b.z - a.z) * t,
-                a.w + (b.w - a.w) * t,
-            )
-            .normalize();
-        }
-
-        let theta = cos_theta.clamp(-1.0, 1.0).acos();
-        let sin_theta = theta.sin();
-        if sin_theta.abs() <= 1.0e-6 {
-            return a;
-        }
-
-        let w0 = ((1.0 - t) * theta).sin() / sin_theta;
-        let w1 = (t * theta).sin() / sin_theta;
-        Self::new(
-            a.x * w0 + b.x * w1,
-            a.y * w0 + b.y * w1,
-            a.z * w0 + b.z * w1,
-            a.w * w0 + b.w * w1,
-        )
-        .normalize()
+        let b = rhs.normalize();
+        Self::from_glam(a.to_glam().slerp(b.to_glam(), t)).normalize()
     }
 
     /// Rotates a 3D vector by this quaternion (automatically normalized).
     #[must_use]
     pub fn rotate_vec3(self, v: Vec3) -> Vec3 {
-        let q = self.normalize();
-        let u = Vec3::new(q.x, q.y, q.z);
-        let t = u.cross(v).scale(2.0);
-        v.add(t.scale(q.w)).add(u.cross(t))
+        Vec3::from_glam(self.normalize().to_glam() * v.to_glam())
     }
 
     /// Extracts the signed yaw angle (rotation about +Y) in radians in `[-PI, PI]`.

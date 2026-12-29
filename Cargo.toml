@@ -19,6 +19,7 @@ members = [
     "crates/ef-audio-playback-bridge",
     "crates/ef-audiobook-cast-export",
     "crates/ef-bevy-renderer",
+    "crates/ef-bevy-rules-ecs",
     "crates/ef-bevy-table-3d",
     "crates/ef-board-clarity-governor",
     "crates/ef-boundaries",
@@ -243,6 +244,7 @@ members = [
     "crates/bevy-binaural-dsp",
     "crates/ef-live-settings",
     "crates/ef-art-pipeline-manifest",
+    "crates/bevy-weather-core",
     "crates/ef-lapidary-bevy-ui",
     "crates/ef-perf-bench-suite",
 ]

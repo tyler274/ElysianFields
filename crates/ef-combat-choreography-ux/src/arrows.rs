@@ -235,7 +235,7 @@ pub fn build_combat_arrows(
             lane,
             attack_label,
         ));
-        lane += 1;
+        lane = lane.saturating_add(1);
 
         if let Some(o) = outcome {
             if o.trample_damage > 0 {
@@ -249,7 +249,7 @@ pub fn build_combat_arrows(
                     lane,
                     Some(format!("{} trample", o.trample_damage)),
                 ));
-                lane += 1;
+                lane = lane.saturating_add(1);
             }
 
             if let AttackTarget::Player { seat } = target
@@ -268,7 +268,7 @@ pub fn build_combat_arrows(
                     lane,
                     Some(format!("{total_cmdr} CMD")),
                 ));
-                lane += 1;
+                lane = lane.saturating_add(1);
             }
         }
 

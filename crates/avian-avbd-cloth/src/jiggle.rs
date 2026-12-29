@@ -16,6 +16,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AvbdError, DEFAULT_FIXED_DT, MAX_TIMESTAMP_GAP_SECS};
 
+/// Maximum fixed substeps permitted per [`SoftTissueJiggleChain::step`] call.
+pub const MAX_JIGGLE_SUBSTEPS: u32 = 128;
+
+#[inline]
+fn finite_nonneg_f32(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 /// Engine-neutral 6-DOF spring joint descriptor matching standard skeleton
 /// secondary-motion imports without referencing any proprietary format or IP.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -145,16 +157,33 @@ impl SoftTissueNode {
     /// Creates a node initialized at rest relative to `rest_local_offset`.
     #[must_use]
     pub fn new(rest_local_offset: Vec3, root_world: Vec3, mass: f32) -> Self {
-        let rest_length = rest_local_offset.length().max(1e-4);
+        let safe_offset = if rest_local_offset.is_finite() {
+            rest_local_offset
+        } else {
+            Vec3::ZERO
+        };
+        let safe_root = if root_world.is_finite() {
+            root_world
+        } else {
+            Vec3::ZERO
+        };
+        let rest_length = finite_nonneg_f32(safe_offset.length()).max(1e-4);
+        let safe_mass = finite_nonneg_f32(mass).max(1e-4);
+        let raw_inertia = safe_mass * rest_length * rest_length;
+        let inertia = if raw_inertia.is_finite() {
+            raw_inertia.max(1e-5)
+        } else {
+            1e-5
+        };
         Self {
-            position: root_world + rest_local_offset,
-            rest_local_offset,
+            position: safe_root + safe_offset,
+            rest_local_offset: safe_offset,
             velocity: Vec3::ZERO,
             angular_offset: Vec3::ZERO,
             angular_velocity: Vec3::ZERO,
             rest_length,
-            mass: mass.max(1e-4),
-            inertia: (mass * rest_length * rest_length).max(1e-5),
+            mass: safe_mass,
+            inertia,
             max_stretch_ratio: 1.25,
             max_angle_rad: 0.65,
         }
@@ -189,6 +218,9 @@ impl SoftTissueCage {
     /// Projects node positions toward rest tetrahedral volumes while respecting
     /// finite guards.
     pub fn preserve_volume(&self, nodes: &mut [SoftTissueNode]) {
+        if !self.stiffness.is_finite() {
+            return;
+        }
         let w = self.stiffness.clamp(0.0, 1.0);
         if w <= 0.0 {
             return;
@@ -202,10 +234,18 @@ impl SoftTissueCage {
             let p1 = nodes[i1].position;
             let p2 = nodes[i2].position;
             let p3 = nodes[i3].position;
+            if !tet.rest_volume.is_finite()
+                || !p0.is_finite()
+                || !p1.is_finite()
+                || !p2.is_finite()
+                || !p3.is_finite()
+            {
+                continue;
+            }
 
             let vol = Self::signed_volume(p0, p1, p2, p3);
             let c = vol - tet.rest_volume;
-            if c.abs() < 1e-10 {
+            if !c.is_finite() || c.abs() < 1e-10 {
                 continue;
             }
 
@@ -222,10 +262,19 @@ impl SoftTissueCage {
                 continue;
             }
             let lambda = -w * c / denom;
-            nodes[i0].position += g0 * lambda;
-            nodes[i1].position += g1 * lambda;
-            nodes[i2].position += g2 * lambda;
-            nodes[i3].position += g3 * lambda;
+            if !lambda.is_finite() {
+                continue;
+            }
+            let next0 = p0 + g0 * lambda;
+            let next1 = p1 + g1 * lambda;
+            let next2 = p2 + g2 * lambda;
+            let next3 = p3 + g3 * lambda;
+            if next0.is_finite() && next1.is_finite() && next2.is_finite() && next3.is_finite() {
+                nodes[i0].position = next0;
+                nodes[i1].position = next1;
+                nodes[i2].position = next2;
+                nodes[i3].position = next3;
+            }
         }
     }
 }
@@ -321,15 +370,33 @@ impl SoftTissueJiggleChain {
     /// Automatically triggers [`Self::reset_to_rest`] if `dt > max_timestamp_gap_secs`
     /// (default `100 ms`), negative, or non-finite. Returns `true` if a safety reset occurred.
     pub fn step(&mut self, dt: f32) -> bool {
-        if !dt.is_finite() || dt < 0.0 || dt > self.max_timestamp_gap_secs {
+        let max_gap =
+            if self.max_timestamp_gap_secs.is_finite() && self.max_timestamp_gap_secs > 0.0 {
+                self.max_timestamp_gap_secs.min(1.0)
+            } else {
+                MAX_TIMESTAMP_GAP_SECS
+            };
+        if !dt.is_finite() || dt < 0.0 || dt > max_gap {
             self.reset_to_rest();
             return true;
         }
-        let h = self.fixed_dt.max(1e-4);
+        let h = if self.fixed_dt.is_finite() {
+            self.fixed_dt.clamp(1.0e-4, 0.1)
+        } else {
+            DEFAULT_FIXED_DT
+        };
+        if !self.accumulator.is_finite() || self.accumulator < 0.0 {
+            self.accumulator = 0.0;
+        }
         self.accumulator += dt;
-        while self.accumulator >= h {
+        let mut substeps = 0_u32;
+        while self.accumulator >= h && substeps < MAX_JIGGLE_SUBSTEPS {
             self.step_fixed(h);
             self.accumulator -= h;
+            substeps += 1;
+        }
+        if self.accumulator >= h {
+            self.accumulator = 0.0;
         }
         false
     }
@@ -340,15 +407,19 @@ impl SoftTissueJiggleChain {
             return;
         }
         let rot = self.root_rotation.normalize_or_identity();
-        let k_lin = self.linear_stiffness.max(0.0);
-        let c_lin = self.linear_damping.max(0.0);
-        let k_ang = self.angular_stiffness.max(0.0);
-        let c_ang = self.angular_damping.max(0.0);
+        let k_lin = finite_nonneg_f32(self.linear_stiffness);
+        let c_lin = finite_nonneg_f32(self.linear_damping);
+        let k_ang = finite_nonneg_f32(self.angular_stiffness);
+        let c_ang = finite_nonneg_f32(self.angular_damping);
 
         for node in &mut self.nodes {
             let rest_world = self.root_position + rot * node.rest_local_offset;
             let disp = node.position - rest_world;
-            let m = node.mass.max(1e-5);
+            let m = if node.mass.is_finite() {
+                node.mass.max(1e-5)
+            } else {
+                1.0
+            };
 
             // Unconditionally energy-decaying implicit Euler 2x2 update:
             //   x' - h v' = x
@@ -359,7 +430,11 @@ impl SoftTissueJiggleChain {
             node.velocity = next_vel;
 
             // Angular spring update.
-            let inertia = node.inertia.max(1e-5);
+            let inertia = if node.inertia.is_finite() {
+                node.inertia.max(1e-5)
+            } else {
+                1.0e-3
+            };
             let (next_ang, next_ang_vel) = implicit_oscillator_vec3(
                 node.angular_offset,
                 node.angular_velocity,
@@ -418,17 +493,40 @@ impl SoftTissueJiggleChain {
     #[must_use]
     pub fn total_mechanical_energy(&self) -> f32 {
         let rot = self.root_rotation.normalize_or_identity();
+        let k_lin = finite_nonneg_f32(self.linear_stiffness);
+        let k_ang = finite_nonneg_f32(self.angular_stiffness);
+        let root = if self.root_position.is_finite() {
+            self.root_position
+        } else {
+            Vec3::ZERO
+        };
         let mut energy = 0.0_f32;
         for node in &self.nodes {
-            let rest_world = self.root_position + rot * node.rest_local_offset;
+            if !node.position.is_finite()
+                || !node.rest_local_offset.is_finite()
+                || !node.velocity.is_finite()
+                || !node.angular_offset.is_finite()
+                || !node.angular_velocity.is_finite()
+            {
+                continue;
+            }
+            let m = finite_nonneg_f32(node.mass);
+            let inertia = finite_nonneg_f32(node.inertia);
+            let rest_world = root + rot * node.rest_local_offset;
             let disp = node.position - rest_world;
-            let lin_k = 0.5 * node.mass * node.velocity.length_squared();
-            let lin_p = 0.5 * self.linear_stiffness * disp.length_squared();
-            let ang_k = 0.5 * node.inertia * node.angular_velocity.length_squared();
-            let ang_p = 0.5 * self.angular_stiffness * node.angular_offset.length_squared();
-            energy += lin_k + lin_p + ang_k + ang_p;
+            let term = 0.5 * m * node.velocity.length_squared()
+                + 0.5 * k_lin * disp.length_squared()
+                + 0.5 * inertia * node.angular_velocity.length_squared()
+                + 0.5 * k_ang * node.angular_offset.length_squared();
+            if term.is_finite() {
+                energy += term;
+            }
         }
-        energy
+        if energy.is_finite() {
+            energy.max(0.0)
+        } else {
+            0.0
+        }
     }
 }
 

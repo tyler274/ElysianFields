@@ -195,6 +195,12 @@ impl GpuTimestampProfiler {
                 return Err(RendererError::InvalidTimingSample { node, value_ms });
             }
             total_ms += value_ms;
+            if !total_ms.is_finite() {
+                return Err(RendererError::InvalidTimingSample {
+                    node,
+                    value_ms: total_ms,
+                });
+            }
         }
 
         let in_warmup = self.frames_recorded < self.warmup_frames;
@@ -304,7 +310,11 @@ pub fn percentile_sorted(sorted: &[f32], quantile: f32) -> f32 {
     if sorted.is_empty() {
         return 0.0;
     }
-    let clamped = quantile.clamp(0.0, 1.0);
+    let clamped = if quantile.is_finite() {
+        quantile.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let rank = ((sorted.len() as f32) * clamped).ceil().max(1.0) as usize;
     sorted[(rank - 1).min(sorted.len() - 1)]
 }

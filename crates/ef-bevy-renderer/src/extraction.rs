@@ -22,7 +22,7 @@ pub const TRACKED_GPU_ARENA_COUNT: usize = GpuArenaKind::ALL.len();
 pub struct ExtractedInstance {
     /// Stable entity/cluster identifier for deterministic ordering.
     pub instance_id: u64,
-    /// Column-major 4×4 world transform matrix.
+    /// Column-major 4x4 world transform matrix.
     pub model_matrix: [f32; 16],
     /// Quantized LOD tier discriminant.
     pub lod_tier_id: u8,
@@ -75,7 +75,7 @@ pub struct ArenaFrameBudgetSnapshot {
 pub struct ExtractedFrameSnapshot {
     /// Monotonic frame index captured during extraction.
     pub frame_index: u64,
-    /// Column-major 4×4 right-handed perspective view-projection matrix.
+    /// Column-major 4x4 right-handed perspective view-projection matrix.
     pub camera_view_proj: [f32; 16],
     /// Camera eye world-space position `[x, y, z]`.
     pub camera_eye: [f32; 3],
@@ -249,7 +249,7 @@ pub struct RendererFrameConfig {
     pub aspect_ratio: f32,
     /// Active hosiery weave preset packed into [`HosieryUniformBlock`].
     pub active_weave: HosieryWeaveKind,
-    /// Projected screen coverage in pixels used for anti-moiré mip-bias calculation.
+    /// Projected screen coverage in pixels used for anti-moire mip-bias calculation.
     pub hosiery_coverage_px: f32,
     /// Monotonic frame counter advanced by the extraction system.
     pub next_frame_index: u64,
@@ -318,13 +318,16 @@ pub fn extract_frame_to_double_buffer(
             .expect("default weave spec must always pack cleanly")
     });
 
-    let (eye, look_at) = camera.map_or_else(
+    let (raw_eye, raw_look_at) = camera.map_or_else(
         || {
             let default_rig = CommanderCameraRig::default();
             (default_rig.current_eye, default_rig.current_look_at)
         },
         |rig| (rig.current_eye, rig.current_look_at),
     );
+    let default_rig = CommanderCameraRig::default();
+    let eye = sanitize_vec3(raw_eye, default_rig.current_eye);
+    let look_at = sanitize_vec3(raw_look_at, default_rig.current_look_at);
     let clarity_state = clarity.map_or_else(ClarityTransitionState::default, |c| c.clone());
     let (active_3d_entities, hero_3d_count) =
         telemetry.map_or((0, 0), |t| (t.active_entities, t.hero_3d_count));
@@ -351,11 +354,40 @@ pub fn extract_frame_to_double_buffer(
 }
 
 /// Pure-Rust right-handed perspective view-projection matrix (`column-major`).
+///
+/// Non-finite camera vectors or aspect ratios fall back to deterministic finite defaults
+/// so `camera_view_proj` never contains `NaN` or `Inf`.
 #[must_use]
 pub fn build_camera_view_proj(eye: [f32; 3], look_at: [f32; 3], aspect: f32) -> [f32; 16] {
-    let view = look_at_rh(eye, look_at, [0.0, 1.0, 0.0]);
-    let proj = perspective_rh(45.0_f32.to_radians(), aspect.max(0.1), 0.1, 200.0);
-    mul_mat4(proj, view)
+    let default_rig = CommanderCameraRig::default();
+    let safe_eye = sanitize_vec3(eye, default_rig.current_eye);
+    let safe_look_at = sanitize_vec3(look_at, default_rig.current_look_at);
+    let safe_aspect = if aspect.is_finite() {
+        aspect.max(0.1)
+    } else {
+        16.0 / 9.0
+    };
+    let view = look_at_rh(safe_eye, safe_look_at, [0.0, 1.0, 0.0]);
+    let proj = perspective_rh(45.0_f32.to_radians(), safe_aspect, 0.1, 200.0);
+    let out = mul_mat4(proj, view);
+    if out.iter().all(|v| v.is_finite()) {
+        out
+    } else {
+        let fallback_view = look_at_rh(
+            default_rig.current_eye,
+            default_rig.current_look_at,
+            [0.0, 1.0, 0.0],
+        );
+        mul_mat4(proj, fallback_view)
+    }
+}
+
+fn sanitize_vec3(v: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
+    if v[0].is_finite() && v[1].is_finite() && v[2].is_finite() {
+        v
+    } else {
+        fallback
+    }
 }
 
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {

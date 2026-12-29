@@ -1,0 +1,28 @@
+[package]
+name = "bevy-weather-core"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room Bevy 0.20.1 weather state machine, native volumetric/distance fog sync, procedural branching lightning with reduced-motion caps, speed-of-sound thunder events, character wetness anatomical flow ODE, and zero-escape Kani proof harnesses."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
+[dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_light",
+    "bevy_pbr",
+    "bevy_render",
+    "zstd_rust",
+] }
+serde.workspace = true
+thiserror.workspace = true

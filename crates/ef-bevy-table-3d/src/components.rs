@@ -41,7 +41,7 @@ pub struct SwarmClusterTransform {
     pub cluster_id: u64,
     /// Exact number of permanents represented by this cluster.
     pub count: u64,
-    /// Compact display badge (for example, `×12` or `×1.5k`).
+    /// Compact display badge (for example, `x12` or `x1.5k`).
     pub badge_label: String,
     /// Interpolated world-space position `[x, y, z]`.
     pub current_pos: [f32; 3],

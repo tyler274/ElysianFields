@@ -10,12 +10,14 @@ use ef_arena_table_ux::{
 use ef_mtg_rules::{CardDefId, ObjectId, PlayerId};
 
 use crate::components::{Card3dEntity, HeroRigController, SwarmClusterTransform};
+use crate::fx_math::sanitize_dt_secs;
 use crate::resources::{
     BudgetTelemetryResource, ClarityTransitionState, ClusterSyncMeta, CommanderCameraRig,
     DEFAULT_SPLIT_ANIM_DURATION_SECS, PendingTableFrame, RuntimeTimeStep, TabletopClusterIndex,
     TabletopSyncEvent, VfxTriggerQueue, default_seat_anchor, ease_out_cubic, lerp_3d,
 };
 use crate::rig_binding::rig_clip_spec;
+use crate::swarm_bridge::{sanitize_finite_f32, sanitize_finite_vec3};
 
 /// Minimum squared eye/look-at delta before snapping camera coordinates cleanly onto the target.
 const CAMERA_SETTLE_EPSILON_SQ: f32 = 1.0e-6;
@@ -340,50 +342,82 @@ pub fn advance_clarity_transition(
     mut clarity: ResMut<ClarityTransitionState>,
     mut transforms: Query<&mut SwarmClusterTransform>,
 ) {
-    let dt = time_step.dt_secs.max(0.0);
+    let dt = sanitize_dt_secs(time_step.dt_secs);
+    let reduced_motion =
+        !clarity.transition_duration_secs.is_finite() || clarity.transition_duration_secs <= 0.0;
+
+    if reduced_motion {
+        clarity.progress = 1.0;
+        for mut tf in &mut transforms {
+            tf.current_elevation = sanitize_finite_f32(tf.target_elevation, 0.0);
+            tf.current_opacity = sanitize_finite_f32(tf.target_opacity, 1.0).clamp(0.0, 1.0);
+            tf.split_anim_progress = 1.0;
+            tf.current_pos = sanitize_finite_vec3(tf.target_pos);
+        }
+        return;
+    }
+
     let duration = clarity.transition_duration_secs.max(f32::EPSILON);
+    clarity.progress = sanitize_finite_f32(clarity.progress, 1.0).clamp(0.0, 1.0);
 
     let prev_eased = ease_out_cubic(clarity.progress);
     if clarity.progress < 1.0 && dt > 0.0 {
-        clarity.progress = (clarity.progress + dt / duration).min(1.0);
+        clarity.progress = (clarity.progress + dt / duration).clamp(0.0, 1.0);
     }
     let next_eased = ease_out_cubic(clarity.progress);
     let remaining_span = (1.0 - prev_eased).max(f32::EPSILON);
     let step_alpha = if clarity.progress >= 1.0 {
         1.0
     } else {
-        ((next_eased - prev_eased) / remaining_span).clamp(0.0, 1.0)
+        sanitize_finite_f32((next_eased - prev_eased) / remaining_span, 1.0).clamp(0.0, 1.0)
     };
 
     let split_step = if dt > 0.0 {
-        dt / DEFAULT_SPLIT_ANIM_DURATION_SECS
+        sanitize_finite_f32(dt / DEFAULT_SPLIT_ANIM_DURATION_SECS, 1.0)
     } else {
         0.0
     };
 
     for mut tf in &mut transforms {
+        let target_elev = sanitize_finite_f32(tf.target_elevation, 0.0);
+        let cur_elev = sanitize_finite_f32(tf.current_elevation, target_elev);
+        let target_opac = sanitize_finite_f32(tf.target_opacity, 1.0).clamp(0.0, 1.0);
+        let cur_opac = sanitize_finite_f32(tf.current_opacity, target_opac).clamp(0.0, 1.0);
+        let target_pos = sanitize_finite_vec3(tf.target_pos);
+        let cur_pos = sanitize_finite_vec3(tf.current_pos);
+
         if clarity.progress >= 1.0 {
-            tf.current_elevation = tf.target_elevation;
-            tf.current_opacity = tf.target_opacity;
+            tf.current_elevation = target_elev;
+            tf.current_opacity = target_opac;
         } else {
-            tf.current_elevation += (tf.target_elevation - tf.current_elevation) * step_alpha;
-            tf.current_opacity += (tf.target_opacity - tf.current_opacity) * step_alpha;
+            tf.current_elevation = sanitize_finite_f32(
+                cur_elev + (target_elev - cur_elev) * step_alpha,
+                target_elev,
+            );
+            tf.current_opacity = sanitize_finite_f32(
+                cur_opac + (target_opac - cur_opac) * step_alpha,
+                target_opac,
+            )
+            .clamp(0.0, 1.0);
         }
 
+        tf.split_anim_progress = sanitize_finite_f32(tf.split_anim_progress, 1.0).clamp(0.0, 1.0);
         if tf.split_anim_progress < 1.0 && split_step > 0.0 {
             let prev_split = ease_out_cubic(tf.split_anim_progress);
-            tf.split_anim_progress = (tf.split_anim_progress + split_step).min(1.0);
+            tf.split_anim_progress = (tf.split_anim_progress + split_step).clamp(0.0, 1.0);
             if tf.split_anim_progress >= 1.0 {
-                tf.current_pos = tf.target_pos;
+                tf.current_pos = target_pos;
             } else {
                 let next_split = ease_out_cubic(tf.split_anim_progress);
-                let split_alpha = ((next_split - prev_split)
-                    / (1.0 - prev_split).max(f32::EPSILON))
+                let split_alpha = sanitize_finite_f32(
+                    (next_split - prev_split) / (1.0 - prev_split).max(f32::EPSILON),
+                    1.0,
+                )
                 .clamp(0.0, 1.0);
-                tf.current_pos = lerp_3d(tf.current_pos, tf.target_pos, split_alpha);
+                tf.current_pos = sanitize_finite_vec3(lerp_3d(cur_pos, target_pos, split_alpha));
             }
         } else {
-            tf.current_pos = tf.target_pos;
+            tf.current_pos = target_pos;
         }
     }
 }
@@ -396,17 +430,28 @@ pub fn step_hero_rig_and_camera(
     mut camera: ResMut<CommanderCameraRig>,
     mut rigs: Query<(&Card3dEntity, &mut HeroRigController)>,
 ) {
-    let dt = time_step.dt_secs.max(0.0);
+    let dt = sanitize_dt_secs(time_step.dt_secs);
+    let reduced_motion =
+        !clarity.transition_duration_secs.is_finite() || clarity.transition_duration_secs <= 0.0;
 
     for (card, mut rig) in &mut rigs {
         let spec = rig_clip_spec(rig.anim_clip);
-        if dt > 0.0 && spec.duration_secs > 0.0 {
-            let next_time = rig.clip_time_secs + dt;
+        let cur_time = sanitize_finite_f32(rig.clip_time_secs, 0.0).max(0.0);
+        if reduced_motion {
+            rig.clip_time_secs = if spec.looping || spec.duration_secs <= 0.0 {
+                0.0
+            } else {
+                spec.duration_secs
+            };
+        } else if dt > 0.0 && spec.duration_secs > 0.0 {
+            let next_time = cur_time + dt;
             rig.clip_time_secs = if spec.looping {
                 next_time.rem_euclid(spec.duration_secs)
             } else {
                 next_time.min(spec.duration_secs)
             };
+        } else {
+            rig.clip_time_secs = cur_time;
         }
 
         rig.vfx_aura_active = card.path_aura_id.is_some()
@@ -414,17 +459,32 @@ pub fn step_hero_rig_and_camera(
             && clarity.active_mode != TacticalClarityMode::TacticalFlatOverlay;
     }
 
-    if dt > 0.0 {
-        let damp_alpha = (1.0 - (-camera.damping.max(0.0) * dt).exp()).clamp(0.0, 1.0);
-        camera.current_eye = lerp_3d(camera.current_eye, camera.target_eye, damp_alpha);
-        camera.current_look_at = lerp_3d(camera.current_look_at, camera.target_look_at, damp_alpha);
+    let target_eye = sanitize_finite_vec3(camera.target_eye);
+    let target_look = sanitize_finite_vec3(camera.target_look_at);
+    let cur_eye = sanitize_finite_vec3(camera.current_eye);
+    let cur_look = sanitize_finite_vec3(camera.current_look_at);
 
-        if sq_dist(camera.current_eye, camera.target_eye) <= CAMERA_SETTLE_EPSILON_SQ {
-            camera.current_eye = camera.target_eye;
+    if reduced_motion || (camera.damping.is_infinite() && camera.damping > 0.0) {
+        camera.current_eye = target_eye;
+        camera.current_look_at = target_look;
+        return;
+    }
+
+    if dt > 0.0 {
+        let damping = sanitize_finite_f32(camera.damping, 0.0).max(0.0);
+        let damp_alpha = sanitize_finite_f32(1.0 - (-damping * dt).exp(), 1.0).clamp(0.0, 1.0);
+        camera.current_eye = sanitize_finite_vec3(lerp_3d(cur_eye, target_eye, damp_alpha));
+        camera.current_look_at = sanitize_finite_vec3(lerp_3d(cur_look, target_look, damp_alpha));
+
+        if sq_dist(camera.current_eye, target_eye) <= CAMERA_SETTLE_EPSILON_SQ {
+            camera.current_eye = target_eye;
         }
-        if sq_dist(camera.current_look_at, camera.target_look_at) <= CAMERA_SETTLE_EPSILON_SQ {
-            camera.current_look_at = camera.target_look_at;
+        if sq_dist(camera.current_look_at, target_look) <= CAMERA_SETTLE_EPSILON_SQ {
+            camera.current_look_at = target_look;
         }
+    } else {
+        camera.current_eye = cur_eye;
+        camera.current_look_at = cur_look;
     }
 }
 
@@ -439,12 +499,12 @@ pub fn update_budget_telemetry(
     let mut total_tokens = 0u64;
 
     for (card, tf) in &entities {
-        active_entities += 1;
+        active_entities = active_entities.saturating_add(1);
         if card.lod_tier.is_hero_3d() {
-            hero_3d_count += 1;
+            hero_3d_count = hero_3d_count.saturating_add(1);
         }
         if card.lod_tier.is_3d_entity() {
-            total_3d_count += 1;
+            total_3d_count = total_3d_count.saturating_add(1);
         }
         total_tokens = total_tokens.saturating_add(tf.count);
     }
@@ -462,12 +522,14 @@ fn resolve_clarity_targets(
     elevation_scale: f32,
     mesh_opacity: f32,
 ) -> (f32, f32) {
+    let safe_opacity = sanitize_finite_f32(mesh_opacity, 1.0);
+    let safe_elevation = sanitize_finite_f32(elevation_scale, 0.0).max(0.0);
     match mode {
         TacticalClarityMode::TacticalFlatOverlay => {
-            (0.0, mesh_opacity.clamp(0.0, TACTICAL_GHOST_MAX_OPACITY))
+            (0.0, safe_opacity.clamp(0.0, TACTICAL_GHOST_MAX_OPACITY))
         }
         TacticalClarityMode::CombatFocus3d | TacticalClarityMode::Cinematic3d => {
-            (elevation_scale.max(0.0), mesh_opacity.clamp(0.0, 1.0))
+            (safe_elevation, safe_opacity.clamp(0.0, 1.0))
         }
     }
 }
@@ -484,7 +546,7 @@ fn compute_cluster_positions(
         let controller = cluster.signature.controller;
         let slot = *seat_counters.entry(controller).or_default();
         if let Some(counter) = seat_counters.get_mut(&controller) {
-            *counter += 1;
+            *counter = counter.saturating_add(1);
         }
 
         let anchor = default_seat_anchor(controller, is_commander);

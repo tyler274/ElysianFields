@@ -9,6 +9,7 @@ description = "Standalone deterministic Bevy 0.20.1 + avian3d 0.8.0 O(N) spatial
 [dependencies]
 avian3d.workspace = true
 bevy = { workspace = true, features = ["std", "async_executor"] }
+bevy-weather-core = { path = "../bevy-weather-core" }
 serde.workspace = true
 thiserror.workspace = true
 

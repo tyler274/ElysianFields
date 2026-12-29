@@ -9,7 +9,19 @@ description = "MTG Arena-grade combat choreography, deterministic Bezier arrow o
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_gizmos",
+    "bevy_animation",
+] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

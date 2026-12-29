@@ -178,7 +178,7 @@ impl RestirPtEnhancedConfig {
 
     /// Safely compute a finite, non-negative, bounded shift-mapping Jacobian `|J|`.
     ///
-    /// Non-finite (`NaN`, `±inf`) or non-positive values fail closed to `0.0`.
+    /// Non-finite (`NaN`, `+/-inf`) or non-positive values fail closed to `0.0`.
     #[must_use]
     pub fn clamp_jacobian(&self, raw_jacobian: f32) -> f32 {
         if !raw_jacobian.is_finite() || !self.max_jacobian_clamp.is_finite() {

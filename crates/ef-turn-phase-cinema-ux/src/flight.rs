@@ -226,7 +226,11 @@ impl CardFlightTween {
         let base_y = lerp_i32_bps(self.start.y_bps, self.end.y_bps, eased);
         let loft = parabolic_arc_loft_bps(clamped, self.arc_height_bps);
         let scale = lerp_u32_bps(self.scale_start_bps, self.scale_end_bps, eased);
-        (ScreenPoint::new(x, base_y - loft), scale, eased)
+        (
+            ScreenPoint::new(x, base_y.saturating_sub(loft)),
+            scale,
+            eased,
+        )
     }
 
     /// Advances the tween by `delta_ms`, returning `true` once it reaches its end point.
@@ -385,13 +389,19 @@ impl FlightAndPopoutTrack {
         }
     }
 
-    /// Updates `reduced_motion`. Enabling completes and clears any active flights immediately.
+    /// Updates `reduced_motion`. Enabling completes and clears any active flights and popouts immediately.
     pub fn set_reduced_motion(&mut self, enabled: bool) {
         self.reduced_motion = enabled;
         if enabled {
-            let cleared = self.flights.len() as u64;
+            let cleared_flights = u64::try_from(self.flights.len()).unwrap_or(u64::MAX);
             self.flights.clear();
-            self.completed_flights_count = self.completed_flights_count.saturating_add(cleared);
+            self.completed_flights_count =
+                self.completed_flights_count.saturating_add(cleared_flights);
+
+            let cleared_popouts = u64::try_from(self.popouts.len()).unwrap_or(u64::MAX);
+            self.popouts.clear();
+            self.completed_popouts_count =
+                self.completed_popouts_count.saturating_add(cleared_popouts);
         }
     }
 
@@ -501,7 +511,7 @@ impl FlightAndPopoutTrack {
         });
         self.completed_flights_count = self
             .completed_flights_count
-            .saturating_add(completed_flights.len() as u64);
+            .saturating_add(u64::try_from(completed_flights.len()).unwrap_or(u64::MAX));
 
         let mut completed_popouts = Vec::new();
         self.popouts.retain_mut(|popout| {
@@ -513,7 +523,7 @@ impl FlightAndPopoutTrack {
         });
         self.completed_popouts_count = self
             .completed_popouts_count
-            .saturating_add(completed_popouts.len() as u64);
+            .saturating_add(u64::try_from(completed_popouts.len()).unwrap_or(u64::MAX));
 
         (completed_flights, completed_popouts)
     }

@@ -7,7 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod character_runoff;
 pub mod dfsph;
+pub mod fluid_particle_and_wetness_bounds;
 pub mod mixed_mpm;
 pub mod plugin;
 pub mod spatial_hash;
@@ -15,9 +17,19 @@ pub mod wet_cloth;
 
 use thiserror::Error;
 
+pub use character_runoff::{
+    CharacterRunoffConfig, CharacterRunoffState, RunoffZone, ShedDroplet, step_character_runoff,
+};
 pub use dfsph::{
     BoundarySample, DfsphConfig, DfsphMetrics, DfsphSolver, FluidBoundaryShape, RigidBodyImpulse,
     RigidBodyProxy, cubic_spline_grad, cubic_spline_w, sample_boundary_particles,
+};
+pub use fluid_particle_and_wetness_bounds::{
+    DEFAULT_FLUID_PARTICLE_CAP, FLUID_BPS_SCALE, FLUID_WETNESS_BOUNDS_KANI_HARNESS_COUNT,
+    FluidParticlePoolState, FluidPoolBoundsError, MAX_FLUID_PARTICLE_POOL_CAP, WetnessStepOutcome,
+    clamp_porosity_bps_pure, clamp_wetness_bps_pure, retire_particles_bounded_pure,
+    spawn_particles_bounded_pure, split_rain_absorption_and_runoff_pure,
+    step_evaporation_decay_pure, step_wetness_rain_and_evap_pure,
 };
 pub use mixed_mpm::{
     MixedMpmConfig, MixedMpmMaterialMode, MixedMpmMetrics, MixedMpmParticle, MixedMpmSolver,
@@ -111,14 +123,29 @@ pub(crate) fn vec3_len_sq(a: [f32; 3]) -> f32 {
 
 #[inline]
 pub(crate) fn vec3_len(a: [f32; 3]) -> f32 {
-    vec3_len_sq(a).sqrt()
+    let x = f64::from(a[0]);
+    let y = f64::from(a[1]);
+    let z = f64::from(a[2]);
+    (x * x + y * y + z * z).sqrt() as f32
 }
 
 #[inline]
 pub(crate) fn vec3_clamp_len(a: [f32; 3], max_len: f32) -> [f32; 3] {
-    let len_sq = vec3_len_sq(a);
-    if len_sq > max_len * max_len && len_sq > 0.0 {
-        vec3_scale(a, max_len / len_sq.sqrt())
+    if !a[0].is_finite() || !a[1].is_finite() || !a[2].is_finite() {
+        return [0.0; 3];
+    }
+    if !max_len.is_finite() || max_len <= 0.0 {
+        return [0.0; 3];
+    }
+    let len = f64::from(vec3_len(a));
+    let max_f64 = f64::from(max_len);
+    if len > max_f64 && len > 0.0 {
+        let s = max_f64 / len;
+        [
+            (f64::from(a[0]) * s) as f32,
+            (f64::from(a[1]) * s) as f32,
+            (f64::from(a[2]) * s) as f32,
+        ]
     } else {
         a
     }

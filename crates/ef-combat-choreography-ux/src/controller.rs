@@ -311,11 +311,15 @@ impl CombatUxController {
             let b = &self.creatures[id_b];
             let cmdr_lethal_a = *is_p_a
                 && a.is_commander
-                && defender.prior_commander_damage(&a.id) + potential_damage(a)
+                && defender
+                    .prior_commander_damage(&a.id)
+                    .saturating_add(potential_damage(a))
                     >= COMMANDER_LETHAL_DAMAGE;
             let cmdr_lethal_b = *is_p_b
                 && b.is_commander
-                && defender.prior_commander_damage(&b.id) + potential_damage(b)
+                && defender
+                    .prior_commander_damage(&b.id)
+                    .saturating_add(potential_damage(b))
                     >= COMMANDER_LETHAL_DAMAGE;
             cmdr_lethal_b
                 .cmp(&cmdr_lethal_a)
@@ -336,8 +340,9 @@ impl CombatUxController {
             if !attacker.is_commander {
                 continue;
             }
-            let threatens_cmdr_lethal = defender.prior_commander_damage(&attacker.id)
-                + potential_damage(attacker)
+            let threatens_cmdr_lethal = defender
+                .prior_commander_damage(&attacker.id)
+                .saturating_add(potential_damage(attacker))
                 >= COMMANDER_LETHAL_DAMAGE;
             if !threatens_cmdr_lethal {
                 continue;
@@ -360,13 +365,13 @@ impl CombatUxController {
         }
 
         // Phase 2: Prevent lethal life damage to the defending player.
-        let mut unblocked_player_damage: i32 = incoming
+        let mut unblocked_player_damage: i64 = incoming
             .iter()
             .filter(|(id, is_player)| *is_player && !blocked_attackers.contains(id))
-            .map(|(id, _)| potential_damage(&self.creatures[id]) as i32)
-            .sum();
+            .map(|(id, _)| i64::from(potential_damage(&self.creatures[id])))
+            .fold(0_i64, i64::saturating_add);
 
-        while unblocked_player_damage >= defender.life {
+        while unblocked_player_damage >= i64::from(defender.life) {
             // Find the highest-damage unblocked player attacker we can legally block.
             let next_target = incoming
                 .iter()
@@ -388,13 +393,13 @@ impl CombatUxController {
             };
             let attacker = &self.creatures[&atk_id];
             let dmg_prevented = if attacker.has(Keyword::Trample) {
-                let absorbed: u32 = group
+                let absorbed = group
                     .iter()
                     .map(|bid| self.creatures[bid].toughness.max(0) as u32)
-                    .sum();
-                potential_damage(attacker).min(absorbed) as i32
+                    .fold(0_u32, u32::saturating_add);
+                i64::from(potential_damage(attacker).min(absorbed))
             } else {
-                potential_damage(attacker) as i32
+                i64::from(potential_damage(attacker))
             };
             apply_block_group(
                 &atk_id,
@@ -404,7 +409,7 @@ impl CombatUxController {
                 &mut assigned_pairs,
             );
             blocked_attackers.insert(atk_id);
-            unblocked_player_damage -= dmg_prevented.max(1);
+            unblocked_player_damage = unblocked_player_damage.saturating_sub(dmg_prevented.max(1));
         }
 
         // Phase 3: Favorable free kills (blocker survives & attacker dies) and value trades.
@@ -469,11 +474,11 @@ impl CombatUxController {
                     let b2 = sorted[1];
                     let combined_kills = b1.has(Keyword::Deathtouch)
                         || b2.has(Keyword::Deathtouch)
-                        || (b1.effective_power() + b2.effective_power()) as i32
-                            >= attacker.toughness;
+                        || i64::from(b1.effective_power().saturating_add(b2.effective_power()))
+                            >= i64::from(attacker.toughness);
                     let worth_it = combined_kills
                         && !attacker.has(Keyword::Indestructible)
-                        && (attacker.mana_value >= b1.mana_value + b2.mana_value);
+                        && (attacker.mana_value >= b1.mana_value.saturating_add(b2.mana_value));
                     if worth_it {
                         apply_block_group(
                             atk_id,
@@ -566,7 +571,7 @@ fn blocker_survives(blocker: &CombatCreature, attacker: &CombatCreature) -> bool
     if attacker.has(Keyword::Deathtouch) {
         return false;
     }
-    (blocker.marked_damage.saturating_add(incoming) as i32) < blocker.toughness
+    i64::from(blocker.marked_damage.saturating_add(incoming)) < i64::from(blocker.toughness)
 }
 
 fn pick_best_emergency_group(

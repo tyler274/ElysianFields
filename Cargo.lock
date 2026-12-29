@@ -446,6 +446,7 @@ version = "0.1.0"
 dependencies = [
  "avian3d",
  "bevy",
+ "bevy-weather-core",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -456,6 +457,7 @@ version = "0.1.0"
 dependencies = [
  "avian3d",
  "bevy",
+ "bevy-weather-core",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -556,6 +558,15 @@ name = "bevy-raytraced-audio"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bevy-weather-core"
+version = "0.1.0"
+dependencies = [
+ "bevy",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -1485,12 +1496,14 @@ dependencies = [
  "bevy_ecs",
  "bevy_input",
  "bevy_math",
+ "bevy_mesh",
  "bevy_platform",
  "bevy_reflect",
  "bevy_shape",
  "bevy_time",
  "bevy_transform",
  "bevy_window",
+ "crossbeam-channel",
  "tracing",
  "uuid",
 ]
@@ -1775,6 +1788,7 @@ dependencies = [
  "bevy_log",
  "bevy_math",
  "bevy_mesh",
+ "bevy_picking",
  "bevy_reflect",
  "bevy_text",
  "bevy_transform",
@@ -3116,9 +3130,28 @@ dependencies = [
  "bevy",
  "ef-bevy-table-3d",
  "ef-gpu-arena-verifier",
+ "ef-gpu-ecs-swarms",
  "ef-render-pathtrace",
  "ef-render-viewport-plan",
  "ef-viewport-wgpu-bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-bevy-rules-ecs"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_replicon",
+ "ef-bevy-table-3d",
+ "ef-gpu-ecs-swarms",
+ "ef-layer-dependency-solver",
+ "ef-mtg-rules",
+ "ef-procedural-card-art",
+ "ef-recursive-subgame-engine",
+ "ef-replicon-commander-sync",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3129,8 +3162,10 @@ name = "ef-bevy-table-3d"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "bevy-gemcut-core",
  "ef-arena-table-ux",
  "ef-mtg-rules",
+ "ef-procedural-card-art",
  "ef-rig-anim",
  "ef-vfx-summon",
  "serde",
@@ -3332,6 +3367,8 @@ dependencies = [
 name = "ef-combat-choreography-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5483,9 +5520,11 @@ dependencies = [
 name = "ef-rig-anim"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-asset-pipeline",
  "ef-cloth-hair-sim",
  "ef-stage3d-core",
+ "glam",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5861,6 +5900,8 @@ dependencies = [
 name = "ef-turn-phase-cinema-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "ef-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5995,7 +6036,10 @@ dependencies = [
 name = "ef-vrm-summon-rig-bridge"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "bevy-any-hair",
  "ef-cloth-hair-sim",
+ "ef-hoyo-model-catalog",
  "ef-rig-anim",
  "ef-vfx-summon",
  "ef-vfx-timeline",

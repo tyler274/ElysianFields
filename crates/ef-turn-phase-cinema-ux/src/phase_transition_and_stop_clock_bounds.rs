@@ -311,6 +311,10 @@ pub const fn advance_turn_step_pure(
             wrapped_to_new_turn = true;
             state.turn_number = state.turn_number.saturating_add(1);
             if state.extra_turn_len > 0 {
+                // Guard against tampered deserialized lengths exceeding stack capacity.
+                if state.extra_turn_len > MAX_EXTRA_TURN_QUEUE {
+                    state.extra_turn_len = MAX_EXTRA_TURN_QUEUE;
+                }
                 state.extra_turn_len -= 1;
                 let seat = state.extra_turn_stack[state.extra_turn_len];
                 state.active_seat = if state.seat_count > 0 && seat < state.seat_count {
@@ -320,7 +324,9 @@ pub const fn advance_turn_step_pure(
                 };
                 took_extra_turn = true;
             } else if state.seat_count > 0 {
-                state.active_seat = (state.active_seat + 1) % state.seat_count;
+                // Widen to u16 to avoid u8::MAX + 1 overflow on tampered active_seat values.
+                state.active_seat =
+                    ((state.active_seat as u16 + 1) % state.seat_count as u16) as u8;
             }
         }
         candidate = next;

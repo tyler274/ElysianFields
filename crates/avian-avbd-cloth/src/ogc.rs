@@ -12,6 +12,26 @@ use bevy::math::Vec3;
 use serde::{Deserialize, Serialize};
 
 const MIN_NORMAL_LEN: f32 = 1e-6;
+/// Maximum orthogonal projection passes permitted per [`OgcSolver::project_penetration_free`] call.
+pub const MAX_OGC_PROJECTION_ITERATIONS: u32 = 64;
+
+#[inline]
+fn sanitize_friction(friction: f32) -> f32 {
+    if friction.is_finite() {
+        friction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+#[inline]
+fn sanitize_nonneg_finite(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
 
 /// Volumetric offset primitive used by OGC contact queries and projection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,7 +122,10 @@ impl OgcObstacle {
     /// Returns `signed_distance < 0.0` when `point` penetrates inside `radius + offset + extra_offset`.
     #[must_use]
     pub fn query_point(&self, point: Vec3, extra_offset: f32) -> Option<OgcContact> {
-        let extra = extra_offset.max(0.0);
+        if !point.is_finite() {
+            return None;
+        }
+        let extra = sanitize_nonneg_finite(extra_offset);
         match *self {
             Self::Capsule {
                 id,
@@ -113,23 +136,29 @@ impl OgcObstacle {
                 layer,
                 friction,
             } => {
+                if !a.is_finite() || !b.is_finite() {
+                    return None;
+                }
                 let closest = closest_point_on_segment(point, a, b);
                 let delta = point - closest;
                 let dist = delta.length();
-                let normal = if dist > MIN_NORMAL_LEN {
+                let normal = if dist.is_finite() && dist > MIN_NORMAL_LEN {
                     delta / dist
                 } else {
                     // Deterministic orthogonal normal when vertex sits on capsule centerline.
                     orthogonal_fallback_normal(b - a)
                 };
-                let shell = radius.max(0.0) + offset.max(0.0) + extra;
+                let shell = sanitize_nonneg_finite(radius) + sanitize_nonneg_finite(offset) + extra;
                 let signed_distance = dist - shell;
+                if !signed_distance.is_finite() {
+                    return None;
+                }
                 Some(OgcContact {
                     obstacle_id: id,
                     normal,
                     signed_distance,
                     contact_point: closest + normal * shell,
-                    friction: friction.clamp(0.0, 1.0),
+                    friction: sanitize_friction(friction),
                     layer,
                 })
             }
@@ -141,21 +170,27 @@ impl OgcObstacle {
                 layer,
                 friction,
             } => {
+                if !center.is_finite() {
+                    return None;
+                }
                 let delta = point - center;
                 let dist = delta.length();
-                let normal = if dist > MIN_NORMAL_LEN {
+                let normal = if dist.is_finite() && dist > MIN_NORMAL_LEN {
                     delta / dist
                 } else {
                     Vec3::Y
                 };
-                let shell = radius.max(0.0) + offset.max(0.0) + extra;
+                let shell = sanitize_nonneg_finite(radius) + sanitize_nonneg_finite(offset) + extra;
                 let signed_distance = dist - shell;
+                if !signed_distance.is_finite() {
+                    return None;
+                }
                 Some(OgcContact {
                     obstacle_id: id,
                     normal,
                     signed_distance,
                     contact_point: center + normal * shell,
-                    friction: friction.clamp(0.0, 1.0),
+                    friction: sanitize_friction(friction),
                     layer,
                 })
             }
@@ -167,15 +202,21 @@ impl OgcObstacle {
                 layer,
                 friction,
             } => {
+                if !plane_pt.is_finite() {
+                    return None;
+                }
                 let n = normal.try_normalize().unwrap_or(Vec3::Y);
-                let shell = offset.max(0.0) + extra;
+                let shell = sanitize_nonneg_finite(offset) + extra;
                 let signed_distance = (point - plane_pt).dot(n) - shell;
+                if !signed_distance.is_finite() {
+                    return None;
+                }
                 Some(OgcContact {
                     obstacle_id: id,
                     normal: n,
                     signed_distance,
                     contact_point: point - n * signed_distance,
-                    friction: friction.clamp(0.0, 1.0),
+                    friction: sanitize_friction(friction),
                     layer,
                 })
             }
@@ -189,23 +230,30 @@ impl OgcObstacle {
                 layer,
                 friction,
             } => {
+                if !a.is_finite() || !b.is_finite() || !c.is_finite() {
+                    return None;
+                }
                 let closest = closest_point_on_triangle(point, a, b, c);
                 let delta = point - closest;
                 let dist = delta.length();
                 let face_normal = (b - a).cross(c - a).try_normalize().unwrap_or(Vec3::Y);
-                let normal = if dist > MIN_NORMAL_LEN {
+                let normal = if dist.is_finite() && dist > MIN_NORMAL_LEN {
                     delta / dist
                 } else {
                     face_normal
                 };
-                let shell = thickness.max(0.0) + offset.max(0.0) + extra;
+                let shell =
+                    sanitize_nonneg_finite(thickness) + sanitize_nonneg_finite(offset) + extra;
                 let signed_distance = dist - shell;
+                if !signed_distance.is_finite() {
+                    return None;
+                }
                 Some(OgcContact {
                     obstacle_id: id,
                     normal,
                     signed_distance,
                     contact_point: closest + normal * shell,
-                    friction: friction.clamp(0.0, 1.0),
+                    friction: sanitize_friction(friction),
                     layer,
                 })
             }
@@ -297,8 +345,16 @@ impl OgcSolver {
         positions: &[Vec3],
         obstacles: &[OgcObstacle],
     ) -> Vec<f32> {
-        let frac = self.config.trust_region_fraction.clamp(0.05, 0.95);
-        let floor = self.config.min_trust_region.max(0.0);
+        let frac = if self.config.trust_region_fraction.is_finite() {
+            self.config.trust_region_fraction.clamp(0.05, 0.95)
+        } else {
+            0.45
+        };
+        let floor = if self.config.min_trust_region.is_finite() {
+            self.config.min_trust_region.max(0.0)
+        } else {
+            0.0
+        };
         positions
             .iter()
             .map(|&p| {
@@ -321,13 +377,20 @@ impl OgcSolver {
     pub fn clamp_displacements(positions: &mut [Vec3], prev_positions: &[Vec3], bounds: &[f32]) {
         let count = positions.len().min(prev_positions.len()).min(bounds.len());
         for i in 0..count {
+            if !prev_positions[i].is_finite() {
+                continue;
+            }
+            if !positions[i].is_finite() {
+                positions[i] = prev_positions[i];
+                continue;
+            }
             let max_d = bounds[i];
             if !max_d.is_finite() {
                 continue;
             }
             let delta = positions[i] - prev_positions[i];
             let len = delta.length();
-            if len > max_d && len > MIN_NORMAL_LEN {
+            if len.is_finite() && len > max_d && len > MIN_NORMAL_LEN {
                 positions[i] = prev_positions[i] + delta * (max_d / len);
             }
         }
@@ -377,7 +440,10 @@ impl OgcSolver {
         }
 
         // Iterated orthogonal offset projection.
-        let passes = self.config.projection_iterations.max(1);
+        let passes = self
+            .config
+            .projection_iterations
+            .clamp(1, MAX_OGC_PROJECTION_ITERATIONS);
         for _ in 0..passes {
             for (vi, pos) in positions.iter_mut().enumerate() {
                 if hard_pinned.get(vi).copied().unwrap_or(false) {
@@ -486,18 +552,27 @@ impl OgcSolver {
 /// Closest point on segment `[a, b]` to point `p`.
 #[must_use]
 pub fn closest_point_on_segment(p: Vec3, a: Vec3, b: Vec3) -> Vec3 {
+    if !p.is_finite() || !a.is_finite() || !b.is_finite() {
+        return if a.is_finite() { a } else { Vec3::ZERO };
+    }
     let ab = b - a;
     let ab_sq = ab.length_squared();
-    if ab_sq <= 1e-12 {
+    if !ab_sq.is_finite() || ab_sq <= 1e-12 {
         return a;
     }
     let t = (p - a).dot(ab) / ab_sq;
+    if !t.is_finite() {
+        return a;
+    }
     a + ab * t.clamp(0.0, 1.0)
 }
 
 /// Closest point on triangle `(a, b, c)` to point `p` (Ericson Voronoi regions).
 #[must_use]
 pub fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    if !p.is_finite() || !a.is_finite() || !b.is_finite() || !c.is_finite() {
+        return if a.is_finite() { a } else { Vec3::ZERO };
+    }
     let ab = b - a;
     let ac = c - a;
     let ap = p - a;
@@ -516,7 +591,11 @@ pub fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 
     let vc = d1 * d4 - d3 * d2;
     if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        let v = d1 / (d1 - d3);
+        let denom = d1 - d3;
+        if !denom.is_finite() || denom.abs() <= 1e-12 {
+            return a;
+        }
+        let v = d1 / denom;
         return a + ab * v;
     }
 
@@ -529,24 +608,33 @@ pub fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 
     let vb = d5 * d2 - d1 * d6;
     if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        let w = d2 / (d2 - d6);
+        let denom = d2 - d6;
+        if !denom.is_finite() || denom.abs() <= 1e-12 {
+            return a;
+        }
+        let w = d2 / denom;
         return a + ac * w;
     }
 
     let va = d3 * d6 - d5 * d4;
     if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        let denom = (d4 - d3) + (d5 - d6);
+        if !denom.is_finite() || denom.abs() <= 1e-12 {
+            return b;
+        }
+        let w = (d4 - d3) / denom;
         return b + (c - b) * w;
     }
 
     let denom = va + vb + vc;
-    if denom.abs() <= 1e-12 {
+    if !denom.is_finite() || denom.abs() <= 1e-12 {
         return a;
     }
     let inv_denom = 1.0 / denom;
     let v = vb * inv_denom;
     let w = vc * inv_denom;
-    a + ab * v + ac * w
+    let out = a + ab * v + ac * w;
+    if out.is_finite() { out } else { a }
 }
 
 fn orthogonal_fallback_normal(axis: Vec3) -> Vec3 {

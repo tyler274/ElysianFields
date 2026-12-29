@@ -271,14 +271,18 @@ fn build_lifecycle_beats(
     }
 
     // Partition duration deterministically: 30% entry, 20% idle, 30% attack, 20% dismiss.
-    let entry_ms = (total_duration_ms * 30) / 100;
-    let idle_ms = (total_duration_ms * 20) / 100;
-    let attack_ms = (total_duration_ms * 30) / 100;
-    let dismiss_ms = total_duration_ms.saturating_sub(entry_ms + idle_ms + attack_ms);
+    let total_128 = u128::from(total_duration_ms);
+    let entry_ms = u64::try_from((total_128 * 30) / 100).unwrap_or(u64::MAX);
+    let idle_ms = u64::try_from((total_128 * 20) / 100).unwrap_or(u64::MAX);
+    let attack_ms = u64::try_from((total_128 * 30) / 100).unwrap_or(u64::MAX);
+    let dismiss_ms = total_duration_ms
+        .saturating_sub(entry_ms)
+        .saturating_sub(idle_ms)
+        .saturating_sub(attack_ms);
 
     let s_idle = entry_ms;
-    let s_attack = s_idle + idle_ms;
-    let s_dismiss = s_attack + attack_ms;
+    let s_attack = s_idle.saturating_add(idle_ms);
+    let s_dismiss = s_attack.saturating_add(attack_ms);
 
     vec![
         SummonBeatDescriptor {

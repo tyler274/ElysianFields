@@ -853,3 +853,190 @@ fn json_round_trip_controller_prediction_and_showcase() {
     let showcase_json = showcase_combat_choreography_ux_json();
     assert!(showcase_json.contains("LethalCommanderWarning"));
 }
+
+#[test]
+fn all_user_facing_combat_strings_are_ascii_safe() {
+    for color in [
+        ArrowColor::Crimson,
+        ArrowColor::Magenta,
+        ArrowColor::Sapphire,
+        ArrowColor::Amber,
+        ArrowColor::VioletGold,
+    ] {
+        assert!(color.hex().is_ascii(), "non-ASCII arrow color hex");
+    }
+
+    let errors = [
+        CombatUxError::UnknownCreature("c1".to_owned()),
+        CombatUxError::UnknownDefender(1),
+        CombatUxError::UnknownPlaneswalker("pw1".to_owned()),
+        CombatUxError::CreatureCannotAttack("c1".to_owned()),
+        CombatUxError::CannotAttackSelf {
+            attacker_id: "c1".to_owned(),
+            seat: 0,
+        },
+        CombatUxError::CannotAttackOwnPlaneswalker {
+            attacker_id: "c1".to_owned(),
+            planeswalker_id: "pw1".to_owned(),
+        },
+        CombatUxError::NotAnAttacker("c1".to_owned()),
+        CombatUxError::InvalidBlockerDeclaration {
+            blocker_id: "b1".to_owned(),
+            attacker_id: "a1".to_owned(),
+            reason: "cannot block".to_owned(),
+        },
+        CombatUxError::InvalidBlockerReorder {
+            attacker_id: "a1".to_owned(),
+            reason: "bad order".to_owned(),
+        },
+    ];
+    for err in errors {
+        assert!(err.to_string().is_ascii(), "non-ASCII error display: {err}");
+    }
+
+    let showcase = showcase_combat_choreography_ux();
+    for c in &showcase.prediction.creatures {
+        assert!(c.creature_id.is_ascii());
+        assert!(c.creature_name.is_ascii());
+    }
+    for pw in &showcase.prediction.planeswalkers {
+        assert!(pw.planeswalker_id.is_ascii());
+        assert!(pw.name.is_ascii());
+    }
+    for arrow in &showcase.prediction.arrows {
+        assert!(arrow.id.is_ascii());
+        assert!(arrow.source_id.is_ascii());
+        assert!(arrow.target_id.is_ascii());
+        if let Some(label) = &arrow.amount_label {
+            assert!(label.is_ascii(), "non-ASCII arrow label: {label}");
+        }
+    }
+    assert!(showcase_combat_choreography_ux_json().is_ascii());
+}
+
+#[test]
+fn deterministic_snapshot_lethal_trample_and_auto_block_previews() {
+    let showcase = showcase_combat_choreography_ux();
+    assert_eq!(showcase.prediction_digest, "5b2fca7a027fd041");
+
+    let arrow_summary: Vec<(&str, CombatArrowKind, ArrowColor, Option<&str>, bool)> = showcase
+        .prediction
+        .arrows
+        .iter()
+        .map(|a| {
+            (
+                a.id.as_str(),
+                a.kind,
+                a.color,
+                a.amount_label.as_deref(),
+                a.pulsing,
+            )
+        })
+        .collect();
+    assert_eq!(
+        arrow_summary,
+        vec![
+            (
+                "atk-atk-pw",
+                CombatArrowKind::AttackPlaneswalker,
+                ArrowColor::Magenta,
+                Some("4 dmg"),
+                false,
+            ),
+            (
+                "atk-atk-trample",
+                CombatArrowKind::AttackPlayer,
+                ArrowColor::Crimson,
+                Some("4 dmg"),
+                false,
+            ),
+            (
+                "trample-atk-trample",
+                CombatArrowKind::TrampleSpillover,
+                ArrowColor::Amber,
+                Some("4 trample"),
+                false,
+            ),
+            (
+                "blk-blk-ind-atk-trample",
+                CombatArrowKind::BlockAttacker,
+                ArrowColor::Sapphire,
+                None,
+                false,
+            ),
+            (
+                "atk-cmd-1",
+                CombatArrowKind::AttackPlayer,
+                ArrowColor::Crimson,
+                Some("6 dmg"),
+                false,
+            ),
+            (
+                "cmdr-lethal-cmd-1-seat-1",
+                CombatArrowKind::LethalCommanderWarning,
+                ArrowColor::VioletGold,
+                Some("21 CMD"),
+                true,
+            ),
+        ]
+    );
+
+    let mut ctrl = CombatUxController::new();
+    ctrl.register_defender(DefenderState::new(0, 20, ViewportPoint::new(5_000, 9_000)));
+    ctrl.register_defender(
+        DefenderState::new(1, 9, ViewportPoint::new(5_000, 1_000))
+            .with_commander_damage("cmd-1", 16),
+    );
+    ctrl.register_creature(
+        CombatCreature::new("cmd-1", "Astral Vanguard", 0, 5, 5)
+            .with_commander(true)
+            .with_keyword(Keyword::Flying)
+            .with_mana_value(4)
+            .with_anchor(ViewportPoint::new(3_500, 6_500)),
+    );
+    ctrl.register_creature(
+        CombatCreature::new("tr-1", "Stampede Engine", 0, 7, 6)
+            .with_keywords([Keyword::Trample, Keyword::Deathtouch])
+            .with_mana_value(5)
+            .with_anchor(ViewportPoint::new(6_500, 6_500)),
+    );
+    ctrl.register_creature(
+        CombatCreature::new("blk-ground", "Bastion Bear", 1, 2, 4)
+            .with_mana_value(2)
+            .with_anchor(ViewportPoint::new(6_500, 3_500)),
+    );
+    ctrl.register_creature(
+        CombatCreature::new("blk-fly", "Cloud Guard", 1, 2, 5)
+            .with_keyword(Keyword::Reach)
+            .with_mana_value(3)
+            .with_anchor(ViewportPoint::new(3_500, 3_500)),
+    );
+
+    ctrl.declare_attacker("cmd-1", AttackTarget::Player { seat: 1 })
+        .unwrap();
+    ctrl.declare_attacker("tr-1", AttackTarget::Player { seat: 1 })
+        .unwrap();
+
+    let pre_block = ctrl.predict_combat_outcomes();
+    let pre_def1 = pre_block.defenders.iter().find(|d| d.seat == 1).unwrap();
+    assert!(pre_def1.lethal_by_life);
+    assert!(pre_def1.lethal_by_commander);
+    assert_eq!(pre_def1.projected_life, -3);
+    assert_eq!(pre_block.digest, "0aeedce8b7e2ab67");
+
+    let blocks = ctrl.auto_block_optimal(1);
+    let post_block = ctrl.predict_combat_outcomes();
+    assert_eq!(blocks, vec![("blk-fly".to_owned(), "cmd-1".to_owned())]);
+    assert!(post_block.illegal_assignments.is_empty());
+    let post_def1 = post_block.defenders.iter().find(|d| d.seat == 1).unwrap();
+    assert!(!post_def1.lethal_by_commander);
+    assert_eq!(post_def1.projected_life, 2);
+    assert_eq!(post_block.digest, "57511734e9bc4869");
+    assert_ne!(pre_block.digest, post_block.digest);
+
+    // JSON round-trip preserves exact snapshot and digest.
+    let json = serde_json::to_string(&post_block).unwrap();
+    assert!(json.is_ascii());
+    let rt: ef_combat_choreography_ux::CombatPrediction = serde_json::from_str(&json).unwrap();
+    assert_eq!(rt, post_block);
+}
