@@ -1,0 +1,23 @@
+[package]
+name = "bevy-wesl-gemstone"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Modular Bevy 0.20.1 WESL spectral gemstone raytracer shader and MaterialExtension descriptors with convex half-space polyhedron intersection, concave cylindrical mandrels, Cauchy dispersion, TIR, Beer-Lambert pleochroism, and WebGL2 LDR-safe tone clamping."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_render",
+    "zstd_rust",
+] }
+ef-shader-lab.workspace = true
+serde.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "bevy-wesl-hosiery"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Modular Bevy 0.20.1 WESL shaders and MaterialExtension descriptors for hosiery optics, garter-strap skindentation, wet-cloth response, and parallax starry-void abyssal materials."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_render",
+    "zstd_rust",
+] }
+ef-shader-lab.workspace = true
+serde.workspace = true
+thiserror.workspace = true
