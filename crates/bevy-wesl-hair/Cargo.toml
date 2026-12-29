@@ -1,0 +1,23 @@
+[package]
+name = "bevy-wesl-hair"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Modular Bevy 0.20.1 WESL hair shader crate implementing dual-lobe Marschner/Kajiya-Kay anisotropic specular (R, TT, TRT), anime angel-ring tangent-shift highlight, flow-map hair cards, volumetric strand ribbons, and WebGL2 LDR hue-preserving clamp."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_core_pipeline",
+    "bevy_pbr",
+    "bevy_render",
+    "zstd_rust",
+] }
+ef-shader-lab.workspace = true
+serde.workspace = true
+thiserror.workspace = true

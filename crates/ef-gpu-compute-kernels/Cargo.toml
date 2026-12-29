@@ -1,0 +1,18 @@
+[package]
+name = "ef-gpu-compute-kernels"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room pure-Rust, wasm32-clean GPU compute shader crate with four naga-verified WESL @workgroup_size(64) kernels, byte-exact POD ABIs, deterministic CPU parity references, and reflection manifests."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ef-shader-lab.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

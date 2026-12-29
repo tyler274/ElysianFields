@@ -1,0 +1,25 @@
+[package]
+name = "bevy-kinetic-ui"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Clean-room Bevy 0.20.1 kinetic menu choreography crate with analytical harmonic springs, state-driven 3D camera transitions, audio-visual SFX events, and three WESL UiMaterial shaders."
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "bevy_asset",
+    "bevy_color",
+    "bevy_core_pipeline",
+    "bevy_render",
+    "bevy_ui",
+    "bevy_ui_render",
+    "zstd_rust",
+] }
+ef-shader-lab.workspace = true
+serde.workspace = true
+thiserror.workspace = true

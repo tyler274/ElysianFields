@@ -520,10 +520,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy-kinetic-ui"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-shader-lab",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bevy-raytraced-audio"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bevy-wesl-gemstone"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-shader-lab",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bevy-wesl-hair"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-shader-lab",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bevy-wesl-hosiery"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-shader-lab",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bevy-wesl-wetness"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-shader-lab",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -3997,6 +4047,16 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "ef-gpu-compute-kernels"
+version = "0.1.0"
+dependencies = [
+ "ef-shader-lab",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
