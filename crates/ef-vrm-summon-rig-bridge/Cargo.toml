@@ -9,11 +9,24 @@ description = "VRM summon rig, spring-bone, and hosiery/foil material bridge con
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_animation",
+    "bevy_asset",
+    "bevy_gltf",
+    "gltf_animation",
+] }
+bevy-any-hair = { path = "../bevy-any-hair" }
 ef-vrm-stage.workspace = true
 ef-vfx-summon.workspace = true
 ef-rig-anim.workspace = true
 ef-cloth-hair-sim.workspace = true
+ef-hoyo-model-catalog.workspace = true
 ef-vfx-timeline.workspace = true
 serde.workspace = true
 serde_json.workspace = true

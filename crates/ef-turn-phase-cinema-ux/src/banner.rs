@@ -41,7 +41,7 @@ impl BannerKind {
     #[must_use]
     pub fn headline(&self) -> String {
         match self {
-            Self::YourTurn { turn_number } => format!("YOUR TURN — TURN {turn_number}"),
+            Self::YourTurn { turn_number } => format!("YOUR TURN - TURN {turn_number}"),
             Self::PlayerTurn { player_name, .. } => format!("{player_name}'s TURN"),
             Self::CombatPhase => "COMBAT PHASE".to_owned(),
             Self::TriggeredAbility { .. } => "TRIGGERED ABILITY".to_owned(),

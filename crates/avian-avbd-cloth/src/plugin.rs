@@ -23,6 +23,9 @@ use crate::jiggle::SoftTissueJiggleChain;
 use crate::ogc::{OgcConfig, OgcContact, OgcObstacle, OgcProjectionStats, OgcSolver};
 use crate::{DEFAULT_FIXED_DT, MAX_TIMESTAMP_GAP_SECS};
 
+/// Maximum AVBD substeps permitted per fixed tick in [`AvianAvbdClothPlugin`].
+pub const MAX_AVBD_SUBSTEPS: u32 = 32;
+
 /// System sets executed by [`AvianAvbdClothPlugin`] inside `FixedPostUpdate`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AvbdClothSystems {
@@ -393,8 +396,13 @@ fn step_avbd_cloth_system(
     config: Res<AvbdClothConfig>,
     mut query: Query<(&mut AvbdClothMesh, Option<&mut ClothContactField>)>,
 ) {
-    let substeps = config.substeps.max(1);
-    let dt = (config.fixed_dt.max(1e-5)) / substeps as f32;
+    let substeps = config.substeps.clamp(1, MAX_AVBD_SUBSTEPS);
+    let fixed_dt = if config.fixed_dt.is_finite() {
+        config.fixed_dt.max(1e-5)
+    } else {
+        DEFAULT_FIXED_DT
+    };
+    let dt = fixed_dt / substeps as f32;
 
     for (mut cloth, field_opt) in &mut query {
         cloth.solver.params.gravity = config.gravity;
@@ -534,7 +542,9 @@ fn export_skindentation_and_plan_system(
         .into_iter()
         .enumerate()
         .map(|(color, vertex_count)| {
-            let workgroup_count = (vertex_count as u32).div_ceil(wg_size);
+            let workgroup_count = u32::try_from(vertex_count)
+                .unwrap_or(u32::MAX)
+                .div_ceil(wg_size);
             let pass = AvbdGpuColorPass {
                 color: color as u32,
                 vertex_offset,
@@ -595,7 +605,7 @@ fn make_layout(
         name: name.to_owned(),
         stride_bytes,
         element_count,
-        total_bytes: stride_bytes * element_count,
+        total_bytes: stride_bytes.saturating_mul(element_count),
         access: access.to_owned(),
     }
 }

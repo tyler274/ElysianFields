@@ -26,7 +26,7 @@ use crate::RendererError;
 pub enum EfRenderNodeKind {
     /// TLAS/BLAS acceleration structure refit and XPBD cloth/hair/hosiery strain prep.
     EfBvhRefitNode,
-    /// Primary G-buffer geometry, 3D card slabs, and anti-moiré anisotropic hosiery pass.
+    /// Primary G-buffer geometry, 3D card slabs, and anti-moire anisotropic hosiery pass.
     EfGbufferHosieryNode,
     /// Spatiotemporal ReSTIR DI/GI/PT ray-query or hybrid reflection pass.
     EfRestirDiGiNode,

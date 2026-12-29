@@ -12,5 +12,6 @@ workspace = true
 [dependencies]
 avian3d.workspace = true
 bevy = { workspace = true, features = ["std"] }
+bevy-weather-core = { path = "../bevy-weather-core" }
 serde.workspace = true
 thiserror.workspace = true

@@ -10,16 +10,25 @@
 #![forbid(unsafe_code)]
 
 pub mod banner;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod digest;
 pub mod emote;
 pub mod error;
 pub mod flight;
 pub mod phase_rail;
+pub mod phase_stops_and_fast_forward;
 pub mod phase_transition_and_stop_clock_bounds;
 pub mod showcase;
 pub mod state;
 
 pub use banner::{BannerKind, BannerQueue, BannerVisualState, CinemaBanner};
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    CinemaAdvancePhaseEvent, CinemaBannerUiNode, CinemaCardFlightEntity, CinemaCardFlipAnimation,
+    CinemaEnqueueBannerEvent, CinemaReducedMotionEvent, CinemaSpawnFlightEvent,
+    TurnPhaseCinemaBevyPlugin, TurnPhaseCinemaResource,
+};
 pub use digest::{fnv1a_64, json_digest};
 pub use emote::{
     EMOTE_RATE_LIMIT_MAX, EMOTE_RATE_LIMIT_WINDOW_MS, EmoteDispatchOutcome, EmoteEvent, EmoteKind,
@@ -33,6 +42,12 @@ pub use flight::{
 pub use phase_rail::{
     AutoPassMode, NextStop, PhaseRailSlotView, PhaseRailState, PhaseRailStep, SeatId,
     SeatPhaseStops, SlotStopPin, SlotTimeline, StopPinScope, StopReason,
+};
+pub use phase_stops_and_fast_forward::{
+    ArenaPhaseStopSet, ArenaStopStep, FastForwardTimeline, KineticTransitionSpec,
+    KineticTransitionStyle, PhaseStopMask, StepEvaluationContext, StepResolution, StepStopCause,
+    TransitionMotionPrefs, compute_kinetic_transition, evaluate_step_stop,
+    plan_fast_forward_timeline,
 };
 pub use phase_transition_and_stop_clock_bounds::{
     MAX_EXTRA_TURN_QUEUE, MAX_STANDARD_TRANSITION_MS, MTG_TURN_STEP_COUNT, MtgTurnStep12,

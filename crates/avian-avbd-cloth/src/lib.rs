@@ -29,6 +29,7 @@ pub mod garter_strap;
 pub mod jiggle;
 pub mod ogc;
 pub mod plugin;
+pub mod wet_hosiery_coupling;
 
 /// Default fixed simulation frequency (Hz).
 pub const DEFAULT_FIXED_HZ: f32 = 120.0;
@@ -78,20 +79,29 @@ pub enum AvbdError {
 
 pub use avbd::{
     AvbdParams, AvbdSolver, AvbdStepStats, ClothPanelSpec, DihedralBendConstraint,
-    DistanceConstraint, DistanceConstraintKind, GraphColoring, PinConstraint,
+    DistanceConstraint, DistanceConstraintKind, GraphColoring, MAX_AVBD_ITERATIONS,
+    MAX_CLOTH_GRID_VERTICES, PinConstraint,
 };
 pub use garter_strap::{
-    GarterStrapRig, MAX_AREA_STRETCH, MIN_AREA_STRETCH, SkindentationContactBuffer,
-    SkindentationContactVertex, StrapControlPoint, StrapDistanceQuery, StrapSample,
-    ThighCapsuleProxy,
+    GarterStrapRig, MAX_AREA_STRETCH, MAX_STRAP_SAMPLES, MIN_AREA_STRETCH,
+    SkindentationContactBuffer, SkindentationContactVertex, StrapControlPoint, StrapDistanceQuery,
+    StrapSample, ThighCapsuleProxy,
 };
 pub use jiggle::{
-    SoftTissueCage, SoftTissueJiggleChain, SoftTissueNode, SpringJoint6DofDescriptor,
-    VolumeTetrahedron,
+    MAX_JIGGLE_SUBSTEPS, SoftTissueCage, SoftTissueJiggleChain, SoftTissueNode,
+    SpringJoint6DofDescriptor, VolumeTetrahedron,
 };
-pub use ogc::{OgcConfig, OgcContact, OgcObstacle, OgcProjectionStats, OgcSolver};
+pub use ogc::{
+    MAX_OGC_PROJECTION_ITERATIONS, OgcConfig, OgcContact, OgcObstacle, OgcProjectionStats,
+    OgcSolver,
+};
 pub use plugin::{
     AvbdClothConfig, AvbdClothMesh, AvbdClothSystems, AvbdGpuBufferLayout, AvbdGpuColorPass,
-    AvbdGpuDispatchPlan, AvianAvbdClothPlugin, ClothContactField, SkindentationSurface,
-    ThighCapsuleColliderProxy, build_headless_avbd_app,
+    AvbdGpuDispatchPlan, AvianAvbdClothPlugin, ClothContactField, MAX_AVBD_SUBSTEPS,
+    SkindentationSurface, ThighCapsuleColliderProxy, build_headless_avbd_app,
+};
+pub use wet_hosiery_coupling::{
+    WET_HOSIERY_KANI_HARNESS_COUNT, WetHosieryCouplingParams, WetHosieryCouplingState,
+    apply_wet_skindentation_scale, compute_garter_tension_n, compute_skindentation_depth_m,
+    compute_wet_effective_mass_kg, compute_wet_hosiery_response, compute_wet_jiggle_damping,
 };

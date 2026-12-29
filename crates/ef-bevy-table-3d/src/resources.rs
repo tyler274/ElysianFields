@@ -282,7 +282,11 @@ impl VfxTriggerQueue {
             return;
         }
         if self.events.len() >= self.max_retained {
-            let overflow = self.events.len() + 1 - self.max_retained;
+            let overflow = self
+                .events
+                .len()
+                .saturating_add(1)
+                .saturating_sub(self.max_retained);
             self.events.drain(..overflow);
         }
         self.events.push(event);
@@ -347,6 +351,7 @@ pub fn compute_camera_pose(
     world_focus_hint: Option<[f32; 3]>,
 ) -> ([f32; 3], [f32; 3]) {
     let is_commander = viewport_mode == TableViewportMode::CommanderAdaptiveSeats;
+    let safe_focus_hint = world_focus_hint.map(crate::swarm_bridge::sanitize_finite_vec3);
     match focus_target {
         CameraFocusTarget::Overview => {
             if is_commander {
@@ -357,7 +362,7 @@ pub fn compute_camera_pose(
         }
         CameraFocusTarget::ActiveSeat(player_id) => {
             let seat_pos =
-                world_focus_hint.unwrap_or_else(|| default_seat_anchor(player_id, is_commander));
+                safe_focus_hint.unwrap_or_else(|| default_seat_anchor(player_id, is_commander));
             (
                 [
                     seat_pos[0],
@@ -382,7 +387,7 @@ pub fn compute_camera_pose(
             }
         }
         CameraFocusTarget::InspectCard(_object_id) => {
-            let card_pos = world_focus_hint.unwrap_or([0.0, 0.4, 0.8]);
+            let card_pos = safe_focus_hint.unwrap_or([0.0, 0.4, 0.8]);
             (
                 [card_pos[0], card_pos[1] + 2.6, card_pos[2] + 3.2],
                 [card_pos[0], card_pos[1] + 0.35, card_pos[2]],
@@ -411,6 +416,9 @@ pub fn default_seat_anchor(player_id: PlayerId, is_commander: bool) -> [f32; 3] 
 /// Cubic ease-out curve clamped cleanly to `0.0..=1.0`.
 #[must_use]
 pub fn ease_out_cubic(t: f32) -> f32 {
+    if !t.is_finite() {
+        return 0.0;
+    }
     let clamped = t.clamp(0.0, 1.0);
     let inv = 1.0 - clamped;
     1.0 - inv * inv * inv
@@ -419,11 +427,20 @@ pub fn ease_out_cubic(t: f32) -> f32 {
 /// Linearly interpolates two 3D vectors.
 #[must_use]
 pub fn lerp_3d(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    let alpha = t.clamp(0.0, 1.0);
-    [
+    let alpha = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let out = [
         a[0] + (b[0] - a[0]) * alpha,
         a[1] + (b[1] - a[1]) * alpha,
         a[2] + (b[2] - a[2]) * alpha,
+    ];
+    [
+        if out[0].is_finite() { out[0] } else { 0.0 },
+        if out[1].is_finite() { out[1] } else { 0.0 },
+        if out[2].is_finite() { out[2] } else { 0.0 },
     ]
 }
 
@@ -433,5 +450,6 @@ pub fn distance_3d(a: [f32; 3], b: [f32; 3]) -> f32 {
     let dx = b[0] - a[0];
     let dy = b[1] - a[1];
     let dz = b[2] - a[2];
-    (dx * dx + dy * dy + dz * dz).sqrt()
+    let d = (dx * dx + dy * dy + dz * dz).sqrt();
+    if d.is_finite() { d } else { 0.0 }
 }

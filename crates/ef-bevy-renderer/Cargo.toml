@@ -8,6 +8,18 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+3d-pbr = [
+    "bevy/bevy_pbr",
+    "bevy/bevy_render",
+    "bevy/bevy_core_pipeline",
+    "bevy/bevy_gizmos_render",
+    "bevy/picking",
+    "bevy/bevy_gltf",
+    "ef-bevy-table-3d/3d-pbr",
+]
+
 [dependencies]
 bevy = { workspace = true, features = [
     "std",
@@ -23,6 +35,7 @@ bevy = { workspace = true, features = [
 ] }
 ef-bevy-table-3d.workspace = true
 ef-gpu-arena-verifier.workspace = true
+ef-gpu-ecs-swarms.workspace = true
 ef-render-pathtrace.workspace = true
 ef-render-viewport-plan.workspace = true
 ef-viewport-wgpu-bridge.workspace = true

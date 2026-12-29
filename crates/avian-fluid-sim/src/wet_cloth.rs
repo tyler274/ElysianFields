@@ -414,6 +414,12 @@ impl WetClothCoupler {
             state.diffusion_delta.fill(0.0);
             let alpha = (self.config.capillary_diffusion_rate * dt).clamp(0.0, 0.25);
             for edge in edges {
+                if edge.a >= state.wetness.len()
+                    || edge.b >= state.wetness.len()
+                    || edge.a == edge.b
+                {
+                    continue;
+                }
                 let diff = state.wetness[edge.b] - state.wetness[edge.a];
                 let transfer = alpha * diff;
                 state.diffusion_delta[edge.a] += transfer;
@@ -438,8 +444,18 @@ impl WetClothCoupler {
     /// Exports a snapshot [`ClothWetnessBuffer`] ready for `@if(WET_CLOTH)` shader upload.
     #[must_use]
     pub fn export_buffer(&self, state: &WetClothState) -> ClothWetnessBuffer {
-        let clamped: Vec<f32> = state.wetness.iter().map(|w| w.clamp(0.0, 1.0)).collect();
-        let vertex_count = clamped.len() as u32;
+        let clamped: Vec<f32> = state
+            .wetness
+            .iter()
+            .map(|&w| {
+                if w.is_finite() {
+                    w.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let vertex_count = u32::try_from(clamped.len()).unwrap_or(u32::MAX);
         ClothWetnessBuffer {
             wetness: clamped,
             darkening_strength: self.config.darkening_strength.clamp(0.0, 1.0),

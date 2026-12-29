@@ -22,6 +22,8 @@ const MIN_REST_AREA: f32 = 1e-10;
 pub const MIN_AREA_STRETCH: f32 = 0.45;
 /// Upper clamp matching standard hosiery optical stretch bounds.
 pub const MAX_AREA_STRETCH: f32 = 4.0;
+/// Maximum centerline sample count permitted by [`GarterStrapRig::evaluate_centerline`].
+pub const MAX_STRAP_SAMPLES: usize = 1_024;
 
 /// Limb capsule collider proxy synced from an `avian3d` capsule collider.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -284,7 +286,7 @@ impl GarterStrapRig {
                 count,
             });
         }
-        let sample_count = self.samples.max(8);
+        let sample_count = self.samples.clamp(8, MAX_STRAP_SAMPLES);
         let mut positions = Vec::with_capacity(sample_count);
 
         let seg_count = if self.closed_loop { count } else { count - 1 };
@@ -327,15 +329,43 @@ impl GarterStrapRig {
             total_len += positions[0].distance(positions[sample_count - 1]);
         }
 
-        let elastic_stretch = (total_len - self.rest_circumference).max(0.0);
-        let elastic_force = if self.elastic_compliance > 1e-9 {
+        let rest_circ = if self.rest_circumference.is_finite() {
+            self.rest_circumference.max(0.0)
+        } else {
+            0.0
+        };
+        let elastic_stretch = if total_len.is_finite() {
+            (total_len - rest_circ).max(0.0)
+        } else {
+            0.0
+        };
+        let elastic_force = if self.elastic_compliance.is_finite() && self.elastic_compliance > 1e-9
+        {
             elastic_stretch / self.elastic_compliance
         } else {
             0.0
         };
-        let eff_tension = (self.clasp_tension + elastic_force * 0.01).max(0.0);
-        let ref_t = self.reference_tension.max(1e-4);
-        let norm_tension = (eff_tension / ref_t).clamp(0.0, 1.0);
+        let clasp_t = if self.clasp_tension.is_finite() {
+            self.clasp_tension.max(0.0)
+        } else {
+            0.0
+        };
+        let eff_tension = if elastic_force.is_finite() {
+            (clasp_t + elastic_force * 0.01).max(0.0)
+        } else {
+            clasp_t
+        };
+        let ref_t = if self.reference_tension.is_finite() {
+            self.reference_tension.max(1e-4)
+        } else {
+            1.0
+        };
+        let raw_norm = eff_tension / ref_t;
+        let norm_tension = if raw_norm.is_finite() {
+            raw_norm.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
 
         let mut samples = Vec::with_capacity(sample_count);
         for i in 0..sample_count {
@@ -510,10 +540,32 @@ impl GarterStrapRig {
         let n = surface_positions.len();
         let area_stretches =
             compute_vertex_area_stretch(surface_positions, rest_positions, triangles);
-        let half_w = self.half_width.max(1e-5);
-        let spread = self.bulge_spread_factor.max(0.25);
-        let bulge_ratio = capsule.bulge_ratio.max(0.0);
-        let max_depth = (capsule.skin_compliance.max(0.0)).min(self.max_trough_depth.max(0.0));
+        let half_w = if self.half_width.is_finite() {
+            self.half_width.max(1e-5)
+        } else {
+            1e-5
+        };
+        let spread = if self.bulge_spread_factor.is_finite() {
+            self.bulge_spread_factor.max(0.25)
+        } else {
+            1.0
+        };
+        let bulge_ratio = if capsule.bulge_ratio.is_finite() {
+            capsule.bulge_ratio.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        let skin_comp = if capsule.skin_compliance.is_finite() {
+            capsule.skin_compliance.max(0.0)
+        } else {
+            0.0
+        };
+        let max_trough_cap = if self.max_trough_depth.is_finite() {
+            self.max_trough_depth.max(0.0)
+        } else {
+            0.0
+        };
+        let max_depth = skin_comp.min(max_trough_cap);
         let bulge_amp = bulge_ratio / spread;
 
         let mut vertices = Vec::with_capacity(n);

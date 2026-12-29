@@ -101,7 +101,7 @@ pub struct SpringBoneNode {
     pub hit_radius: f32,
 }
 
-/// VRM 1.0–style spring-bone secondary motion chain bound to a humanoid root bone.
+/// VRM 1.0-style spring-bone secondary motion chain bound to a humanoid root bone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpringBoneChain {
     /// Unique chain identifier on the character rig.

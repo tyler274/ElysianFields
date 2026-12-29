@@ -1,0 +1,31 @@
+[package]
+name = "ef-bevy-rules-ecs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Authoritative ECS-first MTG and 4-player Commander rules engine plugin on Bevy 0.20.1 with single-threaded RulesSchedule, CR 613 layers, CR 704 SBAs, CR 727 recursive subgames, and 3-tier bevy_replicon security."
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon.workspace = true
+ef-bevy-table-3d.workspace = true
+ef-gpu-ecs-swarms = { workspace = true, features = ["bevy-plugin"] }
+ef-layer-dependency-solver.workspace = true
+ef-mtg-rules.workspace = true
+ef-recursive-subgame-engine.workspace = true
+ef-replicon-commander-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ef-bevy-table-3d = { workspace = true, features = ["3d-pbr"] }
+ef-procedural-card-art.workspace = true

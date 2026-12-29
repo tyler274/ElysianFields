@@ -16,10 +16,12 @@ use crate::graph::{
     EfUpscalerCompositeNode, EfVfxTabletopNode, compile_ef_render_graph,
     configure_bevy_render_graph_sets,
 };
+use crate::neural_frontier::{NeuralFrontierRenderConfig, NeuralFrontierRenderPlugin};
 use crate::profiler::{
     GpuTimestampProfiler, HardwareExecutionLabel, SHOWCASE_MEASURED_FRAMES, SHOWCASE_WARMUP_FRAMES,
 };
 use crate::restir::RestirPtEnhancedConfig;
+use crate::swarm_compute::{SwarmComputeTelemetry, sync_swarm_compute_telemetry_system};
 use crate::upscaler::select_upscaler_for_platform;
 
 /// Live render-world registration and frame counter telemetry.
@@ -104,8 +106,10 @@ impl Plugin for EfRendererPlugin {
             SHOWCASE_WARMUP_FRAMES,
             SHOWCASE_MEASURED_FRAMES,
         );
+        let safe_width = self.width.max(1);
+        let safe_height = self.height.max(1);
         let frame_config = RendererFrameConfig {
-            aspect_ratio: (self.width as f32) / (self.height.max(1) as f32),
+            aspect_ratio: (safe_width as f32) / (safe_height as f32),
             ..RendererFrameConfig::default()
         };
 
@@ -116,9 +120,26 @@ impl Plugin for EfRendererPlugin {
             .insert_resource(profiler)
             .insert_resource(frame_config)
             .insert_resource(RendererTelemetry::default())
-            .add_systems(bevy::prelude::PostUpdate, extract_frame_to_double_buffer);
+            .insert_resource(SwarmComputeTelemetry::default())
+            .add_systems(
+                bevy::prelude::PostUpdate,
+                (
+                    extract_frame_to_double_buffer,
+                    sync_swarm_compute_telemetry_system,
+                ),
+            );
 
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+            if !app.is_plugin_added::<NeuralFrontierRenderPlugin>() {
+                app.add_plugins(NeuralFrontierRenderPlugin {
+                    config: NeuralFrontierRenderConfig {
+                        target: self.target,
+                        width: self.width,
+                        height: self.height,
+                        ..NeuralFrontierRenderConfig::default()
+                    },
+                });
+            }
             return;
         };
 
@@ -126,7 +147,13 @@ impl Plugin for EfRendererPlugin {
             render_graph_registered: true,
             ..RendererTelemetry::default()
         };
+        let swarm_telemetry = SwarmComputeTelemetry {
+            render_app_compute_registered: true,
+            render_app_fallback_active: false,
+            ..SwarmComputeTelemetry::default()
+        };
         render_app.insert_resource(render_telemetry);
+        render_app.insert_resource(swarm_telemetry);
         render_app.add_systems(ExtractSchedule, mark_render_extract_tick);
 
         render_app.init_schedule(RenderGraph);
@@ -148,6 +175,17 @@ impl Plugin for EfRendererPlugin {
                 mark_render_graph_tick.in_set(EfVfxTabletopNode),
             ),
         );
+
+        if !app.is_plugin_added::<NeuralFrontierRenderPlugin>() {
+            app.add_plugins(NeuralFrontierRenderPlugin {
+                config: NeuralFrontierRenderConfig {
+                    target: self.target,
+                    width: self.width,
+                    height: self.height,
+                    ..NeuralFrontierRenderConfig::default()
+                },
+            });
+        }
     }
 }
 

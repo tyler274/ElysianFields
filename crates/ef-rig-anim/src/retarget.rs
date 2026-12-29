@@ -230,13 +230,16 @@ fn compute_root_motion(scaled_hips: &[AnimationKeyframe]) -> RootMotionDelta {
     let mut max_speed_mps = 0.0_f32;
     for pair in scaled_hips.windows(2) {
         let dt = pair[1].time_secs - pair[0].time_secs;
-        if dt > MIN_DT {
+        if dt.is_finite() && dt > MIN_DT {
             let dist = pair[1]
                 .local_pose
                 .translation
                 .sub(pair[0].local_pose.translation)
                 .length();
-            max_speed_mps = max_speed_mps.max(dist / dt);
+            let speed = dist / dt;
+            if speed.is_finite() {
+                max_speed_mps = max_speed_mps.max(speed);
+            }
         }
     }
 
@@ -286,7 +289,7 @@ pub(crate) fn sample_track_at(
     if keyframes.is_empty() {
         return None;
     }
-    if keyframes.len() == 1 || time_secs <= keyframes[0].time_secs {
+    if !time_secs.is_finite() || keyframes.len() == 1 || time_secs <= keyframes[0].time_secs {
         return Some(keyframes[0].local_pose);
     }
     let last = keyframes[keyframes.len() - 1];
@@ -311,12 +314,9 @@ pub(crate) fn sample_track_at(
 }
 
 fn wrap_angle_pi(angle: f32) -> f32 {
-    let mut a = angle;
-    while a > PI {
-        a -= TAU;
+    if !angle.is_finite() {
+        return 0.0;
     }
-    while a < -PI {
-        a += TAU;
-    }
-    a
+    let wrapped = (angle + PI).rem_euclid(TAU) - PI;
+    if wrapped.is_finite() { wrapped } else { 0.0 }
 }

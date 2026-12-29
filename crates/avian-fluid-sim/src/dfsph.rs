@@ -120,7 +120,7 @@ impl DfsphConfig {
 #[inline]
 #[must_use]
 pub fn cubic_spline_w(r: f32, h: f32) -> f32 {
-    if h <= 0.0 || r < 0.0 || r >= h {
+    if !r.is_finite() || !h.is_finite() || h <= 0.0 || r < 0.0 || r >= h {
         return 0.0;
     }
     let q = r / h;
@@ -139,7 +139,7 @@ pub fn cubic_spline_w(r: f32, h: f32) -> f32 {
 #[must_use]
 pub fn cubic_spline_grad(r_vec: [f32; 3], h: f32) -> [f32; 3] {
     let r_sq = vec3_len_sq(r_vec);
-    if h <= 0.0 || r_sq <= 1e-12 || r_sq >= h * h {
+    if !h.is_finite() || h <= 0.0 || !r_sq.is_finite() || r_sq <= 1e-12 || r_sq >= h * h {
         return [0.0; 3];
     }
     let r = r_sq.sqrt();
@@ -298,15 +298,33 @@ pub fn sample_boundary_particles(
     spacing: f32,
     smoothing_length: f32,
 ) -> Vec<BoundarySample> {
-    let spacing = spacing.max(0.01);
+    let spacing = if spacing.is_finite() {
+        spacing.max(0.01)
+    } else {
+        0.05
+    };
     let mut local_points: Vec<([f32; 3], [f32; 3])> = Vec::new();
 
     match body.shape {
         FluidBoundaryShape::Box { half_extents } => {
-            let [hx, hy, hz] = half_extents;
-            let nx = ((2.0 * hx / spacing).ceil() as usize).max(1);
-            let ny = ((2.0 * hy / spacing).ceil() as usize).max(1);
-            let nz = ((2.0 * hz / spacing).ceil() as usize).max(1);
+            let hx = if half_extents[0].is_finite() {
+                half_extents[0].max(0.0)
+            } else {
+                0.0
+            };
+            let hy = if half_extents[1].is_finite() {
+                half_extents[1].max(0.0)
+            } else {
+                0.0
+            };
+            let hz = if half_extents[2].is_finite() {
+                half_extents[2].max(0.0)
+            } else {
+                0.0
+            };
+            let nx = ((2.0 * hx / spacing).ceil() as usize).clamp(1, 32);
+            let ny = ((2.0 * hy / spacing).ceil() as usize).clamp(1, 32);
+            let nz = ((2.0 * hz / spacing).ceil() as usize).clamp(1, 32);
             for ix in 0..=nx {
                 let x = -hx + 2.0 * hx * (ix as f32 / nx as f32);
                 for iz in 0..=nz {
@@ -333,6 +351,11 @@ pub fn sample_boundary_particles(
             }
         }
         FluidBoundaryShape::Sphere { radius } => {
+            let radius = if radius.is_finite() {
+                radius.max(0.0)
+            } else {
+                0.0
+            };
             let count =
                 ((4.0 * PI * radius * radius / (spacing * spacing)).ceil() as usize).clamp(12, 256);
             let golden_angle = PI * (3.0 - 5.0_f32.sqrt());
@@ -348,7 +371,17 @@ pub fn sample_boundary_particles(
             half_height,
             radius,
         } => {
-            let rings = ((2.0 * half_height / spacing).ceil() as usize).max(2);
+            let half_height = if half_height.is_finite() {
+                half_height.max(0.0)
+            } else {
+                0.0
+            };
+            let radius = if radius.is_finite() {
+                radius.max(0.0)
+            } else {
+                0.0
+            };
+            let rings = ((2.0 * half_height / spacing).ceil() as usize).clamp(2, 64);
             let around = ((2.0 * PI * radius / spacing).ceil() as usize).clamp(8, 32);
             for iy in 0..=rings {
                 let y = -half_height + 2.0 * half_height * (iy as f32 / rings as f32);

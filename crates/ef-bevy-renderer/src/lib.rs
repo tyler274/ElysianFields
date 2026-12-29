@@ -5,10 +5,18 @@
 
 pub mod extraction;
 pub mod graph;
+pub mod neural_frontier;
+#[cfg(feature = "3d-pbr")]
+pub mod pbr_bridge;
 pub mod plugin;
 pub mod profiler;
 pub mod restir;
+pub mod swarm_compute;
 pub mod upscaler;
+pub mod visual_fidelity;
+
+#[cfg(feature = "3d-pbr")]
+pub use pbr_bridge::EfRenderer3dPbrPlugin;
 
 use bevy::MinimalPlugins;
 use bevy::prelude::App;
@@ -21,6 +29,10 @@ use ef_viewport_wgpu_bridge::{BridgeError, HOSIERY_UNIFORM_BLOCK_SIZE};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use ef_bevy_table_3d::{
+    CommanderFrameOpticsInput, CommanderFrameOpticsUniforms, compute_commander_frame_optics,
+    step_storm_flash_peak,
+};
 pub use extraction::{
     ArenaFrameBudgetSnapshot, DEFAULT_MAX_EXTRACTED_INSTANCES, DoubleBufferedExtractor,
     ExtractedFrameSnapshot, ExtractedInstance, RendererFrameConfig, TRACKED_GPU_ARENA_COUNT,
@@ -32,6 +44,15 @@ pub use graph::{
     EfVfxTabletopNode, compile_ef_render_graph, compile_ef_render_graph_from_nodes,
     configure_bevy_render_graph_sets, default_ef_render_nodes,
 };
+pub use neural_frontier::{
+    DLSS5_RADIANCE_SHADER_STEM, DLSS5_RAY_RECON_SHADER_STEM, NEURAL_COOP_VEC_TILE_WIDTH,
+    NEURAL_FRONTIER_KANI_HARNESS_COUNT, NEURAL_FRONTIER_NODE_LABEL, NEURAL_FRONTIER_SHADER_STEM,
+    NEURAL_MAX_WORKGROUPS_PER_AXIS, NEURAL_TTB_DVSM_KV_CACHE_BYTES, NEURAL_WORKGROUP_SIZE_X,
+    NEURAL_WORKGROUP_SIZE_Y, NeuralDispatchBudget, NeuralFrontierError,
+    NeuralFrontierNodeDescriptor, NeuralFrontierRenderConfig, NeuralFrontierRenderGraphNode,
+    NeuralFrontierRenderPlugin, NeuralFrontierRenderState, NeuralRenderGraphStatus,
+    compute_neural_dispatch_budget,
+};
 pub use plugin::{EfRendererPlugin, RendererTelemetry};
 pub use profiler::{
     GpuTimestampProfiler, HardwareExecutionLabel, PassTimingSample, ProfilerSummary,
@@ -39,8 +60,20 @@ pub use profiler::{
     to_pathtrace_timing_sample,
 };
 pub use restir::{DecorrelationConfig, ReconnectionMode, RestirPtEnhancedConfig};
+pub use swarm_compute::{
+    DEFAULT_SWARM_BATCH_SIZE, SWARM_RENDER_GRAPH_LABELS, SwarmBatchResult, SwarmBatchSummary,
+    SwarmComputeTelemetry, batch_process_swarm_instances, sync_swarm_compute_telemetry_system,
+};
 pub use upscaler::{
     ActiveUpscalerKind, UpscalerBridgeConfig, reconstruct_with_bridge, select_upscaler_for_platform,
+};
+pub use visual_fidelity::{
+    CLOTH_SUBSTEP_HZ, GemOpticalUniforms, MAX_DRIP_PHASE_VELOCITY, MAX_EXPOSURE_EV,
+    MAX_FIDELITY_DT_SECS, MAX_FOG_DENSITY, MAX_GI_BOUNCE_BUDGET, MAX_SKINDENTATION_DEPTH_MM,
+    MAX_THUNDER_DISTANCE_M, MIN_EXPOSURE_EV, PmxRigVisualUniforms, SPEED_OF_SOUND_MPS,
+    SolariFrameHints, VisualFidelityCoordinatorPlugin, VisualFidelityFrameUniforms,
+    VisualFidelityInput, WeatherWetnessUniforms, project_commander_frame_optics,
+    update_visual_fidelity_uniforms_system,
 };
 
 /// Typed errors emitted by render-graph compilation, GPU arena snapshots, and profiling.

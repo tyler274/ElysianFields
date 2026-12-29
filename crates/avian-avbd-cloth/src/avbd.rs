@@ -19,6 +19,28 @@ use crate::ogc::{OgcConfig, OgcObstacle};
 
 const MIN_EDGE_LEN: f64 = 1e-9;
 const MIN_HESSIAN_DIAG: f64 = 1e-12;
+/// Maximum vertex count permitted by [`AvbdSolver::grid_panel`].
+pub const MAX_CLOTH_GRID_VERTICES: usize = 65_536;
+/// Maximum primal/dual iterations permitted per [`AvbdSolver::step`].
+pub const MAX_AVBD_ITERATIONS: u32 = 256;
+
+#[inline]
+fn sanitize_nonneg_f32(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+#[inline]
+fn sanitize_range_f32(value: f32, lo: f32, hi: f32, fallback: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(lo, hi)
+    } else {
+        fallback
+    }
+}
 
 /// Classification for distance constraints affecting default penalty ramping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,7 +107,7 @@ impl DistanceConstraint {
         stiffness: f32,
         kind: DistanceConstraintKind,
     ) -> Self {
-        let clamped_stiffness = stiffness.max(0.0);
+        let clamped_stiffness = sanitize_nonneg_f32(stiffness);
         let init_penalty = match kind {
             DistanceConstraintKind::ClothStretch => f64::from(clamped_stiffness),
             DistanceConstraintKind::InextensibleStrap => {
@@ -95,7 +117,7 @@ impl DistanceConstraint {
         Self {
             a,
             b,
-            rest_length: rest_length.max(0.0),
+            rest_length: sanitize_nonneg_f32(rest_length),
             stiffness: clamped_stiffness,
             kind,
             lambda: 0.0,
@@ -133,13 +155,18 @@ impl DihedralBendConstraint {
     /// Constructs a dihedral bending constraint across triangles `(a, b, c)` and `(b, a, d)`.
     #[must_use]
     pub fn new(a: usize, b: usize, c: usize, d: usize, rest_angle: f32, stiffness: f32) -> Self {
-        let clamped = stiffness.max(0.0);
+        let clamped = sanitize_nonneg_f32(stiffness);
+        let safe_angle = if rest_angle.is_finite() {
+            rest_angle
+        } else {
+            0.0
+        };
         Self {
             a,
             b,
             c,
             d,
-            rest_angle,
+            rest_angle: safe_angle,
             stiffness: clamped,
             lambda: 0.0,
             penalty: f64::from(clamped),
@@ -181,7 +208,7 @@ impl PinConstraint {
     /// Creates an augmented Lagrangian compliant/ultra-stiff anchor pin.
     #[must_use]
     pub fn al_pin(vertex: usize, target: Vec3, stiffness: f32) -> Self {
-        let clamped = stiffness.max(0.0);
+        let clamped = sanitize_nonneg_f32(stiffness);
         Self {
             vertex,
             target,
@@ -480,14 +507,40 @@ impl AvbdSolver {
                 reason: "must each be at least 2".to_owned(),
             });
         }
+        let vertex_count = cols
+            .checked_mul(rows)
+            .ok_or_else(|| AvbdError::InvalidParameter {
+                name: "cols/rows",
+                reason: "vertex count overflows usize".to_owned(),
+            })?;
+        if vertex_count > MAX_CLOTH_GRID_VERTICES {
+            return Err(AvbdError::InvalidParameter {
+                name: "cols/rows",
+                reason: format!(
+                    "vertex count {vertex_count} exceeds cap {MAX_CLOTH_GRID_VERTICES}"
+                ),
+            });
+        }
         if !spacing.is_finite() || spacing <= 0.0 {
             return Err(AvbdError::InvalidParameter {
                 name: "spacing",
                 reason: "must be finite and positive".to_owned(),
             });
         }
+        if !stretch_stiffness.is_finite() || stretch_stiffness < 0.0 {
+            return Err(AvbdError::InvalidParameter {
+                name: "stretch_stiffness",
+                reason: "must be finite and non-negative".to_owned(),
+            });
+        }
+        if !bend_stiffness.is_finite() || bend_stiffness < 0.0 {
+            return Err(AvbdError::InvalidParameter {
+                name: "bend_stiffness",
+                reason: "must be finite and non-negative".to_owned(),
+            });
+        }
 
-        let mut positions = Vec::with_capacity(cols * rows);
+        let mut positions = Vec::with_capacity(vertex_count);
         for r in 0..rows {
             for c in 0..cols {
                 positions.push(origin + Vec3::new(c as f32 * spacing, -(r as f32) * spacing, 0.0));
@@ -656,14 +709,40 @@ impl AvbdSolver {
         }
 
         let n = self.positions.len();
+        let dt = dt.clamp(1.0e-5, 0.25);
         let h = f64::from(dt);
         let h2 = h * h;
         let inv_h2 = 1.0 / h2;
-        let gamma = f64::from(self.params.warm_start_gamma.clamp(0.0, 1.0));
-        let min_penalty = f64::from(self.params.min_penalty.max(0.0));
-        let beta = f64::from(self.params.penalty_ramp_beta.max(0.0));
-        let contact_k = f64::from(self.params.contact_stiffness.max(0.0));
-        let max_step = f64::from(self.params.max_newton_step.max(1e-5));
+        let gamma = f64::from(sanitize_range_f32(
+            self.params.warm_start_gamma,
+            0.0,
+            1.0,
+            0.99,
+        ));
+        let min_penalty = f64::from(sanitize_range_f32(
+            self.params.min_penalty,
+            0.0,
+            1.0e12,
+            1.0,
+        ));
+        let beta = f64::from(sanitize_range_f32(
+            self.params.penalty_ramp_beta,
+            0.0,
+            1.0e12,
+            0.0,
+        ));
+        let contact_k = f64::from(sanitize_range_f32(
+            self.params.contact_stiffness,
+            0.0,
+            1.0e12,
+            0.0,
+        ));
+        let max_step = f64::from(sanitize_range_f32(
+            self.params.max_newton_step,
+            1.0e-5,
+            10.0,
+            0.25,
+        ));
 
         // 1. Snapshot previous positions & compute inertial targets y_i.
         self.prev_positions.copy_from_slice(&self.positions);
@@ -671,18 +750,35 @@ impl AvbdSolver {
         for (i, target) in inertial.iter_mut().enumerate().take(n) {
             let p = self.prev_positions[i];
             let v = self.velocities[i];
-            let m = f64::from(self.masses[i].max(0.0));
-            let f_ext = self.external_forces[i];
-            let a = if m > 0.0 {
-                self.params.gravity + f_ext / (m as f32)
+            let m = f64::from(sanitize_nonneg_f32(self.masses[i]));
+            let f_ext = if self.external_forces[i].is_finite() {
+                self.external_forces[i]
             } else {
                 Vec3::ZERO
             };
-            *target = [
+            let gravity = if self.params.gravity.is_finite() {
+                self.params.gravity
+            } else {
+                Vec3::ZERO
+            };
+            let a = if m > 0.0 {
+                gravity + f_ext / (m as f32)
+            } else {
+                Vec3::ZERO
+            };
+            let cand_target = [
                 f64::from(p.x) + h * f64::from(v.x) + h2 * f64::from(a.x),
                 f64::from(p.y) + h * f64::from(v.y) + h2 * f64::from(a.y),
                 f64::from(p.z) + h * f64::from(v.z) + h2 * f64::from(a.z),
             ];
+            *target = if cand_target[0].is_finite()
+                && cand_target[1].is_finite()
+                && cand_target[2].is_finite()
+            {
+                cand_target
+            } else {
+                [f64::from(p.x), f64::from(p.y), f64::from(p.z)]
+            };
             if self.hard_pinned[i] {
                 if let Some(&pin_idx) = self.pin_incident[i]
                     .iter()
@@ -693,7 +789,10 @@ impl AvbdSolver {
                 }
             } else if m > 0.0 {
                 // Warm-start vertex prediction along inertial target.
-                self.positions[i] = Vec3::new(target[0] as f32, target[1] as f32, target[2] as f32);
+                let pred = Vec3::new(target[0] as f32, target[1] as f32, target[2] as f32);
+                if pred.is_finite() {
+                    self.positions[i] = pred;
+                }
             }
         }
 
@@ -734,7 +833,7 @@ impl AvbdSolver {
         // 3. Primal colored block-coordinate descent sweeps, followed by the
         //    outer augmented Lagrangian dual multiplier & penalty ramp update
         //    (prevents dual over-integration on extreme stiffness ratios such as 1e7).
-        let iterations = self.params.iterations.max(1);
+        let iterations = self.params.iterations.clamp(1, MAX_AVBD_ITERATIONS);
         for _iter in 0..iterations {
             for bucket in &self.coloring.buckets {
                 for &vi in bucket {
@@ -844,7 +943,8 @@ impl AvbdSolver {
                                     f64::from(contact.normal.z),
                                 ];
                                 let pen = f64::from(contact.signed_distance); // negative
-                                let eff_k = contact_k * f64::from(cfg.barrier_weight.max(0.0));
+                                let eff_k =
+                                    contact_k * f64::from(sanitize_nonneg_f32(cfg.barrier_weight));
                                 let f_n = eff_k * pen; // negative along n -> pushes outward
                                 g[0] += f_n * nrm[0];
                                 g[1] += f_n * nrm[1];
@@ -877,14 +977,16 @@ impl AvbdSolver {
         for c in &mut self.distance_constraints {
             let d = sub(x_f64[c.a], x_f64[c.b]);
             let residual = vec_len(d) - f64::from(c.rest_length);
-            let rho = (0.25 * c.penalty).min(dual_step_cap);
-            c.lambda = (rho * residual + c.lambda).clamp(-c.force_limit, c.force_limit);
-            let k_target = f64::from(c.stiffness);
-            let ramp = match c.kind {
-                DistanceConstraintKind::ClothStretch => beta * 0.1 * residual.abs(),
-                DistanceConstraintKind::InextensibleStrap => beta * residual.abs().max(1e-3),
-            };
-            c.penalty = (c.penalty + ramp).min(k_target);
+            if residual.is_finite() {
+                let rho = (0.25 * c.penalty).min(dual_step_cap);
+                c.lambda = (rho * residual + c.lambda).clamp(-c.force_limit, c.force_limit);
+                let k_target = f64::from(c.stiffness);
+                let ramp = match c.kind {
+                    DistanceConstraintKind::ClothStretch => beta * 0.1 * residual.abs(),
+                    DistanceConstraintKind::InextensibleStrap => beta * residual.abs().max(1e-3),
+                };
+                c.penalty = (c.penalty + ramp).min(k_target);
+            }
         }
         let dihedral_dual_cap = 2.0_f64;
         for c in &mut self.dihedral_constraints {
@@ -892,11 +994,13 @@ impl AvbdSolver {
                 compute_dihedral_angle_and_grads(x_f64[c.a], x_f64[c.b], x_f64[c.c], x_f64[c.d])
             {
                 let residual = wrap_angle(angle - f64::from(c.rest_angle));
-                let rho = (0.5 * c.penalty).min(dihedral_dual_cap);
-                let max_torque = f64::from(c.stiffness) * std::f64::consts::PI;
-                c.lambda = (c.lambda + rho * residual).clamp(-max_torque, max_torque);
-                let k_target = f64::from(c.stiffness);
-                c.penalty = (c.penalty + beta * 0.05 * residual.abs()).min(k_target);
+                if residual.is_finite() {
+                    let rho = (0.5 * c.penalty).min(dihedral_dual_cap);
+                    let max_torque = f64::from(c.stiffness) * std::f64::consts::PI;
+                    c.lambda = (c.lambda + rho * residual).clamp(-max_torque, max_torque);
+                    let k_target = f64::from(c.stiffness);
+                    c.penalty = (c.penalty + beta * 0.05 * residual.abs()).min(k_target);
+                }
             }
         }
         for p in &mut self.pin_constraints {
@@ -932,12 +1036,16 @@ impl AvbdSolver {
                 let candidate = Vec3::new(pos_f64[0] as f32, pos_f64[1] as f32, pos_f64[2] as f32);
                 if candidate.is_finite() {
                     self.positions[i] = candidate;
+                } else if self.prev_positions[i].is_finite() {
+                    self.positions[i] = self.prev_positions[i];
+                } else {
+                    self.positions[i] = Vec3::ZERO;
                 }
             }
         }
 
         // 4. Implicit velocity update with exponential damping.
-        let damp = (-self.params.velocity_damping.max(0.0) * dt).exp();
+        let damp = (-sanitize_range_f32(self.params.velocity_damping, 0.0, 100.0, 0.5) * dt).exp();
         for i in 0..n {
             if self.hard_pinned[i] || self.masses[i] <= 0.0 {
                 self.velocities[i] = Vec3::ZERO;
@@ -956,7 +1064,7 @@ impl AvbdSolver {
         if !dt.is_finite() || dt <= 0.0 {
             return;
         }
-        let damp = (-self.params.velocity_damping.max(0.0) * dt).exp();
+        let damp = (-sanitize_range_f32(self.params.velocity_damping, 0.0, 100.0, 0.5) * dt).exp();
         for i in 0..self.positions.len() {
             if self.hard_pinned[i] || self.masses[i] <= 0.0 {
                 self.velocities[i] = Vec3::ZERO;
@@ -1073,6 +1181,9 @@ fn add_outer_product(h: &mut [[f64; 3]; 3], scale: f64, g: [f64; 3]) {
 
 #[inline]
 fn wrap_angle(angle: f64) -> f64 {
+    if !angle.is_finite() {
+        return 0.0;
+    }
     let pi = std::f64::consts::PI;
     let two_pi = std::f64::consts::TAU;
     let mut a = (angle + pi) % two_pi;

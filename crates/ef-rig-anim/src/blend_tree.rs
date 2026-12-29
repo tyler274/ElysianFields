@@ -89,14 +89,24 @@ pub enum BlendTreeNode {
     },
 }
 
+/// Hard recursion ceiling enforced when evaluating nested [`BlendTreeNode`] trees.
+pub const MAX_BLEND_TREE_DEPTH: usize = 32;
+
 /// Evaluates a [`BlendTreeNode`] hierarchy into a single deterministic [`PoseFrame`].
 #[must_use]
 pub fn evaluate_blend_tree(node: &BlendTreeNode) -> PoseFrame {
+    evaluate_blend_tree_bounded(node, 0)
+}
+
+fn evaluate_blend_tree_bounded(node: &BlendTreeNode, depth: usize) -> PoseFrame {
+    if depth >= MAX_BLEND_TREE_DEPTH {
+        return PoseFrame::new();
+    }
     match node {
         BlendTreeNode::ClipSample { clip, time_secs } => sample_clip(clip, *time_secs),
         BlendTreeNode::Lerp1D { a, b, alpha } => {
-            let fa = evaluate_blend_tree(a);
-            let fb = evaluate_blend_tree(b);
+            let fa = evaluate_blend_tree_bounded(a, depth + 1);
+            let fb = evaluate_blend_tree_bounded(b, depth + 1);
             let t = clamp01(*alpha);
             let mut keys = BTreeSet::new();
             keys.extend(fa.poses.keys().copied());
@@ -119,8 +129,8 @@ pub fn evaluate_blend_tree(node: &BlendTreeNode) -> PoseFrame {
             overlay,
             weight,
         } => {
-            let f_base = evaluate_blend_tree(base);
-            let f_overlay = evaluate_blend_tree(overlay);
+            let f_base = evaluate_blend_tree_bounded(base, depth + 1);
+            let f_overlay = evaluate_blend_tree_bounded(overlay, depth + 1);
             let w = clamp01(*weight);
 
             let mut poses = f_base.poses;
@@ -166,7 +176,12 @@ pub fn extract_cloth_collider_capsules(
     skeleton: &HumanoidSkeleton,
     world_poses: &BTreeMap<HumanoidBone, TransformPose>,
 ) -> Vec<BodyColliderCapsule> {
-    let unit = skeleton.proportions().total_height.max(0.1);
+    let raw_height = skeleton.proportions().total_height;
+    let unit = if raw_height.is_finite() {
+        raw_height.max(0.1)
+    } else {
+        1.0
+    };
     let mut capsules = Vec::with_capacity(8);
 
     let push_segment = |out: &mut Vec<BodyColliderCapsule>,
