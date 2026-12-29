@@ -2,6 +2,8 @@
 //! rejection, Boss Phase 2 transformations, hitstop/particle budgets, FNV-1a replay digests,
 //! and guaranteed `0 ms` instant tactical skip parity.
 
+#![forbid(unsafe_code)]
+
 use ef_holo_summon_director::{
     AEON_EPIPHANY_STINGER_ID, AnimClipHook, BOSS_PHASE_TWO_STINGER_ID, BoardSnapshot,
     BossPhase2Transition, CameraKeyframe, CameraRailSpline, CameraSafeZone, CompiledHoloSummon,
@@ -736,4 +738,59 @@ fn empty_identifiers_and_timestamp_past_end_are_rejected() {
         validate_holo_summon(&past_end),
         Err(HoloSummonError::TimestampPastEnd { .. })
     ));
+}
+
+#[test]
+fn deterministic_snapshot_and_ascii_safe_labels_and_errors() {
+    let json1 = run_holo_summon_director_showcase_json();
+    let json2 = run_holo_summon_director_showcase_json();
+    assert_eq!(json1, json2);
+    assert!(json1.is_ascii(), "showcase JSON must be strictly ASCII");
+
+    let report: ef_holo_summon_director::HoloSummonDirectorReport =
+        serde_json::from_str(&json1).expect("parse showcase report");
+    assert_eq!(report.total_entries, 15);
+    assert_eq!(report.tier_count, 5);
+    assert_eq!(report.pace_mode_count, 3);
+    assert!(report.all_invariants_passed);
+    assert_eq!(
+        report.suite_digest,
+        run_holo_summon_director_showcase().suite_digest
+    );
+
+    for tier in SummonTier::ALL {
+        assert!(tier.label().is_ascii());
+    }
+    for pace in PaceMode::ALL {
+        assert!(pace.label().is_ascii());
+    }
+    for slot in StageSlotHook::ALL {
+        assert!(slot.label().is_ascii());
+    }
+
+    let zone = default_zone();
+    let compiled = compile_holo_summon(
+        &SummonRequest::canonical(
+            "ascii_check",
+            "cocolia",
+            777,
+            SummonTier::BossPhase2,
+            PaceMode::Cinematic,
+            StageSlotHook::Upstage,
+        ),
+        &zone,
+    )
+    .expect("compile boss phase 2");
+    for kf in &compiled.keyframes {
+        assert!(
+            kf.label.is_ascii(),
+            "keyframe label not ASCII: {}",
+            kf.label
+        );
+    }
+    let compiled_json = serde_json::to_string(&compiled).expect("serialize compiled summon");
+    assert!(
+        compiled_json.is_ascii(),
+        "compiled summon JSON must be strictly ASCII"
+    );
 }

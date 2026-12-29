@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::BridgeError;
 
-/// Exact byte size of [`HosieryUniformBlock`] (3 × 16-byte uniform vectors).
+/// Exact byte size of [`HosieryUniformBlock`] (3 x 16-byte uniform vectors).
 pub const HOSIERY_UNIFORM_BLOCK_SIZE: usize = 48;
 
 /// Deterministic `#[repr(C)]` 16-byte-aligned uniform parameter block consumed by
@@ -21,7 +21,7 @@ pub struct HosieryUniformBlock {
     pub denier: f32,
     /// Anisotropic highlight elongation ratio in `[0.0, 1.0]`.
     pub anisotropic_ratio: f32,
-    /// Effective anti-moiré band-limiting filter strength in `[0.0, 1.0]`.
+    /// Effective anti-moire band-limiting filter strength in `[0.0, 1.0]`.
     pub moire_filter_strength: f32,
     /// Positive texture mip-bias in EV stops suppressing Nyquist aliasing.
     pub mip_bias_ev: f32,
@@ -103,9 +103,15 @@ pub fn build_hosiery_uniform_block(
         pad_align: [0, 0],
     };
 
-    if !block.mip_bias_ev.is_finite() || !block.moire_filter_strength.is_finite() {
+    if !block.denier.is_finite()
+        || !block.anisotropic_ratio.is_finite()
+        || !block.mip_bias_ev.is_finite()
+        || !block.moire_filter_strength.is_finite()
+        || !block.fresnel_f0.is_finite()
+        || !block.transmission_rgb.iter().all(|c| c.is_finite())
+    {
         return Err(BridgeError::InvalidHosieryUniform(
-            "computed filter strength or mip bias must be finite",
+            "uniform block fields must be finite",
         ));
     }
 

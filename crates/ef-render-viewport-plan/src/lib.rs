@@ -1,4 +1,4 @@
-//! Headless multi-platform viewport render-graph planner with an anti-moiré
+//! Headless multi-platform viewport render-graph planner with an anti-moire
 //! anisotropic stockings/fishnets optical specification, DAG validation, and
 //! strict frame-time/VRAM budget enforcement across Desktop RT, Mobile hybrid RT,
 //! and browser WebGPU PBR targets.
@@ -7,9 +7,14 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod frame_graph;
 pub mod hosiery_pass;
 pub mod resolution_scale_and_pass_budget_bounds;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::RenderViewportPlanBevyPlugin;
 
 use ef_bevy_table_3d::DEFAULT_CLARITY_TRANSITION_SECS;
 use ef_cloth_hair_sim::validate_hosiery_shader;
@@ -63,9 +68,9 @@ pub enum ViewportPlanError {
         /// Maximum allowed energy limit.
         limit: f32,
     },
-    /// Anti-moiré filter strength fell below the Nyquist floor for the projected coverage.
+    /// Anti-moire filter strength fell below the Nyquist floor for the projected coverage.
     #[error(
-        "insufficient anti-moiré filtering for {weave} at {coverage_px:.2}px: observed {observed:.2} < required {required:.2}"
+        "insufficient anti-moire filtering for {weave} at {coverage_px:.2}px: observed {observed:.2} < required {required:.2}"
     )]
     InsufficientMoireFiltering {
         /// Weave family identifier.
@@ -74,7 +79,7 @@ pub enum ViewportPlanError {
         coverage_px: f32,
         /// Observed filter strength.
         observed: f32,
-        /// Required anti-moiré floor.
+        /// Required anti-moire floor.
         required: f32,
     },
 }

@@ -139,10 +139,13 @@ pub fn update_reservoir(reservoir: &mut Reservoir, sample: PathSample, rng: &mut
     let mut replaced = false;
 
     if weight > 0.0 {
-        reservoir.weight_sum += weight;
-        if reservoir.selected.is_none() || (rng.next_f32() * reservoir.weight_sum) < weight {
-            reservoir.selected = Some(sample);
-            replaced = true;
+        let next_sum = reservoir.weight_sum + weight;
+        if next_sum.is_finite() {
+            reservoir.weight_sum = next_sum;
+            if reservoir.selected.is_none() || (rng.next_f32() * reservoir.weight_sum) < weight {
+                reservoir.selected = Some(sample);
+                replaced = true;
+            }
         }
     }
 
@@ -187,10 +190,13 @@ pub fn merge_reservoirs(
     if src_weight > 0.0
         && let Some(sample) = src.selected
     {
-        dst.weight_sum += src_weight;
-        if dst.selected.is_none() || (rng.next_f32() * dst.weight_sum) < src_weight {
-            dst.selected = Some(sample);
-            replaced = true;
+        let next_sum = dst.weight_sum + src_weight;
+        if next_sum.is_finite() {
+            dst.weight_sum = next_sum;
+            if dst.selected.is_none() || (rng.next_f32() * dst.weight_sum) < src_weight {
+                dst.selected = Some(sample);
+                replaced = true;
+            }
         }
     }
 
@@ -365,7 +371,15 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 fn clamp_firefly(rgb: [f32; 3]) -> [f32; 3] {
     let lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-    if lum > NRC_FIREFLY_CLAMP {
+    if !lum.is_finite() {
+        let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+        if max_c > 0.0 && max_c.is_finite() {
+            let scale = NRC_FIREFLY_CLAMP / max_c;
+            [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale]
+        } else {
+            [NRC_FIREFLY_CLAMP; 3]
+        }
+    } else if lum > NRC_FIREFLY_CLAMP {
         let scale = NRC_FIREFLY_CLAMP / lum;
         [rgb[0] * scale, rgb[1] * scale, rgb[2] * scale]
     } else {

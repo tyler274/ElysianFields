@@ -52,7 +52,10 @@ impl NormalizedRect {
     /// Center point in basis points.
     #[must_use]
     pub const fn center(&self) -> (u32, u32) {
-        (self.x + self.width / 2, self.y + self.height / 2)
+        (
+            self.x.saturating_add(self.width / 2),
+            self.y.saturating_add(self.height / 2),
+        )
     }
 
     /// Returns `true` when width/height are positive and edges stay within `[0, 10_000]`.

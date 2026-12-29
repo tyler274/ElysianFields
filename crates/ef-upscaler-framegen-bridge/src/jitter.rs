@@ -63,8 +63,18 @@ impl JitterSequence {
     /// Fetch the cyclic jitter sample for an arbitrary frame index.
     #[must_use]
     pub fn sample_for_frame(&self, frame_index: u64) -> JitterSample {
-        let idx = (frame_index % u64::from(self.phase_count)) as usize;
-        self.samples[idx]
+        if self.samples.is_empty() {
+            return JitterSample {
+                phase_index: 0,
+                render_offset_px: [0.0, 0.0],
+                scaled_offset_px: [0.0, 0.0],
+                render_to_display_ratio: 1.0,
+            };
+        }
+        let sample_len = u64::try_from(self.samples.len()).unwrap_or(u64::MAX);
+        let modulus = u64::from(self.phase_count).min(sample_len).max(1);
+        let idx = usize::try_from(frame_index % modulus).unwrap_or(0);
+        self.samples.get(idx).copied().unwrap_or(self.samples[0])
     }
 }
 
@@ -118,7 +128,7 @@ impl ReactiveMaskFlags {
     pub const ALPHA_TRANSPARENCY: Self = Self(1 << 0);
     /// Sheer nylon / denier hosiery grazing edge protection.
     pub const HOSIERY_SHEER_EDGE: Self = Self(1 << 1);
-    /// Open diamond fishnet lattice prone to temporal moiré shimmer.
+    /// Open diamond fishnet lattice prone to temporal moire shimmer.
     pub const FISHNET_OPEN_LATTICE: Self = Self(1 << 2);
     /// Scalloped lace trim requiring elevated band-limiting and clamping.
     pub const LACE_TRIM_EDGE: Self = Self(1 << 3);
@@ -173,7 +183,7 @@ pub struct ReactiveMaskDirective {
     pub reactive_weight: f32,
     /// Transparency composition weight in `[0.0, 1.0]`.
     pub transparency_composition: f32,
-    /// Positive anti-moiré mip-bias (EV stops) synced with `ef-render-viewport-plan`.
+    /// Positive anti-moire mip-bias (EV stops) synced with `ef-render-viewport-plan`.
     pub hosiery_mip_bias_ev: f32,
     /// Whether temporal history clamping must be strictly tightened this frame.
     pub force_history_clamp: bool,
@@ -278,7 +288,11 @@ pub fn build_reactive_mask_directive(
         flags,
         reactive_weight: reactive_weight.clamp(0.0, 1.0),
         transparency_composition: transparency_composition.clamp(0.0, 1.0),
-        hosiery_mip_bias_ev: hosiery_mip_bias_ev.max(0.0),
+        hosiery_mip_bias_ev: if hosiery_mip_bias_ev.is_finite() {
+            hosiery_mip_bias_ev.max(0.0)
+        } else {
+            0.0
+        },
         force_history_clamp,
         hosiery_weave: weave,
     })
@@ -357,10 +371,20 @@ pub fn resolve_restir_policy(
 
 /// Validate a caller-constructed ReSTIR policy against the G32 Solari invariants.
 pub fn validate_restir_policy(policy: &RestirUpscalerPolicy) -> Result<(), UpscalerError> {
-    if policy.backend == UpscalerBackend::WasmTemporal && policy.restir_enabled {
+    let expects_dlss_rr = policy.backend == UpscalerBackend::DlssRayReconstruction;
+    if policy.dlss_rr_active != expects_dlss_rr {
         return Err(UpscalerError::RestirPolicyConflict {
             backend: policy.backend.label().to_owned(),
-            reason: "ReSTIR is permanently disabled on browser WebGPU/WasmTemporal".to_owned(),
+            reason: "dlss_rr_active flag does not match active upscaler backend".to_owned(),
+        });
+    }
+    if policy.backend == UpscalerBackend::WasmTemporal
+        && (policy.restir_enabled || policy.mode != RestirIntegrationMode::DisabledWebGpu)
+    {
+        return Err(UpscalerError::RestirPolicyConflict {
+            backend: policy.backend.label().to_owned(),
+            reason: "browser WebGPU/WasmTemporal requires DisabledWebGpu with ReSTIR disabled"
+                .to_owned(),
         });
     }
     if policy.mode == RestirIntegrationMode::OffWithDlssRr {
@@ -376,6 +400,18 @@ pub fn validate_restir_policy(policy: &RestirUpscalerPolicy) -> Result<(), Upsca
                 reason: "ReSTIR must remain disabled under OffWithDlssRr".to_owned(),
             });
         }
+    }
+    if policy.mode == RestirIntegrationMode::OptInManyLight && !policy.restir_enabled {
+        return Err(UpscalerError::RestirPolicyConflict {
+            backend: policy.backend.label().to_owned(),
+            reason: "OptInManyLight requires restir_enabled == true".to_owned(),
+        });
+    }
+    if policy.mode == RestirIntegrationMode::OptInNonDlssBackend && expects_dlss_rr {
+        return Err(UpscalerError::RestirPolicyConflict {
+            backend: policy.backend.label().to_owned(),
+            reason: "OptInNonDlssBackend is incompatible with DLSS Ray Reconstruction".to_owned(),
+        });
     }
     if policy.mode == RestirIntegrationMode::DisabledWebGpu && policy.restir_enabled {
         return Err(UpscalerError::RestirPolicyConflict {

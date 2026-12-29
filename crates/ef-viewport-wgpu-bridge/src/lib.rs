@@ -6,8 +6,18 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod descriptors;
 pub mod hosiery_uniforms;
+pub mod surface_and_frame_pacing_bounds;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    SelectViewportTargetCommand, SetHosieryWeaveCommand, ViewportPassDescriptorResource,
+    ViewportWgpuBridgeBevyPlugin, ViewportWgpuSystemSet, extract_pass_format_summary,
+    to_bevy_texture_format,
+};
 
 use ef_render_viewport_plan::{
     HosieryWeaveKind, ViewportPlanError, plan_all_platform_viewports_showcase,
@@ -22,6 +32,13 @@ pub use descriptors::{
 };
 pub use hosiery_uniforms::{
     HOSIERY_UNIFORM_BLOCK_SIZE, HosieryUniformBlock, build_hosiery_uniform_block, weave_mode_id,
+};
+pub use surface_and_frame_pacing_bounds::{
+    DEFAULT_TARGET_FPS, MAX_SURFACE_DIM, MAX_TARGET_FPS, MICROS_PER_SECOND, MIN_SURFACE_DIM,
+    MIN_TARGET_FPS, SurfacePacingBoundsError, VIEWPORT_WGPU_BOUNDS_KANI_HARNESS_COUNT,
+    checked_surface_pixel_count_pure, clamp_surface_dim_pure, clamp_surface_size_pure,
+    clamp_target_fps_pure, frame_budget_us_for_fps_pure, is_frame_within_pacing_budget_pure,
+    validate_surface_size_pure,
 };
 
 /// Typed errors emitted by descriptor validation and shader uniform packing.

@@ -5,11 +5,20 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod error;
 pub mod framegen;
 pub mod jitter;
 pub mod report;
 pub mod streamline_dlss5;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    AdvanceUpscalerFrameCommand, UpdateUpscalerConfigCommand, UpscalerCameraTag,
+    UpscalerFramegenBevyPlugin, UpscalerFramegenConfigResource, UpscalerFramegenSystemSet,
+    build_temporal_camera_usages, recommended_temporal_msaa,
+};
 
 pub use backend::{
     BackendCapabilities, CapabilityFlags, CapabilityMatrixEntry, GpuVendor, MAX_DIMENSION_PX,

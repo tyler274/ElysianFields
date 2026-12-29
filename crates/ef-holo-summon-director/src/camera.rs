@@ -726,6 +726,18 @@ impl CameraRailSpline {
             #[allow(clippy::cast_precision_loss)]
             let u = (step as f32) / (DEFAULT_RAIL_AUDIT_SAMPLES as f32);
             let pose = self.sample(u);
+            for (axis, v) in pose.look_at.into_iter().enumerate() {
+                if !v.is_finite() {
+                    return Err(HoloSummonError::NonFiniteParameter {
+                        index: step,
+                        field: match axis {
+                            0 => "sampled_look_at.x",
+                            1 => "sampled_look_at.y",
+                            _ => "sampled_look_at.z",
+                        },
+                    });
+                }
+            }
             if pose.position[1] < min_y {
                 min_y = pose.position[1];
             }

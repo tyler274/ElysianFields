@@ -11,7 +11,7 @@ pub enum UpscalerBackendKind {
     Fsr34,
     /// AI super resolution and low-latency frame sync.
     XeSs2,
-    /// Universal open variance-guided spatiotemporal à-trous denoiser.
+    /// Universal open variance-guided spatiotemporal a-trous denoiser.
     OpenSvgf,
 }
 
@@ -269,7 +269,12 @@ fn reconstruct_deterministic(
 
     let diffuse_reconstructed = (g.diffuse_luminance * diffuse_scale).max(0.0);
     let specular_reconstructed = (g.specular_luminance * specular_scale).max(0.0);
-    let combined_luminance = (diffuse_reconstructed + specular_reconstructed).max(0.0);
+    let combined_raw = diffuse_reconstructed + specular_reconstructed;
+    let combined_luminance = if combined_raw.is_finite() {
+        combined_raw.max(0.0)
+    } else {
+        f32::MAX
+    };
 
     UpscaleResult {
         backend,

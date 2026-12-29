@@ -465,8 +465,8 @@ pub fn render_playmat_svg(
     height: u32,
     reduced_motion: bool,
 ) -> String {
-    let w = width.max(320);
-    let h = height.max(180);
+    let w = width.clamp(320, crate::MAX_SVG_DIM);
+    let h = height.clamp(180, crate::MAX_SVG_DIM);
     let p = escape_xml(&playmat.defs_prefix);
     let id_esc = escape_xml(&playmat.id);
     let title_esc = escape_xml(&playmat.name);

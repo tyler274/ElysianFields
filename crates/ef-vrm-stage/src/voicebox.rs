@@ -8,6 +8,19 @@ use crate::error::StageTheaterError;
 const LOOPBACK_SCHEME: &str = "http";
 const SCHEME_SEPARATOR: &str = "://";
 
+const fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x00AD
+            | 0x061C
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2069
+            | 0xFEFF
+    )
+}
+
 /// Validated plain-HTTP loopback endpoint targeting `127.0.0.1`, `localhost`, or `[::1]`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct VoiceboxEndpoint {
@@ -26,7 +39,13 @@ impl VoiceboxEndpoint {
         let reject = || StageTheaterError::NonLoopbackVoiceboxEndpoint(url.to_owned());
 
         let trimmed = url.trim();
-        if trimmed.is_empty() || trimmed != url || trimmed.contains('\\') {
+        if trimmed.is_empty()
+            || trimmed != url
+            || trimmed.contains('\\')
+            || trimmed
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || is_invisible_format_char(c))
+        {
             return Err(reject());
         }
 
@@ -35,10 +54,7 @@ impl VoiceboxEndpoint {
             .and_then(|rest| rest.strip_prefix(SCHEME_SEPARATOR))
             .ok_or_else(reject)?;
 
-        let authority = after_scheme
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or_default();
+        let authority = after_scheme.split('/').next().unwrap_or_default();
 
         if authority.is_empty() || authority.contains('@') {
             return Err(reject());

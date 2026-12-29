@@ -4,15 +4,26 @@
 //! `reduced_motion` fallbacks, avatar/title loadouts, and commercial compliance
 //! gating for desktop and `wasm32` clients.
 
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod catalog;
 pub mod entitlement_and_foil_budget_bounds;
 pub mod loadout;
 pub mod playmats;
 pub mod sleeves;
 pub mod styles;
+pub mod weather_and_intaglio_showcase;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    BoardPetAnchorMarker, CosmeticsLoadoutResource, CosmeticsPbrMaterials,
+    CosmeticsPlaymatsBevyPlugin, CosmeticsSystemSet, EquipCosmeticEvent, PlaymatSurfaceMarker,
+    SleeveMaterialMarker, TriggerBoardPetFidgetEvent, build_playmat_material,
+    build_sleeve_material, parse_hex_color,
+};
 
 pub use catalog::{
     AvatarDefinition, CosmeticsCatalog, DEFAULT_AVATAR_ID, DEFAULT_BOARD_PET_ID,
@@ -43,6 +54,16 @@ pub use styles::{
     CardStyleSpec, CardStyleTreatment, EffectiveCardStyle, ReducedMotionStyle, default_card_styles,
     render_style_overlay_svg, resolve_effective_style,
 };
+pub use weather_and_intaglio_showcase::{
+    COMMERCIAL_FALLBACK_NARRATOR_UUID, IntaglioSleevePreset, LicenseGateDecision, MAX_WEATHER_BPS,
+    PlaymatWeatherInput, PlaymatWeatherKind, REDUCED_MOTION_FLASH_CAP_BPS, SleeveOpticalTier,
+    WeatherIntaglioShowcaseReport, WeatherPlaymatSpec, build_weather_intaglio_showcase,
+    clamp_weather_bps, compute_weather_playmat_spec, default_intaglio_sleeve_presets,
+    evaluate_sleeve_license_gate, is_asset_permitted,
+};
+
+/// Maximum SVG viewport dimension (width or height) permitted by procedural renderers.
+pub const MAX_SVG_DIM: u32 = 8_192;
 
 /// Distribution profile governing commercial asset compliance gates.
 #[derive(
@@ -138,32 +159,14 @@ pub enum CosmeticsError {
     DigestMismatch { expected: u64, computed: u64 },
 }
 
-/// Deterministic 64-bit FNV-1a hash used for catalog, layout, and persistence digests.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
-/// Escapes all five XML special characters (`&`, `<`, `>`, `"`, `'`).
+/// Escapes all five XML special characters (`&`, `<`, `>`, `"`, `'`) while
+/// stripping XML-invalid control chars and invisible/bidi format characters.
 #[must_use]
 pub fn escape_xml(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            other => out.push(other),
-        }
-    }
-    out
+    ef_core::spoiler_norm::escape_xml_safe(input)
 }
 
 /// Returns true if an SVG string references an external network URL or foreign href.
@@ -180,9 +183,16 @@ pub fn contains_external_url(svg: &str) -> bool {
     lower.contains("http://")
         || lower.contains("https://")
         || lower.contains("ftp://")
+        || lower.contains("ws://")
+        || lower.contains("wss://")
+        || lower.contains("data:")
+        || lower.contains("javascript:")
         || lower.contains("@import")
+        || lower.contains("url(//")
         || lower.contains("xlink:href=\"//")
+        || lower.contains("xlink:href='//")
         || lower.contains("href=\"//")
+        || lower.contains("href='//")
 }
 
 /// Static SVG integrity checks reported by [`showcase_cosmetics_playmats`].
@@ -235,7 +245,7 @@ pub fn showcase_cosmetics_playmats() -> CosmeticsPlaymatsShowcase {
         if contains_external_url(&svg) {
             zero_external_urls_ok = false;
         }
-        total_sleeve_svg_bytes += svg.len();
+        total_sleeve_svg_bytes = total_sleeve_svg_bytes.saturating_add(svg.len());
     }
 
     let mut total_playmat_svg_bytes = 0usize;
@@ -244,7 +254,7 @@ pub fn showcase_cosmetics_playmats() -> CosmeticsPlaymatsShowcase {
         if contains_external_url(&svg) {
             zero_external_urls_ok = false;
         }
-        total_playmat_svg_bytes += svg.len();
+        total_playmat_svg_bytes = total_playmat_svg_bytes.saturating_add(svg.len());
     }
 
     let mut total_style_overlay_svg_bytes = 0usize;
@@ -253,7 +263,7 @@ pub fn showcase_cosmetics_playmats() -> CosmeticsPlaymatsShowcase {
         if contains_external_url(&svg) {
             zero_external_urls_ok = false;
         }
-        total_style_overlay_svg_bytes += svg.len();
+        total_style_overlay_svg_bytes = total_style_overlay_svg_bytes.saturating_add(svg.len());
     }
 
     let mut store = PlayerLoadoutStore::new_default(&catalog);

@@ -157,6 +157,12 @@ impl HoloSummonPlayer {
         }
     }
 
+    /// Returns the logical summon identifier for this player.
+    #[must_use]
+    pub fn compiled_summon_id(&self) -> &str {
+        &self.compiled.summon_id
+    }
+
     /// Advances playback by `dt_ms` and returns every newly due cue strictly once.
     pub fn step_ms(&mut self, dt_ms: u64) -> Vec<CueKeyframe> {
         if self.skipped_instantly {
@@ -281,15 +287,33 @@ impl HoloSummonPlayer {
     }
 }
 
+pub(crate) fn is_invisible_or_bidi_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+pub(crate) fn is_blank_or_invisible(s: &str) -> bool {
+    !s.chars()
+        .any(|ch| !ch.is_whitespace() && !ch.is_control() && !is_invisible_or_bidi_char(ch))
+}
+
 /// Compiles, validates safe-zone clearance, audits phase budgets, and seals a [`CompiledHoloSummon`].
 pub fn compile_holo_summon(
     req: &SummonRequest,
     safe_zone: &CameraSafeZone,
 ) -> Result<CompiledHoloSummon> {
-    if req.summon_id.trim().is_empty() {
+    if is_blank_or_invisible(&req.summon_id) {
         return Err(HoloSummonError::EmptyIdentifier { field: "summon_id" });
     }
-    if req.actor_id.trim().is_empty() {
+    if is_blank_or_invisible(&req.actor_id) {
         return Err(HoloSummonError::EmptyIdentifier { field: "actor_id" });
     }
     if req.tier == SummonTier::BossPhase2 && req.boss_phase2.is_none() {
@@ -359,6 +383,7 @@ pub fn compile_holo_summon(
     let budget_audit = audit_budgets(&keyframes, &budget_spec)?;
 
     let final_board = compute_final_board(req);
+    validate_board_finiteness(&final_board)?;
     let final_board_digest = final_board.digest();
 
     let mut compiled = CompiledHoloSummon {
@@ -388,10 +413,10 @@ pub fn compile_holo_summon(
 /// Validates ordering, bounds, skip zero-blocking invariant, safe-zone clearance,
 /// budgets, Boss Phase 2 invariants, finiteness, and both FNV-1a digests.
 pub fn validate_holo_summon(compiled: &CompiledHoloSummon) -> Result<()> {
-    if compiled.summon_id.trim().is_empty() {
+    if is_blank_or_invisible(&compiled.summon_id) {
         return Err(HoloSummonError::EmptyIdentifier { field: "summon_id" });
     }
-    if compiled.actor_id.trim().is_empty() {
+    if is_blank_or_invisible(&compiled.actor_id) {
         return Err(HoloSummonError::EmptyIdentifier { field: "actor_id" });
     }
     if compiled.pace_mode == PaceMode::InstantTacticalSkip
@@ -439,6 +464,7 @@ pub fn validate_holo_summon(compiled: &CompiledHoloSummon) -> Result<()> {
         &compiled.keyframes,
         &TierBudgetSpec::for_tier(compiled.tier),
     )?;
+    validate_board_finiteness(&compiled.final_board)?;
 
     let computed_board = compiled.final_board.digest();
     if computed_board != compiled.final_board_digest {
@@ -504,6 +530,24 @@ pub fn compute_final_board(req: &SummonRequest) -> BoardSnapshot {
     }
     board.card_positions.sort_by_key(|c| c.object_id);
     board
+}
+
+fn validate_board_finiteness(board: &BoardSnapshot) -> Result<()> {
+    for (index, card) in board.card_positions.iter().enumerate() {
+        for (axis, v) in card.position.into_iter().enumerate() {
+            if !v.is_finite() {
+                return Err(HoloSummonError::NonFiniteParameter {
+                    index,
+                    field: match axis {
+                        0 => "card_position.x",
+                        1 => "card_position.y",
+                        _ => "card_position.z",
+                    },
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_track_finiteness(index: usize, track: &CueTrack) -> Result<()> {

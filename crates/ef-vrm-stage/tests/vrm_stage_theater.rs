@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeSet;
 
 use ef_stage3d_core::{
@@ -367,4 +369,117 @@ fn voicebox_cue_request_round_trips_serde_json() {
     let decoded: VoiceboxCueRequest =
         serde_json::from_str(&json).expect("deserialize VoiceboxCueRequest");
     assert_eq!(decoded, req);
+}
+
+#[test]
+fn stage_theater_emits_animation_beat_events_and_stats() {
+    use bevy::prelude::Messages;
+    use ef_vrm_stage::{StageAnimationBeatEvent, StagePlaybackStats};
+
+    let mut app = build_headless_stage_app();
+    {
+        let mut controller = app.world_mut().resource_mut::<StageTheaterController>();
+        controller.load_act(sample_act()).expect("valid act");
+        controller.play();
+    }
+
+    app.update();
+    app.update();
+
+    let stats = app.world().resource::<StagePlaybackStats>();
+    assert_eq!(stats.total_ticks, 2);
+    assert_eq!(stats.total_beats_advanced, 2);
+    assert_eq!(stats.last_cue_id.as_deref(), Some("b1-a1-0002"));
+
+    let messages = app.world().resource::<Messages<StageAnimationBeatEvent>>();
+    let mut cursor = messages.get_cursor();
+    let events: Vec<_> = cursor.read(messages).collect();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].actor_id, "narrator");
+    assert_eq!(events[1].actor_id, "stelle");
+}
+
+#[cfg(feature = "vrm-animation")]
+#[test]
+fn vrm_animation_plugin_binds_animation_player_and_transform() {
+    use ef_vrm_stage::StageActorAnimationDriver;
+
+    let mut app = build_headless_stage_app();
+    {
+        let mut controller = app.world_mut().resource_mut::<StageTheaterController>();
+        controller.load_act(sample_act()).expect("valid act");
+        controller.play();
+    }
+
+    app.update();
+
+    let mut q = app.world_mut().query::<(
+        &StageActorRig,
+        &StageActorAnimationDriver,
+        &bevy::animation::AnimationPlayer,
+        &bevy::transform::components::Transform,
+    )>();
+    let actors: Vec<_> = q.iter(app.world()).collect();
+    assert_eq!(actors.len(), 2);
+
+    let (narrator_rig, narrator_drv, _, narrator_tf) = actors
+        .iter()
+        .find(|(rig, _, _, _)| rig.actor_id == "narrator")
+        .expect("narrator bound");
+    assert!(narrator_drv.animation_player_attached);
+    assert!(narrator_drv.active_clip_name.starts_with("speak_"));
+    assert_eq!(narrator_tf.translation, narrator_rig.world_position);
+}
+
+#[test]
+fn deterministic_snapshot_and_ascii_safe_stage_outputs() {
+    let act = sample_act();
+    let req1 = build_voicebox_cue_request(&act, &act.beats[0]).expect("cue request 1");
+    let req2 = build_voicebox_cue_request(&act, &act.beats[0]).expect("cue request 2");
+    assert_eq!(req1, req2);
+
+    let req_json1 = serde_json::to_string(&req1).expect("serialize cue 1");
+    let req_json2 = serde_json::to_string(&req2).expect("serialize cue 2");
+    assert_eq!(req_json1, req_json2);
+    assert!(
+        req_json1.is_ascii(),
+        "voicebox cue request JSON must be strictly ASCII"
+    );
+
+    let err_commercial = StageTheaterError::CommercialVoiceBlocked {
+        speaker_id: "narrator".to_owned(),
+    };
+    let err_loopback =
+        StageTheaterError::NonLoopbackVoiceboxEndpoint("http://evil.example".to_owned());
+    assert!(err_commercial.to_string().is_ascii());
+    assert!(err_loopback.to_string().is_ascii());
+
+    let mut app_a = build_headless_stage_app();
+    let mut app_b = build_headless_stage_app();
+    for app in [&mut app_a, &mut app_b] {
+        let mut ctrl = app.world_mut().resource_mut::<StageTheaterController>();
+        ctrl.load_act(sample_act()).expect("valid act");
+        ctrl.play();
+        app.update();
+    }
+    let stats_a =
+        serde_json::to_string(app_a.world().resource::<ef_vrm_stage::StagePlaybackStats>())
+            .expect("serialize stats a");
+    let stats_b =
+        serde_json::to_string(app_b.world().resource::<ef_vrm_stage::StagePlaybackStats>())
+            .expect("serialize stats b");
+    assert_eq!(stats_a, stats_b);
+    assert!(
+        stats_a.is_ascii(),
+        "stage stats JSON must be strictly ASCII"
+    );
+
+    let cam_a = app_a.world().resource::<StageCameraRig>();
+    let cam_b = app_b.world().resource::<StageCameraRig>();
+    assert_eq!(cam_a, cam_b);
+    let cam_dbg = format!("{cam_a:?}");
+    assert!(
+        cam_dbg.is_ascii(),
+        "stage camera debug must be strictly ASCII"
+    );
 }

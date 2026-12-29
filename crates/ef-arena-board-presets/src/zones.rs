@@ -343,12 +343,18 @@ impl ZoneBrowserState {
                 command_zone_count: 0,
             });
             match (card.zone, card.visibility) {
-                (BrowsableZone::Graveyard, _) => entry.graveyard_count += 1,
-                (BrowsableZone::Exile, VisibilityState::FaceUp) => entry.exile_face_up_count += 1,
-                (BrowsableZone::Exile, VisibilityState::FaceDown) => {
-                    entry.exile_face_down_count += 1;
+                (BrowsableZone::Graveyard, _) => {
+                    entry.graveyard_count = entry.graveyard_count.saturating_add(1);
                 }
-                (BrowsableZone::CommandZone, _) => entry.command_zone_count += 1,
+                (BrowsableZone::Exile, VisibilityState::FaceUp) => {
+                    entry.exile_face_up_count = entry.exile_face_up_count.saturating_add(1);
+                }
+                (BrowsableZone::Exile, VisibilityState::FaceDown) => {
+                    entry.exile_face_down_count = entry.exile_face_down_count.saturating_add(1);
+                }
+                (BrowsableZone::CommandZone, _) => {
+                    entry.command_zone_count = entry.command_zone_count.saturating_add(1);
+                }
             }
         }
         counts.into_values().collect()
@@ -379,7 +385,7 @@ impl ZoneBrowserState {
             {
                 continue;
             }
-            total_in_zone_for_seat_filter += 1;
+            total_in_zone_for_seat_filter = total_in_zone_for_seat_filter.saturating_add(1);
 
             if matches!(filter.zone, BrowsableZone::Exile) {
                 match (filter.exile_sub_filter, card.visibility) {
@@ -416,7 +422,7 @@ impl ZoneBrowserState {
 
             let view = RedactedZoneCardView::from_entry(card, viewer_seat);
             if view.is_redacted {
-                redacted_count += 1;
+                redacted_count = redacted_count.saturating_add(1);
             }
             match view.visibility {
                 VisibilityState::FaceUp => face_up_items.push(view),

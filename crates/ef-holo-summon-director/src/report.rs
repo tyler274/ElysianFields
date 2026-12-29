@@ -149,7 +149,7 @@ pub fn try_run_holo_summon_director_showcase() -> Result<HoloSummonDirectorRepor
                     && skip_parity_ok;
             }
 
-            total_keyframes += compiled.keyframes.len();
+            total_keyframes = total_keyframes.saturating_add(compiled.keyframes.len());
             entries.push(TierShowcaseEntry {
                 tier,
                 pace_mode,

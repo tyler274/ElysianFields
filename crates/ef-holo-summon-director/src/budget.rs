@@ -233,12 +233,14 @@ impl BossPhase2Transition {
 
     /// Validates transformation invariants against the owning tier's hitstop budget.
     pub fn validate(&self, tier: SummonTier) -> Result<()> {
-        if self.from_form_id.trim().is_empty() || self.to_form_id.trim().is_empty() {
+        if crate::director::is_blank_or_invisible(&self.from_form_id)
+            || crate::director::is_blank_or_invisible(&self.to_form_id)
+        {
             return Err(HoloSummonError::InvalidBossPhase2(
                 "form IDs must not be empty".to_owned(),
             ));
         }
-        if self.from_form_id == self.to_form_id {
+        if self.from_form_id.trim() == self.to_form_id.trim() {
             return Err(HoloSummonError::InvalidBossPhase2(
                 "from_form_id and to_form_id must differ".to_owned(),
             ));
@@ -249,7 +251,7 @@ impl BossPhase2Transition {
                 self.trigger_hp_pct
             )));
         }
-        if self.stinger_id.trim().is_empty() {
+        if crate::director::is_blank_or_invisible(&self.stinger_id) {
             return Err(HoloSummonError::InvalidBossPhase2(
                 "stinger_id must not be empty".to_owned(),
             ));

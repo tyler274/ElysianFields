@@ -97,15 +97,18 @@ fn validate_wgsl_entry(name: &'static str, source: &str) -> Result<(), ShaderVal
         }
     }
 
-    let mut depth: i32 = 0;
+    let mut depth: usize = 0;
     for ch in source.chars() {
         match ch {
-            '{' => depth += 1,
+            '{' => {
+                depth = depth
+                    .checked_add(1)
+                    .ok_or(ShaderValidationError::UnbalancedBraces { name })?;
+            }
             '}' => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err(ShaderValidationError::UnbalancedBraces { name });
-                }
+                depth = depth
+                    .checked_sub(1)
+                    .ok_or(ShaderValidationError::UnbalancedBraces { name })?;
             }
             _ => {}
         }

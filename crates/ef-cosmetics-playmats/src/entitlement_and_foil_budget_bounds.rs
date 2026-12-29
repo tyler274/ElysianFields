@@ -134,16 +134,25 @@ pub const fn has_zero_gameplay_stats_pure(
     power_delta == 0 && toughness_delta == 0 && mana_discount == 0
 }
 
+fn is_clean_cosmetic_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    !id.chars()
+        .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+}
+
 /// Evaluates entitlement, Commercial licensing, and zero pay-to-win invariants.
 ///
 /// # Errors
 ///
-/// Returns [`EntitlementBudgetError`] on empty IDs or any gameplay stat modifier.
+/// Returns [`EntitlementBudgetError`] on empty/unsafe IDs or any gameplay stat modifier.
 pub fn evaluate_cosmetic_entitlement(
     record: &CosmeticEntitlementRecord,
     profile: DistributionProfile,
 ) -> Result<EntitlementGateDecision, EntitlementBudgetError> {
-    if record.item_id.trim().is_empty() || record.fallback_id.trim().is_empty() {
+    if !is_clean_cosmetic_id(&record.item_id) || !is_clean_cosmetic_id(&record.fallback_id) {
         return Err(EntitlementBudgetError::EmptyItemId);
     }
     if !has_zero_gameplay_stats_pure(
