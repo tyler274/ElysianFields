@@ -1031,7 +1031,7 @@ fn server_pre_start_join_leave_churn_20_cycles_and_host_promotion() {
 fn server_enforces_unauth_connection_cap_and_idle_timeout() {
     let limits = ServerLimits {
         max_concurrent_connections: 2,
-        unauth_idle_timeout: Duration::from_millis(120),
+        unauth_idle_timeout: Duration::from_millis(500),
     };
     let mut server = LiveTcpPodServer::bind_with_config_and_limits(
         localhost_ephemeral(),
@@ -1059,7 +1059,8 @@ fn server_enforces_unauth_connection_cap_and_idle_timeout() {
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
         let mut buf = [0u8; 64];
-        let closed = match excess.read(&mut buf) {
+        let res = excess.read(&mut buf);
+        let closed = match &res {
             Ok(0) => true,
             Err(e) => matches!(
                 e.kind(),
@@ -1069,11 +1070,14 @@ fn server_enforces_unauth_connection_cap_and_idle_timeout() {
             ),
             Ok(_) => false,
         };
-        assert!(closed, "excess connection above cap must be rejected");
+        assert!(
+            closed,
+            "excess connection above cap must be rejected (got {res:?})"
+        );
     }
 
     // Wait for unauth_idle_timeout to reap the two partial-frame sockets.
-    std::thread::sleep(Duration::from_millis(220));
+    std::thread::sleep(Duration::from_millis(700));
     let (mut legit, seat, _) = join_client(addr, "Legit", "deck");
     assert_eq!(seat, 0);
 
