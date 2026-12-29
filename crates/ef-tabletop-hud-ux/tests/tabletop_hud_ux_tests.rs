@@ -114,12 +114,12 @@ fn grouping_collapses_1024_tokens_losslessly_into_state_sub_buckets() {
 
     let stack = &grouped.stacks[0];
     assert_eq!(stack.total_count, 1_024);
-    assert_eq!(stack.total_badge, "×1k");
+    assert_eq!(stack.total_badge, "x1k");
     assert_eq!(stack.sub_buckets.len(), 4);
     for bucket in &stack.sub_buckets {
         assert_eq!(bucket.count, 256);
         assert_eq!(bucket.member_ids.len(), 256);
-        assert_eq!(bucket.badge_label, "×256");
+        assert_eq!(bucket.badge_label, "x256");
     }
 
     let expected_ids: Vec<ObjectId> = (1..=1_024).map(ObjectId).collect();

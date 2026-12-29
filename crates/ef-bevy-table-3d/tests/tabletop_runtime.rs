@@ -214,7 +214,7 @@ fn initial_frame_spawns_entities_and_wires_components() {
     assert_eq!(commander.0.path_aura_id.as_deref(), Some("preservation"));
     assert!(commander.1.cloth_hair_lod_active);
     assert!(commander.1.vfx_aura_active);
-    assert_eq!(commander.2.badge_label, "×1");
+    assert_eq!(commander.2.badge_label, "x1");
     assert!((commander.2.current_elevation - 1.0).abs() <= 1.0e-5);
     assert!((commander.2.current_opacity - 1.0).abs() <= 1.0e-5);
 }
