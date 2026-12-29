@@ -484,7 +484,7 @@ pub fn validate_script_graph(graph: &SceneScriptGraph) -> ScriptValidationReport
             let count = data_input_sources
                 .entry((edge.to_node.as_str(), edge.to_port.as_str()))
                 .or_insert(0);
-            *count += 1;
+            *count = count.saturating_add(1);
             if *count > 1 {
                 issues.push(ScriptValidationIssue::new(
                     "multiple_data_sources",
@@ -502,7 +502,8 @@ pub fn validate_script_graph(graph: &SceneScriptGraph) -> ScriptValidationReport
             .entry(edge.from_node.as_str())
             .or_default()
             .push(edge.to_node.as_str());
-        *in_degree.entry(edge.to_node.as_str()).or_insert(0) += 1;
+        let deg_entry = in_degree.entry(edge.to_node.as_str()).or_insert(0);
+        *deg_entry = deg_entry.saturating_add(1);
     }
 
     // Kahn's algorithm with deterministic lexicographical min-heap ordering.
@@ -714,6 +715,7 @@ pub fn evaluate_script_event(
 
     let mut steps = 0usize;
     let mut emitted_this_event: Vec<EmittedAction> = Vec::new();
+    let mut working_flags = state.flags.clone();
 
     loop {
         let next_exec = exec_queue.first().copied();
@@ -736,7 +738,7 @@ pub fn evaluate_script_event(
             (None, None) => break,
         };
 
-        steps += 1;
+        steps = steps.saturating_add(1);
         if steps > state.max_steps {
             return Err(SceneStudioError::StepBudgetExceeded {
                 max_steps: state.max_steps,
@@ -821,7 +823,7 @@ pub fn evaluate_script_event(
             }
             ScriptNodeKind::SetFlag { flag, value } => {
                 if run_exec {
-                    state.flags.insert(flag.clone(), *value);
+                    working_flags.insert(flag.clone(), *value);
                     emitted_this_event.push(EmittedAction::SetFlag {
                         flag: flag.clone(),
                         value: *value,
@@ -878,6 +880,7 @@ pub fn evaluate_script_event(
         }
     }
 
+    state.flags = working_flags;
     state
         .emitted_actions
         .extend(emitted_this_event.iter().cloned());

@@ -11,8 +11,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::state_diff::{
-    DivergenceSeverity, Fnv1a, SplitMix64, StateDivergence, diff_json_values, fnv1a_json_hash,
+    DivergenceSeverity, Fnv1a, SplitMix64, SplitMixModExt, StateDivergence, diff_json_values,
+    fnv1a_json_hash,
 };
+
+/// Hard upper bound on seeds executed by [`run_differential_fuzz`].
+pub const MAX_FUZZ_SEEDS: u32 = 1_024;
+/// Hard upper bound on steps per seed executed by [`run_differential_fuzz`].
+pub const MAX_FUZZ_STEPS_PER_SEED: u32 = 1_024;
+/// Hard upper bound on divergences retained in [`DiffFuzzReport::divergences`].
+pub const MAX_RECORDED_DIVERGENCES: usize = 1_024;
 
 /// Configuration parameters for [`run_differential_fuzz`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +54,7 @@ pub struct DiffFuzzReport {
     pub passed: bool,
     /// First seed that produced a divergence, if any.
     pub first_failure_seed: Option<u64>,
-    /// All collected RFC 6901 divergences (capped at a bounded diagnostic limit? No, full list).
+    /// Recorded RFC 6901 divergences, truncated to [`MAX_RECORDED_DIVERGENCES`].
     pub divergences: Vec<StateDivergence>,
     /// Deterministic FNV-1a fingerprint covering all executed seeds and steps.
     pub fuzz_hash: u64,
@@ -346,12 +354,15 @@ fn adversarial_illegal_action(
 #[must_use]
 pub fn run_differential_fuzz(cfg: &DiffFuzzConfig) -> DiffFuzzReport {
     const ORACLE: &str = "differential_fuzzer";
+    let eff_seeds = cfg.seed_count.min(MAX_FUZZ_SEEDS);
+    let eff_steps = cfg.steps_per_seed.min(MAX_FUZZ_STEPS_PER_SEED);
     let mut divergences = Vec::new();
+    let mut saw_error_divergence = false;
     let mut first_failure_seed = None;
     let mut total_steps = 0u64;
     let mut hasher = Fnv1a::new();
 
-    for seed_idx in 0..cfg.seed_count {
+    for seed_idx in 0..eff_seeds {
         let seed = cfg
             .base_seed
             .wrapping_add(u64::from(seed_idx).wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -361,7 +372,7 @@ pub fn run_differential_fuzz(cfg: &DiffFuzzConfig) -> DiffFuzzReport {
 
         hasher.write_u64(seed);
 
-        for step_idx in 0..cfg.steps_per_seed {
+        for step_idx in 0..eff_steps {
             total_steps = total_steps.saturating_add(1);
             let step = usize::try_from(step_idx).unwrap_or(usize::MAX);
             let seed_div_before = divergences.len();
@@ -469,19 +480,61 @@ pub fn run_differential_fuzz(cfg: &DiffFuzzConfig) -> DiffFuzzReport {
             if first_failure_seed.is_none() && divergences.len() > seed_div_before {
                 first_failure_seed = Some(seed);
             }
+            if divergences
+                .iter()
+                .any(|d| d.severity == DivergenceSeverity::Error)
+            {
+                saw_error_divergence = true;
+            }
+            cap_recorded_divergences(&mut divergences);
         }
     }
 
-    let passed = !divergences
-        .iter()
-        .any(|d| d.severity == DivergenceSeverity::Error);
+    let passed = !saw_error_divergence;
 
     DiffFuzzReport {
-        seeds_run: cfg.seed_count,
+        seeds_run: eff_seeds,
         total_steps,
         passed,
         first_failure_seed,
         divergences,
         fuzz_hash: hasher.finish(),
+    }
+}
+
+fn cap_recorded_divergences(divergences: &mut Vec<StateDivergence>) {
+    if divergences.len() > MAX_RECORDED_DIVERGENCES {
+        divergences.truncate(MAX_RECORDED_DIVERGENCES);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cap_recorded_divergences_truncates_preserving_prefix() {
+        let mut divs: Vec<StateDivergence> = (0..(MAX_RECORDED_DIVERGENCES + 25))
+            .map(|step| StateDivergence {
+                oracle: "cap_test".to_owned(),
+                step,
+                json_path: format!("/items/{step}"),
+                expected: "a".to_owned(),
+                actual: "b".to_owned(),
+                severity: DivergenceSeverity::Error,
+            })
+            .collect();
+
+        cap_recorded_divergences(&mut divs);
+        assert_eq!(divs.len(), MAX_RECORDED_DIVERGENCES);
+        assert_eq!(divs[0].step, 0);
+        assert_eq!(
+            divs[MAX_RECORDED_DIVERGENCES - 1].step,
+            MAX_RECORDED_DIVERGENCES - 1
+        );
+
+        // No-op when already at or below the cap.
+        cap_recorded_divergences(&mut divs);
+        assert_eq!(divs.len(), MAX_RECORDED_DIVERGENCES);
     }
 }

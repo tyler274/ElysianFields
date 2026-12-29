@@ -4,6 +4,8 @@
 //! [`StateDivergence`] tracing, server/client redaction parity verification, and
 //! deterministic SplitMix64 differential fuzzing.
 
+#![forbid(unsafe_code)]
+
 pub mod fuzzer;
 pub mod oracles;
 pub mod privacy_oracles;

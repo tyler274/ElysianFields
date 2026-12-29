@@ -105,6 +105,12 @@ impl CommentaryMarker {
         if self.marker_id.trim().is_empty()
             || self.speaker.trim().is_empty()
             || self.text.trim().is_empty()
+            || self
+                .marker_id
+                .chars()
+                .chain(self.speaker.chars())
+                .chain(self.text.chars())
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
         {
             return Err(ReplayTheaterError::EmptyMarkerText {
                 marker_id: self.marker_id.clone(),
@@ -165,6 +171,12 @@ impl CommentaryTrack {
         if marker.marker_id.trim().is_empty()
             || marker.speaker.trim().is_empty()
             || marker.text.trim().is_empty()
+            || marker
+                .marker_id
+                .chars()
+                .chain(marker.speaker.chars())
+                .chain(marker.text.chars())
+                .any(ef_core::spoiler_norm::is_control_or_invisible_char)
         {
             return Err(ReplayTheaterError::EmptyMarkerText {
                 marker_id: marker.marker_id,

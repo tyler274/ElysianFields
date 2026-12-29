@@ -9,6 +9,7 @@ description = "Headless Bevy 0.20.1 declarative Scene Studio document validator,
 [dependencies]
 bevy = { workspace = true, features = ["std", "async_executor", "bevy_asset", "bevy_color", "bevy_state"] }
 ef-cloth-hair-sim = { workspace = true }
+ef-core = { workspace = true }
 ef-stage3d-core = { workspace = true }
 ef-vfx-summon = { workspace = true }
 serde = { workspace = true }

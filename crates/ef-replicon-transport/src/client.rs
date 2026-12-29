@@ -18,6 +18,7 @@ use crate::framing::{
 use crate::stats::TransportStats;
 
 const READ_CHUNK_BYTES: usize = 8192;
+const MAX_OUTBOUND_BUFFER_BYTES: usize = 1024 * 1024;
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const DIR_INBOUND: u8 = 0;
 const DIR_OUTBOUND: u8 = 1;
@@ -291,6 +292,13 @@ impl TcpClientHandle {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.saturating_add(1);
         let frame = encode_control_frame(seat_id, seq, self.last_recv_seq, msg, max_frame_bytes)?;
+        let next_len = self.write_buf.len().saturating_add(frame.len());
+        if next_len > MAX_OUTBOUND_BUFFER_BYTES {
+            return Err(TransportError::BufferOverflow {
+                actual: next_len,
+                max: MAX_OUTBOUND_BUFFER_BYTES,
+            });
+        }
         self.write_buf.extend_from_slice(&frame);
         Ok(())
     }
@@ -318,6 +326,9 @@ impl TcpClientHandle {
         }
         if self.write_offset >= self.write_buf.len() {
             self.write_buf.clear();
+            self.write_offset = 0;
+        } else if self.write_offset > 0 && self.write_offset >= self.write_buf.len() / 2 {
+            self.write_buf.drain(..self.write_offset);
             self.write_offset = 0;
         }
         if let Some(reason) = disconnect_reason {
@@ -627,6 +638,16 @@ fn client_send_packets(
                 cfg.max_frame_bytes,
             ) {
                 Ok(frame) => {
+                    let next_len = handle.write_buf.len().saturating_add(frame.len());
+                    if next_len > MAX_OUTBOUND_BUFFER_BYTES {
+                        let err = TransportError::BufferOverflow {
+                            actual: next_len,
+                            max: MAX_OUTBOUND_BUFFER_BYTES,
+                        };
+                        record_client_reject_stats(&mut stats, &err);
+                        handle.teardown(err.to_string());
+                        return;
+                    }
                     stats.frames_sent = stats.frames_sent.saturating_add(1);
                     stats.bytes_sent = stats.bytes_sent.saturating_add(frame.len() as u64);
                     stats.replicon_messages_sent = stats.replicon_messages_sent.saturating_add(1);

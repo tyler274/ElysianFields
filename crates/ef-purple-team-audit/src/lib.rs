@@ -1,10 +1,12 @@
 //! Independent purple-team adversarial security audit helpers and zero-escape Kani proof
 //! models covering bot AI draw odds, LLM prompt/decision validation, decklist import hygiene,
-//! Rule-0 policy precedence, corpus redaction determinism, and kinetic SFX safety bounds.
+//! Rule-0 policy precedence, corpus redaction determinism, kinetic SFX safety bounds,
+//! weather dynamics safety mirrors, and 3D ray-traced audio / binaural DSP hardening.
 
 #![forbid(unsafe_code)]
 
 pub mod kani_proofs;
+pub mod weather_audio_audit;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +15,18 @@ pub use kani_proofs::{
     WAV_HEADER_BYTES, checked_wav_total_len, closed_visibility_non_leaking,
     hypergeom_domain_is_valid, model_hypergeom_bounds_u8, model_pan_gains_are_bounded,
     project_visibility_record, rule0_card_is_banned_flags,
+};
+pub use weather_audio_audit::{
+    LatencyStatsUs, MirrorLightningMode, MirrorLightningPhase, MirrorLightningSample,
+    MirrorLightningScheduler, MirrorThunderEvent, MirrorWeatherDirector, MirrorWeatherParameters,
+    MirrorWetnessOdeParams, MirrorWetnessState, REDUCED_MOTION_MAX_FLASH_DELTA,
+    REDUCED_MOTION_MAX_FLASH_LEVEL, REDUCED_MOTION_MIN_COOLDOWN_S,
+    WEATHER_AUDIO_KANI_HARNESS_COUNT, WEATHER_SPEED_OF_SOUND_MPS, check_real_audio_safety_bounds,
+    check_real_doppler_bounds, check_real_fdn_feedback_gain, check_reduced_motion_flash_caps,
+    check_thunder_delay_monotone, check_wetness_ode_step_bounds, compute_latency_stats_us,
+    mirror_clamp_finite, mirror_conservative_flux_transfer, mirror_effective_rain_intake,
+    mirror_evaluate_face_wetness, mirror_evaluate_flash_envelope, mirror_thunder_delay_seconds,
+    weather_audio_findings,
 };
 
 /// Severity classification matching the companion security audit report.

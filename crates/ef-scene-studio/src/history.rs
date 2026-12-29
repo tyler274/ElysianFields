@@ -440,13 +440,13 @@ fn execute_command(
 fn creates_parent_cycle(doc: &EfSceneDoc, node_id: &str, candidate_parent: &str) -> bool {
     let mut cursor = Some(candidate_parent);
     let mut visited = 0usize;
-    let limit = doc.nodes.len() + 1;
+    let limit = doc.nodes.len().saturating_add(1);
 
     while let Some(current) = cursor {
         if current == node_id {
             return true;
         }
-        visited += 1;
+        visited = visited.saturating_add(1);
         if visited > limit {
             return true;
         }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::manifest::{Platform, validate_relative_bundle_path, validate_version};
-use crate::sha256::{sha256_bytes, sha256_hex, validate_sha256_hex};
+use crate::sha256::{sha256_hex, validate_sha256_hex};
 
 /// Schema version for [`CloudDistributionManifest`].
 pub const CLOUD_MANIFEST_SCHEMA_VERSION: u32 = 1;
@@ -193,18 +193,27 @@ pub const fn is_platform_mask_complete(mask: u8) -> bool {
 ///
 /// Returns [`CloudManifestError::InvalidBaseUrl`] on any unsafe URL form.
 pub fn validate_download_base_url(raw: &str) -> Result<String, CloudManifestError> {
+    if raw
+        .chars()
+        .any(ef_core::spoiler_norm::is_control_or_invisible_char)
+    {
+        return Err(CloudManifestError::InvalidBaseUrl(
+            "control, invisible, or BiDi character or CR/LF in URL".to_owned(),
+        ));
+    }
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(CloudManifestError::InvalidBaseUrl("empty URL".to_owned()));
     }
-    if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return Err(CloudManifestError::InvalidBaseUrl(
-            "control character or CR/LF in URL".to_owned(),
-        ));
-    }
     if trimmed.contains('\\') || trimmed.contains('?') || trimmed.contains('#') {
         return Err(CloudManifestError::InvalidBaseUrl(
             "forbidden query, fragment, or backslash in URL".to_owned(),
+        ));
+    }
+    if ef_core::spoiler_norm::has_forbidden_percent_encoding(trimmed) {
+        return Err(CloudManifestError::InvalidBaseUrl(
+            "percent-encoded traversal, userinfo, scheme, NUL, or double-encoding sequence in URL"
+                .to_owned(),
         ));
     }
 
@@ -239,13 +248,23 @@ pub fn validate_download_base_url(raw: &str) -> Result<String, CloudManifestErro
 
     if let Some(rest) = lower.strip_prefix("http://") {
         let host_port = rest.split('/').next().unwrap_or("");
-        let is_loopback = host_port == "127.0.0.1"
-            || host_port.starts_with("127.0.0.1:")
-            || host_port == "localhost"
-            || host_port.starts_with("localhost:");
-        if !is_loopback {
+        let (host, port_opt) = match host_port.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (host_port, None),
+        };
+        let host_is_loopback = matches!(host, "127.0.0.1" | "localhost");
+        let port_ok = match port_opt {
+            None => true,
+            Some(p) => {
+                !p.is_empty()
+                    && !p.starts_with('0')
+                    && p.bytes().all(|b| b.is_ascii_digit())
+                    && matches!(p.parse::<u16>(), Ok(1..=65_535))
+            }
+        };
+        if !host_is_loopback || !port_ok {
             return Err(CloudManifestError::InvalidBaseUrl(
-                "non-loopback http:// URL rejected; use https://".to_owned(),
+                "non-loopback or invalid-port http:// URL rejected; use https://".to_owned(),
             ));
         }
         if normalized.contains('@') || normalized.split('/').any(|seg| seg == "." || seg == "..") {
@@ -410,8 +429,6 @@ pub fn verify_cloud_artifact_bytes(
 ) -> Result<(), CloudManifestError> {
     validate_sha256_hex(&entry.sha256)
         .map_err(|e| CloudManifestError::InvalidSha256(e.to_string()))?;
-    let actual_bytes = sha256_bytes(bytes);
-    let actual_hex = crate::sha256::sha256_hex(bytes);
     if (bytes.len() as u64) != entry.size_bytes {
         return Err(CloudManifestError::Sha256Mismatch {
             path: entry.relative_path.clone(),
@@ -419,7 +436,7 @@ pub fn verify_cloud_artifact_bytes(
             actual: format!("len={}", bytes.len()),
         });
     }
-    let _ = actual_bytes;
+    let actual_hex = crate::sha256::sha256_hex(bytes);
     if !actual_hex.eq_ignore_ascii_case(&entry.sha256) {
         return Err(CloudManifestError::Sha256Mismatch {
             path: entry.relative_path.clone(),
@@ -440,6 +457,12 @@ pub fn verify_cloud_distribution_manifest(
     manifest: &CloudDistributionManifest,
     require_all_platforms: bool,
 ) -> Result<(), CloudManifestError> {
+    if manifest.schema_version != CLOUD_MANIFEST_SCHEMA_VERSION {
+        return Err(CloudManifestError::InvalidVersion(format!(
+            "unsupported cloud manifest schema_version {}",
+            manifest.schema_version
+        )));
+    }
     let rebuilt = build_cloud_distribution_manifest(
         &manifest.version,
         &manifest.download_base_url,

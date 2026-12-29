@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::DiffRenderError;
 use crate::diff_pixel_tolerance_and_psnr_bounds::MAX_FRAME_PIXELS;
 
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+use ef_core::digest::Fnv1a64Hasher;
 
 /// Deterministic 8-bit sRGB RGBA image buffer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +60,9 @@ impl RgbaFrame {
         if x >= self.width || y >= self.height {
             return None;
         }
-        let idx = (y as usize) * (self.width as usize) + (x as usize);
+        let idx = (y as usize)
+            .checked_mul(self.width as usize)?
+            .checked_add(x as usize)?;
         self.pixels.get(idx).copied()
     }
 
@@ -193,13 +194,21 @@ pub fn srgb_to_oklab(rgb: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// Compute the Euclidean OKLab color difference (`ΔE`) between two OKLab triples.
+/// Compute the Euclidean OKLab color difference (`delta E`) between two OKLab triples.
 #[must_use]
 pub fn oklab_delta_e(a: [f32; 3], b: [f32; 3]) -> f32 {
-    let dl = a[0] - b[0];
-    let da = a[1] - b[1];
-    let db = a[2] - b[2];
-    (dl * dl + da * da + db * db).max(0.0).sqrt()
+    if !a.iter().all(|v| v.is_finite()) || !b.iter().all(|v| v.is_finite()) {
+        return 0.0;
+    }
+    let dl = f64::from(a[0]) - f64::from(b[0]);
+    let da = f64::from(a[1]) - f64::from(b[1]);
+    let db = f64::from(a[2]) - f64::from(b[2]);
+    let dist = (dl * dl + da * da + db * db).max(0.0).sqrt();
+    if dist.is_finite() {
+        dist.min(f64::from(f32::MAX)) as f32
+    } else {
+        0.0
+    }
 }
 
 /// Encode an [`RgbaFrame`] into PNG bytes using `ef_card_assets::encode_rgba_png`.
@@ -216,13 +225,13 @@ pub fn encode_frame_png(frame: &RgbaFrame) -> Result<Vec<u8>, DiffRenderError> {
 /// Compute a deterministic 64-bit FNV-1a digest over frame dimensions and RGBA bytes.
 #[must_use]
 pub fn fnv1a_frame_hash(frame: &RgbaFrame) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    hash = fnv1a_update(hash, &frame.width.to_le_bytes());
-    hash = fnv1a_update(hash, &frame.height.to_le_bytes());
+    let mut hasher = Fnv1a64Hasher::new();
+    hasher.write_u32(frame.width);
+    hasher.write_u32(frame.height);
     for px in &frame.pixels {
-        hash = fnv1a_update(hash, px);
+        hasher.write_bytes(px);
     }
-    hash
+    hasher.finish()
 }
 
 fn checked_pixel_count(width: u32, height: u32) -> Result<usize, DiffRenderError> {
@@ -270,13 +279,4 @@ fn sanitize_unit(v: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-#[inline]
-fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
 }

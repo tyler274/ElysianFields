@@ -10,6 +10,7 @@ description = "Versioned replay theater format with keyframes, deterministic see
 workspace = true
 
 [dependencies]
+ef-core = { workspace = true }
 ef-stage3d-theater-player.workspace = true
 ef-spectator-broadcast-ui.workspace = true
 ef-net-transport.workspace = true

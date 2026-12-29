@@ -2,7 +2,7 @@
 
 use crate::error::PgError;
 
-/// Typed parameter bound via PostgreSQL Extended Query (`Bind`) — zero SQL string interpolation.
+/// Typed parameter bound via PostgreSQL Extended Query (`Bind`) - zero SQL string interpolation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PgParam<'a> {
     Null,
@@ -26,7 +26,8 @@ impl PgParam<'_> {
                 b"false".to_vec()
             }),
             Self::Bytes(bytes) => {
-                let mut out = String::with_capacity(2 + bytes.len() * 2);
+                let mut out =
+                    String::with_capacity(bytes.len().saturating_mul(2).saturating_add(2));
                 out.push_str("\\x");
                 for b in *bytes {
                     out.push_str(&format!("{b:02x}"));

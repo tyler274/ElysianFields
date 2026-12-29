@@ -183,7 +183,7 @@ impl DesignBalanceReport {
             lines.push(String::new());
             for anomaly in &self.power_budget_anomalies {
                 lines.push(format!(
-                    "- [{:?}] `{}` ({}): {}/{} at MV {} (load {} > max {}) — {}",
+                    "- [{:?}] `{}` ({}): {}/{} at MV {} (load {} > max {}) - {}",
                     anomaly.severity,
                     anomaly.card_name,
                     anomaly.card_id,
@@ -200,18 +200,8 @@ impl DesignBalanceReport {
     }
 }
 
-/// Deterministic 64-bit FNV-1a hash helper (zero external crates).
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0100_0000_01b3;
-    let mut hash = OFFSET_BASIS;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a digest re-exported from `ef-core`.
+pub use ef_core::digest::fnv1a_64;
 
 fn rarity_key(rarity: CardRarity) -> &'static str {
     match rarity {
@@ -343,15 +333,16 @@ pub fn analyze_balance(packs: &[DesignPack]) -> DesignBalanceReport {
     let mut power_budget_anomalies = Vec::new();
 
     for pack in packs {
-        total_cards += pack.cards.len();
-        total_precons += pack.precons.len();
-        total_encounters += pack.encounters.len();
-        total_relics += pack.relics.len();
+        total_cards = total_cards.saturating_add(pack.cards.len());
+        total_precons = total_precons.saturating_add(pack.precons.len());
+        total_encounters = total_encounters.saturating_add(pack.encounters.len());
+        total_relics = total_relics.saturating_add(pack.relics.len());
 
         for card in &pack.cards {
             if !card.is_land() {
                 let mv = card.mana_value();
-                *curve_counts.entry(mv).or_insert(0) += 1;
+                let bucket = curve_counts.entry(mv).or_insert(0);
+                *bucket = bucket.saturating_add(1);
                 total_nonland_cards = total_nonland_cards.saturating_add(1);
                 total_mv = total_mv.saturating_add(u64::from(mv));
             }
@@ -362,7 +353,8 @@ pub fn analyze_balance(packs: &[DesignPack]) -> DesignBalanceReport {
             } else {
                 let mut colors_in_card = 0u32;
                 for c in cid.colors() {
-                    *color_counts.entry(c.code().to_string()).or_insert(0) += 1;
+                    let count = color_counts.entry(c.code().to_string()).or_insert(0);
+                    *count = count.saturating_add(1);
                     total_color_hits = total_color_hits.saturating_add(1);
                     colors_in_card = colors_in_card.saturating_add(1);
                 }
@@ -371,9 +363,10 @@ pub fn analyze_balance(packs: &[DesignPack]) -> DesignBalanceReport {
                 }
             }
 
-            *rarity_counts
+            let rarity_count = rarity_counts
                 .entry(rarity_key(card.rarity).to_owned())
-                .or_insert(0) += 1;
+                .or_insert(0);
+            *rarity_count = rarity_count.saturating_add(1);
 
             if let Some(anomaly) = check_power_budget(card) {
                 power_budget_anomalies.push(anomaly);

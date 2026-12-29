@@ -175,33 +175,39 @@ pub fn inspect_scene_hierarchy(
 
 fn visit_dfs(
     doc: &EfSceneDoc,
-    idx: usize,
-    depth: usize,
+    start_idx: usize,
+    start_depth: usize,
     children_by_parent: &BTreeMap<usize, Vec<usize>>,
     visited: &mut [bool],
     out: &mut Vec<HierarchyRow>,
 ) {
-    if visited[idx] {
-        return;
-    }
-    visited[idx] = true;
+    let mut stack: Vec<(usize, usize)> = vec![(start_idx, start_depth)];
+    while let Some((idx, depth)) = stack.pop() {
+        if visited.get(idx).copied().unwrap_or(true) {
+            continue;
+        }
+        let Some(node) = doc.nodes.get(idx) else {
+            continue;
+        };
+        visited[idx] = true;
 
-    let node = &doc.nodes[idx];
-    out.push(HierarchyRow {
-        node_id: node.id.clone(),
-        name: node.name.clone(),
-        parent_id: node.parent_id.clone(),
-        depth,
-        kind: node.kind,
-        visibility: node.visibility,
-        asset_ref: node.asset_ref.clone(),
-        tag_count: node.tags.len(),
-        property_count: node.properties.len(),
-    });
+        out.push(HierarchyRow {
+            node_id: node.id.clone(),
+            name: node.name.clone(),
+            parent_id: node.parent_id.clone(),
+            depth,
+            kind: node.kind,
+            visibility: node.visibility,
+            asset_ref: node.asset_ref.clone(),
+            tag_count: node.tags.len(),
+            property_count: node.properties.len(),
+        });
 
-    if let Some(children) = children_by_parent.get(&idx) {
-        for &child_idx in children {
-            visit_dfs(doc, child_idx, depth + 1, children_by_parent, visited, out);
+        if let Some(children) = children_by_parent.get(&idx) {
+            let next_depth = depth.saturating_add(1);
+            for &child_idx in children.iter().rev() {
+                stack.push((child_idx, next_depth));
+            }
         }
     }
 }

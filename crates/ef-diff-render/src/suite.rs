@@ -11,13 +11,12 @@ use crate::metrics::{
 };
 use crate::scenes::{CanonicalDiffScene, RenderMode, render_canonical_scene};
 
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+use ef_core::digest::{FNV1A_OFFSET_BASIS_64 as FNV_OFFSET_BASIS, fnv1a_64_update as fnv1a_update};
 
 /// Configuration for [`run_render_diff_suite`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderDiffSuiteConfig {
-    /// Square resolution (`resolution × resolution`) used for all canonical scenes.
+    /// Square resolution (`resolution x resolution`) used for all canonical scenes.
     pub resolution: u32,
     /// Optional directory where `<scene>.heatmap.png` files are written.
     pub heatmap_out_dir: Option<PathBuf>,
@@ -146,15 +145,6 @@ fn compute_suite_hash(resolution: u32, reports: &[RenderDiffReport]) -> u64 {
         hash = fnv1a_update(hash, &report.metrics.nan_or_inf_count.to_le_bytes());
         hash = fnv1a_update(hash, &report.metrics.psnr_db.to_bits().to_le_bytes());
         hash = fnv1a_update(hash, &report.metrics.ssim.to_bits().to_le_bytes());
-    }
-    hash
-}
-
-#[inline]
-fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
     }
     hash
 }

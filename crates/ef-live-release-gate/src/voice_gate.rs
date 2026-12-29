@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 pub const CANONICAL_NARRATOR_SPEAKER_ID: &str = "narrator";
 
 /// Locked canonical display name of the frame narrator.
-pub const CANONICAL_NARRATOR_NAME: &str = "Aha · Calibre narrator";
+pub const CANONICAL_NARRATOR_NAME: &str = "Aha \u{00B7} Calibre narrator";
 
-/// Locked canonical UUID of `Aha · Calibre narrator`.
+/// Locked canonical UUID of `Aha \u{00B7} Calibre narrator`.
 pub const CANONICAL_NARRATOR_FALLBACK_UUID: &str = "00613a3b-6460-4b4c-81df-13b06418310e";
 
 /// Target distribution profile governing cloned voice eligibility.
@@ -110,7 +110,7 @@ pub struct VoiceLicensingGateReport {
     pub cloned_shipped_in_bundle_count: usize,
     /// Total restricted cloned `.ogg` voices permitted with attribution (`NonCommercial` only).
     pub attribution_required_count: usize,
-    /// Whether the canonical `Aha · Calibre narrator` lock held.
+    /// Whether the canonical `Aha \u{00B7} Calibre narrator` lock held.
     pub narrator_lock_ok: bool,
     /// `true` iff zero violations were detected.
     pub passed: bool,
@@ -182,18 +182,27 @@ pub fn evaluate_voice_licensing_gate(
     let mut attribution_required_count = 0usize;
 
     let mut narrator_lock_ok = false;
-    match cast
+    let narrators: Vec<&VoiceAssetRecord> = cast
         .iter()
-        .find(|entry| entry.speaker_id == CANONICAL_NARRATOR_SPEAKER_ID)
-    {
-        None => findings.push(VoiceFinding {
+        .filter(|entry| entry.speaker_id == CANONICAL_NARRATOR_SPEAKER_ID)
+        .collect();
+    match narrators.as_slice() {
+        [] => findings.push(VoiceFinding {
             kind: VoiceFindingKind::NarratorLockBroken,
             speaker_id: CANONICAL_NARRATOR_SPEAKER_ID.to_owned(),
             detail: "missing canonical `narrator` entry".to_owned(),
         }),
-        Some(narrator) => {
+        [narrator] => {
             let fallback_ok =
                 narrator.fallback_voice_id.as_deref() == Some(CANONICAL_NARRATOR_FALLBACK_UUID);
+            let prompt_ok = narrator
+                .omnivoice_design_prompt
+                .as_deref()
+                .is_some_and(|p| {
+                    !ef_core::spoiler_norm::strip_control_and_invisible(p)
+                        .trim()
+                        .is_empty()
+                });
             if !fallback_ok {
                 findings.push(VoiceFinding {
                     kind: VoiceFindingKind::NarratorLockBroken,
@@ -209,10 +218,21 @@ pub fn evaluate_voice_licensing_gate(
                     detail: "canonical narrator must not be cloned or non_commercial_only"
                         .to_owned(),
                 });
+            } else if !prompt_ok {
+                findings.push(VoiceFinding {
+                    kind: VoiceFindingKind::NarratorLockBroken,
+                    speaker_id: narrator.speaker_id.clone(),
+                    detail: "canonical narrator missing OmniVoice design_prompt".to_owned(),
+                });
             } else {
                 narrator_lock_ok = true;
             }
         }
+        _ => findings.push(VoiceFinding {
+            kind: VoiceFindingKind::NarratorLockBroken,
+            speaker_id: CANONICAL_NARRATOR_SPEAKER_ID.to_owned(),
+            detail: "duplicate canonical `narrator` entries are forbidden".to_owned(),
+        }),
     }
 
     for entry in cast {
@@ -222,10 +242,11 @@ pub fn evaluate_voice_licensing_gate(
             continue;
         }
 
-        let has_prompt = entry
-            .omnivoice_design_prompt
-            .as_deref()
-            .is_some_and(|p| !p.trim().is_empty());
+        let has_prompt = entry.omnivoice_design_prompt.as_deref().is_some_and(|p| {
+            !ef_core::spoiler_norm::strip_control_and_invisible(p)
+                .trim()
+                .is_empty()
+        });
         let has_valid_fallback =
             entry.fallback_voice_id.as_deref() == Some(CANONICAL_NARRATOR_FALLBACK_UUID);
 

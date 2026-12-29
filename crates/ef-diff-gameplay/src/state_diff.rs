@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(crate) const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-pub(crate) const FNV_PRIME: u64 = 0x0100_0000_01b3;
+/// Re-export canonical streaming FNV-1a 64-bit hasher from `ef_core::digest`.
+pub(crate) use ef_core::digest::Fnv1a64Hasher as Fnv1a;
+const MAX_JSON_DIFF_DEPTH: usize = 64;
 
 /// Severity classification for a detected differential state divergence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -58,7 +59,7 @@ pub fn diff_json_values(
     actual: &Value,
 ) -> Vec<StateDivergence> {
     let mut out = Vec::new();
-    diff_recursive(oracle, step, "", expected, actual, &mut out);
+    diff_recursive(oracle, step, "", expected, actual, 0, &mut out);
     out
 }
 
@@ -68,8 +69,22 @@ fn diff_recursive(
     path: &str,
     expected: &Value,
     actual: &Value,
+    depth: usize,
     out: &mut Vec<StateDivergence>,
 ) {
+    if depth > MAX_JSON_DIFF_DEPTH {
+        if expected != actual {
+            out.push(StateDivergence {
+                oracle: oracle.to_owned(),
+                step,
+                json_path: path.to_owned(),
+                expected: "<max_depth_exceeded>".to_owned(),
+                actual: "<max_depth_exceeded>".to_owned(),
+                severity: DivergenceSeverity::Error,
+            });
+        }
+        return;
+    }
     match (expected, actual) {
         (Value::Null, Value::Null) => {}
         (Value::Bool(e), Value::Bool(a)) if e == a => {}
@@ -95,6 +110,7 @@ fn diff_recursive(
                     &child_path,
                     &exp_items[idx],
                     &act_items[idx],
+                    depth.saturating_add(1),
                     out,
                 );
             }
@@ -110,7 +126,15 @@ fn diff_recursive(
             for key in all_keys {
                 let child_path = format!("{path}/{}", escape_json_pointer_token(key));
                 match (exp_map.get(key), act_map.get(key)) {
-                    (Some(e), Some(a)) => diff_recursive(oracle, step, &child_path, e, a, out),
+                    (Some(e), Some(a)) => diff_recursive(
+                        oracle,
+                        step,
+                        &child_path,
+                        e,
+                        a,
+                        depth.saturating_add(1),
+                        out,
+                    ),
                     (Some(e), None) => out.push(StateDivergence {
                         oracle: oracle.to_owned(),
                         step,
@@ -150,107 +174,59 @@ fn format_compact(value: &Value) -> String {
 #[must_use]
 pub fn fnv1a_json_hash(value: &Value) -> u64 {
     let mut hasher = Fnv1a::new();
-    hash_json_value(&mut hasher, value);
+    hash_json_value(&mut hasher, value, 0);
     hasher.finish()
 }
 
-fn hash_json_value(hasher: &mut Fnv1a, value: &Value) {
+fn hash_json_value(hasher: &mut Fnv1a, value: &Value, depth: usize) {
+    if depth > MAX_JSON_DIFF_DEPTH {
+        hasher.write_u8(0xFE);
+        return;
+    }
     match value {
-        Value::Null => hasher.write_byte(0x00),
-        Value::Bool(false) => hasher.write_byte(0x01),
-        Value::Bool(true) => hasher.write_byte(0x02),
+        Value::Null => hasher.write_u8(0x00),
+        Value::Bool(false) => hasher.write_u8(0x01),
+        Value::Bool(true) => hasher.write_u8(0x02),
         Value::Number(num) => {
-            hasher.write_byte(0x03);
-            hasher.write_str(&num.to_string());
+            hasher.write_u8(0x03);
+            hasher.write_bytes(num.to_string().as_bytes());
         }
         Value::String(text) => {
-            hasher.write_byte(0x04);
-            hasher.write_usize(text.len());
-            hasher.write_bytes(text.as_bytes());
+            hasher.write_u8(0x04);
+            hasher.write_str(text);
         }
         Value::Array(items) => {
-            hasher.write_byte(0x05);
-            hasher.write_usize(items.len());
+            hasher.write_u8(0x05);
+            hasher.write_u64(items.len() as u64);
             for item in items {
-                hash_json_value(hasher, item);
+                hash_json_value(hasher, item, depth.saturating_add(1));
             }
         }
         Value::Object(map) => {
-            hasher.write_byte(0x06);
-            hasher.write_usize(map.len());
+            hasher.write_u8(0x06);
+            hasher.write_u64(map.len() as u64);
             let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
             keys.sort_unstable();
             for key in keys {
-                hasher.write_usize(key.len());
-                hasher.write_bytes(key.as_bytes());
+                hasher.write_str(key);
                 if let Some(child) = map.get(key) {
-                    hash_json_value(hasher, child);
+                    hash_json_value(hasher, child, depth.saturating_add(1));
                 }
             }
         }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Fnv1a {
-    state: u64,
+/// Re-export canonical deterministic PRNG directly from `ef_core::prng`.
+pub(crate) use ef_core::prng::SplitMix64;
+
+/// Crate-local modulo helper preserving exact historical `next_u64() % upper` sampling.
+pub(crate) trait SplitMixModExt {
+    fn next_usize(&mut self, upper_exclusive: usize) -> usize;
 }
 
-impl Fnv1a {
-    pub(crate) const fn new() -> Self {
-        Self {
-            state: FNV_OFFSET_BASIS,
-        }
-    }
-
-    pub(crate) fn write_byte(&mut self, byte: u8) {
-        self.state ^= u64::from(byte);
-        self.state = self.state.wrapping_mul(FNV_PRIME);
-    }
-
-    pub(crate) fn write_bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.write_byte(byte);
-        }
-    }
-
-    pub(crate) fn write_str(&mut self, text: &str) {
-        self.write_bytes(text.as_bytes());
-    }
-
-    pub(crate) fn write_u64(&mut self, value: u64) {
-        self.write_bytes(&value.to_le_bytes());
-    }
-
-    pub(crate) fn write_usize(&mut self, value: usize) {
-        self.write_u64(value as u64);
-    }
-
-    pub(crate) const fn finish(self) -> u64 {
-        self.state
-    }
-}
-
-/// Deterministic SplitMix64 PRNG used across oracles and fuzzing campaigns.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    pub(crate) const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    pub(crate) const fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    pub(crate) fn next_usize(&mut self, upper_exclusive: usize) -> usize {
+impl SplitMixModExt for SplitMix64 {
+    fn next_usize(&mut self, upper_exclusive: usize) -> usize {
         if upper_exclusive == 0 {
             return 0;
         }

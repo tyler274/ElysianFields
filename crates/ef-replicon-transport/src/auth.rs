@@ -14,6 +14,30 @@ use crate::error::AuthError;
 /// Maximum permitted length in bytes for an auth or reconnect token.
 pub const MAX_TOKEN_BYTES: usize = 128;
 
+/// Maximum permitted length in bytes for a sanitized handshake client label.
+pub const MAX_CLIENT_LABEL_BYTES: usize = 128;
+
+/// Sanitizes an untrusted handshake `client_label`: strips ASCII control,
+/// soft-hyphen, invisible formatting, zero-width, BOM, and BiDi override/isolate
+/// characters, trims whitespace, and truncates cleanly at a UTF-8 char boundary
+/// within [`MAX_CLIENT_LABEL_BYTES`].
+#[must_use]
+pub fn sanitize_client_label(raw: &str) -> String {
+    let filtered = ef_core::spoiler_norm::strip_control_and_invisible(raw);
+    let trimmed = filtered.trim();
+    if trimmed.len() <= MAX_CLIENT_LABEL_BYTES {
+        return trimmed.to_owned();
+    }
+    let mut out = String::new();
+    for ch in trimmed.chars() {
+        if out.len().saturating_add(ch.len_utf8()) > MAX_CLIENT_LABEL_BYTES {
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Validated non-empty session token (used for both handshake auth and reconnect tokens).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SessionToken(String);
@@ -31,7 +55,7 @@ impl SessionToken {
                 reason: format!("token length {} exceeds max {MAX_TOKEN_BYTES}", raw.len()),
             });
         }
-        if raw.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+        if raw.bytes().any(|b| b <= 0x20 || b >= 0x7f) {
             return Err(AuthError::InvalidTokenFormat {
                 reason: "token must contain only printable non-whitespace ASCII bytes".to_owned(),
             });
@@ -222,13 +246,14 @@ impl AuthTable {
         self.next_network_id = self.next_network_id.saturating_add(1);
 
         let reconnect_token = self.mint_reconnect_token(seat, network_id);
+        let safe_label = sanitize_client_label(&label);
         let binding = SeatBinding {
             seat,
             network_id,
             client_entity: Some(client_entity),
             token: token.clone(),
             reconnect_token: reconnect_token.clone(),
-            label,
+            label: safe_label,
             connected: true,
         };
 

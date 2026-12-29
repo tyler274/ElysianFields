@@ -26,7 +26,11 @@ use crate::DiffGuiError;
 use crate::a11y_audit::{A11yViolation, audit_gui_snapshot_a11y};
 use crate::snapshot::{
     GuiTreeSnapshot, capture_shell_gui_snapshot, fnv1a_64, format_guidance_tooltip,
+    push_len_prefixed,
 };
+
+/// Upper bound on actions replayed in a single headless GUI script.
+pub const MAX_SCRIPT_ACTIONS: usize = 10_000;
 
 /// Built-in single-player story encounter identifier used when navigating to `StoryDuel`.
 const DEFAULT_STORY_ENCOUNTER_ID: &str = "jarilo-act-01-cocolia";
@@ -252,6 +256,11 @@ fn upsert_control_overlay_node(app: &mut App, mode: ControlMode, decision: &Paus
 }
 
 pub(crate) fn run_gizmo_drag_undo_check(delta: f32) -> Result<(u64, u64, u64, f32), DiffGuiError> {
+    if !delta.is_finite() {
+        return Err(DiffGuiError::SceneParity(format!(
+            "gizmo drag delta must be finite, got {delta}"
+        )));
+    }
     let mut doc = EfSceneDoc::new("diff-gui-stage-01", "Diff GUI Parity Stage");
     let root = SceneNode::new("stage_root", "Stage Root", NodeKind::StageRoot);
     let mut actor = SceneNode::new("actor_stelle", "Stelle", NodeKind::CharacterActor);
@@ -328,26 +337,35 @@ fn compute_trace_hash(
     notes: &[String],
 ) -> u64 {
     let mut buf = String::new();
-    buf.push_str(script_id);
+    push_len_prefixed(&mut buf, script_id);
     for frame in frames {
         buf.push('|');
         buf.push_str(&frame.tree_hash.to_string());
     }
     for violation in violations {
         buf.push('|');
-        buf.push_str(&violation.rule);
+        push_len_prefixed(&mut buf, &violation.rule);
         buf.push(':');
-        buf.push_str(&violation.node_id);
+        push_len_prefixed(&mut buf, &violation.node_id);
     }
     for note in notes {
         buf.push('|');
-        buf.push_str(note);
+        push_len_prefixed(&mut buf, note);
     }
     fnv1a_64(buf.as_bytes())
 }
 
 /// Replays a declarative [`GuiInteractionScript`] against a real headless Bevy `0.20.1` shell app.
 pub fn replay_gui_script(script: &GuiInteractionScript) -> Result<GuiReplayTrace, DiffGuiError> {
+    if script.actions.len() > MAX_SCRIPT_ACTIONS {
+        return Err(DiffGuiError::ScenarioFailed {
+            scenario: script.script_id.clone(),
+            reason: format!(
+                "action count {} exceeds MAX_SCRIPT_ACTIONS ({MAX_SCRIPT_ACTIONS})",
+                script.actions.len()
+            ),
+        });
+    }
     let mut app = build_headless_shell_app();
     let mut current_guidance = script.initial_guidance;
     app.world_mut()
@@ -356,7 +374,7 @@ pub fn replay_gui_script(script: &GuiInteractionScript) -> Result<GuiReplayTrace
         .set_guidance_level(current_guidance);
     app.update();
 
-    let mut frames = Vec::with_capacity(script.actions.len() + 1);
+    let mut frames = Vec::with_capacity(script.actions.len().saturating_add(1));
     let mut a11y_violations = Vec::new();
     let mut notes = Vec::with_capacity(script.actions.len());
 

@@ -4,30 +4,16 @@ use ef_release_packager::sha256_hex;
 use serde::{Deserialize, Serialize};
 
 /// Canonical FNV-1a 64-bit offset basis.
-pub const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+pub const FNV1A_64_OFFSET_BASIS: u64 = ef_core::digest::FNV1A_OFFSET_BASIS_64;
 
 /// Canonical FNV-1a 64-bit prime multiplier.
-pub const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01b3;
+pub const FNV1A_64_PRIME: u64 = ef_core::digest::FNV1A_PRIME_64;
 
 /// Signature algorithm identifier recorded on every signed release scorecard.
 pub const SCORECARD_SIGNATURE_ALGORITHM: &str = "sha256+fnv1a64";
 
-/// Computes a deterministic 64-bit FNV-1a digest over `bytes`.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_64_OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-    hash
-}
-
-/// Computes a lowercase 16-character hexadecimal FNV-1a 64-bit digest over `bytes`.
-#[must_use]
-pub fn fnv1a_64_hex(bytes: &[u8]) -> String {
-    format!("{:016x}", fnv1a_64(bytes))
-}
+/// Canonical 64-bit FNV-1a digest helpers re-exported from `ef-core`.
+pub use ef_core::digest::{fnv1a_64, fnv1a_64_hex};
 
 /// Dual-hash deterministic signature binding a release scorecard payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

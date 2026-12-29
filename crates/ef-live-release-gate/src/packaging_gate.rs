@@ -298,9 +298,21 @@ pub fn evaluate_packaging_gate(
             });
         }
 
+        let version_ok = manifest.version == input.release_version;
+        if !version_ok {
+            findings.push(PackagingFinding {
+                kind: PackagingFindingKind::ManifestInvalid,
+                scope: scope.clone(),
+                detail: format!(
+                    "manifest version `{}` does not match gate release_version `{}`",
+                    manifest.version, input.release_version
+                ),
+            });
+        }
+
         let integrity_ok = if let Some(payloads) = input.platform_payloads.get(&manifest.platform) {
             match manifest.verify_payloads(payloads) {
-                Ok(()) => true,
+                Ok(()) => version_ok,
                 Err(err) => {
                     findings.push(PackagingFinding {
                         kind: PackagingFindingKind::ManifestInvalid,
@@ -312,7 +324,7 @@ pub fn evaluate_packaging_gate(
             }
         } else {
             match manifest.verify_integrity() {
-                Ok(()) => true,
+                Ok(()) => version_ok,
                 Err(err) => {
                     findings.push(PackagingFinding {
                         kind: PackagingFindingKind::ManifestInvalid,
@@ -324,22 +336,23 @@ pub fn evaluate_packaging_gate(
             }
         };
 
-        let sbom_entry = manifest
+        let sbom_entries: Vec<_> = manifest
             .entries
             .iter()
-            .find(|entry| entry.kind == ArtifactKind::Sbom);
-        let sbom_present_and_matched = match sbom_entry {
-            None => {
-                findings.push(PackagingFinding {
-                    kind: PackagingFindingKind::ArtifactMissing,
-                    scope: scope.clone(),
-                    detail: format!(
-                        "bundle missing required SBOM artifact `{CANONICAL_SBOM_BUNDLE_PATH}`"
-                    ),
-                });
-                false
-            }
-            Some(entry) => {
+            .filter(|entry| entry.kind == ArtifactKind::Sbom)
+            .collect();
+        let sbom_present_and_matched = if sbom_entries.is_empty() {
+            findings.push(PackagingFinding {
+                kind: PackagingFindingKind::ArtifactMissing,
+                scope: scope.clone(),
+                detail: format!(
+                    "bundle missing required SBOM artifact `{CANONICAL_SBOM_BUNDLE_PATH}`"
+                ),
+            });
+            false
+        } else {
+            let mut all_matched = !sbom_json_sha256.is_empty();
+            for entry in sbom_entries {
                 if !sbom_json_sha256.is_empty() && entry.sha256 != sbom_json_sha256 {
                     findings.push(PackagingFinding {
                         kind: PackagingFindingKind::SbomDigestMismatch,
@@ -349,11 +362,10 @@ pub fn evaluate_packaging_gate(
                             entry.path, entry.sha256
                         ),
                     });
-                    false
-                } else {
-                    !sbom_json_sha256.is_empty()
+                    all_matched = false;
                 }
             }
+            all_matched
         };
 
         let checksums_present = manifest

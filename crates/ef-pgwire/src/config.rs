@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use ef_core::spoiler_norm::is_control_or_invisible_char;
+
 use crate::error::PgError;
 
 /// Parsed PostgreSQL connection parameters (`postgres://user:pass@host:port/db`).
@@ -62,13 +64,27 @@ impl PgConnectionConfig {
             None => ("postgres".to_owned(), None),
         };
 
-        if user.is_empty() {
+        if user.trim().is_empty() {
             return Err(PgError::InvalidUrl {
                 detail: "username must not be empty".to_owned(),
             });
         }
 
         let (host, port) = parse_host_port(hostport)?;
+        if host
+            .chars()
+            .any(|c| is_control_or_invisible_char(c) || c.is_whitespace())
+        {
+            return Err(PgError::InvalidUrl {
+                detail: "host must not contain whitespace, control, or invisible characters"
+                    .to_owned(),
+            });
+        }
+        if port == 0 {
+            return Err(PgError::InvalidUrl {
+                detail: "port must be in 1..=65535".to_owned(),
+            });
+        }
         let database = if raw_db.is_empty() {
             user.clone()
         } else {
@@ -85,6 +101,19 @@ impl PgConnectionConfig {
                     application_name = Some(percent_decode(v)?);
                 }
             }
+        }
+
+        if user.chars().any(is_control_or_invisible_char)
+            || password.as_deref().is_some_and(|p| p.contains('\0'))
+            || database.chars().any(is_control_or_invisible_char)
+            || application_name
+                .as_deref()
+                .is_some_and(|a| a.chars().any(is_control_or_invisible_char))
+        {
+            return Err(PgError::InvalidUrl {
+                detail: "URL fields must not contain NUL, control, or invisible characters"
+                    .to_owned(),
+            });
         }
 
         Ok(Self {
@@ -145,7 +174,7 @@ fn percent_decode(raw: &str) -> Result<String, PgError> {
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
+            if i.saturating_add(2) >= bytes.len() {
                 return Err(PgError::InvalidUrl {
                     detail: "truncated percent-encoding".to_owned(),
                 });

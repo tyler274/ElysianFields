@@ -80,6 +80,7 @@ pub fn audit_gui_snapshot_a11y(snapshot: &GuiTreeSnapshot) -> Vec<A11yViolation>
         if !is_clinic_mode {
             let fields = [
                 ("node_id", node.node_id.as_str()),
+                ("role", node.role.as_str()),
                 ("label", node.label.as_str()),
                 ("mode_state", node.mode_state.as_str()),
                 (
@@ -88,10 +89,14 @@ pub fn audit_gui_snapshot_a11y(snapshot: &GuiTreeSnapshot) -> Vec<A11yViolation>
                 ),
             ];
             for (field_name, value) in fields {
-                let lower = value.to_ascii_lowercase();
+                let normalized: String = value
+                    .chars()
+                    .filter(|ch| !ef_core::spoiler_norm::is_control_or_invisible_char(*ch))
+                    .map(|ch| ch.to_ascii_lowercase())
+                    .collect();
                 if let Some(token) = CLINIC_LEAK_TOKENS
                     .iter()
-                    .find(|token| lower.contains(**token))
+                    .find(|token| normalized.contains(**token))
                 {
                     violations.push(A11yViolation {
                         node_id: node.node_id.clone(),

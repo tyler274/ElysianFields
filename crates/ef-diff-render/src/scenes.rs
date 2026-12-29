@@ -27,7 +27,7 @@ pub enum CanonicalDiffScene {
     CardFoilTabletop,
     /// Curved silhouette clad in sheer 15-denier silk hosiery testing Beer-Lambert gradients.
     HosierySheerGradient,
-    /// Fine diamond fishnet lattice under varying stretch testing moiré suppression.
+    /// Fine diamond fishnet lattice under varying stretch testing moire suppression.
     FishnetMoireStress,
     /// Emissive summon crystal above an arena pedestal testing HDR bloom and tone mapping.
     BossSummonVfxBloom,
@@ -68,7 +68,7 @@ impl CanonicalDiffScene {
 /// Rendering quality tier or reference path exercised by [`render_canonical_scene`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum RenderMode {
-    /// 2×2 stratified supersampled analytical reference baseline.
+    /// 2x2 stratified supersampled analytical reference baseline.
     SupersampledReference,
     /// Desktop path-traced single-sample tier.
     Tier1PathTrace,
@@ -115,10 +115,10 @@ impl SampleShading {
     }
 }
 
-/// Render a canonical differential scene at `size × size` resolution for `mode`.
+/// Render a canonical differential scene at `size x size` resolution for `mode`.
 ///
 /// Setting `perturbation > 0.0` deterministically injects artifact amplitudes
-/// (moiré/aliasing, firefly HDR spikes, or tint shifts) for negative diff tests.
+/// (moire/aliasing, firefly HDR spikes, or tint shifts) for negative diff tests.
 /// Returns both the tone-mapped sRGB [`RgbaFrame`] and the linear HDR [`RgbaF32Frame`].
 pub fn render_canonical_scene(
     scene: CanonicalDiffScene,
@@ -682,11 +682,21 @@ fn apply_perturbation(
 
 #[inline]
 fn tonemap_reinhard(rgb: [f32; 3]) -> [f32; 3] {
-    [
-        (rgb[0] / (1.0 + rgb[0].max(0.0))).clamp(0.0, 1.0),
-        (rgb[1] / (1.0 + rgb[1].max(0.0))).clamp(0.0, 1.0),
-        (rgb[2] / (1.0 + rgb[2].max(0.0))).clamp(0.0, 1.0),
-    ]
+    let map = |c: f32| -> f32 {
+        if !c.is_finite() {
+            if c.is_nan() {
+                0.0
+            } else if c.is_sign_positive() {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            let v = c.max(0.0);
+            (v / (1.0 + v)).clamp(0.0, 1.0)
+        }
+    };
+    [map(rgb[0]), map(rgb[1]), map(rgb[2])]
 }
 
 #[inline]

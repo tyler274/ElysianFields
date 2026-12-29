@@ -65,7 +65,7 @@ fn process_pending_script_events(
         };
         match evaluate_script_event(graph, &pending.0, &mut runtime.eval_state) {
             Ok(_actions) => {
-                runtime.processed_events += 1;
+                runtime.processed_events = runtime.processed_events.saturating_add(1);
                 runtime.last_error = None;
             }
             Err(err) => {

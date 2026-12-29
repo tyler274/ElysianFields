@@ -37,13 +37,15 @@ pub fn run_gameplay_diff_suite(fuzz_cfg: &DiffFuzzConfig) -> GameplayDiffSuiteRe
     ];
     let fuzz = run_differential_fuzz(fuzz_cfg);
 
-    let oracle_divs: usize = oracles.iter().map(|o| o.divergences.len()).sum();
+    let oracle_divs = oracles
+        .iter()
+        .fold(0usize, |acc, o| acc.saturating_add(o.divergences.len()));
     let total_divergences = oracle_divs.saturating_add(fuzz.divergences.len());
     let passed = oracles.iter().all(|o| o.passed) && fuzz.passed;
 
     let mut hasher = Fnv1a::new();
     for oracle in &oracles {
-        hasher.write_str(&oracle.name);
+        hasher.write_bytes(oracle.name.as_bytes());
         hasher.write_u64(oracle.digest);
     }
     hasher.write_u64(fuzz.fuzz_hash);

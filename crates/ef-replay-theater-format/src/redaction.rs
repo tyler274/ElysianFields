@@ -326,7 +326,10 @@ pub fn verify_no_hidden_leak(
                 .map_err(|err| ReplayTheaterError::Serialization(err.to_string()))?;
             for src in &source_state.seats {
                 for card in &src.library {
-                    if !public_cards.contains(card.as_str()) && encoded.contains(card.as_str()) {
+                    if !card.is_empty()
+                        && !public_cards.contains(card.as_str())
+                        && encoded.contains(card.as_str())
+                    {
                         return Err(ReplayTheaterError::ForbiddenRedactionLeak {
                             view: frame.view.label().to_owned(),
                             reason: format!("library card '{card}' leaked in seat projection"),
@@ -335,7 +338,9 @@ pub fn verify_no_hidden_leak(
                 }
                 if src.seat_id != viewer_seat {
                     for card in src.hand.iter().chain(&src.exile_face_down) {
-                        if !public_cards.contains(card.as_str()) && encoded.contains(card.as_str())
+                        if !card.is_empty()
+                            && !public_cards.contains(card.as_str())
+                            && encoded.contains(card.as_str())
                         {
                             return Err(ReplayTheaterError::ForbiddenRedactionLeak {
                                 view: frame.view.label().to_owned(),

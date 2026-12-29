@@ -13,7 +13,7 @@ use crate::script_replay::{
     GuiInputAction, GuiInteractionScript, evaluate_control_mode, replay_gui_script,
     run_canonical_auto_tap_check, run_gizmo_drag_undo_check,
 };
-use crate::snapshot::{diff_gui_snapshots, fnv1a_64};
+use crate::snapshot::{diff_gui_snapshots, fnv1a_64, push_len_prefixed};
 
 /// Verification summary for a single canonical GUI differential scenario.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,10 +48,9 @@ pub struct GuiDiffSuiteReport {
 }
 
 fn count_consecutive_diffs(frames: &[crate::snapshot::GuiTreeSnapshot]) -> usize {
-    frames
-        .windows(2)
-        .map(|pair| diff_gui_snapshots(&pair[0], &pair[1]).entries.len())
-        .sum()
+    frames.windows(2).fold(0usize, |acc, pair| {
+        acc.saturating_add(diff_gui_snapshots(&pair[0], &pair[1]).entries.len())
+    })
 }
 
 fn run_mode_navigation_and_clinic_isolation() -> Result<GuiScenarioReport, DiffGuiError> {
@@ -114,7 +113,7 @@ fn run_guidance_tier_differential_matrix() -> Result<(GuiScenarioReport, bool), 
             if report.identical {
                 all_pairs_distinct = false;
             }
-            diff_entries_detected += report.entries.len();
+            diff_entries_detected = diff_entries_detected.saturating_add(report.entries.len());
         }
     }
 
@@ -224,7 +223,9 @@ pub fn run_gui_diff_suite() -> Result<GuiDiffSuiteReport, DiffGuiError> {
     let scenario_4 = run_scene_studio_gizmo_undo_gui_parity()?;
 
     let scenarios = vec![scenario_1, scenario_2, scenario_3, scenario_4];
-    let total_a11y_violations: usize = scenarios.iter().map(|s| s.a11y_violations).sum();
+    let total_a11y_violations = scenarios
+        .iter()
+        .fold(0usize, |acc, s| acc.saturating_add(s.a11y_violations));
     let passed = scenarios.iter().all(|s| s.passed)
         && guidance_matrix_distinct
         && total_a11y_violations == 0;
@@ -237,7 +238,7 @@ pub fn run_gui_diff_suite() -> Result<GuiDiffSuiteReport, DiffGuiError> {
     hash_input.push_str(&total_a11y_violations.to_string());
     for scenario in &scenarios {
         hash_input.push('|');
-        hash_input.push_str(&scenario.name);
+        push_len_prefixed(&mut hash_input, &scenario.name);
         hash_input.push(':');
         hash_input.push_str(&scenario.trace_hash.to_string());
         hash_input.push(':');

@@ -32,10 +32,10 @@ pub use bevy_plugin::{
     TabletopShortcutsA11yBevyPlugin, TabletopShortcutsA11yState, cycle_focus_anchor,
 };
 
-/// FNV-1a 64-bit offset basis.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// FNV-1a 64-bit prime.
-pub const FNV1A_PRIME: u64 = 0x0000_0100_0000_01b3;
+/// Canonical 64-bit FNV-1a constants re-exported from `ef-core`.
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_PRIME,
+};
 
 /// Modifier bitflag: none.
 pub const MOD_NONE: u8 = 0;
@@ -122,29 +122,15 @@ pub enum ShortcutsA11yError {
     Json(String),
 }
 
-/// Pure FNV-1a 64-bit hash over a byte slice.
-#[must_use]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
+/// Maximum accepted JSON payload size for [`TabletopShortcutsA11yBundle::from_json`] (1 MiB).
+pub const MAX_A11Y_BUNDLE_JSON_BYTES: usize = 1024 * 1024;
 
-/// Formats a 64-bit FNV-1a digest as 16 lowercase hexadecimal characters.
-#[must_use]
-pub fn fnv1a_hex(hash: u64) -> String {
-    format!("{hash:016x}")
-}
+/// Canonical 64-bit FNV-1a digest helpers re-exported from `ef-core`.
+pub use ef_core::digest::{fnv1a_64, fnv1a_hex_u64 as fnv1a_hex};
 
 #[inline]
 fn hash_bytes(hash: &mut u64, bytes: &[u8]) {
-    for byte in bytes {
-        *hash ^= u64::from(*byte);
-        *hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
+    *hash = ef_core::digest::fnv1a_64_update(*hash, bytes);
 }
 
 #[inline]
@@ -771,9 +757,9 @@ impl GamepadRadialMenu {
         y_milli: i32,
         deadzone_milli: i32,
     ) -> Option<RadialSector> {
-        let x = i64::from(x_milli);
-        let y = i64::from(y_milli);
-        let dz = i64::from(deadzone_milli.max(0));
+        let x = i128::from(x_milli);
+        let y = i128::from(y_milli);
+        let dz = i128::from(deadzone_milli.max(0));
         if x * x + y * y < dz * dz {
             return None;
         }
@@ -1227,7 +1213,7 @@ impl ScreenReaderQueue {
     /// Current total number of queued announcements.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.assertive.len() + self.polite.len()
+        self.assertive.len().saturating_add(self.polite.len())
     }
 
     /// Returns `true` if no announcements are queued.
@@ -1280,6 +1266,10 @@ impl ScreenReaderQueue {
         message: impl Into<String>,
         timestamp_ms: u64,
     ) -> EnqueueOutcome {
+        if self.max_capacity == 0 {
+            self.evicted_count = self.evicted_count.saturating_add(1);
+            return EnqueueOutcome::DroppedLowPriority;
+        }
         let category = category.into();
         let message = message.into();
         self.prune_recent(timestamp_ms);
@@ -1295,17 +1285,17 @@ impl ScreenReaderQueue {
         }
 
         let mut evicted_id = None;
-        if self.len() >= self.max_capacity {
+        while self.len() >= self.max_capacity {
             match priority {
                 AnnouncementPriority::Assertive => {
                     if let Some(evicted) = self.polite.pop_front() {
                         evicted_id = Some(evicted.id);
                     } else if let Some(evicted) = self.assertive.pop_front() {
                         evicted_id = Some(evicted.id);
+                    } else {
+                        return EnqueueOutcome::DroppedLowPriority;
                     }
-                    if evicted_id.is_some() {
-                        self.evicted_count = self.evicted_count.saturating_add(1);
-                    }
+                    self.evicted_count = self.evicted_count.saturating_add(1);
                 }
                 AnnouncementPriority::Polite => {
                     if let Some(evicted) = self.polite.pop_front() {
@@ -1419,9 +1409,22 @@ impl TabletopShortcutsA11yBundle {
         serde_json::to_string(self).map_err(|e| ShortcutsA11yError::Json(e.to_string()))
     }
 
-    /// Deserializes a bundle from JSON.
+    /// Deserializes and validates a bundle from JSON, enforcing payload size and queue invariants.
     pub fn from_json(json: &str) -> Result<Self, ShortcutsA11yError> {
-        serde_json::from_str(json).map_err(|e| ShortcutsA11yError::Json(e.to_string()))
+        if json.len() > MAX_A11Y_BUNDLE_JSON_BYTES {
+            return Err(ShortcutsA11yError::Json(format!(
+                "bundle JSON payload ({} bytes) exceeds maximum {MAX_A11Y_BUNDLE_JSON_BYTES} bytes",
+                json.len()
+            )));
+        }
+        let bundle: Self =
+            serde_json::from_str(json).map_err(|e| ShortcutsA11yError::Json(e.to_string()))?;
+        if bundle.announcements.max_capacity == 0 {
+            return Err(ShortcutsA11yError::InvalidQueueCapacity);
+        }
+        bundle.radial_menu.validate()?;
+        bundle.palette.validate()?;
+        Ok(bundle)
     }
 }
 

@@ -20,3 +20,4 @@ ef-commander-tcp-net.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ef-core = { workspace = true }

@@ -455,12 +455,34 @@ fn check_corpus(
             outlier_worklist_groups: corpus.catalog_outlier_groups,
         },
     );
-    if !catalog_check.passed {
+    if !catalog_check.passed
+        || corpus.catalog_clean_parse_bps > BPS_SCALE
+        || corpus.catalog_synthesized_bps > BPS_SCALE
+    {
+        let mut detail = catalog_check.violations.join("; ");
+        if corpus.catalog_clean_parse_bps > BPS_SCALE {
+            if !detail.is_empty() {
+                detail.push_str("; ");
+            }
+            detail.push_str(&format!(
+                "catalog_clean_parse_bps {} exceeded {BPS_SCALE}",
+                corpus.catalog_clean_parse_bps
+            ));
+        }
+        if corpus.catalog_synthesized_bps > BPS_SCALE {
+            if !detail.is_empty() {
+                detail.push_str("; ");
+            }
+            detail.push_str(&format!(
+                "catalog_synthesized_bps {} exceeded {BPS_SCALE}",
+                corpus.catalog_synthesized_bps
+            ));
+        }
         blockers.push(ReleaseBlocker {
             kind: ReleaseBlockerKind::CorpusRatchetViolation,
             domain: "corpus".to_owned(),
             id: "catalog_scale_ratchet".to_owned(),
-            detail: catalog_check.violations.join("; "),
+            detail,
         });
     }
 

@@ -358,7 +358,7 @@ fn validate_encounter(
     }
 
     if let Some(deck_ref) = &enc.deck_ref
-        && !all_precon_ids.contains(deck_ref)
+        && !all_precon_ids.contains(deck_ref.trim())
     {
         issues.push(ValidationIssue {
             severity: LintSeverity::Warning,
@@ -403,6 +403,31 @@ fn validate_precon(
                 "command-zone precon must list 1-2 commanders, found {commander_count}"
             ),
         });
+    }
+
+    for cmd in &precon.commanders {
+        if cmd.trim().is_empty() {
+            issues.push(ValidationIssue {
+                severity: LintSeverity::Error,
+                kind: ValidationIssueKind::EmptyRequiredField,
+                pack_id: pack_id.clone(),
+                entity_id: precon.precon_id.clone(),
+                message: "precon commander name must be non-empty".to_owned(),
+            });
+        }
+    }
+
+    for slot in &precon.mainboard {
+        if slot.quantity == 0 || slot.card_name.trim().is_empty() {
+            issues.push(ValidationIssue {
+                severity: LintSeverity::Error,
+                kind: ValidationIssueKind::EmptyRequiredField,
+                pack_id: pack_id.clone(),
+                entity_id: precon.precon_id.clone(),
+                message: "precon mainboard slot must have quantity > 0 and non-empty card_name"
+                    .to_owned(),
+            });
+        }
     }
 
     let base_ruleset = builtin_ruleset(precon.format);
@@ -522,7 +547,7 @@ pub fn validate_merged_packs(
                 ),
             });
         }
-        if !seen_pack_ids.insert(pid.clone()) {
+        if !seen_pack_ids.insert(pid.trim().to_owned()) {
             issues.push(ValidationIssue {
                 severity: LintSeverity::Error,
                 kind: ValidationIssueKind::DuplicatePackId,
@@ -533,7 +558,7 @@ pub fn validate_merged_packs(
         }
 
         for card in &pack.cards {
-            let cid = card.card_id.as_str().to_owned();
+            let cid = card.card_id.as_str().trim().to_owned();
             if let Some(owner) = seen_card_ids.insert(cid.clone(), pid.clone()) {
                 issues.push(ValidationIssue {
                     severity: LintSeverity::Error,
@@ -544,7 +569,10 @@ pub fn validate_merged_packs(
                 });
             }
 
-            let slot = (pack.header.set_code.clone(), card.collector_number.clone());
+            let slot = (
+                pack.header.set_code.trim().to_owned(),
+                card.collector_number.trim().to_owned(),
+            );
             if let Some(owner) = seen_collector_slots.insert(slot.clone(), pid.clone()) {
                 issues.push(ValidationIssue {
                     severity: LintSeverity::Error,
@@ -562,7 +590,8 @@ pub fn validate_merged_packs(
         }
 
         for precon in &pack.precons {
-            if let Some(owner) = seen_precon_ids.insert(precon.precon_id.clone(), pid.clone()) {
+            let trimmed_precon_id = precon.precon_id.trim().to_owned();
+            if let Some(owner) = seen_precon_ids.insert(trimmed_precon_id, pid.clone()) {
                 issues.push(ValidationIssue {
                     severity: LintSeverity::Error,
                     kind: ValidationIssueKind::DuplicatePreconId,
@@ -577,7 +606,8 @@ pub fn validate_merged_packs(
         }
 
         for enc in &pack.encounters {
-            if let Some(owner) = seen_encounter_ids.insert(enc.encounter_id.clone(), pid.clone()) {
+            let trimmed_enc_id = enc.encounter_id.trim().to_owned();
+            if let Some(owner) = seen_encounter_ids.insert(trimmed_enc_id, pid.clone()) {
                 issues.push(ValidationIssue {
                     severity: LintSeverity::Error,
                     kind: ValidationIssueKind::DuplicateEncounterId,
@@ -601,7 +631,8 @@ pub fn validate_merged_packs(
                     message: "relic_id and title must be non-empty".to_owned(),
                 });
             }
-            if let Some(owner) = seen_relic_ids.insert(relic.relic_id.clone(), pid.clone()) {
+            let trimmed_relic_id = relic.relic_id.trim().to_owned();
+            if let Some(owner) = seen_relic_ids.insert(trimmed_relic_id, pid.clone()) {
                 issues.push(ValidationIssue {
                     severity: LintSeverity::Error,
                     kind: ValidationIssueKind::DuplicateRelicId,

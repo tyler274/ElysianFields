@@ -7,6 +7,7 @@
 pub mod cloud_distribution_manifest;
 pub mod error;
 pub mod manifest;
+pub mod packager;
 pub mod report;
 pub mod sbom;
 pub mod sha256;
@@ -26,6 +27,14 @@ pub use manifest::{
     APP_NAME, ArtifactKind, BundleArtifactInput, BundleEntry, BundleManifest,
     MANIFEST_SCHEMA_VERSION, MAX_ARCHIVE_PATH_LEN, Platform, WASM_STATIC_MOUNT_PATH,
     validate_mount_path, validate_relative_bundle_path, validate_version,
+};
+pub use packager::{
+    ArtifactIntegrityTable, AssetLicenseClass, AssetLicenseMeta, AttributionEntry, ChecklistItem,
+    DistributionProfile, IntegrityRecord, LicenseGateReport, LicenseViolation,
+    RELEASE_PACKAGER_SCHEMA_VERSION, ReleaseArtifactSpec, ReleaseBundleManifest, ReleasePackager,
+    ReleaseReadinessReport, ReleaseTarget, WasmDeliveryChecklist, WasmDeliveryConfig,
+    evaluate_wasm_delivery, fnv1a64, fnv1a64_hex, showcase_release_packager,
+    synthetic_target_artifacts, validate_fnv1a64_hex,
 };
 pub use report::{
     PlatformBundleSummary, REPORT_SCHEMA_VERSION, ReleasePackagerCheck, ReleasePackagerReport,

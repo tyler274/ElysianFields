@@ -9,6 +9,7 @@
 
 pub mod balance;
 pub mod lint;
+pub mod pack_balance_and_curve_bounds;
 pub mod schema;
 pub mod showcase;
 pub mod validator;
@@ -18,6 +19,12 @@ pub use balance::{
     analyze_balance, fnv1a_64,
 };
 pub use lint::{LintFinding, LintSeverity, LintTarget, SpoilerPolicy, lint_design_pack_text};
+pub use pack_balance_and_curve_bounds::{
+    BPS_MAX, MAX_CURVE_BUCKETS, WORKBENCH_BOUNDS_KANI_HARNESS_COUNT, WorkbenchBoundsError,
+    clamp_balance_bps_pure, clamp_color_pie_shares_bps, color_share_bps_pure,
+    sum_curve_buckets_pure, validate_curve_conservation_pure, validate_mana_curve_stats,
+    validate_unique_pack_card_ids,
+};
 pub use schema::{
     AbilitySpec, CardBlueprint, CardSupertype, CardType, DesignPack, DesignWorkbenchError,
     EncounterBlueprint, EncounterPhase, PackHeader, PreconBlueprint, PreconCardSlot,

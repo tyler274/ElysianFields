@@ -241,7 +241,7 @@ pub fn build_decision_trace(
 pub fn format_trace_markdown(trace: &DecisionTrace) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "### AI Decision Trace ({} · Turn {})\n",
+        "### AI Decision Trace ({} | Turn {})\n",
         trace.tier.label(),
         trace.turn_number
     ));
@@ -249,7 +249,7 @@ pub fn format_trace_markdown(trace: &DecisionTrace) -> String {
     out.push_str("**Top Candidate Lines**\n");
     for line in &trace.top_k_lines {
         out.push_str(&format!(
-            "- #{}: `{}` ({:.2}, delta {:.2}, visits {}) — {}\n",
+            "- #{}: `{}` ({:.2}, delta {:.2}, visits {}) - {}\n",
             line.rank, line.label, line.score, line.delta_from_best, line.visits, line.summary
         ));
     }
@@ -257,7 +257,7 @@ pub fn format_trace_markdown(trace: &DecisionTrace) -> String {
         out.push_str("\n**Threat Attribution**\n");
         for attr in &trace.threat_attributions {
             out.push_str(&format!(
-                "- Player {}: {:.1} ({:.1}% — {}, tax +{}){}\n",
+                "- Player {}: {:.1} ({:.1}% - {}, tax +{}){}\n",
                 attr.player.0,
                 attr.threat_score,
                 attr.share_percent,
