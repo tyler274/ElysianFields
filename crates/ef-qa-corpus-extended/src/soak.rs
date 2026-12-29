@@ -181,7 +181,10 @@ pub fn run_extended_qa_soak(seed: u64) -> ExtendedQaSoakReport {
         .iter()
         .filter(|r| r.passed && r.violations == 0)
         .count();
-    let total_violations = results.iter().map(|r| r.violations).sum();
+    let total_violations = results
+        .iter()
+        .map(|r| r.violations)
+        .fold(0usize, usize::saturating_add);
     let all_passed =
         total_axes == SoakAxisKind::ALL.len() && passed_axes == total_axes && total_violations == 0;
 

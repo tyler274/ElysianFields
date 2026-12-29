@@ -204,7 +204,7 @@ impl Rgb8 {
     #[must_use]
     pub const fn shift(self, dr: i16, dg: i16, db: i16) -> Self {
         const fn clamp_add(base: u8, delta: i16) -> u8 {
-            let v = base as i16 + delta;
+            let v = (base as i16).saturating_add(delta);
             if v < 0 {
                 0
             } else if v > 255 {

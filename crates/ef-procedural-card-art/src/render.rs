@@ -10,20 +10,62 @@ pub const ART_VIEWBOX_WIDTH: u32 = 320;
 pub const ART_VIEWBOX_HEIGHT: u32 = 200;
 /// Hard byte-size ceiling per generated SVG illustration.
 pub const MAX_SVG_BYTES: usize = 4096;
+/// Maximum Unicode scalar values emitted inside an SVG `<title>` element.
+pub const MAX_SVG_TITLE_CHARS: usize = 96;
+/// Maximum XML-escaped UTF-8 bytes emitted inside an SVG `<title>` element.
+pub const MAX_SVG_TITLE_ESCAPED_BYTES: usize = 192;
 
-/// Escapes all five XML special characters (`&`, `<`, `>`, `"`, `'`).
+fn is_xml_disallowed_or_invisible(ch: char) -> bool {
+    ef_core::spoiler_norm::is_xml_disallowed_or_invisible_char(ch)
+}
+
+/// Escapes all five XML special characters (`&`, `<`, `>`, `"`, `'`) and drops
+/// control and invisible/bidi format characters forbidden or unsafe in XML 1.0.
 #[must_use]
 pub fn escape_xml(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            other => out.push(other),
+        if !is_xml_disallowed_or_invisible(ch) {
+            push_escaped_xml_char(&mut out, ch);
         }
+    }
+    out
+}
+
+fn push_escaped_xml_char(out: &mut String, ch: char) {
+    match ch {
+        '&' => out.push_str("&amp;"),
+        '<' => out.push_str("&lt;"),
+        '>' => out.push_str("&gt;"),
+        '"' => out.push_str("&quot;"),
+        '\'' => out.push_str("&apos;"),
+        other => out.push(other),
+    }
+}
+
+fn escaped_xml_char_len(ch: char) -> usize {
+    match ch {
+        '&' => 5,
+        '<' | '>' => 4,
+        '"' | '\'' => 6,
+        other => other.len_utf8(),
+    }
+}
+
+/// XML-escapes `input` while truncating cleanly on UTF-8 character boundaries to
+/// fit within both `max_chars` and `max_escaped_bytes` without splitting entities.
+fn escape_xml_truncated(input: &str, max_chars: usize, max_escaped_bytes: usize) -> String {
+    let mut out = String::with_capacity(input.len().min(max_escaped_bytes));
+    for ch in input
+        .chars()
+        .filter(|&c| !is_xml_disallowed_or_invisible(c))
+        .take(max_chars)
+    {
+        let add_len = escaped_xml_char_len(ch);
+        if out.len().saturating_add(add_len) > max_escaped_bytes {
+            break;
+        }
+        push_escaped_xml_char(&mut out, ch);
     }
     out
 }
@@ -34,7 +76,8 @@ pub fn escape_xml(input: &str) -> String {
 pub fn generate_card_art_svg(spec: &CardArtSpec) -> String {
     let p = &spec.palette;
     let id = format!("a{:016x}", spec.digest_fnv1a);
-    let title_esc = escape_xml(&spec.name);
+    let title_esc =
+        escape_xml_truncated(&spec.name, MAX_SVG_TITLE_CHARS, MAX_SVG_TITLE_ESCAPED_BYTES);
     let subj_esc = escape_xml(spec.subject.key());
     let bg_esc = escape_xml(spec.backdrop.key());
     let sky_top = p.sky_top.hex();
