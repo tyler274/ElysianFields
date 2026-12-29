@@ -118,10 +118,45 @@ pub struct StoryEncounterSpec {
     pub synopsis: String,
 }
 
+/// Looks up a card in `catalog` by exact name or its ASCII-normalized display equivalent,
+/// preserving compatibility with canonical `ef-hsr-sets` names such as `xlu-002`.
+#[must_use]
+pub fn find_story_card_by_name<'a>(
+    catalog: &'a CardCatalogSnapshot,
+    name: &str,
+) -> Option<&'a CatalogCardEntry> {
+    let trimmed = name.trim();
+    if let Some(exact) = catalog.find_by_name(trimmed) {
+        return Some(exact);
+    }
+    let normalized = ef_hsr_sets::ascii_safe_display_text(trimmed);
+    if normalized != trimmed
+        && let Some(found) = catalog.find_by_name(normalized.as_ref())
+    {
+        return Some(found);
+    }
+    catalog.cards().iter().find(|card| {
+        ef_hsr_sets::ascii_safe_display_text(&card.name).eq_ignore_ascii_case(&normalized)
+    })
+}
+
 /// Builds the full offline card catalog combining all `ef-hsr-sets` cards with basic lands.
+///
+/// Display fields (`name`, `type_line`, `oracle_text`) are normalized to clean ASCII so
+/// Bevy's default embedded font renders zero tofu boxes.
 #[must_use]
 pub fn story_campaign_catalog() -> CardCatalogSnapshot {
-    let mut cards = CardCatalogSnapshot::from_hsr_catalog().cards().to_vec();
+    let mut cards: Vec<CatalogCardEntry> = CardCatalogSnapshot::from_hsr_catalog()
+        .cards()
+        .iter()
+        .cloned()
+        .map(|mut card| {
+            card.name = ef_hsr_sets::ascii_safe_display_text(&card.name).into_owned();
+            card.type_line = ef_hsr_sets::ascii_safe_display_text(&card.type_line).into_owned();
+            card.oracle_text = ef_hsr_sets::ascii_safe_display_text(&card.oracle_text).into_owned();
+            card
+        })
+        .collect();
     for (id, name, color) in [
         ("basic-plains", "Plains", Color::White),
         ("basic-island", "Island", Color::Blue),
@@ -144,7 +179,7 @@ pub fn story_campaign_catalog() -> CardCatalogSnapshot {
                 mana_value: 0,
                 color_pips: BTreeMap::new(),
                 rarity: Rarity::Common,
-                type_line: format!("Basic Land — {name}"),
+                type_line: format!("Basic Land - {name}"),
                 oracle_text: format!("Tap: Add one {color:?} mana."),
                 path_tag: None,
                 land_kind: LandKind::BasicLand,
@@ -291,7 +326,7 @@ pub fn canonical_story_encounters() -> Vec<StoryEncounterSpec> {
             recommended_guidance: GuidanceLevel::ContextualTips,
             player_deck: build_deck(&[
                 ("Jing Yuan", 2),
-                ("Dan Heng · Imbibitor Lunae", 2),
+                ("Dan Heng | Imbibitor Lunae", 2),
                 ("Fu Xuan", 2),
                 ("Jingliu", 1),
                 ("Feixiao", 2),

@@ -7,6 +7,7 @@ members = [
     "crates/ef-arena-deckbuilder-ui",
     "crates/ef-arena-gui-e2e",
     "crates/ef-arena-gui-state",
+    "crates/ef-arena-onboarding-quests",
     "crates/ef-arena-playable-slice",
     "crates/ef-arena-table-ux",
     "crates/ef-arena-telemetry-hud",
@@ -162,6 +163,7 @@ members = [
     "crates/ef-render-viewport-plan",
     "crates/ef-replay-match-theater",
     "crates/ef-replay-theater-format",
+    "crates/ef-replicon-commander-sync",
     "crates/ef-rich-card-text",
     "crates/ef-rig-anim",
     "crates/ef-roguelike-bevy-screens",
@@ -183,6 +185,7 @@ members = [
     "crates/ef-story-campaign-ux",
     "crates/ef-story-duel",
     "crates/ef-studio-cli-bridge",
+    "crates/ef-table-chat-whispers",
     "crates/ef-tabletop-3d",
     "crates/ef-tabletop-audio-haptics",
     "crates/ef-tabletop-hand-layout",
@@ -200,6 +203,7 @@ members = [
     "crates/ef-voice-emote-director",
     "crates/ef-vrm-stage",
     "crates/ef-vrm-summon-rig-bridge",
+    "crates/ef-ws-multiplayer-gateway",
     "crates/ef-xmage-log-oracle",
     "crates/elysian-bevy-probe",
     "crates/elysian-smoke",
@@ -486,11 +490,13 @@ ef-mobile-touch-shell = { path = "crates/ef-mobile-touch-shell" }
 ef-mulligan-keep-coach = { path = "crates/ef-mulligan-keep-coach" }
 ef-pvpve-raccoon-mode = { path = "crates/ef-pvpve-raccoon-mode" }
 ef-quests-mastery-pass = { path = "crates/ef-quests-mastery-pass" }
+ef-replicon-commander-sync = { path = "crates/ef-replicon-commander-sync" }
 ef-replicon-transport = { path = "crates/ef-replicon-transport" }
 ef-scryfall-bulk-ingest = { path = "crates/ef-scryfall-bulk-ingest" }
 ef-sideboard-bo3-ux = { path = "crates/ef-sideboard-bo3-ux" }
 ef-stack-trigger-ux = { path = "crates/ef-stack-trigger-ux" }
 ef-swarm-worktree = { path = "crates/ef-swarm-worktree" }
+ef-table-chat-whispers = { path = "crates/ef-table-chat-whispers" }
 ef-tabletop-shortcuts-a11y = { path = "crates/ef-tabletop-shortcuts-a11y" }
 ef-voice-emote-director = { path = "crates/ef-voice-emote-director" }
 ef-interactive-tutorial-flow = { path = "crates/ef-interactive-tutorial-flow" }

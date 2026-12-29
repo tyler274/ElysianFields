@@ -136,7 +136,7 @@ pub struct AccessibleManaToken {
     pub symbol: char,
     /// Descriptive color name announced to screen readers.
     pub color_name: String,
-    /// Unique non-color geometric glyph providing shape redundancy.
+    /// Unique non-color pure-ASCII shape code providing shape redundancy.
     pub shape_glyph: String,
     /// Foreground hex RGB color (`#RRGGBB`) tuned for the active [`ColorVisionProfile`].
     pub hex_rgb: String,
@@ -162,7 +162,7 @@ pub struct NarrationEvent {
 /// Parses a `#RRGGBB` string into linear-input 8-bit RGB channels.
 pub fn parse_hex_rgb(hex: &str) -> Result<(u8, u8, u8), AccessibilityError> {
     let bytes = hex.as_bytes();
-    if bytes.len() != 7 || bytes[0] != b'#' {
+    if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
         return Err(AccessibilityError::InvalidHexColor {
             hex: hex.to_owned(),
         });
@@ -220,44 +220,44 @@ pub fn build_accessible_mana_palette(
     let bg_hex = profile.background_hex();
     let specs: [(char, &str, &str, &str); 6] = match profile {
         ColorVisionProfile::Standard => [
-            ('W', "White", "☀", "#F4F1DE"),
-            ('U', "Blue", "◆", "#56B4E9"),
-            ('B', "Black", "▲", "#B8A2D4"),
-            ('R', "Red", "★", "#FF7B6B"),
-            ('G', "Green", "■", "#5CD68D"),
-            ('C', "Colorless", "◇", "#C4CBD6"),
+            ('W', "White", "[SUN]", "#F4F1DE"),
+            ('U', "Blue", "[DIA]", "#56B4E9"),
+            ('B', "Black", "[TRI]", "#B8A2D4"),
+            ('R', "Red", "[STR]", "#FF7B6B"),
+            ('G', "Green", "[SQR]", "#5CD68D"),
+            ('C', "Colorless", "[HEX]", "#C4CBD6"),
         ],
         ColorVisionProfile::Protanopia => [
-            ('W', "White", "☀", "#FFF8DC"),
-            ('U', "Blue", "◆", "#56B4E9"),
-            ('B', "Black", "▲", "#C9B8E8"),
-            ('R', "Red", "★", "#F0E442"),
-            ('G', "Green", "■", "#00C49A"),
-            ('C', "Colorless", "◇", "#D0D7E2"),
+            ('W', "White", "[SUN]", "#FFF8DC"),
+            ('U', "Blue", "[DIA]", "#56B4E9"),
+            ('B', "Black", "[TRI]", "#C9B8E8"),
+            ('R', "Red", "[STR]", "#F0E442"),
+            ('G', "Green", "[SQR]", "#00C49A"),
+            ('C', "Colorless", "[HEX]", "#D0D7E2"),
         ],
         ColorVisionProfile::Deuteranopia => [
-            ('W', "White", "☀", "#F8F4E6"),
-            ('U', "Blue", "◆", "#4FB0FF"),
-            ('B', "Black", "▲", "#BFA6D8"),
-            ('R', "Red", "★", "#FF9F45"),
-            ('G', "Green", "■", "#45D9C8"),
-            ('C', "Colorless", "◇", "#CBD3DF"),
+            ('W', "White", "[SUN]", "#F8F4E6"),
+            ('U', "Blue", "[DIA]", "#4FB0FF"),
+            ('B', "Black", "[TRI]", "#BFA6D8"),
+            ('R', "Red", "[STR]", "#FF9F45"),
+            ('G', "Green", "[SQR]", "#45D9C8"),
+            ('C', "Colorless", "[HEX]", "#CBD3DF"),
         ],
         ColorVisionProfile::Tritanopia => [
-            ('W', "White", "☀", "#FAF7F0"),
-            ('U', "Blue", "◆", "#4FD4D4"),
-            ('B', "Black", "▲", "#D4A5C8"),
-            ('R', "Red", "★", "#FF758F"),
-            ('G', "Green", "■", "#8DE3A6"),
-            ('C', "Colorless", "◇", "#D5DCE6"),
+            ('W', "White", "[SUN]", "#FAF7F0"),
+            ('U', "Blue", "[DIA]", "#4FD4D4"),
+            ('B', "Black", "[TRI]", "#D4A5C8"),
+            ('R', "Red", "[STR]", "#FF758F"),
+            ('G', "Green", "[SQR]", "#8DE3A6"),
+            ('C', "Colorless", "[HEX]", "#D5DCE6"),
         ],
         ColorVisionProfile::HighContrast => [
-            ('W', "White", "☀", "#FFFFFF"),
-            ('U', "Blue", "◆", "#66D9FF"),
-            ('B', "Black", "▲", "#E2C2FF"),
-            ('R', "Red", "★", "#FF9470"),
-            ('G', "Green", "■", "#73FF9E"),
-            ('C', "Colorless", "◇", "#E6EBF2"),
+            ('W', "White", "[SUN]", "#FFFFFF"),
+            ('U', "Blue", "[DIA]", "#66D9FF"),
+            ('B', "Black", "[TRI]", "#E2C2FF"),
+            ('R', "Red", "[STR]", "#FF9470"),
+            ('G', "Green", "[SQR]", "#73FF9E"),
+            ('C', "Colorless", "[HEX]", "#E6EBF2"),
         ],
     };
 
@@ -434,5 +434,68 @@ const fn lod_tier_label(tier: ef_arena_table_ux::ModelLodTier) -> &'static str {
         ef_arena_table_ux::ModelLodTier::HologramBust3d => "3D hologram bust",
         ef_arena_table_ux::ModelLodTier::TacticalCardSlab => "2.5D card slab",
         ef_arena_table_ux::ModelLodTier::GhostSilhouette => "flat ghost silhouette",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accessible_mana_tokens_are_pure_ascii_and_mutually_distinct_across_all_profiles() {
+        let expected_shapes =
+            BTreeSet::from(["[SUN]", "[DIA]", "[TRI]", "[STR]", "[SQR]", "[HEX]"]);
+
+        for profile in ColorVisionProfile::ALL {
+            let palette = build_accessible_mana_palette(profile).expect("valid palette");
+            let palette_repeat = build_accessible_mana_palette(profile).expect("valid palette");
+            assert_eq!(palette, palette_repeat, "palette must be deterministic");
+            assert_eq!(palette.len(), 6);
+            assert!(all_shape_glyphs_unique(&palette));
+
+            let min_required = if profile == ColorVisionProfile::HighContrast {
+                WCAG_AAA_MIN_CONTRAST_X100
+            } else {
+                WCAG_AA_MIN_CONTRAST_X100
+            };
+
+            let mut seen_shapes = BTreeSet::new();
+            for token in &palette {
+                assert!(
+                    token.symbol.is_ascii(),
+                    "profile {profile} symbol {:?} must be ASCII",
+                    token.symbol
+                );
+                assert!(
+                    !token.color_name.is_empty() && token.color_name.is_ascii(),
+                    "profile {profile} color_name {:?} must be non-empty ASCII",
+                    token.color_name
+                );
+                assert!(
+                    !token.shape_glyph.is_empty() && token.shape_glyph.is_ascii(),
+                    "profile {profile} shape_glyph {:?} must be non-empty ASCII",
+                    token.shape_glyph
+                );
+                assert!(
+                    !token.hex_rgb.is_empty() && token.hex_rgb.is_ascii(),
+                    "profile {profile} hex_rgb {:?} must be non-empty ASCII",
+                    token.hex_rgb
+                );
+                assert!(
+                    token.contrast_ratio_x100 >= min_required,
+                    "profile {profile} symbol {} contrast {} < {min_required}",
+                    token.symbol,
+                    token.contrast_ratio_x100
+                );
+                assert!(
+                    seen_shapes.insert(token.shape_glyph.as_str()),
+                    "duplicate shape_glyph {:?} in profile {profile}",
+                    token.shape_glyph
+                );
+            }
+
+            assert_eq!(seen_shapes.len(), 6);
+            assert_eq!(seen_shapes, expected_shapes);
+        }
     }
 }

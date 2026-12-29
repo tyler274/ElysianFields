@@ -4,14 +4,98 @@
 //! that structurally omits every player's hand identities, library contents/order, and
 //! private `legal_actions`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use ef_commander_live_session::CommanderLiveSession;
+use ef_commander_live_session::{CommanderDeckBlueprint, CommanderLiveSession};
+use ef_format_ruleset_engine::DecklistVisibility;
+use ef_mtg_deckbuilder::{DeckEntry, DeckList, DeckSection};
 use ef_mtg_rules::PlayerId;
 
 use crate::protocol::{
-    AutoYieldMode, SpectatorCardView, SpectatorSeatView, SpectatorTableSnapshot,
+    AutoYieldMode, SeatDecklistView, SpectatorCardView, SpectatorSeatView, SpectatorTableSnapshot,
 };
+use crate::room::RoomSeat;
+
+/// Returns the total active card count of a [`DeckList`] (`commander + companion + deck`).
+#[must_use]
+pub fn deck_list_total_cards(deck: &DeckList) -> usize {
+    deck.commander_count()
+        .saturating_add(deck.total_in_section(DeckSection::Companion))
+        .saturating_add(deck.mainboard_count())
+}
+
+/// Converts a starter [`CommanderDeckBlueprint`] into a canonical deterministic [`DeckList`].
+#[must_use]
+pub fn blueprint_to_deck_list(blueprint: &CommanderDeckBlueprint) -> DeckList {
+    let mut grouped_main: BTreeMap<String, u32> = BTreeMap::new();
+    for card in &blueprint.main_deck {
+        grouped_main
+            .entry(card.name.clone())
+            .and_modify(|qty| *qty = qty.saturating_add(1))
+            .or_insert(1);
+    }
+
+    let deck = grouped_main
+        .into_iter()
+        .map(|(name, qty)| DeckEntry::new(qty, name))
+        .collect();
+
+    DeckList {
+        name: Some(blueprint.name.clone()),
+        commander: vec![DeckEntry::new(1, blueprint.commander.name.clone())],
+        companion: Vec::new(),
+        deck,
+        sideboard: Vec::new(),
+        maybeboard: Vec::new(),
+    }
+}
+
+/// Extracts a trimmed, non-empty custom deck name from an optional submitted decklist.
+#[must_use]
+pub fn custom_deck_name_trimmed(submitted_deck: Option<&DeckList>) -> Option<String> {
+    submitted_deck
+        .and_then(|d| d.name.as_deref())
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+}
+
+/// Projects a single seat's decklist according to `visibility` and `viewer_seat`.
+///
+/// - **Owner (`viewer_seat == Some(seat)`)**: always sees `custom_deck_name` and `visible_decklist`.
+/// - **Non-owning players & spectators**:
+///   - `Closed`: `custom_deck_name: None`, `visible_decklist: None`, `decklist_redacted: true`.
+///   - `Open`: full validated `DeckList` exposed with `decklist_redacted: false`.
+#[must_use]
+pub fn project_seat_decklist_view(
+    seat: &RoomSeat,
+    visibility: DecklistVisibility,
+    viewer_seat: Option<u8>,
+) -> SeatDecklistView {
+    let is_owner = viewer_seat == Some(seat.seat);
+    let allow_inspect = is_owner || visibility == DecklistVisibility::Open;
+    if allow_inspect {
+        SeatDecklistView {
+            seat: seat.seat,
+            player_name: seat.player_name.clone(),
+            deck_validated: seat.deck_validated,
+            deck_card_count: seat.deck_card_count,
+            custom_deck_name: custom_deck_name_trimmed(seat.submitted_deck.as_ref()),
+            decklist_redacted: false,
+            visible_decklist: Some(seat.active_deck_list()),
+        }
+    } else {
+        SeatDecklistView {
+            seat: seat.seat,
+            player_name: seat.player_name.clone(),
+            deck_validated: seat.deck_validated,
+            deck_card_count: seat.deck_card_count,
+            custom_deck_name: None,
+            decklist_redacted: true,
+            visible_decklist: None,
+        }
+    }
+}
 
 /// Builds a strictly redacted public table snapshot suitable for spectators.
 ///
@@ -24,6 +108,7 @@ pub fn build_spectator_snapshot(
     effective_ruleset_hash: u64,
     clocks_ms: &[(u8, u64)],
     auto_yields: &[(u8, AutoYieldMode)],
+    auto_pass_no_moves: &[(u8, bool)],
 ) -> Option<SpectatorTableSnapshot> {
     let reference_seat = session.seat_ids().into_iter().next()?;
     let base = session.snapshot_for(reference_seat).ok()?;
@@ -42,6 +127,10 @@ pub fn build_spectator_snapshot(
                 .iter()
                 .find(|(idx, _)| *idx == seat_idx)
                 .map_or(AutoYieldMode::None, |(_, mode)| *mode);
+            let auto_pass_no_moves = auto_pass_no_moves
+                .iter()
+                .find(|(idx, _)| *idx == seat_idx)
+                .is_none_or(|(_, enabled)| *enabled);
 
             for card in s
                 .battlefield
@@ -86,6 +175,7 @@ pub fn build_spectator_snapshot(
                 has_kept_hand: s.has_kept_hand,
                 remaining_clock_ms,
                 auto_yield,
+                auto_pass_no_moves,
             }
         })
         .collect();

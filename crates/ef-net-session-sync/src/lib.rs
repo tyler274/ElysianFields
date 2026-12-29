@@ -3,6 +3,9 @@
 
 pub mod coordinator;
 pub mod protocol;
+#[cfg(feature = "bevy-replicon-plugin")]
+pub mod replicon_plugin;
+pub mod session_sequence_and_delta_bounds;
 
 pub use coordinator::{
     AuthoritativeSyncCoordinator, ClientSyncCursor, DeltaLogEntry, RecoveryChecks, RedactionChecks,
@@ -15,6 +18,23 @@ pub use protocol::{
     SeatZoneState, SessionSyncEnvelope, SyncEnvelopeKind, SyncError, SyncPacket,
     compute_authoritative_checksum, compute_payload_digest, redact_seats_for_viewer,
     verify_delta_redaction, verify_redaction,
+};
+#[cfg(feature = "bevy-replicon-plugin")]
+pub use replicon_plugin::{
+    ProjectedTierEntities, SessionSyncCardBackCount, SessionSyncCoordinatorResource,
+    SessionSyncPrivateFaceDown, SessionSyncPrivateHand, SessionSyncPublicHeader,
+    SessionSyncPublicSeat, SessionSyncRepliconPlugin, SessionSyncRepliconProtocolPlugin,
+    SessionSyncSecurityMetrics, SessionSyncServerLibrary, SessionSyncServerSecretToken,
+    SessionSyncTier2Filter, SessionSyncTier3Filter, audit_session_sync_tier2_filter_guard,
+    audit_session_sync_tier3_isolation, build_session_sync_replicon_app, fail_closed_owner_filter,
+    project_seat_zones_to_world, seat_id_checked, spawn_session_private_face_down,
+    spawn_session_private_hand, spawn_session_public_header,
+};
+pub use session_sequence_and_delta_bounds::{
+    MAX_DELTA_BYTES, MAX_IN_FLIGHT_PACKETS, MIN_DELTA_BYTES,
+    SESSION_SYNC_BOUNDS_KANI_HARNESS_COUNT, SessionPacketFlowState, SessionSyncBoundsError,
+    advance_session_seq_pure, check_packet_flow_conservation_pure, checked_next_seq_pure,
+    clamp_delta_bytes_pure, validate_delta_bytes_pure,
 };
 
 #[cfg(test)]

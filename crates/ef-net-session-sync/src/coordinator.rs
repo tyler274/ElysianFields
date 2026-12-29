@@ -188,6 +188,40 @@ pub struct AuthoritativeSyncCoordinator {
     desyncs_detected: u32,
 }
 
+const fn is_control_or_invisible_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn validate_sync_identifier(
+    field: &'static str,
+    value: &str,
+    reject_empty: bool,
+) -> Result<(), SyncError> {
+    if reject_empty && value.trim().is_empty() {
+        return Err(SyncError::InvalidIdentifier {
+            field,
+            reason: "must not be empty",
+        });
+    }
+    if value.chars().any(is_control_or_invisible_char) {
+        return Err(SyncError::InvalidIdentifier {
+            field,
+            reason: "must not contain control or invisible/bidi characters",
+        });
+    }
+    Ok(())
+}
+
 impl AuthoritativeSyncCoordinator {
     /// Creates a new coordinator for a `4..=6` player Commander room.
     pub fn new(
@@ -196,6 +230,8 @@ impl AuthoritativeSyncCoordinator {
         spectator_delay_ticks: u32,
         checkpoint_interval: usize,
     ) -> Result<Self, SyncError> {
+        let room_id = room_id.into();
+        validate_sync_identifier("room_id", &room_id, true)?;
         let count = seats.len();
         if !(MIN_SYNC_COMMANDER_SEATS..=MAX_SYNC_COMMANDER_SEATS).contains(&count) {
             return Err(SyncError::InvalidSeatCount {
@@ -204,12 +240,21 @@ impl AuthoritativeSyncCoordinator {
                 max: MAX_SYNC_COMMANDER_SEATS,
             });
         }
+        for seat in &seats {
+            validate_sync_identifier("display_name", &seat.display_name, false)?;
+        }
         let room_phase = RoomPhase::InMatch;
         let betrayal_mode = BetrayalModeFlag::PureCoOp;
         let initial_checksum =
             compute_authoritative_checksum(&seats, 0, 1, room_phase, betrayal_mode);
         let mut clients = BTreeMap::new();
         for seat in &seats {
+            if clients.contains_key(&seat.seat_index) {
+                return Err(SyncError::UnknownSeat {
+                    seat: seat.seat_index,
+                    seat_count: count,
+                });
+            }
             let _ = clients.insert(
                 seat.seat_index,
                 ClientSyncCursor {
@@ -225,7 +270,7 @@ impl AuthoritativeSyncCoordinator {
         }
 
         let mut coordinator = Self {
-            room_id: room_id.into(),
+            room_id,
             room_phase,
             power_bracket: PowerBracket::Upgraded3,
             betrayal_mode,
@@ -241,7 +286,11 @@ impl AuthoritativeSyncCoordinator {
             spectators: BTreeMap::new(),
             checkpoints: Vec::new(),
             delta_log: Vec::new(),
-            spectator_buffer: VecDeque::with_capacity(spectator_delay_ticks as usize + 4),
+            spectator_buffer: VecDeque::with_capacity(
+                (spectator_delay_ticks as usize)
+                    .saturating_add(4)
+                    .min(1_024),
+            ),
             emitted_envelopes: Vec::new(),
             redaction_leaks_blocked: 0,
             desyncs_detected: 0,
@@ -411,6 +460,7 @@ impl AuthoritativeSyncCoordinator {
         tick_advance: u64,
         ops: Vec<DeltaOp>,
     ) -> Result<Vec<SyncPacket>, SyncError> {
+        self.validate_op_seats(&ops)?;
         self.current_tick = self.current_tick.saturating_add(tick_advance);
         for op in &ops {
             self.apply_single_op(op)?;
@@ -450,7 +500,7 @@ impl AuthoritativeSyncCoordinator {
                 state_checksum: checksum,
                 hidden_zones_redacted: true,
                 payload_digest,
-                delta_ops_count: delta_ops.len() as u32,
+                delta_ops_count: u32::try_from(delta_ops.len()).unwrap_or(u32::MAX),
             };
             self.record_envelope(envelope.clone());
             if let Some(cursor) = self.clients.get_mut(&seat) {
@@ -527,7 +577,7 @@ impl AuthoritativeSyncCoordinator {
             state_checksum: checksum,
             hidden_zones_redacted: true,
             payload_digest,
-            delta_ops_count: tail_ops.len() as u32,
+            delta_ops_count: u32::try_from(tail_ops.len()).unwrap_or(u32::MAX),
         };
         self.record_envelope(envelope.clone());
 
@@ -864,10 +914,34 @@ impl AuthoritativeSyncCoordinator {
             return;
         }
         self.spectator_buffer.push_back(frame);
-        let max_len = self.spectator_delay_ticks as usize + 8;
+        let max_len = (self.spectator_delay_ticks as usize).saturating_add(8);
         while self.spectator_buffer.len() > max_len {
             let _ = self.spectator_buffer.pop_front();
         }
+    }
+
+    fn validate_op_seats(&self, ops: &[DeltaOp]) -> Result<(), SyncError> {
+        let seat_count = self.seats.len();
+        for op in ops {
+            let target = match op {
+                DeltaOp::DrawCard { seat, .. }
+                | DeltaOp::CastSpell { seat, .. }
+                | DeltaOp::CastCommander { seat, .. }
+                | DeltaOp::ResolvePermanent { seat, .. }
+                | DeltaOp::DestroyToGraveyard { seat, .. }
+                | DeltaOp::ExileFaceUp { seat, .. }
+                | DeltaOp::ExileFaceDown { seat, .. }
+                | DeltaOp::AdjustLife { seat, .. } => *seat,
+                DeltaOp::AdvanceTurn { active_seat, .. } => *active_seat,
+            };
+            if !self.seats.iter().any(|s| s.seat_index == target) {
+                return Err(SyncError::UnknownSeat {
+                    seat: target,
+                    seat_count,
+                });
+            }
+        }
+        Ok(())
     }
 
     fn apply_single_op(&mut self, op: &DeltaOp) -> Result<(), SyncError> {

@@ -9,12 +9,35 @@ description = "Authoritative 4-6p Commander pod server with turn clocks, reconne
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-replicon-plugin = [
+    "dep:bevy",
+    "dep:bevy_replicon",
+    "dep:ef-replicon-commander-sync",
+    "dep:ef-table-chat-whispers",
+    "ef-net-session-sync/bevy-replicon-plugin",
+]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon = { workspace = true, optional = true }
 ef-net-transport.workspace = true
 ef-net-session-sync.workspace = true
 ef-commander-lobby.workspace = true
 ef-mtg-politics.workspace = true
 ef-interactive-duel.workspace = true
+ef-core = { workspace = true }
+ef-replicon-commander-sync = { workspace = true, optional = true }
+ef-table-chat-whispers = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[[test]]
+name = "replicon_plugin_integration"
+required-features = ["bevy-replicon-plugin"]

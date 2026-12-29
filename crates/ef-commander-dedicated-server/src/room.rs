@@ -6,28 +6,45 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use ef_commander_deck_compiler::{
+    CardCatalogResolver, CompilerDeckInput, CompilerOptions, DeckCardInput, UnknownCardPolicy,
+    compile_commander_deck, load_payload_into_session,
+};
 use ef_commander_live_session::{
     ClientCommand, CommanderLiveSession, DeckId, SeatConfig, SeatRole, SessionConfig,
-    SessionLogEntry, SessionPhase, deck_by_id, fnv1a_64,
+    SessionLogEntry, SessionPhase, deck_by_id,
 };
+use ef_commander_tcp_net::validate_display_text;
 use ef_format_ruleset_engine::{
-    EffectiveRuleset, FormatId, FormatRuleset, LobbyRulesetOverride, apply_ruleset_override,
-    builtin_ruleset, default_extended_catalog, normalize_card_name, validate_deck_against_ruleset,
+    DecklistVisibility, EffectiveRuleset, FormatId, FormatRuleset, LobbyRulesetOverride,
+    apply_ruleset_override, builtin_ruleset, normalize_card_name, validate_deck_against_ruleset,
 };
 use ef_mtg_deckbuilder::{CardCatalogSnapshot, DeckList};
-use ef_mtg_rules::{CardKind, EndingStep, Phase, PlayerId, PlayerStatus, ZoneKind};
-
-use crate::protocol::{
-    AutoYieldMode, CreateRoomRequest, RoomId, RoomLobbySnapshot, RoomSeatView, RoomStatus,
-    RoomSummary, SpectatorTableSnapshot, SpectatorView,
+use ef_mtg_rules::{
+    CardKind, Color, CombatStep, EndingStep, GameAction, ManaCost, ManaPool, ManaUnit, ObjectId,
+    Phase, PlayerId, PlayerStatus, SpellTiming, TapState, ZoneKind,
 };
-use crate::redaction::{apply_starting_life, build_spectator_snapshot};
+
+use crate::ante::{AnteEscrowState, AnteSettlementLedger, AnteStakeItem, RoomAnteState};
+use crate::protocol::{
+    AutoYieldMode, CreateRoomRequest, DedicatedServerMsg, RoomId, RoomLobbySnapshot, RoomSeatView,
+    RoomStatus, RoomSummary, SeatDecklistView, SpectatorTableSnapshot, SpectatorView,
+};
+use crate::redaction::{
+    apply_starting_life, blueprint_to_deck_list, build_spectator_snapshot,
+    custom_deck_name_trimmed, deck_list_total_cards, project_seat_decklist_view,
+};
 use crate::replay::{REPLAY_FORMAT_VERSION, RecordedCommandInput, ReplayHeader, ReplayRecorder};
 
 const MAX_FULL_LOG_ENTRIES: usize = 2048;
 const MAX_AUTO_YIELD_STEPS_PER_TICK: usize = 64;
+const MAX_FIELD_LEN: usize = 128;
+const MAX_PASSWORD_LEN: usize = 128;
+const MAX_SPECTATORS_PER_ROOM: usize = 32;
+const PASSWORD_HASH_ROUNDS: u32 = 1024;
 
 /// Internal seat state stored inside a [`RoomState`].
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct RoomSeat {
     pub seat: u8,
@@ -35,13 +52,24 @@ pub struct RoomSeat {
     pub player_name: String,
     pub deck_id: DeckId,
     pub submitted_deck: Option<DeckList>,
+    pub deck_validated: bool,
+    pub deck_card_count: usize,
     pub is_bot: bool,
     pub connected: bool,
     pub ready: bool,
     pub conn_id: Option<u64>,
     pub remaining_clock_ms: u64,
     pub auto_yield: AutoYieldMode,
+    pub auto_pass_no_moves: bool,
     pub last_seen_log_seq: u64,
+}
+
+impl RoomSeat {
+    pub(crate) fn active_deck_list(&self) -> DeckList {
+        self.submitted_deck
+            .clone()
+            .unwrap_or_else(|| blueprint_to_deck_list(&deck_by_id(self.deck_id)))
+    }
 }
 
 /// Internal spectator state stored inside a [`RoomState`].
@@ -58,6 +86,8 @@ pub struct RoomTickEvents {
     pub state_changed: bool,
     pub clock_expired_seats: Vec<u8>,
     pub auto_yields: Vec<(u8, AutoYieldMode, usize)>,
+    pub auto_pass_applied: Vec<(u8, usize)>,
+    pub ante_settled: bool,
 }
 
 /// Self-contained state for one isolated Commander room pod.
@@ -66,8 +96,8 @@ pub struct RoomState {
     pub name: String,
     pub format: FormatId,
     pub max_seats: u8,
-    password_salt: u64,
-    password_hash: Option<u64>,
+    password_salt: [u8; 32],
+    password_hash: Option<[u8; 32]>,
     pub allow_spectators: bool,
     pub chess_clock_secs: u64,
     pub seed: u64,
@@ -75,6 +105,8 @@ pub struct RoomState {
     base_ruleset: FormatRuleset,
     pub rule0_override: LobbyRulesetOverride,
     pub effective_ruleset: EffectiveRuleset,
+    pub ante: RoomAnteState,
+    ante_settlement_pending: bool,
     catalog: CardCatalogSnapshot,
     pub seats: [Option<RoomSeat>; 4],
     pub spectators: BTreeMap<String, SpectatorEntry>,
@@ -96,22 +128,21 @@ impl RoomState {
         creator_conn_id: u64,
         fallback_seed: u64,
     ) -> Result<(Self, String), String> {
-        let name = req.name.trim();
-        if name.is_empty() || name.len() > 128 {
-            return Err("room name must be 1..=128 bytes".to_string());
-        }
-        let creator_name = req.creator_name.trim();
-        if creator_name.is_empty() || creator_name.len() > 128 {
-            return Err("creator name must be 1..=128 bytes".to_string());
-        }
+        let name = validate_display_text(&req.name, "room name", MAX_FIELD_LEN)?;
+        let creator_name = validate_display_text(&req.creator_name, "creator name", MAX_FIELD_LEN)?;
         if !(2..=4).contains(&req.max_seats) {
             return Err(format!("max_seats must be 2..=4, got {}", req.max_seats));
+        }
+        if let Some(pw) = req.password.as_deref()
+            && pw.len() > MAX_PASSWORD_LEN
+        {
+            return Err(format!("password must be <= {MAX_PASSWORD_LEN} bytes"));
         }
 
         let base_ruleset = builtin_ruleset(req.format);
         let rule0_override = LobbyRulesetOverride::none();
         let effective_ruleset = EffectiveRuleset::from_base(base_ruleset.clone());
-        let catalog = default_extended_catalog();
+        let catalog = CardCatalogResolver::default_offline().snapshot_with_extra(&[]);
 
         validate_deck_against_room_rules(
             req.deck_id,
@@ -125,7 +156,7 @@ impl RoomState {
             .password
             .as_deref()
             .filter(|p| !p.is_empty())
-            .map(|p| hash_password(salt, p));
+            .map(|p| hash_password(&salt, p));
 
         let mut room = Self {
             room_id,
@@ -141,6 +172,8 @@ impl RoomState {
             base_ruleset,
             rule0_override,
             effective_ruleset,
+            ante: RoomAnteState::new(),
+            ante_settlement_pending: false,
             catalog,
             seats: [None, None, None, None],
             spectators: BTreeMap::new(),
@@ -154,6 +187,10 @@ impl RoomState {
             last_clock_tick: None,
         };
 
+        let creator_deck_card_count = req.submitted_deck.as_ref().map_or_else(
+            || deck_by_id(req.deck_id).total_cards(),
+            deck_list_total_cards,
+        );
         let token = room.generate_unique_token(0);
         let clock_ms = room.initial_clock_ms();
         room.seats[0] = Some(RoomSeat {
@@ -162,12 +199,15 @@ impl RoomState {
             player_name: creator_name.to_string(),
             deck_id: req.deck_id,
             submitted_deck: req.submitted_deck,
+            deck_validated: true,
+            deck_card_count: creator_deck_card_count,
             is_bot: false,
             connected: true,
             ready: false,
             conn_id: Some(creator_conn_id),
             remaining_clock_ms: clock_ms,
             auto_yield: AutoYieldMode::None,
+            auto_pass_no_moves: true,
             last_seen_log_seq: 0,
         });
 
@@ -194,7 +234,7 @@ impl RoomState {
         self.session.is_some()
     }
 
-    /// Verifies an optional password using salted FNV-1a and constant-time comparison.
+    /// Verifies an optional password using salted iterated SHA-256 and constant-time comparison.
     #[must_use]
     pub fn verify_password(&self, candidate: Option<&str>) -> bool {
         match self.password_hash {
@@ -203,8 +243,11 @@ impl RoomState {
                 let Some(pw) = candidate else {
                     return false;
                 };
-                let got = hash_password(self.password_salt, pw);
-                constant_time_eq(&expected.to_le_bytes(), &got.to_le_bytes())
+                if pw.len() > MAX_PASSWORD_LEN {
+                    return false;
+                }
+                let got = hash_password(&self.password_salt, pw);
+                constant_time_eq(&expected, &got)
             }
         }
     }
@@ -238,30 +281,51 @@ impl RoomState {
         }
     }
 
-    /// Builds the full public lobby snapshot propagated to all room members and spectators.
+    /// Builds a fail-closed lobby snapshot redacted for a non-owning viewer (`viewer_seat = None`).
+    ///
+    /// Prefer [`Self::lobby_snapshot_for_viewer`] when serializing for a specific seated player
+    /// so owners retain visibility of their own `custom_deck_name`.
     #[must_use]
     pub fn lobby_snapshot(&self) -> RoomLobbySnapshot {
+        self.lobby_snapshot_for_viewer(None)
+    }
+
+    /// Builds a per-viewer lobby snapshot respecting [`DecklistVisibility`].
+    ///
+    /// - **Owner (`viewer_seat == Some(seat)`)**: retains own `custom_deck_name`, `decklist_redacted: false`.
+    /// - **Non-owning players & spectators**:
+    ///   - Under `Closed`: `custom_deck_name: None`, `decklist_redacted: true`.
+    ///   - Under `Open`: `custom_deck_name` visible, `decklist_redacted: false`.
+    #[must_use]
+    pub fn lobby_snapshot_for_viewer(&self, viewer_seat: Option<u8>) -> RoomLobbySnapshot {
+        let allow_peer_inspect = self.effective_ruleset.allows_peer_decklist_inspection();
         let seats = self
             .seats
             .iter()
             .filter_map(Option::as_ref)
-            .map(|s| RoomSeatView {
-                seat: s.seat,
-                player_name: s.player_name.clone(),
-                deck_id: s.deck_id,
-                custom_deck_name: s
-                    .submitted_deck
-                    .as_ref()
-                    .and_then(|d| d.name.as_deref())
-                    .map(str::trim)
-                    .filter(|n| !n.is_empty())
-                    .map(str::to_owned),
-                is_bot: s.is_bot,
-                connected: s.connected,
-                ready: s.ready,
-                is_admin: self.admin_seat == Some(s.seat),
-                remaining_clock_ms: s.remaining_clock_ms,
-                auto_yield: s.auto_yield,
+            .map(|s| {
+                let is_owner = viewer_seat == Some(s.seat);
+                let can_inspect = is_owner || allow_peer_inspect;
+                RoomSeatView {
+                    seat: s.seat,
+                    player_name: s.player_name.clone(),
+                    deck_id: s.deck_id,
+                    custom_deck_name: if can_inspect {
+                        custom_deck_name_trimmed(s.submitted_deck.as_ref())
+                    } else {
+                        None
+                    },
+                    deck_validated: s.deck_validated,
+                    deck_card_count: s.deck_card_count,
+                    decklist_redacted: !can_inspect,
+                    is_bot: s.is_bot,
+                    connected: s.connected,
+                    ready: s.ready,
+                    is_admin: self.admin_seat == Some(s.seat),
+                    remaining_clock_ms: s.remaining_clock_ms,
+                    auto_yield: s.auto_yield,
+                    auto_pass_no_moves: s.auto_pass_no_moves,
+                }
             })
             .collect();
 
@@ -294,6 +358,36 @@ impl RoomState {
         }
     }
 
+    /// Server-side host-only Rust API returning each occupied seat's authoritative decklist.
+    ///
+    /// **MUST NEVER** be broadcast to non-owning clients or spectators when
+    /// [`DecklistVisibility::Closed`] is active. Use [`Self::seat_decklists_for_viewer`] for
+    /// all outbound wire responses.
+    #[must_use]
+    pub fn host_validated_decklists(&self) -> Vec<(u8, DeckList)> {
+        self.seats
+            .iter()
+            .filter_map(Option::as_ref)
+            .map(|s| (s.seat, s.active_deck_list()))
+            .collect()
+    }
+
+    /// Builds per-viewer redacted [`SeatDecklistView`] entries respecting [`DecklistVisibility`].
+    #[must_use]
+    pub fn seat_decklists_for_viewer(
+        &self,
+        viewer_seat: Option<u8>,
+    ) -> (DecklistVisibility, Vec<SeatDecklistView>) {
+        let visibility = self.effective_ruleset.decklist_visibility;
+        let entries = self
+            .seats
+            .iter()
+            .filter_map(Option::as_ref)
+            .map(|s| project_seat_decklist_view(s, visibility, viewer_seat))
+            .collect();
+        (visibility, entries)
+    }
+
     /// Current `(seat, remaining_clock_ms)` list for snapshots.
     #[must_use]
     pub fn clocks_ms(&self) -> Vec<(u8, u64)> {
@@ -314,6 +408,16 @@ impl RoomState {
             .collect()
     }
 
+    /// Current `(seat, auto_pass_no_moves)` list for snapshots.
+    #[must_use]
+    pub fn auto_pass_no_moves(&self) -> Vec<(u8, bool)> {
+        self.seats
+            .iter()
+            .filter_map(Option::as_ref)
+            .map(|s| (s.seat, s.auto_pass_no_moves))
+            .collect()
+    }
+
     /// Joins a human player into the first open seat, verifying password and Rule-0 rules.
     pub fn join_player(
         &mut self,
@@ -329,10 +433,7 @@ impl RoomState {
         if !self.verify_password(password) {
             return Err("invalid room password".to_string());
         }
-        let trimmed = player_name.trim();
-        if trimmed.is_empty() || trimmed.len() > 128 {
-            return Err("player name must be 1..=128 bytes".to_string());
-        }
+        let trimmed = validate_display_text(&player_name, "player name", MAX_FIELD_LEN)?;
         validate_deck_against_room_rules(
             deck_id,
             submitted_deck.as_ref(),
@@ -348,18 +449,24 @@ impl RoomState {
         let token = self.generate_unique_token(seat);
         let clock_ms = self.initial_clock_ms();
 
+        let deck_card_count = submitted_deck
+            .as_ref()
+            .map_or_else(|| deck_by_id(deck_id).total_cards(), deck_list_total_cards);
         self.seats[seat_idx] = Some(RoomSeat {
             seat,
             token: token.clone(),
             player_name: trimmed.to_string(),
             deck_id,
             submitted_deck,
+            deck_validated: true,
+            deck_card_count,
             is_bot: false,
             connected: true,
             ready: false,
             conn_id: Some(conn_id),
             remaining_clock_ms: clock_ms,
             auto_yield: AutoYieldMode::None,
+            auto_pass_no_moves: true,
             last_seen_log_seq: 0,
         });
 
@@ -375,10 +482,12 @@ impl RoomState {
         if !self.allow_spectators {
             return Err("spectators are disabled for this room".to_string());
         }
-        let trimmed = name.trim();
-        if trimmed.is_empty() || trimmed.len() > 128 {
-            return Err("spectator name must be 1..=128 bytes".to_string());
+        if self.spectators.len() >= MAX_SPECTATORS_PER_ROOM {
+            return Err(format!(
+                "spectator limit ({MAX_SPECTATORS_PER_ROOM}) reached for this room"
+            ));
         }
+        let trimmed = validate_display_text(&name, "spectator name", MAX_FIELD_LEN)?;
         let id = format!("spec-{}", self.next_spectator_id);
         self.next_spectator_id = self.next_spectator_id.saturating_add(1);
         let _ = self.spectators.insert(
@@ -438,8 +547,10 @@ impl RoomState {
 
     /// Handles a seated player disconnecting or explicitly leaving.
     ///
-    /// Pre-start: frees the slot and triggers automatic admin succession if needed.
-    /// Post-start: preserves the seat and reconnect token so the player can rejoin mid-game.
+    /// Pre-start: frees the slot, clears any ante entry, and triggers automatic admin succession.
+    /// Post-start: preserves the seat slot for game history; unintentional drops (`force_vacate == false`)
+    /// preserve the reconnect token, while explicit leaves (`force_vacate == true`) rotate the token
+    /// so the revoked token can no longer reconnect.
     pub fn disconnect_seat(&mut self, seat: u8, conn_id: u64, force_vacate: bool) -> bool {
         let idx = usize::from(seat);
         if idx >= self.seats.len() {
@@ -452,25 +563,26 @@ impl RoomState {
             return false;
         }
 
-        if self.is_match_started() && !force_vacate {
-            if let Some(entry) = self.seats[idx].as_mut() {
-                entry.conn_id = None;
-                entry.connected = false;
-            }
-            return true;
-        }
-
         if !self.is_match_started() {
             self.seats[idx] = None;
+            self.ante.clear_seat(seat);
             if self.admin_seat == Some(seat) {
                 self.reassign_admin_pre_start();
             }
             return true;
         }
 
+        let rotated = if force_vacate {
+            Some(self.generate_unique_token(seat))
+        } else {
+            None
+        };
         if let Some(entry) = self.seats[idx].as_mut() {
             entry.conn_id = None;
             entry.connected = false;
+            if let Some(new_token) = rotated {
+                entry.token = new_token;
+            }
         }
         true
     }
@@ -518,6 +630,7 @@ impl RoomState {
         let Some(removed) = self.seats[idx].take() else {
             return Err(format!("seat {target_seat} is empty"));
         };
+        self.ante.clear_seat(target_seat);
         if self.admin_seat == Some(target_seat) {
             self.reassign_admin_pre_start();
         }
@@ -555,6 +668,9 @@ impl RoomState {
         if let Some(s) = self.seats[idx_b].as_mut() {
             s.seat = seat_b;
         }
+        // Fail closed: require swapped seats to re-confirm ante consent and stakes.
+        self.ante.clear_seat(seat_a);
+        self.ante.clear_seat(seat_b);
         if self.admin_seat == Some(seat_a) {
             self.admin_seat = Some(seat_b);
         } else if self.admin_seat == Some(seat_b) {
@@ -600,25 +716,28 @@ impl RoomState {
                 &self.effective_ruleset,
                 &self.catalog,
             )?;
-            let bot_name = name
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| format!("Bot Seat {target_seat}"), str::to_owned);
+            let bot_name = match name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(raw) => validate_display_text(raw, "bot name", MAX_FIELD_LEN)?.to_owned(),
+                None => format!("Bot Seat {target_seat}"),
+            };
             let token = self.generate_unique_token(target_seat);
             let clock_ms = self.initial_clock_ms();
+            let deck_card_count = deck_by_id(chosen_deck).total_cards();
             self.seats[idx] = Some(RoomSeat {
                 seat: target_seat,
                 token,
                 player_name: bot_name,
                 deck_id: chosen_deck,
                 submitted_deck: None,
+                deck_validated: true,
+                deck_card_count,
                 is_bot: true,
                 connected: true,
                 ready: true,
                 conn_id: None,
                 remaining_clock_ms: clock_ms,
                 auto_yield: AutoYieldMode::None,
+                auto_pass_no_moves: true,
                 last_seen_log_seq: 0,
             });
         } else {
@@ -629,6 +748,7 @@ impl RoomState {
                 return Err(format!("seat {target_seat} is not a bot seat"));
             }
             self.seats[idx] = None;
+            self.ante.clear_seat(target_seat);
         }
         Ok(())
     }
@@ -650,6 +770,18 @@ impl RoomState {
                 .map_err(|err| err.to_string())?;
         self.rule0_override = override_cfg;
         self.effective_ruleset = effective.clone();
+        if !self.effective_ruleset.is_ante_enabled() {
+            self.ante.clear_unlocked();
+        }
+        for seat in self.seats.iter_mut().filter_map(Option::as_mut) {
+            seat.deck_validated = validate_deck_against_room_rules(
+                seat.deck_id,
+                seat.submitted_deck.as_ref(),
+                &self.effective_ruleset,
+                &self.catalog,
+            )
+            .is_ok();
+        }
         Ok(effective)
     }
 
@@ -685,6 +817,9 @@ impl RoomState {
             &self.effective_ruleset,
             &self.catalog,
         )?;
+        let deck_card_count = submitted_deck
+            .as_ref()
+            .map_or_else(|| deck_by_id(deck_id).total_cards(), deck_list_total_cards);
         let Some(entry) = self
             .seats
             .get_mut(usize::from(seat))
@@ -694,6 +829,8 @@ impl RoomState {
         };
         entry.deck_id = deck_id;
         entry.submitted_deck = submitted_deck;
+        entry.deck_validated = true;
+        entry.deck_card_count = deck_card_count;
         Ok(())
     }
 
@@ -708,6 +845,107 @@ impl RoomState {
         };
         entry.auto_yield = mode;
         Ok(())
+    }
+
+    /// Updates a seat's Arena-style smart auto-pass-when-no-legal-moves option.
+    pub fn set_auto_pass_no_moves(&mut self, seat: u8, enabled: bool) -> Result<(), String> {
+        let Some(entry) = self
+            .seats
+            .get_mut(usize::from(seat))
+            .and_then(Option::as_mut)
+        else {
+            return Err(format!("seat {seat} not occupied"));
+        };
+        entry.auto_pass_no_moves = enabled;
+        Ok(())
+    }
+
+    /// Updates a seat's explicit ante opt-in consent pre-start.
+    pub fn set_ante_consent(&mut self, seat: u8, opted_in: bool) -> Result<(), String> {
+        if self.is_match_started() {
+            return Err("cannot modify ante consent after match has started".to_string());
+        }
+        if !self.effective_ruleset.is_ante_enabled() {
+            return Err("ante wagering is disabled by room ruleset".to_string());
+        }
+        let occupied = self
+            .seats
+            .get(usize::from(seat))
+            .and_then(Option::as_ref)
+            .is_some();
+        if !occupied {
+            return Err(format!("seat {seat} not occupied"));
+        }
+        self.ante.set_consent(seat, opted_in)
+    }
+
+    /// Validates and records a seat's non-soulbound ante stake pre-start.
+    pub fn submit_ante_stake(
+        &mut self,
+        seat: u8,
+        cards: Vec<AnteStakeItem>,
+        legal_starter_deck_count: usize,
+    ) -> Result<(), String> {
+        if self.is_match_started() {
+            return Err("cannot modify ante stakes after match has started".to_string());
+        }
+        let occupied = self
+            .seats
+            .get(usize::from(seat))
+            .and_then(Option::as_ref)
+            .is_some();
+        if !occupied {
+            return Err(format!("seat {seat} not occupied"));
+        }
+        self.ante.submit_stake(
+            seat,
+            cards,
+            legal_starter_deck_count,
+            self.effective_ruleset.ante_mode,
+        )
+    }
+
+    /// Builds the room's public [`DedicatedServerMsg::AnteStatusUpdated`] payload
+    /// with format-normalized stake stats and zero unplayed decklist leakage.
+    #[must_use]
+    pub fn ante_status_message(&self) -> DedicatedServerMsg {
+        let occupied_seats: Vec<u8> = self
+            .seats
+            .iter()
+            .filter_map(Option::as_ref)
+            .map(|s| s.seat)
+            .collect();
+        DedicatedServerMsg::AnteStatusUpdated {
+            room_id: self.room_id.clone(),
+            ante_mode: self.effective_ruleset.ante_mode,
+            forged_variant_policy: self.effective_ruleset.forged_variant_policy,
+            escrow_state: self.ante.escrow_state,
+            seats: self.ante.build_seat_statuses(
+                &occupied_seats,
+                self.effective_ruleset.forged_variant_policy,
+            ),
+            settlement_ledger: self.ante.settlement_ledger.clone(),
+        }
+    }
+
+    /// Atomically settles locked ante escrow at most once when the match ends.
+    pub fn try_settle_ante_if_game_over(&mut self) -> Option<AnteSettlementLedger> {
+        if self.ante.escrow_state != AnteEscrowState::Locked {
+            return None;
+        }
+        let session = self.session.as_ref()?;
+        if !session.is_game_over() {
+            return None;
+        }
+        let winner_seat = match session.session_phase() {
+            SessionPhase::GameOver {
+                winner: Some(pid), ..
+            } => u8::try_from(pid.0).ok(),
+            _ => None,
+        };
+        let ledger = self.ante.settle_once(&self.room_id, winner_seat).ok()?;
+        self.ante_settlement_pending = true;
+        Some(ledger)
     }
 
     /// Lobby Admin action: validates all decks against Rule-0 and starts the authoritative match.
@@ -737,6 +975,17 @@ impl RoomState {
             })?;
         }
 
+        // Fail-closed unanimous ante consent, soulbound immunity, and starter-deck floor gate.
+        if self.effective_ruleset.is_ante_enabled() {
+            let human_seats: Vec<u8> = occupied
+                .iter()
+                .filter(|s| !s.is_bot)
+                .map(|s| s.seat)
+                .collect();
+            self.ante
+                .validate_and_lock(self.effective_ruleset.ante_mode, &human_seats)?;
+        }
+
         let seat_configs: Vec<SeatConfig> = occupied
             .iter()
             .map(|s| SeatConfig {
@@ -751,10 +1000,52 @@ impl RoomState {
             })
             .collect();
 
+        let admin_seat = self.admin_seat.unwrap_or(0);
+        let resolver = CardCatalogResolver::default_offline();
+        let mut compiled_custom_decks: Vec<(u8, ef_commander_deck_compiler::CompiledPlayableDeck)> =
+            Vec::new();
+        for seat in &occupied {
+            if let Some(custom_deck) = seat.submitted_deck.as_ref() {
+                let compiled = compile_submitted_deck(
+                    custom_deck,
+                    self.format,
+                    &self.rule0_override,
+                    admin_seat,
+                    &resolver,
+                )
+                .map_err(|err| {
+                    format!(
+                        "seat {} ({}) custom deck compile failed: {err}",
+                        seat.seat, seat.player_name
+                    )
+                })?;
+                compiled_custom_decks.push((seat.seat, compiled));
+            }
+        }
+
         let mut session =
             CommanderLiveSession::new(SessionConfig::new(self.seed, seat_configs.clone()))
                 .map_err(|err| err.to_string())?;
         apply_starting_life(&mut session, self.effective_ruleset.ruleset.starting_life);
+
+        let mut custom_decks_for_replay: Vec<(u8, DeckList)> = Vec::new();
+        for (seat_idx, compiled) in compiled_custom_decks {
+            let seat_seed = custom_deck_seat_seed(self.seed, seat_idx);
+            let payload = compiled.to_deck_payload();
+            let _commanders = load_payload_into_session(
+                &payload,
+                &mut session,
+                PlayerId(u32::from(seat_idx)),
+                seat_seed,
+            )
+            .map_err(|err| format!("seat {seat_idx} custom deck instantiation failed: {err}"))?;
+            if let Some(deck_list) = self.seats[usize::from(seat_idx)]
+                .as_ref()
+                .and_then(|s| s.submitted_deck.clone())
+            {
+                custom_decks_for_replay.push((seat_idx, deck_list));
+            }
+        }
 
         let header = ReplayHeader {
             version: REPLAY_FORMAT_VERSION,
@@ -767,6 +1058,7 @@ impl RoomState {
             effective_ruleset_hash: self.effective_ruleset.effective_ruleset_hash,
             starting_life: self.effective_ruleset.ruleset.starting_life,
             chess_clock_secs: self.chess_clock_secs,
+            custom_decks: custom_decks_for_replay,
         };
         let initial_digest = session.replay_digest();
         self.replay = Some(ReplayRecorder::start(header, initial_digest));
@@ -800,6 +1092,7 @@ impl RoomState {
         }
         self.seq = self.seq.saturating_add(1);
         self.sync_action_log();
+        let _ = self.try_settle_ante_if_game_over();
         Ok(())
     }
 
@@ -809,6 +1102,8 @@ impl RoomState {
             state_changed: false,
             clock_expired_seats: Vec::new(),
             auto_yields: Vec::new(),
+            auto_pass_applied: Vec::new(),
+            ante_settled: false,
         };
 
         let Some(session) = self.session.as_ref() else {
@@ -816,13 +1111,18 @@ impl RoomState {
         };
         if session.is_game_over() {
             self.last_clock_tick = None;
+            let _ = self.try_settle_ante_if_game_over();
+            if self.ante_settlement_pending {
+                self.ante_settlement_pending = false;
+                events.ante_settled = true;
+            }
             return events;
         }
 
         // 1. Chess-clock countdown for the active human seat expected to act.
         if self.chess_clock_secs > 0 && session.session_phase() == SessionPhase::ActiveGame {
             let elapsed_ms = self.last_clock_tick.map_or(0, |prev| {
-                now.saturating_duration_since(prev).as_millis() as u64
+                u64::try_from(now.saturating_duration_since(prev).as_millis()).unwrap_or(u64::MAX)
             });
             self.last_clock_tick = Some(now);
             if elapsed_ms > 0
@@ -852,6 +1152,7 @@ impl RoomState {
 
         // 2. Server-side F6 / F2 priority auto-yields.
         let mut yield_counts: BTreeMap<(u8, AutoYieldMode), usize> = BTreeMap::new();
+        let mut stopped_at_end_step_seats: Vec<u8> = Vec::new();
         for _ in 0..MAX_AUTO_YIELD_STEPS_PER_TICK {
             let Some((seat, mode)) = self.next_auto_yield_action() else {
                 break;
@@ -864,6 +1165,7 @@ impl RoomState {
                         if let Some(entry) = self.seats[usize::from(seat)].as_mut() {
                             entry.auto_yield = AutoYieldMode::None;
                         }
+                        stopped_at_end_step_seats.push(seat);
                         break;
                     }
                     if self
@@ -871,7 +1173,8 @@ impl RoomState {
                         .is_ok()
                     {
                         events.state_changed = true;
-                        *yield_counts.entry((seat, mode)).or_insert(0) += 1;
+                        let count = yield_counts.entry((seat, mode)).or_insert(0);
+                        *count = count.saturating_add(1);
                     } else {
                         break;
                     }
@@ -892,7 +1195,8 @@ impl RoomState {
                         .is_ok()
                     {
                         events.state_changed = true;
-                        *yield_counts.entry((seat, mode)).or_insert(0) += 1;
+                        let count = yield_counts.entry((seat, mode)).or_insert(0);
+                        *count = count.saturating_add(1);
                     } else {
                         break;
                     }
@@ -901,6 +1205,32 @@ impl RoomState {
         }
         for ((seat, mode), passes) in yield_counts {
             events.auto_yields.push((seat, mode, passes));
+        }
+
+        // 2b. Per-seat Arena-style smart auto-pass when zero meaningful non-pass moves exist.
+        // Skip seats whose F6 PassUntilEndStep just cleared at Ending(End) this tick so
+        // the explicit End-step stop is honored before any further smart auto-pass runs.
+        let mut auto_pass_counts: BTreeMap<u8, usize> = BTreeMap::new();
+        for _ in 0..MAX_AUTO_YIELD_STEPS_PER_TICK {
+            let Some(seat) = self.next_auto_pass_no_moves_seat() else {
+                break;
+            };
+            if stopped_at_end_step_seats.contains(&seat) {
+                break;
+            }
+            if self
+                .submit_command(seat, ClientCommand::PassPriority)
+                .is_ok()
+            {
+                events.state_changed = true;
+                let count = auto_pass_counts.entry(seat).or_insert(0);
+                *count = count.saturating_add(1);
+            } else {
+                break;
+            }
+        }
+        for (seat, passes) in auto_pass_counts {
+            events.auto_pass_applied.push((seat, passes));
         }
 
         // 3. Deterministic bot step (explicitly chooses & records ClientCommand!).
@@ -915,6 +1245,12 @@ impl RoomState {
                     break;
                 }
             }
+        }
+
+        let _ = self.try_settle_ante_if_game_over();
+        if self.ante_settlement_pending {
+            self.ante_settlement_pending = false;
+            events.ante_settled = true;
         }
 
         events
@@ -955,6 +1291,40 @@ impl RoomState {
             .get(&holder)
             .is_some_and(|p| p.status == PlayerStatus::Active);
         active.then_some((seat, entry.auto_yield))
+    }
+
+    fn next_auto_pass_no_moves_seat(&self) -> Option<u8> {
+        let session = self.session.as_ref()?;
+        if session.session_phase() != SessionPhase::ActiveGame {
+            return None;
+        }
+        let holder = session.priority_player()?;
+        let seat = u8::try_from(holder.0).ok()?;
+        let entry = self.seats.get(usize::from(seat))?.as_ref()?;
+        if entry.is_bot
+            || !entry.connected
+            || !entry.auto_pass_no_moves
+            || entry.auto_yield != AutoYieldMode::None
+        {
+            return None;
+        }
+        let active = session
+            .engine()
+            .state
+            .game
+            .players
+            .get(&holder)
+            .is_some_and(|p| p.status == PlayerStatus::Active);
+        if !active {
+            return None;
+        }
+        if session.awaiting_blockers_from().contains(&holder) {
+            return None;
+        }
+        if has_meaningful_non_pass_moves(session, holder) {
+            return None;
+        }
+        Some(seat)
     }
 
     fn choose_bot_command(&self) -> Option<(u8, ClientCommand)> {
@@ -1095,6 +1465,7 @@ impl RoomState {
             self.effective_ruleset.effective_ruleset_hash,
             &self.clocks_ms(),
             &self.auto_yields(),
+            &self.auto_pass_no_moves(),
         )
     }
 
@@ -1172,6 +1543,8 @@ pub fn validate_deck_against_room_rules(
                 reasons.join("; ")
             ));
         }
+        // When a custom deck is submitted it replaces the fallback blueprint at match start.
+        return Ok(());
     }
 
     // Always enforce Rule-0 house bans on the selected blueprint deck's cards too.
@@ -1199,23 +1572,99 @@ pub fn validate_deck_against_room_rules(
     Ok(())
 }
 
-fn generate_salt(conn_id: u64, seed: u64) -> u64 {
+/// Converts a validated [`DeckList`] into a [`CompilerDeckInput`] preserving printing provenance.
+fn deck_list_to_compiler_input(
+    deck: &DeckList,
+    format: FormatId,
+    rule0_override: &LobbyRulesetOverride,
+) -> CompilerDeckInput {
+    let map_entries = |entries: &[ef_mtg_deckbuilder::DeckEntry]| -> Vec<DeckCardInput> {
+        entries
+            .iter()
+            .map(|entry| {
+                DeckCardInput::new(entry.quantity, entry.name.clone())
+                    .with_printing(entry.set_code.clone(), entry.collector_number.clone())
+            })
+            .collect()
+    };
+
+    let deck_name = deck
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or("Custom Submitted Deck")
+        .to_owned();
+
+    CompilerDeckInput {
+        deck_name,
+        commanders: map_entries(&deck.commander),
+        companions: map_entries(&deck.companion),
+        mainboard: map_entries(&deck.deck),
+        sideboard: map_entries(&deck.sideboard),
+        format: Some(format),
+        ruleset_override: Some(rule0_override.clone()),
+    }
+}
+
+/// Derives the deterministic per-seat RNG seed used when instantiating a custom deck.
+pub(crate) const fn custom_deck_seat_seed(match_seed: u64, seat_idx: u8) -> u64 {
+    match_seed.wrapping_add(
+        (seat_idx as u64)
+            .wrapping_add(1)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15),
+    )
+}
+
+/// Compiles a submitted [`DeckList`] against the active room format and Rule-0 overrides.
+pub(crate) fn compile_submitted_deck(
+    deck: &DeckList,
+    format: FormatId,
+    rule0_override: &LobbyRulesetOverride,
+    admin_seat: u8,
+    resolver: &CardCatalogResolver,
+) -> Result<ef_commander_deck_compiler::CompiledPlayableDeck, String> {
+    let input = deck_list_to_compiler_input(deck, format, rule0_override);
+    let options = CompilerOptions {
+        unknown_card_policy: UnknownCardPolicy::Strict,
+        admin_seat,
+        actor_seat: admin_seat,
+        ..CompilerOptions::default()
+    };
+    compile_commander_deck(&input, resolver, &options).map_err(|err| err.to_string())
+}
+
+fn generate_salt(conn_id: u64, seed: u64) -> [u8; 32] {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let mut h = RandomState::new().build_hasher();
-    h.write_u64(conn_id);
-    h.write_u64(seed);
-    h.write_u128(nanos);
-    h.finish()
+    let mut salt = [0u8; 32];
+    for (idx, chunk) in salt.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        let mut h = RandomState::new().build_hasher();
+        h.write_usize(idx);
+        h.write_u64(conn_id);
+        h.write_u64(seed);
+        h.write_u128(nanos);
+        chunk.copy_from_slice(&h.finish().to_le_bytes());
+    }
+    salt
 }
 
-fn hash_password(salt: u64, password: &str) -> u64 {
-    let mut buf = Vec::with_capacity(8 + password.len());
-    buf.extend_from_slice(&salt.to_le_bytes());
+fn hash_password(salt: &[u8; 32], password: &str) -> [u8; 32] {
+    let mut buf = Vec::with_capacity(32 + password.len());
+    buf.extend_from_slice(salt);
     buf.extend_from_slice(password.as_bytes());
-    fnv1a_64(&buf)
+    let mut digest = sha256(&buf);
+    let mut round_input = [0u8; 64];
+    round_input[..32].copy_from_slice(salt);
+    for _ in 1..PASSWORD_HASH_ROUNDS {
+        round_input[32..].copy_from_slice(&digest);
+        digest = sha256(&round_input);
+    }
+    digest
 }
+
+use ef_core::digest::sha256;
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -1226,4 +1675,126 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
         diff |= x ^ y;
     }
     diff == 0
+}
+
+/// Returns `true` when `player` has at least one meaningful non-pass move available
+/// (playable land, castable spell in hand/command/exile/graveyard including with untapped
+/// mana sources, non-mana activated ability, legal attacker during `DeclareAttackers`,
+/// or pending blocker declaration).
+fn has_meaningful_non_pass_moves(session: &CommanderLiveSession, player: PlayerId) -> bool {
+    if session.awaiting_blockers_from().contains(&player) {
+        return true;
+    }
+
+    let engine = session.engine();
+    let mut mana_sources: BTreeMap<ObjectId, Vec<Color>> = BTreeMap::new();
+    for opt in engine.legal_actions(player) {
+        match opt.action {
+            GameAction::PlayLand { .. }
+            | GameAction::CastSpell { .. }
+            | GameAction::ActivateAbility { .. } => return true,
+            GameAction::TapForMana { object_id, color } => {
+                mana_sources.entry(object_id).or_default().push(color);
+            }
+            GameAction::PassPriority
+            | GameAction::Concede
+            | GameAction::ResolveTopOfStack
+            | GameAction::DeclareAttackers { .. }
+            | GameAction::DeclareBlockers { .. } => {}
+        }
+    }
+
+    // Check whether the active player controls any untapped creature able to attack
+    // during DeclareAttackers.
+    if session.phase() == Phase::Combat(CombatStep::DeclareAttackers)
+        && session.active_player() == player
+        && engine.state.game.permanents.values().any(|perm| {
+            perm.controller == player && perm.is_creature && perm.tapped_state == TapState::Untapped
+        })
+    {
+        return true;
+    }
+
+    // Check whether any non-land card in hand or owned command zone is castable if
+    // the player taps their currently available mana sources.
+    let Some(pstate) = engine.state.game.players.get(&player) else {
+        return false;
+    };
+    let mut base_pool = pstate.mana_pool;
+    let mut flex_sources: Vec<Vec<Color>> = Vec::new();
+    for colors in mana_sources.into_values() {
+        if let [only] = colors.as_slice() {
+            base_pool.add(ManaUnit::Colored(*only), 1);
+        } else if !colors.is_empty() {
+            flex_sources.push(colors);
+        }
+    }
+
+    let sorcery_ok = engine.state.game.turn_order.active_player() == player
+        && engine.state.game.stack.is_empty()
+        && matches!(
+            engine.state.game.phase,
+            Phase::PrecombatMain | Phase::PostcombatMain
+        );
+
+    for (zone_kind, owner_filter, from_command_zone) in [
+        (ZoneKind::Hand, Some(player), false),
+        (ZoneKind::Command, None, true),
+    ] {
+        let Some(zone) = engine
+            .state
+            .game
+            .zones
+            .values()
+            .find(|z| z.kind() == zone_kind && z.owner() == owner_filter)
+        else {
+            continue;
+        };
+        for &obj_id in zone.objects() {
+            let Some(meta) = engine.state.objects.get(&obj_id) else {
+                continue;
+            };
+            if from_command_zone && meta.owner != player {
+                continue;
+            }
+            if meta.kind == CardKind::Land {
+                continue;
+            }
+            if meta.timing == SpellTiming::Sorcery && !sorcery_ok {
+                continue;
+            }
+            let tax = if from_command_zone {
+                engine.state.game.commander_tracker.commander_tax(obj_id)
+            } else {
+                0
+            };
+            let total_cost = meta.mana_cost.with_additional_generic(tax);
+            if can_pay_with_sources(base_pool, &flex_sources, &total_cost) {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn can_pay_with_sources(pool: ManaPool, flex_sources: &[Vec<Color>], cost: &ManaCost) -> bool {
+    let mut working = pool;
+    if working.spend_cost(cost).is_ok() {
+        return true;
+    }
+    let Some((first, rest)) = flex_sources.split_first() else {
+        return false;
+    };
+    if flex_sources.len() > 12 {
+        return true;
+    }
+    for &color in first {
+        let mut next_pool = pool;
+        next_pool.add(ManaUnit::Colored(color), 1);
+        if can_pay_with_sources(next_pool, rest, cost) {
+            return true;
+        }
+    }
+    false
 }

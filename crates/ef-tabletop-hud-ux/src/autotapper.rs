@@ -215,6 +215,9 @@ struct PlannerSnapshot {
     preserved_sources: BTreeSet<ObjectId>,
 }
 
+/// Maximum number of undo snapshots retained by [`AutoTapPlanner`].
+pub const MAX_AUTOTAP_HISTORY: usize = 64;
+
 /// Stateful deterministic auto-tapper supporting utility preservation, manual overrides,
 /// and unlimited undo restoration.
 #[derive(Debug, Clone)]
@@ -266,9 +269,16 @@ impl AutoTapPlanner {
     /// Computes a deterministic optimal auto-tap preview for `cost`.
     pub fn preview_cost(&mut self, cost: &ManaCost) -> Result<AutoTapPreview, TabletopHudError> {
         self.push_snapshot();
-        let preview = self.solve_preview(cost, !self.forced_assignments.is_empty())?;
-        self.current_preview = Some(preview.clone());
-        Ok(preview)
+        match self.solve_preview(cost, !self.forced_assignments.is_empty()) {
+            Ok(preview) => {
+                self.current_preview = Some(preview.clone());
+                Ok(preview)
+            }
+            Err(err) => {
+                let _ = self.history.pop();
+                Err(err)
+            }
+        }
     }
 
     /// Explicitly forces `source_id` to tap for `chosen_mana` and re-solves the remaining cost.
@@ -343,6 +353,10 @@ impl AutoTapPlanner {
     }
 
     fn push_snapshot(&mut self) {
+        if self.history.len() >= MAX_AUTOTAP_HISTORY {
+            let excess = self.history.len().saturating_add(1) - MAX_AUTOTAP_HISTORY;
+            self.history.drain(0..excess);
+        }
         self.history.push(PlannerSnapshot {
             preview: self.current_preview.clone(),
             forced_assignments: self.forced_assignments.clone(),

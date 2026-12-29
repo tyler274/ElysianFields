@@ -4,9 +4,10 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-use ef_commander_live_session::{ClientCommand, DeckId};
+use ef_commander_live_session::{ClientCommand, DeckId, SessionPhase};
 use ef_commander_tcp_net::TcpNetError;
 use ef_format_ruleset_engine::{FormatId, LobbyRulesetOverride};
+use ef_mtg_rules::PlayerId;
 use serde::{Deserialize, Serialize};
 
 use crate::client::DedicatedServerClient;
@@ -182,6 +183,33 @@ pub fn showcase_dedicated_server() -> Result<DedicatedServerShowcaseReport, TcpN
         _ => None,
     })?;
 
+    // Disable auto-pass-no-moves on both human seats before match start so the
+    // server cannot race ahead past human priority windows before replay export.
+    host.set_auto_pass_no_moves(false)?;
+    wait_for(&mut host, |m| match m {
+        DedicatedServerMsg::LobbyUpdated { lobby }
+            if lobby
+                .seats
+                .iter()
+                .any(|s| s.seat == 0 && !s.auto_pass_no_moves) =>
+        {
+            Some(())
+        }
+        _ => None,
+    })?;
+    guest.set_auto_pass_no_moves(false)?;
+    wait_for(&mut guest, |m| match m {
+        DedicatedServerMsg::LobbyUpdated { lobby }
+            if lobby
+                .seats
+                .iter()
+                .any(|s| s.seat == guest_seat && !s.auto_pass_no_moves) =>
+        {
+            Some(())
+        }
+        _ => None,
+    })?;
+
     host.start_match()?;
     let host_snap = wait_for(&mut host, |m| match m {
         DedicatedServerMsg::MatchStarted { snapshot, .. } => Some(snapshot),
@@ -210,6 +238,11 @@ pub fn showcase_dedicated_server() -> Result<DedicatedServerShowcaseReport, TcpN
         }
     }
 
+    let host_pid = PlayerId(0);
+    let guest_pid = PlayerId(u32::from(guest_seat));
+    let bot2_pid = PlayerId(2);
+    let bot3_pid = PlayerId(3);
+
     // Disconnect guest first, then host keeps opening hand while guest is offline so missed_log is guaranteed non-empty.
     guest.disconnect();
     wait_for(&mut host, |m| match m {
@@ -219,8 +252,18 @@ pub fn showcase_dedicated_server() -> Result<DedicatedServerShowcaseReport, TcpN
     host.submit_command(ClientCommand::KeepHand {
         bottom_card_ids: Vec::new(),
     })?;
+    // Wait until host and both deterministic bots have finished Mulligan before
+    // guest keeps hand so the replay command ordering is invariant across runs.
     wait_for(&mut host, |m| match m {
-        DedicatedServerMsg::PlayerSnapshot { .. } => Some(()),
+        DedicatedServerMsg::PlayerSnapshot { snapshot, .. }
+            if snapshot
+                .seats
+                .iter()
+                .filter(|s| s.player == host_pid || s.player == bot2_pid || s.player == bot3_pid)
+                .all(|s| s.has_kept_hand) =>
+        {
+            Some(())
+        }
         _ => None,
     })?;
 
@@ -238,13 +281,30 @@ pub fn showcase_dedicated_server() -> Result<DedicatedServerShowcaseReport, TcpN
     guest_re.submit_command(ClientCommand::KeepHand {
         bottom_card_ids: Vec::new(),
     })?;
-    host.set_auto_yield(AutoYieldMode::PassUntilEndStep)?;
+    // Wait for the game to enter ActiveGame and stop deterministically on host's priority.
     wait_for(&mut host, |m| match m {
-        DedicatedServerMsg::PlayerSnapshot { .. } => Some(()),
+        DedicatedServerMsg::PlayerSnapshot { snapshot, .. }
+            if snapshot.session_phase == SessionPhase::ActiveGame
+                && snapshot.priority_player == Some(host_pid) =>
+        {
+            Some(())
+        }
         _ => None,
     })?;
 
-    std::thread::sleep(Duration::from_millis(120));
+    // Trigger server-side PassUntilEndStep auto-yield and wait until priority stops
+    // deterministically on the connected human guest seat (auto_pass_no_moves = false).
+    host.set_auto_yield(AutoYieldMode::PassUntilEndStep)?;
+    wait_for(&mut host, |m| match m {
+        DedicatedServerMsg::PlayerSnapshot { snapshot, .. }
+            if snapshot.session_phase == SessionPhase::ActiveGame
+                && snapshot.priority_player == Some(guest_pid) =>
+        {
+            Some(())
+        }
+        _ => None,
+    })?;
+
     host.request_replay()?;
     let (jsonl, replay_commands_recorded, final_digest) = wait_for(&mut host, |m| match m {
         DedicatedServerMsg::ReplayExport {

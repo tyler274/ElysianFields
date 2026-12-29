@@ -1,0 +1,32 @@
+[package]
+name = "ef-table-chat-whispers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Deterministic 4-player Commander table chat, secret alliance whispers, 8 political quick callouts, strict seat/spectator redaction, mute/squelch, integer token-bucket rate limiting, bounded ring buffer, spoiler firewall, FNV-1a 64-bit digests, and JSON round-trip (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy", "dep:bevy_replicon"]
+
+[dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+    "bevy_ui",
+    "bevy_feathers",
+] }
+bevy_replicon = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[[test]]
+name = "bevy_plugin_tests"
+required-features = ["bevy-plugin"]

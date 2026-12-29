@@ -2912,6 +2912,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-arena-onboarding-quests"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-arena-playable-slice"
 version = "0.1.0"
 dependencies = [
@@ -2947,6 +2958,7 @@ dependencies = [
 name = "ef-arena-telemetry-hud"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-arena-table-ux",
  "ef-bevy-table-3d",
  "ef-live-client-loop",
@@ -3390,18 +3402,24 @@ dependencies = [
 name = "ef-commander-dedicated-server"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "bevy_replicon",
  "ef-arena-client-ux",
  "ef-arena-gui-state",
  "ef-commander-deck-compiler",
  "ef-commander-live-session",
  "ef-commander-rules-bridge",
  "ef-commander-tcp-net",
+ "ef-core",
  "ef-decklist-import",
  "ef-format-ruleset-engine",
  "ef-mtg-deckbuilder",
  "ef-mtg-mechanics",
  "ef-mtg-politics",
  "ef-mtg-rules",
+ "ef-replicon-commander-sync",
+ "ef-replicon-transport",
+ "ef-table-chat-whispers",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4407,11 +4425,18 @@ dependencies = [
 name = "ef-hsr-story-mode-campaign"
 version = "0.1.0"
 dependencies = [
+ "ef-card-summon-3d-fx",
+ "ef-commander-deck-compiler",
+ "ef-commander-dedicated-server",
+ "ef-commander-live-session",
+ "ef-decklist-import",
  "ef-design-workbench",
  "ef-format-ruleset-engine",
  "ef-hsr-set-amphoreus-cosmos",
  "ef-hsr-set-herta-belobog",
  "ef-hsr-set-luofu-penacony",
+ "ef-mtg-deckbuilder",
+ "ef-mtg-rules",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5032,11 +5057,16 @@ dependencies = [
 name = "ef-multiplayer-pod-server"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "bevy_replicon",
  "ef-commander-lobby",
+ "ef-core",
  "ef-interactive-duel",
  "ef-mtg-politics",
  "ef-net-session-sync",
  "ef-net-transport",
+ "ef-replicon-commander-sync",
+ "ef-table-chat-whispers",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5060,10 +5090,14 @@ dependencies = [
 name = "ef-net-session-sync"
 version = "0.1.0"
 dependencies = [
+ "bevy",
+ "bevy_replicon",
  "ef-commander-lobby",
  "ef-match-controller",
  "ef-net-commander",
+ "ef-replicon-commander-sync",
  "ef-spectator-broadcast-ui",
+ "ef-table-chat-whispers",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5407,6 +5441,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-replicon-commander-sync"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_replicon",
+ "ef-commander-live-session",
+ "ef-commander-lobby",
+ "ef-mtg-politics",
+ "ef-mtg-rules",
+ "ef-table-chat-whispers",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-replicon-transport"
 version = "0.1.0"
 dependencies = [
@@ -5669,6 +5719,7 @@ dependencies = [
 name = "ef-story-campaign-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-arena-table-ux",
  "ef-campaign-meta",
  "ef-hsr-sets",
@@ -5720,6 +5771,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ef-table-chat-whispers"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_replicon",
+ "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ef-tabletop-3d"
 version = "0.1.0"
 dependencies = [
@@ -5760,9 +5823,11 @@ dependencies = [
 name = "ef-tabletop-hud-ux"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "ef-arena-table-ux",
  "ef-arena-telemetry-hud",
  "ef-interactive-duel",
+ "ef-mtg-bot-ai",
  "ef-mtg-rules",
  "serde",
  "serde_json",
@@ -5946,6 +6011,24 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "ef-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ef-ws-multiplayer-gateway"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_replicon",
+ "ef-commander-dedicated-server",
+ "ef-commander-live-session",
+ "ef-commander-tcp-net",
+ "ef-format-ruleset-engine",
+ "ef-replicon-commander-sync",
+ "ef-replicon-transport",
+ "ef-table-chat-whispers",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

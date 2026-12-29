@@ -8,7 +8,19 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_color",
+    "bevy_feathers",
+    "bevy_picking",
+    "bevy_ui",
+    "bevy_ui_widgets",
+] }
 ef-arena-table-ux.workspace = true
 ef-bevy-table-3d.workspace = true
 ef-live-client-loop.workspace = true

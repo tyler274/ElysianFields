@@ -57,9 +57,9 @@ pub struct BoardSubBucket {
     pub state: SubBucketState,
     /// Exact permanent count represented by this sub-bucket.
     pub count: u64,
-    /// Compact count badge (e.g. `"×512"`, `"×1k"`).
+    /// Compact count badge (e.g. `"x512"`, `"x1k"`).
     pub badge_label: String,
-    /// Compact human-readable state tag (e.g. `"untapped·ready·+1/+1(2)"`).
+    /// Compact human-readable state tag (e.g. `"untapped|ready|+1/+1(2)"`).
     pub compact_state_tag: String,
     /// Representative object ID anchoring HUD focus and inspection.
     pub representative_id: ObjectId,
@@ -232,7 +232,7 @@ pub fn group_board_permanents(
                 let _ = output_ids.insert(id);
             }
             total_count = total_count.saturating_add(cluster.count);
-            sub_bucket_count += 1;
+            sub_bucket_count = sub_bucket_count.saturating_add(1);
 
             sub_buckets.push(BoardSubBucket {
                 bucket_id: cluster.cluster_id,
@@ -368,5 +368,5 @@ fn format_compact_state_tag(
             CombatRole::Idle => "idle".to_owned(),
         });
     }
-    parts.join("·")
+    parts.join("|")
 }

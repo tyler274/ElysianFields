@@ -533,7 +533,7 @@ fn priority_markers_validate_seats_and_flag_active_hold_states() {
     };
     let hud = build_stack_and_priority_hud(&valid_req, &[], &[]).expect("priority hud");
     assert_eq!(hud.priority_markers[0].badge_text, "ACTIVE");
-    assert_eq!(hud.priority_markers[1].badge_text, "PRIORITY · HOLD");
+    assert_eq!(hud.priority_markers[1].badge_text, "PRIORITY | HOLD");
     assert_eq!(hud.priority_markers[2].badge_text, "WAITING");
 }
 
@@ -624,4 +624,146 @@ fn autotapper_determinism_holds_across_identical_planners() {
     let p2 = build().preview_cost(&cost).expect("p2");
     assert_eq!(p1, p2);
     assert_eq!(p1.digest, p2.digest);
+}
+
+#[test]
+fn hud_labels_errors_and_showcase_json_are_ascii_only_and_deterministic() {
+    let tokens: Vec<PermanentVisualSnapshot> = (1..=1_024u64)
+        .map(|id| {
+            let (tap, sick, counters) = match id % 4 {
+                0 => (
+                    TapState::Untapped,
+                    SummoningSickness::Ready,
+                    BTreeMap::new(),
+                ),
+                1 => (TapState::Tapped, SummoningSickness::Ready, BTreeMap::new()),
+                2 => (TapState::Untapped, SummoningSickness::Sick, BTreeMap::new()),
+                _ => (
+                    TapState::Untapped,
+                    SummoningSickness::Ready,
+                    BTreeMap::from([("+1/+1".to_owned(), 2)]),
+                ),
+            };
+            make_token(id, PlayerId(1), tap, sick, counters, true, CombatRole::Idle)
+        })
+        .collect();
+    let g1 = group_board_permanents(&tokens).expect("group 1");
+    let g2 = group_board_permanents(&tokens).expect("group 2");
+    assert_eq!(g1, g2);
+    assert_eq!(g1.digest, g2.digest);
+    for stack in &g1.stacks {
+        assert!(
+            stack.display_name.is_ascii(),
+            "non-ASCII: {}",
+            stack.display_name
+        );
+        assert!(
+            stack.total_badge.is_ascii(),
+            "non-ASCII: {}",
+            stack.total_badge
+        );
+        assert!(stack.stack_key.is_ascii(), "non-ASCII: {}", stack.stack_key);
+        for bucket in &stack.sub_buckets {
+            assert!(
+                bucket.badge_label.is_ascii(),
+                "non-ASCII: {}",
+                bucket.badge_label
+            );
+            assert!(
+                bucket.compact_state_tag.is_ascii(),
+                "non-ASCII: {}",
+                bucket.compact_state_tag
+            );
+        }
+    }
+
+    let entries = vec![
+        make_stack_entry(105, "lightning_bolt", "Lightning Bolt", 2),
+        make_stack_entry(104, "impact_tremors", "Impact Tremors", 1),
+        make_stack_entry(103, "impact_tremors", "Impact Tremors", 1),
+    ];
+    let req = PriorityHudRequest {
+        active_step: StepOrPhase::PrecombatMain,
+        active_player: PlayerId(1),
+        priority_player: PlayerId(2),
+        seat_ids: vec![PlayerId(1), PlayerId(2), PlayerId(3)],
+        full_control: FullControlMode::PermanentCtrlShift,
+        hold_priority_players: BTreeSet::from([PlayerId(2)]),
+        enabled_stops: vec![(PlayerId(2), StepOrPhase::PrecombatMain)],
+        auto_tap_preview_ids: vec![],
+        hint_mode: HintGuidanceMode::NewPlayerHandHeld,
+    };
+    let h1 = build_stack_and_priority_hud(&req, &entries, &[]).expect("hud 1");
+    let h2 = build_stack_and_priority_hud(&req, &entries, &[]).expect("hud 2");
+    assert_eq!(h1, h2);
+    assert_eq!(h1.digest, h2.digest);
+    for marker in &h1.priority_markers {
+        assert!(
+            marker.badge_text.is_ascii(),
+            "non-ASCII: {}",
+            marker.badge_text
+        );
+    }
+    for entry in &h1.visualizer_entries {
+        assert!(entry.label.is_ascii(), "non-ASCII: {}", entry.label);
+        assert!(
+            entry.cumulative_summary.is_ascii(),
+            "non-ASCII: {}",
+            entry.cumulative_summary
+        );
+        assert!(
+            entry.target_signature.is_ascii(),
+            "non-ASCII: {}",
+            entry.target_signature
+        );
+    }
+    for hint in &h1.contextual_hints {
+        assert!(hint.headline.is_ascii(), "non-ASCII: {}", hint.headline);
+        assert!(
+            hint.explanation.is_ascii(),
+            "non-ASCII: {}",
+            hint.explanation
+        );
+        assert!(
+            hint.cr_rule_ref.is_ascii(),
+            "non-ASCII: {}",
+            hint.cr_rule_ref
+        );
+    }
+
+    let errors = [
+        TabletopHudError::DuplicatePermanentId { object_id: 1 },
+        TabletopHudError::LosslessGroupingViolation {
+            expected: 2,
+            actual: 1,
+        },
+        TabletopHudError::InsufficientMana {
+            required_desc: "{W}{U}".to_owned(),
+            reason: "short".to_owned(),
+        },
+        TabletopHudError::UnknownManaSource { object_id: 7 },
+        TabletopHudError::ManaSourceUnavailable {
+            object_id: 8,
+            reason: "tapped".to_owned(),
+        },
+        TabletopHudError::ManaSourceColorMismatch {
+            object_id: 9,
+            color_code: 'R',
+        },
+        TabletopHudError::UndoStackEmpty,
+        TabletopHudError::EmptySeatList,
+        TabletopHudError::UnknownPriorityPlayer { player_id: 3 },
+        TabletopHudError::Telemetry("err".to_owned()),
+        TabletopHudError::Interactive("err".to_owned()),
+        TabletopHudError::Serialization("err".to_owned()),
+    ];
+    for err in errors {
+        let msg = err.to_string();
+        assert!(msg.is_ascii(), "non-ASCII error: {msg}");
+    }
+
+    let j1 = run_tabletop_hud_ux_showcase_json().expect("json 1");
+    let j2 = run_tabletop_hud_ux_showcase_json().expect("json 2");
+    assert!(j1.is_ascii(), "showcase JSON contains non-ASCII");
+    assert_eq!(j1, j2);
 }

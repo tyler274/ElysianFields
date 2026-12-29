@@ -1,0 +1,44 @@
+[package]
+name = "ef-ws-multiplayer-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Pure-Rust RFC 6455 WebSocket-to-EFNT-TCP multiplayer gateway and hardened static WASM web server for cross-platform Commander pods."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-replicon-plugin = [
+    "dep:bevy",
+    "dep:bevy_replicon",
+    "dep:ef-replicon-transport",
+    "dep:ef-replicon-commander-sync",
+    "ef-commander-dedicated-server/bevy-replicon-plugin",
+]
+
+[dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "async_executor",
+    "bevy_state",
+] }
+bevy_replicon = { workspace = true, optional = true }
+ef-commander-dedicated-server.workspace = true
+ef-commander-tcp-net.workspace = true
+ef-replicon-commander-sync = { workspace = true, optional = true }
+ef-replicon-transport = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ef-commander-live-session.workspace = true
+ef-format-ruleset-engine.workspace = true
+ef-table-chat-whispers.workspace = true
+
+[[test]]
+name = "replicon_plugin_integration"
+required-features = ["bevy-replicon-plugin"]

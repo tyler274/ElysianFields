@@ -148,7 +148,7 @@ pub struct GovernedHitbox {
     pub representative_object_id: u64,
     /// Human-readable display name.
     pub display_name: String,
-    /// Compact count badge (`"×1"`, `"×256"`, `"×1k"`).
+    /// Compact count badge (`"x1"`, `"x256"`, `"x1k"`).
     pub badge_label: String,
     /// Number of permanents represented inside this single clickable target.
     pub member_count: u64,

@@ -27,6 +27,7 @@ pub const DEFAULT_UNAUTH_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
 const READ_CHUNK_BYTES: usize = 4096;
 const MAX_OUTBOUND_BUF_MULTIPLIER: usize = 8;
+const MAX_ACCEPTS_PER_TICK: usize = 16;
 
 /// Configuration and hardening limits for [`DedicatedCommanderServer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,9 +217,11 @@ impl ReactorState {
 
     fn accept_pending(&mut self) -> bool {
         let mut accepted = false;
-        loop {
+        let mut attempts = 0usize;
+        while attempts < MAX_ACCEPTS_PER_TICK {
             match self.listener.accept() {
                 Ok((stream, _peer)) => {
+                    attempts = attempts.saturating_add(1);
                     if self.conns.len() >= self.config.max_connections {
                         let _ = stream;
                         continue;
@@ -321,7 +324,6 @@ impl ReactorState {
                             break;
                         }
                         pending_last_seq = Some(frame.header.seq);
-                        conn.has_authenticated_activity = true;
                         conn_incoming.push((id, frame.header.seat_id, frame.message));
                     }
                     Ok(None) => break,
@@ -405,14 +407,25 @@ impl ReactorState {
         msg: DedicatedClientMsg,
     ) -> Option<String> {
         let bound_seat = self.conns.get(&conn_id).and_then(ClientConn::bound_seat);
-        if let Some(seat) = bound_seat
-            && header_seat != seat
-            && !matches!(msg, DedicatedClientMsg::ReconnectRoom { .. })
-        {
-            self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
-            return Some(format!(
-                "seat header mismatch: authenticated as seat {seat}, frame claimed {header_seat}"
-            ));
+        match bound_seat {
+            Some(seat)
+                if header_seat != seat
+                    && !matches!(msg, DedicatedClientMsg::ReconnectRoom { .. }) =>
+            {
+                self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                return Some(format!(
+                    "seat header mismatch: authenticated as seat {seat}, frame claimed {header_seat}"
+                ));
+            }
+            None if header_seat != SERVER_SEAT_ID
+                && !matches!(msg, DedicatedClientMsg::ReconnectRoom { .. }) =>
+            {
+                self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                return Some(format!(
+                    "unseated frame must use unassigned seat header 0xFF, got {header_seat}"
+                ));
+            }
+            _ => {}
         }
 
         match msg {
@@ -450,13 +463,14 @@ impl ReactorState {
 
                 match RoomState::new(room_id.clone(), req, conn_id, fallback_seed) {
                     Ok((room, token)) => {
-                        let lobby = room.lobby_snapshot();
+                        let lobby = room.lobby_snapshot_for_viewer(Some(0));
                         let _ = self.rooms.insert(room_id.clone(), room);
                         if let Some(conn) = self.conns.get_mut(&conn_id) {
                             conn.role = ConnRole::Player {
                                 room_id: room_id.clone(),
                                 seat: 0,
                             };
+                            conn.has_authenticated_activity = true;
                         }
                         self.update_counters();
                         self.send_to(
@@ -511,12 +525,13 @@ impl ReactorState {
                     submitted_deck,
                 ) {
                     Ok((seat, token)) => {
-                        let lobby = room.lobby_snapshot();
+                        let lobby = room.lobby_snapshot_for_viewer(Some(seat));
                         if let Some(conn) = self.conns.get_mut(&conn_id) {
                             conn.role = ConnRole::Player {
                                 room_id: room_id.clone(),
                                 seat,
                             };
+                            conn.has_authenticated_activity = true;
                         }
                         self.send_to(
                             conn_id,
@@ -524,14 +539,10 @@ impl ReactorState {
                                 room_id: room_id.clone(),
                                 seat,
                                 reconnect_token: token,
-                                lobby: lobby.clone(),
+                                lobby,
                             },
                         );
-                        self.broadcast_room_except(
-                            &room_id,
-                            conn_id,
-                            &DedicatedServerMsg::LobbyUpdated { lobby },
-                        );
+                        self.broadcast_lobby_except(&room_id, conn_id);
                     }
                     Err(message) => {
                         self.send_to(conn_id, &DedicatedServerMsg::Error { message });
@@ -566,7 +577,7 @@ impl ReactorState {
                 };
                 match room.join_spectator(conn_id, spectator_name) {
                     Ok(spectator_id) => {
-                        let lobby = room.lobby_snapshot();
+                        let lobby = room.lobby_snapshot_for_viewer(None);
                         let match_started = room.is_match_started();
                         let snapshot = room.spectator_snapshot();
                         if let Some(conn) = self.conns.get_mut(&conn_id) {
@@ -574,22 +585,19 @@ impl ReactorState {
                                 room_id: room_id.clone(),
                                 spectator_id: spectator_id.clone(),
                             };
+                            conn.has_authenticated_activity = true;
                         }
                         self.send_to(
                             conn_id,
                             &DedicatedServerMsg::SpectatingRoom {
                                 room_id: room_id.clone(),
                                 spectator_id,
-                                lobby: lobby.clone(),
+                                lobby,
                                 match_started,
                                 snapshot,
                             },
                         );
-                        self.broadcast_room_except(
-                            &room_id,
-                            conn_id,
-                            &DedicatedServerMsg::LobbyUpdated { lobby },
-                        );
+                        self.broadcast_lobby_except(&room_id, conn_id);
                     }
                     Err(message) => {
                         self.send_to(conn_id, &DedicatedServerMsg::Error { message });
@@ -612,6 +620,10 @@ impl ReactorState {
                 ) {
                     return Some("connection already bound to a room".to_string());
                 }
+                if token.is_empty() || token.len() > 128 {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    return Some("invalid seat or reconnect token".to_string());
+                }
                 let Some(room) = self.rooms.get_mut(&room_id) else {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
                     return Some(format!("room '{room_id}' not found"));
@@ -626,8 +638,9 @@ impl ReactorState {
                                 room_id: room_id.clone(),
                                 seat,
                             };
+                            conn.has_authenticated_activity = true;
                         }
-                        let lobby = room.lobby_snapshot();
+                        let lobby = room.lobby_snapshot_for_viewer(Some(seat));
                         let match_started = room.is_match_started();
                         let snapshot = room.snapshot_for_seat_and_mark_seen(seat);
                         let last_seq = room.seq;
@@ -637,7 +650,7 @@ impl ReactorState {
                                 room_id: room_id.clone(),
                                 seat,
                                 reconnect_token: active_token,
-                                lobby: lobby.clone(),
+                                lobby,
                                 match_started,
                                 snapshot,
                                 missed_log,
@@ -652,11 +665,7 @@ impl ReactorState {
                                 seat,
                             },
                         );
-                        self.broadcast_room_except(
-                            &room_id,
-                            conn_id,
-                            &DedicatedServerMsg::LobbyUpdated { lobby },
-                        );
+                        self.broadcast_lobby_except(&room_id, conn_id);
                         self.update_counters();
                         None
                     }
@@ -739,6 +748,9 @@ impl ReactorState {
                 if let Some(kc) = kicked_conn {
                     if let Some(conn) = self.conns.get_mut(&kc) {
                         conn.role = ConnRole::LobbyBrowser;
+                        conn.has_authenticated_activity = false;
+                        conn.accepted_at = Instant::now();
+                        conn.last_rx_at = Instant::now();
                     }
                     self.send_to(
                         kc,
@@ -881,9 +893,14 @@ impl ReactorState {
                     return None;
                 };
                 if let Some(room) = self.rooms.get_mut(&room_id) {
+                    let ante_enabled = room.effective_ruleset.is_ante_enabled();
                     match room.start_match(actor) {
                         Ok(()) => {
                             self.broadcast_lobby(&room_id);
+                            if ante_enabled && let Some(r) = self.rooms.get(&room_id) {
+                                let msg = r.ante_status_message();
+                                self.broadcast_room(&room_id, &msg);
+                            }
                             self.fanout_match_started(&room_id);
                         }
                         Err(reason) => {
@@ -907,18 +924,19 @@ impl ReactorState {
                     );
                     return None;
                 };
-                let ok = if let Some(room) = self.rooms.get_mut(&room_id) {
+                let pending = if let Some(room) = self.rooms.get_mut(&room_id) {
                     match room.submit_command(seat, command) {
-                        Ok(()) => true,
+                        Ok(()) => Some(room.tick(Instant::now(), false, 0)),
                         Err(reason) => {
                             self.send_to(conn_id, &DedicatedServerMsg::CommandRejected { reason });
-                            false
+                            None
                         }
                     }
                 } else {
-                    false
+                    None
                 };
-                if ok {
+                if let Some(ev) = pending {
+                    self.emit_tick_events(&room_id, ev);
                     self.fanout_snapshots(&room_id);
                 }
                 None
@@ -960,7 +978,45 @@ impl ReactorState {
                 }
                 None
             }
+            DedicatedClientMsg::SetAutoPassNoMoves { enabled } => {
+                let Some((room_id, seat)) = self.player_role(conn_id) else {
+                    self.send_to(
+                        conn_id,
+                        &DedicatedServerMsg::CommandRejected {
+                            reason: "must be seated in a room to configure auto-pass".to_string(),
+                        },
+                    );
+                    return None;
+                };
+                let pending = if let Some(room) = self.rooms.get_mut(&room_id) {
+                    match room.set_auto_pass_no_moves(seat, enabled) {
+                        Ok(()) => Some(room.tick(Instant::now(), false, 0)),
+                        Err(reason) => {
+                            self.send_to(conn_id, &DedicatedServerMsg::CommandRejected { reason });
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                if let Some(ev) = pending {
+                    self.emit_tick_events(&room_id, ev);
+                    self.broadcast_lobby(&room_id);
+                    if self
+                        .rooms
+                        .get(&room_id)
+                        .is_some_and(RoomState::is_match_started)
+                    {
+                        self.fanout_snapshots(&room_id);
+                    }
+                }
+                None
+            }
             DedicatedClientMsg::RequestReplay => {
+                let is_spectator = matches!(
+                    self.conns.get(&conn_id).map(|c| &c.role),
+                    Some(ConnRole::Spectator { .. })
+                );
                 let Some(room_id) = self.room_id_of(conn_id) else {
                     self.send_to(
                         conn_id,
@@ -971,6 +1027,17 @@ impl ReactorState {
                     return None;
                 };
                 if let Some(room) = self.rooms.get(&room_id) {
+                    if is_spectator && room.status() != crate::protocol::RoomStatus::GameOver {
+                        self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                        self.send_to(
+                            conn_id,
+                            &DedicatedServerMsg::Error {
+                                message: "spectators cannot export replays while the match is in progress"
+                                    .to_string(),
+                            },
+                        );
+                        return None;
+                    }
                     match room.export_replay_jsonl() {
                         Ok((jsonl, record_count, final_digest)) => {
                             self.send_to(
@@ -987,6 +1054,102 @@ impl ReactorState {
                             self.send_to(conn_id, &DedicatedServerMsg::Error { message });
                         }
                     }
+                }
+                None
+            }
+            DedicatedClientMsg::RequestSeatDecklists => {
+                let role_info = match self.conns.get(&conn_id).map(|c| &c.role) {
+                    Some(ConnRole::Player { room_id, seat }) => {
+                        Some((room_id.clone(), Some(*seat), false))
+                    }
+                    Some(ConnRole::Spectator { room_id, .. }) => {
+                        Some((room_id.clone(), None, true))
+                    }
+                    Some(ConnRole::LobbyBrowser) | None => None,
+                };
+                let Some((room_id, viewer_seat, is_spectator)) = role_info else {
+                    self.send_to(
+                        conn_id,
+                        &DedicatedServerMsg::Error {
+                            message: "must be in a room to request seat decklists".to_string(),
+                        },
+                    );
+                    return None;
+                };
+                if let Some(room) = self.rooms.get(&room_id) {
+                    if is_spectator && !room.allow_spectators {
+                        self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                        self.send_to(
+                            conn_id,
+                            &DedicatedServerMsg::Error {
+                                message: "spectators are disabled for this room".to_string(),
+                            },
+                        );
+                        return None;
+                    }
+                    let (visibility, entries) = room.seat_decklists_for_viewer(viewer_seat);
+                    self.send_to(
+                        conn_id,
+                        &DedicatedServerMsg::SeatDecklists {
+                            visibility,
+                            entries,
+                        },
+                    );
+                }
+                None
+            }
+            DedicatedClientMsg::SetAnteConsent { opted_in } => {
+                let Some((room_id, seat)) = self.player_role(conn_id) else {
+                    self.send_to(
+                        conn_id,
+                        &DedicatedServerMsg::CommandRejected {
+                            reason: "must be seated in a room to update ante consent".to_string(),
+                        },
+                    );
+                    return None;
+                };
+                let status_msg = if let Some(room) = self.rooms.get_mut(&room_id) {
+                    match room.set_ante_consent(seat, opted_in) {
+                        Ok(()) => Some(room.ante_status_message()),
+                        Err(reason) => {
+                            self.send_to(conn_id, &DedicatedServerMsg::CommandRejected { reason });
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                if let Some(msg) = status_msg {
+                    self.broadcast_room(&room_id, &msg);
+                }
+                None
+            }
+            DedicatedClientMsg::SubmitAnteStake {
+                cards,
+                legal_starter_deck_count,
+            } => {
+                let Some((room_id, seat)) = self.player_role(conn_id) else {
+                    self.send_to(
+                        conn_id,
+                        &DedicatedServerMsg::CommandRejected {
+                            reason: "must be seated in a room to submit an ante stake".to_string(),
+                        },
+                    );
+                    return None;
+                };
+                let status_msg = if let Some(room) = self.rooms.get_mut(&room_id) {
+                    match room.submit_ante_stake(seat, cards, legal_starter_deck_count) {
+                        Ok(()) => Some(room.ante_status_message()),
+                        Err(reason) => {
+                            self.send_to(conn_id, &DedicatedServerMsg::CommandRejected { reason });
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                if let Some(msg) = status_msg {
+                    self.broadcast_room(&room_id, &msg);
                 }
                 None
             }
@@ -1025,6 +1188,8 @@ impl ReactorState {
             if events.state_changed
                 || !events.clock_expired_seats.is_empty()
                 || !events.auto_yields.is_empty()
+                || !events.auto_pass_applied.is_empty()
+                || events.ante_settled
             {
                 any_work = true;
                 self.emit_tick_events(&room_id, events);
@@ -1055,11 +1220,32 @@ impl ReactorState {
                 },
             );
         }
+        for (seat, passes) in events.auto_pass_applied {
+            self.broadcast_room(
+                room_id,
+                &DedicatedServerMsg::AutoPassNoMovesApplied {
+                    room_id: room_id.clone(),
+                    seat,
+                    passes,
+                },
+            );
+        }
+        if events.ante_settled
+            && let Some(room) = self.rooms.get(room_id)
+        {
+            let msg = room.ante_status_message();
+            self.broadcast_room(room_id, &msg);
+        }
     }
 
     fn leave_current_room(&mut self, conn_id: u64, send_ack: bool) {
         let role = match self.conns.get_mut(&conn_id) {
-            Some(conn) => std::mem::replace(&mut conn.role, ConnRole::LobbyBrowser),
+            Some(conn) => {
+                conn.has_authenticated_activity = false;
+                conn.accepted_at = Instant::now();
+                conn.last_rx_at = Instant::now();
+                std::mem::replace(&mut conn.role, ConnRole::LobbyBrowser)
+            }
             None => return,
         };
         match role {
@@ -1140,6 +1326,7 @@ impl ReactorState {
                 }
                 if remove_empty_room {
                     let _ = self.rooms.remove(&room_id);
+                    self.update_counters();
                 } else if notify_peers && disconnected {
                     self.broadcast_room(
                         &room_id,
@@ -1183,10 +1370,41 @@ impl ReactorState {
     }
 
     fn broadcast_lobby(&mut self, room_id: &RoomId) {
-        let Some(lobby) = self.rooms.get(room_id).map(RoomState::lobby_snapshot) else {
+        self.broadcast_lobby_inner(room_id, None);
+    }
+
+    fn broadcast_lobby_except(&mut self, room_id: &RoomId, excluded_conn_id: u64) {
+        self.broadcast_lobby_inner(room_id, Some(excluded_conn_id));
+    }
+
+    fn broadcast_lobby_inner(&mut self, room_id: &RoomId, excluded_conn_id: Option<u64>) {
+        let Some(room) = self.rooms.get(room_id) else {
             return;
         };
-        self.broadcast_room(room_id, &DedicatedServerMsg::LobbyUpdated { lobby });
+        let targets: Vec<(u64, Option<u8>)> = self
+            .conns
+            .iter()
+            .filter_map(|(&id, conn)| {
+                if excluded_conn_id == Some(id) {
+                    return None;
+                }
+                match &conn.role {
+                    ConnRole::Player { room_id: r, seat } if r == room_id => {
+                        Some((id, Some(*seat)))
+                    }
+                    ConnRole::Spectator { room_id: r, .. } if r == room_id => Some((id, None)),
+                    _ => None,
+                }
+            })
+            .collect();
+
+        let max_bytes = self.config.max_payload_bytes;
+        for (cid, viewer_seat) in targets {
+            let lobby = room.lobby_snapshot_for_viewer(viewer_seat);
+            if let Some(conn) = self.conns.get_mut(&cid) {
+                conn.queue_message(&DedicatedServerMsg::LobbyUpdated { lobby }, max_bytes);
+            }
+        }
     }
 
     fn fanout_match_started(&mut self, room_id: &RoomId) {
@@ -1256,6 +1474,7 @@ impl ReactorState {
         let seq = room.seq;
         let clocks_ms = room.clocks_ms();
         let auto_yields = room.auto_yields();
+        let auto_pass_no_moves = room.auto_pass_no_moves();
         let max_bytes = self.config.max_payload_bytes;
 
         for (cid, seat) in player_targets {
@@ -1269,6 +1488,7 @@ impl ReactorState {
                         snapshot,
                         clocks_ms: clocks_ms.clone(),
                         auto_yields: auto_yields.clone(),
+                        auto_pass_no_moves: auto_pass_no_moves.clone(),
                     },
                     max_bytes,
                 );
@@ -1281,6 +1501,7 @@ impl ReactorState {
                 snapshot: spectator_snapshot,
                 clocks_ms,
                 auto_yields,
+                auto_pass_no_moves,
             };
             for cid in spectator_targets {
                 if let Some(conn) = self.conns.get_mut(&cid) {

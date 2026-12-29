@@ -4,8 +4,9 @@ use ef_design_workbench::{LintSeverity, SpoilerPolicy, fnv1a_64};
 use ef_hsr_story_mode_campaign::{
     CAMPAIGN_SAVE_SCHEMA_V1, CampaignError, CampaignSaveState, DialogueSpeaker, DuelOutcome,
     PlanetaryChapterId, StoryCampaignSession, StoryNodeKind, all_planetary_packs,
-    catalog::WILDFIRE_PHASE2_STEM_CUE, merge_all_planetary_packs, showcase_hsr_story_campaign,
-    showcase_hsr_story_campaign_json, validate_all_planetary_packs,
+    catalog::{NARRATOR_VOICE_PROFILE_ID, WILDFIRE_PHASE2_STEM_CUE},
+    merge_all_planetary_packs, showcase_hsr_story_campaign, showcase_hsr_story_campaign_json,
+    validate_all_planetary_packs,
 };
 use serde_json::Value;
 
@@ -590,4 +591,159 @@ fn showcase_and_determinism_digest_are_stable_and_json_serializable() {
     let parsed: Value = serde_json::from_str(&json).expect("showcase JSON parses");
     assert_eq!(parsed["total_cards"].as_u64(), Some(172));
     assert_eq!(parsed["story_node_count"].as_u64(), Some(18));
+}
+
+#[test]
+fn campaign_hud_labels_dialogue_and_showcase_are_ascii_safe_with_narrator_fallback() {
+    assert_eq!(
+        NARRATOR_VOICE_PROFILE_ID,
+        "00613a3b-6460-4b4c-81df-13b06418310e"
+    );
+
+    let session = StoryCampaignSession::new("stelle-ascii-audit").expect("session init");
+    let assert_ascii = |label: &str, value: &str| {
+        assert!(
+            value.is_ascii(),
+            "non-ASCII HUD/display glyph found in {label}: {value:?}"
+        );
+    };
+
+    for entry in session.chapter_select() {
+        assert_ascii("chapter_select.title", &entry.title);
+        assert_ascii("chapter_select.boss_name", &entry.boss_name);
+        assert_ascii("chapter_select.set_code", &entry.set_code);
+        assert_ascii("chapter_select.reward_precon_id", &entry.reward_precon_id);
+    }
+
+    let mut narrator_beats = 0usize;
+    for chapter in session.chapters() {
+        assert_ascii("chapter.title", &chapter.title);
+        assert_ascii("chapter.boss_name", &chapter.boss_name);
+        assert_ascii("chapter.arena_cue_id", &chapter.arena_cue_id);
+        for emblem in &chapter.starting_emblems {
+            assert_ascii("chapter.starting_emblem", emblem);
+        }
+        for node in &chapter.nodes {
+            assert_ascii("node.title", &node.title);
+            assert_ascii("node.objective", &node.objective);
+            assert_ascii("node.music_stem_cue", &node.music_stem_cue);
+            for beat in &node.briefing_beats {
+                assert_ascii("briefing.speaker_label", &beat.speaker_label);
+                assert_ascii("briefing.line", &beat.line);
+                assert_ascii("briefing.voice_cue", &beat.voice_cue);
+                assert!(
+                    !beat
+                        .speaker_label
+                        .to_ascii_lowercase()
+                        .contains(concat!("nihi", "lux"))
+                        && !beat
+                            .line
+                            .to_ascii_lowercase()
+                            .contains(concat!("nihi", "lux")),
+                    "spoiler leak in briefing beat {}",
+                    beat.beat_id
+                );
+                if beat.speaker == DialogueSpeaker::NarratorAha {
+                    narrator_beats += 1;
+                    assert!(
+                        beat.voice_cue
+                            .contains("00613a3b-6460-4b4c-81df-13b06418310e")
+                    );
+                }
+            }
+        }
+        for phase in &chapter.boss_phases {
+            assert_ascii("phase.title", &phase.title);
+            assert_ascii("phase.active_emblem", &phase.active_emblem);
+            assert_ascii("phase.modifier_summary", &phase.modifier_summary);
+            assert_ascii(
+                "phase.dialogue.speaker_label",
+                &phase.dialogue_beat.speaker_label,
+            );
+            assert_ascii("phase.dialogue.line", &phase.dialogue_beat.line);
+            assert_ascii("phase.dialogue.voice_cue", &phase.dialogue_beat.voice_cue);
+            assert!(
+                !phase
+                    .dialogue_beat
+                    .speaker_label
+                    .to_ascii_lowercase()
+                    .contains(concat!("nihi", "lux"))
+                    && !phase
+                        .dialogue_beat
+                        .line
+                        .to_ascii_lowercase()
+                        .contains(concat!("nihi", "lux")),
+                "spoiler leak in boss phase beat {}",
+                phase.dialogue_beat.beat_id
+            );
+            if phase.dialogue_beat.speaker == DialogueSpeaker::NarratorAha {
+                narrator_beats += 1;
+                assert!(
+                    phase
+                        .dialogue_beat
+                        .voice_cue
+                        .contains("00613a3b-6460-4b4c-81df-13b06418310e")
+                );
+            }
+        }
+    }
+    assert!(narrator_beats > 0, "expected canonical narrator beats");
+
+    // Verify boss fallback emblem (empty boss_phases) is also ASCII-safe.
+    let mut fallback_chapter = session.chapters()[0].clone();
+    fallback_chapter.boss_phases.clear();
+    let fallback_boss = ef_hsr_story_mode_campaign::BossEncounterState::new(&fallback_chapter);
+    assert_ascii("boss.fallback_emblem", &fallback_boss.active_emblem);
+
+    let showcase = showcase_hsr_story_campaign();
+    assert_ascii("showcase.balance_markdown", &showcase.balance_markdown);
+    assert_ascii(
+        "showcase.wildfire_phase2_cue",
+        &showcase.wildfire_phase2_cue,
+    );
+    for ch in &showcase.chapter_summaries {
+        assert_ascii("showcase.chapter.title", &ch.title);
+        assert_ascii("showcase.chapter.boss_name", &ch.boss_name);
+    }
+    assert_ascii("showcase.json", &showcase_hsr_story_campaign_json());
+}
+
+#[test]
+fn deterministic_planetary_arc_progression_and_save_replay_matches() {
+    let run_arc = |player_id: &str| {
+        let mut session = StoryCampaignSession::new(player_id).expect("session init");
+        let mut phase_traces = Vec::new();
+        for chapter in PlanetaryChapterId::ALL {
+            let (phases, stems) = clear_chapter_full(&mut session, chapter);
+            phase_traces.push((chapter, phases, stems));
+        }
+        // Deterministic defeat/retry on Chapter 2 boss must not regress clear state.
+        let ch2_boss = "node-blb-03-boss";
+        let _ = session.start_node(ch2_boss).expect("replay ch2 boss");
+        let _ = session.deal_boss_damage(10).expect("chip damage");
+        let defeat = session
+            .resolve_boss_duel(DuelOutcome::Defeat)
+            .expect("defeat resolves");
+        assert_eq!(defeat.outcome, Some(DuelOutcome::Defeat));
+
+        let saved_json = session
+            .save_state()
+            .to_json_pretty()
+            .expect("export save json");
+        let loaded = CampaignSaveState::from_json_verified(&saved_json).expect("verify save");
+        let restored = StoryCampaignSession::with_save_state(loaded).expect("restore save");
+        assert_eq!(restored.save_state(), session.save_state());
+        assert_eq!(restored.chapter_select(), session.chapter_select());
+        (
+            session.determinism_digest(),
+            phase_traces,
+            restored.chapter_select(),
+        )
+    };
+
+    let (digest_a, traces_a, select_a) = run_arc("stelle-replay-check");
+    let (digest_b, traces_b, select_b) = run_arc("stelle-replay-check");
+    assert_eq!(digest_a, digest_b);
+    assert_eq!(traces_a, traces_b);
+    assert_eq!(select_a, select_b);
 }

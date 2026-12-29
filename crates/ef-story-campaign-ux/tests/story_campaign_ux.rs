@@ -11,7 +11,7 @@ use ef_mtg_rules::{GameAction, ObjectId, PlayerId};
 use ef_story_campaign_ux::{
     BossPhaseState, GuidanceLevel, GuidanceState, SafeUndoReason, StoryCampaignError,
     StoryCampaignReport, StoryEncounterSession, canonical_story_encounters, encounter_for_world,
-    run_story_campaign_showcase, story_campaign_catalog,
+    find_story_card_by_name, run_story_campaign_showcase, story_campaign_catalog,
 };
 
 #[test]
@@ -345,5 +345,56 @@ fn story_campaign_showcase_is_deterministic_spoiler_safe_and_serde_clean() {
     assert!(
         !json.to_ascii_lowercase().contains(FORBIDDEN_TOKEN),
         "spoiler firewall violation in StoryCampaignReport"
+    );
+}
+
+#[test]
+fn encounters_catalog_and_showcase_are_ascii_only_and_xlu002_lookup_compatible() {
+    let catalog = story_campaign_catalog();
+    for card in catalog.cards() {
+        assert!(card.name.is_ascii(), "card name not ASCII: {:?}", card.name);
+        assert!(
+            card.type_line.is_ascii(),
+            "type_line not ASCII for {}: {:?}",
+            card.name,
+            card.type_line
+        );
+        assert!(
+            card.oracle_text.is_ascii(),
+            "oracle_text not ASCII for {}: {:?}",
+            card.name,
+            card.oracle_text
+        );
+    }
+
+    // Both ASCII display name and canonical ef-hsr-sets name must resolve to xlu-002.
+    let by_ascii = find_story_card_by_name(&catalog, "Dan Heng | Imbibitor Lunae")
+        .expect("ASCII lookup for xlu-002 must succeed");
+    let by_canonical = find_story_card_by_name(&catalog, "Dan Heng \u{00B7} Imbibitor Lunae")
+        .expect("canonical lookup for xlu-002 must succeed");
+    assert_eq!(by_ascii.id.as_str(), "xlu-002");
+    assert_eq!(by_canonical.id.as_str(), "xlu-002");
+
+    // Also verify helper works directly against unnormalized raw HSR catalog.
+    let raw_catalog = ef_mtg_deckbuilder::CardCatalogSnapshot::from_hsr_catalog();
+    let raw_by_ascii = find_story_card_by_name(&raw_catalog, "Dan Heng | Imbibitor Lunae")
+        .expect("ASCII lookup against raw HSR catalog must succeed");
+    assert_eq!(raw_by_ascii.id.as_str(), "xlu-002");
+
+    let encounters = canonical_story_encounters();
+    let encounters_json = serde_json::to_string_pretty(&encounters).expect("serialize encounters");
+    assert!(
+        encounters_json.is_ascii(),
+        "canonical encounters JSON must be ASCII-only"
+    );
+
+    let first_json =
+        serde_json::to_string_pretty(&run_story_campaign_showcase()).expect("serialize showcase");
+    let second_json =
+        serde_json::to_string_pretty(&run_story_campaign_showcase()).expect("serialize showcase");
+    assert_eq!(first_json, second_json);
+    assert!(
+        first_json.is_ascii(),
+        "StoryCampaignReport JSON must be ASCII-only"
     );
 }

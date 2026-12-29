@@ -144,6 +144,14 @@ pub enum SyncError {
         /// Observed client or envelope checksum.
         got: u64,
     },
+    /// Room or seat identifier was empty or contained control/invisible characters.
+    #[error("invalid {field}: {reason}")]
+    InvalidIdentifier {
+        /// Offending field name.
+        field: &'static str,
+        /// Pure-ASCII reason string.
+        reason: &'static str,
+    },
     /// Projection attempted to expose a hidden zone card to an unauthorized viewer.
     #[error(
         "unredacted hidden zone '{zone}' leaked card '{card_name}' from seat {leaked_owner_seat} to recipient {recipient_seat:?}"

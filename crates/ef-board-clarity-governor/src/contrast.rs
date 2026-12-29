@@ -30,7 +30,7 @@ pub const HIGH_CONTRAST_HALO_STROKE_PX: f32 = 3.0;
 pub enum HaloTargetRole {
     /// Floating card title plate over animated summon geometry.
     CardTitle,
-    /// Swarm token count badge (`×1k`).
+    /// Swarm token count badge (`x1k`).
     TokenCountBadge,
     /// Creature power/toughness combat box.
     PowerToughness,
@@ -100,7 +100,7 @@ pub struct ProfileHaloAudit {
     pub all_shape_glyphs_unique: bool,
     /// `true` iff every halo meets its target contrast requirement on both backdrops.
     pub all_halos_compliant: bool,
-    /// Individual verified halo specifications (6 roles × 2 backdrops = 12 entries per profile).
+    /// Individual verified halo specifications (6 roles x 2 backdrops = 12 entries per profile).
     pub halos: Vec<ContrastHaloSpec>,
     /// Deterministic FNV-1a 64-bit digest.
     pub digest: u64,
@@ -154,6 +154,12 @@ pub fn select_contrast_halo_for_backdrop(
     let meets_target =
         fg_vs_bg >= min_required_x100 || (fg_vs_halo >= min_required_x100 && halo_vs_bg >= 150);
 
+    let safe_halo_stroke_px = if halo_stroke_px.is_finite() {
+        halo_stroke_px.max(0.0)
+    } else {
+        0.0
+    };
+
     Ok(ContrastHaloSpec {
         role,
         symbol,
@@ -161,7 +167,7 @@ pub fn select_contrast_halo_for_backdrop(
         foreground_hex: foreground_hex.to_owned(),
         backdrop_hex: backdrop_hex.to_owned(),
         halo_hex: halo_hex.to_owned(),
-        halo_stroke_px,
+        halo_stroke_px: safe_halo_stroke_px,
         fg_vs_bg_contrast_x100: fg_vs_bg,
         fg_vs_halo_contrast_x100: fg_vs_halo,
         halo_vs_bg_contrast_x100: halo_vs_bg,

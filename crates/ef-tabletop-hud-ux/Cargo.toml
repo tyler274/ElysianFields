@@ -9,11 +9,25 @@ description = "Arena-grade tabletop board-clarity HUD, stack/priority visualizer
 [lints]
 workspace = true
 
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
 [dependencies]
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_ui",
+    "bevy_feathers",
+] }
 ef-arena-table-ux.workspace = true
 ef-arena-telemetry-hud.workspace = true
+ef-mtg-bot-ai = { workspace = true }
 ef-mtg-rules.workspace = true
 ef-interactive-duel.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[[test]]
+name = "bevy_plugin_tests"
+required-features = ["bevy-plugin"]

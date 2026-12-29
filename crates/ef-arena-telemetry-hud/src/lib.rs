@@ -2,7 +2,13 @@
 //! Accessible Beyond-Arena match HUD narration, colorblind tokens, and 1,000-token LOD telemetry.
 
 pub mod accessibility;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
 pub mod telemetry;
+pub mod telemetry_window_and_frame_budget_bounds;
+
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::ArenaTelemetryHudBevyPlugin;
 
 pub use accessibility::{
     AccessibilityError, AccessibleManaToken, ColorVisionProfile, DEFAULT_HUD_BACKGROUND_HEX,
@@ -19,6 +25,14 @@ pub use telemetry::{
     MAX_SUPPORTED_HESITATION_SECS, MAX_SUPPORTED_TOKEN_COUNT, TACTICAL_FLAT_TOKEN_THRESHOLD,
     TelemetryHudError, build_arena_telemetry_hud, recommended_clarity_mode,
     run_arena_telemetry_hud_showcase,
+};
+pub use telemetry_window_and_frame_budget_bounds::{
+    CRITICAL_FRAME_BUDGET_US, DEFAULT_TELEMETRY_WINDOW_CAP, ELEVATED_FRAME_BUDGET_US,
+    FrameBudgetAlertTier, FrameTimePercentilesUs, MAX_TELEMETRY_WINDOW_CAP,
+    MIN_TELEMETRY_WINDOW_CAP, TARGET_60FPS_FRAME_BUDGET_US, TelemetryFrameSample,
+    TelemetryRingWindow, WARNING_FRAME_BUDGET_US, clamp_telemetry_window_cap_pure,
+    classify_frame_budget_alert_pure, compute_percentiles_from_sorted_pure,
+    enforce_percentile_ordering_pure, percentile_index_pure, window_push_len_pure,
 };
 
 #[cfg(test)]

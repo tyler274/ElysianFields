@@ -1,17 +1,26 @@
 //! Deterministic `.efreplay` JSONL recorder and fail-closed replay verifier.
 
+use ef_commander_deck_compiler::{CardCatalogResolver, load_payload_into_session};
 use ef_commander_live_session::{ClientCommand, CommanderLiveSession, SeatConfig, SessionConfig};
 use ef_format_ruleset_engine::{
     FormatId, LobbyRulesetOverride, apply_ruleset_override, builtin_ruleset,
 };
+use ef_mtg_deckbuilder::DeckList;
 use ef_mtg_rules::{Phase, PlayerId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::redaction::apply_starting_life;
+use crate::room::{compile_submitted_deck, custom_deck_seat_seed};
 
 /// Current `.efreplay` JSONL schema version.
 pub const REPLAY_FORMAT_VERSION: u32 = 1;
+
+/// Maximum JSONL lines accepted by [`verify_efreplay_jsonl`] to bound memory/CPU usage.
+pub const MAX_REPLAY_LINES: usize = 100_000;
+
+/// Maximum raw byte length accepted by [`verify_efreplay_jsonl`] before parsing lines.
+pub const MAX_REPLAY_BYTES: usize = 16 * 1024 * 1024;
 
 /// Errors produced while recording, parsing, or verifying `.efreplay` JSONL files.
 #[derive(Debug, Error)]
@@ -77,6 +86,9 @@ pub struct ReplayHeader {
     pub starting_life: i32,
     /// Configured chess clock seconds per seat (`0` = disabled).
     pub chess_clock_secs: u64,
+    /// Optional custom submitted decks per seat (`(seat_index, deck_list)`) loaded at match start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_decks: Vec<(u8, DeckList)>,
 }
 
 /// One sequenced gameplay command recorded into `.efreplay` JSONL.
@@ -203,17 +215,24 @@ impl ReplayRecorder {
 
     /// Exports the recorded match as a deterministic `.efreplay` JSONL string.
     pub fn export_jsonl(&self) -> Result<String, ReplayError> {
-        let mut out = String::new();
-        let header_line = serde_json::to_string(&ReplayLine::Header(self.header.clone()))
+        #[derive(Serialize)]
+        #[serde(tag = "record", rename_all = "snake_case")]
+        enum ReplayLineRef<'a> {
+            Header(&'a ReplayHeader),
+            Command(&'a ReplayCommandRecord),
+            Footer(&'a ReplayFooter),
+        }
+
+        let estimated_bytes = 512usize.saturating_add(self.commands.len().saturating_mul(256));
+        let mut buf = Vec::with_capacity(estimated_bytes);
+        serde_json::to_writer(&mut buf, &ReplayLineRef::Header(&self.header))
             .map_err(|source| ReplayError::Json { line: 0, source })?;
-        out.push_str(&header_line);
-        out.push('\n');
+        buf.push(b'\n');
 
         for cmd in &self.commands {
-            let line = serde_json::to_string(&ReplayLine::Command(cmd.clone()))
+            serde_json::to_writer(&mut buf, &ReplayLineRef::Command(cmd))
                 .map_err(|source| ReplayError::Json { line: 0, source })?;
-            out.push_str(&line);
-            out.push('\n');
+            buf.push(b'\n');
         }
 
         let footer = ReplayFooter {
@@ -221,11 +240,12 @@ impl ReplayRecorder {
             final_digest: self.current_digest,
             winner: self.winner,
         };
-        let footer_line = serde_json::to_string(&ReplayLine::Footer(footer))
+        serde_json::to_writer(&mut buf, &ReplayLineRef::Footer(&footer))
             .map_err(|source| ReplayError::Json { line: 0, source })?;
-        out.push_str(&footer_line);
-        out.push('\n');
-        Ok(out)
+        buf.push(b'\n');
+
+        String::from_utf8(buf)
+            .map_err(|err| ReplayError::Structure(format!("non-utf8 replay output: {err}")))
     }
 }
 
@@ -256,11 +276,21 @@ pub struct ReplayVerificationReport {
 
 /// Parses and deterministically re-executes a `.efreplay` JSONL transcript from scratch.
 pub fn verify_efreplay_jsonl(jsonl: &str) -> Result<ReplayVerificationReport, ReplayError> {
+    if jsonl.len() > MAX_REPLAY_BYTES {
+        return Err(ReplayError::Structure(format!(
+            "replay exceeds maximum byte limit ({MAX_REPLAY_BYTES})"
+        )));
+    }
     let mut header: Option<ReplayHeader> = None;
     let mut commands: Vec<ReplayCommandRecord> = Vec::new();
     let mut footer: Option<ReplayFooter> = None;
 
     for (idx, raw_line) in jsonl.lines().enumerate() {
+        if idx >= MAX_REPLAY_LINES {
+            return Err(ReplayError::Structure(format!(
+                "replay exceeds maximum line limit ({MAX_REPLAY_LINES})"
+            )));
+        }
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
             continue;
@@ -324,6 +354,29 @@ pub fn verify_efreplay_jsonl(jsonl: &str) -> Result<ReplayVerificationReport, Re
         });
     }
 
+    let mut seen_seats = std::collections::BTreeSet::new();
+    for seat_cfg in &header.seats {
+        if !seen_seats.insert(seat_cfg.seat.0) {
+            return Err(ReplayError::Structure(format!(
+                "duplicate seat id {} in replay header",
+                seat_cfg.seat.0
+            )));
+        }
+    }
+    let mut seen_custom_deck_seats = std::collections::BTreeSet::new();
+    for (seat_idx, _) in &header.custom_decks {
+        if !seen_seats.contains(&u32::from(*seat_idx)) {
+            return Err(ReplayError::Structure(format!(
+                "custom deck references unknown seat {seat_idx}"
+            )));
+        }
+        if !seen_custom_deck_seats.insert(*seat_idx) {
+            return Err(ReplayError::Structure(format!(
+                "duplicate custom deck entry for seat {seat_idx}"
+            )));
+        }
+    }
+
     let base_ruleset = builtin_ruleset(header.format);
     let effective = apply_ruleset_override(&base_ruleset, &header.rule0_override, 0, 0)
         .map_err(|err| ReplayError::RulesetMismatch(err.to_string()))?;
@@ -344,6 +397,37 @@ pub fn verify_efreplay_jsonl(jsonl: &str) -> Result<ReplayVerificationReport, Re
         .map_err(|err| ReplayError::SessionInit(err.to_string()))?;
     apply_starting_life(&mut session, header.starting_life);
 
+    if !header.custom_decks.is_empty() {
+        let resolver = CardCatalogResolver::default_offline();
+        for (seat_idx, custom_deck) in &header.custom_decks {
+            let compiled = compile_submitted_deck(
+                custom_deck,
+                header.format,
+                &header.rule0_override,
+                0,
+                &resolver,
+            )
+            .map_err(|err| {
+                ReplayError::SessionInit(format!(
+                    "seat {seat_idx} custom deck compile failed: {err}"
+                ))
+            })?;
+            let payload = compiled.to_deck_payload();
+            let seat_seed = custom_deck_seat_seed(header.seed, *seat_idx);
+            let _commanders = load_payload_into_session(
+                &payload,
+                &mut session,
+                PlayerId(u32::from(*seat_idx)),
+                seat_seed,
+            )
+            .map_err(|err| {
+                ReplayError::SessionInit(format!(
+                    "seat {seat_idx} custom deck instantiation failed: {err}"
+                ))
+            })?;
+        }
+    }
+
     let mut expected_seq = 1u64;
     for rec in &commands {
         if rec.seq != expected_seq {
@@ -352,7 +436,7 @@ pub fn verify_efreplay_jsonl(jsonl: &str) -> Result<ReplayVerificationReport, Re
                 format_version: header.version,
                 room_id: header.room_id,
                 effective_ruleset_hash: effective.effective_ruleset_hash,
-                commands_replayed: usize::try_from(expected_seq - 1).unwrap_or(0),
+                commands_replayed: usize::try_from(expected_seq.saturating_sub(1)).unwrap_or(0),
                 expected_final_digest: footer.final_digest,
                 actual_final_digest: session.replay_digest(),
                 mismatch_seq: Some(rec.seq),

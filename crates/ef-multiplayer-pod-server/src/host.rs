@@ -109,7 +109,7 @@ impl PodDirectoryHost {
         self.pods
             .values()
             .map(|pod| pod.summary().seated_count)
-            .sum()
+            .fold(0_usize, usize::saturating_add)
     }
 
     /// Lists pod summaries in deterministic `pod_id` order.

@@ -65,17 +65,17 @@ pub fn merge_all_planetary_packs(policy: &SpoilerPolicy) -> Result<MergedDesignS
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanetaryChapterId {
-    /// Chapter 1: Herta Space Station — Doomsday Beast (3 phases).
+    /// Chapter 1: Herta Space Station - Doomsday Beast (3 phases).
     HertaSpaceStation,
-    /// Chapter 2: Jarilo-VI / Belobog — Cocolia, Mother of Deception (2 phases, Wildfire cue).
+    /// Chapter 2: Jarilo-VI / Belobog - Cocolia, Mother of Deception (2 phases, Wildfire cue).
     JariloBelobog,
-    /// Chapter 3: Xianzhou Luofu — Phantylia, the Undying (3 phases).
+    /// Chapter 3: Xianzhou Luofu - Phantylia, the Undying (3 phases).
     XianzhouLuofu,
-    /// Chapter 4: Penacony — Sunday, Conductor of Order (3 phases).
+    /// Chapter 4: Penacony - Sunday, Conductor of Order (3 phases).
     Penacony,
-    /// Chapter 5: Amphoreus — Nikador, Lance of Fury (3 phases).
+    /// Chapter 5: Amphoreus - Nikador, Lance of Fury (3 phases).
     Amphoreus,
-    /// Chapter 6: Cosmic Paths — Swarm: True Sting (3 phases).
+    /// Chapter 6: Cosmic Paths - Swarm: True Sting (3 phases).
     CosmicPaths,
 }
 
@@ -404,6 +404,40 @@ pub struct ChapterDefinition {
     pub reward: ChapterReward,
 }
 
+/// Normalizes user-facing HUD/display strings from upstream packs to strict ASCII
+/// so Bevy's embedded bitmap/default font never renders tofu replacement boxes.
+#[must_use]
+pub(crate) fn sanitize_hud_ascii(input: &str) -> String {
+    if input.is_ascii() {
+        return input.to_owned();
+    }
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch.is_ascii() {
+            out.push(ch);
+        } else {
+            match ch {
+                '\u{2010}'..='\u{2015}' | '\u{2212}' => out.push('-'),
+                '\u{2022}' | '\u{2023}' | '\u{00B7}' | '\u{25CF}' => out.push('|'),
+                '\u{2605}' | '\u{2606}' | '\u{2726}' | '\u{2727}' => out.push('*'),
+                '\u{2018}' | '\u{2019}' => out.push('\''),
+                '\u{201C}' | '\u{201D}' => out.push('"'),
+                '\u{2026}' => out.push_str("..."),
+                '\u{00A0}' => out.push(' '),
+                '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}' => {}
+                _ => out.push('-'),
+            }
+        }
+    }
+    out
+}
+
 /// Builds all 6 playable chapters directly from the merged planetary `DesignPack`s.
 pub fn build_campaign_chapters(
     packs: &[DesignPack],
@@ -462,12 +496,16 @@ pub fn build_campaign_chapters(
 
         chapters.push(ChapterDefinition {
             chapter_id,
-            title: chapter_id.title().to_owned(),
+            title: sanitize_hud_ascii(chapter_id.title()),
             pack_id: pack.header.pack_id.clone(),
             set_code: pack.header.set_code.clone(),
             encounter_id: enc.encounter_id.clone(),
-            boss_name: enc.boss_name.clone(),
-            starting_emblems: enc.starting_emblems.clone(),
+            boss_name: sanitize_hud_ascii(&enc.boss_name),
+            starting_emblems: enc
+                .starting_emblems
+                .iter()
+                .map(|e| sanitize_hud_ascii(e))
+                .collect(),
             arena_cue_id,
             boss_max_hp: chapter_id.default_boss_max_hp(),
             spoiler_book_gate: chapter_id.spoiler_book_gate(),
@@ -539,7 +577,10 @@ fn build_chapter_nodes(
         speaker: DialogueSpeaker::Stelle,
         speaker_label: "Stelle".to_owned(),
         voice_cue: "voice.stelle.battle_ready".to_owned(),
-        line: format!("Warm-up first. Save the big speech for {}.", enc.boss_name),
+        line: format!(
+            "Warm-up first. Save the big speech for {}.",
+            sanitize_hud_ascii(&enc.boss_name)
+        ),
         camera_cue: format!("cam.{slug}.skirmish_dolly_in"),
         music_stem_cue: first_stem.to_owned(),
         vfx_cue: Some(format!("vfx.{slug}.deck_materialize")),
@@ -554,7 +595,7 @@ fn build_chapter_nodes(
             voice_cue: format!("voice.narrator.{NARRATOR_VOICE_PROFILE_ID}"),
             line: format!(
                 "Curtains up on {}! Try not to drop your hand in the dramatic wind.",
-                enc.boss_name
+                sanitize_hud_ascii(&enc.boss_name)
             ),
             camera_cue: format!("cam.{slug}.boss_hero_low"),
             music_stem_cue: first_stem.to_owned(),
@@ -602,10 +643,10 @@ fn build_chapter_nodes(
             chapter_id,
             node_index: 2,
             kind: StoryNodeKind::BossEncounter,
-            title: enc.title.clone(),
+            title: sanitize_hud_ascii(&enc.title),
             objective: format!(
                 "Defeat {} across all {} phases.",
-                enc.boss_name,
+                sanitize_hud_ascii(&enc.boss_name),
                 enc.phases.len()
             ),
             briefing_beats: boss_beats,
@@ -625,14 +666,16 @@ fn build_boss_phase_scripts(
     enc.phases
         .iter()
         .map(|phase| {
+            let boss_name = sanitize_hud_ascii(&enc.boss_name);
+            let phase_title = sanitize_hud_ascii(&phase.title);
             let (speaker, speaker_label, voice_cue, line, camera_cue, vfx_cue) =
-                phase_stage_beat(chapter_id, phase.phase_number, &enc.boss_name, &phase.title);
+                phase_stage_beat(chapter_id, phase.phase_number, &boss_name, &phase_title);
             BossPhaseScript {
                 phase_number: phase.phase_number,
-                title: phase.title.clone(),
+                title: phase_title.clone(),
                 hp_threshold_bps: phase.trigger_hp_bps,
-                active_emblem: format!("Emblem — {}", phase.title),
-                modifier_summary: phase.modifier_summary.clone(),
+                active_emblem: format!("Emblem - {phase_title}"),
+                modifier_summary: sanitize_hud_ascii(&phase.modifier_summary),
                 signature_spell_cue: format!("spell.{slug}.boss.phase{}", phase.phase_number),
                 summon_vfx_cue: vfx_cue.to_owned(),
                 music_stem_cue: phase.music_stem_cue.clone(),
@@ -677,7 +720,7 @@ fn chapter_narrative(
             "Everwinter Summit Council",
             "Silvermane Barricade",
             "Break the frozen patrol blocking the ascent to Everwinter Hill.",
-            "A city kept warm by stubborn iron and hotter melodies—watch what happens when the chord drops.",
+            "A city kept warm by stubborn iron and hotter melodies - watch what happens when the chord drops.",
             "I brought a bat, a lance, and zero patience for eternal winter.",
             "Bronya",
             "Hold the line beside us! We won't let Belobog freeze in silence!",
@@ -695,7 +738,7 @@ fn chapter_narrative(
             "Grand Theater Curtain Call",
             "Harmony Rehearsal Hall",
             "Silence the echoing Choir scouts holding the theater lobby.",
-            "A gilded stage where everybody sleeps happily ever after—except the folks who actually want to wake up.",
+            "A gilded stage where everybody sleeps happily ever after - except the folks who actually want to wake up.",
             "Seven days in a week is plenty. Nobody asked for an eighth.",
             "Himeko",
             "Stay anchored to the Express crew, Stelle. We answer his symphony together.",
@@ -713,7 +756,7 @@ fn chapter_narrative(
             "Simulated Horizon Briefing",
             "Propagation Outskirts",
             "Contain the chitinous scouts swarming the outer rift gate.",
-            "One last joke at the edge of the star chart—count the bugs before they count you.",
+            "One last joke at the edge of the star chart - count the bugs before they count you.",
             "Good news: target-rich environment. Bad news: they just split again.",
             "Screwllum",
             "Telemetry locked, Trailblazer. Clear the brood tokens before the wave multiplies.",
@@ -739,7 +782,7 @@ fn phase_stage_beat(
             DialogueSpeaker::Stelle,
             "Stelle",
             "voice.stelle.wildfire_surge",
-            "We've made a choice—go fight against your fate! Queue the guitars!".to_owned(),
+            "We've made a choice - go fight against your fate! Queue the guitars!".to_owned(),
             "cam.blb.wildfire_engine_rise",
             "vfx.blb.engine_of_creation_fist",
         ),
@@ -755,7 +798,7 @@ fn phase_stage_beat(
             DialogueSpeaker::NarratorAha,
             "The Laughing Narrator",
             "voice.narrator.00613a3b-6460-4b4c-81df-13b06418310e",
-            "Shell cracked, core glaring, alarm screaming—go ahead and finish the encore!"
+            "Shell cracked, core glaring, alarm screaming - go ahead and finish the encore!"
                 .to_owned(),
             "cam.hss.core_exposed_zoom",
             "vfx.hss.doom_core_flare",
@@ -764,7 +807,7 @@ fn phase_stage_beat(
             DialogueSpeaker::Boss,
             "Phantylia, the Undying",
             "voice.boss.xlf.black_flame",
-            "Abundance blooms, Destruction consumes—let your board choose which burns first."
+            "Abundance blooms, Destruction consumes - let your board choose which burns first."
                 .to_owned(),
             "cam.xlf.black_flame_orbit",
             "vfx.xlf.black_flame_severance",
@@ -781,7 +824,7 @@ fn phase_stage_beat(
             DialogueSpeaker::Stelle,
             "Stelle",
             "voice.stelle.trailblaze_answer",
-            "Wake up, everyone—the Express just crashed the eighth day's finale.".to_owned(),
+            "Wake up, everyone - the Express just crashed the eighth day's finale.".to_owned(),
             "cam.pnc.express_rail_smash",
             "vfx.pnc.hope_with_feathers",
         ),
@@ -795,7 +838,7 @@ fn phase_stage_beat(
         ),
         (PlanetaryChapterId::CosmicPaths, 3) => (
             DialogueSpeaker::Scholar,
-            "Dan Heng — Data Bank",
+            "Dan Heng - Data Bank",
             "voice.scholar.dan_heng",
             "Warning: propagation cadence critical. Break the True Sting before the hive closes."
                 .to_owned(),
