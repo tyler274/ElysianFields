@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use ef_voice_emote_director::types::SplitMixNextIndexExt;
 use ef_voice_emote_director::{
     AHA_NARRATOR_SPEAKER_ID, BPS_SCALE, CANONICAL_SPEAKERS, CuePriority, DistributionProfile,
     FALLBACK_VOICE_ID, SplitMix64, SuppressionReason, VoiceCueDescriptor, VoiceDirectorConfig,

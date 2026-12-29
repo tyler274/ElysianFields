@@ -519,12 +519,59 @@ fn non_empty_owned(value: &str) -> Option<String> {
     }
 }
 
-fn validate_offline_asset_path(speaker_id: &str, path: &str) -> Result<(), VoiceBridgeError> {
-    let trimmed = path.trim();
+fn decode_percent_once(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn has_alternate_separator(s: &str) -> bool {
+    s.chars().any(|c| {
+        matches!(
+            c,
+            '\\' | '\u{2044}'
+                | '\u{2215}'
+                | '\u{2216}'
+                | '\u{29F5}'
+                | '\u{FE68}'
+                | '\u{FF0F}'
+                | '\u{FF3C}'
+        )
+    })
+}
+
+fn validate_single_asset_path(
+    speaker_id: &str,
+    original_path: &str,
+    candidate: &str,
+) -> Result<(), VoiceBridgeError> {
+    let trimmed = candidate.trim();
     if trimmed.is_empty() {
         return Err(VoiceBridgeError::InvalidAssetPath {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
+            path: original_path.to_owned(),
             reason: "path must not be empty",
         });
     }
@@ -533,48 +580,115 @@ fn validate_offline_asset_path(speaker_id: &str, path: &str) -> Result<(), Voice
     if FORBIDDEN_URL_SCHEMES
         .iter()
         .any(|scheme| lower.starts_with(scheme))
+        || lower.contains("://")
+        || lower.starts_with("data:")
     {
         return Err(VoiceBridgeError::NetworkResolutionForbidden {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
+            path: original_path.to_owned(),
         });
     }
 
-    if path.contains('\0') {
+    if candidate.contains('\0') {
         return Err(VoiceBridgeError::InvalidAssetPath {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
+            path: original_path.to_owned(),
             reason: "path must not contain NUL bytes",
         });
     }
-    if path.contains('\\') {
+    if candidate.chars().any(char::is_control) {
         return Err(VoiceBridgeError::InvalidAssetPath {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
-            reason: "backslashes are forbidden; use POSIX forward slashes",
+            path: original_path.to_owned(),
+            reason: "path must not contain control characters",
         });
     }
-    if path.starts_with('/') {
+    if candidate.chars().any(|c| {
+        matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+    }) {
         return Err(VoiceBridgeError::InvalidAssetPath {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
+            path: original_path.to_owned(),
+            reason: "path must not contain invisible or bidi format characters",
+        });
+    }
+    if has_alternate_separator(trimmed) {
+        return Err(VoiceBridgeError::InvalidAssetPath {
+            speaker_id: speaker_id.to_owned(),
+            path: original_path.to_owned(),
+            reason: "backslashes and alternate path separators are forbidden",
+        });
+    }
+    if trimmed.starts_with('/') {
+        return Err(VoiceBridgeError::InvalidAssetPath {
+            speaker_id: speaker_id.to_owned(),
+            path: original_path.to_owned(),
             reason: "absolute POSIX paths are forbidden",
         });
     }
-    let bytes = path.as_bytes();
+    let bytes = trimmed.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return Err(VoiceBridgeError::InvalidAssetPath {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
+            path: original_path.to_owned(),
             reason: "Windows drive-letter paths are forbidden",
         });
     }
-    if path.split('/').any(|segment| segment == "..") {
+    if trimmed.split('/').any(|segment| segment == "..") {
         return Err(VoiceBridgeError::InvalidAssetPath {
             speaker_id: speaker_id.to_owned(),
-            path: path.to_owned(),
+            path: original_path.to_owned(),
             reason: "parent directory traversal (`..`) is forbidden",
         });
     }
+    Ok(())
+}
+
+fn validate_offline_asset_path(speaker_id: &str, path: &str) -> Result<(), VoiceBridgeError> {
+    // Reject explicit encoded traversal tokens even when standalone or multi-encoded.
+    let raw_lower = path.to_ascii_lowercase();
+    for forbidden in [
+        "%2e", "%2f", "%5c", "%00", "%252e", "%252f", "%255c", "%2500", "%3a",
+    ] {
+        if raw_lower.contains(forbidden) {
+            return Err(VoiceBridgeError::InvalidAssetPath {
+                speaker_id: speaker_id.to_owned(),
+                path: path.to_owned(),
+                reason: "percent-encoded traversal or separator sequences are forbidden",
+            });
+        }
+    }
+
+    validate_single_asset_path(speaker_id, path, path)?;
+
+    // Iteratively percent-decode to block multi-layer obfuscated traversal/control bytes.
+    let mut current = path.to_owned();
+    for _ in 0..4 {
+        let next = decode_percent_once(&current);
+        if next == current {
+            break;
+        }
+        validate_single_asset_path(speaker_id, path, &next)?;
+        current = next;
+    }
+
+    // Fail closed if nested percent-encoding still mutates after bounded decoding passes.
+    if decode_percent_once(&current) != current {
+        return Err(VoiceBridgeError::InvalidAssetPath {
+            speaker_id: speaker_id.to_owned(),
+            path: path.to_owned(),
+            reason: "excessive nested percent-encoding is forbidden",
+        });
+    }
+
     Ok(())
 }

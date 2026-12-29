@@ -22,6 +22,7 @@ members = [
     "crates/ef-board-clarity-governor",
     "crates/ef-boundaries",
     "crates/ef-campaign-meta",
+    "crates/ef-card-art-audio-pipeline",
     "crates/ef-card-assets",
     "crates/ef-card-renderer-core",
     "crates/ef-card-search-filter",
@@ -46,6 +47,7 @@ members = [
     "crates/ef-commander-permutation-matrix",
     "crates/ef-commander-politics-hud",
     "crates/ef-commander-rules-bridge",
+    "crates/ef-commander-smart-bots",
     "crates/ef-commander-synergy-graph",
     "crates/ef-commander-tcp-net",
     "crates/ef-connected-care",
@@ -96,6 +98,7 @@ members = [
     "crates/ef-hsrmd-stage-compiler",
     "crates/ef-inscryption-genre-bridge",
     "crates/ef-interactive-duel",
+    "crates/ef-interactive-tutorial-flow",
     "crates/ef-lapidary-extraction",
     "crates/ef-layer-dependency-solver",
     "crates/ef-lfs-publisher",
@@ -176,6 +179,7 @@ members = [
     "crates/ef-stack-trigger-ux",
     "crates/ef-stage3d-core",
     "crates/ef-stage3d-theater-player",
+    "crates/ef-stem-mixer-hud",
     "crates/ef-story-campaign-ux",
     "crates/ef-story-duel",
     "crates/ef-studio-cli-bridge",
@@ -183,6 +187,7 @@ members = [
     "crates/ef-tabletop-audio-haptics",
     "crates/ef-tabletop-hand-layout",
     "crates/ef-tabletop-hud-ux",
+    "crates/ef-targeting-arrow-ux",
     "crates/ef-turn-phase-cinema-ux",
     "crates/ef-tutorial-campaign-coach",
     "crates/ef-ui-catalog",
@@ -432,6 +437,7 @@ bevy-wesl-gemstone = { path = "crates/bevy-wesl-gemstone" }
 bevy-wesl-hosiery = { path = "crates/bevy-wesl-hosiery" }
 ef-asset-swap-orchestrator = { path = "crates/ef-asset-swap-orchestrator" }
 ef-oracle-ability-synthesizer = { path = "crates/ef-oracle-ability-synthesizer" }
+ef-card-art-audio-pipeline = { path = "crates/ef-card-art-audio-pipeline" }
 ef-gemology-catalog = { path = "crates/ef-gemology-catalog" }
 
 # Hoisted external crates locked in Cargo.lock (exact origin/main versions).
@@ -487,6 +493,7 @@ ef-stack-trigger-ux = { path = "crates/ef-stack-trigger-ux" }
 ef-swarm-worktree = { path = "crates/ef-swarm-worktree" }
 ef-tabletop-shortcuts-a11y = { path = "crates/ef-tabletop-shortcuts-a11y" }
 ef-voice-emote-director = { path = "crates/ef-voice-emote-director" }
+ef-interactive-tutorial-flow = { path = "crates/ef-interactive-tutorial-flow" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(verus_keep_ghost)'] }

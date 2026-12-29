@@ -307,14 +307,14 @@ impl CombatMusicDirector {
     /// Current bar index (0-based).
     #[must_use]
     pub fn bar_index(&self) -> u64 {
-        let bar_mb = u64::from(self.beats_per_bar) * 1_000;
+        let bar_mb = u64::from(self.beats_per_bar.max(1)) * 1_000;
         self.total_millibeats / bar_mb
     }
 
     /// Current position within the active bar measured in millibeats (`[0, beats_per_bar * 1000)`).
     #[must_use]
     pub fn bar_phase_millibeats(&self) -> u32 {
-        let bar_mb = u64::from(self.beats_per_bar) * 1_000;
+        let bar_mb = u64::from(self.beats_per_bar.max(1)) * 1_000;
         (self.total_millibeats % bar_mb) as u32
     }
 
@@ -331,7 +331,7 @@ impl CombatMusicDirector {
         if phase_mb == 0 {
             return 0;
         }
-        let bar_mb = u32::from(self.beats_per_bar) * 1_000;
+        let bar_mb = u32::from(self.beats_per_bar.max(1)) * 1_000;
         let remaining_mb = bar_mb - phase_mb;
         remaining_mb.div_ceil(1_000) as u16
     }

@@ -7,12 +7,21 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ability_ast_depth_and_cost_bounds;
 pub mod ir;
 pub mod parser;
 pub mod telemetry;
 
 #[cfg(test)]
 mod tests;
+
+pub use ability_ast_depth_and_cost_bounds::{
+    ABILITY_SYNTH_BOUNDS_KANI_HARNESS_COUNT, AbilitySynthBoundsError, AstBudgetState,
+    DEFAULT_AST_NODE_BUDGET, DEFAULT_MAX_AST_DEPTH, MAX_AST_DEPTH, MAX_AST_NODE_BUDGET,
+    MAX_SYNTH_MANA_VALUE, MIN_AST_DEPTH, MIN_AST_NODE_BUDGET, ManaCostPips, clamp_ast_depth,
+    clamp_ast_node_budget, clamp_max_ast_depth, clamp_u32, clamp_u64, count_compiled_ir_nodes,
+    validate_ast_step, validate_compiled_ir_node_budget, validate_mana_cost_synthesis,
+};
 
 pub use ir::{
     ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom, EffectAmount,

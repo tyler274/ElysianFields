@@ -675,3 +675,107 @@ fn showcase_helper_reports_coalescing_ducking_ost_and_cap_compliance() {
     let json = showcase_tabletop_audio_haptics_json();
     assert!(json.contains("wildfire_phase2"));
 }
+
+#[test]
+fn showcase_and_cue_tags_are_ascii_only_and_spoiler_safe() {
+    let json = showcase_tabletop_audio_haptics_json();
+    assert!(json.is_ascii(), "showcase JSON must be ASCII-only");
+    assert!(
+        !json.to_ascii_lowercase().contains(concat!("nihi", "lux")),
+        "showcase JSON must not leak spoiler name"
+    );
+
+    let events = [
+        TabletopAudioEvent::CardHoverRustle,
+        TabletopAudioEvent::HandFanFlick,
+        TabletopAudioEvent::TurnStartChime,
+        TabletopAudioEvent::PriorityWarningTick,
+        TabletopAudioEvent::CounterspellShatter,
+        TabletopAudioEvent::BoardWipeShockwave,
+        TabletopAudioEvent::RaccoonBetrayalSiren,
+        TabletopAudioEvent::VictoryFanfare,
+        TabletopAudioEvent::DefeatStinger,
+        TabletopAudioEvent::SpellCastWhoosh {
+            mv: 5,
+            instant: true,
+        },
+        TabletopAudioEvent::CombatImpact {
+            damage: 10,
+            trample: true,
+            lethal: true,
+        },
+        TabletopAudioEvent::BossPhaseTransition {
+            boss_id: "cocolia".to_owned(),
+            phase_index: 2,
+            ost_stem: "wildfire_phase2".to_owned(),
+        },
+        TabletopAudioEvent::CommanderSummonFanfare {
+            hsr_path: HsrPath::Trailblaze,
+        },
+    ];
+    for event in &events {
+        let (_, _, tag) = event.pitch_and_cue();
+        assert!(tag.is_ascii(), "cue tag must be ASCII-only: {tag}");
+        assert!(!tag.to_ascii_lowercase().contains(concat!("nihi", "lux")));
+    }
+    for color in ManaColor::all() {
+        assert!(color.as_str().is_ascii());
+        let (_, _, tap_tag) = TabletopAudioEvent::ManaTapChime { color }.pitch_and_cue();
+        let (_, _, land_tag) = TabletopAudioEvent::LandDropThud { color }.pitch_and_cue();
+        assert!(tap_tag.is_ascii());
+        assert!(land_tag.is_ascii());
+    }
+}
+
+#[test]
+fn deterministic_snapshot_json_round_trip_is_byte_identical() {
+    let json_a = showcase_tabletop_audio_haptics_json();
+    let json_b = showcase_tabletop_audio_haptics_json();
+    assert_eq!(json_a, json_b);
+
+    let build_director = || {
+        let mut d = TabletopAudioHapticsDirector::default();
+        d.trigger(0, &TabletopAudioEvent::TurnStartChime).unwrap();
+        for i in 0..8u64 {
+            d.trigger(
+                20 + i * 5,
+                &TabletopAudioEvent::SpellCastWhoosh {
+                    mv: 3,
+                    instant: i % 2 == 0,
+                },
+            )
+            .unwrap();
+        }
+        d.trigger(
+            120,
+            &TabletopAudioEvent::CommanderSummonFanfare {
+                hsr_path: HsrPath::Erudition,
+            },
+        )
+        .unwrap();
+        d.trigger(
+            200,
+            &TabletopAudioEvent::BossPhaseTransition {
+                boss_id: "sunday".to_owned(),
+                phase_index: 2,
+                ost_stem: "hope_phase2".to_owned(),
+            },
+        )
+        .unwrap();
+        d.advance_to(450).unwrap();
+        d
+    };
+
+    let d1 = build_director();
+    let d2 = build_director();
+    let raw_1 = d1.to_json().unwrap();
+    let raw_2 = d2.to_json().unwrap();
+    assert_eq!(raw_1, raw_2);
+    assert!(raw_1.is_ascii());
+
+    let restored = TabletopAudioHapticsDirector::from_json(&raw_1).unwrap();
+    assert_eq!(restored.to_json().unwrap(), raw_1);
+    assert_eq!(restored.snapshot(), d1.snapshot());
+    assert_eq!(restored.digest_fnv1a64(), d1.digest_fnv1a64());
+    assert_ne!(restored.digest_fnv1a64(), 0);
+}

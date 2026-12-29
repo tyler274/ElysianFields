@@ -7,27 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::OracleAbilitySynthesizer;
 use crate::ir::{CompilationGrade, OracleCardInput};
 
-/// Deterministic FNV-1a 64-bit offset basis.
-pub const FNV1A_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// Deterministic FNV-1a 64-bit prime.
-pub const FNV1A_PRIME: u64 = 0x0100_0000_01b3;
-
-/// Computes a deterministic 64-bit FNV-1a digest for any UTF-8 string.
-#[must_use]
-pub fn fnv1a_64_str(input: &str) -> u64 {
-    fnv1a_64_bytes(input.as_bytes())
-}
-
-/// Computes a deterministic 64-bit FNV-1a digest for a byte slice.
-#[must_use]
-pub fn fnv1a_64_bytes(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_OFFSET_BASIS;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(FNV1A_PRIME);
-    }
-    hash
-}
+/// Canonical 64-bit FNV-1a constants and helpers re-exported from `ef-core`.
+pub use ef_core::digest::{
+    FNV1A_OFFSET_BASIS_64 as FNV1A_OFFSET_BASIS, FNV1A_PRIME_64 as FNV1A_PRIME,
+    fnv1a_64 as fnv1a_64_bytes, fnv1a_64_str,
+};
 
 /// Diagnostic record emitted for a card containing unsupported clauses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,9 +62,9 @@ pub fn synthesize_batch_report(cards: &[OracleCardInput]) -> BatchSynthesisRepor
         digest = digest.wrapping_mul(FNV1A_PRIME);
 
         match ir.grade {
-            CompilationGrade::Full => fully_compiled_count += 1,
+            CompilationGrade::Full => fully_compiled_count = fully_compiled_count.saturating_add(1),
             CompilationGrade::Partial => {
-                partially_compiled_count += 1;
+                partially_compiled_count = partially_compiled_count.saturating_add(1);
                 unsupported_diagnostics.push(UnsupportedDiagnostic {
                     card_name: ir.card_name.clone(),
                     grade: ir.grade,
@@ -88,7 +72,7 @@ pub fn synthesize_batch_report(cards: &[OracleCardInput]) -> BatchSynthesisRepor
                 });
             }
             CompilationGrade::Fallback => {
-                fallback_count += 1;
+                fallback_count = fallback_count.saturating_add(1);
                 unsupported_diagnostics.push(UnsupportedDiagnostic {
                     card_name: ir.card_name.clone(),
                     grade: ir.grade,
@@ -98,18 +82,21 @@ pub fn synthesize_batch_report(cards: &[OracleCardInput]) -> BatchSynthesisRepor
         }
 
         for kw in &ir.keywords {
-            *mechanic_histogram
+            let entry = mechanic_histogram
                 .entry(kw.mechanic_key().to_owned())
-                .or_insert(0) += 1;
+                .or_insert(0);
+            *entry = entry.saturating_add(1);
         }
         for trig in &ir.triggers {
-            *mechanic_histogram
+            let entry = mechanic_histogram
                 .entry(trig.event.metric_key().to_owned())
-                .or_insert(0) += 1;
+                .or_insert(0);
+            *entry = entry.saturating_add(1);
             for eff in &trig.effects {
-                *mechanic_histogram
+                let eff_entry = mechanic_histogram
                     .entry(eff.metric_key().to_owned())
-                    .or_insert(0) += 1;
+                    .or_insert(0);
+                *eff_entry = eff_entry.saturating_add(1);
             }
         }
         for act in &ir.activated {
@@ -120,48 +107,56 @@ pub fn synthesize_batch_report(cards: &[OracleCardInput]) -> BatchSynthesisRepor
             } else {
                 "activated_ability"
             };
-            *mechanic_histogram.entry(bucket.to_owned()).or_insert(0) += 1;
+            let entry = mechanic_histogram.entry(bucket.to_owned()).or_insert(0);
+            *entry = entry.saturating_add(1);
             for eff in &act.effects {
-                *mechanic_histogram
+                let eff_entry = mechanic_histogram
                     .entry(eff.metric_key().to_owned())
-                    .or_insert(0) += 1;
+                    .or_insert(0);
+                *eff_entry = eff_entry.saturating_add(1);
             }
         }
         if !ir.modals.is_empty() {
-            *mechanic_histogram
+            let entry = mechanic_histogram
                 .entry("modal_block".to_owned())
-                .or_insert(0) += ir.modals.len();
+                .or_insert(0);
+            *entry = entry.saturating_add(ir.modals.len());
             for modal in &ir.modals {
                 for mode in &modal.modes {
                     for eff in &mode.effects {
-                        *mechanic_histogram
+                        let eff_entry = mechanic_histogram
                             .entry(eff.metric_key().to_owned())
-                            .or_insert(0) += 1;
+                            .or_insert(0);
+                        *eff_entry = eff_entry.saturating_add(1);
                     }
                 }
             }
         }
         if !ir.saga_chapters.is_empty() {
-            *mechanic_histogram
+            let entry = mechanic_histogram
                 .entry("saga_chapter".to_owned())
-                .or_insert(0) += ir.saga_chapters.len();
+                .or_insert(0);
+            *entry = entry.saturating_add(ir.saga_chapters.len());
             for chapter in &ir.saga_chapters {
                 for eff in &chapter.effects {
-                    *mechanic_histogram
+                    let eff_entry = mechanic_histogram
                         .entry(eff.metric_key().to_owned())
-                        .or_insert(0) += 1;
+                        .or_insert(0);
+                    *eff_entry = eff_entry.saturating_add(1);
                 }
             }
         }
         if !ir.replacements.is_empty() {
-            *mechanic_histogram
+            let entry = mechanic_histogram
                 .entry("replacement_effect".to_owned())
-                .or_insert(0) += ir.replacements.len();
+                .or_insert(0);
+            *entry = entry.saturating_add(ir.replacements.len());
         }
         for eff in &ir.spell_effects {
-            *mechanic_histogram
+            let eff_entry = mechanic_histogram
                 .entry(eff.metric_key().to_owned())
-                .or_insert(0) += 1;
+                .or_insert(0);
+            *eff_entry = eff_entry.saturating_add(1);
         }
     }
 
@@ -169,9 +164,10 @@ pub fn synthesize_batch_report(cards: &[OracleCardInput]) -> BatchSynthesisRepor
     let coverage_bps = if total_cards == 0 {
         10_000
     } else {
-        let weighted =
-            (fully_compiled_count as u128) * 10_000 + (partially_compiled_count as u128) * 5_000;
-        (weighted / (total_cards as u128)) as u32
+        let weighted = (fully_compiled_count as u128)
+            .saturating_mul(10_000)
+            .saturating_add((partially_compiled_count as u128).saturating_mul(5_000));
+        u32::try_from(weighted / (total_cards as u128)).unwrap_or(10_000)
     };
 
     BatchSynthesisReport {
@@ -226,7 +222,7 @@ pub fn showcase_sample_cards() -> Vec<OracleCardInput> {
         OracleCardInput::new(
             "Cryptic Command",
             "Instant",
-            "Choose two —\n• Counter target spell.\n• Return target permanent to its owner's hand.\n• Tap all creatures your opponents control.\n• Draw a card.",
+            "Choose two \u{2014}\n\u{2022} Counter target spell.\n\u{2022} Return target permanent to its owner's hand.\n\u{2022} Tap all creatures your opponents control.\n\u{2022} Draw a card.",
         )
         .with_mana_cost("{1}{U}{U}{U}"),
         OracleCardInput::new(

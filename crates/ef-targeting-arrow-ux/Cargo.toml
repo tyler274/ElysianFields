@@ -1,0 +1,26 @@
+[package]
+name = "ef-targeting-arrow-ux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Interactive Bezier targeting arrows, legal-target highlighter, Ward/Hexproof/Protection tooltips, multi-target chains, and scoped SVG overlays with pure integer math and FNV-1a digests (desktop + wasm32 clean)."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+bevy-plugin = ["dep:bevy"]
+
+[dependencies]
+ef-core = { workspace = true }
+bevy = { workspace = true, optional = true, features = [
+    "std",
+    "bevy_color",
+    "bevy_gizmos",
+    "bevy_picking",
+] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

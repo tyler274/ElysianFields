@@ -3,11 +3,35 @@
 
 #![forbid(unsafe_code)]
 
+pub mod adaptive_soundscape_and_thunder_cues;
+#[cfg(feature = "bevy-plugin")]
+pub mod bevy_plugin;
+pub mod commercial_audio_and_spoiler_gate;
 pub mod commercial_gate;
 pub mod error;
 pub mod mixer;
 pub mod state_machine;
+pub mod weather_stem_and_hrtf;
 
+pub use adaptive_soundscape_and_thunder_cues::{
+    AdaptiveStemSlot, MAX_SOUND_SPEED_M_S, MIN_SOUND_SPEED_M_S, SOUNDSCAPE_STEM_COUNT,
+    SoundscapeGameState, ThunderCueError, ThunderCueEvent, all_stem_gains_in_bounds,
+    is_canonical_narrator_fallback, resolve_soundscape_narrator_uuid, schedule_thunder_cue,
+    step_stem_gains_bps, target_stem_gains_bps, thunder_delay_ms_with_speed,
+};
+#[cfg(feature = "bevy-plugin")]
+pub use bevy_plugin::{
+    AudioDirectorBevyPlugin, AudioDirectorCueSettings, AudioDirectorResource,
+    AudioDirectorSystemSet, AudioDirectorTickCommand, LicenseAuditCommand, MusicTransitionCommand,
+    TriggerBusCueCommand, canonical_narrator_fallback_id, read_global_volume_linear,
+};
+
+pub use commercial_audio_and_spoiler_gate::{
+    AUDIO_SPOILER_BOOK_5A_INDEX, AUDIO_SPOILER_REDACTED_LABEL, AudioHotSwapPlan,
+    CommercialVoiceUuidResolution, ThunderDelayCheck, audio_cue_contains_spoiler,
+    checked_thunder_delay_ms, enforce_commercial_voice_uuid, hot_swap_spatial_mode,
+    is_valid_uuid_8_4_4_4_12, requires_narrator_uuid_replacement, scrub_audio_cue_label,
+};
 pub use commercial_gate::{
     AssetGateDecision, AssetGateDisposition, AudioAssetLicense, CANONICAL_NARRATOR_FALLBACK_ID,
     CommercialAudioGateReport, DistributionProfile, VoiceSourceKind, audit_commercial_audio_gate,
@@ -20,10 +44,18 @@ pub use mixer::{
     ActiveCue, AudioBus, DEFAULT_DUCK_ATTENUATION_DB, DEFAULT_MYTHIC_ATTACK_MS,
     DEFAULT_MYTHIC_HOLD_MS, DEFAULT_MYTHIC_RELEASE_MS, DEFAULT_VOICE_ATTACK_MS,
     DEFAULT_VOICE_HOLD_MS, DEFAULT_VOICE_RELEASE_MS, DuckingEnvelope, DuckingRule, EnvelopePhase,
-    MixerState, db_to_linear,
+    MAX_ACTIVE_CUES, MixerState, db_to_linear,
 };
 use serde::{Deserialize, Serialize};
 pub use state_machine::{CombatMusicDirector, MusicCueEvent, MusicState, WorldAlbum};
+pub use weather_stem_and_hrtf::{
+    MAX_DUCK_DEPTH_BPS, MAX_GAIN_BPS, MAX_THUNDER_DISTANCE_M, SPEED_OF_SOUND_M_PER_S,
+    SpatialMixPolicy, SpatialOutputMode, ThunderDuckEnvelope, WeatherAudioSnapshot,
+    WeatherStemAsset, WeatherStemKind, WeatherStemMixBps, WeatherStemRoute, WeatherStepInput,
+    apply_ducking_bps, clamp_gain_bps, compute_thunder_duck_bps, crossfade_stem_bps,
+    crossfade_weather_mix, resolve_spatial_output_mode, route_weather_stem_for_profile,
+    stem_requires_commercial_fallback, step_weather_audio_snapshot, thunder_delay_ms,
+};
 
 /// Deterministic snapshot produced by [`step_audio_director_showcase`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

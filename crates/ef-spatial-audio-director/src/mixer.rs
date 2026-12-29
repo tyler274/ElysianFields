@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::SpatialAudioError;
 use crate::pan::{
-    AttenuationModel, ListenerPose, SpatialPanResult, SpeakerLayout, Vec3,
+    AttenuationModel, ListenerPose, SpatialPanResult, SpatialVec3Ext, SpeakerLayout, Vec3,
     compute_spatial_pan_from_basis, compute_spatial_pan_non_diegetic, stage_zone_position,
     stage_zone_position_with_pan,
 };
@@ -29,6 +29,8 @@ use crate::pan::{
 pub const DEFAULT_LIMITER_CEILING: f32 = 0.98;
 /// Soft-knee engagement threshold relative to `limiter_ceiling`.
 pub const DEFAULT_LIMITER_KNEE_THRESHOLD: f32 = 0.72;
+/// Hard ceiling on a single rendered spatial mix duration (5 minutes).
+pub const MAX_MIX_DURATION_MS: u32 = 300_000;
 
 /// Logical spatial bus routing mapped onto `ef_audio_director::AudioBus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -238,9 +240,12 @@ impl SpatialMixerConfig {
                 ),
             });
         }
-        if self.total_duration_ms == 0 {
+        if self.total_duration_ms == 0 || self.total_duration_ms > MAX_MIX_DURATION_MS {
             return Err(SpatialAudioError::InvalidMixerConfig {
-                reason: "total_duration_ms must be > 0".to_owned(),
+                reason: format!(
+                    "total_duration_ms ({}) must be in 1..={MAX_MIX_DURATION_MS}",
+                    self.total_duration_ms
+                ),
             });
         }
         if self.phase_transition_ms >= self.total_duration_ms {
@@ -326,7 +331,7 @@ pub struct SpatialCueTrace {
     pub speaker_id: String,
     /// Resolved voice ID after licensing enforcement.
     pub resolved_voice_id: String,
-    /// `true` when rerouted to `Aha · Calibre narrator` fallback.
+    /// `true` when rerouted to `Aha - Calibre narrator` fallback.
     pub fallback_applied: bool,
     /// Stage3D blocking zone.
     pub stage_zone: StageZone,
@@ -351,7 +356,7 @@ pub struct SpatialMixMetrics {
     pub layout: SpeakerLayout,
     /// Discrete surround channel count.
     pub channel_count: usize,
-    /// Minimum linear ducking gain on the music bus (`≈ 0.5012` at `-6.0 dB`).
+    /// Minimum linear ducking gain on the music bus (`~ 0.5012` at `-6.0 dB`).
     pub ducking_gain_min: f32,
     /// Maximum linear ducking gain on the music bus (`1.0` when idle).
     pub ducking_gain_max: f32,
@@ -404,7 +409,7 @@ pub struct RenderedSpatialMix {
     pub music_events: Vec<MusicCueEvent>,
     /// Per-cue voice resolution and 3D panning traces.
     pub cue_traces: Vec<SpatialCueTrace>,
-    /// Count of cloned voices rerouted to `Aha · Calibre narrator` fallback.
+    /// Count of cloned voices rerouted to `Aha - Calibre narrator` fallback.
     pub fallback_count: usize,
     /// Per-speaker voice resolutions after licensing enforcement.
     pub voice_resolutions: Vec<ResolvedVoiceCue>,
@@ -463,7 +468,7 @@ pub fn render_spatial_mix(
     let basis = config.listener.validate()?;
     let _boss = bundle.boss_transition(boss_id)?;
 
-    // Fail-closed voice licensing gate enforcing Aha · Calibre narrator fallback in Commercial builds.
+    // Fail-closed voice licensing gate enforcing Aha - Calibre narrator fallback in Commercial builds.
     let cast_entries: Vec<_> = bundle.cast.values().cloned().collect();
     let gate_outcome = match enforce_voice_gate(&cast_entries, config.distribution_profile) {
         Ok(outcome) => outcome,
@@ -563,12 +568,21 @@ pub fn render_spatial_mix(
 
     let sample_rate = config.sample_rate_hz;
     let total_frames =
-        ((u64::from(config.total_duration_ms) * u64::from(sample_rate)) / 1_000) as usize;
+        usize::try_from((u64::from(config.total_duration_ms) * u64::from(sample_rate)) / 1_000)
+            .map_err(|_overflow| SpatialAudioError::InvalidMixerConfig {
+                reason: "total_frames exceeds usize".to_owned(),
+            })?;
     let transition_start_frame =
-        ((u64::from(config.phase_transition_ms) * u64::from(sample_rate)) / 1_000) as usize;
-    let crossfade_frames = (((u64::from(config.crossfade_duration_ms) * u64::from(sample_rate))
-        / 1_000) as usize)
-        .max(1);
+        usize::try_from((u64::from(config.phase_transition_ms) * u64::from(sample_rate)) / 1_000)
+            .map_err(|_overflow| SpatialAudioError::InvalidMixerConfig {
+            reason: "transition_start_frame exceeds usize".to_owned(),
+        })?;
+    let crossfade_frames =
+        usize::try_from((u64::from(config.crossfade_duration_ms) * u64::from(sample_rate)) / 1_000)
+            .map_err(|_overflow| SpatialAudioError::InvalidMixerConfig {
+                reason: "crossfade_frames exceeds usize".to_owned(),
+            })?
+            .max(1);
     let transition_end_frame = transition_start_frame.saturating_add(crossfade_frames);
     let samples_per_ms = (sample_rate / 1_000).max(1) as usize;
 
@@ -625,7 +639,7 @@ pub fn render_spatial_mix(
                     if current_ms >= u64::from(cue.start_ms) && current_ms <= end_ms {
                         let t =
                             (current_ms - u64::from(cue.start_ms)) as f32 / cue.duration_ms as f32;
-                        let pos = cue.position.lerp(end_pos, t);
+                        let pos = cue.position.lerp_clamped(end_pos, t);
                         let pan = compute_spatial_pan_from_basis(
                             &basis,
                             pos,

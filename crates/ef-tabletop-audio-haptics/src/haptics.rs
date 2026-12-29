@@ -1,5 +1,6 @@
 //! Deterministic pure-integer gamepad/mobile haptic envelope generator.
 
+use crate::haptic_pulse_and_sfx_polyphony_bounds::MAX_HAPTIC_DURATION_MS;
 use crate::types::{AccessibilityConfig, BPS_SCALE, HapticPulse, TabletopAudioEvent};
 
 /// Maximum haptic intensity ceiling when `reduced_haptics` is enabled.
@@ -131,8 +132,10 @@ pub fn compute_haptic_pulse(
     if accessibility.reduced_haptics {
         low = scale_bps(low, 3_500).min(REDUCED_HAPTICS_CEILING_BPS);
         high = scale_bps(high, 3_500).min(REDUCED_HAPTICS_CEILING_BPS);
-        duration_ms = ((duration_ms * 6_000) / u32::from(BPS_SCALE)).max(15);
+        duration_ms = (duration_ms.saturating_mul(6_000) / u32::from(BPS_SCALE)).max(15);
     }
+
+    duration_ms = duration_ms.min(MAX_HAPTIC_DURATION_MS);
 
     Some(HapticPulse {
         low_freq_bps: low,

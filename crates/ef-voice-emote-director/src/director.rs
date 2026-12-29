@@ -8,11 +8,15 @@ use ef_stage3d_core::DistributionProfile;
 
 use crate::catalog::canonical_voice_cues;
 use crate::error::VoiceDirectorError;
+use crate::types::SplitMixNextIndexExt;
 use crate::types::{
     ActiveCueState, BPS_SCALE, CuePriority, DirectorCounters, DirectorSnapshot, DispatchDecision,
     DuckEnvelopeState, FNV1A_OFFSET_BASIS, SplitMix64, SuppressionReason, VoiceCueDescriptor,
-    VoiceDirectorConfig, VoiceEventKind, fnv1a_bool, fnv1a_str, fnv1a_u64, validate_omnivoice_tags,
+    VoiceDirectorConfig, VoiceEventKind, fnv1a_extend, validate_omnivoice_tags,
 };
+
+/// Maximum serialized JSON payload accepted by offline decode helpers (1 MiB).
+pub const MAX_DIRECTOR_JSON_BYTES: usize = 1024 * 1024;
 
 /// Validates a [`VoiceDirectorConfig`] before constructing or restoring a director.
 pub fn validate_config(config: &VoiceDirectorConfig) -> Result<(), VoiceDirectorError> {
@@ -220,7 +224,7 @@ impl VoiceEmoteDirector {
     ) -> DispatchDecision {
         let _ = self.tick(timestamp_ms);
         let now_ms = self.last_time_ms;
-        self.counters.total_events += 1;
+        self.counters.total_events = self.counters.total_events.saturating_add(1);
 
         let matching: Vec<&VoiceCueDescriptor> = self
             .catalog
@@ -323,12 +327,13 @@ impl VoiceEmoteDirector {
             release_at_ms,
         };
 
-        self.counters.total_played += 1;
+        self.counters.total_played = self.counters.total_played.saturating_add(1);
         if preempted_cue_id.is_some() {
-            self.counters.total_preemptions += 1;
+            self.counters.total_preemptions = self.counters.total_preemptions.saturating_add(1);
         }
         if chosen_resolved.fallback_applied {
-            self.counters.total_commercial_fallbacks += 1;
+            self.counters.total_commercial_fallbacks =
+                self.counters.total_commercial_fallbacks.saturating_add(1);
         }
 
         let decision = DispatchDecision {
@@ -350,7 +355,7 @@ impl VoiceEmoteDirector {
         event_kind: VoiceEventKind,
         reason: SuppressionReason,
     ) -> DispatchDecision {
-        self.counters.total_suppressed += 1;
+        self.counters.total_suppressed = self.counters.total_suppressed.saturating_add(1);
         let decision = DispatchDecision {
             timestamp_ms: now_ms,
             event_kind,
@@ -366,7 +371,12 @@ impl VoiceEmoteDirector {
 
     fn push_history(&mut self, decision: DispatchDecision) {
         if self.history.len() >= self.config.max_history_len {
-            let overflow = self.history.len() + 1 - self.config.max_history_len;
+            let overflow = self
+                .history
+                .len()
+                .saturating_add(1)
+                .saturating_sub(self.config.max_history_len)
+                .min(self.history.len());
             let _ = self.history.drain(0..overflow);
         }
         self.history.push(decision);
@@ -436,6 +446,12 @@ impl VoiceEmoteDirector {
 
     /// Deserializes a director snapshot from JSON and restores the director.
     pub fn from_json(json: &str) -> Result<Self, VoiceDirectorError> {
+        if json.len() > MAX_DIRECTOR_JSON_BYTES {
+            return Err(VoiceDirectorError::JsonCodec(format!(
+                "snapshot JSON length {} exceeds max {MAX_DIRECTOR_JSON_BYTES}",
+                json.len()
+            )));
+        }
         let snapshot: DirectorSnapshot = serde_json::from_str(json)
             .map_err(|err| VoiceDirectorError::JsonCodec(err.to_string()))?;
         Self::from_snapshot(snapshot)
@@ -445,51 +461,61 @@ impl VoiceEmoteDirector {
     #[must_use]
     pub fn state_digest(&self) -> u64 {
         let mut h = FNV1A_OFFSET_BASIS;
-        h = fnv1a_u64(h, self.config.seed);
-        h = fnv1a_u64(h, self.config.global_min_gap_ms);
-        h = fnv1a_u64(h, self.config.min_speaker_cooldown_ms);
-        h = fnv1a_u64(h, self.config.duck_release_ms);
-        h = fnv1a_str(
-            h,
+        let put_u64 = |state: &mut u64, v: u64| {
+            *state = fnv1a_extend(*state, &v.to_le_bytes());
+        };
+        let put_bool = |state: &mut u64, v: bool| {
+            *state = fnv1a_extend(*state, &[u8::from(v)]);
+        };
+        let put_str = |state: &mut u64, s: &str| {
+            *state = fnv1a_extend(*state, &(s.len() as u64).to_le_bytes());
+            *state = fnv1a_extend(*state, s.as_bytes());
+        };
+        put_u64(&mut h, self.config.seed);
+        put_u64(&mut h, self.config.global_min_gap_ms);
+        put_u64(&mut h, self.config.min_speaker_cooldown_ms);
+        put_u64(&mut h, self.config.duck_release_ms);
+        put_str(
+            &mut h,
             match self.config.distribution_profile {
                 DistributionProfile::NonCommercial => "non_commercial",
                 DistributionProfile::Commercial => "commercial",
             },
         );
-        h = fnv1a_u64(h, self.rng.state());
-        h = fnv1a_u64(h, self.last_time_ms);
+        put_u64(&mut h, self.rng.state());
+        put_u64(&mut h, self.last_time_ms);
         if let Some(ts) = self.last_global_played_ms {
-            h = fnv1a_bool(h, true);
-            h = fnv1a_u64(h, ts);
+            put_bool(&mut h, true);
+            put_u64(&mut h, ts);
         } else {
-            h = fnv1a_bool(h, false);
+            put_bool(&mut h, false);
         }
         if let Some(ref active) = self.active_cue {
-            h = fnv1a_bool(h, true);
+            put_bool(&mut h, true);
             h = active.cue.hash_into(h);
-            h = fnv1a_u64(h, active.started_at_ms);
-            h = fnv1a_u64(h, active.ends_at_ms);
+            put_u64(&mut h, active.started_at_ms);
+            put_u64(&mut h, active.ends_at_ms);
         } else {
-            h = fnv1a_bool(h, false);
+            put_bool(&mut h, false);
         }
-        h = fnv1a_u64(h, self.speaker_cooldown_until_ms.len() as u64);
+        put_u64(&mut h, self.speaker_cooldown_until_ms.len() as u64);
         for (spk, until) in &self.speaker_cooldown_until_ms {
-            h = fnv1a_str(h, spk);
-            h = fnv1a_u64(h, *until);
+            put_str(&mut h, spk);
+            put_u64(&mut h, *until);
         }
-        h = fnv1a_u64(h, self.last_cue_by_event.len() as u64);
+        put_u64(&mut h, self.last_cue_by_event.len() as u64);
         for (ev, cue_id) in &self.last_cue_by_event {
-            h = fnv1a_str(h, ev.as_str());
-            h = fnv1a_str(h, cue_id);
+            put_str(&mut h, ev.as_str());
+            put_str(&mut h, cue_id);
         }
-        h = fnv1a_u64(h, u64::from(self.duck_state.target_gain_bps));
-        h = fnv1a_bool(h, self.duck_state.duck_active);
-        h = fnv1a_u64(h, self.duck_state.release_at_ms);
-        h = fnv1a_u64(h, self.counters.total_events);
-        h = fnv1a_u64(h, self.counters.total_played);
-        h = fnv1a_u64(h, self.counters.total_suppressed);
-        h = fnv1a_u64(h, self.counters.total_preemptions);
-        h = fnv1a_u64(h, self.counters.total_commercial_fallbacks);
+        put_u64(&mut h, u64::from(self.duck_state.target_gain_bps));
+        put_bool(&mut h, self.duck_state.duck_active);
+        put_u64(&mut h, self.duck_state.release_at_ms);
+        put_u64(&mut h, self.counters.total_events);
+        put_u64(&mut h, self.counters.total_played);
+        put_u64(&mut h, self.counters.total_suppressed);
+        put_u64(&mut h, self.counters.total_preemptions);
+        put_u64(&mut h, self.counters.total_commercial_fallbacks);
         h
     }
 }

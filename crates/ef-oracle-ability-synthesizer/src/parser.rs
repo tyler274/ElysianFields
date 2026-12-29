@@ -23,6 +23,10 @@ pub fn strip_reminder_text(text: &str) -> String {
     collapse_spaces_per_line(&out)
 }
 
+fn is_invisible_format_char(ch: char) -> bool {
+    ef_core::spoiler_norm::is_invisible_format_char(ch)
+}
+
 fn collapse_spaces_per_line(text: &str) -> String {
     let mut lines = Vec::new();
     for raw_line in text.replace("\r\n", "\n").split('\n') {
@@ -34,6 +38,8 @@ fn collapse_spaces_per_line(text: &str) -> String {
                     cleaned.push(' ');
                     prev_space = true;
                 }
+            } else if ch.is_control() || is_invisible_format_char(ch) {
+                continue;
             } else {
                 cleaned.push(ch);
                 prev_space = false;
@@ -47,7 +53,7 @@ fn collapse_spaces_per_line(text: &str) -> String {
     lines.join("\n")
 }
 
-/// Normalizes punctuation variants (Unicode minus `−`, em-dash variants, self-name references).
+/// Normalizes punctuation variants (Unicode minus `-`, em-dash variants, self-name references).
 #[must_use]
 pub fn normalize_oracle_text(card_name: &str, oracle_text: &str) -> String {
     let stripped = strip_reminder_text(oracle_text);
@@ -69,6 +75,9 @@ pub fn normalize_oracle_text(card_name: &str, oracle_text: &str) -> String {
 }
 
 fn replace_word_boundary(haystack: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return haystack.to_owned();
+    }
     let mut out = String::with_capacity(haystack.len());
     let mut rest = haystack;
     while let Some(idx) = rest.find(needle) {
@@ -117,7 +126,7 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
             continue;
         }
 
-        // 1. Modal blocks: header line followed by bullet lines (`• ...` or `- ...`).
+        // 1. Modal blocks: header line followed by bullet lines (`* ...` or `- ...`).
         if let Some((min_c, max_c, allow_repeat)) = parse_modal_header(line) {
             let mut modes = Vec::new();
             let mut look = idx + 1;
@@ -148,14 +157,14 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
             }
         }
 
-        // 2. Saga chapters: `I — ...`, `II — ...`, `I, II — ...`, `III — ...`
+        // 2. Saga chapters: `I - ...`, `II - ...`, `I, II - ...`, `III - ...`
         if let Some(chapter) = parse_saga_chapter(line) {
             saga_chapters.push(chapter);
             idx += 1;
             continue;
         }
 
-        // 3. Ability word prefix stripping (e.g. `Landfall — Whenever ...`).
+        // 3. Ability word prefix stripping (e.g. `Landfall - Whenever ...`).
         let (ability_word, effective_line) = split_ability_word(line);
         if let Some(kw) = ability_word {
             keywords.push(kw);
@@ -222,13 +231,14 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
         idx += 1;
     }
 
-    let recognized_count = keywords.len()
-        + triggers.len()
-        + activated.len()
-        + modals.len()
-        + saga_chapters.len()
-        + replacements.len()
-        + spell_effects.len();
+    let recognized_count = keywords
+        .len()
+        .saturating_add(triggers.len())
+        .saturating_add(activated.len())
+        .saturating_add(modals.len())
+        .saturating_add(saga_chapters.len())
+        .saturating_add(replacements.len())
+        .saturating_add(spell_effects.len());
 
     let grade = if recognized_count == 0 && !normalized.is_empty() {
         CompilationGrade::Fallback
@@ -275,14 +285,19 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
 /// Computes a deterministic FNV-1a 64-bit digest over a compiled IR artifact.
 #[must_use]
 pub fn compute_ir_digest(ir: &CompiledAbilityIr) -> u64 {
-    let parts = [
+    use std::fmt::Write as _;
+
+    let mut buf = String::with_capacity(128);
+    for field in [
         ir.card_name.as_str(),
         ir.mana_cost.as_str(),
         ir.type_line.as_str(),
-    ];
-    let mut buf = format!(
-        "{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
-        parts.join("\x1f"),
+    ] {
+        let _ = write!(buf, "{}:{field}|", field.len());
+    }
+    let _ = write!(
+        buf,
+        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
         ir.grade as u8,
         ir.has_alternate_cost as u8,
         ir.keywords,
@@ -295,22 +310,23 @@ pub fn compute_ir_digest(ir: &CompiledAbilityIr) -> u64 {
         ir.unsupported_clauses,
         ir.is_commander_candidate
     );
-    buf.shrink_to_fit();
     fnv1a_64_str(&buf)
 }
 
 fn ability_word_is_landfall(line: &str) -> bool {
-    line.to_ascii_lowercase().starts_with("landfall —")
-        || line.to_ascii_lowercase().starts_with("landfall -")
+    let lower = line.to_ascii_lowercase();
+    lower.starts_with("landfall \u{2014}") || lower.starts_with("landfall -")
 }
 
 fn split_ability_word(line: &str) -> (Option<KeywordAbility>, &str) {
-    let sep_pos = line.find(" — ").or_else(|| line.find(" - "));
+    let sep_pos = line.find(" \u{2014} ").or_else(|| line.find(" - "));
     let Some(pos) = sep_pos else {
         return (None, line);
     };
     let head = line[..pos].trim();
-    let tail = line[pos..].trim_start_matches([' ', '—', '-']).trim();
+    let tail = line[pos..]
+        .trim_start_matches([' ', '\u{2014}', '-'])
+        .trim();
     let kw = match head.to_ascii_lowercase().as_str() {
         "landfall" => Some(KeywordAbility::Landfall),
         "constellation" => Some(KeywordAbility::Constellation),
@@ -325,7 +341,7 @@ fn split_ability_word(line: &str) -> (Option<KeywordAbility>, &str) {
 
 fn parse_modal_header(line: &str) -> Option<(u8, u8, bool)> {
     let lower = line.to_ascii_lowercase();
-    if !lower.starts_with("choose ") || !(line.contains('—') || line.contains('-')) {
+    if !lower.starts_with("choose ") || !(line.contains('\u{2014}') || line.contains('-')) {
         return None;
     }
     let allow_repeat = lower.contains("more than once");
@@ -351,7 +367,7 @@ fn parse_modal_header(line: &str) -> Option<(u8, u8, bool)> {
 }
 
 fn strip_bullet_prefix(line: &str) -> Option<&str> {
-    if let Some(rest) = line.strip_prefix('•') {
+    if let Some(rest) = line.strip_prefix('\u{2022}') {
         return Some(rest.trim());
     }
     if let Some(rest) = line.strip_prefix("* ") {
@@ -364,9 +380,11 @@ fn strip_bullet_prefix(line: &str) -> Option<&str> {
 }
 
 fn parse_saga_chapter(line: &str) -> Option<SagaChapterClause> {
-    let sep_pos = line.find(" — ").or_else(|| line.find(" - "))?;
+    let sep_pos = line.find(" \u{2014} ").or_else(|| line.find(" - "))?;
     let head = line[..sep_pos].trim();
-    let body = line[sep_pos..].trim_start_matches([' ', '—', '-']).trim();
+    let body = line[sep_pos..]
+        .trim_start_matches([' ', '\u{2014}', '-'])
+        .trim();
     if head.is_empty() || body.is_empty() {
         return None;
     }
@@ -584,7 +602,7 @@ fn parse_keyword_line(line: &str) -> Option<Vec<KeywordAbility>> {
         return None;
     }
     // Check full-line parameterized keywords first so commas inside names/text
-    // (e.g. `Partner with Toothy, Imaginary Friend` or `Companion — ...`) stay intact.
+    // (e.g. `Partner with Toothy, Imaginary Friend` or `Companion - ...`) stay intact.
     if let Some(kw) = parse_single_keyword(trimmed) {
         return Some(vec![kw]);
     }
@@ -651,7 +669,7 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
         return Some(KeywordAbility::HexproofFrom(rest.trim().to_owned()));
     }
     if let Some(rest) =
-        strip_prefix_ci(trimmed, "ward—").or_else(|| strip_prefix_ci(trimmed, "ward "))
+        strip_prefix_ci(trimmed, "ward\u{2014}").or_else(|| strip_prefix_ci(trimmed, "ward "))
     {
         return Some(KeywordAbility::Ward(rest.trim().to_owned()));
     }
@@ -661,9 +679,9 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     if let Some(rest) = strip_prefix_ci(trimmed, "partner with ") {
         return Some(KeywordAbility::PartnerWith(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "companion — ")
+    if let Some(rest) = strip_prefix_ci(trimmed, "companion \u{2014} ")
         .or_else(|| strip_prefix_ci(trimmed, "companion - "))
-        .or_else(|| strip_prefix_ci(trimmed, "companion—"))
+        .or_else(|| strip_prefix_ci(trimmed, "companion\u{2014}"))
         .or_else(|| strip_prefix_ci(trimmed, "companion "))
     {
         return Some(KeywordAbility::Companion(rest.trim().to_owned()));
@@ -674,8 +692,8 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     if let Some(rest) = strip_prefix_ci(trimmed, "kicker ") {
         return Some(KeywordAbility::Kicker(rest.trim().to_owned()));
     }
-    if let Some(rest) =
-        strip_prefix_ci(trimmed, "flashback ").or_else(|| strip_prefix_ci(trimmed, "flashback—"))
+    if let Some(rest) = strip_prefix_ci(trimmed, "flashback ")
+        .or_else(|| strip_prefix_ci(trimmed, "flashback\u{2014}"))
     {
         return Some(KeywordAbility::Flashback(rest.trim().to_owned()));
     }
@@ -693,7 +711,7 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
         return Some(KeywordAbility::AffinityFor(rest.trim().to_owned()));
     }
     if let Some(rest) =
-        strip_prefix_ci(trimmed, "cycling ").or_else(|| strip_prefix_ci(trimmed, "cycling—"))
+        strip_prefix_ci(trimmed, "cycling ").or_else(|| strip_prefix_ci(trimmed, "cycling\u{2014}"))
     {
         return Some(KeywordAbility::Cycling(rest.trim().to_owned()));
     }
@@ -701,7 +719,7 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
         return Some(KeywordAbility::Unearth(rest.trim().to_owned()));
     }
     if let Some(rest) =
-        strip_prefix_ci(trimmed, "equip ").or_else(|| strip_prefix_ci(trimmed, "equip—"))
+        strip_prefix_ci(trimmed, "equip ").or_else(|| strip_prefix_ci(trimmed, "equip\u{2014}"))
     {
         return Some(KeywordAbility::Equip(rest.trim().to_owned()));
     }
@@ -798,9 +816,8 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
     }
 
     if lower.starts_with("if ") && lower.contains(" would ") && lower.contains(" instead") {
-        let parts: Vec<&str> = line.splitn(2, ',').collect();
-        let (cond, repl) = if parts.len() == 2 {
-            (parts[0].trim().to_owned(), parts[1].trim().to_owned())
+        let (cond, repl) = if let Some((c, r)) = line.split_once(',') {
+            (c.trim().to_owned(), r.trim().to_owned())
         } else {
             (line.to_owned(), line.to_owned())
         };
@@ -1093,9 +1110,8 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
 }
 
 fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
-    if lower.starts_with("destroy all ") {
-        let filter = lower
-            .trim_start_matches("destroy all ")
+    if let Some(rest) = lower.strip_prefix("destroy all ") {
+        let filter = rest
             .split(',')
             .next()
             .unwrap_or("permanents")
@@ -1107,9 +1123,10 @@ fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
             cant_regenerate: lower.contains("can't be regenerated"),
         });
     }
-    if lower.starts_with("exile all ") && !lower.starts_with("exile all cards from ") {
-        let filter = lower
-            .trim_start_matches("exile all ")
+    if let Some(rest) = lower.strip_prefix("exile all ")
+        && !lower.starts_with("exile all cards from ")
+    {
+        let filter = rest
             .split(',')
             .next()
             .unwrap_or("permanents")
@@ -1121,9 +1138,10 @@ fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
             cant_regenerate: false,
         });
     }
-    if lower.starts_with("return all ") && lower.contains("to their owners' hands") {
-        let filter = lower
-            .trim_start_matches("return all ")
+    if let Some(rest) = lower.strip_prefix("return all ")
+        && lower.contains("to their owners' hands")
+    {
+        let filter = rest
             .split(" to ")
             .next()
             .unwrap_or("permanents")
@@ -1286,7 +1304,8 @@ fn extract_target_phrase(sentence: &str, verb_ci: &str) -> String {
 fn extract_after_keyword(sentence: &str, needle_ci: &str) -> Option<String> {
     let lower = sentence.to_ascii_lowercase();
     let idx = lower.find(&needle_ci.to_ascii_lowercase())?;
-    let tail = sentence[idx + needle_ci.len()..]
+    let tail = sentence
+        .get(idx + needle_ci.len()..)?
         .trim()
         .trim_end_matches('.');
     if tail.is_empty() {
@@ -1303,6 +1322,9 @@ fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 fn contains_word(haystack_lower: &str, word_lower: &str) -> bool {
+    if word_lower.is_empty() {
+        return false;
+    }
     let mut rest = haystack_lower;
     while let Some(idx) = rest.find(word_lower) {
         let before_ok = rest[..idx]

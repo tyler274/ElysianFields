@@ -9,7 +9,7 @@ pub struct OracleCardInput {
     pub name: String,
     /// Mana cost string (e.g. `"{2}{U}{U}"`).
     pub mana_cost: String,
-    /// Full type line (e.g. `"Legendary Creature — Elf Druid"`).
+    /// Full type line (e.g. `"Legendary Creature - Elf Druid"`).
     pub type_line: String,
     /// Raw Oracle rules text (may include reminder text in parentheses).
     pub oracle_text: String,
@@ -304,7 +304,7 @@ pub struct ModalModeSpec {
     pub raw_text: String,
 }
 
-/// Parsed modal choice block (`Choose one —`, `Choose two —`, `Choose one or more —`).
+/// Parsed modal choice block (`Choose one -`, `Choose two -`, `Choose one or more -`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModalClause {
     /// Prompt header text.
@@ -319,7 +319,7 @@ pub struct ModalClause {
     pub modes: Vec<ModalModeSpec>,
 }
 
-/// Parsed Saga chapter ability (`I —`, `II —`, `III —`, `I, II —`).
+/// Parsed Saga chapter ability (`I -`, `II -`, `III -`, `I, II -`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SagaChapterClause {
     /// Chapter numbers that trigger this ability.

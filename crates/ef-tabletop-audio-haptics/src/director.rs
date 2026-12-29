@@ -8,8 +8,11 @@ use crate::haptics::compute_haptic_pulse;
 use crate::types::{
     AccessibilityConfig, BPS_SCALE, DirectorConfig, DirectorSnapshot, DuckEnvelopeState,
     DuckReason, EventDispatchReport, FNV1A_OFFSET_BASIS, OstCrossfadeState, TabletopAudioEvent,
-    ThrottleReason, VoiceOutcome, VoiceState, fnv1a_str, fnv1a_u64,
+    ThrottleReason, VoiceOutcome, VoiceState, fnv1a_extend,
 };
+
+/// Maximum accepted JSON byte length for [`TabletopAudioHapticsDirector::from_json`].
+pub const MAX_DIRECTOR_JSON_BYTES: usize = 1024 * 1024;
 
 /// Validates a [`DirectorConfig`] for integer bounds and non-zero invariants.
 pub fn validate_config(config: &DirectorConfig) -> Result<(), AudioHapticsError> {
@@ -278,16 +281,23 @@ impl TabletopAudioHapticsDirector {
     #[must_use]
     pub fn digest_fnv1a64(&self) -> u64 {
         let mut h = self.rolling_digest;
-        h = fnv1a_u64(h, self.now_ms);
-        h = fnv1a_u64(h, self.governor.active_voices.len() as u64);
-        h = fnv1a_u64(h, u64::from(self.duck.current_bgm_gain_bps));
-        h = fnv1a_u64(h, self.total_events_received);
-        h = fnv1a_u64(h, self.governor.total_played);
-        h = fnv1a_u64(h, self.governor.total_coalesced);
-        h = fnv1a_u64(h, self.governor.total_preempted);
-        h = fnv1a_u64(h, self.governor.total_throttled);
+        let put_u64 = |state: &mut u64, v: u64| {
+            *state = fnv1a_extend(*state, &v.to_le_bytes());
+        };
+        let put_str = |state: &mut u64, s: &str| {
+            *state = fnv1a_extend(*state, &(s.len() as u64).to_le_bytes());
+            *state = fnv1a_extend(*state, s.as_bytes());
+        };
+        put_u64(&mut h, self.now_ms);
+        put_u64(&mut h, self.governor.active_voices.len() as u64);
+        put_u64(&mut h, u64::from(self.duck.current_bgm_gain_bps));
+        put_u64(&mut h, self.total_events_received);
+        put_u64(&mut h, self.governor.total_played);
+        put_u64(&mut h, self.governor.total_coalesced);
+        put_u64(&mut h, self.governor.total_preempted);
+        put_u64(&mut h, self.governor.total_throttled);
         if let Some(stem) = &self.current_ost_stem {
-            h = fnv1a_str(h, stem);
+            put_str(&mut h, stem);
         }
         h
     }
@@ -320,9 +330,28 @@ impl TabletopAudioHapticsDirector {
 
     /// Restores and validates director state from JSON.
     pub fn from_json(json: &str) -> Result<Self, AudioHapticsError> {
+        if json.len() > MAX_DIRECTOR_JSON_BYTES {
+            return Err(AudioHapticsError::Serialization(format!(
+                "director JSON size {} exceeds maximum {MAX_DIRECTOR_JSON_BYTES} bytes",
+                json.len()
+            )));
+        }
         let director: Self = serde_json::from_str(json)
             .map_err(|err| AudioHapticsError::Serialization(err.to_string()))?;
         validate_config(&director.config)?;
+        if director.governor.max_simultaneous_voices != director.config.max_simultaneous_voices {
+            return Err(AudioHapticsError::Serialization(format!(
+                "governor voice cap {} does not match config {}",
+                director.governor.max_simultaneous_voices, director.config.max_simultaneous_voices
+            )));
+        }
+        if director.governor.active_voices.len() > director.config.max_simultaneous_voices {
+            return Err(AudioHapticsError::Serialization(format!(
+                "active voice count {} exceeds cap {}",
+                director.governor.active_voices.len(),
+                director.config.max_simultaneous_voices
+            )));
+        }
         Ok(director)
     }
 
@@ -446,35 +475,42 @@ impl TabletopAudioHapticsDirector {
         active_voices: usize,
     ) {
         let mut h = self.rolling_digest;
-        h = fnv1a_u64(h, timestamp_ms);
-        h = fnv1a_u64(h, event.kind().tag());
-        h = fnv1a_u64(h, event.priority() as u64);
+        let put_u64 = |state: &mut u64, v: u64| {
+            *state = fnv1a_extend(*state, &v.to_le_bytes());
+        };
+        let put_str = |state: &mut u64, s: &str| {
+            *state = fnv1a_extend(*state, &(s.len() as u64).to_le_bytes());
+            *state = fnv1a_extend(*state, s.as_bytes());
+        };
+        put_u64(&mut h, timestamp_ms);
+        put_u64(&mut h, event.kind().tag());
+        put_u64(&mut h, event.priority() as u64);
         let (_, hz, cue) = event.pitch_and_cue();
-        h = fnv1a_u64(h, u64::from(hz));
-        h = fnv1a_str(h, &cue);
+        put_u64(&mut h, u64::from(hz));
+        put_str(&mut h, &cue);
         match outcome {
             VoiceOutcome::Played {
                 voice_id,
                 preempted_voice_id,
             } => {
-                h = fnv1a_u64(h, 1);
-                h = fnv1a_u64(h, *voice_id);
-                h = fnv1a_u64(h, preempted_voice_id.unwrap_or(0));
+                put_u64(&mut h, 1);
+                put_u64(&mut h, *voice_id);
+                put_u64(&mut h, preempted_voice_id.unwrap_or(0));
             }
             VoiceOutcome::Coalesced {
                 voice_id,
                 coalesce_count,
                 crescendo_semitones,
             } => {
-                h = fnv1a_u64(h, 2);
-                h = fnv1a_u64(h, *voice_id);
-                h = fnv1a_u64(h, u64::from(*coalesce_count));
-                h = fnv1a_u64(h, u64::from(*crescendo_semitones));
+                put_u64(&mut h, 2);
+                put_u64(&mut h, *voice_id);
+                put_u64(&mut h, u64::from(*coalesce_count));
+                put_u64(&mut h, u64::from(*crescendo_semitones));
             }
             VoiceOutcome::Throttled { reason } => {
-                h = fnv1a_u64(h, 3);
-                h = fnv1a_u64(
-                    h,
+                put_u64(&mut h, 3);
+                put_u64(
+                    &mut h,
                     match reason {
                         ThrottleReason::VoiceCapReached => 1,
                         ThrottleReason::Muted => 2,
@@ -483,11 +519,11 @@ impl TabletopAudioHapticsDirector {
             }
         }
         if let Some(p) = haptic {
-            h = fnv1a_u64(h, u64::from(p.low_freq_bps));
-            h = fnv1a_u64(h, u64::from(p.high_freq_bps));
-            h = fnv1a_u64(h, u64::from(p.duration_ms));
+            put_u64(&mut h, u64::from(p.low_freq_bps));
+            put_u64(&mut h, u64::from(p.high_freq_bps));
+            put_u64(&mut h, u64::from(p.duration_ms));
         }
-        h = fnv1a_u64(h, active_voices as u64);
+        put_u64(&mut h, active_voices as u64);
         self.rolling_digest = h;
     }
 }

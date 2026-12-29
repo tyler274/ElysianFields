@@ -189,3 +189,53 @@ fn directed_cues_convert_to_catalog_valid_descriptors_deterministically() {
     ];
     validate_cue_catalog(&descriptors).expect("converted descriptors must validate");
 }
+
+#[test]
+fn commercial_fallback_narrator_framing_capitalizes_speaker_display_names() {
+    use ef_voice_emote_director::narrator_events::{
+        DecklistVisibilityMode, DecklistVisibilityRevealEvent, TableEventCueInput,
+        resolve_local_llm_cue_or_fallback,
+    };
+
+    for (raw_id, expected_display) in [
+        ("stelle", "Stelle"),
+        ("dan_heng", "Dan Heng"),
+        ("march_7th", "March 7th"),
+        ("silver_wolf", "Silver Wolf"),
+    ] {
+        let expected_prefix = format!("As {expected_display} puts it:");
+        let mut ctx = base_ctx(DistributionProfile::Commercial);
+        ctx.persona_directive = Some(sample_persona(raw_id, "[heh]", "Rules are rules."));
+        let dynamic_cue = route_dynamic_narration(&ctx);
+        assert_eq!(dynamic_cue.speaker_id, AHA_NARRATOR_SPEAKER_ID);
+        assert!(
+            dynamic_cue.line.starts_with(&expected_prefix),
+            "expected prefix {expected_prefix:?}, got {:?}",
+            dynamic_cue.line
+        );
+
+        let raw_json = format!(
+            r#"{{"schema_version":"hsr_narrator_cue_v1","speaker_id":"{raw_id}","line":"Hold steady.","omnivoice_tag":"[heh]","qwen_tts_style":"dry_deadpan_grounded","stem_intensity_bps":4500}}"#
+        );
+        let event = TableEventCueInput::DecklistVisibilityReveal(DecklistVisibilityRevealEvent {
+            visibility: DecklistVisibilityMode::Open,
+            player_seat: "Seat 1".to_owned(),
+            card_name: Some("Starlight Reversal".to_owned()),
+            surprise_power_bps: 2_000,
+        });
+        let llm_res = resolve_local_llm_cue_or_fallback(
+            &raw_json,
+            &event,
+            DistributionProfile::Commercial,
+            Some(raw_id),
+            7,
+        );
+        assert!(!llm_res.used_offline_fallback);
+        assert_eq!(llm_res.cue.speaker_id, AHA_NARRATOR_SPEAKER_ID);
+        assert!(
+            llm_res.cue.line.starts_with(&expected_prefix),
+            "expected prefix {expected_prefix:?}, got {:?}",
+            llm_res.cue.line
+        );
+    }
+}
