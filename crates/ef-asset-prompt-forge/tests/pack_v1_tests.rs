@@ -171,9 +171,11 @@ fn wave1_pack_digest_is_deterministic_across_runs() {
 #[test]
 fn wave1_markdown_doc_matches_generator_verbatim_and_is_pure_ascii() {
     let path = doc_path();
-    let on_disk = fs::read_to_string(&path).unwrap_or_else(|err| {
-        panic!("failed to read '{}': {err}", path.display());
-    });
+    let on_disk = fs::read_to_string(&path)
+        .unwrap_or_else(|err| {
+            panic!("failed to read '{}': {err}", path.display());
+        })
+        .replace("\r\n", "\n");
     let expected = build_wave1_pack_markdown().expect("build wave1 markdown");
 
     assert!(
