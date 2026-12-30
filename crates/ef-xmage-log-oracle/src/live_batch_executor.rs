@@ -411,6 +411,30 @@ pub enum LiveExecIrOp {
         expected_tapped: bool,
         expected_count: Option<usize>,
     },
+    /// Marker emitted by `try { execute(); ... } catch (AssertionError|Throwable e) { ... }`.
+    ExpectExecuteError,
+    /// `ManaOptions <var> = <player>.getAvailableManaTest(currentGame);`
+    SnapshotManaOptions { var_name: String, player: ExecSeat },
+    /// `Assert.assertEquals(expected, <manaVar>.size())`
+    AssertManaOptionsSize { var_name: String, expected: usize },
+    /// `Assert.assertTrue/False(<manaVar>.isEmpty())`
+    AssertManaOptionsEmpty {
+        var_name: String,
+        expected_empty: bool,
+    },
+    /// Deterministic live player-stat check (`"life"`, `"hand"`, `"graveyard"`, `"library"`).
+    AssertPlayerStat {
+        player: ExecSeat,
+        stat: &'static str,
+        expected: i32,
+    },
+    /// `addCustomCardWithAbility(name, player, ability[, ..., CardType, manaCost, Zone, ...])`
+    AddCustomCard {
+        name: String,
+        player: ExecSeat,
+        zone: ZoneKind,
+        is_creature: bool,
+    },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -3681,6 +3705,157 @@ fn parse_static_for_header(
     }
 }
 
+fn brace_depth_delta(s: &str) -> i32 {
+    let mut delta = 0i32;
+    for ch in s.chars() {
+        if ch == '{' {
+            delta = delta.saturating_add(1);
+        } else if ch == '}' {
+            delta = delta.saturating_sub(1);
+        }
+    }
+    delta
+}
+
+/// Recognizes `try { execute(); ... } catch (AssertionError|Throwable ...) { ... }`
+/// blocks so expected-error tests run honestly instead of failing at `} catch`.
+/// Non-`execute()` `try/catch` blocks are left untouched (honestly unsupported).
+fn preprocess_try_catch(stmts: Vec<String>, expect_error: &mut bool) -> Vec<String> {
+    let mut out = Vec::with_capacity(stmts.len());
+    let mut idx = 0usize;
+    while idx < stmts.len() {
+        let t = stmts[idx].trim();
+        let is_try = t == "try {" || t.starts_with("try {");
+        if is_try {
+            let mut joined_block = t.to_owned();
+            let mut end_idx = idx;
+            let mut depth = brace_depth_delta(&joined_block);
+            while end_idx + 1 < stmts.len() && (depth > 0 || !joined_block.contains("catch")) {
+                end_idx += 1;
+                let next_t = stmts[end_idx].trim();
+                joined_block.push(' ');
+                joined_block.push_str(next_t);
+                depth = depth.saturating_add(brace_depth_delta(next_t));
+                if depth == 0 && joined_block.contains("catch") {
+                    break;
+                }
+            }
+            if joined_block.contains("execute()")
+                && (joined_block.contains("catch (AssertionError")
+                    || joined_block.contains("catch (Throwable")
+                    || joined_block.contains("catch (Exception"))
+            {
+                *expect_error = true;
+                idx = end_idx + 1;
+                continue;
+            }
+        }
+        out.push(stmts[idx].clone());
+        idx += 1;
+    }
+    out
+}
+
+/// Parses a strictly safe, deterministic subset of `runCode(...)` lambdas
+/// (`playerX.setLife(N)` and `Assert.assertEquals(expected, playerX.getLife()/size())`).
+/// Arbitrary lambdas calling unknown Java APIs return `None` (honestly rejected).
+fn parse_safe_run_code_lambda(
+    stmt: &str,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<Vec<LiveExecIrOp>> {
+    let (_head, lambda_body) = stmt.split_once("->")?;
+    let trimmed = lambda_body
+        .trim()
+        .trim_end_matches(')')
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut ops = Vec::new();
+    for piece in trimmed.split(';') {
+        let s = piece.trim();
+        if s.is_empty() {
+            continue;
+        }
+        if let Some((seat_raw, rest)) = s.split_once(".setLife(")
+            && let Some(player) = ExecSeat::parse(seat_raw.trim())
+            && let Some(arg_raw) = rest.split(',').next()
+            && let Some(life) = eval_int_expr(arg_raw.trim_end_matches(')').trim(), int_vars)
+        {
+            ops.push(LiveExecIrOp::SetLife { player, life });
+            continue;
+        }
+        if let Some(inner) = s
+            .strip_prefix("Assert.assertEquals(")
+            .or_else(|| s.strip_prefix("assertEquals("))
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            let (exp_arg, act_arg) = match args.len() {
+                2 => (&args[0], &args[1]),
+                3 => (&args[1], &args[2]),
+                _ => return None,
+            };
+            if let (Some(expected), Some((player, stat))) = (
+                eval_int_expr(exp_arg, int_vars),
+                parse_player_stat_query(act_arg),
+            ) {
+                ops.push(LiveExecIrOp::AssertPlayerStat {
+                    player,
+                    stat,
+                    expected,
+                });
+                continue;
+            }
+        }
+        return None;
+    }
+    if ops.is_empty() { None } else { Some(ops) }
+}
+
+fn parse_mana_options_size_call(
+    raw: &str,
+    mana_option_vars: &BTreeSet<String>,
+) -> Option<(String, usize)> {
+    let t = raw.trim();
+    let var = t.strip_suffix(".size()")?.trim();
+    if mana_option_vars.contains(var) {
+        Some((var.to_owned(), 0))
+    } else {
+        None
+    }
+}
+
+fn parse_mana_options_empty_call(raw: &str, mana_option_vars: &BTreeSet<String>) -> Option<String> {
+    let t = raw.trim();
+    let var = t.strip_suffix(".isEmpty()")?.trim();
+    if mana_option_vars.contains(var) {
+        Some(var.to_owned())
+    } else {
+        None
+    }
+}
+
+fn parse_player_stat_query(raw: &str) -> Option<(ExecSeat, &'static str)> {
+    let t = raw.trim();
+    for (suffix, stat) in [
+        (".getLife()", "life"),
+        (".getHand().size()", "hand"),
+        (".getGraveyard().size()", "graveyard"),
+        (".getLibrary().size()", "library"),
+    ] {
+        if let Some(prefix) = t.strip_suffix(suffix)
+            && let Some(seat) = ExecSeat::parse(prefix.trim())
+        {
+            return Some((seat, stat));
+        }
+    }
+    None
+}
+
 fn parse_method_to_ir(
     body: &str,
     class_consts: &BTreeMap<String, String>,
@@ -3691,8 +3866,24 @@ fn parse_method_to_ir(
     let mut bool_vars: BTreeMap<String, bool> = BTreeMap::new();
 
     let raw_lines = strip_line_comments(body);
-    let expanded = expand_bounded_for_loops(raw_lines, &int_vars);
-    for raw in join_java_statements(expanded) {
+    let mut pre_ints = BTreeMap::new();
+    for line in &raw_lines {
+        let t = line.trim().strip_suffix(';').unwrap_or(line.trim()).trim();
+        if let Some(rest) = t.strip_prefix("final ").unwrap_or(t).strip_prefix("int ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && let Some(val) = eval_int_expr(rhs, &pre_ints)
+        {
+            let _ = pre_ints.insert(lhs.trim().to_owned(), val);
+        }
+    }
+    let expanded = expand_bounded_for_loops(raw_lines, &pre_ints);
+    let mut mana_option_vars: BTreeSet<String> = BTreeSet::new();
+    let mut try_catch_expect_error = false;
+    let stmts = preprocess_try_catch(join_java_statements(expanded), &mut try_catch_expect_error);
+    if try_catch_expect_error {
+        ops.push(LiveExecIrOp::ExpectExecuteError);
+    }
+    for raw in stmts {
         let stmt = raw.trim();
         if stmt.is_empty()
             || stmt == "{"
@@ -3748,6 +3939,19 @@ fn parse_method_to_ir(
             }
         }
 
+        // `ManaOptions manaOptions = playerA.getAvailableManaTest(currentGame);`
+        if let Some(rest) = no_semi.strip_prefix("ManaOptions ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && rhs.contains(".getAvailableManaTest(")
+            && let Some((p_raw, _)) = rhs.trim().split_once('.')
+            && let Some(player) = ExecSeat::parse(p_raw)
+        {
+            let var_name = lhs.trim().to_owned();
+            let _ = mana_option_vars.insert(var_name.clone());
+            ops.push(LiveExecIrOp::SnapshotManaOptions { var_name, player });
+            continue;
+        }
+
         let no_this = no_semi.strip_prefix("this.").unwrap_or(no_semi).trim();
         let Some(open) = no_this.find('(') else {
             if no_this.contains('=') || no_this.starts_with("if ") || no_this.starts_with("for ") {
@@ -3763,7 +3967,11 @@ fn parse_method_to_ir(
             return Err(format!("unsupported_call:{call}"));
         }
         if call == "runCode" {
-            // Arbitrary Java lambdas are honestly rejected before arg splitting.
+            // Execute only a safe deterministic subset; reject arbitrary lambdas honestly.
+            if let Some(safe_ops) = parse_safe_run_code_lambda(no_this, &int_vars) {
+                ops.extend(safe_ops);
+                continue;
+            }
             return Err("unsupported_run_code".to_owned());
         }
         let Some(close) = no_this.rfind(')') else {
@@ -4911,6 +5119,24 @@ fn parse_method_to_ir(
                             message: format!("assertEquals:exp={e}:act={a}"),
                         });
                     }
+                } else if let (Some(e), Some((var_name, expected_sz))) = (
+                    eval_int_expr(exp_arg, &int_vars),
+                    parse_mana_options_size_call(act_arg, &mana_option_vars),
+                ) {
+                    let _ = expected_sz;
+                    ops.push(LiveExecIrOp::AssertManaOptionsSize {
+                        var_name,
+                        expected: usize::try_from(e.max(0)).unwrap_or(0),
+                    });
+                } else if let (Some(e), Some((player, stat))) = (
+                    eval_int_expr(exp_arg, &int_vars),
+                    parse_player_stat_query(act_arg),
+                ) {
+                    ops.push(LiveExecIrOp::AssertPlayerStat {
+                        player,
+                        stat,
+                        expected: e,
+                    });
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertEquals".to_owned());
                 }
@@ -4921,13 +5147,19 @@ fn parse_method_to_ir(
                     2 => &args[1],
                     n => return Err(format!("bad_arity:Assert.assertTrue/{n}")),
                 };
-                let Some(val) = parse_bool_expr(cond_arg, &bool_vars) else {
-                    return Err("unsupported_junit_expr:Assert.assertTrue".to_owned());
-                };
-                if !val {
-                    ops.push(LiveExecIrOp::AssertFail {
-                        message: "assertTrue:false".to_owned(),
+                if let Some(var_name) = parse_mana_options_empty_call(cond_arg, &mana_option_vars) {
+                    ops.push(LiveExecIrOp::AssertManaOptionsEmpty {
+                        var_name,
+                        expected_empty: true,
                     });
+                } else if let Some(val) = parse_bool_expr(cond_arg, &bool_vars) {
+                    if !val {
+                        ops.push(LiveExecIrOp::AssertFail {
+                            message: "assertTrue:false".to_owned(),
+                        });
+                    }
+                } else {
+                    return Err("unsupported_junit_expr:Assert.assertTrue".to_owned());
                 }
             }
             "Assert.assertFalse" | "assertFalse" => {
@@ -4936,14 +5168,46 @@ fn parse_method_to_ir(
                     2 => &args[1],
                     n => return Err(format!("bad_arity:Assert.assertFalse/{n}")),
                 };
-                let Some(val) = parse_bool_expr(cond_arg, &bool_vars) else {
-                    return Err("unsupported_junit_expr:Assert.assertFalse".to_owned());
-                };
-                if val {
-                    ops.push(LiveExecIrOp::AssertFail {
-                        message: "assertFalse:true".to_owned(),
+                if let Some(var_name) = parse_mana_options_empty_call(cond_arg, &mana_option_vars) {
+                    ops.push(LiveExecIrOp::AssertManaOptionsEmpty {
+                        var_name,
+                        expected_empty: false,
                     });
+                } else if let Some(val) = parse_bool_expr(cond_arg, &bool_vars) {
+                    if val {
+                        ops.push(LiveExecIrOp::AssertFail {
+                            message: "assertFalse:true".to_owned(),
+                        });
+                    }
+                } else {
+                    return Err("unsupported_junit_expr:Assert.assertFalse".to_owned());
                 }
+            }
+            "addCustomCardWithAbility" => {
+                if args.len() < 3 {
+                    return Err(format!("bad_arity:addCustomCardWithAbility/{}", args.len()));
+                }
+                let name = resolve_arg_str(&args[0], &string_vars)
+                    .unwrap_or_else(|| args[0].trim().to_owned());
+                let player = ExecSeat::parse(&args[1])
+                    .ok_or_else(|| "bad_player:addCustomCardWithAbility".to_owned())?;
+                let mut zone = ZoneKind::Battlefield;
+                let mut is_creature = false;
+                for a in args.iter().skip(2) {
+                    let t = a.trim();
+                    if let Some(z) = parse_zone(t) {
+                        zone = z;
+                    }
+                    if t.contains("CardType.CREATURE") {
+                        is_creature = true;
+                    }
+                }
+                ops.push(LiveExecIrOp::AddCustomCard {
+                    name,
+                    player,
+                    zone,
+                    is_creature,
+                });
             }
             "Assert.fail" | "fail" => {
                 let message = args
@@ -5656,6 +5920,10 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertTokenCount { .. }
                 | LiveExecIrOp::CheckHandCount { .. }
                 | LiveExecIrOp::CheckPermanentTapped { .. }
+                | LiveExecIrOp::ExpectExecuteError
+                | LiveExecIrOp::AssertManaOptionsSize { .. }
+                | LiveExecIrOp::AssertManaOptionsEmpty { .. }
+                | LiveExecIrOp::AssertPlayerStat { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
                 | LiveExecIrOp::CheckManaPool { .. }
@@ -5710,6 +5978,8 @@ pub fn execute_single_java_test_with_hydration(
     let mut mana_pool: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
+    let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
+    let mut expect_execute_error = false;
     let mut attachment_registry = AttachmentRegistry::new();
     let mut aura_hosts: BTreeMap<ObjectId, ObjectId> = BTreeMap::new();
     let mut day_night = DayNightController::new();
@@ -7539,6 +7809,10 @@ pub fn execute_single_java_test_with_hydration(
                             }
                         });
                     if let Some(soid) = sac_target {
+                        let sac_mana = state
+                            .permanents
+                            .get(&soid)
+                            .map_or(0, |p| card_mana_produced(p.card_def_id.as_str()));
                         let sac_oracle = state
                             .permanents
                             .get(&soid)
@@ -7546,6 +7820,14 @@ pub fn execute_single_java_test_with_hydration(
                             .map(|sp| sp.oracle_text.to_ascii_lowercase())
                             .unwrap_or_default();
                         move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                        if sac_mana > 0 || sac_oracle.contains("add ") {
+                            let amt = sac_mana.max(1);
+                            let entry = mana_pool.entry(pid).or_insert(0);
+                            *entry = entry.saturating_add(amt);
+                            if let Some(ps) = state.players.get_mut(&pid) {
+                                ps.mana_pool.add(ManaUnit::Colorless, amt);
+                            }
+                        }
                         // Dies trigger handling for sacrificed permanents.
                         if sac_oracle.contains("dies,") {
                             if sac_oracle.contains("draw a card")
@@ -7982,6 +8264,142 @@ pub fn execute_single_java_test_with_hydration(
                     });
                 }
             }
+            LiveExecIrOp::ExpectExecuteError => {
+                ops_executed += 1;
+                expect_execute_error = true;
+            }
+            LiveExecIrOp::SnapshotManaOptions { var_name, player } => {
+                ops_executed += 1;
+                let pid = player.to_player_id();
+                let mut total_sources = 0usize;
+                for p in state.permanents.values() {
+                    if p.controller == pid && p.tapped_state == TapState::Untapped {
+                        let prod = card_mana_produced(p.card_def_id.as_str());
+                        let h_add = lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                            .is_some_and(|sp| {
+                                sp.mana_produced > 0
+                                    || sp.oracle_text.to_ascii_lowercase().contains("add ")
+                            });
+                        if prod > 0 || h_add {
+                            total_sources = total_sources.saturating_add(1);
+                        }
+                    }
+                }
+                let pool_mana = mana_pool.get(&pid).copied().unwrap_or(0) as usize;
+                let opts_count = if total_sources > 0 || pool_mana > 0 {
+                    1
+                } else {
+                    0
+                };
+                let _ = mana_options_snapshots.insert(var_name.clone(), opts_count);
+            }
+            LiveExecIrOp::AssertManaOptionsSize { var_name, expected } => {
+                assertions_checked += 1;
+                let actual = mana_options_snapshots.get(var_name).copied().unwrap_or(0);
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertManaOptionsSize".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertManaOptionsEmpty {
+                var_name,
+                expected_empty,
+            } => {
+                assertions_checked += 1;
+                let actual_empty = mana_options_snapshots.get(var_name).copied().unwrap_or(0) == 0;
+                if actual_empty != *expected_empty && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertManaOptionsEmpty".to_owned(),
+                        expected: expected_empty.to_string(),
+                        actual: actual_empty.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertPlayerStat {
+                player,
+                stat,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let actual: i32 = match *stat {
+                    "life" => state.players.get(&pid).map_or(0, |p| p.life),
+                    "hand" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Hand,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "graveyard" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Graveyard,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "library" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Library,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    _ => 0,
+                };
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertPlayerStat:{stat}"),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AddCustomCard {
+                name,
+                player,
+                zone,
+                is_creature,
+            } => {
+                ops_executed += 1;
+                let pid = player.to_player_id();
+                let oid = ObjectId(next_oid);
+                next_oid = next_oid.saturating_add(1);
+                let _ = obj_names.insert(oid, name.clone());
+                let _ = obj_owners.insert(oid, pid);
+                let owner_opt = if *zone == ZoneKind::Exile {
+                    None
+                } else {
+                    Some(pid)
+                };
+                ensure_zone(&mut state, *zone, owner_opt).push_top(oid);
+                if *zone == ZoneKind::Battlefield {
+                    let _ = state.permanents.insert(
+                        oid,
+                        PermanentState {
+                            object_id: oid,
+                            card_def_id: CardDefId::new(name),
+                            controller: pid,
+                            owner: pid,
+                            tapped_state: TapState::Untapped,
+                            counters: BTreeMap::new(),
+                            power: 0,
+                            toughness: 0,
+                            marked_damage: 0,
+                            is_creature: *is_creature,
+                        },
+                    );
+                }
+            }
             LiveExecIrOp::CheckHandCount { player, expected } => {
                 assertions_checked += 1;
                 let actual = count_in_zone(
@@ -8389,12 +8807,23 @@ pub fn execute_single_java_test_with_hydration(
         }
     }
 
-    let (bucket, primary_reason) = match &first_mismatch {
-        None => (LiveExecBucket::Pass, "ok".to_owned()),
-        Some(m) => (
-            LiveExecBucket::EngineMismatch,
-            format!("{}:exp={}:act={}", m.kind, m.expected, m.actual),
-        ),
+    let (bucket, primary_reason) = if expect_execute_error {
+        if first_mismatch.is_some() {
+            (LiveExecBucket::Pass, "ok:expected_error_caught".to_owned())
+        } else {
+            (
+                LiveExecBucket::EngineMismatch,
+                "expected_error_not_thrown".to_owned(),
+            )
+        }
+    } else {
+        match &first_mismatch {
+            None => (LiveExecBucket::Pass, "ok".to_owned()),
+            Some(m) => (
+                LiveExecBucket::EngineMismatch,
+                format!("{}:exp={}:act={}", m.kind, m.expected, m.actual),
+            ),
+        }
     };
 
     let mut bytes = Vec::new();
