@@ -265,7 +265,16 @@ fn qa_full_five_screen_flow_solo_and_return_to_menu() {
     assert_no_duplicate_buttons(&mut app, "MatchSummary");
 
     let summary_texts = collect_all_ui_texts(&mut app);
-    assert!(summary_texts.iter().any(|t| t.contains("Victory:")));
+    assert!(
+        summary_texts
+            .iter()
+            .any(|t| t.contains("Eliminated - Match Ongoing")),
+        "expected non-final 4p elimination banner, got: {summary_texts:?}"
+    );
+    assert!(
+        summary_texts.iter().any(|t| t.contains("Player Conceded")),
+        "expected real LossReason::Conceded text, got: {summary_texts:?}"
+    );
     assert!(summary_texts.iter().any(|t| t.contains("#1:")));
 
     assert!(press_button(&mut app, |a| matches!(

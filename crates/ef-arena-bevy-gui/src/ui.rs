@@ -1633,7 +1633,14 @@ pub fn arena_handle_button_interactions(
                 cluster_id: cluster_id.clone(),
             },
             ArenaButtonAction::TogglePhaseStop(stop) => ArenaUiInput::TogglePhaseStop(*stop),
-            ArenaButtonAction::PrimaryAction => ArenaUiInput::ClickPrimaryAction,
+            ArenaButtonAction::PrimaryAction => {
+                if session.is_awaiting_primary_ack() {
+                    session.primary_ack_suppressed_count =
+                        session.primary_ack_suppressed_count.saturating_add(1);
+                    continue;
+                }
+                ArenaUiInput::ClickPrimaryAction
+            }
             ArenaButtonAction::CancelTarget => ArenaUiInput::CancelTargetMode,
             ArenaButtonAction::Concede => ArenaUiInput::ClickConcede,
             ArenaButtonAction::DismissToast(id) => ArenaUiInput::DismissToast { toast_id: *id },
@@ -5816,23 +5823,30 @@ fn spawn_live_tabletop(
                             },
                         ))
                         .with_children(|priority_row| {
+                            let awaiting_ack = session.is_awaiting_primary_ack();
+                            let primary_enabled = primary.enabled && !awaiting_ack;
+                            let primary_label = if awaiting_ack {
+                                "Waiting...".to_owned()
+                            } else {
+                                format!("{} [{}]", primary.label, primary.hotkey_hint)
+                            };
                             #[allow(deprecated)]
                             priority_row
                                 .spawn((
                                     ArenaButtonAction::PrimaryAction,
                                     Interaction::default(),
                                     ArenaButtonStyle {
-                                        normal: if primary.enabled {
+                                        normal: if primary_enabled {
                                             COLOR_ARENA_CTA_ORANGE
                                         } else {
                                             COLOR_PANEL_ALT
                                         },
-                                        hover: if primary.enabled {
+                                        hover: if primary_enabled {
                                             COLOR_ARENA_CTA_ORANGE_HOVER
                                         } else {
                                             COLOR_PANEL_HOVER
                                         },
-                                        pressed: if primary.enabled {
+                                        pressed: if primary_enabled {
                                             COLOR_ARENA_CTA_ORANGE_PRESSED
                                         } else {
                                             COLOR_PANEL_PRESSED
@@ -5847,24 +5861,19 @@ fn spawn_live_tabletop(
                                         flex_shrink: 0.0,
                                         ..Default::default()
                                     },
-                                    BackgroundColor(if primary.enabled {
+                                    BackgroundColor(if primary_enabled {
                                         COLOR_ARENA_CTA_ORANGE
                                     } else {
                                         COLOR_PANEL_ALT
                                     }),
-                                    BorderColor::all(if primary.enabled {
+                                    BorderColor::all(if primary_enabled {
                                         COLOR_ARENA_CTA_ORANGE_BORDER
                                     } else {
                                         COLOR_BORDER_MUTED
                                     }),
                                 ))
                                 .with_children(|b| {
-                                    spawn_label(
-                                        b,
-                                        format!("{} [{}]", primary.label, primary.hotkey_hint),
-                                        11.5,
-                                        COLOR_TEXT,
-                                    );
+                                    spawn_label(b, primary_label, 11.5, COLOR_TEXT);
                                 });
 
                             #[allow(deprecated)]
@@ -7540,16 +7549,16 @@ fn spawn_match_summary(
         ))
         .with_children(|node| {
             if let Some(summary) = &session.gui.summary {
-                spawn_label(
-                    node,
+                let headline = if summary.winner_name == "Match Ongoing" {
+                    "Eliminated - Match Ongoing".to_owned()
+                } else {
                     format!(
                         "Victory: {} (Seat {})",
                         summary.winner_name,
                         u16::from(summary.winner_seat) + 1
-                    ),
-                    26.0,
-                    COLOR_GOLD,
-                );
+                    )
+                };
+                spawn_label(node, headline, 26.0, COLOR_GOLD);
                 spawn_label(
                     node,
                     format!("{}  |  {} Turns", summary.reason, summary.total_turns),

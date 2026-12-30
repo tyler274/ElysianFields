@@ -40,10 +40,11 @@ pub mod visual_qa;
 pub use adapter::{
     DEFAULT_POD_SEED, LiveSessionPodHandler, SharedLiveSessionPodHandler, card_view_to_gui,
     deck_id_from_str, deck_slug_for_gui, dedicated_room_summary_to_ux, engine_format_from_lobby_ux,
-    format_mana_cost, format_mana_pool, gui_intent_to_client_command, lobby_snapshot_to_gui_view,
-    mana_pool_total, normalize_dedicated_snapshot, phase_to_combat_mode, phase_to_phase_stop,
-    project_match_summary, project_mulligan_view, project_snapshot_to_gui_view, seat_id, seat_u8,
-    spectator_snapshot_to_redacted,
+    format_loss_reason, format_mana_cost, format_mana_pool, gui_intent_to_client_command,
+    lobby_snapshot_to_gui_view, mana_pool_total, normalize_dedicated_snapshot,
+    phase_to_combat_mode, phase_to_phase_stop, project_match_summary,
+    project_match_summary_for_seat, project_mulligan_view, project_snapshot_to_gui_view, seat_id,
+    seat_u8, spectator_snapshot_to_redacted,
 };
 pub use arena_polish::{
     ArenaPolishResource, HsrExpansionPackSummary, HsrPreconEntry, PoliticsGuaranteePillsMarker,

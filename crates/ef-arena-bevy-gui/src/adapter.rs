@@ -25,8 +25,9 @@ use ef_format_ruleset_engine::EffectiveRuleset;
 use ef_mtg_deckbuilder::CardCatalogSnapshot;
 use ef_mtg_rules::{
     ActionTarget, AttackerDeclaration, BeginningStep, BlockerDeclaration, CardKind, Color,
-    CombatStep, CommanderStatus, EndingStep, KeywordAbility, ManaCost, ManaPool, ManaSymbol,
-    ObjectId, Phase, PlayerId, PlayerStatus, SpellTiming, SummoningSickness, TargetRequirement,
+    CombatStep, CommanderStatus, EndingStep, KeywordAbility, LossReason, ManaCost, ManaPool,
+    ManaSymbol, ObjectId, Phase, PlayerId, PlayerStatus, SpellTiming, SummoningSickness,
+    TargetRequirement,
 };
 
 use crate::ruleset_bridge::{
@@ -990,67 +991,19 @@ pub fn project_mulligan_view(snapshot: &RedactedTableSnapshot, viewer_seat: u8) 
     }
 }
 
-/// Projects a finished [`RedactedTableSnapshot`] into a [`MatchSummaryView`], if game over.
+/// Formats a rule-backed [`LossReason`] into a concise pure-ASCII display label.
 #[must_use]
-pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSummaryView> {
-    let winner_opt = match snapshot.session_phase {
-        SessionPhase::GameOver { winner } => winner.or(snapshot.winner),
-        _ => snapshot.winner,
-    };
-    let SessionPhase::GameOver { .. } = snapshot.session_phase else {
-        let any_eliminated = snapshot
-            .seats
-            .iter()
-            .any(|s| s.status != PlayerStatus::Active);
-        if !any_eliminated {
-            return None;
-        }
-        let standings_source = snapshot;
-        let winner_seat = standings_source
-            .seats
-            .iter()
-            .find(|s| s.status == PlayerStatus::Active)
-            .map_or(0, |s| seat_u8(s.player));
-        let winner_name = standings_source
-            .seats
-            .iter()
-            .find(|s| seat_u8(s.player) == winner_seat)
-            .map_or_else(|| "Ongoing".to_owned(), |s| s.display_name.clone());
-        let standings = standings_source
-            .seats
-            .iter()
-            .enumerate()
-            .map(|(idx, s)| StandingEntry {
-                rank: u8::try_from(idx.saturating_add(1)).unwrap_or(u8::MAX),
-                seat: seat_u8(s.player),
-                player_name: s.display_name.clone(),
-                deck_name: s.deck_id.display_name().to_owned(),
-                final_life: s.life,
-                commander_damage_dealt: 0,
-                eliminated_on_turn: (s.status != PlayerStatus::Active)
-                    .then_some(standings_source.turn_number),
-            })
-            .collect();
-        return Some(MatchSummaryView {
-            winner_seat,
-            winner_name,
-            reason: "Player Conceded".to_owned(),
-            total_turns: standings_source.turn_number,
-            standings,
-        });
-    };
+pub const fn format_loss_reason(reason: LossReason) -> &'static str {
+    match reason {
+        LossReason::ZeroOrLessLife => "Life <= 0",
+        LossReason::LethalCommanderDamage(_) => "Commander Damage",
+        LossReason::LethalPoison => "Poison Counters",
+        LossReason::EmptyLibraryDraw => "Library Empty",
+        LossReason::Conceded => "Player Conceded",
+    }
+}
 
-    let winner_seat = winner_opt.map_or(0, seat_u8);
-    let winner_name = if winner_opt.is_some() {
-        snapshot
-            .seats
-            .iter()
-            .find(|s| seat_u8(s.player) == winner_seat)
-            .map_or_else(|| "Draw".to_owned(), |s| s.display_name.clone())
-    } else {
-        "Draw".to_owned()
-    };
-
+fn commander_damage_dealt_by_seat(snapshot: &RedactedTableSnapshot) -> BTreeMap<u8, u16> {
     let mut dealt_by_seat: BTreeMap<u8, u16> = BTreeMap::new();
     let mut commander_owner_by_obj: BTreeMap<u64, u8> = BTreeMap::new();
     for seat in &snapshot.seats {
@@ -1071,6 +1024,102 @@ pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSu
             *slot = slot.saturating_add(entry.damage.min(u32::from(u16::MAX)) as u16);
         }
     }
+    dealt_by_seat
+}
+
+/// Projects a [`RedactedTableSnapshot`] into a [`MatchSummaryView`] tailored for `viewer_seat`.
+///
+/// During [`SessionPhase::ActiveGame`], returns `Some(...)` once any seat is eliminated,
+/// reporting the viewer's own [`LossReason`] (or the first eliminated seat's reason when the
+/// viewer is still active) instead of assuming every elimination was a concession.
+#[must_use]
+pub fn project_match_summary_for_seat(
+    snapshot: &RedactedTableSnapshot,
+    viewer_seat: u8,
+) -> Option<MatchSummaryView> {
+    let winner_opt = match snapshot.session_phase {
+        SessionPhase::GameOver { winner } => winner.or(snapshot.winner),
+        _ => snapshot.winner,
+    };
+    let dealt_by_seat = commander_damage_dealt_by_seat(snapshot);
+
+    let SessionPhase::GameOver { .. } = snapshot.session_phase else {
+        let eliminated_seat = snapshot
+            .seats
+            .iter()
+            .find(|s| seat_u8(s.player) == viewer_seat && s.status != PlayerStatus::Active)
+            .or_else(|| {
+                snapshot
+                    .seats
+                    .iter()
+                    .find(|s| s.status != PlayerStatus::Active)
+            })?;
+
+        let living_seats: Vec<&PublicSeatView> = snapshot
+            .seats
+            .iter()
+            .filter(|s| s.status == PlayerStatus::Active)
+            .collect();
+        let (winner_seat, winner_name) = match living_seats.as_slice() {
+            [only_living] => (
+                seat_u8(only_living.player),
+                only_living.display_name.clone(),
+            ),
+            [] => (0, "Draw".to_owned()),
+            _ => (viewer_seat, "Match Ongoing".to_owned()),
+        };
+
+        let mut seats_sorted: Vec<&PublicSeatView> = snapshot.seats.iter().collect();
+        seats_sorted.sort_by(|a, b| {
+            (b.status == PlayerStatus::Active)
+                .cmp(&(a.status == PlayerStatus::Active))
+                .then_with(|| b.life.cmp(&a.life))
+        });
+
+        let standings = seats_sorted
+            .into_iter()
+            .enumerate()
+            .map(|(idx, s)| StandingEntry {
+                rank: u8::try_from(idx.saturating_add(1)).unwrap_or(u8::MAX),
+                seat: seat_u8(s.player),
+                player_name: s.display_name.clone(),
+                deck_name: s.deck_id.display_name().to_owned(),
+                final_life: s.life,
+                commander_damage_dealt: dealt_by_seat.get(&seat_u8(s.player)).copied().unwrap_or(0),
+                eliminated_on_turn: (s.status != PlayerStatus::Active)
+                    .then_some(snapshot.turn_number),
+            })
+            .collect();
+
+        let reason_label = match eliminated_seat.status {
+            PlayerStatus::Lost(loss_reason) => format_loss_reason(loss_reason),
+            PlayerStatus::Active => "Eliminated",
+        };
+        let reason = if living_seats.len() > 1 {
+            format!("{reason_label} (Match Ongoing)")
+        } else {
+            reason_label.to_owned()
+        };
+
+        return Some(MatchSummaryView {
+            winner_seat,
+            winner_name,
+            reason,
+            total_turns: snapshot.turn_number,
+            standings,
+        });
+    };
+
+    let winner_seat = winner_opt.map_or(0, seat_u8);
+    let winner_name = if winner_opt.is_some() {
+        snapshot
+            .seats
+            .iter()
+            .find(|s| seat_u8(s.player) == winner_seat)
+            .map_or_else(|| "Draw".to_owned(), |s| s.display_name.clone())
+    } else {
+        "Draw".to_owned()
+    };
 
     let mut seats_sorted: Vec<&PublicSeatView> = snapshot.seats.iter().collect();
     seats_sorted.sort_by(|a, b| {
@@ -1111,6 +1160,13 @@ pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSu
         total_turns: snapshot.turn_number,
         standings,
     })
+}
+
+/// Projects a finished [`RedactedTableSnapshot`] into a [`MatchSummaryView`], if game over
+/// or if any seat has been eliminated during active play.
+#[must_use]
+pub fn project_match_summary(snapshot: &RedactedTableSnapshot) -> Option<MatchSummaryView> {
+    project_match_summary_for_seat(snapshot, seat_u8(snapshot.viewer))
 }
 
 /// Converts a wire [`LobbySnapshot`] into a GUI [`LobbyView`].
