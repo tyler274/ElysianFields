@@ -16,6 +16,7 @@ pub mod g150_battle_blitz_plane;
 pub mod g150_blink_emblem_coin;
 pub mod g151_apnap_and_choices;
 pub mod g155_attachments_daynight_xspells;
+pub mod g157_layers_flashback_sagas;
 pub mod ids;
 pub mod layers;
 pub mod mana;
