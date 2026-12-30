@@ -744,7 +744,11 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
 
 fn scan_inline_granted_keywords(line: &str) -> Vec<KeywordAbility> {
     let lower = line.to_ascii_lowercase();
-    if !(lower.contains(" have ") || lower.contains(" has ") || lower.contains(" gain ")) {
+    if !(lower.contains(" have ")
+        || lower.contains(" has ")
+        || lower.contains(" gain ")
+        || lower.contains(" gains "))
+    {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -766,6 +770,18 @@ fn scan_inline_granted_keywords(line: &str) -> Vec<KeywordAbility> {
     for (word, kw) in table {
         if contains_word(&lower, word) {
             found.push(kw.clone());
+        }
+    }
+    if let Some(pos) = lower.find("protection from ") {
+        let rest = &line[pos + "protection from ".len()..];
+        let trimmed = rest
+            .split(" until end of turn")
+            .next()
+            .unwrap_or(rest)
+            .trim()
+            .trim_end_matches('.');
+        if !trimmed.is_empty() {
+            found.push(KeywordAbility::ProtectionFrom(trimmed.to_owned()));
         }
     }
     found
@@ -839,6 +855,7 @@ fn extract_counter_type(text: &str) -> String {
     for kind in [
         "+1/+1",
         "-1/-1",
+        "-2/-1",
         "loyalty",
         "lore",
         "charge",
@@ -907,7 +924,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Add mana (`Add {C}{C}`, `Add {G}`, etc.)
+        // Add mana (`Add {C}{C}`, `Add {G}`, `Add one mana of any color`, etc.)
         if let Some(pos) = lower.find("add {") {
             let mana_tail = &sentence[pos + 4..];
             let symbols: String = mana_tail
@@ -917,6 +934,13 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             if symbols.contains('{') {
                 effects.push(AtomicEffect::AddMana { symbols });
             }
+        } else if lower.contains("add one mana of any color")
+            || lower.contains("add one mana of any type")
+            || lower.contains("add mana of any color")
+        {
+            effects.push(AtomicEffect::AddMana {
+                symbols: "ANY".to_owned(),
+            });
         }
         // Draw cards
         if let Some(count) = extract_draw_count(&lower) {
@@ -944,7 +968,10 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                     cant_regenerate: lower.contains("can't be regenerated"),
                 });
             }
-            if lower.contains("exile target ") || (lower.starts_with("exile all cards from ")) {
+            if lower.contains("exile target ")
+                || (lower.starts_with("exile ") && lower.contains(" target "))
+                || lower.starts_with("exile all cards from ")
+            {
                 effects.push(AtomicEffect::ExileTarget {
                     target: extract_target_phrase(sentence, "exile "),
                 });
@@ -1049,14 +1076,21 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: extract_target_phrase(sentence, "tap or untap "),
             });
         }
-        // Put counters
-        if lower.contains("put ") && lower.contains("counter") {
-            let count = extract_verb_amount(&lower, "put ").unwrap_or(EffectAmount::Fixed(1));
+        // Put or distribute counters
+        if (lower.contains("put ") || lower.contains("distribute ")) && lower.contains("counter") {
+            let verb = if lower.contains("distribute ") {
+                "distribute "
+            } else {
+                "put "
+            };
+            let count = extract_verb_amount(&lower, verb).unwrap_or(EffectAmount::Fixed(1));
+            let target = extract_after_keyword(sentence, " among ")
+                .or_else(|| extract_after_keyword(sentence, " on "))
+                .unwrap_or_else(|| "target".to_owned());
             effects.push(AtomicEffect::PutCounters {
                 count,
                 counter_type: extract_counter_type(&lower),
-                target: extract_after_keyword(sentence, " on ")
-                    .unwrap_or_else(|| "target".to_owned()),
+                target,
             });
         }
         // Regenerate
@@ -1095,8 +1129,11 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Static/triggered ability grant (`creatures you control have ...` / `Equipped creature has ...`)
-        if (lower.contains(" have ") || lower.contains(" has ") || lower.contains(" gain "))
+        // Static/triggered ability grant (`creatures you control have ...` / `Target creature gains ...`)
+        if (lower.contains(" have ")
+            || lower.contains(" has ")
+            || lower.contains(" gain ")
+            || lower.contains(" gains "))
             && effects.is_empty()
             && !scan_inline_granted_keywords(sentence).is_empty()
         {
@@ -1182,8 +1219,11 @@ fn extract_life_change(lower: &str, verb: &str) -> Option<EffectAmount> {
 }
 
 fn extract_token_effect(sentence: &str, lower: &str) -> Option<AtomicEffect> {
-    let pos = lower.find("create ")?;
-    let tail = sentence[pos + 7..].trim();
+    let (pos, skip) = lower
+        .find("creates ")
+        .map(|p| (p, 8))
+        .or_else(|| lower.find("create ").map(|p| (p, 7)))?;
+    let tail = sentence[pos + skip..].trim();
     let count = parse_leading_amount(tail).unwrap_or(EffectAmount::Fixed(1));
     let (power, toughness) = extract_token_pt(tail);
     Some(AtomicEffect::CreateTokens {
