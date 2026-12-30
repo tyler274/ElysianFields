@@ -22,14 +22,18 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use ef_mtg_corpus::fnv1a_64;
-use ef_mtg_oracle::{IrExecutionContext, IrExecutionEvent, IrTargetRef, execute_oracle_text_ir};
+use ef_mtg_oracle::{
+    CardBlueprint, CardType, EffectNode, IrExecutionContext, IrExecutionEvent, IrTargetRef,
+    TapRequirement, execute_oracle_text_ir, full_builtin_card_registry,
+};
 use ef_mtg_rules::combat::{
     CombatDefenderTarget, CommanderStatus, ExtendedCombatKeywords, ExtendedCombatProfile,
     OrderedMultiBlockAssignment, SummoningSickness, resolve_multi_blocker_combat_cr509_510,
 };
 use ef_mtg_rules::{
-    CardDefId, CounterKind, FormatRules, GameState, KeywordAbility, ObjectId, PermanentState,
-    PlayerId, TapState, ZoneContents, ZoneId, ZoneKind,
+    CardDefId, Color, CounterKind, FormatRules, GameState, KeywordAbility, LossReason, ManaPool,
+    ManaUnit, ObjectId, PermanentState, PlayerId, PlayerStatus, TapState, ZoneContents, ZoneId,
+    ZoneKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -266,6 +270,14 @@ pub enum LiveExecIrOp {
         counter_type: String,
         count: u32,
     },
+    /// `checkManaPool(desc, turn, phase, player, colors, expected)`
+    CheckManaPool {
+        player: ExecSeat,
+        colors: String,
+        expected: u32,
+    },
+    /// `concede(turn, phase, player)`
+    Concede { player: ExecSeat },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -998,6 +1010,405 @@ const STAPLE_CARDS: &[StapleCardSpec] = &[
     },
 ];
 
+/// Unified resolved card definition merging the full built-in `ef-mtg-cards` catalog
+/// with the local minimal staple fallback table.
+struct ResolvedCardSpec {
+    card_types: BTreeSet<CardType>,
+    power: i32,
+    toughness: i32,
+    oracle_text: String,
+    keywords: Vec<KeywordAbility>,
+    keyword_names: BTreeSet<String>,
+    ext_keywords: ExtendedCombatKeywords,
+    subtypes: BTreeSet<String>,
+    mana_value: u32,
+    mana_produced: u32,
+    produced_colors: Vec<Color>,
+    enters_tapped: bool,
+}
+
+impl ResolvedCardSpec {
+    fn is_creature(&self) -> bool {
+        self.card_types.contains(&CardType::Creature)
+    }
+
+    fn is_instant_or_sorcery(&self) -> bool {
+        self.card_types.contains(&CardType::Instant) || self.card_types.contains(&CardType::Sorcery)
+    }
+
+    fn is_land(&self) -> bool {
+        self.card_types.contains(&CardType::Land)
+    }
+}
+
+fn keyword_from_name(raw: &str) -> Option<KeywordAbility> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "flying" => Some(KeywordAbility::Flying),
+        "reach" => Some(KeywordAbility::Reach),
+        "first strike" | "firststrike" => Some(KeywordAbility::FirstStrike),
+        "trample" => Some(KeywordAbility::Trample),
+        "deathtouch" => Some(KeywordAbility::Deathtouch),
+        "lifelink" => Some(KeywordAbility::Lifelink),
+        "vigilance" => Some(KeywordAbility::Vigilance),
+        "haste" => Some(KeywordAbility::Haste),
+        "defender" => Some(KeywordAbility::Defender),
+        "menace" => Some(KeywordAbility::Menace),
+        _ => None,
+    }
+}
+
+fn normalize_keyword_key(raw: &str) -> String {
+    raw.trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+fn is_unconditional_etb_tapped(is_land: bool, oracle_text: &str) -> bool {
+    if !is_land {
+        return false;
+    }
+    let norm = oracle_text.to_ascii_lowercase();
+    (norm.contains("enters tapped") || norm.contains("enters the battlefield tapped"))
+        && !norm.contains("unless")
+        && !norm.contains("you may pay")
+}
+
+fn mana_production_from_blueprint(bp: &CardBlueprint) -> (u32, Vec<Color>) {
+    let mut best_amount = 0u32;
+    let mut colors = Vec::new();
+    for ab in &bp.activated {
+        if ab.tap_requirement != TapRequirement::Tap {
+            continue;
+        }
+        match &ab.effect {
+            EffectNode::AddMana { colors: cs } => {
+                best_amount = best_amount.max(1);
+                for &c in cs {
+                    if !colors.contains(&c) {
+                        colors.push(c);
+                    }
+                }
+            }
+            EffectNode::AddColorlessMana { amount } => {
+                best_amount = best_amount.max(*amount);
+            }
+            _ => {}
+        }
+    }
+    if best_amount == 0 && bp.type_line.is_land() {
+        let lower_subs: Vec<String> = bp
+            .type_line
+            .subtypes
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
+        for (sub, col) in [
+            ("plains", Color::White),
+            ("island", Color::Blue),
+            ("swamp", Color::Black),
+            ("mountain", Color::Red),
+            ("forest", Color::Green),
+        ] {
+            if lower_subs.iter().any(|s| s == sub) {
+                best_amount = 1;
+                if !colors.contains(&col) {
+                    colors.push(col);
+                }
+            }
+        }
+        if best_amount == 0 {
+            let norm = bp.oracle_text.to_ascii_lowercase();
+            if norm.contains("{t}: add") {
+                best_amount = 1;
+                for (tok, col) in [
+                    ("{w}", Color::White),
+                    ("{u}", Color::Blue),
+                    ("{b}", Color::Black),
+                    ("{r}", Color::Red),
+                    ("{g}", Color::Green),
+                ] {
+                    if norm.contains(tok) && !colors.contains(&col) {
+                        colors.push(col);
+                    }
+                }
+            }
+        }
+    }
+    (best_amount, colors)
+}
+
+fn spec_from_blueprint(bp: &CardBlueprint) -> ResolvedCardSpec {
+    let card_types: BTreeSet<CardType> = bp.type_line.types.iter().copied().collect();
+    let is_land = card_types.contains(&CardType::Land);
+    let (power, toughness) = bp.power_toughness.unwrap_or((0, 0));
+
+    let mut keywords = Vec::new();
+    let mut keyword_names = BTreeSet::new();
+    let mut ext_keywords = ExtendedCombatKeywords::NONE;
+    for kw_str in &bp.keywords {
+        let key = normalize_keyword_key(kw_str);
+        if !key.is_empty() {
+            let _ = keyword_names.insert(key.clone());
+        }
+        if let Some(kw) = keyword_from_name(kw_str)
+            && !keywords.contains(&kw)
+        {
+            keywords.push(kw);
+        }
+        if key == "doublestrike" {
+            ext_keywords = ext_keywords.union(ExtendedCombatKeywords::DOUBLE_STRIKE);
+        } else if key == "indestructible" {
+            ext_keywords = ext_keywords.union(ExtendedCombatKeywords::INDESTRUCTIBLE);
+        }
+    }
+
+    let subtypes: BTreeSet<String> = bp
+        .type_line
+        .subtypes
+        .iter()
+        .map(|s| s.to_ascii_uppercase())
+        .collect();
+    let (mana_produced, produced_colors) = mana_production_from_blueprint(bp);
+    let enters_tapped = is_unconditional_etb_tapped(is_land, &bp.oracle_text);
+
+    ResolvedCardSpec {
+        card_types,
+        power,
+        toughness,
+        oracle_text: bp.oracle_text.clone(),
+        keywords,
+        keyword_names,
+        ext_keywords,
+        subtypes,
+        mana_value: bp.mana_cost.mana_value(),
+        mana_produced,
+        produced_colors,
+        enters_tapped,
+    }
+}
+
+fn spec_from_staple(s: &StapleCardSpec) -> ResolvedCardSpec {
+    let mut keyword_names = BTreeSet::new();
+    for &kw in s.keywords {
+        let key = match kw {
+            KeywordAbility::Flying => "flying",
+            KeywordAbility::Reach => "reach",
+            KeywordAbility::FirstStrike => "firststrike",
+            KeywordAbility::Trample => "trample",
+            KeywordAbility::Deathtouch => "deathtouch",
+            KeywordAbility::Lifelink => "lifelink",
+            KeywordAbility::Vigilance => "vigilance",
+            KeywordAbility::Haste => "haste",
+            KeywordAbility::Defender => "defender",
+            KeywordAbility::Menace => "menace",
+        };
+        let _ = keyword_names.insert(key.to_owned());
+    }
+    let norm = s.name;
+    let mut card_types = BTreeSet::new();
+    if s.is_creature {
+        let _ = card_types.insert(CardType::Creature);
+    }
+    if is_basic_or_mana_land(norm) {
+        let _ = card_types.insert(CardType::Land);
+    }
+    if matches!(
+        norm,
+        "memnite"
+            | "ornithopter"
+            | "sol ring"
+            | "arcane signet"
+            | "anvilwrought raptor"
+            | "darksteel myr"
+    ) {
+        let _ = card_types.insert(CardType::Artifact);
+    }
+    if matches!(
+        norm,
+        "lightning bolt"
+            | "shock"
+            | "giant growth"
+            | "healing salve"
+            | "murder"
+            | "doom blade"
+            | "ancestral recall"
+            | "swords to plowshares"
+            | "path to exile"
+            | "unsummon"
+            | "dark ritual"
+    ) {
+        let _ = card_types.insert(CardType::Instant);
+    }
+    if matches!(
+        norm,
+        "flame slash" | "wrath of god" | "day of judgment" | "damnation" | "divination"
+    ) || (s.is_instant_or_sorcery && !card_types.contains(&CardType::Instant))
+    {
+        let _ = card_types.insert(CardType::Sorcery);
+    }
+    let mut produced_colors = Vec::new();
+    match norm {
+        "plains" => produced_colors.push(Color::White),
+        "island" => produced_colors.push(Color::Blue),
+        "swamp" => produced_colors.push(Color::Black),
+        "mountain" => produced_colors.push(Color::Red),
+        "forest" => produced_colors.push(Color::Green),
+        _ => {}
+    }
+    let subtypes = staple_subtypes_for(norm)
+        .iter()
+        .map(|&st| st.to_owned())
+        .collect();
+    let ext_keywords = if norm == "darksteel myr" {
+        let _ = keyword_names.insert("indestructible".to_owned());
+        ExtendedCombatKeywords::INDESTRUCTIBLE
+    } else {
+        ExtendedCombatKeywords::NONE
+    };
+    ResolvedCardSpec {
+        card_types,
+        power: s.power,
+        toughness: s.toughness,
+        oracle_text: s.oracle_text.to_owned(),
+        keywords: s.keywords.to_vec(),
+        keyword_names,
+        ext_keywords,
+        subtypes,
+        mana_value: staple_mana_value(norm).unwrap_or(0),
+        mana_produced: staple_mana_produced(norm),
+        produced_colors,
+        enters_tapped: false,
+    }
+}
+
+fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
+    static INDEX: OnceLock<BTreeMap<String, ResolvedCardSpec>> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut map = BTreeMap::new();
+        let registry = full_builtin_card_registry();
+        for bp in registry.all() {
+            let key = bp.name.trim().to_ascii_lowercase();
+            let spec = spec_from_blueprint(bp);
+            let _ = map.insert(key.clone(), spec);
+            if let Some((front, _)) = key.split_once(" // ") {
+                let front_key = front.trim().to_owned();
+                let _ = map
+                    .entry(front_key)
+                    .or_insert_with(|| spec_from_blueprint(bp));
+            }
+        }
+        // Merge STAPLE_CARDS additively: insert absent cards and backfill empty fields
+        // on compact conformance-registry entries (which omit oracle_text/keywords/subtypes).
+        for s in STAPLE_CARDS {
+            let key = s.name.trim().to_ascii_lowercase();
+            let fallback = spec_from_staple(s);
+            if let Some(existing) = map.get_mut(&key) {
+                if existing.oracle_text.is_empty() && !fallback.oracle_text.is_empty() {
+                    existing.oracle_text = fallback.oracle_text;
+                }
+                for kw in fallback.keywords {
+                    if !existing.keywords.contains(&kw) {
+                        existing.keywords.push(kw);
+                    }
+                }
+                existing.keyword_names.extend(fallback.keyword_names);
+                existing.ext_keywords = existing.ext_keywords.union(fallback.ext_keywords);
+                existing.subtypes.extend(fallback.subtypes);
+                existing.card_types.extend(fallback.card_types);
+                if existing.mana_produced == 0 && fallback.mana_produced > 0 {
+                    existing.mana_produced = fallback.mana_produced;
+                }
+                for c in fallback.produced_colors {
+                    if !existing.produced_colors.contains(&c) {
+                        existing.produced_colors.push(c);
+                    }
+                }
+                if existing.mana_value == 0 && fallback.mana_value > 0 {
+                    existing.mana_value = fallback.mana_value;
+                }
+            } else {
+                let _ = map.insert(key, fallback);
+            }
+        }
+        map
+    })
+}
+
+/// Returns the number of normalized card keys indexed from the built-in catalog and staple fallback.
+#[must_use]
+pub fn builtin_catalog_card_count() -> usize {
+    builtin_card_index().len()
+}
+
+fn lookup_card(name: &str) -> Option<&'static ResolvedCardSpec> {
+    let norm = strip_card_tag(name).trim().to_ascii_lowercase();
+    builtin_card_index().get(&norm)
+}
+
+fn card_mana_value(name: &str) -> Option<u32> {
+    lookup_card(name)
+        .map(|c| c.mana_value)
+        .or_else(|| staple_mana_value(name))
+}
+
+fn card_mana_produced(name: &str) -> u32 {
+    lookup_card(name).map_or_else(|| staple_mana_produced(name), |c| c.mana_produced)
+}
+
+fn color_to_mana_unit(c: Color) -> ManaUnit {
+    ManaUnit::Colored(c)
+}
+
+fn parse_mana_unit_token(raw: &str) -> Option<ManaUnit> {
+    match raw
+        .trim()
+        .trim_matches(|c| c == '{' || c == '}')
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "W" => Some(ManaUnit::Colored(Color::White)),
+        "U" => Some(ManaUnit::Colored(Color::Blue)),
+        "B" => Some(ManaUnit::Colored(Color::Black)),
+        "R" => Some(ManaUnit::Colored(Color::Red)),
+        "G" => Some(ManaUnit::Colored(Color::Green)),
+        "C" => Some(ManaUnit::Colorless),
+        _ => None,
+    }
+}
+
+fn mana_pool_matching(pool: &ManaPool, colors: &str) -> u32 {
+    let trimmed = colors.trim().to_ascii_uppercase();
+    if trimmed.is_empty() || trimmed == "*" {
+        return pool
+            .white
+            .saturating_add(pool.blue)
+            .saturating_add(pool.black)
+            .saturating_add(pool.red)
+            .saturating_add(pool.green)
+            .saturating_add(pool.colorless);
+    }
+    let mut seen = [false; 6];
+    let mut total = 0u32;
+    for ch in trimmed.chars() {
+        let (idx, val) = match ch {
+            'W' => (0, pool.white),
+            'U' => (1, pool.blue),
+            'B' => (2, pool.black),
+            'R' => (3, pool.red),
+            'G' => (4, pool.green),
+            'C' => (5, pool.colorless),
+            _ => continue,
+        };
+        if !seen[idx] {
+            seen[idx] = true;
+            total = total.saturating_add(val);
+        }
+    }
+    total
+}
+
 fn known_corpus_cards() -> &'static BTreeSet<String> {
     static KNOWN: OnceLock<BTreeSet<String>> = OnceLock::new();
     KNOWN.get_or_init(default_known_card_names)
@@ -1005,11 +1416,6 @@ fn known_corpus_cards() -> &'static BTreeSet<String> {
 
 fn strip_card_tag(name: &str) -> &str {
     name.split_once('@').map_or(name, |(base, _)| base)
-}
-
-fn lookup_staple(name: &str) -> Option<&'static StapleCardSpec> {
-    let norm = strip_card_tag(name).trim().to_ascii_lowercase();
-    STAPLE_CARDS.iter().find(|c| c.name == norm)
 }
 
 fn is_basic_or_mana_land(name: &str) -> bool {
@@ -1249,84 +1655,53 @@ fn eval_int_expr(raw: &str, vars: &BTreeMap<String, i32>) -> Option<i32> {
     Some(total)
 }
 
-fn parse_keyword_ability_expr(raw: &str) -> Option<KeywordAbility> {
+fn parse_ability_assert_key(raw: &str) -> Option<String> {
     let norm = raw.trim();
-    let key = norm
+    let stripped = norm
         .strip_suffix(".getInstance()")
-        .unwrap_or(norm)
-        .rsplit('.')
-        .next()
+        .or_else(|| norm.strip_suffix(".class"))
         .unwrap_or(norm);
+    let key = stripped.rsplit('.').next().unwrap_or(stripped);
     match key {
-        "FlyingAbility" => Some(KeywordAbility::Flying),
-        "ReachAbility" => Some(KeywordAbility::Reach),
-        "FirstStrikeAbility" => Some(KeywordAbility::FirstStrike),
-        "TrampleAbility" => Some(KeywordAbility::Trample),
-        "DeathtouchAbility" => Some(KeywordAbility::Deathtouch),
-        "LifelinkAbility" => Some(KeywordAbility::Lifelink),
-        "VigilanceAbility" => Some(KeywordAbility::Vigilance),
-        "HasteAbility" => Some(KeywordAbility::Haste),
-        "DefenderAbility" => Some(KeywordAbility::Defender),
-        "MenaceAbility" => Some(KeywordAbility::Menace),
+        "FlyingAbility" => Some("flying".to_owned()),
+        "ReachAbility" => Some("reach".to_owned()),
+        "FirstStrikeAbility" => Some("firststrike".to_owned()),
+        "DoubleStrikeAbility" => Some("doublestrike".to_owned()),
+        "TrampleAbility" => Some("trample".to_owned()),
+        "DeathtouchAbility" => Some("deathtouch".to_owned()),
+        "LifelinkAbility" => Some("lifelink".to_owned()),
+        "VigilanceAbility" => Some("vigilance".to_owned()),
+        "HasteAbility" => Some("haste".to_owned()),
+        "DefenderAbility" => Some("defender".to_owned()),
+        "MenaceAbility" => Some("menace".to_owned()),
+        "IndestructibleAbility" => Some("indestructible".to_owned()),
+        "HexproofAbility" => Some("hexproof".to_owned()),
+        "FlashAbility" => Some("flash".to_owned()),
+        "ShroudAbility" => Some("shroud".to_owned()),
         _ => None,
     }
 }
 
-fn staple_has_card_type(name: &str, card_type: &str) -> Option<bool> {
-    let spec = lookup_staple(name)?;
+fn card_has_card_type(name: &str, card_type: &str) -> Option<bool> {
+    let spec = lookup_card(name)?;
     let norm_ty = card_type
         .trim()
         .trim_start_matches("CardType.")
         .to_ascii_uppercase();
-    let norm_name = strip_card_tag(name).trim().to_ascii_lowercase();
-    let is_land = is_basic_or_mana_land(&norm_name);
-    let is_artifact = matches!(
-        norm_name.as_str(),
-        "memnite"
-            | "ornithopter"
-            | "sol ring"
-            | "arcane signet"
-            | "anvilwrought raptor"
-            | "darksteel myr"
-    );
-    let is_instant = matches!(
-        norm_name.as_str(),
-        "lightning bolt"
-            | "shock"
-            | "giant growth"
-            | "healing salve"
-            | "murder"
-            | "doom blade"
-            | "ancestral recall"
-            | "swords to plowshares"
-            | "path to exile"
-            | "unsummon"
-            | "dark ritual"
-    );
-    let is_sorcery = matches!(
-        norm_name.as_str(),
-        "flame slash" | "wrath of god" | "day of judgment" | "damnation" | "divination"
-    );
     let matched = match norm_ty.as_str() {
-        "CREATURE" => spec.is_creature,
-        "LAND" => is_land,
-        "ARTIFACT" => is_artifact,
-        "INSTANT" => is_instant,
-        "SORCERY" => is_sorcery,
-        "ENCHANTMENT" => false,
+        "CREATURE" => spec.card_types.contains(&CardType::Creature),
+        "LAND" => spec.card_types.contains(&CardType::Land),
+        "ARTIFACT" => spec.card_types.contains(&CardType::Artifact),
+        "INSTANT" => spec.card_types.contains(&CardType::Instant),
+        "SORCERY" => spec.card_types.contains(&CardType::Sorcery),
+        "ENCHANTMENT" => spec.card_types.contains(&CardType::Enchantment),
         _ => return None,
     };
     Some(matched)
 }
 
-fn staple_has_subtype(name: &str, subtype: &str) -> Option<bool> {
-    let _ = lookup_staple(name)?;
-    let norm_sub = subtype
-        .trim()
-        .trim_start_matches("SubType.")
-        .to_ascii_uppercase();
-    let norm_name = strip_card_tag(name).trim().to_ascii_lowercase();
-    let subs: &[&str] = match norm_name.as_str() {
+fn staple_subtypes_for(norm_name: &str) -> &'static [&'static str] {
+    match norm_name {
         "plains" => &["PLAINS"],
         "island" => &["ISLAND"],
         "swamp" => &["SWAMP"],
@@ -1365,8 +1740,16 @@ fn staple_has_subtype(name: &str, subtype: &str) -> Option<bool> {
         "nessian asp" => &["SNAKE"],
         "igneous cur" => &["ELEMENTAL", "DOG"],
         _ => &[],
-    };
-    Some(subs.iter().any(|&s| s == norm_sub))
+    }
+}
+
+fn card_has_subtype(name: &str, subtype: &str) -> Option<bool> {
+    let spec = lookup_card(name)?;
+    let norm_sub = subtype
+        .trim()
+        .trim_start_matches("SubType.")
+        .to_ascii_uppercase();
+    Some(spec.subtypes.contains(&norm_sub))
 }
 
 fn parse_bool(raw: &str) -> Option<bool> {
@@ -2402,6 +2785,128 @@ fn parse_method_to_ir(
                 // Arbitrary Java lambdas are honestly rejected (never executed or stubbed).
                 return Err("unsupported_run_code".to_owned());
             }
+            "checkGraveyardCount" => match args.len() {
+                5 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkGraveyardCount".to_owned())?;
+                    let expected = eval_int_expr(&args[4], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkGraveyardCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertGraveyardCount {
+                        player,
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                6 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkGraveyardCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[4], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkGraveyardCount".to_owned())?;
+                    let expected = eval_int_expr(&args[5], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkGraveyardCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertGraveyardCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:checkGraveyardCount/{n}")),
+            },
+            "checkLife" => {
+                if args.len() != 5 {
+                    return Err(format!("bad_arity:checkLife/{}", args.len()));
+                }
+                let player =
+                    ExecSeat::parse(&args[3]).ok_or_else(|| "bad_player:checkLife".to_owned())?;
+                let expected = eval_int_expr(&args[4], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkLife".to_owned())?;
+                ops.push(LiveExecIrOp::AssertLife { player, expected });
+            }
+            "checkPermanentCounters" => {
+                if args.len() != 7 {
+                    return Err(format!("bad_arity:checkPermanentCounters/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkPermanentCounters".to_owned())?;
+                let card_name = resolve_arg_str(&args[4], &string_vars)
+                    .ok_or_else(|| "dynamic_card:checkPermanentCounters".to_owned())?;
+                let counter_type = args[5].trim().to_owned();
+                let expected = eval_int_expr(&args[6], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkPermanentCounters".to_owned())?;
+                ops.push(LiveExecIrOp::AssertCounterCount {
+                    player: Some(player),
+                    card_name,
+                    counter_type,
+                    expected: u32::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
+            "assertNotSubtype" => match args.len() {
+                2 => {
+                    let card_name = resolve_arg_str(&args[0], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertNotSubtype".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertSubtype {
+                        player: None,
+                        card_name,
+                        subtype: args[1].trim().to_owned(),
+                        expected: false,
+                    });
+                }
+                3 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertNotSubtype".to_owned())?;
+                    let card_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertNotSubtype".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertSubtype {
+                        player: Some(player),
+                        card_name,
+                        subtype: args[2].trim().to_owned(),
+                        expected: false,
+                    });
+                }
+                n => return Err(format!("bad_arity:assertNotSubtype/{n}")),
+            },
+            "checkAbility" => {
+                if args.len() != 7 {
+                    return Err(format!("bad_arity:checkAbility/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkAbility".to_owned())?;
+                let card_name = resolve_arg_str(&args[4], &string_vars)
+                    .ok_or_else(|| "dynamic_card:checkAbility".to_owned())?;
+                let ability_expr = args[5].trim().to_owned();
+                let expected =
+                    parse_bool(&args[6]).ok_or_else(|| "dynamic_bool:checkAbility".to_owned())?;
+                ops.push(LiveExecIrOp::AssertAbility {
+                    player,
+                    card_name,
+                    ability_expr,
+                    expected,
+                });
+            }
+            "checkManaPool" => {
+                if args.len() != 6 {
+                    return Err(format!("bad_arity:checkManaPool/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkManaPool".to_owned())?;
+                let colors = resolve_arg_str(&args[4], &string_vars)
+                    .ok_or_else(|| "dynamic_color:checkManaPool".to_owned())?;
+                let expected = eval_int_expr(&args[5], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkManaPool".to_owned())?;
+                ops.push(LiveExecIrOp::CheckManaPool {
+                    player,
+                    colors,
+                    expected: u32::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
+            "concede" => {
+                if args.len() != 3 {
+                    return Err(format!("bad_arity:concede/{}", args.len()));
+                }
+                let player =
+                    ExecSeat::parse(&args[2]).ok_or_else(|| "bad_player:concede".to_owned())?;
+                ops.push(LiveExecIrOp::Concede { player });
+            }
             "assertCounterCount" => match args.len() {
                 3 => {
                     let card_name = resolve_arg_str(&args[0], &string_vars)
@@ -2547,6 +3052,7 @@ fn resolve_pending_combat(
     pending_attacks: &[(u32, PlayerId, String, PlayerId)],
     pending_blocks: &BTreeMap<(u32, String), Vec<(PlayerId, String)>>,
     obj_keywords: &BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_ext_keywords: &BTreeMap<ObjectId, ExtendedCombatKeywords>,
     state: &mut GameState,
 ) -> Option<LiveExecTestResult> {
     let mut assignments = Vec::new();
@@ -2600,7 +3106,10 @@ fn resolve_pending_combat(
                                 commander_status: CommanderStatus::Standard,
                                 keywords: obj_keywords.get(&bid).cloned().unwrap_or_default(),
                             },
-                            ExtendedCombatKeywords::NONE,
+                            obj_ext_keywords
+                                .get(&bid)
+                                .copied()
+                                .unwrap_or(ExtendedCombatKeywords::NONE),
                         ),
                     );
                 }
@@ -2620,7 +3129,10 @@ fn resolve_pending_combat(
                     commander_status: CommanderStatus::Standard,
                     keywords: obj_keywords.get(&aid).cloned().unwrap_or_default(),
                 },
-                ExtendedCombatKeywords::NONE,
+                obj_ext_keywords
+                    .get(&aid)
+                    .copied()
+                    .unwrap_or(ExtendedCombatKeywords::NONE),
             ),
         );
         assignments.push(OrderedMultiBlockAssignment {
@@ -2699,6 +3211,7 @@ pub fn execute_single_java_test_with_consts(
                 | LiveExecIrOp::AssertAttachedTo { .. }
                 | LiveExecIrOp::CheckStackSize { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
+                | LiveExecIrOp::CheckManaPool { .. }
         )
     });
     if !has_assertion {
@@ -2738,6 +3251,8 @@ pub fn execute_single_java_test_with_consts(
     let mut obj_names: BTreeMap<ObjectId, String> = BTreeMap::new();
     let mut obj_owners: BTreeMap<ObjectId, PlayerId> = BTreeMap::new();
     let mut obj_keywords: BTreeMap<ObjectId, BTreeSet<KeywordAbility>> = BTreeMap::new();
+    let mut obj_keyword_names: BTreeMap<ObjectId, BTreeSet<String>> = BTreeMap::new();
+    let mut obj_ext_keywords: BTreeMap<ObjectId, ExtendedCombatKeywords> = BTreeMap::new();
     let mut skip_init_shuffling: bool;
     let mut choice_queue: BTreeMap<PlayerId, VecDeque<String>> = BTreeMap::new();
     let mut target_queue: BTreeMap<PlayerId, VecDeque<String>> = BTreeMap::new();
@@ -2797,7 +3312,7 @@ pub fn execute_single_java_test_with_consts(
                 } else {
                     Some(pid)
                 };
-                let spec = lookup_staple(card_name);
+                let spec = lookup_card(card_name);
                 for _ in 0..*count {
                     let oid = ObjectId(next_oid);
                     next_oid = next_oid.saturating_add(1);
@@ -2805,11 +3320,13 @@ pub fn execute_single_java_test_with_consts(
                     let _ = obj_owners.insert(oid, pid);
                     if let Some(s) = spec {
                         let _ = obj_keywords.insert(oid, s.keywords.iter().copied().collect());
+                        let _ = obj_keyword_names.insert(oid, s.keyword_names.clone());
+                        let _ = obj_ext_keywords.insert(oid, s.ext_keywords);
                     }
                     ensure_zone(&mut state, *zone, owner_opt).push_top(oid);
                     if *zone == ZoneKind::Battlefield {
                         let (is_c, pow, tough) =
-                            spec.map_or((false, 0, 0), |s| (s.is_creature, s.power, s.toughness));
+                            spec.map_or((false, 0, 0), |s| (s.is_creature(), s.power, s.toughness));
                         let _ = state.permanents.insert(
                             oid,
                             PermanentState {
@@ -2845,7 +3362,7 @@ pub fn execute_single_java_test_with_consts(
                 target_card,
                 ..
             } => {
-                let Some(spec) = lookup_staple(card_name) else {
+                let Some(spec) = lookup_card(card_name) else {
                     let norm_base = strip_card_tag(card_name).trim().to_ascii_lowercase();
                     let tag = if known_corpus_cards().contains(&norm_base) {
                         format!("unmodeled_known_card:{norm_base}")
@@ -2888,7 +3405,7 @@ pub fn execute_single_java_test_with_consts(
                     let _ = h.remove(oid);
                 }
 
-                if spec.is_instant_or_sorcery {
+                if spec.is_instant_or_sorcery() {
                     let target_perm = eff_target_card.as_deref().and_then(|nm| {
                         find_perm_by_name(&state, opp, nm)
                             .or_else(|| find_perm_by_name(&state, controller, nm))
@@ -2912,7 +3429,7 @@ pub fn execute_single_java_test_with_consts(
                         |oid| IrTargetRef::Permanent(oid.0),
                     );
                     let (_rep, receipt) =
-                        execute_oracle_text_ir(spec.oracle_text, &mut ir_ctx, ir_target);
+                        execute_oracle_text_ir(&spec.oracle_text, &mut ir_ctx, ir_target);
                     for ev in &receipt.events {
                         match ev {
                             IrExecutionEvent::Damaged { amount, target } => match target {
@@ -2953,7 +3470,7 @@ pub fn execute_single_java_test_with_consts(
                                 if let Some(unknown) = state
                                     .permanents
                                     .values()
-                                    .find(|p| lookup_staple(p.card_def_id.as_str()).is_none())
+                                    .find(|p| lookup_card(p.card_def_id.as_str()).is_none())
                                 {
                                     return unsupported_result(
                                         file_label,
@@ -2984,7 +3501,7 @@ pub fn execute_single_java_test_with_consts(
                                 if let Some(unknown) = state
                                     .permanents
                                     .values()
-                                    .find(|p| lookup_staple(p.card_def_id.as_str()).is_none())
+                                    .find(|p| lookup_card(p.card_def_id.as_str()).is_none())
                                 {
                                     return unsupported_result(
                                         file_label,
@@ -3027,6 +3544,13 @@ pub fn execute_single_java_test_with_consts(
                                 let gained = u32::try_from(symbols.len()).unwrap_or(0);
                                 let entry = mana_pool.entry(controller).or_insert(0);
                                 *entry = entry.saturating_add(gained);
+                                if let Some(ps) = state.players.get_mut(&controller) {
+                                    for sym in symbols {
+                                        let unit = parse_mana_unit_token(sym)
+                                            .unwrap_or(ManaUnit::Colorless);
+                                        ps.mana_pool.add(unit, 1);
+                                    }
+                                }
                             }
                             IrExecutionEvent::ModifiedPt {
                                 power_delta,
@@ -3073,6 +3597,8 @@ pub fn execute_single_java_test_with_consts(
                         let _ = obj_names.insert(id, card_name.clone());
                         let _ = obj_owners.insert(id, controller);
                         let _ = obj_keywords.insert(id, spec.keywords.iter().copied().collect());
+                        let _ = obj_keyword_names.insert(id, spec.keyword_names.clone());
+                        let _ = obj_ext_keywords.insert(id, spec.ext_keywords);
                         id
                     });
                     ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller)).push_top(oid);
@@ -3083,12 +3609,16 @@ pub fn execute_single_java_test_with_consts(
                             card_def_id: CardDefId::new(card_name),
                             controller,
                             owner: controller,
-                            tapped_state: TapState::Untapped,
+                            tapped_state: if spec.enters_tapped {
+                                TapState::Tapped
+                            } else {
+                                TapState::Untapped
+                            },
                             counters: BTreeMap::new(),
                             power: spec.power,
                             toughness: spec.toughness,
                             marked_damage: 0,
-                            is_creature: spec.is_creature,
+                            is_creature: spec.is_creature(),
                         },
                     );
                 }
@@ -3160,12 +3690,15 @@ pub fn execute_single_java_test_with_consts(
                             .is_some_and(|nm| nm.to_ascii_lowercase() == norm)
                     })
                 });
+                let land_spec = lookup_card(card_name);
                 let oid = if let Some(existing) = from_hand {
                     if let Some(h) = state.zones.get_mut(&hand_id) {
                         let _ = h.remove(existing);
                     }
                     existing
-                } else if is_basic_or_mana_land(card_name) {
+                } else if is_basic_or_mana_land(card_name)
+                    || land_spec.is_some_and(ResolvedCardSpec::is_land)
+                {
                     let id = ObjectId(next_oid);
                     next_oid = next_oid.saturating_add(1);
                     let _ = obj_names.insert(id, card_name.clone());
@@ -3182,6 +3715,11 @@ pub fn execute_single_java_test_with_consts(
                         ops_executed,
                     );
                 };
+                if let Some(s) = land_spec {
+                    let _ = obj_keywords.insert(oid, s.keywords.iter().copied().collect());
+                    let _ = obj_keyword_names.insert(oid, s.keyword_names.clone());
+                    let _ = obj_ext_keywords.insert(oid, s.ext_keywords);
+                }
                 ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid)).push_top(oid);
                 let _ = state.permanents.insert(
                     oid,
@@ -3190,7 +3728,11 @@ pub fn execute_single_java_test_with_consts(
                         card_def_id: CardDefId::new(card_name),
                         controller: pid,
                         owner: pid,
-                        tapped_state: TapState::Untapped,
+                        tapped_state: if land_spec.is_some_and(|s| s.enters_tapped) {
+                            TapState::Tapped
+                        } else {
+                            TapState::Untapped
+                        },
                         counters: BTreeMap::new(),
                         power: 0,
                         toughness: 0,
@@ -3214,9 +3756,9 @@ pub fn execute_single_java_test_with_consts(
                             && p.tapped_state == TapState::Untapped
                             && (p.card_def_id.as_str().to_ascii_lowercase() == norm
                                 || norm.contains("{t}")
-                                    && staple_mana_produced(p.card_def_id.as_str()) > 0
+                                    && card_mana_produced(p.card_def_id.as_str()) > 0
                                 || norm.contains("add")
-                                    && staple_mana_produced(p.card_def_id.as_str()) > 0)
+                                    && card_mana_produced(p.card_def_id.as_str()) > 0)
                     })
                     .map(|p| p.object_id)
                 else {
@@ -3228,15 +3770,33 @@ pub fn execute_single_java_test_with_consts(
                     );
                 };
                 ops_executed += 1;
+                let source_spec = state
+                    .permanents
+                    .get(&oid)
+                    .and_then(|p| lookup_card(p.card_def_id.as_str()));
                 let produced = state
                     .permanents
                     .get(&oid)
-                    .map_or(1, |p| staple_mana_produced(p.card_def_id.as_str()).max(1));
+                    .map_or(1, |p| card_mana_produced(p.card_def_id.as_str()).max(1));
+                let explicit_unit = ["{w}", "{u}", "{b}", "{r}", "{g}", "{c}"]
+                    .into_iter()
+                    .find(|tok| norm.contains(tok))
+                    .and_then(parse_mana_unit_token);
+                let added_unit = explicit_unit
+                    .or_else(|| {
+                        source_spec
+                            .and_then(|s| s.produced_colors.first().copied())
+                            .map(color_to_mana_unit)
+                    })
+                    .unwrap_or(ManaUnit::Colorless);
                 if let Some(perm) = state.permanents.get_mut(&oid) {
                     perm.tapped_state = TapState::Tapped;
                 }
                 let entry = mana_pool.entry(pid).or_insert(0);
                 *entry = entry.saturating_add(produced);
+                if let Some(ps) = state.players.get_mut(&pid) {
+                    ps.mana_pool.add(added_unit, produced);
+                }
             }
             LiveExecIrOp::CheckPlayableAbility {
                 player,
@@ -3249,7 +3809,7 @@ pub fn execute_single_java_test_with_consts(
                     .strip_prefix("Cast ")
                     .unwrap_or(ability_text)
                     .trim();
-                let Some(mv) = staple_mana_value(card_query) else {
+                let Some(mv) = card_mana_value(card_query) else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -3275,7 +3835,7 @@ pub fn execute_single_java_test_with_consts(
                     .permanents
                     .values()
                     .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
-                    .map(|p| staple_mana_produced(p.card_def_id.as_str()))
+                    .map(|p| card_mana_produced(p.card_def_id.as_str()))
                     .sum();
                 let avail_mana = mana_pool
                     .get(&pid)
@@ -3306,6 +3866,22 @@ pub fn execute_single_java_test_with_consts(
                         ops_executed,
                     );
                 };
+                if !combat_resolved
+                    && !pending_attacks.is_empty()
+                    && let Some(err_res) = resolve_pending_combat(
+                        file_label,
+                        test_id,
+                        ops_executed,
+                        &pending_attacks,
+                        &pending_blocks,
+                        &obj_keywords,
+                        &obj_ext_keywords,
+                        &mut state,
+                    )
+                {
+                    return err_res;
+                }
+                combat_resolved = true;
                 assertions_checked += 1;
                 let norm = card_name.to_ascii_lowercase();
                 let actual = state
@@ -3342,6 +3918,7 @@ pub fn execute_single_java_test_with_consts(
                         &pending_attacks,
                         &pending_blocks,
                         &obj_keywords,
+                        &obj_ext_keywords,
                         &mut state,
                     )
                 {
@@ -3374,7 +3951,7 @@ pub fn execute_single_java_test_with_consts(
                 ability_expr,
                 expected,
             } => {
-                let Some(kw) = parse_keyword_ability_expr(ability_expr) else {
+                let Some(ability_key) = parse_ability_assert_key(ability_expr) else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -3382,7 +3959,7 @@ pub fn execute_single_java_test_with_consts(
                         ops_executed,
                     );
                 };
-                if lookup_staple(card_name).is_none() {
+                if lookup_card(card_name).is_none() {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -3395,7 +3972,11 @@ pub fn execute_single_java_test_with_consts(
                 }
                 assertions_checked += 1;
                 let actual = find_perm_by_name(&state, player.to_player_id(), card_name)
-                    .is_some_and(|oid| obj_keywords.get(&oid).is_some_and(|kws| kws.contains(&kw)));
+                    .is_some_and(|oid| {
+                        obj_keyword_names
+                            .get(&oid)
+                            .is_some_and(|kws| kws.contains(&ability_key))
+                    });
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -3411,7 +3992,7 @@ pub fn execute_single_java_test_with_consts(
                 card_type,
                 expected,
             } => {
-                let Some(actual) = staple_has_card_type(card_name, card_type) else {
+                let Some(actual) = card_has_card_type(card_name, card_type) else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -3572,6 +4153,7 @@ pub fn execute_single_java_test_with_consts(
                         &pending_attacks,
                         &pending_blocks,
                         &obj_keywords,
+                        &obj_ext_keywords,
                         &mut state,
                     )
                 {
@@ -3597,7 +4179,7 @@ pub fn execute_single_java_test_with_consts(
                 subtype,
                 expected,
             } => {
-                let Some(actual) = staple_has_subtype(card_name, subtype) else {
+                let Some(actual) = card_has_subtype(card_name, subtype) else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -3632,6 +4214,70 @@ pub fn execute_single_java_test_with_consts(
                         expected: expected.to_string(),
                         actual: actual.to_string(),
                     });
+                }
+            }
+            LiveExecIrOp::CheckManaPool {
+                player,
+                colors,
+                expected,
+            } => {
+                if !combat_resolved
+                    && !pending_attacks.is_empty()
+                    && let Some(err_res) = resolve_pending_combat(
+                        file_label,
+                        test_id,
+                        ops_executed,
+                        &pending_attacks,
+                        &pending_blocks,
+                        &obj_keywords,
+                        &obj_ext_keywords,
+                        &mut state,
+                    )
+                {
+                    return err_res;
+                }
+                combat_resolved = true;
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let actual = state
+                    .players
+                    .get(&pid)
+                    .map_or(0, |ps| mana_pool_matching(&ps.mana_pool, colors));
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "checkManaPool".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::Concede { player } => {
+                ops_executed += 1;
+                let pid = player.to_player_id();
+                if let Some(ps) = state.players.get_mut(&pid) {
+                    ps.status = PlayerStatus::Lost(LossReason::Conceded);
+                    ps.mana_pool.empty_on_step_end();
+                }
+                let _ = mana_pool.insert(pid, 0);
+                // CR 800.4a: remove conceded player's permanents from the battlefield.
+                let departing: Vec<ObjectId> = state
+                    .permanents
+                    .values()
+                    .filter(|p| p.owner == pid || p.controller == pid)
+                    .map(|p| p.object_id)
+                    .collect();
+                let bf_id = zone_key(ZoneKind::Battlefield, None);
+                for oid in departing {
+                    let _ = state.permanents.remove(&oid);
+                    if let Some(bf) = state.zones.get_mut(&bf_id) {
+                        let _ = bf.remove(oid);
+                    }
+                    let owner = obj_owners.get(&oid).copied().unwrap_or(pid);
+                    let owner_bf = zone_key(ZoneKind::Battlefield, Some(owner));
+                    if let Some(obf) = state.zones.get_mut(&owner_bf) {
+                        let _ = obf.remove(oid);
+                    }
                 }
             }
             LiveExecIrOp::ActivateAbility {
@@ -3705,6 +4351,7 @@ pub fn execute_single_java_test_with_consts(
                         &pending_attacks,
                         &pending_blocks,
                         &obj_keywords,
+                        &obj_ext_keywords,
                         &mut state,
                     )
                 {
@@ -3797,7 +4444,7 @@ pub fn execute_single_java_test_with_consts(
                         expected_power,
                         expected_toughness,
                     } => {
-                        if lookup_staple(card_name).is_none() {
+                        if lookup_card(card_name).is_none() {
                             return unsupported_result(
                                 file_label,
                                 test_id,
