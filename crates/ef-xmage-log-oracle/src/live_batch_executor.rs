@@ -213,6 +213,12 @@ pub enum LiveExecIrOp {
         counter_type: String,
         expected: u32,
     },
+    /// `assertCounterCount(player, CounterType.X, expected)`
+    AssertPlayerCounterCount {
+        player: ExecSeat,
+        counter_type: String,
+        expected: u32,
+    },
     /// `assertTappedCount([player,] cardName, expectedTapped, expectedCount)`
     AssertTappedCount {
         player: Option<ExecSeat>,
@@ -2288,7 +2294,7 @@ fn extract_class_string_consts(java_source: &str) -> BTreeMap<String, String> {
         }
         decls.push((ident.to_owned(), rhs.trim().to_owned()));
     }
-    for _pass in 0..2 {
+    for _pass in 0..4 {
         for (ident, rhs) in &decls {
             if !map.contains_key(ident)
                 && let Some(val) = resolve_arg_str(rhs, &map)
@@ -2356,54 +2362,133 @@ fn parse_simple_int(raw: &str) -> Option<i32> {
     eval_int_expr(raw, &empty)
 }
 
-/// Evaluates simple deterministic integer expressions with `+`, `-`, `*`, and
-/// optional `int` variable references (e.g., `20 - 2 - 2`, `startLife - 3`).
+/// Recursive-descent deterministic integer expression evaluator supporting
+/// `+`, `-`, `*`, `/`, unary `-`/`+`, nested parentheses `( ... )`, and local
+/// `int` variable references (bounded depth `<= 32`).
 fn eval_int_expr(raw: &str, vars: &BTreeMap<String, i32>) -> Option<i32> {
+    struct Parser<'a> {
+        bytes: &'a [u8],
+        pos: usize,
+        vars: &'a BTreeMap<String, i32>,
+    }
+    impl<'a> Parser<'a> {
+        fn skip_ws(&mut self) {
+            while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+                self.pos += 1;
+            }
+        }
+        fn parse_expr(&mut self, depth: u8) -> Option<i32> {
+            if depth > 32 {
+                return None;
+            }
+            let mut val = self.parse_term(depth + 1)?;
+            loop {
+                self.skip_ws();
+                let op = match self.bytes.get(self.pos).copied() {
+                    Some(b'+') => b'+',
+                    Some(b'-') => b'-',
+                    _ => break,
+                };
+                self.pos += 1;
+                let rhs = self.parse_term(depth + 1)?;
+                val = if op == b'+' {
+                    val.saturating_add(rhs)
+                } else {
+                    val.saturating_sub(rhs)
+                };
+            }
+            Some(val)
+        }
+        fn parse_term(&mut self, depth: u8) -> Option<i32> {
+            if depth > 32 {
+                return None;
+            }
+            let mut val = self.parse_unary(depth + 1)?;
+            loop {
+                self.skip_ws();
+                let op = match self.bytes.get(self.pos).copied() {
+                    Some(b'*') => b'*',
+                    Some(b'/') => b'/',
+                    _ => break,
+                };
+                self.pos += 1;
+                let rhs = self.parse_unary(depth + 1)?;
+                if op == b'*' {
+                    val = val.saturating_mul(rhs);
+                } else {
+                    if rhs == 0 {
+                        return None;
+                    }
+                    val = val.saturating_div(rhs);
+                }
+            }
+            Some(val)
+        }
+        fn parse_unary(&mut self, depth: u8) -> Option<i32> {
+            if depth > 32 {
+                return None;
+            }
+            self.skip_ws();
+            match self.bytes.get(self.pos).copied() {
+                Some(b'-') => {
+                    self.pos += 1;
+                    Some(self.parse_unary(depth + 1)?.saturating_neg())
+                }
+                Some(b'+') => {
+                    self.pos += 1;
+                    self.parse_unary(depth + 1)
+                }
+                _ => self.parse_primary(depth + 1),
+            }
+        }
+        fn parse_primary(&mut self, depth: u8) -> Option<i32> {
+            if depth > 32 {
+                return None;
+            }
+            self.skip_ws();
+            if self.bytes.get(self.pos).copied() == Some(b'(') {
+                self.pos += 1;
+                let val = self.parse_expr(depth + 1)?;
+                self.skip_ws();
+                if self.bytes.get(self.pos).copied() != Some(b')') {
+                    return None;
+                }
+                self.pos += 1;
+                return Some(val);
+            }
+            let start = self.pos;
+            while self.pos < self.bytes.len()
+                && (self.bytes[self.pos].is_ascii_alphanumeric() || self.bytes[self.pos] == b'_')
+            {
+                self.pos += 1;
+            }
+            if self.pos == start {
+                return None;
+            }
+            let token = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
+            if let Ok(n) = token.parse::<i32>() {
+                Some(n)
+            } else {
+                self.vars.get(token).copied()
+            }
+        }
+    }
     let s = raw.trim();
     if s.is_empty() {
         return None;
     }
-    let s = s
-        .strip_prefix('(')
-        .and_then(|r| r.strip_suffix(')'))
-        .map_or(s, str::trim);
-
-    // Split top-level `+`/`-` terms (left-to-right).
-    let mut terms: Vec<(i32, &str)> = Vec::new();
-    let bytes = s.as_bytes();
-    let mut start = 0usize;
-    let mut sign = 1i32;
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if (b == b'+' || b == b'-') && i > start && !s[start..i].trim().is_empty() {
-            terms.push((sign, s[start..i].trim()));
-            sign = if b == b'-' { -1 } else { 1 };
-            start = i + 1;
-        }
-        i += 1;
+    let mut p = Parser {
+        bytes: s.as_bytes(),
+        pos: 0,
+        vars,
+    };
+    let val = p.parse_expr(0)?;
+    p.skip_ws();
+    if p.pos == p.bytes.len() {
+        Some(val)
+    } else {
+        None
     }
-    let tail = s[start..].trim();
-    if tail.is_empty() {
-        return None;
-    }
-    terms.push((sign, tail));
-
-    let mut total = 0i32;
-    for (sgn, term) in terms {
-        let mut prod = 1i32;
-        for factor in term.split('*') {
-            let f = factor.trim();
-            let val = if let Ok(n) = f.parse::<i32>() {
-                n
-            } else {
-                *vars.get(f)?
-            };
-            prod = prod.saturating_mul(val);
-        }
-        total = total.saturating_add(prod.saturating_mul(sgn));
-    }
-    Some(total)
 }
 
 fn parse_ability_assert_key(raw: &str) -> Option<String> {
@@ -2660,6 +2745,65 @@ fn strip_line_comments(body: &str) -> Vec<String> {
     out
 }
 
+fn paren_depth_delta(line: &str) -> i32 {
+    let mut delta = 0i32;
+    let mut in_str = false;
+    let mut esc = false;
+    for ch in line.chars() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' => delta += 1,
+            ')' => delta -= 1,
+            _ => {}
+        }
+    }
+    delta
+}
+
+/// Joins multi-line Java call statements while parentheses remain unbalanced.
+fn join_java_statements(lines: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut depth = 0i32;
+    for raw in lines {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if depth > 0 {
+            buf.push(' ');
+            buf.push_str(t);
+            depth += paren_depth_delta(t);
+            if depth <= 0 {
+                out.push(std::mem::take(&mut buf));
+                depth = 0;
+            }
+        } else {
+            let d = paren_depth_delta(t);
+            if d > 0 {
+                buf.push_str(t);
+                depth = d;
+            } else {
+                out.push(t.to_owned());
+            }
+        }
+    }
+    if !buf.is_empty() {
+        out.push(buf);
+    }
+    out
+}
+
 fn parse_method_to_ir(
     body: &str,
     class_consts: &BTreeMap<String, String>,
@@ -2668,7 +2812,7 @@ fn parse_method_to_ir(
     let mut string_vars: BTreeMap<String, String> = class_consts.clone();
     let mut int_vars: BTreeMap<String, i32> = BTreeMap::new();
 
-    for raw in strip_line_comments(body) {
+    for raw in join_java_statements(strip_line_comments(body)) {
         let stmt = raw.trim();
         if stmt.is_empty()
             || stmt == "{"
@@ -2695,11 +2839,11 @@ fn parse_method_to_ir(
             continue;
         }
 
-        // String variable aliases (`String name = "Lightning Bolt";` or `String t = lion + "@tag";`).
-        if let Some(rest) = no_semi
-            .strip_prefix("final ")
-            .unwrap_or(no_semi)
+        // String variable aliases (`String name = "Lightning Bolt";`, `final String ...`, or `var name = "...";`).
+        let no_final = no_semi.strip_prefix("final ").unwrap_or(no_semi);
+        if let Some(rest) = no_final
             .strip_prefix("String ")
+            .or_else(|| no_final.strip_prefix("var "))
         {
             if let Some((lhs, rhs)) = rest.split_once('=')
                 && let Some(val) = resolve_arg_str(rhs, &string_vars)
@@ -2707,7 +2851,9 @@ fn parse_method_to_ir(
                 string_vars.insert(lhs.trim().to_owned(), val);
                 continue;
             }
-            return Err("unsupported_decl:String".to_owned());
+            if no_final.starts_with("String ") {
+                return Err("unsupported_decl:String".to_owned());
+            }
         }
 
         let no_this = no_semi.strip_prefix("this.").unwrap_or(no_semi).trim();
@@ -2921,7 +3067,7 @@ fn parse_method_to_ir(
                 2 => {
                     let player = ExecSeat::parse(&args[0])
                         .ok_or_else(|| "bad_player:assertPermanentCount".to_owned())?;
-                    let expected = parse_simple_int(&args[1])
+                    let expected = eval_int_expr(&args[1], &int_vars)
                         .ok_or_else(|| "dynamic_int:assertPermanentCount".to_owned())?;
                     ops.push(LiveExecIrOp::AssertPermanentCount {
                         player,
@@ -2934,7 +3080,7 @@ fn parse_method_to_ir(
                         .ok_or_else(|| "bad_player:assertPermanentCount".to_owned())?;
                     let card_name = resolve_arg_str(&args[1], &string_vars)
                         .ok_or_else(|| "dynamic_card:assertPermanentCount".to_owned())?;
-                    let expected = parse_simple_int(&args[2])
+                    let expected = eval_int_expr(&args[2], &int_vars)
                         .ok_or_else(|| "dynamic_int:assertPermanentCount".to_owned())?;
                     ops.push(LiveExecIrOp::AssertPermanentCount {
                         player,
@@ -2948,7 +3094,7 @@ fn parse_method_to_ir(
                 2 => {
                     let player = ExecSeat::parse(&args[0])
                         .ok_or_else(|| "bad_player:assertGraveyardCount".to_owned())?;
-                    let expected = parse_simple_int(&args[1])
+                    let expected = eval_int_expr(&args[1], &int_vars)
                         .ok_or_else(|| "dynamic_int:assertGraveyardCount".to_owned())?;
                     ops.push(LiveExecIrOp::AssertGraveyardCount {
                         player,
@@ -3311,14 +3457,30 @@ fn parse_method_to_ir(
                     let card_name = resolve_arg_str(&args[0], &string_vars)
                         .ok_or_else(|| "dynamic_card:assertType".to_owned())?;
                     let card_type = args[1].trim().to_owned();
-                    let expected =
-                        parse_bool(&args[2]).ok_or_else(|| "dynamic_bool:assertType".to_owned())?;
-                    ops.push(LiveExecIrOp::AssertType {
-                        player: None,
-                        card_name,
-                        card_type,
-                        expected,
-                    });
+                    let arg2 = args[2].trim();
+                    if arg2.starts_with("SubType.") {
+                        ops.push(LiveExecIrOp::AssertType {
+                            player: None,
+                            card_name: card_name.clone(),
+                            card_type,
+                            expected: true,
+                        });
+                        ops.push(LiveExecIrOp::AssertSubtype {
+                            player: None,
+                            card_name,
+                            subtype: arg2.to_owned(),
+                            expected: true,
+                        });
+                    } else {
+                        let expected =
+                            parse_bool(arg2).ok_or_else(|| "dynamic_bool:assertType".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertType {
+                            player: None,
+                            card_name,
+                            card_type,
+                            expected,
+                        });
+                    }
                 }
                 4 => {
                     let player = ExecSeat::parse(&args[0])
@@ -3326,14 +3488,30 @@ fn parse_method_to_ir(
                     let card_name = resolve_arg_str(&args[1], &string_vars)
                         .ok_or_else(|| "dynamic_card:assertType".to_owned())?;
                     let card_type = args[2].trim().to_owned();
-                    let expected =
-                        parse_bool(&args[3]).ok_or_else(|| "dynamic_bool:assertType".to_owned())?;
-                    ops.push(LiveExecIrOp::AssertType {
-                        player: Some(player),
-                        card_name,
-                        card_type,
-                        expected,
-                    });
+                    let arg3 = args[3].trim();
+                    if arg3.starts_with("SubType.") {
+                        ops.push(LiveExecIrOp::AssertType {
+                            player: Some(player),
+                            card_name: card_name.clone(),
+                            card_type,
+                            expected: true,
+                        });
+                        ops.push(LiveExecIrOp::AssertSubtype {
+                            player: Some(player),
+                            card_name,
+                            subtype: arg3.to_owned(),
+                            expected: true,
+                        });
+                    } else {
+                        let expected =
+                            parse_bool(arg3).ok_or_else(|| "dynamic_bool:assertType".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertType {
+                            player: Some(player),
+                            card_name,
+                            card_type,
+                            expected,
+                        });
+                    }
                 }
                 n => return Err(format!("bad_arity:assertType/{n}")),
             },
@@ -3678,17 +3856,30 @@ fn parse_method_to_ir(
             }
             "assertCounterCount" => match args.len() {
                 3 => {
-                    let card_name = resolve_arg_str(&args[0], &string_vars)
-                        .ok_or_else(|| "dynamic_card:assertCounterCount".to_owned())?;
-                    let counter_type = args[1].trim().to_owned();
-                    let expected = parse_simple_int(&args[2])
-                        .ok_or_else(|| "dynamic_int:assertCounterCount".to_owned())?;
-                    ops.push(LiveExecIrOp::AssertCounterCount {
-                        player: None,
-                        card_name,
-                        counter_type,
-                        expected: u32::try_from(expected.max(0)).unwrap_or(0),
-                    });
+                    if let Some(player) = ExecSeat::parse(&args[0])
+                        && args[1].trim().starts_with("CounterType.")
+                    {
+                        let counter_type = args[1].trim().to_owned();
+                        let expected = eval_int_expr(&args[2], &int_vars)
+                            .ok_or_else(|| "dynamic_int:assertCounterCount".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertPlayerCounterCount {
+                            player,
+                            counter_type,
+                            expected: u32::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                    } else {
+                        let card_name = resolve_arg_str(&args[0], &string_vars)
+                            .ok_or_else(|| "dynamic_card:assertCounterCount".to_owned())?;
+                        let counter_type = args[1].trim().to_owned();
+                        let expected = eval_int_expr(&args[2], &int_vars)
+                            .ok_or_else(|| "dynamic_int:assertCounterCount".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertCounterCount {
+                            player: None,
+                            card_name,
+                            counter_type,
+                            expected: u32::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                    }
                 }
                 4 => {
                     let player = ExecSeat::parse(&args[0])
@@ -3696,7 +3887,7 @@ fn parse_method_to_ir(
                     let card_name = resolve_arg_str(&args[1], &string_vars)
                         .ok_or_else(|| "dynamic_card:assertCounterCount".to_owned())?;
                     let counter_type = args[2].trim().to_owned();
-                    let expected = parse_simple_int(&args[3])
+                    let expected = eval_int_expr(&args[3], &int_vars)
                         .ok_or_else(|| "dynamic_int:assertCounterCount".to_owned())?;
                     ops.push(LiveExecIrOp::AssertCounterCount {
                         player: Some(player),
@@ -3743,6 +3934,14 @@ fn move_perm_to_zone(
     }
 }
 
+fn card_name_matches_filter(actual_name: &str, filter_lower: &str) -> bool {
+    if filter_lower.contains('@') {
+        actual_name.to_ascii_lowercase() == filter_lower
+    } else {
+        strip_card_tag(actual_name).trim().to_ascii_lowercase() == filter_lower
+    }
+}
+
 fn count_in_zone(
     state: &GameState,
     obj_names: &BTreeMap<ObjectId, String>,
@@ -3761,7 +3960,7 @@ fn count_in_zone(
                 perm.controller == p
                     && norm
                         .as_deref()
-                        .is_none_or(|n| perm.card_def_id.as_str().to_ascii_lowercase() == n)
+                        .is_none_or(|n| card_name_matches_filter(perm.card_def_id.as_str(), n))
             })
             .count();
     }
@@ -3777,7 +3976,7 @@ fn count_in_zone(
             .filter(|oid| {
                 obj_names
                     .get(oid)
-                    .is_some_and(|nm| nm.to_ascii_lowercase() == target)
+                    .is_some_and(|nm| card_name_matches_filter(nm, &target))
             })
             .count(),
     }
@@ -3930,6 +4129,8 @@ fn resolve_pending_combat(
         for &dead_id in &outcome.summary.creatures_to_destroy {
             move_perm_to_zone(state, dead_id, ZoneKind::Graveyard, None);
         }
+        let sba = state.check_state_based_actions();
+        state.apply_sba(&sba);
     }
     None
 }
@@ -3993,6 +4194,7 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertTapped { .. }
                 | LiveExecIrOp::AssertExileCount { .. }
                 | LiveExecIrOp::AssertCounterCount { .. }
+                | LiveExecIrOp::AssertPlayerCounterCount { .. }
                 | LiveExecIrOp::AssertTappedCount { .. }
                 | LiveExecIrOp::AssertAbility { .. }
                 | LiveExecIrOp::AssertType { .. }
@@ -4686,6 +4888,37 @@ pub fn execute_single_java_test_with_hydration(
                     .and_then(|p| p.counters.get(&ck))
                     .copied()
                     .unwrap_or(0);
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertCounterCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertPlayerCounterCount {
+                player,
+                counter_type,
+                expected,
+            } => {
+                let norm = counter_type
+                    .trim()
+                    .trim_start_matches("CounterType.")
+                    .to_ascii_uppercase();
+                if norm != "POISON" {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!("unmodeled_player_counter:{norm}"),
+                        ops_executed,
+                    );
+                }
+                assertions_checked += 1;
+                let actual = state
+                    .players
+                    .get(&player.to_player_id())
+                    .map_or(0, |p| p.poison_counters);
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
