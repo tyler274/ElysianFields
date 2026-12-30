@@ -46,8 +46,8 @@ use crate::adapter::{
     DEFAULT_POD_SEED, LiveSessionPodHandler, SharedLiveSessionPodHandler, deck_id_from_str,
     deck_slug_for_gui, dedicated_room_summary_to_ux, engine_format_from_lobby_ux,
     gui_intent_to_client_command, lobby_snapshot_to_gui_view, normalize_dedicated_snapshot,
-    project_match_summary, project_mulligan_view, project_snapshot_to_gui_view, seat_id, seat_u8,
-    spectator_snapshot_to_redacted,
+    project_match_summary_for_seat, project_mulligan_view, project_snapshot_to_gui_view, seat_id,
+    seat_u8, spectator_snapshot_to_redacted,
 };
 use crate::arena_polish::ArenaPolishResource;
 use crate::desktop_hub::DesktopModeHubResource;
@@ -1176,7 +1176,10 @@ impl ArenaGuiSessionResource {
                 let _ = self
                     .gui
                     .apply(ArenaUiInput::ApplyTableSnapshot(Box::new(table_view)));
-                if local_eliminated && let Some(summary) = project_match_summary(&snapshot) {
+                if local_eliminated
+                    && let Some(summary) =
+                        project_match_summary_for_seat(&snapshot, self.local_seat)
+                {
                     let _ = self.gui.apply(ArenaUiInput::ShowMatchSummary(summary));
                 }
             }
@@ -1184,7 +1187,7 @@ impl ArenaGuiSessionResource {
                 let _ = self
                     .gui
                     .apply(ArenaUiInput::ApplyTableSnapshot(Box::new(table_view)));
-                if let Some(summary) = project_match_summary(&snapshot) {
+                if let Some(summary) = project_match_summary_for_seat(&snapshot, self.local_seat) {
                     let _ = self.gui.apply(ArenaUiInput::ShowMatchSummary(summary));
                 }
             }

@@ -7540,16 +7540,16 @@ fn spawn_match_summary(
         ))
         .with_children(|node| {
             if let Some(summary) = &session.gui.summary {
-                spawn_label(
-                    node,
+                let headline = if summary.winner_name == "Match Ongoing" {
+                    "Eliminated - Match Ongoing".to_owned()
+                } else {
                     format!(
                         "Victory: {} (Seat {})",
                         summary.winner_name,
                         u16::from(summary.winner_seat) + 1
-                    ),
-                    26.0,
-                    COLOR_GOLD,
-                );
+                    )
+                };
+                spawn_label(node, headline, 26.0, COLOR_GOLD);
                 spawn_label(
                     node,
                     format!("{}  |  {} Turns", summary.reason, summary.total_turns),
