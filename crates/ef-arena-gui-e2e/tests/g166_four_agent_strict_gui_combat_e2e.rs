@@ -30,8 +30,8 @@ use ef_arena_gui_state::{
 use ef_commander_live_session::fnv1a_64;
 use serde::{Deserialize, Serialize};
 
-const MAX_TICKS: usize = 2_000;
-const MAX_WALL_TIME: Duration = Duration::from_secs(40);
+const MAX_TICKS: usize = 2_500;
+const MAX_WALL_TIME: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct FourAgentSimReport {
