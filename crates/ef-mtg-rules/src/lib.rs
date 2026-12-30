@@ -25,6 +25,7 @@ pub mod g162_battles_storm_evasion_turns;
 pub mod g163_monarch_emblems_companion_kicker;
 pub mod g166_banding_splice_delirium_counters;
 pub mod g167_devotion_dredge_cycling_regen;
+pub mod g168_mutate_daynight_dungeons_costs;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -150,6 +151,19 @@ pub use g167_devotion_dredge_cycling_regen::{
     converge_colors_spent, devotion_to, domain_count, evaluate_durability, resolve_connive,
     resolve_explore, resolve_manifest_dread, resolve_surveil,
     validate_multiblocker_damage_assignment,
+};
+pub use g168_mutate_daynight_dungeons_costs::{
+    AssistError, AssistOutcome, BestowMode, BestowState, CaseEnchantment, CaseError,
+    ClassicDungeon, CraftError, CraftMaterial, CraftOutcome, DisturbError, DisturbPermanent,
+    DungeonBranch, DungeonProgressState, EmergeOutcome, ImproviseError, ImproviseOutcome,
+    LivingEquipmentKind, LivingEquipmentOutcome, MutateMergeOutcome, PhyrexianChoice,
+    PhyrexianPaymentError, PhyrexianPaymentOutcome, ReconfigureContext, ReconfigureError,
+    ReconfigureState, RingTemptsState, SplitSecondActionKind, SplitSecondError, VentureOutcome,
+    advance_class_safely, check_action_under_split_second, claim_initiative_room,
+    compute_emerge_cost, compute_improvise_cost, compute_undaunted_cost,
+    enter_daybound_or_nightbound, living_equipment_token_survives_detach, pay_cost_with_phyrexian,
+    resolve_assist_cost, resolve_craft_ability, resolve_living_equipment_etb, resolve_mutate_merge,
+    single_color_pool, venture_undercity_branch,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
