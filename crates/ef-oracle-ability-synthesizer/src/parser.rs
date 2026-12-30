@@ -470,7 +470,8 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
     let lower = line.to_ascii_lowercase();
     let is_trigger = lower.starts_with("when ")
         || lower.starts_with("whenever ")
-        || lower.starts_with("at the beginning of ");
+        || lower.starts_with("at the beginning of ")
+        || lower.starts_with("at the end of ");
     if !is_trigger {
         return None;
     }
@@ -488,7 +489,10 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         TriggerEvent::DealsCombatDamage
     } else if cond_lower.contains("enters the battlefield") || cond_lower.contains("enters") {
         TriggerEvent::EntersBattlefield
-    } else if cond_lower.contains("dies") || cond_lower.contains("is put into a graveyard") {
+    } else if cond_lower.contains("dies")
+        || cond_lower.contains("is put into a graveyard")
+        || cond_lower.contains("is put into your graveyard")
+    {
         TriggerEvent::Dies
     } else if cond_lower.contains("attacks")
         || cond_lower.contains("attack ")
@@ -497,7 +501,10 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         TriggerEvent::Attacks
     } else if cond_lower.contains("beginning of") && cond_lower.contains("upkeep") {
         TriggerEvent::Upkeep
-    } else if cond_lower.contains("beginning of") && cond_lower.contains("end step") {
+    } else if (cond_lower.contains("beginning of") && cond_lower.contains("end step"))
+        || cond_lower.contains("end of each turn")
+        || cond_lower.contains("end of turn")
+    {
         TriggerEvent::EndStep
     } else if cond_lower.contains("casts ")
         || cond_lower.contains("you cast ")
@@ -703,7 +710,10 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     {
         return Some(KeywordAbility::Companion(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "multikicker ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "multikicker\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "multikicker - "))
+        .or_else(|| strip_prefix_ci(trimmed, "multikicker "))
+    {
         return Some(KeywordAbility::Multikicker(rest.trim().to_owned()));
     }
     if let Some(rest) = strip_prefix_ci(trimmed, "kicker\u{2014}")
@@ -730,7 +740,9 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     {
         return Some(KeywordAbility::Madness(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "dredge ") {
+    if let Some(rest) =
+        strip_prefix_ci(trimmed, "dredge - ").or_else(|| strip_prefix_ci(trimmed, "dredge "))
+    {
         let n = rest.trim().parse::<u32>().ok()?;
         return Some(KeywordAbility::Dredge(n));
     }
@@ -771,15 +783,21 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     {
         return Some(KeywordAbility::Equip(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "crew ") {
+    if let Some(rest) =
+        strip_prefix_ci(trimmed, "crew - ").or_else(|| strip_prefix_ci(trimmed, "crew "))
+    {
         let n = rest.trim().parse::<u32>().ok()?;
         return Some(KeywordAbility::Crew(n));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "annihilator ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "annihilator - ")
+        .or_else(|| strip_prefix_ci(trimmed, "annihilator "))
+    {
         let n = rest.trim().parse::<u32>().ok()?;
         return Some(KeywordAbility::Annihilator(n));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "toxic ") {
+    if let Some(rest) =
+        strip_prefix_ci(trimmed, "toxic - ").or_else(|| strip_prefix_ci(trimmed, "toxic "))
+    {
         let n = rest.trim().parse::<u32>().ok()?;
         return Some(KeywordAbility::Toxic(n));
     }
@@ -911,7 +929,10 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
             condition: cond,
             replacement: repl,
         });
-    } else if lower.starts_with("prevent ") && lower.contains("damage") {
+    } else if (lower.starts_with("prevent ")
+        || (lower.contains("prevent all ") && lower.contains("damage")))
+        && lower.contains("damage")
+    {
         out.push(ReplacementEffectIr::PreventDamage {
             detail: line.to_owned(),
         });
@@ -947,6 +968,23 @@ fn extract_counter_type(text: &str) -> String {
         "divinity",
         "storage",
         "depletion",
+        "finality",
+        "brick",
+        "level",
+        "ice",
+        "knowledge",
+        "page",
+        "void",
+        "wish",
+        "defense",
+        "pressure",
+        "study",
+        "coin",
+        "feather",
+        "filibuster",
+        "gold",
+        "music",
+        "omen",
     ] {
         if lower.contains(kind) {
             return kind.to_owned();
@@ -1015,6 +1053,11 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         } else if lower.contains("add one mana of any color")
             || lower.contains("add one mana of any type")
             || lower.contains("add mana of any color")
+            || lower.contains("add two mana of any")
+            || lower.contains("add three mana of any")
+            || lower.contains("add x mana of any")
+            || lower.contains("mana in any combination")
+            || lower.contains("mana of any combination")
         {
             effects.push(AtomicEffect::AddMana {
                 symbols: "ANY".to_owned(),
@@ -1027,11 +1070,20 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Counter target spell
-        if lower.contains("counter target ") && lower.contains("spell") {
+        // Counter target spell or ability
+        if lower.contains("counter target ")
+            && (lower.contains("spell")
+                || lower.contains("activated")
+                || lower.contains("triggered"))
+        {
             let conditional_cost = extract_unless_clause(sentence);
+            let target = if lower.contains("spell") {
+                "target spell"
+            } else {
+                "target ability"
+            };
             effects.push(AtomicEffect::CounterTargetSpell {
-                target: "target spell".to_owned(),
+                target: target.to_owned(),
                 conditional_cost,
             });
         }
@@ -1039,14 +1091,15 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         if let Some(wipe) = extract_board_wipe(&lower) {
             effects.push(wipe);
         } else {
-            // Single/targeted Destroy & Exile
-            if lower.contains("destroy target ") {
+            // Single/targeted Destroy & Exile (including "up to N target ...")
+            if lower.contains("destroy target ") || lower.contains("destroy up to ") {
                 effects.push(AtomicEffect::DestroyTarget {
                     target: extract_target_phrase(sentence, "destroy "),
                     cant_regenerate: lower.contains("can't be regenerated"),
                 });
             }
             if lower.contains("exile target ")
+                || lower.contains("exile up to ")
                 || (lower.starts_with("exile ") && lower.contains(" target "))
                 || lower.starts_with("exile all cards from ")
             {
@@ -1065,10 +1118,17 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         }
         // Gain / Lose life
         if let Some(amount) = extract_life_change(&lower, "gain") {
-            effects.push(AtomicEffect::GainLife {
-                amount,
-                target: "you".to_owned(),
-            });
+            let target = if lower.contains("its controller gains") {
+                "its controller".to_owned()
+            } else if lower.contains("that player gains")
+                || lower.contains("target player gains")
+                || lower.contains("opponent gains")
+            {
+                infer_player_target(&lower)
+            } else {
+                "you".to_owned()
+            };
+            effects.push(AtomicEffect::GainLife { amount, target });
         }
         if let Some(amount) = extract_life_change(&lower, "lose") {
             effects.push(AtomicEffect::LoseLife {
@@ -1081,7 +1141,10 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(token_eff);
         }
         // Search library
-        if lower.contains("search your library") || lower.contains("search target player's library")
+        if lower.contains("search your library")
+            || lower.contains("search their library")
+            || lower.contains("search its controller's library")
+            || lower.contains("search target player's library")
         {
             let destination = if lower.contains("onto the battlefield") {
                 "battlefield"
@@ -1115,7 +1178,9 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(AtomicEffect::Surveil { count });
         }
         // Bounce to hand
-        if lower.contains("return target ") && lower.contains("to its owner's hand") {
+        if (lower.contains("return target ") || lower.contains("return up to "))
+            && (lower.contains("to its owner's hand") || lower.contains("to their owners' hands"))
+        {
             effects.push(AtomicEffect::BounceToHand {
                 target: extract_target_phrase(sentence, "return "),
             });
@@ -1138,12 +1203,20 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(pump);
         }
         // Tap / Untap
-        if lower.starts_with("tap all ") || lower.starts_with("tap target ") {
+        if lower.starts_with("tap all ")
+            || lower.starts_with("tap target ")
+            || lower.starts_with("tap up to ")
+            || lower.contains(", tap target ")
+        {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Tap,
                 target: extract_target_phrase(sentence, "tap "),
             });
-        } else if lower.starts_with("untap all ") || lower.starts_with("untap target ") {
+        } else if lower.starts_with("untap all ")
+            || lower.starts_with("untap target ")
+            || lower.starts_with("untap up to ")
+            || lower.contains(", untap target ")
+        {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Untap,
                 target: extract_target_phrase(sentence, "untap "),

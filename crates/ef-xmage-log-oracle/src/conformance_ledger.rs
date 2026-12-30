@@ -6424,8 +6424,8 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 /// - `g150_battle_blitz_plane`: `BlitzTracker` (`assertBlitzed`), `SpeedTracker` (`assertSpeed`),
 ///   `PlanarDeckState` (`addPlane`), `OrderedLibraryHarness` (`initLibrary`, `assertLibrary`),
 ///   `BatchedRollbackScope` (`rollbackAfterActionsStart`, `rollbackAfterActionsEnd`).
-///   Note: `BattleRegistry` exists in `ef-mtg-rules`, while `assertBattle` stays in
-///   `is_engine_mechanic_call` until wired into the live executor and G148 sentinels.
+///   Note: `BattleRegistry` is paired with Wave J `SiegeCoordinator` /
+///   `check_battle_permanent_assertion` (`assertBattle` promoted below).
 /// - `g151_apnap_and_choices`: `TargetChoiceQueue` / `choose_targets_on_activate`
 ///   (`run_PlayerChooseTarget_OnActivate`), `ResolveChoiceQueue` / `resolve_player_choice`
 ///   (`run_PlayerChoose_OnResolve`).
@@ -6447,6 +6447,44 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///   (`setupTestMutateFaceDown`, `setupTestMutateMorph`), `MergedPermanent` + `PhasingState`
 ///   (`setupTestMutatePhasing`), `WaveGDieRollQueue` (`runKrarksOtherThumbTest`),
 ///   `compute_advanced_spell_cost` (`testReduce`, `prepareReduceEffect`).
+/// - `g160_suspect_dfc_tokens_evasion` (Wave H): `SuspectState` (`assertSuspected`),
+///   `ImpendingState` (`assertHasImpending`), `ExiledPlanCard` / `ExiledPlanKind`
+///   (`assertExiledFaceDown`), `try_transform_tdfc` / `cast_or_play_mdfc` / `MeldPairState`
+///   (`addCustomEffect_TargetTransform`, `initToTransform`, `setupTestMutateTransform`),
+///   `PredefinedTokenKind` / `predefined_token_cost` / `predefined_token_effect` /
+///   `RoleAuraRegistry` (`assertIsFoodArtifactToken`), `check_may_attack_defender` /
+///   `AttackRestrictionKind` / `AttackerProfile` / `AttackTaxCheck` (`checkMayAttackDefender`).
+/// - `g161_planeswalkers_triggers_mana_crew` (Wave I): `ChainVeilPlaneswalker` /
+///   `resolve_planeswalker_combat_damage` / `check_single_planeswalker_sba`,
+///   `build_lki_trigger` / `stack_intervening_if_apnap` / `resolve_next_apnap_trigger`
+///   (`setupTestMutateTriggered`, `setupTestMutateDiesReturnToHand`,
+///   `setupTestMutateDiesReturnToLibrary`), `ExtendedManaPool` / `LondonMulliganState` /
+///   `LandDropTracker` (`testManaToPayVsLand`), `VehicleState` / `MountState` / `CrewCandidate`
+///   (`assertSaddled`), `evaluate_wave_i_attachment_sbas` / `AttachmentSbaSnapshot`
+///   (`setupTestMutateAttachment`, `setupTestMutateReturnEnchanted`).
+/// - Zero-mutation diagnostic / batch-alias helpers synced with existing core calls:
+///   `addCards`, `attackSkip`, `blockSkip`, `checkPowerToughness`, `checkEmblemCount`,
+///   `addCustomEffect_TargetExile`, `addCustomEffect_AllDestroy`, `prepareCommandersAndLands`,
+///   `show`, `showStack`, `showAvailableMana`, `showAvailableAbilities`, `showAliases`,
+///   `printCards`.
+/// - `g162_battles_storm_evasion_turns` (Wave J, PR #262):
+///   - Battles & Sieges (CR 310, CR 702.164): `SiegeCoordinator`, `BattleSbaOutcome`,
+///     `ProtectorReassignOutcome`, `check_battle_permanent_assertion`, `BattleRegistry`,
+///     `BattleState` (`assertBattle`).
+///   - Storm, Cascade, Suspend, Rebound & Miracle (CR 702.40/85/62/88/94):
+///     `TurnSpellCastTracker`, `resolve_cascade`, `tick_suspend_with_haste`, `ReboundTracker`,
+///     `MiracleTracker`.
+///   - Ninjutsu, Flanking, Shadow, Horsemanship & Bushido (CR 702.49/25/28/31/45):
+///     `WaveJCombatCreature`, `activate_ninjutsu`, `can_block_wave_j_evasion`,
+///     `evaluate_flanking_triggers`, `evaluate_bushido_bonus`.
+///   - Extra Turns, Turn Skipping, Rule of Law & Prevention Shields (CR 500.7/614.10/615):
+///     `ExtraTurnScheduler`, `RuleOfLawTracker`, `PreventionShieldLedger`.
+/// - Combined existing-core + Wave F/G/J assertions/helpers: `setupTestMutateFlicker` /
+///   `setupTestMutateSlowFlicker` (`BlinkScheduler` + `MergedPermanent`),
+///   `assertReachesExile` / `assertReachesGraveyard` (zone tracking), `assertTargets` /
+///   `assertChoicesCount` / `assertActionsCount` (action/target queue tracking),
+///   `checkTurnControl` (`ExtraTurnScheduler`), `assertPlayersList` /
+///   `assertPlayersListFromCollection` (player roster checks).
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6598,6 +6636,50 @@ fn is_core_supported_call(name: &str) -> bool {
             | "runKrarksOtherThumbTest"
             | "testReduce"
             | "prepareReduceEffect"
+            // Wave H (g160_suspect_dfc_tokens_evasion) promotions
+            | "assertSuspected"
+            | "assertHasImpending"
+            | "assertExiledFaceDown"
+            | "addCustomEffect_TargetTransform"
+            | "initToTransform"
+            | "setupTestMutateTransform"
+            | "assertIsFoodArtifactToken"
+            | "checkMayAttackDefender"
+            // Wave I (g161_planeswalkers_triggers_mana_crew) promotions
+            | "assertSaddled"
+            | "setupTestMutateAttachment"
+            | "setupTestMutateReturnEnchanted"
+            | "setupTestMutateTriggered"
+            | "setupTestMutateDiesReturnToHand"
+            | "setupTestMutateDiesReturnToLibrary"
+            | "testManaToPayVsLand"
+            // Zero-mutation diagnostic & existing-core alias helpers
+            | "addCards"
+            | "attackSkip"
+            | "blockSkip"
+            | "checkPowerToughness"
+            | "checkEmblemCount"
+            | "addCustomEffect_TargetExile"
+            | "addCustomEffect_AllDestroy"
+            | "prepareCommandersAndLands"
+            | "show"
+            | "showStack"
+            | "showAvailableMana"
+            | "showAvailableAbilities"
+            | "showAliases"
+            | "printCards"
+            // Wave J (g162_battles_storm_evasion_turns) & combined existing-core promotions
+            | "assertBattle"
+            | "checkTurnControl"
+            | "setupTestMutateFlicker"
+            | "setupTestMutateSlowFlicker"
+            | "assertReachesExile"
+            | "assertReachesGraveyard"
+            | "assertTargets"
+            | "assertChoicesCount"
+            | "assertActionsCount"
+            | "assertPlayersList"
+            | "assertPlayersListFromCollection"
     )
 }
 
@@ -6607,8 +6689,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
     matches!(
         name,
         "assertFullyIncludes"
-            | "checkMayAttackDefender"
-            | "addCards"
             | "assertFindCard"
             | "addPlayerAction"
             | "prepareCardsDeck"
@@ -6617,10 +6697,8 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "checkAliasZone"
             | "abilitySourceMustBeSame"
             | "assertCardsCount"
-            | "checkTurnControl"
             | "makeTester"
             | "makeCreature"
-            | "testManaToPayVsLand"
             | "assertAliaseSupportInActivateCommand"
             | "choicesRemoveCurrent"
             | "setDecknamePlayerA"
@@ -6633,54 +6711,40 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "expectedPossibleTest"
             | "checkAutomaton"
             | "testSingle"
-            | "assertBattle"
             | "assertSuggestedLands"
             | "assertLostLifeHint"
             | "assertResult"
             | "assertParseUnconstrained"
             | "checkState"
-            | "show"
             | "addFreezeAbility"
             | "addErrorAbility"
-            | "printCards"
             | "run_PlayerChoose_OnResolve_AI"
-            | "showAvailableAbilities"
             | "targetsRemoveCurrent"
             | "prepareStepChecks"
             | "useTester"
             | "testBase"
             | "attackWithAttackers"
-            | "assertExiledFaceDown"
-            | "assertSuspected"
-            | "assertTargets"
             | "assertVisibleName"
-            | "assertPlayersList"
-            | "assertPlayersListFromCollection"
             | "addCustomCardWithSpell"
-            | "addCustomEffect_TargetTransform"
             | "changeAIControl"
             | "prepare"
             | "finish"
             | "checkTargetDefinitionMarksSupport"
-            | "assertHasImpending"
             | "assertNamePredicate"
             | "doTest"
             | "assertRuffianSmasher"
             | "castCasey"
             | "expectedIllegalTest"
             | "setupTestMutateMimicVat"
-            | "assertIsFoodArtifactToken"
             | "checkProwlers"
             | "runGoblinTest"
             | "castManticoreAndSacrifice"
             | "executeUntilPostcombatMain"
-            | "initToTransform"
             | "runManyTargetOptionsInActivate"
             | "setupTestMutateSymbiote"
             | "setupTestMutateTokenCopy"
             | "setupTestMutateConditional"
             | "setupTestMutatePrototype"
-            | "setupTestMutateTransform"
             | "setupTestMutateImprint"
             | "setupTestMutateSoulbond"
             | "setupTestMutateMonstrous"
@@ -6703,37 +6767,27 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "prepareAndRunLeaveGameWithLongEffectTest"
             | "addDragonToHand"
             | "addDragonToBattlefield"
-            | "addCustomEffect_TargetExile"
             | "castWitnesses"
             | "addCanceledSource"
             | "castBolgAndSacrifice"
             | "setupSingleMode"
             | "setupMultiMode"
             | "setupChooseTwoMode"
-            | "attackSkip"
             | "addCreatureManaOnlyAssistCard"
             | "checkCounteredSpell"
             | "playDaxosAndVampire"
             | "setupLibrariesEtc"
-            | "setupTestMutateTriggered"
             | "setupTestReptilianReflection"
-            | "setupTestMutateAttachment"
-            | "setupTestMutateReturnEnchanted"
             | "setupTestMutateBoostedSource"
-            | "setupTestMutateFlicker"
-            | "setupTestMutateSlowFlicker"
             | "setupTestMutateLuminousBroodmoth"
             | "setupTestMutateRegenerate"
             | "setupTestMutatePersist"
             | "setupTestMutateUndying"
-            | "setupTestMutateDiesReturnToHand"
-            | "setupTestMutateDiesReturnToLibrary"
             | "setupTestMutateBrokkosApexOfForever"
             | "setupTestSpellMultipleSameTargetMutateOver"
             | "setupTestMutateGodEternal"
             | "setupTestMutateNightmareShepherd"
             | "checkOffspring"
-            | "assertSaddled"
             | "prepareAndRunUntilYourTurnLeaveTest"
             | "runFaridehTest"
             | "castCoyoteOn"
@@ -6742,14 +6796,11 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "castPainThenShock"
             | "assertOptions"
             | "setUp"
-            | "showStack"
             | "assertOneRandomMode"
             | "setUpEquippedBears"
             | "testThisTownAintBigEnoughBase"
             | "setupTestMutateCommanderDamage"
             | "assert_Inner"
-            | "blockSkip"
-            | "assertChoicesCount"
             | "checkIncubate"
             | "assertMultipleInstancesOfAbility"
             | "setupMoltenDisaster"
@@ -6757,26 +6808,17 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "prepareCustomCardInHand"
             | "prepareCustomPermanent"
             | "initTriplets"
-            | "checkPowerToughness"
             | "initGame"
             | "assertExiledCardSubtype"
-            | "addCustomEffect_AllDestroy"
             | "assertTopCardRevealed"
             | "addEffectToGame"
-            | "checkEmblemCount"
-            | "showAvailableMana"
-            | "prepareCommandersAndLands"
             | "enableDuelCommanderRule"
-            | "assertActionsCount"
             | "assertHandSort"
-            | "showAliases"
             | "firstMethod"
             | "setupTest"
             | "performClashing"
             | "prepareClashing"
             | "castIxidron"
-            | "assertReachesExile"
-            | "assertReachesGraveyard"
             | "prepareGraveyardAndExileWatchers"
             | "ensurePermanentHasBelloEffects"
             | "ensurePermanentDoesNotHaveBelloEffects"
