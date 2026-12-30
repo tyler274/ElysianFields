@@ -40,7 +40,7 @@ pub use ir::{
 pub use live_batch_executor::{
     ExecSeat, LiveBatchExecReport, LiveExecBucket, LiveExecIrOp, LiveExecMismatch,
     LiveExecRankEntry, LiveExecTestResult, execute_corpus_dir, execute_java_sources,
-    execute_single_java_test, render_live_exec_markdown,
+    execute_single_java_test, execute_single_java_test_with_consts, render_live_exec_markdown,
 };
 pub use log_turn_order_and_action_bounds::{
     DEFAULT_ACTIONS_PER_TURN_CAP, DEFAULT_LOG_TURN_CAP, LogActionAccounting, LogActionOutcome,
