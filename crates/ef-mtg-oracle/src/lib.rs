@@ -14,10 +14,42 @@ pub use compiler::{
     ingest_atomic_cards_json, parse_modal_spell_text,
 };
 pub use ef_mtg_cards::{
-    ActivatedIr, CardEffectIr, CardEffectIrReport, CardIrSummaryEntry, CostIr, EffectIr, FilterIr,
-    KeywordIr, ModalIr, ReplacementIr, StaplePackIrSummary, StaticIr, TargetIr, TriggerEventIr,
-    TriggerIr, compile_expanded_staple_pack_ir, compile_oracle_text_to_ir,
+    ActivatedIr, CardBlueprint, CardEffectIr, CardEffectIrReport, CardIrSummaryEntry, CardRegistry,
+    CardType, CostIr, EffectIr, EffectNode, FilterIr, KeywordIr, ModalIr, ReplacementIr,
+    StaplePackIrSummary, StaticIr, TapRequirement, TargetIr, TriggerEventIr, TriggerIr,
+    compile_expanded_staple_pack_ir, compile_oracle_text_to_ir,
 };
+
+/// Merges all 14 built-in `ef-mtg-cards` registries into one deterministic [`CardRegistry`].
+///
+/// Registries are merged in deterministic order (`evergreen_staples`,
+/// `expanded_commander_staple_pack`, `conformance_staples`, and
+/// `conformance_staples_round2`..`round13`, omitting absent round 12).
+#[must_use]
+pub fn full_builtin_card_registry() -> ef_mtg_cards::CardRegistry {
+    let mut merged = ef_mtg_cards::CardRegistry::new();
+    for reg in [
+        ef_mtg_cards::evergreen_staples(),
+        ef_mtg_cards::expanded_commander_staple_pack(),
+        ef_mtg_cards::conformance_staples(),
+        ef_mtg_cards::conformance_staples_round2(),
+        ef_mtg_cards::conformance_staples_round3(),
+        ef_mtg_cards::conformance_staples_round4(),
+        ef_mtg_cards::conformance_staples_round5(),
+        ef_mtg_cards::conformance_staples_round6(),
+        ef_mtg_cards::conformance_staples_round7(),
+        ef_mtg_cards::conformance_staples_round8(),
+        ef_mtg_cards::conformance_staples_round9(),
+        ef_mtg_cards::conformance_staples_round10(),
+        ef_mtg_cards::conformance_staples_round11(),
+        ef_mtg_cards::conformance_staples_round13(),
+    ] {
+        for bp in reg.all() {
+            let _ = merged.register(bp.clone());
+        }
+    }
+    merged
+}
 pub use ir_executor::{
     IrExecutionContext, IrExecutionEvent, IrExecutionReceipt, IrTargetRef, MAX_IR_SEQUENCE_DEPTH,
     MAX_IR_TOKENS_PER_EFFECT, MAX_IR_TOTAL_TOKENS, apply_ir_receipt_to_game_state,
