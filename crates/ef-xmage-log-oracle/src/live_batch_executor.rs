@@ -229,6 +229,27 @@ pub enum LiveExecIrOp {
         card_type: String,
         expected: bool,
     },
+    /// `assertLibraryCount(player, [name,] expected)`
+    AssertLibraryCount {
+        player: ExecSeat,
+        card_name: Option<String>,
+        expected: usize,
+    },
+    /// `assertDamageReceived(player, cardName, expected)`
+    AssertDamageReceived {
+        player: ExecSeat,
+        card_name: String,
+        expected: u32,
+    },
+    /// `assertSubtype([player,] cardName, subtype[, expected])`
+    AssertSubtype {
+        player: Option<ExecSeat>,
+        card_name: String,
+        subtype: String,
+        expected: bool,
+    },
+    /// `addCustomEffect_TargetDestroy(player)`
+    AddCustomEffectTargetDestroy { player: ExecSeat },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -1265,6 +1286,56 @@ fn staple_has_card_type(name: &str, card_type: &str) -> Option<bool> {
     Some(matched)
 }
 
+fn staple_has_subtype(name: &str, subtype: &str) -> Option<bool> {
+    let _ = lookup_staple(name)?;
+    let norm_sub = subtype
+        .trim()
+        .trim_start_matches("SubType.")
+        .to_ascii_uppercase();
+    let norm_name = strip_card_tag(name).trim().to_ascii_lowercase();
+    let subs: &[&str] = match norm_name.as_str() {
+        "plains" => &["PLAINS"],
+        "island" => &["ISLAND"],
+        "swamp" => &["SWAMP"],
+        "mountain" => &["MOUNTAIN"],
+        "forest" => &["FOREST"],
+        "grizzly bears" | "runeclaw bear" | "balduvian bears" | "alpine grizzly" | "bear" => {
+            &["BEAR"]
+        }
+        "silvercoat lion" | "savannah lions" | "cat" => &["CAT"],
+        "goblin piker" | "raging goblin" | "goblin guide" | "goblin" => &["GOBLIN"],
+        "eager cadet" | "squire" | "elite vanguard" | "soldier" => &["HUMAN", "SOLDIER"],
+        "elvish mystic" | "llanowar elves" | "elf" => &["ELF", "DRUID"],
+        "hill giant" => &["GIANT"],
+        "centaur courser" => &["CENTAUR", "WARRIOR"],
+        "air elemental" => &["ELEMENTAL"],
+        "serra angel" | "baneslayer angel" => &["ANGEL"],
+        "vampire nighthawk" | "barony vampire" => &["VAMPIRE"],
+        "giant spider" | "canopy spider" => &["SPIDER"],
+        "bird" | "birds of paradise" | "storm crow" => &["BIRD"],
+        "fugitive wizard" => &["HUMAN", "WIZARD"],
+        "kraken hatchling" => &["KRAKEN"],
+        "craw wurm" => &["WURM"],
+        "zombie" => &["ZOMBIE"],
+        "spirit" => &["SPIRIT"],
+        "memnite" => &["CONSTRUCT"],
+        "ornithopter" => &["THOPTER"],
+        "anvilwrought raptor" => &["BIRD"],
+        "darksteel myr" => &["MYR"],
+        "wall of omens" => &["WALL"],
+        "isamaru, hound of konda" => &["DOG"],
+        "devilthorn fox" | "rune-tail, kitsune ascendant" => &["FOX"],
+        "raptor companion" => &["DINOSAUR"],
+        "pillarfield ox" => &["OX"],
+        "barktooth warbeard" => &["HUMAN", "WARRIOR"],
+        "maritime guard" => &["MERFOLK", "SOLDIER"],
+        "nessian asp" => &["SNAKE"],
+        "igneous cur" => &["ELEMENTAL", "DOG"],
+        _ => &[],
+    };
+    Some(subs.iter().any(|&s| s == norm_sub))
+}
+
 fn parse_bool(raw: &str) -> Option<bool> {
     match raw.trim() {
         "true" => Some(true),
@@ -1467,6 +1538,10 @@ fn parse_method_to_ir(
         let call = no_this[..open].trim();
         if call.contains(' ') {
             return Err(format!("unsupported_call:{call}"));
+        }
+        if call == "runCode" {
+            // Arbitrary Java lambdas are honestly rejected before arg splitting.
+            return Err("unsupported_run_code".to_owned());
         }
         let Some(close) = no_this.rfind(')') else {
             return Err(format!("unterminated_call:{call}"));
@@ -2077,6 +2152,154 @@ fn parse_method_to_ir(
                 }
                 n => return Err(format!("bad_arity:assertType/{n}")),
             },
+            "checkPermanentCount" => match args.len() {
+                5 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkPermanentCount".to_owned())?;
+                    let expected = eval_int_expr(&args[4], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkPermanentCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertPermanentCount {
+                        player,
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                6 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkPermanentCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[4], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkPermanentCount".to_owned())?;
+                    let expected = eval_int_expr(&args[5], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkPermanentCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertPermanentCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:checkPermanentCount/{n}")),
+            },
+            "checkExileCount" => match args.len() {
+                5 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkExileCount".to_owned())?;
+                    let expected = eval_int_expr(&args[4], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkExileCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertExileCount {
+                        player: Some(player),
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                6 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkExileCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[4], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkExileCount".to_owned())?;
+                    let expected = eval_int_expr(&args[5], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkExileCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertExileCount {
+                        player: Some(player),
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:checkExileCount/{n}")),
+            },
+            "assertLibraryCount" => match args.len() {
+                2 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertLibraryCount".to_owned())?;
+                    let expected = eval_int_expr(&args[1], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertLibraryCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertLibraryCount {
+                        player,
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                3 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertLibraryCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertLibraryCount".to_owned())?;
+                    let expected = eval_int_expr(&args[2], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertLibraryCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertLibraryCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:assertLibraryCount/{n}")),
+            },
+            "assertDamageReceived" => {
+                if args.len() != 3 {
+                    return Err(format!("bad_arity:assertDamageReceived/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertDamageReceived".to_owned())?;
+                let card_name = resolve_arg_str(&args[1], &string_vars)
+                    .ok_or_else(|| "dynamic_card:assertDamageReceived".to_owned())?;
+                let expected = eval_int_expr(&args[2], &int_vars)
+                    .ok_or_else(|| "dynamic_int:assertDamageReceived".to_owned())?;
+                ops.push(LiveExecIrOp::AssertDamageReceived {
+                    player,
+                    card_name,
+                    expected: u32::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
+            "assertSubtype" => match args.len() {
+                2 => {
+                    let card_name = resolve_arg_str(&args[0], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertSubtype".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertSubtype {
+                        player: None,
+                        card_name,
+                        subtype: args[1].trim().to_owned(),
+                        expected: true,
+                    });
+                }
+                3 => {
+                    if let Some(player) = ExecSeat::parse(&args[0]) {
+                        let card_name = resolve_arg_str(&args[1], &string_vars)
+                            .ok_or_else(|| "dynamic_card:assertSubtype".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertSubtype {
+                            player: Some(player),
+                            card_name,
+                            subtype: args[2].trim().to_owned(),
+                            expected: true,
+                        });
+                    } else {
+                        let card_name = resolve_arg_str(&args[0], &string_vars)
+                            .ok_or_else(|| "dynamic_card:assertSubtype".to_owned())?;
+                        let expected = parse_bool(&args[2])
+                            .ok_or_else(|| "dynamic_bool:assertSubtype".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertSubtype {
+                            player: None,
+                            card_name,
+                            subtype: args[1].trim().to_owned(),
+                            expected,
+                        });
+                    }
+                }
+                n => return Err(format!("bad_arity:assertSubtype/{n}")),
+            },
+            "addCustomEffect_TargetDestroy" => {
+                if !(1..=2).contains(&args.len()) {
+                    return Err(format!(
+                        "bad_arity:addCustomEffect_TargetDestroy/{}",
+                        args.len()
+                    ));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:addCustomEffect_TargetDestroy".to_owned())?;
+                ops.push(LiveExecIrOp::AddCustomEffectTargetDestroy { player });
+            }
+            "runCode" => {
+                // Arbitrary Java lambdas are honestly rejected (never executed or stubbed).
+                return Err("unsupported_run_code".to_owned());
+            }
             "assertCounterCount" => match args.len() {
                 3 => {
                     let card_name = resolve_arg_str(&args[0], &string_vars)
@@ -2214,6 +2437,120 @@ fn unsupported_result(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn resolve_pending_combat(
+    file_label: &str,
+    test_id: &str,
+    ops_executed: usize,
+    pending_attacks: &[(u32, PlayerId, String, PlayerId)],
+    pending_blocks: &BTreeMap<(u32, String), Vec<(PlayerId, String)>>,
+    obj_keywords: &BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    state: &mut GameState,
+) -> Option<LiveExecTestResult> {
+    let mut assignments = Vec::new();
+    let mut profiles = BTreeMap::new();
+    for (turn, ac, aname, def) in pending_attacks {
+        let Some(aid) = find_perm_by_name(state, *ac, aname) else {
+            return Some(unsupported_result(
+                file_label,
+                test_id,
+                format!("missing_attacker:{}", aname.to_ascii_lowercase()),
+                ops_executed,
+            ));
+        };
+        let Some(aperm) = state.permanents.get(&aid) else {
+            continue;
+        };
+        if !aperm.is_creature {
+            return Some(unsupported_result(
+                file_label,
+                test_id,
+                format!("unknown_card_stats:{}", aname.to_ascii_lowercase()),
+                ops_executed,
+            ));
+        }
+        let mut blocker_ids = Vec::new();
+        if let Some(blist) = pending_blocks.get(&(*turn, aname.to_ascii_lowercase())) {
+            for (bc, bname) in blist {
+                if let Some(bid) = find_perm_by_name(state, *bc, bname)
+                    && let Some(bperm) = state.permanents.get(&bid)
+                {
+                    if !bperm.is_creature {
+                        return Some(unsupported_result(
+                            file_label,
+                            test_id,
+                            format!("unknown_card_stats:{}", bname.to_ascii_lowercase()),
+                            ops_executed,
+                        ));
+                    }
+                    blocker_ids.push(bid);
+                    let _ = profiles.insert(
+                        bid,
+                        ExtendedCombatProfile::new(
+                            ef_mtg_rules::CombatCreature {
+                                object_id: bid,
+                                controller: bperm.controller,
+                                power: bperm.effective_power(),
+                                toughness: bperm.effective_toughness(),
+                                marked_damage: bperm.marked_damage,
+                                tapped_state: bperm.tapped_state,
+                                summoning_sickness: SummoningSickness::Ready,
+                                commander_status: CommanderStatus::Standard,
+                                keywords: obj_keywords.get(&bid).cloned().unwrap_or_default(),
+                            },
+                            ExtendedCombatKeywords::NONE,
+                        ),
+                    );
+                }
+            }
+        }
+        let _ = profiles.insert(
+            aid,
+            ExtendedCombatProfile::new(
+                ef_mtg_rules::CombatCreature {
+                    object_id: aid,
+                    controller: aperm.controller,
+                    power: aperm.effective_power(),
+                    toughness: aperm.effective_toughness(),
+                    marked_damage: aperm.marked_damage,
+                    tapped_state: aperm.tapped_state,
+                    summoning_sickness: SummoningSickness::Ready,
+                    commander_status: CommanderStatus::Standard,
+                    keywords: obj_keywords.get(&aid).cloned().unwrap_or_default(),
+                },
+                ExtendedCombatKeywords::NONE,
+            ),
+        );
+        assignments.push(OrderedMultiBlockAssignment {
+            attacker: aid,
+            target: CombatDefenderTarget::Player(*def),
+            ordered_blockers: blocker_ids,
+        });
+    }
+    if let Ok(outcome) = resolve_multi_blocker_combat_cr509_510(
+        &assignments,
+        &mut profiles,
+        &mut state.players,
+        &mut state.commander_tracker,
+    ) {
+        for &tid in &outcome.summary.attacker_tapped_ids {
+            if let Some(p) = state.permanents.get_mut(&tid) {
+                p.tapped_state = TapState::Tapped;
+            }
+        }
+        // Write back surviving marked damage so assertDamageReceived sees real combat damage.
+        for (&oid, prof) in &profiles {
+            if let Some(p) = state.permanents.get_mut(&oid) {
+                p.marked_damage = prof.creature.marked_damage;
+            }
+        }
+        for &dead_id in &outcome.summary.creatures_to_destroy {
+            move_perm_to_zone(state, dead_id, ZoneKind::Graveyard, None);
+        }
+    }
+    None
+}
+
 /// Parses and executes a single Java test method body against `ef-mtg-rules` and `ef-mtg-oracle`.
 #[must_use]
 pub fn execute_single_java_test(
@@ -2254,6 +2591,9 @@ pub fn execute_single_java_test_with_consts(
                 | LiveExecIrOp::AssertTappedCount { .. }
                 | LiveExecIrOp::AssertAbility { .. }
                 | LiveExecIrOp::AssertType { .. }
+                | LiveExecIrOp::AssertLibraryCount { .. }
+                | LiveExecIrOp::AssertDamageReceived { .. }
+                | LiveExecIrOp::AssertSubtype { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
         )
     });
@@ -2300,6 +2640,7 @@ pub fn execute_single_java_test_with_consts(
     let mut mode_queue: BTreeMap<PlayerId, VecDeque<String>> = BTreeMap::new();
     let mut mana_pool: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
+    let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
     let mut ir_ctx = IrExecutionContext::default();
     let mut ops_executed = 0usize;
     let mut assertions_checked = 0usize;
@@ -2888,6 +3229,21 @@ pub fn execute_single_java_test_with_consts(
                 expected_tapped,
                 expected_count,
             } => {
+                if !combat_resolved
+                    && !pending_attacks.is_empty()
+                    && let Some(err_res) = resolve_pending_combat(
+                        file_label,
+                        test_id,
+                        ops_executed,
+                        &pending_attacks,
+                        &pending_blocks,
+                        &obj_keywords,
+                        &mut state,
+                    )
+                {
+                    return err_res;
+                }
+                combat_resolved = true;
                 assertions_checked += 1;
                 let norm = card_name.to_ascii_lowercase();
                 let actual = state
@@ -2988,9 +3344,142 @@ pub fn execute_single_java_test_with_consts(
                     });
                 }
             }
-            LiveExecIrOp::ActivateAbility { ability_text, .. } => {
-                // Only honestly execute recognizable mana-tap / damage / draw boilerplate;
-                // arbitrary card-specific abilities classify as UNSUPPORTED_CALL.
+            LiveExecIrOp::AddCustomEffectTargetDestroy { player } => {
+                ops_executed += 1;
+                let _ = custom_destroy_effects.insert(player.to_player_id());
+            }
+            LiveExecIrOp::AssertLibraryCount {
+                player,
+                card_name,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let actual = count_in_zone(
+                    &state,
+                    &obj_names,
+                    ZoneKind::Library,
+                    Some(player.to_player_id()),
+                    card_name.as_deref(),
+                );
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertLibraryCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertDamageReceived {
+                player,
+                card_name,
+                expected,
+            } => {
+                if !combat_resolved
+                    && !pending_attacks.is_empty()
+                    && let Some(err_res) = resolve_pending_combat(
+                        file_label,
+                        test_id,
+                        ops_executed,
+                        &pending_attacks,
+                        &pending_blocks,
+                        &obj_keywords,
+                        &mut state,
+                    )
+                {
+                    return err_res;
+                }
+                combat_resolved = true;
+                assertions_checked += 1;
+                let actual = find_perm_by_name(&state, player.to_player_id(), card_name)
+                    .and_then(|oid| state.permanents.get(&oid))
+                    .map_or(0, |p| p.marked_damage);
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertDamageReceived".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertSubtype {
+                player,
+                card_name,
+                subtype,
+                expected,
+            } => {
+                let Some(actual) = staple_has_subtype(card_name, subtype) else {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "unknown_card_subtype:{}",
+                            strip_card_tag(card_name).to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                };
+                let norm = card_name.to_ascii_lowercase();
+                let on_bf = state.permanents.values().any(|p| {
+                    p.card_def_id.as_str().to_ascii_lowercase() == norm
+                        && player.is_none_or(|s| p.controller == s.to_player_id())
+                });
+                if !on_bf {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "missing_permanent:{}",
+                            strip_card_tag(card_name).to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                }
+                assertions_checked += 1;
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertSubtype".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::ActivateAbility {
+                player,
+                ability_text,
+                target_player,
+                target_card,
+                ..
+            } => {
+                let pid = player.to_player_id();
+                let norm_ab = ability_text.to_ascii_lowercase();
+                if custom_destroy_effects.contains(&pid)
+                    && (norm_ab.contains("target destroy") || norm_ab.contains("destroy target"))
+                {
+                    let mut eff_target = target_card.clone();
+                    if eff_target.is_none()
+                        && target_player.is_none()
+                        && let Some(q) = target_queue.get_mut(&pid).and_then(VecDeque::pop_front)
+                    {
+                        eff_target = Some(q);
+                    }
+                    let opp = target_player
+                        .map(ExecSeat::to_player_id)
+                        .unwrap_or_else(|| default_opponent(&players, pid));
+                    if let Some(tname) = eff_target.as_deref()
+                        && let Some(oid) = find_perm_by_name(&state, opp, tname)
+                            .or_else(|| find_perm_by_name(&state, pid, tname))
+                    {
+                        ops_executed += 1;
+                        move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                        let actions = state.check_state_based_actions();
+                        state.apply_sba(&actions);
+                        continue;
+                    }
+                }
+                // Arbitrary card-specific abilities honestly classify as UNSUPPORTED_CALL.
                 return unsupported_result(
                     file_label,
                     test_id,
@@ -3019,112 +3508,21 @@ pub fn execute_single_java_test_with_consts(
             | LiveExecIrOp::AssertTapped { .. }
             | LiveExecIrOp::AssertExileCount { .. } => {
                 // Resolve queued combat once right before the first assertion.
-                if !combat_resolved && !pending_attacks.is_empty() {
-                    combat_resolved = true;
-                    let mut assignments = Vec::new();
-                    let mut profiles = BTreeMap::new();
-                    for (turn, ac, aname, def) in &pending_attacks {
-                        let Some(aid) = find_perm_by_name(&state, *ac, aname) else {
-                            return unsupported_result(
-                                file_label,
-                                test_id,
-                                format!("missing_attacker:{}", aname.to_ascii_lowercase()),
-                                ops_executed,
-                            );
-                        };
-                        let Some(aperm) = state.permanents.get(&aid) else {
-                            continue;
-                        };
-                        if !aperm.is_creature {
-                            return unsupported_result(
-                                file_label,
-                                test_id,
-                                format!("unknown_card_stats:{}", aname.to_ascii_lowercase()),
-                                ops_executed,
-                            );
-                        }
-                        let mut blocker_ids = Vec::new();
-                        if let Some(blist) =
-                            pending_blocks.get(&(*turn, aname.to_ascii_lowercase()))
-                        {
-                            for (bc, bname) in blist {
-                                if let Some(bid) = find_perm_by_name(&state, *bc, bname)
-                                    && let Some(bperm) = state.permanents.get(&bid)
-                                {
-                                    if !bperm.is_creature {
-                                        return unsupported_result(
-                                            file_label,
-                                            test_id,
-                                            format!(
-                                                "unknown_card_stats:{}",
-                                                bname.to_ascii_lowercase()
-                                            ),
-                                            ops_executed,
-                                        );
-                                    }
-                                    blocker_ids.push(bid);
-                                    let _ = profiles.insert(
-                                        bid,
-                                        ExtendedCombatProfile::new(
-                                            ef_mtg_rules::CombatCreature {
-                                                object_id: bid,
-                                                controller: bperm.controller,
-                                                power: bperm.effective_power(),
-                                                toughness: bperm.effective_toughness(),
-                                                marked_damage: bperm.marked_damage,
-                                                tapped_state: bperm.tapped_state,
-                                                summoning_sickness: SummoningSickness::Ready,
-                                                commander_status: CommanderStatus::Standard,
-                                                keywords: obj_keywords
-                                                    .get(&bid)
-                                                    .cloned()
-                                                    .unwrap_or_default(),
-                                            },
-                                            ExtendedCombatKeywords::NONE,
-                                        ),
-                                    );
-                                }
-                            }
-                        }
-                        let _ = profiles.insert(
-                            aid,
-                            ExtendedCombatProfile::new(
-                                ef_mtg_rules::CombatCreature {
-                                    object_id: aid,
-                                    controller: aperm.controller,
-                                    power: aperm.effective_power(),
-                                    toughness: aperm.effective_toughness(),
-                                    marked_damage: aperm.marked_damage,
-                                    tapped_state: aperm.tapped_state,
-                                    summoning_sickness: SummoningSickness::Ready,
-                                    commander_status: CommanderStatus::Standard,
-                                    keywords: obj_keywords.get(&aid).cloned().unwrap_or_default(),
-                                },
-                                ExtendedCombatKeywords::NONE,
-                            ),
-                        );
-                        assignments.push(OrderedMultiBlockAssignment {
-                            attacker: aid,
-                            target: CombatDefenderTarget::Player(*def),
-                            ordered_blockers: blocker_ids,
-                        });
-                    }
-                    if let Ok(outcome) = resolve_multi_blocker_combat_cr509_510(
-                        &assignments,
-                        &mut profiles,
-                        &mut state.players,
-                        &mut state.commander_tracker,
-                    ) {
-                        for &tid in &outcome.summary.attacker_tapped_ids {
-                            if let Some(p) = state.permanents.get_mut(&tid) {
-                                p.tapped_state = TapState::Tapped;
-                            }
-                        }
-                        for &dead_id in &outcome.summary.creatures_to_destroy {
-                            move_perm_to_zone(&mut state, dead_id, ZoneKind::Graveyard, None);
-                        }
-                    }
+                if !combat_resolved
+                    && !pending_attacks.is_empty()
+                    && let Some(err_res) = resolve_pending_combat(
+                        file_label,
+                        test_id,
+                        ops_executed,
+                        &pending_attacks,
+                        &pending_blocks,
+                        &obj_keywords,
+                        &mut state,
+                    )
+                {
+                    return err_res;
                 }
+                combat_resolved = true;
 
                 assertions_checked += 1;
                 match op {
