@@ -1575,13 +1575,13 @@ body:has(.inspector-drawer:not([hidden])) .toast-stack {
   right: min(364px, calc(26vw + 24px));
 }
 
-/* On Tabletop, anchor toasts top-right so they never cover pods, Hand header, or Action Log. */
+/* On Tabletop, anchor toasts bottom-right so they clear pods, Hand, nav bar, and action bar. */
 body:has(.tabletop-layout) .toast-stack {
-  top: 64px;
+  bottom: 18px;
   right: 18px;
   left: auto;
-  bottom: auto;
-  max-width: 360px;
+  top: auto;
+  max-width: 320px;
   pointer-events: none;
 }
 

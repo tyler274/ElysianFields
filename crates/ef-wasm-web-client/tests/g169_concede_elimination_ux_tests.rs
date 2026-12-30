@@ -135,11 +135,13 @@ fn web_assets_wire_elimination_banner_shortcuts_toasts_and_low_contrast_beam() {
     assert!(APP_JS.contains("Victory: ${winnerName} (Seat ${Number(winnerSeatId) + 1})"));
     assert!(APP_JS.contains("ELIMINATED"));
     assert!(APP_JS.contains("e.code === \"Space\" || e.key === \" \""));
+    assert!(APP_JS.contains("{ capture: true }"));
+    assert!(APP_JS.contains("window.scrollTo(savedX, savedY)"));
     assert!(APP_JS.contains("keyLower === \"q\""));
     assert!(APP_JS.contains("keyLower === \"z\""));
     assert!(APP_JS.contains("keyLower === \"g\""));
     assert!(APP_JS.contains("isContentEditable"));
     assert!(STYLES_CSS.contains("rgba(247, 243, 234, 0.08)"));
-    assert!(STYLES_CSS.contains("top: 64px;"));
-    assert!(STYLES_CSS.contains("max-width: 360px;"));
+    assert!(STYLES_CSS.contains("bottom: 18px;"));
+    assert!(STYLES_CSS.contains("max-width: 320px;"));
 }

@@ -2583,6 +2583,70 @@ function bindGlobalOverlays() {
     });
   });
 
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      const openModal = getTopOpenModal();
+      if (state?.screen !== "Tabletop" || openModal || e.ctrlKey || e.metaKey || e.altKey) return;
+      const active = document.activeElement;
+      if (active) {
+        const tag = active.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          active.isContentEditable
+        ) {
+          return;
+        }
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const tt = state.tabletop;
+      if (!tt || tt.viewer_eliminated) return;
+      const savedX = window.scrollX;
+      const savedY = window.scrollY;
+      if (tt.session_phase === "mulligan") {
+        const humanSeat = (tt.snapshot?.seats || []).find((s) => s.player === tt.human_seat);
+        if (humanSeat && Number(humanSeat.awaiting_bottom_count || 0) === 0) {
+          dispatch({ cmd: "GameAction", payload: { action: "KeepHand", bottom_card_ids: [] } });
+        }
+      } else {
+        dispatch({ cmd: "GameAction", payload: { action: "PassPriority" } });
+      }
+      window.scrollTo(savedX, savedY);
+      requestAnimationFrame(() => window.scrollTo(savedX, savedY));
+    },
+    { capture: true }
+  );
+
+  window.addEventListener(
+    "keyup",
+    (e) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (state?.screen !== "Tabletop" || getTopOpenModal() || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      const active = document.activeElement;
+      if (active) {
+        const tag = active.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          active.isContentEditable
+        ) {
+          return;
+        }
+      }
+      e.preventDefault();
+    },
+    { capture: true }
+  );
+
   document.addEventListener("keydown", (e) => {
     const openModal = getTopOpenModal();
     if (e.key === "Tab" && openModal) {
@@ -2627,20 +2691,7 @@ function bindGlobalOverlays() {
       }
     }
 
-    if (e.code === "Space" || e.key === " ") {
-      e.preventDefault();
-      const tt = state.tabletop;
-      if (!tt || tt.viewer_eliminated) return;
-      if (tt.session_phase === "mulligan") {
-        const humanSeat = (tt.snapshot?.seats || []).find((s) => s.player === tt.human_seat);
-        if (humanSeat && Number(humanSeat.awaiting_bottom_count || 0) === 0) {
-          dispatch({ cmd: "GameAction", payload: { action: "KeepHand", bottom_card_ids: [] } });
-        }
-      } else {
-        dispatch({ cmd: "GameAction", payload: { action: "PassPriority" } });
-      }
-      return;
-    }
+    if (e.code === "Space" || e.key === " ") return;
 
     const keyLower = (e.key || "").toLowerCase();
     if (keyLower === "q") {
