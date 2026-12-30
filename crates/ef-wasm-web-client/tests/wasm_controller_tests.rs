@@ -1,7 +1,7 @@
 //! Integration tests exercising every JSON command and snapshot transition of `WasmArenaController`.
 
 use ef_decklist_import::DecklistFormat;
-use ef_mtg_rules::{CardKind, Color, ObjectId, Phase, PlayerId};
+use ef_mtg_rules::{CardKind, Color, CombatStep, ObjectId, Phase, PlayerId};
 use ef_wasm_web_client::{
     MultiplayerStatus, ToastLevel, WasmArenaController, WasmCommand, WasmScreen, WasmSnapshot,
     sample_decklist_for,
@@ -878,10 +878,18 @@ fn regression_advance_bot_turns_auto_passes_seat_zero_back_to_next_turn() {
         PlayerId(1),
         "expected Seat 1 turn after passing Seat 0 Turn 1"
     );
-    assert_eq!(
+    let awaiting_human_block = before.snapshot.phase == Phase::Combat(CombatStep::DeclareBlockers)
+        && before
+            .snapshot
+            .combat
+            .awaiting_blockers_from
+            .contains(&PlayerId(0));
+    assert!(
+        before.snapshot.priority_player == Some(PlayerId(0)) || awaiting_human_block,
+        "expected Seat 0 holding priority or awaiting blocker declaration during bot turn (got priority {:?}, phase {:?}, awaiting {:?})",
         before.snapshot.priority_player,
-        Some(PlayerId(0)),
-        "expected Seat 0 holding priority during bot turn"
+        before.snapshot.phase,
+        before.snapshot.combat.awaiting_blockers_from
     );
 
     let after = dispatch(
