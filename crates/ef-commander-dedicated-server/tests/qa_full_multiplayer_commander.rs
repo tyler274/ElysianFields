@@ -1017,11 +1017,53 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     // 9. Mid-game disconnect of Seat 2, invalid token rejected, valid reconnect catches up!
     p0.set_auto_yield(AutoYieldMode::None).expect("p0 manual");
     p1.set_auto_yield(AutoYieldMode::None).expect("p1 manual");
+    p2.set_auto_yield(AutoYieldMode::None).expect("p2 manual");
     p3.set_auto_yield(AutoYieldMode::None).expect("p3 manual");
     p0.set_auto_pass_no_moves(false).expect("p0 manual pass");
     p1.set_auto_pass_no_moves(false).expect("p1 manual pass");
     p2.set_auto_pass_no_moves(false).expect("p2 manual pass");
     p3.set_auto_pass_no_moves(false).expect("p3 manual pass");
+
+    // Wait until the server has applied all 4 seats' manual priority settings so no
+    // auto-yield or auto-pass updates remain in flight while Seat 2 is offline.
+    let (mut pre_seq, mut pre_snap) = wait_for(&mut p0, |m| match m {
+        DedicatedServerMsg::PlayerSnapshot {
+            seq,
+            snapshot,
+            auto_yields,
+            auto_pass_no_moves,
+            ..
+        } if auto_yields.len() == 4
+            && auto_yields
+                .iter()
+                .all(|&(_, mode)| mode == AutoYieldMode::None)
+            && auto_pass_no_moves.len() == 4
+            && auto_pass_no_moves.iter().all(|&(_, enabled)| !enabled) =>
+        {
+            Some((seq, snapshot))
+        }
+        _ => None,
+    });
+
+    // Ensure a connected seat holds priority before Seat 2 disconnects so we can
+    // deterministically advance state once with zero competing TCP PassPriority frames.
+    if pre_snap.priority_player == Some(PlayerId(2)) {
+        p2.submit_command(ClientCommand::PassPriority)
+            .expect("p2 pass before disconnect");
+        let (next_seq, next_snap) = wait_for(&mut p0, |m| match m {
+            DedicatedServerMsg::PlayerSnapshot { seq, snapshot, .. } if seq > pre_seq => {
+                Some((seq, snapshot))
+            }
+            _ => None,
+        });
+        assert_ne!(
+            next_snap.priority_player,
+            Some(PlayerId(2)),
+            "expected priority to advance off Seat 2 before disconnect"
+        );
+        pre_seq = next_seq;
+        pre_snap = next_snap;
+    }
 
     let p2_token = tokens[2].clone();
     p2.disconnect();
@@ -1031,14 +1073,50 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     });
     assert_eq!(dc_seat, 2);
 
-    // Advance state while Seat 2 is offline (submit at least one priority pass from current holder).
-    let _ = drain_latest_player_snap(&mut p0);
-    let _ = drain_latest_player_snap(&mut p1);
-    let _ = drain_latest_player_snap(&mut p3);
-    let _ = p0.submit_command(ClientCommand::PassPriority);
-    let _ = p1.submit_command(ClientCommand::PassPriority);
-    let _ = p3.submit_command(ClientCommand::PassPriority);
-    std::thread::sleep(Duration::from_millis(80));
+    // Advance state while Seat 2 is offline by sending a single PassPriority from the
+    // actual priority holder and waiting for all connected clients + spectator to observe
+    // the new authoritative seq before Seat 2 reconnects.
+    let holder = pre_snap
+        .priority_player
+        .expect("priority holder before offline pass");
+    match holder.0 {
+        0 => p0.submit_command(ClientCommand::PassPriority),
+        1 => p1.submit_command(ClientCommand::PassPriority),
+        3 => p3.submit_command(ClientCommand::PassPriority),
+        other => {
+            panic!("expected connected seat to hold priority while Seat 2 offline, got {other}")
+        }
+    }
+    .expect("priority holder pass while Seat 2 offline");
+
+    let (post_seq, post_snap_p0) = wait_for(&mut p0, |m| match m {
+        DedicatedServerMsg::PlayerSnapshot { seq, snapshot, .. } if seq > pre_seq => {
+            Some((seq, snapshot))
+        }
+        _ => None,
+    });
+    let (_, post_snap_p1) = wait_for(&mut p1, |m| match m {
+        DedicatedServerMsg::PlayerSnapshot { seq, snapshot, .. } if seq >= post_seq => {
+            Some((seq, snapshot))
+        }
+        _ => None,
+    });
+    let (_, post_snap_p3) = wait_for(&mut p3, |m| match m {
+        DedicatedServerMsg::PlayerSnapshot { seq, snapshot, .. } if seq >= post_seq => {
+            Some((seq, snapshot))
+        }
+        _ => None,
+    });
+    let post_spec = wait_for(&mut spec, |m| match m {
+        DedicatedServerMsg::SpectatorSnapshot { seq, snapshot, .. } if seq >= post_seq => {
+            Some(snapshot)
+        }
+        _ => None,
+    });
+    assert_ne!(
+        post_snap_p0.replay_digest, pre_snap.replay_digest,
+        "offline priority pass must advance authoritative replay digest"
+    );
 
     // Wrong reconnect token must fail.
     let mut bad_reconn = DedicatedServerClient::connect(addr).expect("bad reconn");
@@ -1087,8 +1165,6 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
     });
 
     // Verify all 4 seats + spectator agree on the exact latest authoritative replay_digest!
-    // Trigger one clean emote/snapshot fanout via ping-free sync check: request a replay or pass.
-    // First drain all queued messages and send a valid command from whoever has priority or read via RequestReplay.
     p0.request_replay().expect("request replay");
     let (jsonl, record_count, final_digest) = wait_for(&mut p0, |m| match m {
         DedicatedServerMsg::ReplayExport {
@@ -1110,18 +1186,23 @@ fn qa_full_4p_plus_spectator_tcp_multiplayer_and_ux_gauntlet() {
 
     // Confirm ALL 4 clients (p0, p1, p2_re, p3) + spectator agree on the exact final digest,
     // and that the latest spectator snapshot remains strictly redacted against all 4 hands.
-    let mut final_snaps: [Option<RedactedTableSnapshot>; 4] =
-        [None, None, Some(re_snap.clone()), None];
+    let mut final_snaps: [Option<RedactedTableSnapshot>; 4] = [
+        Some(post_snap_p0),
+        Some(post_snap_p1),
+        Some(re_snap.clone()),
+        Some(post_snap_p3),
+    ];
     for (idx, client) in [(0usize, &mut p0), (1usize, &mut p1), (3usize, &mut p3)] {
         if let Some((_, snap, _, _)) = drain_latest_player_snap(client) {
-            assert_eq!(
-                snap.replay_digest, final_digest,
-                "seat {idx} digest desynced from authoritative server digest"
-            );
             final_snaps[idx] = Some(snap);
         }
+        let snap = final_snaps[idx].as_ref().expect("connected seat snapshot");
+        assert_eq!(
+            snap.replay_digest, final_digest,
+            "seat {idx} digest desynced from authoritative server digest"
+        );
     }
-    let mut latest_spec = spec_active;
+    let mut latest_spec = post_spec;
     for msg in spec.drain_events() {
         if let DedicatedServerMsg::SpectatorSnapshot { snapshot, .. } = msg {
             latest_spec = snapshot;
