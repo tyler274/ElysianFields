@@ -7,6 +7,7 @@ pub mod conformance_harness;
 pub mod custom_fixtures;
 pub mod dsl;
 pub mod loop_guard;
+pub mod parity_harness;
 pub mod scenario_step_and_assertion_bounds;
 pub mod suite;
 pub mod tournament_scenarios;
@@ -18,6 +19,11 @@ pub use conformance_harness::{
 pub use custom_fixtures::{
     FixtureAssertionFailure, FixtureDayNight, FixtureScenario, FixtureScenarioResult, FixtureStep,
     FixtureSuiteSummary, run_fixture_scenario, run_fixture_suite,
+};
+pub use parity_harness::{
+    LondonMulliganHarness, MAX_SKIPPED_STEPS, ParityAssertionFailure, ParityCombatAssignment,
+    ParityScenario, ParityScenarioResult, ParityStep, ParitySuiteSummary, SkipStepRule,
+    SkippedStepQueue, run_parity_scenario, run_parity_suite,
 };
 
 pub use dsl::{
