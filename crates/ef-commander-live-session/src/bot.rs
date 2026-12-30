@@ -114,6 +114,10 @@ impl CommanderLiveSession {
                     .submit_command(defender, ClientCommand::DeclareBlockers { declarations })
                     .map(Some);
             }
+            // Pause bots while waiting for a human defender to declare blockers.
+            if !self.awaiting_blockers_from().is_empty() {
+                return Ok(None);
+            }
         }
 
         let Some(holder) = self.priority_player() else {

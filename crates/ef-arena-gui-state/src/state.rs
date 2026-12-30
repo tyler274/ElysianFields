@@ -881,6 +881,19 @@ impl ArenaGuiState {
                 let Some(table) = &self.table else {
                     return disabled("Loading Table");
                 };
+                // Allow a human defender to declare blockers even while the attacking bot holds priority.
+                if matches!(table.combat_mode, CombatStepMode::DeclareBlockers) {
+                    return PrimaryActionView {
+                        kind: PrimaryActionKind::ConfirmBlockers,
+                        label: if self.blocker_assignments.is_empty() {
+                            "No Blocks".to_string()
+                        } else {
+                            format!("Confirm Blockers ({})", self.blocker_assignments.len())
+                        },
+                        enabled: true,
+                        hotkey_hint: "Space".to_string(),
+                    };
+                }
                 if !table.local_player.turn_state.has_priority() {
                     return disabled("Opponent's Priority");
                 }
@@ -895,17 +908,9 @@ impl ArenaGuiState {
                         enabled: true,
                         hotkey_hint: "Space".to_string(),
                     },
-                    CombatStepMode::DeclareBlockers => PrimaryActionView {
-                        kind: PrimaryActionKind::ConfirmBlockers,
-                        label: if self.blocker_assignments.is_empty() {
-                            "No Blocks".to_string()
-                        } else {
-                            format!("Confirm Blockers ({})", self.blocker_assignments.len())
-                        },
-                        enabled: true,
-                        hotkey_hint: "Space".to_string(),
-                    },
-                    CombatStepMode::None | CombatStepMode::CombatDamage => {
+                    CombatStepMode::DeclareBlockers
+                    | CombatStepMode::None
+                    | CombatStepMode::CombatDamage => {
                         if table.stack.is_empty() {
                             PrimaryActionView {
                                 kind: PrimaryActionKind::PassPriority,

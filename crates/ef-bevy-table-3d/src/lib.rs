@@ -81,10 +81,11 @@ pub use live_material_bridge::{
 pub use plugin::{Tabletop3dRuntimePlugin, Tabletop3dScheduleSet, build_headless_tabletop_3d_app};
 pub use resources::{
     BudgetTelemetryResource, ClarityTransitionState, ClusterSyncMeta, CommanderCameraRig,
-    DEFAULT_CAMERA_DAMPING, DEFAULT_CLARITY_TRANSITION_SECS, DEFAULT_FIXED_DT_SECS,
-    DEFAULT_MAX_RETAINED_VFX_EVENTS, DEFAULT_SPLIT_ANIM_DURATION_SECS, PendingTableFrame,
-    RuntimeTimeStep, TabletopClusterIndex, TabletopSyncEvent, VfxTriggerQueue, compute_camera_pose,
-    default_seat_anchor, distance_3d, ease_out_cubic, lerp_3d,
+    CommanderSeatZoneLayout, DEFAULT_CAMERA_DAMPING, DEFAULT_CLARITY_TRANSITION_SECS,
+    DEFAULT_FIXED_DT_SECS, DEFAULT_MAX_RETAINED_VFX_EVENTS, DEFAULT_SPLIT_ANIM_DURATION_SECS,
+    PendingTableFrame, RuntimeTimeStep, TabletopClusterIndex, TabletopSyncEvent, VfxTriggerQueue,
+    commander_seat_zone_layout, compute_camera_pose, default_seat_anchor, distance_3d,
+    ease_out_cubic, lerp_3d,
 };
 pub use rig_binding::{
     RigClipSpec, VfxAuraBinding, build_vfx_aura_binding, rig_clip_spec, sample_table_rig_pose,

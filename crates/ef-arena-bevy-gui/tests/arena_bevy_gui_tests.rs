@@ -619,6 +619,22 @@ fn test_project_snapshot_maps_stack_combat_poison_and_commander_damage() {
             damage: 7,
         });
 
+    // Without a viewer declare_attackers legal action, combat_mode stays None so Space advances cleanly.
+    let no_action_view = project_snapshot_to_gui_view(&snap, 0);
+    assert_eq!(no_action_view.current_phase, PhaseStop::Attackers);
+    assert_eq!(no_action_view.combat_mode, CombatStepMode::None);
+
+    snap.legal_actions
+        .push(ef_commander_live_session::LegalActionSummary {
+            action_kind: "declare_attackers".to_owned(),
+            object_id: None,
+            label: "Declare attackers".to_owned(),
+            cr_rule_ref: "CR 508.1".to_owned(),
+            command: ClientCommand::DeclareAttackers {
+                declarations: Vec::new(),
+            },
+        });
+
     let view = project_snapshot_to_gui_view(&snap, 0);
     assert_eq!(view.current_phase, PhaseStop::Attackers);
     assert_eq!(view.combat_mode, CombatStepMode::DeclareAttackers);

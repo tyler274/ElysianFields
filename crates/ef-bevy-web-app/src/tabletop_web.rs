@@ -31,7 +31,7 @@ use ef_bevy_table_3d::{
     Card3dEntity, Card3dFaceSpec, Card3dMesh, Card3dRole, CommanderCameraRig,
     EfTabletop3dScenePlugin, HeroRigController, RuntimeTimeStep, SeatZoneCounts,
     SwarmClusterTransform, Table3dSceneConfig, Table3dZoneTowers, Tabletop3dCamera,
-    default_seat_anchor,
+    commander_seat_zone_layout,
 };
 use ef_mtg_rules::{CardKind, Color as ManaColor, CommanderStatus, ObjectId, PlayerId};
 use ef_procedural_card_art::CardFaceRasterInput;
@@ -98,10 +98,10 @@ pub fn setup_web_ui_overlay_camera(mut commands: Commands) {
 pub fn configure_web_overview_camera(mut rig: ResMut<CommanderCameraRig>) {
     rig.viewport_mode = TableViewportMode::CommanderAdaptiveSeats;
     rig.focus_target = CameraFocusTarget::Overview;
-    rig.current_eye = [0.0, 9.8, 12.6];
-    rig.target_eye = [0.0, 9.8, 12.6];
-    rig.current_look_at = [0.0, 0.15, -0.35];
-    rig.target_look_at = [0.0, 0.15, -0.35];
+    rig.current_eye = [0.0, 10.6, 13.8];
+    rig.target_eye = [0.0, 10.6, 13.8];
+    rig.current_look_at = [0.0, 0.1, -0.25];
+    rig.target_look_at = [0.0, 0.1, -0.25];
 }
 
 /// Adds soft studio overhead and rim fill lighting tuned for ACES tonemapping.
@@ -245,9 +245,8 @@ fn spawn_showcase_demo_slabs() -> Vec<DesiredWebCardSlab> {
     ];
     let mut slabs = Vec::new();
     for seat in 0_u8..4_u8 {
-        let anchor = Vec3::from_array(default_seat_anchor(PlayerId(u32::from(seat)), true));
-        let side = if anchor.x < 0.0 { 1.0 } else { -1.0 };
-        let cmdr_pos = anchor + Vec3::new(-side * 2.55, 0.22, 0.75);
+        let cmd_zone = Vec3::from_array(commander_seat_zone_layout(seat).command_zone);
+        let cmdr_pos = cmd_zone + Vec3::new(0.0, 0.22, 0.0);
         let (name, typeline, ci, mana, path, pt) = COMMANDER_FACES[usize::from(seat) % 4];
         slabs.push(DesiredWebCardSlab {
             object_id: ObjectId(900_000 + u64::from(seat)),
@@ -362,8 +361,7 @@ fn collect_live_slabs(
         };
 
         let seat_idx = u8::try_from(idx).unwrap_or(0);
-        let anchor = Vec3::from_array(default_seat_anchor(PlayerId(u32::from(seat_idx)), true));
-        let side = if anchor.x < 0.0 { 1.0 } else { -1.0 };
+        let cmd_zone = Vec3::from_array(commander_seat_zone_layout(seat_idx).command_zone);
 
         let mut non_land_idx = 0_usize;
         let mut land_idx = 0_usize;
@@ -391,22 +389,22 @@ fn collect_live_slabs(
                 0 => Vec3::new(
                     centered * if is_land { 1.18 } else { 1.28 },
                     0.0,
-                    if is_land { 3.25 } else { 1.85 },
+                    if is_land { 3.15 } else { 1.75 },
                 ),
                 1 => Vec3::new(
-                    if is_land { -5.5 } else { -4.1 },
+                    if is_land { -5.15 } else { -3.85 },
                     0.0,
-                    -1.2 + centered * if is_land { 1.25 } else { 1.35 },
+                    -0.4 + centered * if is_land { 1.25 } else { 1.35 },
                 ),
                 2 => Vec3::new(
                     centered * if is_land { 1.18 } else { 1.28 },
                     0.0,
-                    if is_land { -4.15 } else { -2.55 },
+                    if is_land { -3.35 } else { -1.95 },
                 ),
                 _ => Vec3::new(
-                    if is_land { 5.5 } else { 4.1 },
+                    if is_land { 5.15 } else { 3.85 },
                     0.0,
-                    -1.2 + centered * if is_land { 1.25 } else { 1.35 },
+                    -0.4 + centered * if is_land { 1.25 } else { 1.35 },
                 ),
             };
             let is_commander = matches!(card.commander_status, CommanderStatus::Commander);
@@ -464,7 +462,7 @@ fn collect_live_slabs(
         }
 
         for (c_idx, cmdr) in seat.command_zone.iter().enumerate() {
-            let pos = anchor + Vec3::new(-side * 2.55, 0.20 + (c_idx as f32) * 0.08, 0.75);
+            let pos = cmd_zone + Vec3::new(0.0, 0.20 + (c_idx as f32) * 0.08, 0.0);
             let mut color_identity = String::new();
             for c in cmdr.mana_cost.color_identity().colors() {
                 let ch = match c {

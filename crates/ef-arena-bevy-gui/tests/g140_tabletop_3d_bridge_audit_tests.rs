@@ -21,10 +21,10 @@ fn tabletop_3d_bridge_enforces_camera_tonemap_nonfinite_and_b0004_contracts() {
     // Camera framing: adaptive 4-seat overview positioned above the board.
     assert!(BRIDGE_SRC.contains("rig.viewport_mode = TableViewportMode::CommanderAdaptiveSeats;"));
     assert!(BRIDGE_SRC.contains("rig.focus_target = CameraFocusTarget::Overview;"));
-    assert!(BRIDGE_SRC.contains("rig.current_eye = [0.0, 9.8, 12.6];"));
-    assert!(BRIDGE_SRC.contains("rig.target_eye = [0.0, 9.8, 12.6];"));
-    assert!(BRIDGE_SRC.contains("rig.current_look_at = [0.0, 0.15, -0.35];"));
-    assert!(BRIDGE_SRC.contains("rig.target_look_at = [0.0, 0.15, -0.35];"));
+    assert!(BRIDGE_SRC.contains("rig.current_eye = [0.0, 10.6, 13.8];"));
+    assert!(BRIDGE_SRC.contains("rig.target_eye = [0.0, 10.6, 13.8];"));
+    assert!(BRIDGE_SRC.contains("rig.current_look_at = [0.0, 0.1, -0.25];"));
+    assert!(BRIDGE_SRC.contains("rig.target_look_at = [0.0, 0.1, -0.25];"));
 
     // AcesFitted fallback avoids missing ktx2 LUT magenta output on Tabletop3dCamera.
     assert!(BRIDGE_SRC.contains("if tm != Some(&Tonemapping::AcesFitted)"));

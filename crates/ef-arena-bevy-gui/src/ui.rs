@@ -4620,6 +4620,12 @@ fn spawn_live_tabletop(
             ))
             .with_children(|opps| {
                 for opp in &table.opponents {
+                    let (compass_label, seat_accent) = match opp.seat % 4 {
+                        1 => ("WEST", COLOR_EMERALD),
+                        2 => ("NORTH", COLOR_GOLD),
+                        3 => ("EAST", Color::srgb(0.82, 0.38, 0.62)),
+                        _ => ("SOUTH", COLOR_SAPPHIRE),
+                    };
                     let ring_color = if opp.turn_state.has_priority() {
                         COLOR_SAPPHIRE
                     } else if opp.turn_state.is_active() {
@@ -4627,7 +4633,7 @@ fn spawn_live_tabletop(
                     } else if opp.turn_state.is_eliminated() {
                         COLOR_CRIMSON
                     } else {
-                        COLOR_BORDER_MUTED
+                        seat_accent
                     };
                     let cmd_dmg_total: u16 = opp.commander_damage_taken.values().copied().sum();
                     opps.spawn((
@@ -4663,7 +4669,7 @@ fn spawn_live_tabletop(
                         .with_children(|orb| {
                             spawn_label(orb, opp.life.to_string(), 13.0, COLOR_GOLD);
                         });
-                        // Compact opponent nameplate + zone counts
+                        // Compact opponent nameplate + compass seat badge + zone counts
                         med.spawn(Node {
                             flex_direction: FlexDirection::Column,
                             row_gap: Val::Px(1.0),
@@ -4675,9 +4681,14 @@ fn spawn_live_tabletop(
                         .with_children(|info| {
                             spawn_label(
                                 info,
-                                format!("{} (P{})", opp.player_name, u16::from(opp.seat) + 1),
-                                11.0,
-                                COLOR_TEXT,
+                                format!(
+                                    "[{} - P{}] {}",
+                                    compass_label,
+                                    u16::from(opp.seat) + 1,
+                                    opp.player_name,
+                                ),
+                                10.5,
+                                seat_accent,
                             );
                             info.spawn((
                                 OpponentIdentityTaxBadgeMarker(opp.seat),
