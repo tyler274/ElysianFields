@@ -402,6 +402,15 @@ pub enum LiveExecIrOp {
     },
     /// `setChoiceAmount(player, amounts...)`
     SetChoiceAmount { player: ExecSeat, amounts: Vec<i32> },
+    /// `checkHandCount(desc, turn, phase, player, expected)`
+    CheckHandCount { player: ExecSeat, expected: usize },
+    /// `checkPermanentTapped(desc, turn, phase, player, cardName, expectedTapped[, count])`
+    CheckPermanentTapped {
+        player: ExecSeat,
+        card_name: String,
+        expected_tapped: bool,
+        expected_count: Option<usize>,
+    },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -2137,11 +2146,103 @@ fn parse_token_creation(norm_oracle: &str) -> Option<(usize, i32, i32, &'static 
         "Soldier Token"
     } else if rest.contains("zombie") {
         "Zombie Token"
+    } else if rest.contains("wurm") {
+        "Wurm Token"
+    } else if rest.contains("bird") {
+        "Bird Token"
+    } else if rest.contains("squirrel") {
+        "Squirrel Token"
+    } else if rest.contains("thopter") {
+        "Thopter Token"
+    } else if rest.contains("golem") {
+        "Golem Token"
+    } else if rest.contains("saproling") {
+        "Saproling Token"
+    } else if rest.contains("beast") {
+        "Beast Token"
+    } else if rest.contains("elephant") {
+        "Elephant Token"
+    } else if rest.contains("human") {
+        "Human Token"
+    } else if rest.contains("eldrazi") {
+        "Eldrazi Scion Token"
     } else {
         "Creature Token"
     };
     let flying = rest.contains("flying");
     Some((count, p, t, name, flying))
+}
+
+fn parse_word_count(tok: &str) -> Option<usize> {
+    match tok {
+        "a" | "an" | "one" => Some(1),
+        "two" => Some(2),
+        "three" => Some(3),
+        "four" => Some(4),
+        "five" => Some(5),
+        "six" => Some(6),
+        "seven" => Some(7),
+        "eight" => Some(8),
+        "ten" => Some(10),
+        n => n.parse::<usize>().ok().map(|v| v.min(32)),
+    }
+}
+
+fn parse_gain_life(norm_oracle: &str) -> Option<i32> {
+    let idx = norm_oracle.find("gain ")?;
+    let rest = &norm_oracle[idx + 5..];
+    let num = rest.split_whitespace().next()?;
+    let amt = num.parse::<i32>().ok()?;
+    if rest.contains("life") && amt > 0 {
+        Some(amt)
+    } else {
+        None
+    }
+}
+
+fn parse_lose_life(norm_oracle: &str) -> Option<i32> {
+    let idx = norm_oracle.find("loses ")?;
+    let rest = &norm_oracle[idx + 6..];
+    let num = rest.split_whitespace().next()?;
+    let amt = num.parse::<i32>().ok()?;
+    if rest.contains("life") && amt > 0 {
+        Some(amt)
+    } else {
+        None
+    }
+}
+
+fn parse_draw_count(norm_oracle: &str) -> Option<usize> {
+    let idx = norm_oracle.find("draw ")?;
+    let rest = &norm_oracle[idx + 5..];
+    let tok = rest.split_whitespace().next()?;
+    let n = parse_word_count(tok)?;
+    if rest.contains("card") { Some(n) } else { None }
+}
+
+fn parse_mill_count(norm_oracle: &str) -> Option<usize> {
+    let idx = norm_oracle.find("mills ")?;
+    let rest = &norm_oracle[idx + 6..];
+    let tok = rest.split_whitespace().next()?;
+    let n = parse_word_count(tok)?;
+    if rest.contains("card") { Some(n) } else { None }
+}
+
+/// Enforces CR 704.5m: any Aura attached to a permanent that left the battlefield
+/// is put into its owner's graveyard.
+fn cleanup_detached_auras(state: &mut GameState, aura_hosts: &mut BTreeMap<ObjectId, ObjectId>) {
+    let detached: Vec<ObjectId> = aura_hosts
+        .iter()
+        .filter(|(aura_id, host_id)| {
+            state.permanents.contains_key(aura_id) && !state.permanents.contains_key(host_id)
+        })
+        .map(|(aura_id, _)| *aura_id)
+        .collect();
+    for aid in detached {
+        let _ = aura_hosts.remove(&aid);
+        move_perm_to_zone(state, aid, ZoneKind::Graveyard, None);
+    }
+    aura_hosts.retain(|aura_id, _| state.permanents.contains_key(aura_id));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2406,20 +2507,37 @@ fn run_ai_combat_blockers(
         let Some(aperm) = state.permanents.get(&aid) else {
             continue;
         };
-        let a_fly = obj_keywords
-            .get(&aid)
-            .is_some_and(|s| s.contains(&KeywordAbility::Flying));
+        let a_kws = obj_keywords.get(&aid);
+        let a_fly = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Flying));
+        let a_fs = a_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike));
+        let a_dt = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
         let ap = aperm.effective_power();
         let at = aperm.effective_toughness();
-        // Prefer a blocker that survives while killing the attacker, else favorable trade.
+        // Prefer a blocker that survives while killing the attacker (honoring
+        // Deathtouch and First Strike), else a favorable/even trade.
         let pick = avail_blockers
             .iter()
             .find(|(bid, _, bp, bt, air)| {
-                !used.contains(bid) && (!a_fly || *air) && *bt > ap && *bp >= at
+                if used.contains(bid) || (a_fly && !*air) {
+                    return false;
+                }
+                let b_kws = obj_keywords.get(bid);
+                let b_fs = b_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike));
+                let b_dt = b_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
+                let b_kills = *bp >= at || (b_dt && *bp > 0);
+                let a_kills = ap >= *bt || (a_dt && ap > 0);
+                b_kills && (!a_kills || (b_fs && !a_fs))
             })
             .or_else(|| {
                 avail_blockers.iter().find(|(bid, _, bp, bt, air)| {
-                    !used.contains(bid) && (!a_fly || *air) && *bp >= at && *bt <= ap && ap >= *bt
+                    if used.contains(bid) || (a_fly && !*air) {
+                        return false;
+                    }
+                    let b_kws = obj_keywords.get(bid);
+                    let b_dt = b_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
+                    let b_kills = *bp >= at || (b_dt && *bp > 0);
+                    let _ = bt;
+                    b_kills
                 })
             });
         if let Some((bid, bname, _, _, _)) = pick {
@@ -5030,6 +5148,45 @@ fn parse_method_to_ir(
                     attackers,
                 });
             }
+            "checkHandCount" => {
+                if args.len() != 5 {
+                    return Err(format!("bad_arity:checkHandCount/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkHandCount".to_owned())?;
+                let expected = eval_int_expr(&args[4], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkHandCount".to_owned())?;
+                ops.push(LiveExecIrOp::CheckHandCount {
+                    player,
+                    expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
+            "checkPermanentTapped" => {
+                if !(6..=7).contains(&args.len()) {
+                    return Err(format!("bad_arity:checkPermanentTapped/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkPermanentTapped".to_owned())?;
+                let card_name = resolve_arg_str(&args[4], &string_vars)
+                    .ok_or_else(|| "dynamic_card:checkPermanentTapped".to_owned())?;
+                let expected_tapped = match args[5].trim() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err("dynamic_bool:checkPermanentTapped".to_owned()),
+                };
+                let expected_count = if args.len() == 7 {
+                    eval_int_expr(&args[6], &int_vars)
+                        .map(|n| usize::try_from(n.max(0)).unwrap_or(0))
+                } else {
+                    None
+                };
+                ops.push(LiveExecIrOp::CheckPermanentTapped {
+                    player,
+                    card_name,
+                    expected_tapped,
+                    expected_count,
+                });
+            }
             "checkBlockers" => {
                 if args.len() < 3 {
                     return Err(format!("bad_arity:checkBlockers/{}", args.len()));
@@ -5134,7 +5291,7 @@ fn find_perm_by_name(state: &GameState, player: PlayerId, name: &str) -> Option<
     state
         .permanents
         .values()
-        .find(|p| p.controller == player && p.card_def_id.as_str().to_ascii_lowercase() == norm)
+        .find(|p| p.controller == player && card_name_matches_filter(p.card_def_id.as_str(), &norm))
         .map(|p| p.object_id)
 }
 
@@ -5497,6 +5654,8 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::CheckAttackers { .. }
                 | LiveExecIrOp::CheckBlockers { .. }
                 | LiveExecIrOp::AssertTokenCount { .. }
+                | LiveExecIrOp::CheckHandCount { .. }
+                | LiveExecIrOp::CheckPermanentTapped { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
                 | LiveExecIrOp::CheckManaPool { .. }
@@ -5552,6 +5711,7 @@ pub fn execute_single_java_test_with_hydration(
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
     let mut attachment_registry = AttachmentRegistry::new();
+    let mut aura_hosts: BTreeMap<ObjectId, ObjectId> = BTreeMap::new();
     let mut day_night = DayNightController::new();
     let mut emblem_registry = EmblemEffectRegistry::new();
     let mut coin_queue = CoinFlipQueue::new(16);
@@ -6046,8 +6206,84 @@ pub fn execute_single_java_test_with_hydration(
                         perm.power = perm.power.saturating_sub(pd);
                         perm.toughness = perm.toughness.saturating_sub(td);
                     }
+                    // Fallback resolution for high-frequency corpus instant/sorcery effects.
+                    if norm_or.contains("sacrifices a creature")
+                        && let Some(soid) = state
+                            .permanents
+                            .values()
+                            .find(|p| p.controller == opp && p.is_creature)
+                            .map(|p| p.object_id)
+                    {
+                        move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                    }
+                    if norm_or.contains("discard your hand") {
+                        let hid = zone_key(ZoneKind::Hand, Some(controller));
+                        while let Some(d) =
+                            state.zones.get_mut(&hid).and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Graveyard, Some(controller))
+                                .push_top(d);
+                        }
+                    }
+                    if let Some(loss) = parse_lose_life(&norm_or)
+                        && norm_or.contains("opponent")
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::LostLife { .. }))
+                        && let Some(ps) = state.players.get_mut(&opp)
+                    {
+                        ps.life = ps.life.saturating_sub(loss);
+                    }
+                    if let Some(gain) = parse_gain_life(&norm_or)
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::GainedLife { .. }))
+                        && let Some(ps) = state.players.get_mut(&controller)
+                    {
+                        ps.life = ps.life.saturating_add(gain);
+                    }
+                    if let Some(mill_n) = parse_mill_count(&norm_or) {
+                        let lib_id = zone_key(ZoneKind::Library, Some(opp));
+                        for _ in 0..mill_n {
+                            if let Some(m) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Graveyard, Some(opp)).push_top(m);
+                            }
+                        }
+                    }
+                    if norm_or.contains("exile target")
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::Exiled { .. }))
+                        && let Some(oid) = target_perm
+                    {
+                        move_perm_to_zone(&mut state, oid, ZoneKind::Exile, None);
+                    }
+                    if norm_or.contains("destroy target")
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::Destroyed { .. }))
+                        && let Some(oid) = target_perm
+                    {
+                        move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                    }
+                    if norm_or.contains("to its owner's hand")
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::Bounced { .. }))
+                        && let Some(oid) = target_perm
+                    {
+                        move_perm_to_zone(&mut state, oid, ZoneKind::Hand, None);
+                    }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
                     let gy_oid = from_hand.unwrap_or_else(|| {
                         let id = ObjectId(next_oid);
                         next_oid = next_oid.saturating_add(1);
@@ -6088,35 +6324,127 @@ pub fn execute_single_java_test_with_hydration(
                             is_creature: spec.is_creature(),
                         },
                     );
-                    // Minimal deterministic ETB resolution for hydrated staples.
+                    // Attach Aura permanents to their chosen host for CR 704.5m SBA.
+                    if spec.subtypes.contains("AURA")
+                        && let Some(tname) = eff_target_card.as_deref()
+                        && let Some(host_id) = find_perm_by_name(&state, opp, tname)
+                            .or_else(|| find_perm_by_name(&state, controller, tname))
+                    {
+                        let _ = aura_hosts.insert(oid, host_id);
+                    }
+                    // Deterministic ETB resolution for hydrated staples.
                     let norm_or = spec.oracle_text.to_ascii_lowercase();
-                    if norm_or.contains("enters, draw a card") {
-                        let lib_id = zone_key(ZoneKind::Library, Some(controller));
-                        if let Some(drawn) =
-                            state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
-                        {
-                            ensure_zone(&mut state, ZoneKind::Hand, Some(controller))
-                                .push_top(drawn);
+                    if norm_or.contains("enters,") || norm_or.contains("enters the battlefield,") {
+                        if let Some(draw_n) = parse_draw_count(&norm_or) {
+                            let lib_id = zone_key(ZoneKind::Library, Some(controller));
+                            for _ in 0..draw_n {
+                                if let Some(drawn) =
+                                    state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                                {
+                                    ensure_zone(&mut state, ZoneKind::Hand, Some(controller))
+                                        .push_top(drawn);
+                                }
+                            }
                         }
-                    }
-                    if norm_or.contains("enters, you gain 3 life")
-                        && let Some(ps) = state.players.get_mut(&controller)
-                    {
-                        ps.life = ps.life.saturating_add(3);
-                    }
-                    if norm_or.contains("enters, destroy target")
-                        && let Some(tname) = eff_target_card.as_deref()
-                        && let Some(toid) = find_perm_by_name(&state, opp, tname)
-                            .or_else(|| find_perm_by_name(&state, controller, tname))
-                    {
-                        move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
-                    }
-                    if norm_or.contains("enters, exile")
-                        && let Some(tname) = eff_target_card.as_deref()
-                        && let Some(toid) = find_perm_by_name(&state, opp, tname)
-                            .or_else(|| find_perm_by_name(&state, controller, tname))
-                    {
-                        move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                        if let Some(gain) = parse_gain_life(&norm_or)
+                            && let Some(ps) = state.players.get_mut(&controller)
+                        {
+                            ps.life = ps.life.saturating_add(gain);
+                        }
+                        if norm_or.contains("investigate") {
+                            let tid = ObjectId(next_oid);
+                            next_oid = next_oid.saturating_add(1);
+                            let _ = obj_names.insert(tid, "Clue Token".to_owned());
+                            let _ = obj_owners.insert(tid, controller);
+                            let _ = obj_is_token.insert(tid);
+                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller))
+                                .push_top(tid);
+                            let _ = state.permanents.insert(
+                                tid,
+                                PermanentState {
+                                    object_id: tid,
+                                    card_def_id: CardDefId::new("Clue Token"),
+                                    controller,
+                                    owner: controller,
+                                    tapped_state: TapState::Untapped,
+                                    counters: BTreeMap::new(),
+                                    power: 0,
+                                    toughness: 0,
+                                    marked_damage: 0,
+                                    is_creature: false,
+                                },
+                            );
+                        }
+                        if let Some((t_count, t_pow, t_tough, t_name, t_fly)) =
+                            parse_token_creation(&norm_or)
+                        {
+                            for _ in 0..t_count {
+                                let tid = ObjectId(next_oid);
+                                next_oid = next_oid.saturating_add(1);
+                                let _ = obj_names.insert(tid, t_name.to_owned());
+                                let _ = obj_owners.insert(tid, controller);
+                                let _ = obj_is_token.insert(tid);
+                                if t_fly {
+                                    let _ = obj_keywords.insert(
+                                        tid,
+                                        [KeywordAbility::Flying].into_iter().collect(),
+                                    );
+                                }
+                                ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller))
+                                    .push_top(tid);
+                                let _ = state.permanents.insert(
+                                    tid,
+                                    PermanentState {
+                                        object_id: tid,
+                                        card_def_id: CardDefId::new(t_name),
+                                        controller,
+                                        owner: controller,
+                                        tapped_state: TapState::Untapped,
+                                        counters: BTreeMap::new(),
+                                        power: t_pow,
+                                        toughness: t_tough,
+                                        marked_damage: 0,
+                                        is_creature: true,
+                                    },
+                                );
+                            }
+                        }
+                        let etb_target = eff_target_card.as_deref().and_then(|tname| {
+                            find_perm_by_name(&state, opp, tname)
+                                .or_else(|| find_perm_by_name(&state, controller, tname))
+                        });
+                        if norm_or.contains("destroy target")
+                            && let Some(toid) = etb_target
+                        {
+                            move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                        } else if norm_or.contains("exile")
+                            && let Some(toid) = etb_target
+                        {
+                            move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                        } else if norm_or.contains("to its owner's hand")
+                            && let Some(toid) = etb_target
+                        {
+                            move_perm_to_zone(&mut state, toid, ZoneKind::Hand, None);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                        }
+                        if let Some(dmg) = parse_ping_damage(&norm_or) {
+                            if let Some(toid) = etb_target
+                                && let Some(tperm) = state.permanents.get_mut(&toid)
+                            {
+                                tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
+                            } else if let Some(tp) = eff_target_player
+                                && let Some(ps) = state.players.get_mut(&tp)
+                            {
+                                ps.life = ps
+                                    .life
+                                    .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                            }
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                        }
                     }
                 }
             }
@@ -6927,7 +7255,7 @@ pub fn execute_single_java_test_with_hydration(
                 let pid = player.to_player_id();
                 let norm_ab = ability_text.to_ascii_lowercase();
                 // Handle real Equipment `Equip` activations via `g155_attachments_daynight_xspells`.
-                if norm_ab.starts_with("equip") {
+                if norm_ab.starts_with("equip") || norm_ab.contains("equip {") {
                     let mut eff_target = target_card.clone();
                     if eff_target.is_none()
                         && let Some(q) = target_queue.get_mut(&pid).and_then(VecDeque::pop_front)
@@ -7218,6 +7546,51 @@ pub fn execute_single_java_test_with_hydration(
                             .map(|sp| sp.oracle_text.to_ascii_lowercase())
                             .unwrap_or_default();
                         move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                        // Dies trigger handling for sacrificed permanents.
+                        if sac_oracle.contains("dies,") {
+                            if sac_oracle.contains("draw a card")
+                                && let Some(drawn) = state
+                                    .zones
+                                    .get_mut(&zone_key(ZoneKind::Library, Some(pid)))
+                                    .and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                            }
+                            if let Some((t_count, t_pow, t_tough, t_name, t_fly)) =
+                                parse_token_creation(&sac_oracle)
+                            {
+                                for _ in 0..t_count {
+                                    let tid = ObjectId(next_oid);
+                                    next_oid = next_oid.saturating_add(1);
+                                    let _ = obj_names.insert(tid, t_name.to_owned());
+                                    let _ = obj_owners.insert(tid, pid);
+                                    let _ = obj_is_token.insert(tid);
+                                    if t_fly {
+                                        let _ = obj_keywords.insert(
+                                            tid,
+                                            [KeywordAbility::Flying].into_iter().collect(),
+                                        );
+                                    }
+                                    ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid))
+                                        .push_top(tid);
+                                    let _ = state.permanents.insert(
+                                        tid,
+                                        PermanentState {
+                                            object_id: tid,
+                                            card_def_id: CardDefId::new(t_name),
+                                            controller: pid,
+                                            owner: pid,
+                                            tapped_state: TapState::Untapped,
+                                            counters: BTreeMap::new(),
+                                            power: t_pow,
+                                            toughness: t_tough,
+                                            marked_damage: 0,
+                                            is_creature: true,
+                                        },
+                                    );
+                                }
+                            }
+                        }
                         if (sac_oracle.contains("draw a card") || norm_ab.contains("draw a card"))
                             && let Some(drawn) = state
                                 .zones
@@ -7240,7 +7613,7 @@ pub fn execute_single_java_test_with_hydration(
                                         .is_some_and(|sp| {
                                             sp.oracle_text
                                                 .to_ascii_lowercase()
-                                                .contains("put a +1/+1 counter on this creature")
+                                                .contains("put a +1/+1 counter on ")
                                         })
                             })
                             .map(|p| p.object_id)
@@ -7324,6 +7697,21 @@ pub fn execute_single_java_test_with_hydration(
                         &mut obj_ext_keywords,
                         &mut state,
                     );
+                } else if norm_phase.contains("DECLARE_ATTACKERS") {
+                    let opp = default_opponent(&players, pid);
+                    let ai_atks =
+                        run_ai_combat_attackers(pid, opp, *turn, hydration, &obj_keywords, &state);
+                    pending_attacks.extend(ai_atks);
+                    ai_combat_ran = true;
+                } else if norm_phase.contains("DECLARE_BLOCKERS") {
+                    let ai_blks =
+                        run_ai_combat_blockers(pid, &pending_attacks, &obj_keywords, &state);
+                    for (bc, bname, aname) in ai_blks {
+                        pending_blocks
+                            .entry((*turn, aname.to_ascii_lowercase()))
+                            .or_default()
+                            .push((bc, bname));
+                    }
                 }
             }
             LiveExecIrOp::SetDaytime { is_day } => {
@@ -7591,6 +7979,52 @@ pub fn execute_single_java_test_with_hydration(
                         kind: "assertCommandZoneCount".to_owned(),
                         expected: expected.to_string(),
                         actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::CheckHandCount { player, expected } => {
+                assertions_checked += 1;
+                let actual = count_in_zone(
+                    &state,
+                    &obj_names,
+                    ZoneKind::Hand,
+                    Some(player.to_player_id()),
+                    None,
+                );
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "checkHandCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::CheckPermanentTapped {
+                player,
+                card_name,
+                expected_tapped,
+                expected_count,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let norm = card_name.to_ascii_lowercase();
+                let actual_count = state
+                    .permanents
+                    .values()
+                    .filter(|p| {
+                        p.controller == pid
+                            && card_name_matches_filter(p.card_def_id.as_str(), &norm)
+                            && (p.tapped_state == TapState::Tapped) == *expected_tapped
+                    })
+                    .count();
+                let exp = expected_count.unwrap_or(1);
+                if actual_count != exp && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "checkPermanentTapped".to_owned(),
+                        expected: exp.to_string(),
+                        actual: actual_count.to_string(),
                     });
                 }
             }
