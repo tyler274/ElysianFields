@@ -15,7 +15,7 @@ use ef_deck_collection_manager::VaultDeck;
 use ef_decklist_import::ImportedDecklist;
 use ef_format_ruleset_engine::{FormatId, LobbyRulesetOverride};
 use ef_mechanic_explainer::{ExplainDepth, MechanicExplainer, RejectionExplanation};
-use ef_mtg_rules::{ObjectId, PlayerId};
+use ef_mtg_rules::{ObjectId, PlayerId, PlayerStatus};
 use ef_stack_trigger_ux::{PriorityHoldMode, PriorityPreferences};
 use ef_turn_phase_cinema_ux::{
     EmoteDispatchOutcome, EmoteWheelController, PhaseRailState, PhaseRailStep,
@@ -779,7 +779,16 @@ impl WasmArenaController {
                     self.last_auto_pass_reason = None;
                 }
                 self.last_bot_steps = bot_steps;
-                if matches!(session.session_phase(), SessionPhase::GameOver { .. }) {
+                let human_eliminated = session
+                    .engine()
+                    .state
+                    .game
+                    .players
+                    .get(&PlayerId(0))
+                    .is_some_and(|p| p.status != PlayerStatus::Active);
+                if matches!(session.session_phase(), SessionPhase::GameOver { .. })
+                    || human_eliminated
+                {
                     self.screen = WasmScreen::MatchSummary;
                 }
                 self.push_toast(ToastLevel::Success, summary.clone());

@@ -1575,12 +1575,52 @@ body:has(.inspector-drawer:not([hidden])) .toast-stack {
   right: min(364px, calc(26vw + 24px));
 }
 
-/* On Tabletop, anchor toasts bottom-left so they never cover the right-hand Action Log. */
+/* On Tabletop, anchor toasts top-right so they never cover pods, Hand header, or Action Log. */
 body:has(.tabletop-layout) .toast-stack {
-  left: 18px;
-  right: auto;
-  bottom: 18px;
-  top: auto;
+  top: 64px;
+  right: 18px;
+  left: auto;
+  bottom: auto;
+  max-width: 360px;
+  pointer-events: none;
+}
+
+.seat-eliminated-badge {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.08rem 0.36rem;
+  border-radius: 4px;
+  border: 1px solid rgba(230, 0, 35, 0.75);
+  background: rgba(120, 12, 24, 0.85);
+  color: #fecaca;
+}
+
+.seat-panel.is-eliminated {
+  opacity: 0.66;
+}
+
+.summary-standings {
+  list-style: none;
+  margin: 0.6rem auto 1rem;
+  padding: 0;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.summary-standing-row {
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(12, 16, 26, 0.75);
+  font-size: 0.86rem;
+}
+
+.summary-standing-row.is-eliminated {
+  opacity: 0.72;
 }
 
 /* Keep transient toast stack clear of visible #card-keyword-tooltip (right 16px, max-width 340px). */
@@ -2889,14 +2929,16 @@ html[data-colorblind-mode="high-contrast"] .a11y-wubrg-dot {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(247, 243, 234, 0.85) 50%,
+    rgba(247, 243, 234, 0.08) 50%,
     transparent 100%
   );
   width: 14%;
+  pointer-events: none;
 }
 
 .kinetic-slash-wipe.is-wiping {
-  opacity: 1;
+  opacity: 0.08;
+  pointer-events: none;
 }
 
 .kinetic-slash-wipe.is-wiping::before {
@@ -3023,7 +3065,7 @@ html[data-kinetic-theme="punk-cutout"] .hero::before {
   width: 1100px;
   height: 1100px;
   pointer-events: none;
-  opacity: 0.14;
+  opacity: 0.08;
   background: repeating-conic-gradient(
     from 0deg,
     #e60023 0deg 9deg,
@@ -3039,6 +3081,7 @@ html[data-kinetic-theme="punk-cutout"] .hero::after {
   bottom: 14px;
   width: 280px;
   height: 14px;
+  opacity: 0.08;
   background: linear-gradient(90deg, #e60023 0%, #d4af37 70%, #f7f3ea 100%);
   transform: rotate(-4deg);
   pointer-events: none;

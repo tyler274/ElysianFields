@@ -41,8 +41,12 @@ fn tabletop_toasts_clear_action_log_and_preserve_clean_room_hygiene() {
         .find("body:has(.tabletop-layout) .toast-stack {")
         .expect("missing tabletop toast rule");
     let block = &STYLES_CSS[start..start + STYLES_CSS[start..].find('}').unwrap()];
-    assert!(block.contains("left: 18px;"));
-    assert!(block.contains("right: auto;"));
+    assert!(block.contains("top: 64px;"));
+    assert!(block.contains("right: 18px;"));
+    assert!(block.contains("left: auto;"));
+    assert!(block.contains("bottom: auto;"));
+    assert!(block.contains("max-width: 360px;"));
+    assert!(block.contains("pointer-events: none;"));
     assert!(STYLES_CSS.contains("html[data-reduced-motion=\"true\"] .ef-dom-arrow"));
     assert_eq!(
         STYLES_CSS.matches('{').count(),
