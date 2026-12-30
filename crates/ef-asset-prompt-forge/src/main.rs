@@ -14,11 +14,12 @@ mod cli {
     use serde::Serialize;
 
     use ef_asset_prompt_forge::{
-        AssetDomain, AssetLifecycleRegistry, BuildDistributionMode, EmittedPromptPack,
-        ReplacementBrief, StyleFusionEngine, compute_wave1_pack_digest, generate_prompt_pack,
-        lint_prompt_pack, render_prompt_pack_json, render_prompt_pack_markdown,
-        render_wave1_pack_markdown, starter_lifecycle_registry, starter_replacement_briefs,
-        wave1_lifecycle_registry, wave1_replacement_briefs,
+        AssetDomain, AssetLifecycleRegistry, BuildDistributionMode, CardArtReferenceInput,
+        EmittedPromptPack, HsrCardArtBatchPlan, ReplacementBrief, StyleFusionEngine,
+        compute_wave1_pack_digest, generate_prompt_pack, lint_prompt_pack, plan_hsr_card_art_batch,
+        render_prompt_pack_json, render_prompt_pack_markdown, render_wave1_pack_markdown,
+        starter_lifecycle_registry, starter_replacement_briefs, wave1_lifecycle_registry,
+        wave1_replacement_briefs,
     };
 
     #[derive(Debug, Parser)]
@@ -71,6 +72,21 @@ mod cli {
             /// Select prompt pack catalog (`starter` or `v1`).
             #[arg(long, value_enum, default_value_t = PackSelect::Starter)]
             pack: PackSelect,
+        },
+        /// Emit clean-room astral/celestial card-art regeneration prompt packs from reference metadata.
+        RegenHsrPrompts {
+            /// Path to a JSON array of CardArtReferenceInput records.
+            #[arg(long)]
+            input: PathBuf,
+            /// Optional output file path (writes to stdout when omitted).
+            #[arg(long)]
+            out: Option<PathBuf>,
+            /// Output document format.
+            #[arg(long, value_enum, default_value_t = EmitFormat::Json)]
+            format: EmitFormat,
+            /// Stable batch identifier stamped into the emitted plan.
+            #[arg(long, default_value = "hsr-regen-batch-v1")]
+            batch_id: String,
         },
     }
 
@@ -150,6 +166,12 @@ mod cli {
             Command::Emit { out, format, pack } => cmd_emit(&out, format, pack),
             Command::AuditCommercial { mode, pack } => cmd_audit(mode.into(), pack),
             Command::LintPrompts { input, pack } => cmd_lint(input.as_deref(), pack),
+            Command::RegenHsrPrompts {
+                input,
+                out,
+                format,
+                batch_id,
+            } => cmd_regen_hsr_prompts(&input, out.as_deref(), format, &batch_id),
         }
     }
 
@@ -305,6 +327,75 @@ mod cli {
             }
         }
         println!("PASS: {} prompt packs verified clean", briefs.len());
+        Ok(())
+    }
+
+    fn render_regen_batch_markdown(plan: &HsrCardArtBatchPlan) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        let _ = writeln!(out, "# HSR Card Art Regeneration Batch: {}", plan.batch_id);
+        let _ = writeln!(out);
+        let _ = writeln!(out, "- Schema version: `{}`", plan.schema_version);
+        let _ = writeln!(out, "- Total jobs: `{}`", plan.total_jobs);
+        let _ = writeln!(
+            out,
+            "- Clean-room lint passes: `{}`",
+            plan.clean_room_pass_count
+        );
+        for job in &plan.jobs {
+            let _ = writeln!(out);
+            let _ = writeln!(out, "## {}", job.job_id);
+            let _ = writeln!(out, "- Source key: `{}`", job.source_cache_key);
+            let _ = writeln!(out, "- Output key: `{}`", job.output_cache_key);
+            let _ = writeln!(out, "- Reference SHA-256: `{}`", job.reference_sha256);
+            let _ = writeln!(out, "- Seed (FNV-1a 64): `{}`", job.recommended_seed);
+            let _ = writeln!(
+                out,
+                "- Composition strength: `{:.2}`",
+                job.composition_preservation_strength
+            );
+            let _ = writeln!(out, "- Positive prompt: {}", job.positive_prompt);
+            let _ = writeln!(out, "- Negative prompt: {}", job.negative_prompt);
+        }
+        out
+    }
+
+    fn cmd_regen_hsr_prompts(
+        input: &Path,
+        out: Option<&Path>,
+        format: EmitFormat,
+        batch_id: &str,
+    ) -> Result<(), String> {
+        let raw = fs::read_to_string(input)
+            .map_err(|err| format!("failed to read '{}': {err}", input.display()))?;
+        let refs: Vec<CardArtReferenceInput> = serde_json::from_str(&raw)
+            .map_err(|err| format!("failed to parse reference manifest JSON: {err}"))?;
+        let plan = plan_hsr_card_art_batch(&refs, batch_id)
+            .map_err(|err| format!("failed to plan regeneration batch: {err}"))?;
+
+        let rendered = match format {
+            EmitFormat::Json => serde_json::to_string_pretty(&plan)
+                .map_err(|err| format!("JSON render error: {err}"))?,
+            EmitFormat::Md => render_regen_batch_markdown(&plan),
+        };
+
+        if let Some(path) = out {
+            if let Some(parent) = path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                fs::create_dir_all(parent)
+                    .map_err(|err| format!("failed to create '{}': {err}", parent.display()))?;
+            }
+            fs::write(path, rendered)
+                .map_err(|err| format!("failed to write '{}': {err}", path.display()))?;
+            println!(
+                "emitted {} regeneration jobs to {}",
+                plan.total_jobs,
+                path.display()
+            );
+        } else {
+            println!("{rendered}");
+        }
         Ok(())
     }
 }
