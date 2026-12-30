@@ -6,6 +6,7 @@
 pub mod audio;
 #[cfg(feature = "bevy-plugin")]
 pub mod bevy_plugin;
+pub mod card_art_cache;
 pub mod error;
 pub mod lfs;
 pub mod material;
@@ -22,7 +23,15 @@ pub use audio::{
 pub use bevy_plugin::{
     CardArtAudioPipelineBevyPlugin, CardArtAudioPipelineResource, CardArtAudioSystemSet,
     CardArtAudioVoiceCommand, CardArtAudioVoiceEmission, CardArtAudioVolumeCommand,
-    CardArtCatalogManifestAsset, CardArtMirrorResolveCommand, CardArtProfileCommand,
+    CardArtCatalogManifestAsset, CardArtDatabaseCacheRes, CardArtMirrorResolveCommand,
+    CardArtProfileCommand,
+};
+pub use card_art_cache::{
+    ArtHydrationSource, ArtOrigin, CARD_ART_CACHE_SCHEMA_VERSION, CardArtCacheCoverageSummary,
+    CardArtCacheEntry, CardArtCacheKey, CardArtCommercialBlocker, CardArtCommercialGateReport,
+    CardArtDatabaseCache, CardArtDownloadPlan, CardArtDownloadPlanItem, CardArtResolution,
+    CardArtResolutionOutcome, CardArtStylePreference, MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS,
+    MissingArtRequest, normalize_card_name,
 };
 pub use error::AssetPipelineError;
 pub use lfs::{

@@ -1,11 +1,11 @@
 use ef_live_settings::{
-    ApplyMode, BottleneckKind, DEFAULT_REVERT_TIMEOUT_S, DecklistVisibility, DisplayRevertGuard,
-    GameSettingsV1, GraphicsPreset, HairLod, HardwarePreset, HardwareProfile, KineticMenuStyle,
-    LIVE_SETTINGS_KANI_HARNESS_COUNT, ListeningMode, MAX_ESTIMATED_FPS, MIN_ESTIMATED_FPS,
-    MsaaMode, PresentMode, QualityTier, RayTracingTier, RaytracedAcousticsTier, RevertEvent,
-    RevertState, SETTINGS_SCHEMA_VERSION, SettingsError, Upscaler, UpscalerMode,
-    VolumetricFogQuality, VramStatus, WeatherWetnessQuality, WindowMode, all_setting_keys,
-    estimate_fps, estimate_vram,
+    ApplyMode, BottleneckKind, CardArtResolution, CardArtStylePreference, DEFAULT_REVERT_TIMEOUT_S,
+    DecklistVisibility, DisplayRevertGuard, GameSettingsV1, GraphicsPreset, HairLod,
+    HardwarePreset, HardwareProfile, KineticMenuStyle, LIVE_SETTINGS_KANI_HARNESS_COUNT,
+    ListeningMode, MAX_ESTIMATED_FPS, MIN_ESTIMATED_FPS, MsaaMode, PresentMode, QualityTier,
+    RayTracingTier, RaytracedAcousticsTier, RevertEvent, RevertState, SETTINGS_SCHEMA_VERSION,
+    SettingsError, Upscaler, UpscalerMode, VolumetricFogQuality, VramStatus, WeatherWetnessQuality,
+    WindowMode, all_setting_keys, estimate_fps, estimate_vram,
     kani_proofs::{
         check_estimated_fps_bounds, check_revert_guard_strict_timeout,
         check_vram_monotonic_scale_and_textures, check_vram_status_exhaustive_and_monotonic,
@@ -264,6 +264,11 @@ fn zero_restart_across_every_field() {
     b.ux.auto_pass_no_legal_moves = false;
     b.ux.decklist_visibility_default = DecklistVisibility::Open;
     b.ux.font_scale = 1.5;
+    b.card_art.art_style = CardArtStylePreference::HsrGenerated;
+    b.card_art.preferred_resolution = CardArtResolution::Large;
+    b.card_art.prefer_alternate_printings = true;
+    b.card_art.cache_max_mib = 1024;
+    b.card_art.auto_fallback_procedural = false;
 
     let plans = a.requires_restart(&b);
     let expected_keys = all_setting_keys();

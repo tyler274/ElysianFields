@@ -32,10 +32,11 @@ pub use arena_features::{
     ZoneBrowserModalView, ZoneCountsView,
 };
 pub use browser_live_hud_adapters::{
-    BrowserAutoPassChip, BrowserAutoPassState, BrowserListeningMode, BrowserLiveHudSnapshot,
-    BrowserLiveSettingsAdapter, BrowserLiveSettingsUpdate, BrowserPrivacyLockIndicator,
-    BrowserVramTier, DEFAULT_TRANSITION_MS, OpponentViewScope, VRAM_AMBER_CEILING_BPS,
-    VRAM_SAFE_CEILING_BPS, apply_live_settings_pure, classify_browser_vram_tier,
+    BrowserAutoPassChip, BrowserAutoPassState, BrowserCardArtResolution, BrowserCardArtStyle,
+    BrowserListeningMode, BrowserLiveHudSnapshot, BrowserLiveSettingsAdapter,
+    BrowserLiveSettingsUpdate, BrowserPrivacyLockIndicator, BrowserVramTier, DEFAULT_TRANSITION_MS,
+    OpponentViewScope, VRAM_AMBER_CEILING_BPS, VRAM_SAFE_CEILING_BPS, apply_live_settings_pure,
+    classify_browser_vram_tier,
 };
 
 pub use card_ui::{

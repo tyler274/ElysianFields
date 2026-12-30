@@ -120,7 +120,7 @@ fn scaled_segment_bytes(mb: u64) -> u64 {
 fn segment_bytes_for(
     settings: &GameSettingsV1,
     profile: &HardwareProfile,
-) -> ([u64; 9], u64, VramStatus) {
+) -> ([u64; 10], u64, VramStatus) {
     let breakdown = estimate_vram(profile, settings);
     let segs = [
         scaled_segment_bytes(breakdown.textures_mb),
@@ -132,6 +132,7 @@ fn segment_bytes_for(
         scaled_segment_bytes(breakdown.weather_particles_mb),
         scaled_segment_bytes(breakdown.audio_buffers_mb),
         scaled_segment_bytes(breakdown.ui_atlas_mb),
+        scaled_segment_bytes(breakdown.card_art_atlas_mb),
     ];
     (segs, breakdown.total_estimated_mb, breakdown.status)
 }
@@ -260,7 +261,7 @@ pub fn execute_scene14_cpu_fallback() -> Result<Scene14VramCalibrationReport, Of
         let tex1_chunks = texture_chunks_for_bytes(segs[1]);
         let tex2_chunks = texture_chunks_for_bytes(segs[2]);
         let tex3_chunks = texture_chunks_for_bytes(segs[3]);
-        let actual_segs: [u64; 9] = [
+        let actual_segs: [u64; 10] = [
             segs[0],
             tex1_chunks.iter().map(|c| c.2).sum(),
             tex2_chunks.iter().map(|c| c.2).sum(),
@@ -270,6 +271,7 @@ pub fn execute_scene14_cpu_fallback() -> Result<Scene14VramCalibrationReport, Of
             segs[6],
             segs[7],
             segs[8],
+            segs[9],
         ];
         let allocated_bytes: u64 = actual_segs.iter().sum();
 
@@ -279,7 +281,7 @@ pub fn execute_scene14_cpu_fallback() -> Result<Scene14VramCalibrationReport, Of
             64,
         )?;
         arena.begin_frame()?;
-        let mut handles = Vec::with_capacity(9);
+        let mut handles = Vec::with_capacity(10);
         for &b in &actual_segs {
             if b > 0 {
                 handles.push(arena.alloc(b, STAGING_ALIGNMENT_BYTES, true)?);
@@ -352,6 +354,7 @@ pub(crate) fn execute_scene14_on_gpu(
         "weather_particles",
         "audio_buffers",
         "ui_atlas",
+        "card_art_atlas",
     ];
 
     for (idx, &preset) in CALIBRATION_PRESETS.iter().enumerate() {
@@ -372,7 +375,7 @@ pub(crate) fn execute_scene14_on_gpu(
         let tex2_chunks = texture_chunks_for_bytes(segs[2]);
         let tex3_chunks = texture_chunks_for_bytes(segs[3]);
 
-        let actual_segs: [u64; 9] = [
+        let actual_segs: [u64; 10] = [
             segs[0],
             tex1_chunks.iter().map(|c| c.2).sum(),
             tex2_chunks.iter().map(|c| c.2).sum(),
@@ -382,6 +385,7 @@ pub(crate) fn execute_scene14_on_gpu(
             segs[6],
             segs[7],
             segs[8],
+            segs[9],
         ];
         let allocated_bytes: u64 = actual_segs.iter().sum();
 
