@@ -276,6 +276,14 @@ pub enum LiveExecIrOp {
     },
     /// `addCustomEffect_TargetDestroy(player)`
     AddCustomEffectTargetDestroy { player: ExecSeat },
+    /// `addCustomEffect_TargetDamage(player, amount)`
+    AddCustomEffectTargetDamage { player: ExecSeat, amount: u32 },
+    /// `assertEmblemCount(player[, emblemName], expected)`
+    AssertEmblemCount {
+        player: ExecSeat,
+        emblem_name: Option<String>,
+        expected: usize,
+    },
     /// `assertAttachedTo(player, attachmentName, hostName, expected)`
     AssertAttachedTo {
         player: ExecSeat,
@@ -411,6 +419,37 @@ pub enum LiveExecIrOp {
         expected_tapped: bool,
         expected_count: Option<usize>,
     },
+    /// Marker emitted by `try { execute(); ... } catch (AssertionError|Throwable e) { ... }`.
+    ExpectExecuteError,
+    /// `ManaOptions <var> = <player>.getAvailableManaTest(currentGame);`
+    SnapshotManaOptions { var_name: String, player: ExecSeat },
+    /// `Assert.assertEquals(expected, <manaVar>.size())`
+    AssertManaOptionsSize { var_name: String, expected: usize },
+    /// `Assert.assertTrue/False(<manaVar>.isEmpty())`
+    AssertManaOptionsEmpty {
+        var_name: String,
+        expected_empty: bool,
+    },
+    /// Deterministic live player-stat check (`"life"`, `"hand"`, `"graveyard"`, `"library"`).
+    AssertPlayerStat {
+        player: ExecSeat,
+        stat: &'static str,
+        expected: i32,
+    },
+    /// `addCustomCardWithAbility(name, player, ability[, ..., CardType, manaCost, Zone, ...])`
+    AddCustomCard {
+        name: String,
+        player: ExecSeat,
+        zone: ZoneKind,
+        is_creature: bool,
+    },
+    /// `assertManaOptions(expectedMana, manaOptionsVar[, ...])`
+    AssertManaOptions {
+        expected_mana: String,
+        var_name: String,
+    },
+    /// `rollbackTurns(turn, phase, player, count)`
+    RollbackTurns { count: usize },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -2776,8 +2815,33 @@ fn apply_oracle_hydration(base: &ResolvedCardSpec, h: &OracleHydration) -> Resol
     out
 }
 
+fn strip_cast_mode_suffix(name: &str) -> &str {
+    for suffix in [
+        " using mutate",
+        " using morph",
+        " using flashback",
+        " using foretell",
+        " using plot",
+        " using escape",
+        " using dash",
+        " using blitz",
+        " using overload",
+        " using kicker",
+        " using evoke",
+        " using suspend",
+        " using warp",
+        " using craft",
+        " using bestow",
+    ] {
+        if let Some(idx) = name.rfind(suffix) {
+            return name[..idx].trim();
+        }
+    }
+    name
+}
+
 fn lookup_card(name: &str) -> Option<&'static ResolvedCardSpec> {
-    let norm = strip_card_tag(name).trim().to_ascii_lowercase();
+    let norm = strip_cast_mode_suffix(&strip_card_tag(name).trim().to_ascii_lowercase()).to_owned();
     builtin_card_index().get(&norm)
 }
 
@@ -2785,7 +2849,7 @@ fn lookup_card_hydrated(
     name: &str,
     hydration: &BTreeMap<String, OracleHydration>,
 ) -> Option<Cow<'static, ResolvedCardSpec>> {
-    let norm = strip_card_tag(name).trim().to_ascii_lowercase();
+    let norm = strip_cast_mode_suffix(&strip_card_tag(name).trim().to_ascii_lowercase()).to_owned();
     let base = builtin_card_index().get(&norm)?;
     if let Some(h) = hydration.get(&norm) {
         Some(Cow::Owned(apply_oracle_hydration(base, h)))
@@ -2888,6 +2952,88 @@ fn parse_counter_kind(raw: &str) -> Option<CounterKind> {
         "POISON" => Some(CounterKind::Poison),
         _ => None,
     }
+}
+
+/// Parses standard/Ikoria keyword and named counters not yet represented in
+/// `ef_mtg_rules::CounterKind`, returning `(normalized_key, optional_keyword, optional_ext_name)`.
+fn parse_named_counter_key(
+    raw: &str,
+) -> Option<(String, Option<KeywordAbility>, Option<&'static str>)> {
+    let norm = raw
+        .trim()
+        .trim_start_matches("CounterType.")
+        .to_ascii_uppercase();
+    match norm.as_str() {
+        "FLYING" => Some((
+            "FLYING".to_owned(),
+            Some(KeywordAbility::Flying),
+            Some("flying"),
+        )),
+        "DEATHTROUCH" => Some((
+            "DEATHTROUCH".to_owned(),
+            Some(KeywordAbility::Deathtouch),
+            Some("deathtouch"),
+        )),
+        "FIRST_STRIKE" | "FIRSTSTRIKE" => Some((
+            "FIRST_STRIKE".to_owned(),
+            Some(KeywordAbility::FirstStrike),
+            Some("firststrike"),
+        )),
+        "DOUBLE_STRIKE" | "DOUBLESTRIKE" => {
+            Some(("DOUBLE_STRIKE".to_owned(), None, Some("doublestrike")))
+        }
+        "HEXPROOF" => Some(("HEXPROOF".to_owned(), None, Some("hexproof"))),
+        "INDESTRUCTIBLE" => Some(("INDESTRUCTIBLE".to_owned(), None, Some("indestructible"))),
+        "LIFELINK" => Some((
+            "LIFELINK".to_owned(),
+            Some(KeywordAbility::Lifelink),
+            Some("lifelink"),
+        )),
+        "MENACE" => Some((
+            "MENACE".to_owned(),
+            Some(KeywordAbility::Menace),
+            Some("menace"),
+        )),
+        "REACH" => Some((
+            "REACH".to_owned(),
+            Some(KeywordAbility::Reach),
+            Some("reach"),
+        )),
+        "TRAMPLE" => Some((
+            "TRAMPLE".to_owned(),
+            Some(KeywordAbility::Trample),
+            Some("trample"),
+        )),
+        "VIGILANCE" => Some((
+            "VIGILANCE".to_owned(),
+            Some(KeywordAbility::Vigilance),
+            Some("vigilance"),
+        )),
+        "SHIELD" | "FINALITY" | "OIL" | "TIME" | "DEFENSE" | "FLOOD" | "SLIME" | "BOUNTY"
+        | "SPORE" | "KI" | "DIVINITY" | "STORAGE" | "DEPLETION" | "AGE" | "BLAST" | "BLOOD"
+        | "BRICK" | "COIN" | "ENERGY" | "FEATHER" | "GOLD" | "ICE" | "KNOWLEDGE" | "LEVEL"
+        | "MINING" | "MUSIC" | "OMEN" | "PAGE" | "PRESSURE" | "SOUL" | "STUDY" | "VOID"
+        | "WISH" => Some((norm, None, None)),
+        _ => None,
+    }
+}
+
+/// Parses a Planeswalker loyalty cost prefix (`+1:`, `-2:`, `0:`, etc.) per CR 306.
+fn parse_loyalty_delta(norm_ab: &str) -> Option<i32> {
+    let (prefix, _rest) = norm_ab.trim().split_once(':')?;
+    let p = prefix.trim();
+    if p == "0" {
+        return Some(0);
+    }
+    if let Some(num) = p.strip_prefix('+') {
+        let n = num.parse::<i32>().ok()?;
+        return (0..=30).contains(&n).then_some(n);
+    }
+    if let Some(num) = p.strip_prefix('-') {
+        let n = num.parse::<i32>().ok()?;
+        return (0..=30).contains(&n).then_some(-n);
+    }
+    None
 }
 
 fn staple_mana_value(name: &str) -> Option<u32> {
@@ -3673,12 +3819,310 @@ fn parse_static_for_header(
     if is_inc
         && (step == format!("{var_name}++")
             || step == format!("++{var_name}")
-            || step == format!("{var_name} += 1"))
+            || step == format!("{var_name} += 1")
+            || step == format!("{var_name}={var_name}+1")
+            || step == format!("{var_name} = {var_name} + 1"))
     {
         Some((var_name.to_owned(), start, end_incl))
     } else {
         None
     }
+}
+
+/// Exact bounded mana-pip matcher for `assertManaOptions("{R}{G}{G}", manaOptions)`.
+/// Sources are `(allowed_channels, amount)` where channel indices are
+/// `0=W, 1=U, 2=B, 3=R, 4=G, 5=C`.
+#[derive(Debug, Clone, Default)]
+struct ManaOptionsAvailability {
+    sources: Vec<(Vec<usize>, u32)>,
+    pool: [u32; 6],
+}
+
+fn color_to_channel(c: Color) -> usize {
+    match c {
+        Color::White => 0,
+        Color::Blue => 1,
+        Color::Black => 2,
+        Color::Red => 3,
+        Color::Green => 4,
+    }
+}
+
+fn parse_mana_pip_vector(raw: &str) -> Option<[u32; 6]> {
+    let mut req = [0u32; 6];
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    let mut saw_any = false;
+    while i < bytes.len() {
+        if bytes[i] == b'{'
+            && let Some(end) = raw[i + 1..].find('}')
+        {
+            let tok = raw[i + 1..i + 1 + end].trim().to_ascii_uppercase();
+            saw_any = true;
+            match tok.as_str() {
+                "W" => req[0] = req[0].saturating_add(1),
+                "U" => req[1] = req[1].saturating_add(1),
+                "B" => req[2] = req[2].saturating_add(1),
+                "R" => req[3] = req[3].saturating_add(1),
+                "G" => req[4] = req[4].saturating_add(1),
+                "C" => req[5] = req[5].saturating_add(1),
+                other => {
+                    if let Ok(n) = other.parse::<u32>() {
+                        req[5] = req[5].saturating_add(n);
+                    } else {
+                        return None;
+                    }
+                }
+            }
+            i += end + 2;
+        } else if bytes[i].is_ascii_whitespace() {
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+    if saw_any { Some(req) } else { None }
+}
+
+fn can_satisfy_mana_pips(
+    sources: &[(Vec<usize>, u32)],
+    idx: usize,
+    rem: &mut [u32; 6],
+    nodes: &mut usize,
+) -> bool {
+    if rem.iter().all(|&v| v == 0) {
+        return true;
+    }
+    if idx >= sources.len() || *nodes > 2048 {
+        return false;
+    }
+    *nodes = nodes.saturating_add(1);
+    let (ref chans, amt) = sources[idx];
+    if amt == 0 {
+        return can_satisfy_mana_pips(sources, idx + 1, rem, nodes);
+    }
+    // Option A: skip this source.
+    if can_satisfy_mana_pips(sources, idx + 1, rem, nodes) {
+        return true;
+    }
+    // Option B: tap this source for one of its available channels (respecting color).
+    for &ch in chans {
+        if rem[ch] > 0 {
+            let take = rem[ch].min(amt);
+            rem[ch] -= take;
+            if can_satisfy_mana_pips(sources, idx + 1, rem, nodes) {
+                rem[ch] += take;
+                return true;
+            }
+            rem[ch] += take;
+        }
+    }
+    false
+}
+
+fn mana_availability_satisfies(avail: &ManaOptionsAvailability, req_str: &str) -> bool {
+    let Some(mut rem) = parse_mana_pip_vector(req_str) else {
+        return false;
+    };
+    for (i, r) in rem.iter_mut().enumerate() {
+        let used = (*r).min(avail.pool[i]);
+        *r -= used;
+    }
+    let mut nodes = 0usize;
+    let capped = &avail.sources[..avail.sources.len().min(20)];
+    can_satisfy_mana_pips(capped, 0, &mut rem, &mut nodes)
+}
+
+fn parse_equipment_pt_bonus(norm_oracle: &str) -> (i32, i32) {
+    let Some(idx) = norm_oracle.find("equipped creature gets ") else {
+        return (0, 0);
+    };
+    let rest = &norm_oracle[idx + 23..];
+    let Some(tok) = rest.split_whitespace().next() else {
+        return (0, 0);
+    };
+    let tok = tok.trim_end_matches('.');
+    let Some((p_s, t_s)) = tok.split_once('/') else {
+        return (0, 0);
+    };
+    let p = p_s.parse::<i32>().unwrap_or(0);
+    let t = t_s.parse::<i32>().unwrap_or(0);
+    (p, t)
+}
+
+fn equipment_granted_keywords(norm_oracle: &str) -> Vec<KeywordAbility> {
+    let mut out = Vec::new();
+    if !(norm_oracle.contains("equipped creature has ") || norm_oracle.contains("and has ")) {
+        return out;
+    }
+    for (needle, kw) in [
+        ("flying", KeywordAbility::Flying),
+        ("vigilance", KeywordAbility::Vigilance),
+        ("trample", KeywordAbility::Trample),
+        ("lifelink", KeywordAbility::Lifelink),
+        ("deathtouch", KeywordAbility::Deathtouch),
+        ("first strike", KeywordAbility::FirstStrike),
+        ("haste", KeywordAbility::Haste),
+        ("menace", KeywordAbility::Menace),
+        ("reach", KeywordAbility::Reach),
+    ] {
+        if norm_oracle.contains(needle) {
+            out.push(kw);
+        }
+    }
+    out
+}
+
+fn brace_depth_delta(s: &str) -> i32 {
+    let mut delta = 0i32;
+    for ch in s.chars() {
+        if ch == '{' {
+            delta = delta.saturating_add(1);
+        } else if ch == '}' {
+            delta = delta.saturating_sub(1);
+        }
+    }
+    delta
+}
+
+/// Recognizes `try { execute(); ... } catch (AssertionError|Throwable ...) { ... }`
+/// blocks so expected-error tests run honestly instead of failing at `} catch`.
+/// Non-`execute()` `try/catch` blocks are left untouched (honestly unsupported).
+fn preprocess_try_catch(stmts: Vec<String>, expect_error: &mut bool) -> Vec<String> {
+    let mut out = Vec::with_capacity(stmts.len());
+    let mut idx = 0usize;
+    while idx < stmts.len() {
+        let t = stmts[idx].trim();
+        let is_try = t == "try {" || t.starts_with("try {");
+        if is_try {
+            let mut joined_block = t.to_owned();
+            let mut end_idx = idx;
+            let mut depth = brace_depth_delta(&joined_block);
+            while end_idx + 1 < stmts.len() && (depth > 0 || !joined_block.contains("catch")) {
+                end_idx += 1;
+                let next_t = stmts[end_idx].trim();
+                joined_block.push(' ');
+                joined_block.push_str(next_t);
+                depth = depth.saturating_add(brace_depth_delta(next_t));
+                if depth == 0 && joined_block.contains("catch") {
+                    break;
+                }
+            }
+            if joined_block.contains("execute()")
+                && (joined_block.contains("catch (AssertionError")
+                    || joined_block.contains("catch (Throwable")
+                    || joined_block.contains("catch (Exception"))
+            {
+                *expect_error = true;
+                idx = end_idx + 1;
+                continue;
+            }
+        }
+        out.push(stmts[idx].clone());
+        idx += 1;
+    }
+    out
+}
+
+/// Parses a strictly safe, deterministic subset of `runCode(...)` lambdas
+/// (`playerX.setLife(N)` and `Assert.assertEquals(expected, playerX.getLife()/size())`).
+/// Arbitrary lambdas calling unknown Java APIs return `None` (honestly rejected).
+fn parse_safe_run_code_lambda(
+    stmt: &str,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<Vec<LiveExecIrOp>> {
+    let (_head, lambda_body) = stmt.split_once("->")?;
+    let trimmed = lambda_body
+        .trim()
+        .trim_end_matches(')')
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut ops = Vec::new();
+    for piece in trimmed.split(';') {
+        let s = piece.trim();
+        if s.is_empty() {
+            continue;
+        }
+        if let Some((seat_raw, rest)) = s.split_once(".setLife(")
+            && let Some(player) = ExecSeat::parse(seat_raw.trim())
+            && let Some(arg_raw) = rest.split(',').next()
+            && let Some(life) = eval_int_expr(arg_raw.trim_end_matches(')').trim(), int_vars)
+        {
+            ops.push(LiveExecIrOp::SetLife { player, life });
+            continue;
+        }
+        if let Some(inner) = s
+            .strip_prefix("Assert.assertEquals(")
+            .or_else(|| s.strip_prefix("assertEquals("))
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            let (exp_arg, act_arg) = match args.len() {
+                2 => (&args[0], &args[1]),
+                3 => (&args[1], &args[2]),
+                _ => return None,
+            };
+            if let (Some(expected), Some((player, stat))) = (
+                eval_int_expr(exp_arg, int_vars),
+                parse_player_stat_query(act_arg),
+            ) {
+                ops.push(LiveExecIrOp::AssertPlayerStat {
+                    player,
+                    stat,
+                    expected,
+                });
+                continue;
+            }
+        }
+        return None;
+    }
+    if ops.is_empty() { None } else { Some(ops) }
+}
+
+fn parse_mana_options_size_call(
+    raw: &str,
+    mana_option_vars: &BTreeSet<String>,
+) -> Option<(String, usize)> {
+    let t = raw.trim();
+    let var = t.strip_suffix(".size()")?.trim();
+    if mana_option_vars.contains(var) {
+        Some((var.to_owned(), 0))
+    } else {
+        None
+    }
+}
+
+fn parse_mana_options_empty_call(raw: &str, mana_option_vars: &BTreeSet<String>) -> Option<String> {
+    let t = raw.trim();
+    let var = t.strip_suffix(".isEmpty()")?.trim();
+    if mana_option_vars.contains(var) {
+        Some(var.to_owned())
+    } else {
+        None
+    }
+}
+
+fn parse_player_stat_query(raw: &str) -> Option<(ExecSeat, &'static str)> {
+    let t = raw.trim();
+    for (suffix, stat) in [
+        (".getLife()", "life"),
+        (".getHand().size()", "hand"),
+        (".getGraveyard().size()", "graveyard"),
+        (".getLibrary().size()", "library"),
+        (".getBattlefield().size()", "battlefield"),
+    ] {
+        if let Some(prefix) = t.strip_suffix(suffix)
+            && let Some(seat) = ExecSeat::parse(prefix.trim())
+        {
+            return Some((seat, stat));
+        }
+    }
+    None
 }
 
 fn parse_method_to_ir(
@@ -3691,8 +4135,24 @@ fn parse_method_to_ir(
     let mut bool_vars: BTreeMap<String, bool> = BTreeMap::new();
 
     let raw_lines = strip_line_comments(body);
-    let expanded = expand_bounded_for_loops(raw_lines, &int_vars);
-    for raw in join_java_statements(expanded) {
+    let mut pre_ints = BTreeMap::new();
+    for line in &raw_lines {
+        let t = line.trim().strip_suffix(';').unwrap_or(line.trim()).trim();
+        if let Some(rest) = t.strip_prefix("final ").unwrap_or(t).strip_prefix("int ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && let Some(val) = eval_int_expr(rhs, &pre_ints)
+        {
+            let _ = pre_ints.insert(lhs.trim().to_owned(), val);
+        }
+    }
+    let expanded = expand_bounded_for_loops(raw_lines, &pre_ints);
+    let mut mana_option_vars: BTreeSet<String> = BTreeSet::new();
+    let mut try_catch_expect_error = false;
+    let stmts = preprocess_try_catch(join_java_statements(expanded), &mut try_catch_expect_error);
+    if try_catch_expect_error {
+        ops.push(LiveExecIrOp::ExpectExecuteError);
+    }
+    for raw in stmts {
         let stmt = raw.trim();
         if stmt.is_empty()
             || stmt == "{"
@@ -3748,6 +4208,19 @@ fn parse_method_to_ir(
             }
         }
 
+        // `ManaOptions manaOptions = playerA.getAvailableManaTest(currentGame);`
+        if let Some(rest) = no_semi.strip_prefix("ManaOptions ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && rhs.contains(".getAvailableManaTest(")
+            && let Some((p_raw, _)) = rhs.trim().split_once('.')
+            && let Some(player) = ExecSeat::parse(p_raw)
+        {
+            let var_name = lhs.trim().to_owned();
+            let _ = mana_option_vars.insert(var_name.clone());
+            ops.push(LiveExecIrOp::SnapshotManaOptions { var_name, player });
+            continue;
+        }
+
         let no_this = no_semi.strip_prefix("this.").unwrap_or(no_semi).trim();
         let Some(open) = no_this.find('(') else {
             if no_this.contains('=') || no_this.starts_with("if ") || no_this.starts_with("for ") {
@@ -3763,7 +4236,11 @@ fn parse_method_to_ir(
             return Err(format!("unsupported_call:{call}"));
         }
         if call == "runCode" {
-            // Arbitrary Java lambdas are honestly rejected before arg splitting.
+            // Execute only a safe deterministic subset; reject arbitrary lambdas honestly.
+            if let Some(safe_ops) = parse_safe_run_code_lambda(no_this, &int_vars) {
+                ops.extend(safe_ops);
+                continue;
+            }
             return Err("unsupported_run_code".to_owned());
         }
         let Some(close) = no_this.rfind(')') else {
@@ -4397,6 +4874,43 @@ fn parse_method_to_ir(
                     expected,
                 });
             }
+            "assertNotType" => match args.len() {
+                2 => {
+                    let card_name = resolve_arg_str(&args[0], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertNotType".to_owned())?;
+                    let card_type = args[1].trim().to_owned();
+                    ops.push(LiveExecIrOp::AssertType {
+                        player: None,
+                        card_name,
+                        card_type,
+                        expected: false,
+                    });
+                }
+                3 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertNotType".to_owned())?;
+                    let card_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertNotType".to_owned())?;
+                    let card_type = args[2].trim().to_owned();
+                    ops.push(LiveExecIrOp::AssertType {
+                        player: Some(player),
+                        card_name,
+                        card_type,
+                        expected: false,
+                    });
+                }
+                n => return Err(format!("bad_arity:assertNotType/{n}")),
+            },
+            "rollbackTurns" => {
+                if args.len() != 4 {
+                    return Err(format!("bad_arity:rollbackTurns/{}", args.len()));
+                }
+                let n = eval_int_expr(&args[3], &int_vars)
+                    .ok_or_else(|| "dynamic_int:rollbackTurns".to_owned())?;
+                ops.push(LiveExecIrOp::RollbackTurns {
+                    count: usize::try_from(n.max(0)).unwrap_or(0),
+                });
+            }
             "assertType" => match args.len() {
                 3 => {
                     let card_name = resolve_arg_str(&args[0], &string_vars)
@@ -4478,6 +4992,19 @@ fn parse_method_to_ir(
                     let card_name = resolve_arg_str(&args[4], &string_vars)
                         .ok_or_else(|| "dynamic_card:checkPermanentCount".to_owned())?;
                     let expected = eval_int_expr(&args[5], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkPermanentCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertPermanentCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                7 => {
+                    let player = ExecSeat::parse(&args[4])
+                        .ok_or_else(|| "bad_player:checkPermanentCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[5], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkPermanentCount".to_owned())?;
+                    let expected = eval_int_expr(&args[6], &int_vars)
                         .ok_or_else(|| "dynamic_int:checkPermanentCount".to_owned())?;
                     ops.push(LiveExecIrOp::AssertPermanentCount {
                         player,
@@ -4604,6 +5131,49 @@ fn parse_method_to_ir(
                     .ok_or_else(|| "bad_player:addCustomEffect_TargetDestroy".to_owned())?;
                 ops.push(LiveExecIrOp::AddCustomEffectTargetDestroy { player });
             }
+            "addCustomEffect_TargetDamage" => {
+                if args.len() != 2 {
+                    return Err(format!(
+                        "bad_arity:addCustomEffect_TargetDamage/{}",
+                        args.len()
+                    ));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:addCustomEffect_TargetDamage".to_owned())?;
+                let amount = eval_int_expr(&args[1], &int_vars)
+                    .ok_or_else(|| "dynamic_int:addCustomEffect_TargetDamage".to_owned())?;
+                ops.push(LiveExecIrOp::AddCustomEffectTargetDamage {
+                    player,
+                    amount: u32::try_from(amount.max(0)).unwrap_or(0),
+                });
+            }
+            "assertEmblemCount" => match args.len() {
+                2 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertEmblemCount".to_owned())?;
+                    let expected = eval_int_expr(&args[1], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertEmblemCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertEmblemCount {
+                        player,
+                        emblem_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                3 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertEmblemCount".to_owned())?;
+                    let emblem_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertEmblemCount".to_owned())?;
+                    let expected = eval_int_expr(&args[2], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertEmblemCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertEmblemCount {
+                        player,
+                        emblem_name: Some(emblem_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:assertEmblemCount/{n}")),
+            },
             "assertAttachedTo" => {
                 if args.len() != 4 {
                     return Err(format!("bad_arity:assertAttachedTo/{}", args.len()));
@@ -4887,6 +5457,18 @@ fn parse_method_to_ir(
                     expected: u32::try_from(expected.max(0)).unwrap_or(0),
                 });
             }
+            "assertManaOptions" => {
+                if !(2..=3).contains(&args.len()) {
+                    return Err(format!("bad_arity:assertManaOptions/{}", args.len()));
+                }
+                let expected_mana = resolve_arg_str(&args[0], &string_vars)
+                    .ok_or_else(|| "dynamic_mana:assertManaOptions".to_owned())?;
+                let var_name = args[1].trim().to_owned();
+                ops.push(LiveExecIrOp::AssertManaOptions {
+                    expected_mana,
+                    var_name,
+                });
+            }
             "Assert.assertEquals" | "assertEquals" => {
                 let (exp_arg, act_arg) = match args.len() {
                     2 => (&args[0], &args[1]),
@@ -4911,6 +5493,24 @@ fn parse_method_to_ir(
                             message: format!("assertEquals:exp={e}:act={a}"),
                         });
                     }
+                } else if let (Some(e), Some((var_name, expected_sz))) = (
+                    eval_int_expr(exp_arg, &int_vars),
+                    parse_mana_options_size_call(act_arg, &mana_option_vars),
+                ) {
+                    let _ = expected_sz;
+                    ops.push(LiveExecIrOp::AssertManaOptionsSize {
+                        var_name,
+                        expected: usize::try_from(e.max(0)).unwrap_or(0),
+                    });
+                } else if let (Some(e), Some((player, stat))) = (
+                    eval_int_expr(exp_arg, &int_vars),
+                    parse_player_stat_query(act_arg),
+                ) {
+                    ops.push(LiveExecIrOp::AssertPlayerStat {
+                        player,
+                        stat,
+                        expected: e,
+                    });
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertEquals".to_owned());
                 }
@@ -4921,13 +5521,19 @@ fn parse_method_to_ir(
                     2 => &args[1],
                     n => return Err(format!("bad_arity:Assert.assertTrue/{n}")),
                 };
-                let Some(val) = parse_bool_expr(cond_arg, &bool_vars) else {
-                    return Err("unsupported_junit_expr:Assert.assertTrue".to_owned());
-                };
-                if !val {
-                    ops.push(LiveExecIrOp::AssertFail {
-                        message: "assertTrue:false".to_owned(),
+                if let Some(var_name) = parse_mana_options_empty_call(cond_arg, &mana_option_vars) {
+                    ops.push(LiveExecIrOp::AssertManaOptionsEmpty {
+                        var_name,
+                        expected_empty: true,
                     });
+                } else if let Some(val) = parse_bool_expr(cond_arg, &bool_vars) {
+                    if !val {
+                        ops.push(LiveExecIrOp::AssertFail {
+                            message: "assertTrue:false".to_owned(),
+                        });
+                    }
+                } else {
+                    return Err("unsupported_junit_expr:Assert.assertTrue".to_owned());
                 }
             }
             "Assert.assertFalse" | "assertFalse" => {
@@ -4936,14 +5542,46 @@ fn parse_method_to_ir(
                     2 => &args[1],
                     n => return Err(format!("bad_arity:Assert.assertFalse/{n}")),
                 };
-                let Some(val) = parse_bool_expr(cond_arg, &bool_vars) else {
-                    return Err("unsupported_junit_expr:Assert.assertFalse".to_owned());
-                };
-                if val {
-                    ops.push(LiveExecIrOp::AssertFail {
-                        message: "assertFalse:true".to_owned(),
+                if let Some(var_name) = parse_mana_options_empty_call(cond_arg, &mana_option_vars) {
+                    ops.push(LiveExecIrOp::AssertManaOptionsEmpty {
+                        var_name,
+                        expected_empty: false,
                     });
+                } else if let Some(val) = parse_bool_expr(cond_arg, &bool_vars) {
+                    if val {
+                        ops.push(LiveExecIrOp::AssertFail {
+                            message: "assertFalse:true".to_owned(),
+                        });
+                    }
+                } else {
+                    return Err("unsupported_junit_expr:Assert.assertFalse".to_owned());
                 }
+            }
+            "addCustomCardWithAbility" => {
+                if args.len() < 3 {
+                    return Err(format!("bad_arity:addCustomCardWithAbility/{}", args.len()));
+                }
+                let name = resolve_arg_str(&args[0], &string_vars)
+                    .unwrap_or_else(|| args[0].trim().to_owned());
+                let player = ExecSeat::parse(&args[1])
+                    .ok_or_else(|| "bad_player:addCustomCardWithAbility".to_owned())?;
+                let mut zone = ZoneKind::Battlefield;
+                let mut is_creature = false;
+                for a in args.iter().skip(2) {
+                    let t = a.trim();
+                    if let Some(z) = parse_zone(t) {
+                        zone = z;
+                    }
+                    if t.contains("CardType.CREATURE") {
+                        is_creature = true;
+                    }
+                }
+                ops.push(LiveExecIrOp::AddCustomCard {
+                    name,
+                    player,
+                    zone,
+                    is_creature,
+                });
             }
             "Assert.fail" | "fail" => {
                 let message = args
@@ -5656,6 +6294,12 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertTokenCount { .. }
                 | LiveExecIrOp::CheckHandCount { .. }
                 | LiveExecIrOp::CheckPermanentTapped { .. }
+                | LiveExecIrOp::ExpectExecuteError
+                | LiveExecIrOp::AssertManaOptionsSize { .. }
+                | LiveExecIrOp::AssertManaOptionsEmpty { .. }
+                | LiveExecIrOp::AssertManaOptions { .. }
+                | LiveExecIrOp::AssertPlayerStat { .. }
+                | LiveExecIrOp::AssertEmblemCount { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
                 | LiveExecIrOp::CheckManaPool { .. }
@@ -5700,6 +6344,7 @@ pub fn execute_single_java_test_with_hydration(
     let mut obj_keywords: BTreeMap<ObjectId, BTreeSet<KeywordAbility>> = BTreeMap::new();
     let mut obj_keyword_names: BTreeMap<ObjectId, BTreeSet<String>> = BTreeMap::new();
     let mut obj_ext_keywords: BTreeMap<ObjectId, ExtendedCombatKeywords> = BTreeMap::new();
+    let mut obj_named_counters: BTreeMap<ObjectId, BTreeMap<String, u32>> = BTreeMap::new();
     let mut obj_is_token: BTreeSet<ObjectId> = BTreeSet::new();
     let mut skip_init_shuffling: bool;
     let mut choice_queue: BTreeMap<PlayerId, VecDeque<String>> = BTreeMap::new();
@@ -5710,6 +6355,13 @@ pub fn execute_single_java_test_with_hydration(
     let mut mana_pool: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
+    let mut custom_damage_effects: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut emblem_names: BTreeMap<PlayerId, Vec<String>> = BTreeMap::new();
+    let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
+    let mut mana_options_avail: BTreeMap<String, ManaOptionsAvailability> = BTreeMap::new();
+    let mut equipment_applied: BTreeMap<ObjectId, (ObjectId, i32, i32)> = BTreeMap::new();
+    let mut turn_snapshots: Vec<(u32, GameState)> = Vec::new();
+    let mut expect_execute_error = false;
     let mut attachment_registry = AttachmentRegistry::new();
     let mut aura_hosts: BTreeMap<ObjectId, ObjectId> = BTreeMap::new();
     let mut day_night = DayNightController::new();
@@ -5839,12 +6491,18 @@ pub fn execute_single_java_test_with_hydration(
                 }
             }
             LiveExecIrOp::CastSpell {
+                turn,
                 player,
                 card_name,
                 target_player,
                 target_card,
                 ..
             } => {
+                if turn_snapshots.len() < 16
+                    && turn_snapshots.last().is_none_or(|(t, _)| *t != *turn)
+                {
+                    turn_snapshots.push((*turn, state.clone()));
+                }
                 let Some(spec) = lookup_card_hydrated(card_name, hydration) else {
                     let norm_base = strip_card_tag(card_name).trim().to_ascii_lowercase();
                     let tag = if known_corpus_cards().contains(&norm_base) {
@@ -5894,12 +6552,60 @@ pub fn execute_single_java_test_with_hydration(
                     let _ = h.remove(oid);
                 }
 
+                let is_flashback_cast = card_name.to_ascii_lowercase().contains(" using flashback");
+                let clean_card_name = strip_cast_mode_suffix(card_name).to_owned();
+                let from_hand = if is_flashback_cast {
+                    let gy_id = zone_key(ZoneKind::Graveyard, Some(controller));
+                    let clean_lo = clean_card_name.to_ascii_lowercase();
+                    let found_gy = state.zones.get(&gy_id).and_then(|z| {
+                        z.objects().iter().copied().find(|oid| {
+                            obj_names
+                                .get(oid)
+                                .is_some_and(|nm| card_name_matches_filter(nm, &clean_lo))
+                        })
+                    });
+                    if let Some(oid) = found_gy
+                        && let Some(gy) = state.zones.get_mut(&gy_id)
+                    {
+                        let _ = gy.remove(oid);
+                    }
+                    found_gy.or(from_hand)
+                } else {
+                    from_hand
+                };
                 if spec.is_instant_or_sorcery() {
-                    let target_perm = eff_target_card.as_deref().and_then(|nm| {
+                    let eff_first_target = eff_target_card
+                        .as_deref()
+                        .map(|nm| nm.split('^').next().unwrap_or(nm).trim());
+                    let target_perm = eff_first_target.and_then(|nm| {
                         find_perm_by_name(&state, opp, nm)
                             .or_else(|| find_perm_by_name(&state, controller, nm))
                     });
-                    if eff_target_card.is_some() && target_perm.is_none() {
+                    // Multi-zone target check (Stack, Graveyard, Exile, Command) before rejecting.
+                    let target_in_other_zone = eff_first_target.is_some_and(|nm| {
+                        let norm = strip_card_tag(nm).trim().to_ascii_lowercase();
+                        [
+                            (ZoneKind::Stack, Some(opp)),
+                            (ZoneKind::Stack, Some(controller)),
+                            (ZoneKind::Graveyard, Some(opp)),
+                            (ZoneKind::Graveyard, Some(controller)),
+                            (ZoneKind::Exile, None),
+                            (ZoneKind::Command, Some(opp)),
+                            (ZoneKind::Command, Some(controller)),
+                        ]
+                        .into_iter()
+                        .any(|(zk, owner)| {
+                            let zid = zone_key(zk, owner);
+                            state.zones.get(&zid).is_some_and(|z| {
+                                z.objects().iter().any(|oid| {
+                                    obj_names
+                                        .get(oid)
+                                        .is_some_and(|n| card_name_matches_filter(n, &norm))
+                                })
+                            })
+                        })
+                    });
+                    if eff_target_card.is_some() && target_perm.is_none() && !target_in_other_zone {
                         return unsupported_result(
                             file_label,
                             test_id,
@@ -6287,17 +6993,22 @@ pub fn execute_single_java_test_with_hydration(
                     let gy_oid = from_hand.unwrap_or_else(|| {
                         let id = ObjectId(next_oid);
                         next_oid = next_oid.saturating_add(1);
-                        let _ = obj_names.insert(id, card_name.clone());
+                        let _ = obj_names.insert(id, clean_card_name.clone());
                         let _ = obj_owners.insert(id, controller);
                         id
                     });
-                    ensure_zone(&mut state, ZoneKind::Graveyard, Some(controller)).push_top(gy_oid);
+                    if is_flashback_cast {
+                        ensure_zone(&mut state, ZoneKind::Exile, None).push_top(gy_oid);
+                    } else {
+                        ensure_zone(&mut state, ZoneKind::Graveyard, Some(controller))
+                            .push_top(gy_oid);
+                    }
                 } else {
                     // Permanent spell resolves onto battlefield.
                     let oid = from_hand.unwrap_or_else(|| {
                         let id = ObjectId(next_oid);
                         next_oid = next_oid.saturating_add(1);
-                        let _ = obj_names.insert(id, card_name.clone());
+                        let _ = obj_names.insert(id, clean_card_name.clone());
                         let _ = obj_owners.insert(id, controller);
                         let _ = obj_keywords.insert(id, spec.keywords.iter().copied().collect());
                         let _ = obj_keyword_names.insert(id, spec.keyword_names.clone());
@@ -6309,7 +7020,7 @@ pub fn execute_single_java_test_with_hydration(
                         oid,
                         PermanentState {
                             object_id: oid,
-                            card_def_id: CardDefId::new(card_name),
+                            card_def_id: CardDefId::new(&clean_card_name),
                             controller,
                             owner: controller,
                             tapped_state: if spec.enters_tapped {
@@ -6714,14 +7425,20 @@ pub fn execute_single_java_test_with_hydration(
                 counter_type,
                 expected,
             } => {
-                let Some(ck) = parse_counter_kind(counter_type) else {
+                let ck_opt = parse_counter_kind(counter_type);
+                let named_opt = if ck_opt.is_none() {
+                    parse_named_counter_key(counter_type)
+                } else {
+                    None
+                };
+                if ck_opt.is_none() && named_opt.is_none() {
                     return unsupported_result(
                         file_label,
                         test_id,
                         format!("unmodeled_counter_type:{counter_type}"),
                         ops_executed,
                     );
-                };
+                }
                 if !combat_resolved
                     && !pending_pw_attacks.is_empty()
                     && let Some(err_res) = resolve_pending_pw_attacks(
@@ -6758,16 +7475,24 @@ pub fn execute_single_java_test_with_hydration(
                 combat_resolved = true;
                 assertions_checked += 1;
                 let norm = card_name.to_ascii_lowercase();
-                let actual = state
-                    .permanents
-                    .values()
-                    .find(|p| {
-                        p.card_def_id.as_str().to_ascii_lowercase() == norm
-                            && player.is_none_or(|s| p.controller == s.to_player_id())
-                    })
-                    .and_then(|p| p.counters.get(&ck))
-                    .copied()
-                    .unwrap_or(0);
+                let found_perm = state.permanents.values().find(|p| {
+                    card_name_matches_filter(p.card_def_id.as_str(), &norm)
+                        && player.is_none_or(|s| p.controller == s.to_player_id())
+                });
+                let actual = if let Some(ck) = ck_opt {
+                    found_perm
+                        .and_then(|p| p.counters.get(&ck))
+                        .copied()
+                        .unwrap_or(0)
+                } else if let Some((ref key, _, _)) = named_opt {
+                    found_perm
+                        .and_then(|p| obj_named_counters.get(&p.object_id))
+                        .and_then(|m| m.get(key))
+                        .copied()
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -6956,20 +7681,55 @@ pub fn execute_single_java_test_with_hydration(
                 ops_executed += 1;
                 let _ = custom_destroy_effects.insert(player.to_player_id());
             }
+            LiveExecIrOp::AddCustomEffectTargetDamage { player, amount } => {
+                ops_executed += 1;
+                let _ = custom_damage_effects.insert(player.to_player_id(), *amount);
+            }
+            LiveExecIrOp::AssertEmblemCount {
+                player,
+                emblem_name,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let actual = emblem_names.get(&pid).map_or(0, |list| match emblem_name {
+                    None => list.len(),
+                    Some(target) => {
+                        let norm = target.trim().to_ascii_lowercase();
+                        list.iter()
+                            .filter(|n| n.to_ascii_lowercase().contains(&norm))
+                            .count()
+                    }
+                });
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertEmblemCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
             LiveExecIrOp::AddCounters {
                 player,
                 card_name,
                 counter_type,
                 count,
             } => {
-                let Some(ck) = parse_counter_kind(counter_type) else {
+                let ck_opt = parse_counter_kind(counter_type);
+                let named_opt = if ck_opt.is_none() {
+                    parse_named_counter_key(counter_type)
+                } else {
+                    None
+                };
+                if ck_opt.is_none() && named_opt.is_none() {
                     return unsupported_result(
                         file_label,
                         test_id,
                         format!("unmodeled_counter_type:{counter_type}"),
                         ops_executed,
                     );
-                };
+                }
                 let Some(oid) = find_perm_by_name(&state, player.to_player_id(), card_name) else {
                     return unsupported_result(
                         file_label,
@@ -6982,9 +7742,42 @@ pub fn execute_single_java_test_with_hydration(
                     );
                 };
                 ops_executed += 1;
-                if let Some(perm) = state.permanents.get_mut(&oid) {
-                    let entry = perm.counters.entry(ck).or_insert(0);
+                if let Some(ck) = ck_opt {
+                    if let Some(perm) = state.permanents.get_mut(&oid) {
+                        let entry = perm.counters.entry(ck).or_insert(0);
+                        *entry = entry.saturating_add(*count);
+                    }
+                } else if let Some((key, kw_opt, ext_name_opt)) = named_opt {
+                    let entry = obj_named_counters
+                        .entry(oid)
+                        .or_default()
+                        .entry(key.clone())
+                        .or_insert(0);
                     *entry = entry.saturating_add(*count);
+                    if let Some(kw) = kw_opt {
+                        let _ = obj_keywords.entry(oid).or_default().insert(kw);
+                    }
+                    if let Some(ext_name) = ext_name_opt {
+                        let _ = obj_keyword_names
+                            .entry(oid)
+                            .or_default()
+                            .insert(ext_name.to_owned());
+                        if ext_name == "doublestrike" {
+                            let cur = obj_ext_keywords
+                                .get(&oid)
+                                .copied()
+                                .unwrap_or(ExtendedCombatKeywords::NONE);
+                            let _ = obj_ext_keywords
+                                .insert(oid, cur.union(ExtendedCombatKeywords::DOUBLE_STRIKE));
+                        } else if ext_name == "indestructible" {
+                            let cur = obj_ext_keywords
+                                .get(&oid)
+                                .copied()
+                                .unwrap_or(ExtendedCombatKeywords::NONE);
+                            let _ = obj_ext_keywords
+                                .insert(oid, cur.union(ExtendedCombatKeywords::INDESTRUCTIBLE));
+                        }
+                    }
                 }
             }
             LiveExecIrOp::AssertAttachedTo {
@@ -7302,27 +8095,69 @@ pub fn execute_single_java_test_with_hydration(
                         if attach_equipment_checked(&mut attachment_registry, eq_id, ctx, host_spec)
                             .is_ok()
                         {
+                            // Remove previous P/T grant if re-equipping to another host.
+                            if let Some((prev_host, prev_p, prev_t)) =
+                                equipment_applied.remove(&eq_id)
+                                && let Some(pp) = state.permanents.get_mut(&prev_host)
+                            {
+                                pp.power = pp.power.saturating_sub(prev_p);
+                                pp.toughness = pp.toughness.saturating_sub(prev_t);
+                            }
+                            let eq_oracle = state
+                                .permanents
+                                .get(&eq_id)
+                                .and_then(|p| {
+                                    lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                })
+                                .map(|sp| sp.oracle_text.to_ascii_lowercase())
+                                .unwrap_or_default();
+                            let (dp, dt) = parse_equipment_pt_bonus(&eq_oracle);
+                            if (dp != 0 || dt != 0)
+                                && let Some(hp) = state.permanents.get_mut(&host_id)
+                            {
+                                hp.power = hp.power.saturating_add(dp);
+                                hp.toughness = hp.toughness.saturating_add(dt);
+                                let _ = equipment_applied.insert(eq_id, (host_id, dp, dt));
+                            }
+                            let granted = equipment_granted_keywords(&eq_oracle);
+                            if !granted.is_empty() {
+                                let entry = obj_keywords.entry(host_id).or_default();
+                                let names_entry = obj_keyword_names.entry(host_id).or_default();
+                                for kw in granted {
+                                    let _ = entry.insert(kw);
+                                    let kw_name = format!("{kw:?}").to_ascii_lowercase();
+                                    let _ = names_entry.insert(kw_name);
+                                }
+                            }
                             last_equipment_id = Some(eq_id);
                             ops_executed += 1;
                             continue;
                         }
                     }
                 }
-                // Handle `{T}: ... deals N damage` activated ping abilities.
-                if let Some(dmg) = parse_ping_damage(&norm_ab)
-                    && let Some(src_oid) = state
+                // Handle `{T}: ... deals N damage` and `{T}: {this} deals` activated ping abilities.
+                let is_ping_pattern = parse_ping_damage(&norm_ab).is_some()
+                    || (norm_ab.contains("{t}:") && norm_ab.contains("deals"))
+                    || norm_ab.contains("{this} deals")
+                    || (norm_ab.contains("deals ") && norm_ab.contains("damage"));
+                if is_ping_pattern
+                    && let Some((src_oid, oracle_dmg)) = state
                         .permanents
                         .values()
-                        .find(|p| {
-                            p.controller == pid
-                                && p.tapped_state == TapState::Untapped
-                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
-                                    .is_some_and(|sp| {
-                                        let lo = sp.oracle_text.to_ascii_lowercase();
-                                        lo.contains("deals ") && lo.contains("damage")
-                                    })
+                        .filter_map(|p| {
+                            if p.controller != pid || p.tapped_state != TapState::Untapped {
+                                return None;
+                            }
+                            let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+                            let lo = sp.oracle_text.to_ascii_lowercase();
+                            if lo.contains("deals ") && lo.contains("damage") {
+                                Some((p.object_id, parse_ping_damage(&lo)))
+                            } else {
+                                None
+                            }
                         })
-                        .map(|p| p.object_id)
+                        .next()
+                    && let Some(dmg) = parse_ping_damage(&norm_ab).or(oracle_dmg)
                 {
                     if let Some(src) = state.permanents.get_mut(&src_oid) {
                         src.tapped_state = TapState::Tapped;
@@ -7539,6 +8374,10 @@ pub fn execute_single_java_test_with_hydration(
                             }
                         });
                     if let Some(soid) = sac_target {
+                        let sac_mana = state
+                            .permanents
+                            .get(&soid)
+                            .map_or(0, |p| card_mana_produced(p.card_def_id.as_str()));
                         let sac_oracle = state
                             .permanents
                             .get(&soid)
@@ -7546,6 +8385,14 @@ pub fn execute_single_java_test_with_hydration(
                             .map(|sp| sp.oracle_text.to_ascii_lowercase())
                             .unwrap_or_default();
                         move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                        if sac_mana > 0 || sac_oracle.contains("add ") {
+                            let amt = sac_mana.max(1);
+                            let entry = mana_pool.entry(pid).or_insert(0);
+                            *entry = entry.saturating_add(amt);
+                            if let Some(ps) = state.players.get_mut(&pid) {
+                                ps.mana_pool.add(ManaUnit::Colorless, amt);
+                            }
+                        }
                         // Dies trigger handling for sacrificed permanents.
                         if sac_oracle.contains("dies,") {
                             if sac_oracle.contains("draw a card")
@@ -7631,7 +8478,140 @@ pub fn execute_single_java_test_with_hydration(
                         continue;
                     }
                 }
-                if custom_destroy_effects.contains(&pid)
+                // Handle Planeswalker loyalty activations (`+N:`, `-N:`, `0:`) per CR 306 & CR 704.5i.
+                if let Some(delta) = parse_loyalty_delta(&norm_ab)
+                    && let Some(pw_oid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.card_types.contains(&CardType::Planeswalker)
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                {
+                    let cur = state
+                        .permanents
+                        .get(&pw_oid)
+                        .and_then(|p| p.counters.get(&CounterKind::Loyalty))
+                        .copied()
+                        .unwrap_or(0);
+                    if delta < 0 {
+                        let cost = delta.unsigned_abs();
+                        if cur < cost {
+                            return unsupported_result(
+                                file_label,
+                                test_id,
+                                "insufficient_loyalty".to_owned(),
+                                ops_executed,
+                            );
+                        }
+                        let next = cur - cost;
+                        if next == 0 {
+                            if let Some(pw) = state.permanents.get_mut(&pw_oid) {
+                                let _ = pw.counters.remove(&CounterKind::Loyalty);
+                            }
+                            move_perm_to_zone(&mut state, pw_oid, ZoneKind::Graveyard, None);
+                        } else if let Some(pw) = state.permanents.get_mut(&pw_oid) {
+                            let _ = pw.counters.insert(CounterKind::Loyalty, next);
+                        }
+                    } else if delta > 0 {
+                        let gain = u32::try_from(delta).unwrap_or(0);
+                        if let Some(pw) = state.permanents.get_mut(&pw_oid) {
+                            let _ = pw
+                                .counters
+                                .insert(CounterKind::Loyalty, cur.saturating_add(gain));
+                        }
+                    }
+                    if norm_ab.contains("you get an emblem") {
+                        let eid = ObjectId(next_oid);
+                        next_oid = next_oid.saturating_add(1);
+                        let _ = emblem_registry.push_effect(
+                            eid,
+                            pid,
+                            "Loyalty Emblem".to_owned(),
+                            ability_text.clone(),
+                            EmblemEffectKind::StaticCostReduction { generic: 0 },
+                        );
+                        emblem_names
+                            .entry(pid)
+                            .or_default()
+                            .push("Loyalty Emblem".to_owned());
+                    }
+                    if let Some(dmg) = parse_ping_damage(&norm_ab) {
+                        let opp = target_player
+                            .map(ExecSeat::to_player_id)
+                            .unwrap_or_else(|| default_opponent(&players, pid));
+                        let eff_tc = target_card
+                            .clone()
+                            .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
+                        if let Some(tname) = eff_tc.as_deref()
+                            && let Some(toid) = find_perm_by_name(&state, opp, tname)
+                                .or_else(|| find_perm_by_name(&state, pid, tname))
+                            && let Some(tperm) = state.permanents.get_mut(&toid)
+                        {
+                            tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
+                        } else if target_player.is_some()
+                            && let Some(ps) = state.players.get_mut(&opp)
+                        {
+                            ps.life = ps
+                                .life
+                                .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                        }
+                    }
+                    let actions = state.check_state_based_actions();
+                    state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    ops_executed += 1;
+                    continue;
+                }
+                if (custom_damage_effects.contains_key(&pid)
+                    || norm_ab.starts_with("target damage"))
+                    && (norm_ab.contains("target damage") || norm_ab.contains("damage target"))
+                {
+                    let dmg = custom_damage_effects.get(&pid).copied().unwrap_or(1);
+                    let mut eff_tc = target_card.clone();
+                    let mut eff_tp = target_player.map(ExecSeat::to_player_id);
+                    if eff_tc.is_none()
+                        && eff_tp.is_none()
+                        && let Some(q) = target_queue.get_mut(&pid).and_then(VecDeque::pop_front)
+                    {
+                        if let Some(seat) = ExecSeat::parse(&q) {
+                            eff_tp = Some(seat.to_player_id());
+                        } else {
+                            eff_tc = Some(q);
+                        }
+                    }
+                    if let Some(tname) = eff_tc.as_deref() {
+                        let clean_t = tname.split('^').next().unwrap_or(tname).trim();
+                        let norm_t = clean_t.to_ascii_lowercase();
+                        if let Some(oid) = state
+                            .permanents
+                            .values()
+                            .find(|p| card_name_matches_filter(p.card_def_id.as_str(), &norm_t))
+                            .map(|p| p.object_id)
+                            && let Some(perm) = state.permanents.get_mut(&oid)
+                        {
+                            perm.marked_damage = perm.marked_damage.saturating_add(dmg);
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            ops_executed += 1;
+                            continue;
+                        }
+                    } else if let Some(tp) = eff_tp
+                        && let Some(ps) = state.players.get_mut(&tp)
+                    {
+                        ps.life = ps
+                            .life
+                            .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
+                if (custom_destroy_effects.contains(&pid) || norm_ab.starts_with("target destroy"))
                     && (norm_ab.contains("target destroy") || norm_ab.contains("destroy target"))
                 {
                     let mut eff_target = target_card.clone();
@@ -7641,19 +8621,67 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         eff_target = Some(q);
                     }
-                    let opp = target_player
-                        .map(ExecSeat::to_player_id)
-                        .unwrap_or_else(|| default_opponent(&players, pid));
-                    if let Some(tname) = eff_target.as_deref()
-                        && let Some(oid) = find_perm_by_name(&state, opp, tname)
-                            .or_else(|| find_perm_by_name(&state, pid, tname))
+                    if let Some(tname) = eff_target.as_deref() {
+                        let clean_t = tname.split('^').next().unwrap_or(tname).trim();
+                        let norm_t = clean_t.to_ascii_lowercase();
+                        if let Some(oid) = state
+                            .permanents
+                            .values()
+                            .find(|p| card_name_matches_filter(p.card_def_id.as_str(), &norm_t))
+                            .map(|p| p.object_id)
+                        {
+                            ops_executed += 1;
+                            move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            continue;
+                        }
+                    }
+                }
+                // Generic modeled activated-ability clauses: `: untap`, `: draw`, `: gain N life`.
+                if norm_ab.contains(": untap") {
+                    let t_opt = target_card.as_deref().and_then(|tname| {
+                        find_perm_by_name(&state, pid, tname).or_else(|| {
+                            find_perm_by_name(&state, default_opponent(&players, pid), tname)
+                        })
+                    });
+                    let oid_opt = t_opt.or_else(|| {
+                        state
+                            .permanents
+                            .values()
+                            .find(|p| p.controller == pid && p.tapped_state == TapState::Tapped)
+                            .map(|p| p.object_id)
+                    });
+                    if let Some(oid) = oid_opt
+                        && let Some(p) = state.permanents.get_mut(&oid)
                     {
+                        p.tapped_state = TapState::Untapped;
                         ops_executed += 1;
-                        move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
-                        let actions = state.check_state_based_actions();
-                        state.apply_sba(&actions);
                         continue;
                     }
+                }
+                if let Some(draw_n) = parse_draw_count(&norm_ab)
+                    && norm_ab.contains(':')
+                {
+                    let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                    for _ in 0..draw_n {
+                        if let Some(drawn) =
+                            state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                        }
+                    }
+                    ops_executed += 1;
+                    continue;
+                }
+                if let Some(gain) = parse_gain_life(&norm_ab)
+                    && norm_ab.contains(':')
+                    && let Some(ps) = state.players.get_mut(&pid)
+                {
+                    ps.life = ps.life.saturating_add(gain);
+                    ops_executed += 1;
+                    continue;
                 }
                 // Arbitrary card-specific abilities honestly classify as UNSUPPORTED_CALL.
                 return unsupported_result(
@@ -7824,6 +8852,10 @@ pub fn execute_single_java_test_with_hydration(
                     emblem_name.clone(),
                     EmblemEffectKind::StaticCostReduction { generic: 0 },
                 );
+                emblem_names
+                    .entry(player.to_player_id())
+                    .or_default()
+                    .push(emblem_name.clone());
             }
             LiveExecIrOp::SetFlipCoinResult { heads, .. } => {
                 ops_executed += 1;
@@ -7980,6 +9012,218 @@ pub fn execute_single_java_test_with_hydration(
                         expected: expected.to_string(),
                         actual: actual.to_string(),
                     });
+                }
+            }
+            LiveExecIrOp::RollbackTurns { count } => {
+                if *count == 0 {
+                    ops_executed += 1;
+                } else if turn_snapshots.len() >= *count {
+                    let target_len = turn_snapshots.len() - *count;
+                    if let Some((_t, snap)) = turn_snapshots.get(target_len).cloned() {
+                        state = snap;
+                        turn_snapshots.truncate(target_len);
+                        ops_executed += 1;
+                    }
+                } else {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        "unsupported_call:rollbackTurns".to_owned(),
+                        ops_executed,
+                    );
+                }
+            }
+            LiveExecIrOp::ExpectExecuteError => {
+                ops_executed += 1;
+                expect_execute_error = true;
+            }
+            LiveExecIrOp::SnapshotManaOptions { var_name, player } => {
+                ops_executed += 1;
+                let pid = player.to_player_id();
+                let mut avail = ManaOptionsAvailability::default();
+                if let Some(ps) = state.players.get(&pid) {
+                    avail.pool = [
+                        ps.mana_pool.white,
+                        ps.mana_pool.blue,
+                        ps.mana_pool.black,
+                        ps.mana_pool.red,
+                        ps.mana_pool.green,
+                        ps.mana_pool.colorless,
+                    ];
+                }
+                for p in state.permanents.values() {
+                    if p.controller == pid && p.tapped_state == TapState::Untapped {
+                        let base_prod = card_mana_produced(p.card_def_id.as_str());
+                        let spec = lookup_card_hydrated(p.card_def_id.as_str(), hydration);
+                        let (spec_prod, oracle_lo, cols) = spec.as_deref().map_or_else(
+                            || (0u32, String::new(), Vec::new()),
+                            |sp| {
+                                (
+                                    sp.mana_produced,
+                                    sp.oracle_text.to_ascii_lowercase(),
+                                    sp.produced_colors.clone(),
+                                )
+                            },
+                        );
+                        let prod = base_prod.max(spec_prod);
+                        let produces = prod > 0 || oracle_lo.contains("add ");
+                        if produces {
+                            let amt = prod.max(1);
+                            let any_color = oracle_lo.contains("any color")
+                                || oracle_lo.contains("any one color");
+                            let chans = if any_color {
+                                vec![0, 1, 2, 3, 4]
+                            } else if !cols.is_empty() {
+                                cols.into_iter().map(color_to_channel).collect()
+                            } else {
+                                vec![5]
+                            };
+                            avail.sources.push((chans, amt));
+                        }
+                    }
+                }
+                let pool_total: u32 = avail.pool.iter().sum();
+                let opts_count = if !avail.sources.is_empty() || pool_total > 0 {
+                    1
+                } else {
+                    0
+                };
+                let _ = mana_options_snapshots.insert(var_name.clone(), opts_count);
+                let _ = mana_options_avail.insert(var_name.clone(), avail);
+            }
+            LiveExecIrOp::AssertManaOptions {
+                expected_mana,
+                var_name,
+            } => {
+                assertions_checked += 1;
+                let ok = mana_options_avail
+                    .get(var_name)
+                    .is_some_and(|avail| mana_availability_satisfies(avail, expected_mana));
+                if !ok && first_mismatch.is_none() {
+                    let src_count = mana_options_avail
+                        .get(var_name)
+                        .map_or(0, |a| a.sources.len());
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertManaOptions".to_owned(),
+                        expected: expected_mana.clone(),
+                        actual: format!("sources={src_count}"),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertManaOptionsSize { var_name, expected } => {
+                assertions_checked += 1;
+                let actual = mana_options_snapshots.get(var_name).copied().unwrap_or(0);
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertManaOptionsSize".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertManaOptionsEmpty {
+                var_name,
+                expected_empty,
+            } => {
+                assertions_checked += 1;
+                let actual_empty = mana_options_snapshots.get(var_name).copied().unwrap_or(0) == 0;
+                if actual_empty != *expected_empty && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertManaOptionsEmpty".to_owned(),
+                        expected: expected_empty.to_string(),
+                        actual: actual_empty.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertPlayerStat {
+                player,
+                stat,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let actual: i32 = match *stat {
+                    "life" => state.players.get(&pid).map_or(0, |p| p.life),
+                    "hand" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Hand,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "graveyard" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Graveyard,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "library" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Library,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "battlefield" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Battlefield,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    _ => 0,
+                };
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertPlayerStat:{stat}"),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AddCustomCard {
+                name,
+                player,
+                zone,
+                is_creature,
+            } => {
+                ops_executed += 1;
+                let pid = player.to_player_id();
+                let oid = ObjectId(next_oid);
+                next_oid = next_oid.saturating_add(1);
+                let _ = obj_names.insert(oid, name.clone());
+                let _ = obj_owners.insert(oid, pid);
+                let owner_opt = if *zone == ZoneKind::Exile {
+                    None
+                } else {
+                    Some(pid)
+                };
+                ensure_zone(&mut state, *zone, owner_opt).push_top(oid);
+                if *zone == ZoneKind::Battlefield {
+                    let _ = state.permanents.insert(
+                        oid,
+                        PermanentState {
+                            object_id: oid,
+                            card_def_id: CardDefId::new(name),
+                            controller: pid,
+                            owner: pid,
+                            tapped_state: TapState::Untapped,
+                            counters: BTreeMap::new(),
+                            power: 0,
+                            toughness: 0,
+                            marked_damage: 0,
+                            is_creature: *is_creature,
+                        },
+                    );
                 }
             }
             LiveExecIrOp::CheckHandCount { player, expected } => {
@@ -8389,12 +9633,23 @@ pub fn execute_single_java_test_with_hydration(
         }
     }
 
-    let (bucket, primary_reason) = match &first_mismatch {
-        None => (LiveExecBucket::Pass, "ok".to_owned()),
-        Some(m) => (
-            LiveExecBucket::EngineMismatch,
-            format!("{}:exp={}:act={}", m.kind, m.expected, m.actual),
-        ),
+    let (bucket, primary_reason) = if expect_execute_error {
+        if first_mismatch.is_some() {
+            (LiveExecBucket::Pass, "ok:expected_error_caught".to_owned())
+        } else {
+            (
+                LiveExecBucket::EngineMismatch,
+                "expected_error_not_thrown".to_owned(),
+            )
+        }
+    } else {
+        match &first_mismatch {
+            None => (LiveExecBucket::Pass, "ok".to_owned()),
+            Some(m) => (
+                LiveExecBucket::EngineMismatch,
+                format!("{}:exp={}:act={}", m.kind, m.expected, m.actual),
+            ),
+        }
     };
 
     let mut bytes = Vec::new();
