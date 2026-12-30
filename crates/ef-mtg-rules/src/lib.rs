@@ -21,6 +21,7 @@ pub mod g158_morph_mutate_classes_split;
 pub mod g159_mutate_copy_mana_combat;
 pub mod g160_suspect_dfc_tokens_evasion;
 pub mod g161_planeswalkers_triggers_mana_crew;
+pub mod g162_battles_storm_evasion_turns;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -108,6 +109,15 @@ pub use g161_planeswalkers_triggers_mana_crew::{
     PlaneswalkerDamageOutcome, SpellCategory, VehicleState, WaveIAttachmentSbaOutcome,
     build_lki_trigger, check_single_planeswalker_sba, evaluate_wave_i_attachment_sbas,
     resolve_next_apnap_trigger, resolve_planeswalker_combat_damage, stack_intervening_if_apnap,
+};
+pub use g162_battles_storm_evasion_turns::{
+    BattleSbaOutcome, CascadeCard, CascadeOutcome, DamagePreventionOutcome, DamagePreventionShield,
+    ExtraTurnScheduler, FlankingPenalty, MiracleDrawOutcome, MiracleTracker, NextTurnResolution,
+    NinjutsuError, NinjutsuSwapOutcome, PreventionShieldLedger, ProtectorReassignOutcome,
+    ReboundEntry, ReboundTracker, RuleOfLawError, RuleOfLawTracker, ShieldTarget, SiegeCoordinator,
+    StormOutcome, SuspendHasteOutcome, TurnSpellCastTracker, WaveJCombatCreature,
+    activate_ninjutsu, can_block_wave_j_evasion, check_battle_permanent_assertion,
+    evaluate_bushido_bonus, evaluate_flanking_triggers, resolve_cascade, tick_suspend_with_haste,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
