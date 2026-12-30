@@ -12,6 +12,7 @@ pub mod combat;
 pub mod commander;
 pub mod dfc;
 pub mod extended_mechanics;
+pub mod g150_battle_blitz_plane;
 pub mod g150_blink_emblem_coin;
 pub mod ids;
 pub mod layers;
@@ -48,6 +49,13 @@ pub use commander::{
 };
 pub use dfc::{DfcFace, DfcFaceSpec, DfcState, TransformOutcome, transform_permanent};
 pub use extended_mechanics::{BattleCardState, BlinkOutcome, BlitzedMarker, ExiledCounterMap};
+pub use g150_battle_blitz_plane::{
+    BatchedRollbackScope, BattleFlipCastOutcome, BattleLifecycleError, BattleRegistry,
+    BlitzDeathOutcome, BlitzEndStepOutcome, BlitzError, BlitzTracker, BlitzedEntry,
+    LibraryOrderMismatch, MAX_SPEED, MIN_SPEED, OrderedLibraryHarness, PlanarDeckState,
+    PlanarDieFace, PlanarError, PlanarRollOutcome, PlanarWalkOutcome, PlaneCardSpec, RollbackError,
+    SiegeBattleEntry, SpeedError, SpeedTracker, SpeedUpdateOutcome,
+};
 pub use g150_blink_emblem_coin::{
     BlinkClearedMarkers, BlinkError, BlinkEventOutcome, BlinkLkiSnapshot, BlinkResolution,
     BlinkScheduler, BlinkTiming, CoinFace, CoinFlipOutcome, CoinFlipQueue, CoinFlipTrigger,
