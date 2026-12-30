@@ -53,6 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::conformance_ledger::{default_known_card_names, split_junit_test_methods};
 use crate::error::XmageOracleError;
+use crate::staple_card_specs::{HYDRATED_CORPUS_CARDS, HydratedCardSpec};
 
 /// Honest three-way classification outcome for live batch execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -367,6 +368,20 @@ pub enum LiveExecIrOp {
     RollbackStart,
     /// `rollbackAfterActionsEnd()`
     RollbackEnd,
+    /// `setDieRollResult(player, value)`
+    SetDieRollResult { player: ExecSeat, value: i32 },
+    /// `assertCommandZoneCount(player[, cardName], expected)`
+    AssertCommandZoneCount {
+        player: ExecSeat,
+        card_name: Option<String>,
+        expected: usize,
+    },
+    /// `checkAttackers(desc, turn, player, attackerNames...)`
+    CheckAttackers {
+        turn: u32,
+        player: ExecSeat,
+        attackers: Vec<String>,
+    },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -1975,6 +1990,258 @@ fn spec_from_staple(s: &StapleCardSpec) -> ResolvedCardSpec {
     }
 }
 
+fn spec_from_hydrated(h: &HydratedCardSpec) -> ResolvedCardSpec {
+    let card_types: BTreeSet<CardType> = h.types.iter().copied().collect();
+    let subtypes: BTreeSet<String> = h.subtypes.iter().map(|&s| s.to_owned()).collect();
+    let mut keyword_names = BTreeSet::new();
+    let mut ext_keywords = ExtendedCombatKeywords::NONE;
+    for &kw in h.keywords {
+        let key = match kw {
+            KeywordAbility::Flying => "flying",
+            KeywordAbility::Reach => "reach",
+            KeywordAbility::FirstStrike => "firststrike",
+            KeywordAbility::Trample => "trample",
+            KeywordAbility::Deathtouch => "deathtouch",
+            KeywordAbility::Lifelink => "lifelink",
+            KeywordAbility::Vigilance => "vigilance",
+            KeywordAbility::Haste => "haste",
+            KeywordAbility::Defender => "defender",
+            KeywordAbility::Menace => "menace",
+        };
+        let _ = keyword_names.insert(key.to_owned());
+    }
+    for &ek in h.extra_keywords {
+        let key = normalize_keyword_key(ek);
+        if key == "doublestrike" {
+            ext_keywords = ext_keywords.union(ExtendedCombatKeywords::DOUBLE_STRIKE);
+        } else if key == "indestructible" {
+            ext_keywords = ext_keywords.union(ExtendedCombatKeywords::INDESTRUCTIBLE);
+        }
+        if !key.is_empty() {
+            let _ = keyword_names.insert(key);
+        }
+    }
+    let mut color_identity = ColorIdentity::EMPTY;
+    for &c in h.colors {
+        color_identity = color_identity.union(ColorIdentity::from_color(c));
+    }
+    let is_land = card_types.contains(&CardType::Land);
+    ResolvedCardSpec {
+        card_types,
+        power: h.power,
+        toughness: h.toughness,
+        oracle_text: h.oracle_text.to_owned(),
+        keywords: h.keywords.to_vec(),
+        keyword_names,
+        ext_keywords,
+        subtypes,
+        mana_value: h.mana_value,
+        mana_produced: h.mana_produced,
+        produced_colors: h.colors.to_vec(),
+        color_identity,
+        enters_tapped: is_unconditional_etb_tapped(is_land, h.oracle_text),
+    }
+}
+
+fn merge_resolved_backfill(existing: &mut ResolvedCardSpec, fallback: ResolvedCardSpec) {
+    if existing.oracle_text.is_empty() && !fallback.oracle_text.is_empty() {
+        existing.oracle_text = fallback.oracle_text;
+    }
+    for kw in fallback.keywords {
+        if !existing.keywords.contains(&kw) {
+            existing.keywords.push(kw);
+        }
+    }
+    existing.keyword_names.extend(fallback.keyword_names);
+    existing.ext_keywords = existing.ext_keywords.union(fallback.ext_keywords);
+    existing.subtypes.extend(fallback.subtypes);
+    existing.card_types.extend(fallback.card_types);
+    if existing.power == 0
+        && existing.toughness == 0
+        && (fallback.power != 0 || fallback.toughness != 0)
+    {
+        existing.power = fallback.power;
+        existing.toughness = fallback.toughness;
+    }
+    if existing.mana_produced == 0 && fallback.mana_produced > 0 {
+        existing.mana_produced = fallback.mana_produced;
+    }
+    for c in fallback.produced_colors {
+        if !existing.produced_colors.contains(&c) {
+            existing.produced_colors.push(c);
+        }
+    }
+    if existing.color_identity == ColorIdentity::EMPTY
+        && fallback.color_identity != ColorIdentity::EMPTY
+    {
+        existing.color_identity = fallback.color_identity;
+    }
+    if existing.mana_value == 0 && fallback.mana_value > 0 {
+        existing.mana_value = fallback.mana_value;
+    }
+}
+
+fn parse_ping_damage(norm_ab: &str) -> Option<u32> {
+    let idx = norm_ab.find("deals ")?;
+    let rest = &norm_ab[idx + 6..];
+    let num_str = rest.split_whitespace().next()?;
+    let amt = num_str.parse::<u32>().ok()?;
+    if rest.contains("damage") && amt > 0 {
+        Some(amt)
+    } else {
+        None
+    }
+}
+
+fn parse_token_creation(norm_oracle: &str) -> Option<(usize, i32, i32, &'static str, bool)> {
+    let idx = norm_oracle.find("create ")?;
+    let rest = &norm_oracle[idx + 7..];
+    let mut parts = rest.split_whitespace();
+    let count_tok = parts.next()?;
+    let count = match count_tok {
+        "a" | "an" | "one" => 1,
+        "two" => 2,
+        "three" => 3,
+        "four" => 4,
+        n => n.parse::<usize>().ok()?.min(16),
+    };
+    let pt_tok = parts.next()?;
+    let (p_s, t_s) = pt_tok.split_once('/')?;
+    let p = p_s.parse::<i32>().ok()?;
+    let t = t_s.parse::<i32>().ok()?;
+    let name = if rest.contains("spirit") {
+        "Spirit Token"
+    } else if rest.contains("goblin") {
+        "Goblin Token"
+    } else if rest.contains("soldier") {
+        "Soldier Token"
+    } else if rest.contains("zombie") {
+        "Zombie Token"
+    } else {
+        "Creature Token"
+    };
+    let flying = rest.contains("flying");
+    Some((count, p, t, name, flying))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_ai_main_phase(
+    pid: PlayerId,
+    turn: u32,
+    hydration: &BTreeMap<String, OracleHydration>,
+    lands_played_turn: &mut BTreeSet<(PlayerId, u32)>,
+    mana_pool: &BTreeMap<PlayerId, u32>,
+    obj_names: &BTreeMap<ObjectId, String>,
+    obj_keywords: &mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+    state: &mut GameState,
+) {
+    if !lands_played_turn.contains(&(pid, turn)) {
+        let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+        let found_land = state.zones.get(&hand_id).and_then(|z| {
+            z.objects().iter().copied().find(|oid| {
+                obj_names.get(oid).is_some_and(|nm| {
+                    is_basic_or_mana_land(nm)
+                        || lookup_card_hydrated(nm, hydration).is_some_and(|s| s.is_land())
+                })
+            })
+        });
+        if let Some(lid) = found_land {
+            let cname = obj_names.get(&lid).cloned().unwrap_or_default();
+            if let Some(h) = state.zones.get_mut(&hand_id) {
+                let _ = h.remove(lid);
+            }
+            let _ = lands_played_turn.insert((pid, turn));
+            let spec = lookup_card_hydrated(&cname, hydration);
+            ensure_zone(state, ZoneKind::Battlefield, Some(pid)).push_top(lid);
+            let _ = state.permanents.insert(
+                lid,
+                PermanentState {
+                    object_id: lid,
+                    card_def_id: CardDefId::new(cname),
+                    controller: pid,
+                    owner: pid,
+                    tapped_state: if spec.as_deref().is_some_and(|s| s.enters_tapped) {
+                        TapState::Tapped
+                    } else {
+                        TapState::Untapped
+                    },
+                    counters: BTreeMap::new(),
+                    power: 0,
+                    toughness: 0,
+                    marked_damage: 0,
+                    is_creature: false,
+                },
+            );
+        }
+    }
+    let avail_mana: u32 = mana_pool.get(&pid).copied().unwrap_or(0).saturating_add(
+        state
+            .permanents
+            .values()
+            .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
+            .map(|p| card_mana_produced(p.card_def_id.as_str()))
+            .sum(),
+    );
+    let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+    let found_creature = state.zones.get(&hand_id).and_then(|z| {
+        z.objects().iter().copied().find(|oid| {
+            obj_names.get(oid).is_some_and(|nm| {
+                lookup_card_hydrated(nm, hydration)
+                    .is_some_and(|s| s.is_creature() && s.mana_value <= avail_mana)
+            })
+        })
+    });
+    if let Some(cid) = found_creature {
+        let cname = obj_names.get(&cid).cloned().unwrap_or_default();
+        if let Some(spec) = lookup_card_hydrated(&cname, hydration) {
+            let mut paid = 0u32;
+            let tap_ids: Vec<ObjectId> = state
+                .permanents
+                .values()
+                .filter(|p| {
+                    p.controller == pid
+                        && p.tapped_state == TapState::Untapped
+                        && card_mana_produced(p.card_def_id.as_str()) > 0
+                })
+                .map(|p| p.object_id)
+                .collect();
+            for tid in tap_ids {
+                if paid >= spec.mana_value {
+                    break;
+                }
+                if let Some(p) = state.permanents.get_mut(&tid) {
+                    paid = paid.saturating_add(card_mana_produced(p.card_def_id.as_str()));
+                    p.tapped_state = TapState::Tapped;
+                }
+            }
+            if let Some(h) = state.zones.get_mut(&hand_id) {
+                let _ = h.remove(cid);
+            }
+            ensure_zone(state, ZoneKind::Battlefield, Some(pid)).push_top(cid);
+            let _ = obj_keywords.insert(cid, spec.keywords.iter().copied().collect());
+            let _ = obj_keyword_names.insert(cid, spec.keyword_names.clone());
+            let _ = obj_ext_keywords.insert(cid, spec.ext_keywords);
+            let _ = state.permanents.insert(
+                cid,
+                PermanentState {
+                    object_id: cid,
+                    card_def_id: CardDefId::new(cname),
+                    controller: pid,
+                    owner: pid,
+                    tapped_state: TapState::Untapped,
+                    counters: BTreeMap::new(),
+                    power: spec.power,
+                    toughness: spec.toughness,
+                    marked_damage: 0,
+                    is_creature: true,
+                },
+            );
+        }
+    }
+}
+
 fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
     static INDEX: OnceLock<BTreeMap<String, ResolvedCardSpec>> = OnceLock::new();
     INDEX.get_or_init(|| {
@@ -2022,6 +2289,16 @@ fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
                 }
             } else {
                 let _ = map.insert(key, fallback);
+            }
+        }
+        // Merge Wave G159.1 hydrated corpus staples.
+        for h in HYDRATED_CORPUS_CARDS {
+            let key = h.name.trim().to_ascii_lowercase();
+            let hydrated = spec_from_hydrated(h);
+            if let Some(existing) = map.get_mut(&key) {
+                merge_resolved_backfill(existing, hydrated);
+            } else {
+                let _ = map.insert(key, hydrated);
             }
         }
         // Recompute unconditional ETB-tapped and mana production after additive backfill.
@@ -3233,7 +3510,7 @@ fn parse_method_to_ir(
                 ops.push(LiveExecIrOp::SetLife { player, life });
             }
             "castSpell" => {
-                if !(4..=6).contains(&args.len()) {
+                if !(4..=7).contains(&args.len()) {
                     return Err(format!("bad_arity:castSpell/{}", args.len()));
                 }
                 let turn_i = parse_simple_int(&args[0])
@@ -4444,6 +4721,83 @@ fn parse_method_to_ir(
             "rollbackAfterActionsEnd" => {
                 ops.push(LiveExecIrOp::RollbackEnd);
             }
+            "disableManaAutoPayment" => {
+                ops.push(LiveExecIrOp::SkipInitShuffling);
+            }
+            "setDieRollResult" => {
+                if args.len() != 2 {
+                    return Err(format!("bad_arity:setDieRollResult/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:setDieRollResult".to_owned())?;
+                let value = eval_int_expr(&args[1], &int_vars)
+                    .ok_or_else(|| "dynamic_int:setDieRollResult".to_owned())?;
+                ops.push(LiveExecIrOp::SetDieRollResult { player, value });
+            }
+            "assertCommandZoneCount" => match args.len() {
+                2 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertCommandZoneCount".to_owned())?;
+                    let expected = eval_int_expr(&args[1], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertCommandZoneCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertCommandZoneCount {
+                        player,
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                3 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertCommandZoneCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertCommandZoneCount".to_owned())?;
+                    let expected = eval_int_expr(&args[2], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertCommandZoneCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertCommandZoneCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:assertCommandZoneCount/{n}")),
+            },
+            "checkHandCardCount" => {
+                if args.len() != 6 {
+                    return Err(format!("bad_arity:checkHandCardCount/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkHandCardCount".to_owned())?;
+                let card_name = resolve_arg_str(&args[4], &string_vars)
+                    .ok_or_else(|| "dynamic_card:checkHandCardCount".to_owned())?;
+                let expected = eval_int_expr(&args[5], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkHandCardCount".to_owned())?;
+                ops.push(LiveExecIrOp::AssertHandCount {
+                    player,
+                    card_name: Some(card_name),
+                    expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
+            "checkAttackers" => {
+                if args.len() < 3 {
+                    return Err(format!("bad_arity:checkAttackers/{}", args.len()));
+                }
+                let turn_i = eval_int_expr(&args[1], &int_vars)
+                    .ok_or_else(|| "dynamic_turn:checkAttackers".to_owned())?;
+                let turn = u32::try_from(turn_i.max(1)).unwrap_or(1);
+                let player = ExecSeat::parse(&args[2])
+                    .ok_or_else(|| "bad_player:checkAttackers".to_owned())?;
+                let mut attackers = Vec::with_capacity(args.len().saturating_sub(3));
+                for a in &args[3..] {
+                    let cname = resolve_arg_str(a, &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkAttackers".to_owned())?;
+                    attackers.push(cname);
+                }
+                ops.push(LiveExecIrOp::CheckAttackers {
+                    turn,
+                    player,
+                    attackers,
+                });
+            }
             "assertCounterCount" => match args.len() {
                 3 => {
                     if let Some(player) = ExecSeat::parse(&args[0])
@@ -4800,6 +5154,8 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertBlitzed { .. }
                 | LiveExecIrOp::AssertSpeed { .. }
                 | LiveExecIrOp::AssertCounterOnExiledCardCount { .. }
+                | LiveExecIrOp::AssertCommandZoneCount { .. }
+                | LiveExecIrOp::CheckAttackers { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
                 | LiveExecIrOp::CheckManaPool { .. }
@@ -4862,7 +5218,16 @@ pub fn execute_single_java_test_with_hydration(
     let mut ordered_lib = OrderedLibraryHarness::new();
     let mut planar_deck: Option<PlanarDeckState>;
     let mut rollback_scope: BatchedRollbackScope<GameState> = BatchedRollbackScope::default();
+    let mut die_roll_queue: BTreeMap<PlayerId, VecDeque<i32>> = BTreeMap::new();
     let mut last_equipment_id: Option<ObjectId> = None;
+    let is_ai_base = base_class.contains("BaseAI") || base_class.contains("WithAIHelps");
+    let explicit_ai_ops = ops.iter().any(|op| {
+        matches!(
+            op,
+            LiveExecIrOp::AiPlayStep { .. } | LiveExecIrOp::AiPlayPriority { .. }
+        )
+    });
+    let mut auto_ai_ran = false;
     let mut ir_ctx = IrExecutionContext::default();
     let mut ops_executed = 0usize;
     let mut assertions_checked = 0usize;
@@ -5192,6 +5557,140 @@ pub fn execute_single_java_test_with_hydration(
                             _ => {}
                         }
                     }
+                    let norm_or = spec.oracle_text.to_ascii_lowercase();
+                    // Synthesized clean-room spell resolution for high-frequency corpus effects.
+                    if norm_or.contains("exile target creature")
+                        && norm_or.contains("return")
+                        && let Some(oid) = target_perm
+                        && let Some(perm) = state.permanents.get_mut(&oid)
+                    {
+                        perm.marked_damage = 0;
+                        perm.tapped_state = TapState::Untapped;
+                        perm.counters.clear();
+                    }
+                    if let Some((t_count, t_pow, t_tough, t_name, t_fly)) =
+                        parse_token_creation(&norm_or)
+                    {
+                        for _ in 0..t_count {
+                            let tid = ObjectId(next_oid);
+                            next_oid = next_oid.saturating_add(1);
+                            let _ = obj_names.insert(tid, t_name.to_owned());
+                            let _ = obj_owners.insert(tid, controller);
+                            if t_fly {
+                                let _ = obj_keywords
+                                    .insert(tid, [KeywordAbility::Flying].into_iter().collect());
+                                let _ = obj_keyword_names
+                                    .insert(tid, ["flying".to_owned()].into_iter().collect());
+                            }
+                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller))
+                                .push_top(tid);
+                            let _ = state.permanents.insert(
+                                tid,
+                                PermanentState {
+                                    object_id: tid,
+                                    card_def_id: CardDefId::new(t_name),
+                                    controller,
+                                    owner: controller,
+                                    tapped_state: TapState::Untapped,
+                                    counters: BTreeMap::new(),
+                                    power: t_pow,
+                                    toughness: t_tough,
+                                    marked_damage: 0,
+                                    is_creature: true,
+                                },
+                            );
+                        }
+                    }
+                    if norm_or.contains("discard a card") || norm_or.contains("discards a card") {
+                        let hand_id = zone_key(ZoneKind::Hand, Some(opp));
+                        if let Some(discarded) = state
+                            .zones
+                            .get_mut(&hand_id)
+                            .and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Graveyard, Some(opp))
+                                .push_top(discarded);
+                        }
+                    }
+                    if norm_or.contains("tap target permanent")
+                        && let Some(oid) = target_perm
+                        && let Some(perm) = state.permanents.get_mut(&oid)
+                    {
+                        perm.tapped_state = TapState::Tapped;
+                    }
+                    if (norm_or.contains("from a graveyard onto the battlefield")
+                        || norm_or.contains("from your graveyard to the battlefield"))
+                        && let Some(tname) = eff_target_card.as_deref()
+                    {
+                        for owner_cand in [controller, opp] {
+                            let gy_id = zone_key(ZoneKind::Graveyard, Some(owner_cand));
+                            let found_oid = state.zones.get(&gy_id).and_then(|z| {
+                                z.objects().iter().copied().find(|oid| {
+                                    obj_names.get(oid).is_some_and(|nm| {
+                                        strip_card_tag(nm)
+                                            .eq_ignore_ascii_case(strip_card_tag(tname))
+                                    })
+                                })
+                            });
+                            if let Some(roid) = found_oid
+                                && let Some(rspec) = lookup_card_hydrated(tname, hydration)
+                            {
+                                if let Some(gy) = state.zones.get_mut(&gy_id) {
+                                    let _ = gy.remove(roid);
+                                }
+                                ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller))
+                                    .push_top(roid);
+                                let _ = state.permanents.insert(
+                                    roid,
+                                    PermanentState {
+                                        object_id: roid,
+                                        card_def_id: CardDefId::new(tname),
+                                        controller,
+                                        owner: owner_cand,
+                                        tapped_state: TapState::Untapped,
+                                        counters: BTreeMap::new(),
+                                        power: rspec.power,
+                                        toughness: rspec.toughness,
+                                        marked_damage: 0,
+                                        is_creature: rspec.is_creature(),
+                                    },
+                                );
+                                break;
+                            }
+                        }
+                    }
+                    if norm_or.starts_with("counter target spell") {
+                        let stk_id = zone_key(ZoneKind::Stack, Some(opp));
+                        if let Some(countered) =
+                            state.zones.get_mut(&stk_id).and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Graveyard, Some(opp))
+                                .push_top(countered);
+                        }
+                    }
+                    if norm_or.contains("damage to each creature")
+                        && let Some(dmg) = parse_ping_damage(&norm_or)
+                    {
+                        for perm in state.permanents.values_mut().filter(|p| p.is_creature) {
+                            perm.marked_damage = perm.marked_damage.saturating_add(dmg);
+                        }
+                    }
+                    if norm_or.contains("target creature gets -")
+                        && let Some(oid) = target_perm
+                        && let Some(perm) = state.permanents.get_mut(&oid)
+                        && let Some(rest) = norm_or.split("gets -").nth(1)
+                        && let Some((p_s, t_rest)) = rest.split_once("/-")
+                        && let Ok(pd) = p_s.parse::<i32>()
+                        && let Some(t_tok) = t_rest.split_whitespace().next()
+                        && let Ok(td) = t_tok.parse::<i32>()
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::ModifiedPt { .. }))
+                    {
+                        perm.power = perm.power.saturating_sub(pd);
+                        perm.toughness = perm.toughness.saturating_sub(td);
+                    }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
                     let gy_oid = from_hand.unwrap_or_else(|| {
@@ -5234,6 +5733,36 @@ pub fn execute_single_java_test_with_hydration(
                             is_creature: spec.is_creature(),
                         },
                     );
+                    // Minimal deterministic ETB resolution for hydrated staples.
+                    let norm_or = spec.oracle_text.to_ascii_lowercase();
+                    if norm_or.contains("enters, draw a card") {
+                        let lib_id = zone_key(ZoneKind::Library, Some(controller));
+                        if let Some(drawn) =
+                            state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Hand, Some(controller))
+                                .push_top(drawn);
+                        }
+                    }
+                    if norm_or.contains("enters, you gain 3 life")
+                        && let Some(ps) = state.players.get_mut(&controller)
+                    {
+                        ps.life = ps.life.saturating_add(3);
+                    }
+                    if norm_or.contains("enters, destroy target")
+                        && let Some(tname) = eff_target_card.as_deref()
+                        && let Some(toid) = find_perm_by_name(&state, opp, tname)
+                            .or_else(|| find_perm_by_name(&state, controller, tname))
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
+                    }
+                    if norm_or.contains("enters, exile")
+                        && let Some(tname) = eff_target_card.as_deref()
+                        && let Some(toid) = find_perm_by_name(&state, opp, tname)
+                            .or_else(|| find_perm_by_name(&state, controller, tname))
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                    }
                 }
             }
             LiveExecIrOp::SkipInitShuffling => {
@@ -5993,6 +6522,83 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                 }
+                // Handle `{T}: ... deals N damage` activated ping abilities.
+                if let Some(dmg) = parse_ping_damage(&norm_ab)
+                    && let Some(src_oid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        let lo = sp.oracle_text.to_ascii_lowercase();
+                                        lo.contains("deals ") && lo.contains("damage")
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                {
+                    if let Some(src) = state.permanents.get_mut(&src_oid) {
+                        src.tapped_state = TapState::Tapped;
+                    }
+                    let mut eff_tc = target_card.clone();
+                    let mut eff_tp = target_player.map(ExecSeat::to_player_id);
+                    if eff_tc.is_none()
+                        && eff_tp.is_none()
+                        && let Some(q) = target_queue.get_mut(&pid).and_then(VecDeque::pop_front)
+                    {
+                        if let Some(seat) = ExecSeat::parse(&q) {
+                            eff_tp = Some(seat.to_player_id());
+                        } else {
+                            eff_tc = Some(q);
+                        }
+                    }
+                    if let Some(tname) = eff_tc.as_deref()
+                        && let Some(toid) = find_perm_by_name(
+                            &state,
+                            eff_tp.unwrap_or_else(|| default_opponent(&players, pid)),
+                            tname,
+                        )
+                        .or_else(|| find_perm_by_name(&state, pid, tname))
+                        && let Some(tperm) = state.permanents.get_mut(&toid)
+                    {
+                        tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
+                    } else if let Some(tp) = eff_tp
+                        && let Some(ps) = state.players.get_mut(&tp)
+                    {
+                        ps.life = ps
+                            .life
+                            .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                    }
+                    let actions = state.check_state_based_actions();
+                    state.apply_sba(&actions);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle `Sacrifice ...` activated abilities when a matching permanent exists.
+                if norm_ab.starts_with("sacrifice") {
+                    let sac_target = target_card
+                        .as_deref()
+                        .and_then(|nm| find_perm_by_name(&state, pid, nm))
+                        .or_else(|| {
+                            if norm_ab.contains("creature") {
+                                state
+                                    .permanents
+                                    .values()
+                                    .find(|p| p.controller == pid && p.is_creature)
+                                    .map(|p| p.object_id)
+                            } else {
+                                None
+                            }
+                        });
+                    if let Some(soid) = sac_target {
+                        move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                        let actions = state.check_state_based_actions();
+                        state.apply_sba(&actions);
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
                 if custom_destroy_effects.contains(&pid)
                     && (norm_ab.contains("target destroy") || norm_ab.contains("destroy target"))
                 {
@@ -6047,118 +6653,18 @@ pub fn execute_single_java_test_with_hydration(
                 let pid = player.to_player_id();
                 let norm_phase = phase.to_ascii_uppercase();
                 if norm_phase.contains("PRECOMBAT_MAIN") || norm_phase.contains("POSTCOMBAT_MAIN") {
-                    // Deterministic AI step: play first land in hand if eligible.
-                    if !lands_played_turn.contains(&(pid, *turn)) {
-                        let hand_id = zone_key(ZoneKind::Hand, Some(pid));
-                        let found_land = state.zones.get(&hand_id).and_then(|z| {
-                            z.objects().iter().copied().find(|oid| {
-                                obj_names.get(oid).is_some_and(|nm| {
-                                    is_basic_or_mana_land(nm)
-                                        || lookup_card_hydrated(nm, hydration)
-                                            .is_some_and(|s| s.is_land())
-                                })
-                            })
-                        });
-                        if let Some(lid) = found_land {
-                            let cname = obj_names.get(&lid).cloned().unwrap_or_default();
-                            if let Some(h) = state.zones.get_mut(&hand_id) {
-                                let _ = h.remove(lid);
-                            }
-                            let _ = lands_played_turn.insert((pid, *turn));
-                            let spec = lookup_card_hydrated(&cname, hydration);
-                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid)).push_top(lid);
-                            let _ = state.permanents.insert(
-                                lid,
-                                PermanentState {
-                                    object_id: lid,
-                                    card_def_id: CardDefId::new(cname),
-                                    controller: pid,
-                                    owner: pid,
-                                    tapped_state: if spec
-                                        .as_deref()
-                                        .is_some_and(|s| s.enters_tapped)
-                                    {
-                                        TapState::Tapped
-                                    } else {
-                                        TapState::Untapped
-                                    },
-                                    counters: BTreeMap::new(),
-                                    power: 0,
-                                    toughness: 0,
-                                    marked_damage: 0,
-                                    is_creature: false,
-                                },
-                            );
-                        }
-                    }
-                    // Deterministic AI cast of first affordable creature in hand.
-                    let avail_mana: u32 = mana_pool.get(&pid).copied().unwrap_or(0).saturating_add(
-                        state
-                            .permanents
-                            .values()
-                            .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
-                            .map(|p| card_mana_produced(p.card_def_id.as_str()))
-                            .sum(),
+                    run_ai_main_phase(
+                        pid,
+                        *turn,
+                        hydration,
+                        &mut lands_played_turn,
+                        &mana_pool,
+                        &obj_names,
+                        &mut obj_keywords,
+                        &mut obj_keyword_names,
+                        &mut obj_ext_keywords,
+                        &mut state,
                     );
-                    let hand_id = zone_key(ZoneKind::Hand, Some(pid));
-                    let found_creature = state.zones.get(&hand_id).and_then(|z| {
-                        z.objects().iter().copied().find(|oid| {
-                            obj_names.get(oid).is_some_and(|nm| {
-                                lookup_card_hydrated(nm, hydration)
-                                    .is_some_and(|s| s.is_creature() && s.mana_value <= avail_mana)
-                            })
-                        })
-                    });
-                    if let Some(cid) = found_creature {
-                        let cname = obj_names.get(&cid).cloned().unwrap_or_default();
-                        if let Some(spec) = lookup_card_hydrated(&cname, hydration) {
-                            // Tap just enough untapped mana sources to pay `spec.mana_value`.
-                            let mut paid = 0u32;
-                            let tap_ids: Vec<ObjectId> = state
-                                .permanents
-                                .values()
-                                .filter(|p| {
-                                    p.controller == pid
-                                        && p.tapped_state == TapState::Untapped
-                                        && card_mana_produced(p.card_def_id.as_str()) > 0
-                                })
-                                .map(|p| p.object_id)
-                                .collect();
-                            for tid in tap_ids {
-                                if paid >= spec.mana_value {
-                                    break;
-                                }
-                                if let Some(p) = state.permanents.get_mut(&tid) {
-                                    paid = paid
-                                        .saturating_add(card_mana_produced(p.card_def_id.as_str()));
-                                    p.tapped_state = TapState::Tapped;
-                                }
-                            }
-                            if let Some(h) = state.zones.get_mut(&hand_id) {
-                                let _ = h.remove(cid);
-                            }
-                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid)).push_top(cid);
-                            let _ =
-                                obj_keywords.insert(cid, spec.keywords.iter().copied().collect());
-                            let _ = obj_keyword_names.insert(cid, spec.keyword_names.clone());
-                            let _ = obj_ext_keywords.insert(cid, spec.ext_keywords);
-                            let _ = state.permanents.insert(
-                                cid,
-                                PermanentState {
-                                    object_id: cid,
-                                    card_def_id: CardDefId::new(cname),
-                                    controller: pid,
-                                    owner: pid,
-                                    tapped_state: TapState::Untapped,
-                                    counters: BTreeMap::new(),
-                                    power: spec.power,
-                                    toughness: spec.toughness,
-                                    marked_damage: 0,
-                                    is_creature: true,
-                                },
-                            );
-                        }
-                    }
                 }
             }
             LiveExecIrOp::SetDaytime { is_day } => {
@@ -6400,6 +6906,62 @@ pub fn execute_single_java_test_with_hydration(
                 ops_executed += 1;
                 let _ = rollback_scope.rollback_scope(&mut state);
             }
+            LiveExecIrOp::SetDieRollResult { player, value } => {
+                ops_executed += 1;
+                die_roll_queue
+                    .entry(player.to_player_id())
+                    .or_default()
+                    .push_back(*value);
+            }
+            LiveExecIrOp::AssertCommandZoneCount {
+                player,
+                card_name,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let actual = count_in_zone(
+                    &state,
+                    &obj_names,
+                    ZoneKind::Command,
+                    Some(player.to_player_id()),
+                    card_name.as_deref(),
+                );
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertCommandZoneCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::CheckAttackers {
+                turn,
+                player,
+                attackers,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let mut actual: Vec<String> = pending_attacks
+                    .iter()
+                    .filter(|(t, ac, _, _)| *t == *turn && *ac == pid)
+                    .map(|(_, _, nm, _)| strip_card_tag(nm).to_ascii_lowercase())
+                    .collect();
+                let mut expected_norm: Vec<String> = attackers
+                    .iter()
+                    .map(|nm| strip_card_tag(nm).to_ascii_lowercase())
+                    .collect();
+                actual.sort();
+                expected_norm.sort();
+                if actual != expected_norm && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "checkAttackers".to_owned(),
+                        expected: format!("{expected_norm:?}"),
+                        actual: format!("{actual:?}"),
+                    });
+                }
+            }
             LiveExecIrOp::Attack { .. }
             | LiveExecIrOp::Block { .. }
             | LiveExecIrOp::SetStopAt { .. } => {
@@ -6412,6 +6974,22 @@ pub fn execute_single_java_test_with_hydration(
             | LiveExecIrOp::AssertPowerToughness { .. }
             | LiveExecIrOp::AssertTapped { .. }
             | LiveExecIrOp::AssertExileCount { .. } => {
+                // Auto-run one deterministic AI main phase on `CardTestPlayerBaseAI` tests.
+                if is_ai_base && !explicit_ai_ops && !auto_ai_ran {
+                    run_ai_main_phase(
+                        PlayerId(0),
+                        1,
+                        hydration,
+                        &mut lands_played_turn,
+                        &mana_pool,
+                        &obj_names,
+                        &mut obj_keywords,
+                        &mut obj_keyword_names,
+                        &mut obj_ext_keywords,
+                        &mut state,
+                    );
+                    auto_ai_ran = true;
+                }
                 // Resolve queued combat once right before the first assertion.
                 if !combat_resolved
                     && !pending_attacks.is_empty()
