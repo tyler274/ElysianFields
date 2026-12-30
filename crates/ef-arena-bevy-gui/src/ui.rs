@@ -108,6 +108,7 @@ pub(crate) const COLOR_AMBER: Color = Color::srgb(0.96, 0.62, 0.04);
 pub(crate) const COLOR_TEAL: Color = Color::srgb(0.18, 0.83, 0.75);
 pub(crate) const COLOR_SAPPHIRE: Color = Color::srgb(0.22, 0.74, 0.97);
 pub(crate) const COLOR_CRIMSON: Color = Color::srgb(0.86, 0.15, 0.15);
+pub(crate) const COLOR_BANNED_TEXT: Color = Color::srgb(0.98, 0.48, 0.48);
 pub(crate) const COLOR_TEXT: Color = Color::srgb(0.93, 0.95, 0.98);
 pub(crate) const COLOR_TEXT_MUTED: Color = Color::srgb(0.62, 0.68, 0.78);
 pub(crate) const COLOR_BORDER_MUTED: Color = Color::srgb(0.24, 0.29, 0.38);
@@ -8103,7 +8104,7 @@ fn spawn_deckbuilder(
                 spawn_label(legend, "Legend:", 10.0, COLOR_TEXT_MUTED);
                 for (label, color) in [
                     ("[LEGAL]", COLOR_EMERALD),
-                    ("[BANNED]", COLOR_CRIMSON),
+                    ("[BANNED]", COLOR_BANNED_TEXT),
                     ("[RULE-0]", COLOR_AMBER),
                     ("[STARTERS SAFE]", COLOR_TEAL),
                     ("Foil: Standard / Prismatic / Flawless", COLOR_GOLD),
@@ -8665,7 +8666,7 @@ fn spawn_deckbuilder(
                     for card in visible_rows {
                         let badge_color = match card.badge_tone {
                             ef_arena_deckbuilder_ui::BadgeTone::Green => COLOR_EMERALD,
-                            ef_arena_deckbuilder_ui::BadgeTone::Red => COLOR_CRIMSON,
+                            ef_arena_deckbuilder_ui::BadgeTone::Red => COLOR_BANNED_TEXT,
                             ef_arena_deckbuilder_ui::BadgeTone::Amber => COLOR_AMBER,
                             ef_arena_deckbuilder_ui::BadgeTone::Teal => COLOR_TEAL,
                         };

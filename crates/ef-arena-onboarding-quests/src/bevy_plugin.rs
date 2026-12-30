@@ -30,9 +30,10 @@ use crate::progress::{
     ClaimOutcome, CompletionOutcome, OnboardingError, OnboardingProgress, OnboardingStatus,
 };
 use crate::types::{
-    FRAME_NARRATOR_ID, FRAME_NARRATOR_NAME, GameModeId, ManaColor, OnboardingCatalog,
-    VoiceDistributionProfile,
+    FRAME_NARRATOR_ID, GameModeId, ManaColor, OnboardingCatalog, VoiceDistributionProfile,
 };
+
+const NARRATOR_FALLBACK_DISPLAY_LABEL: &str = "Aha - Calibre Narrator";
 
 /// System ordering sets registered by [`OnboardingQuestsBevyPlugin`] in [`Update`].
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -234,7 +235,6 @@ impl Plugin for OnboardingQuestsBevyPlugin {
 
 fn spawn_onboarding_ui(mut commands: Commands, res: Res<OnboardingQuestsResource>) {
     let pct = res.progress.completion_bps(&res.catalog) / 100;
-    let voice_id = res.active_mentor_voice_id().to_owned();
 
     commands
         .spawn((
@@ -355,7 +355,7 @@ fn spawn_onboarding_ui(mut commands: Commands, res: Res<OnboardingQuestsResource
             root.spawn((
                 OnboardingNarratorFooter,
                 Text::new(format!(
-                    "Narrator Fallback: {FRAME_NARRATOR_NAME} ({voice_id})"
+                    "Narrator Fallback: {NARRATOR_FALLBACK_DISPLAY_LABEL}"
                 )),
                 ThemedText,
                 ThemeTextColor(tokens::TEXT_DIM),
@@ -438,7 +438,6 @@ type OnboardingTextQuery<'w, 's> = Query<
 fn sync_onboarding_ui(res: Res<OnboardingQuestsResource>, mut text_q: OnboardingTextQuery) {
     let pct = res.progress.completion_bps(&res.catalog) / 100;
     let unlocked = res.unlocked_modes().len();
-    let voice_id = res.active_mentor_voice_id();
     for (mut text, header, progress, footer) in &mut text_q {
         if header.is_some() {
             text.0 = format!(
@@ -456,7 +455,7 @@ fn sync_onboarding_ui(res: Res<OnboardingQuestsResource>, mut text_q: Onboarding
                 res.progress.skip_latency_ms
             );
         } else if footer.is_some() {
-            text.0 = format!("Narrator Fallback: {FRAME_NARRATOR_NAME} ({voice_id})");
+            text.0 = format!("Narrator Fallback: {NARRATOR_FALLBACK_DISPLAY_LABEL}");
         }
     }
 }
