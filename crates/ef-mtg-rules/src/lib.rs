@@ -23,6 +23,7 @@ pub mod g160_suspect_dfc_tokens_evasion;
 pub mod g161_planeswalkers_triggers_mana_crew;
 pub mod g162_battles_storm_evasion_turns;
 pub mod g163_monarch_emblems_companion_kicker;
+pub mod g166_banding_splice_delirium_counters;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -127,6 +128,17 @@ pub use g163_monarch_emblems_companion_kicker::{
     Layer6Layer7Trace, MultiplayerPoliticsState, PairedCommanderSession,
     evaluate_layer6_layer7_ordered, fire_emblem_triggers, grant_wave_k_emblem,
     resolve_additional_costs, survive_board_wipe_with_emblems,
+};
+pub use g166_banding_splice_delirium_counters::{
+    BandingError, CORRUPTED_POISON_THRESHOLD, CardTypeKind, CipherEncodedSpell, ConspireError,
+    ConspireOutcome, CounterLedgerError, DELIRIUM_TYPE_THRESHOLD, DESCEND_4_THRESHOLD,
+    DESCEND_8_THRESHOLD, GraveyardCardRecord, LureError, METALCRAFT_ARTIFACT_THRESHOLD,
+    PermanentCounterLedger, PlayerCounterLedger, ProliferateOutcome, RadUpkeepOutcome,
+    SoulbondPair, SpliceError, SpliceOutcome, StunUntapOutcome, THRESHOLD_CARD_COUNT,
+    WaveLCombatCreature, ZonePredicateKind, ZonePredicateReport, apply_provoke,
+    apply_toxic_combat_damage, distribute_band_damage, evaluate_rampage_bonus,
+    evaluate_zone_predicates, proliferate_subset, resolve_conspire, splice_onto_spell,
+    validate_attacking_band, validate_blocking_band, validate_lure_blocks,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
