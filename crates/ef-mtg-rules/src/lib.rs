@@ -20,6 +20,7 @@ pub mod g157_layers_flashback_sagas;
 pub mod g158_morph_mutate_classes_split;
 pub mod g159_mutate_copy_mana_combat;
 pub mod g160_suspect_dfc_tokens_evasion;
+pub mod g161_planeswalkers_triggers_mana_crew;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -98,6 +99,15 @@ pub use g160_suspect_dfc_tokens_evasion::{
     PredefinedTokenEffect, PredefinedTokenKind, RoleAuraRegistry, SuspectState, TdfcTransformError,
     cast_or_play_mdfc, check_may_attack_defender, evasion_allows_block, predefined_token_cost,
     predefined_token_effect, try_transform_tdfc,
+};
+pub use g161_planeswalkers_triggers_mana_crew::{
+    ApnapResolutionOutcome, AttachmentSbaSnapshot, ChainVeilPlaneswalker, CrewCandidate, CrewError,
+    ExtendedManaPool, InterveningIfTriggerSpec, LandDropError, LandDropTracker,
+    LkiPermanentSnapshot, LkiTriggerEvent, LkiTriggerKind, LondonMulliganState, ManaBucketEntry,
+    ManaBucketKey, ManaPersistence, ManaSpendRestriction, MountState, MulliganError,
+    PlaneswalkerDamageOutcome, SpellCategory, VehicleState, WaveIAttachmentSbaOutcome,
+    build_lki_trigger, check_single_planeswalker_sba, evaluate_wave_i_attachment_sbas,
+    resolve_next_apnap_trigger, resolve_planeswalker_combat_damage, stack_intervening_if_apnap,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
