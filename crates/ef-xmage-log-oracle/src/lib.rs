@@ -9,6 +9,7 @@ pub mod diff;
 pub mod error;
 pub mod fixtures;
 pub mod ir;
+pub mod live_batch_executor;
 pub mod log_turn_order_and_action_bounds;
 pub mod logs;
 pub mod report;
@@ -35,6 +36,11 @@ pub use error::XmageOracleError;
 pub use ir::{
     MAX_ORACLE_INPUT_BYTES, MAX_PLACE_CARD_COPIES, OracleTrace, TraceAssertion, TraceEvent,
     TracePhase, TraceSnapshot, TraceSourceKind, TraceZone,
+};
+pub use live_batch_executor::{
+    ExecSeat, LiveBatchExecReport, LiveExecBucket, LiveExecIrOp, LiveExecMismatch,
+    LiveExecRankEntry, LiveExecTestResult, execute_corpus_dir, execute_java_sources,
+    execute_single_java_test, render_live_exec_markdown,
 };
 pub use log_turn_order_and_action_bounds::{
     DEFAULT_ACTIONS_PER_TURN_CAP, DEFAULT_LOG_TURN_CAP, LogActionAccounting, LogActionOutcome,
