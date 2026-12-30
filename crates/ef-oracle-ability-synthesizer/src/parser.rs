@@ -351,20 +351,24 @@ fn parse_modal_header(line: &str) -> Option<(u8, u8, bool)> {
         Some((1, 2, allow_repeat))
     } else if lower.starts_with("choose one") {
         Some((1, 1, allow_repeat))
+    } else if lower.starts_with("choose two or more") {
+        Some((2, u8::MAX, allow_repeat))
     } else if lower.starts_with("choose two") {
         Some((2, 2, allow_repeat))
+    } else if lower.starts_with("choose three or more") {
+        Some((3, u8::MAX, allow_repeat))
     } else if lower.starts_with("choose three") {
         Some((3, 3, allow_repeat))
     } else if lower.starts_with("choose four") {
         Some((4, 4, allow_repeat))
+    } else if lower.starts_with("choose up to four") {
+        Some((0, 4, allow_repeat))
     } else if lower.starts_with("choose up to three") {
         Some((0, 3, allow_repeat))
     } else if lower.starts_with("choose up to two") {
         Some((0, 2, allow_repeat))
     } else if lower.starts_with("choose up to one") {
         Some((0, 1, allow_repeat))
-    } else if lower.starts_with("choose two or more") {
-        Some((2, u8::MAX, allow_repeat))
     } else {
         None
     }
@@ -486,13 +490,21 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         TriggerEvent::EntersBattlefield
     } else if cond_lower.contains("dies") || cond_lower.contains("is put into a graveyard") {
         TriggerEvent::Dies
-    } else if cond_lower.contains("attacks") {
+    } else if cond_lower.contains("attacks")
+        || cond_lower.contains("attack ")
+        || cond_lower.ends_with(" attack")
+    {
         TriggerEvent::Attacks
     } else if cond_lower.contains("beginning of") && cond_lower.contains("upkeep") {
         TriggerEvent::Upkeep
     } else if cond_lower.contains("beginning of") && cond_lower.contains("end step") {
         TriggerEvent::EndStep
-    } else if cond_lower.contains("casts ") || cond_lower.contains("you cast ") {
+    } else if cond_lower.contains("casts ")
+        || cond_lower.contains("you cast ")
+        || cond_lower.contains("cast a ")
+        || cond_lower.contains("cast an ")
+        || cond_lower.contains("cast your ")
+    {
         TriggerEvent::CastSpell
     } else if cond_lower.contains("draw") && cond_lower.contains("card") {
         TriggerEvent::DrawCard
@@ -694,7 +706,10 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     if let Some(rest) = strip_prefix_ci(trimmed, "multikicker ") {
         return Some(KeywordAbility::Multikicker(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "kicker ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "kicker\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "kicker - "))
+        .or_else(|| strip_prefix_ci(trimmed, "kicker "))
+    {
         return Some(KeywordAbility::Kicker(rest.trim().to_owned()));
     }
     if let Some(rest) = strip_prefix_ci(trimmed, "flashback\u{2014}")
@@ -703,10 +718,16 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     {
         return Some(KeywordAbility::Flashback(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "overload ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "overload\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "overload - "))
+        .or_else(|| strip_prefix_ci(trimmed, "overload "))
+    {
         return Some(KeywordAbility::Overload(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "madness ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "madness\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "madness - "))
+        .or_else(|| strip_prefix_ci(trimmed, "madness "))
+    {
         return Some(KeywordAbility::Madness(rest.trim().to_owned()));
     }
     if let Some(rest) = strip_prefix_ci(trimmed, "dredge ") {
@@ -738,11 +759,15 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
             )));
         }
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "unearth ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "unearth\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "unearth - "))
+        .or_else(|| strip_prefix_ci(trimmed, "unearth "))
+    {
         return Some(KeywordAbility::Unearth(rest.trim().to_owned()));
     }
-    if let Some(rest) =
-        strip_prefix_ci(trimmed, "equip ").or_else(|| strip_prefix_ci(trimmed, "equip\u{2014}"))
+    if let Some(rest) = strip_prefix_ci(trimmed, "equip\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "equip - "))
+        .or_else(|| strip_prefix_ci(trimmed, "equip "))
     {
         return Some(KeywordAbility::Equip(rest.trim().to_owned()));
     }
@@ -758,7 +783,10 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
         let n = rest.trim().parse::<u32>().ok()?;
         return Some(KeywordAbility::Toxic(n));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "buyback ") {
+    if let Some(rest) = strip_prefix_ci(trimmed, "buyback\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "buyback - "))
+        .or_else(|| strip_prefix_ci(trimmed, "buyback "))
+    {
         return Some(KeywordAbility::Buyback(rest.trim().to_owned()));
     }
 
@@ -861,6 +889,12 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
         || lower.contains("enters tapped as a copy of ")
         || lower.contains("enter tapped as a copy of ")
     {
+        if (lower.contains("enters tapped as a copy of ")
+            || lower.contains("enter tapped as a copy of "))
+            && !out.contains(&ReplacementEffectIr::EntersTapped)
+        {
+            out.push(ReplacementEffectIr::EntersTapped);
+        }
         out.push(ReplacementEffectIr::WouldReplace {
             condition: "enters as a copy".to_owned(),
             replacement: line.to_owned(),
@@ -905,6 +939,14 @@ fn extract_counter_type(text: &str) -> String {
         "age",
         "verse",
         "quest",
+        "flood",
+        "slime",
+        "bounty",
+        "spore",
+        "ki",
+        "divinity",
+        "storage",
+        "depletion",
     ] {
         if lower.contains(kind) {
             return kind.to_owned();
