@@ -36,7 +36,7 @@ use ef_bevy_table_3d::{
     commander_seat_zone_layout, default_seat_anchor,
 };
 use ef_commander_live_session::{CardView, RedactedTableSnapshot};
-use ef_mtg_rules::{CardKind, Color as ManaColor, CommanderStatus, ObjectId, PlayerId};
+use ef_mtg_rules::{CardKind, Color as ManaColor, CommanderStatus, ObjectId};
 use ef_procedural_card_art::CardFaceRasterInput;
 use ef_render_viewport_plan::PlatformRenderTarget;
 
