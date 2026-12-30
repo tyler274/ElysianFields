@@ -435,6 +435,11 @@ pub enum LiveExecIrOp {
         zone: ZoneKind,
         is_creature: bool,
     },
+    /// `assertManaOptions(expectedMana, manaOptionsVar[, ...])`
+    AssertManaOptions {
+        expected_mana: String,
+        var_name: String,
+    },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -3697,12 +3702,158 @@ fn parse_static_for_header(
     if is_inc
         && (step == format!("{var_name}++")
             || step == format!("++{var_name}")
-            || step == format!("{var_name} += 1"))
+            || step == format!("{var_name} += 1")
+            || step == format!("{var_name}={var_name}+1")
+            || step == format!("{var_name} = {var_name} + 1"))
     {
         Some((var_name.to_owned(), start, end_incl))
     } else {
         None
     }
+}
+
+/// Exact bounded mana-pip matcher for `assertManaOptions("{R}{G}{G}", manaOptions)`.
+/// Sources are `(allowed_channels, amount)` where channel indices are
+/// `0=W, 1=U, 2=B, 3=R, 4=G, 5=C`.
+#[derive(Debug, Clone, Default)]
+struct ManaOptionsAvailability {
+    sources: Vec<(Vec<usize>, u32)>,
+    pool: [u32; 6],
+}
+
+fn color_to_channel(c: Color) -> usize {
+    match c {
+        Color::White => 0,
+        Color::Blue => 1,
+        Color::Black => 2,
+        Color::Red => 3,
+        Color::Green => 4,
+    }
+}
+
+fn parse_mana_pip_vector(raw: &str) -> Option<[u32; 6]> {
+    let mut req = [0u32; 6];
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    let mut saw_any = false;
+    while i < bytes.len() {
+        if bytes[i] == b'{'
+            && let Some(end) = raw[i + 1..].find('}')
+        {
+            let tok = raw[i + 1..i + 1 + end].trim().to_ascii_uppercase();
+            saw_any = true;
+            match tok.as_str() {
+                "W" => req[0] = req[0].saturating_add(1),
+                "U" => req[1] = req[1].saturating_add(1),
+                "B" => req[2] = req[2].saturating_add(1),
+                "R" => req[3] = req[3].saturating_add(1),
+                "G" => req[4] = req[4].saturating_add(1),
+                "C" => req[5] = req[5].saturating_add(1),
+                other => {
+                    if let Ok(n) = other.parse::<u32>() {
+                        req[5] = req[5].saturating_add(n);
+                    } else {
+                        return None;
+                    }
+                }
+            }
+            i += end + 2;
+        } else if bytes[i].is_ascii_whitespace() {
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+    if saw_any { Some(req) } else { None }
+}
+
+fn can_satisfy_mana_pips(
+    sources: &[(Vec<usize>, u32)],
+    idx: usize,
+    rem: &mut [u32; 6],
+    nodes: &mut usize,
+) -> bool {
+    if rem.iter().all(|&v| v == 0) {
+        return true;
+    }
+    if idx >= sources.len() || *nodes > 2048 {
+        return false;
+    }
+    *nodes = nodes.saturating_add(1);
+    let (ref chans, amt) = sources[idx];
+    if amt == 0 {
+        return can_satisfy_mana_pips(sources, idx + 1, rem, nodes);
+    }
+    // Option A: skip this source.
+    if can_satisfy_mana_pips(sources, idx + 1, rem, nodes) {
+        return true;
+    }
+    // Option B: tap this source for one of its available channels (respecting color).
+    for &ch in chans {
+        if rem[ch] > 0 {
+            let take = rem[ch].min(amt);
+            rem[ch] -= take;
+            if can_satisfy_mana_pips(sources, idx + 1, rem, nodes) {
+                rem[ch] += take;
+                return true;
+            }
+            rem[ch] += take;
+        }
+    }
+    false
+}
+
+fn mana_availability_satisfies(avail: &ManaOptionsAvailability, req_str: &str) -> bool {
+    let Some(mut rem) = parse_mana_pip_vector(req_str) else {
+        return false;
+    };
+    for (i, r) in rem.iter_mut().enumerate() {
+        let used = (*r).min(avail.pool[i]);
+        *r -= used;
+    }
+    let mut nodes = 0usize;
+    let capped = &avail.sources[..avail.sources.len().min(20)];
+    can_satisfy_mana_pips(capped, 0, &mut rem, &mut nodes)
+}
+
+fn parse_equipment_pt_bonus(norm_oracle: &str) -> (i32, i32) {
+    let Some(idx) = norm_oracle.find("equipped creature gets ") else {
+        return (0, 0);
+    };
+    let rest = &norm_oracle[idx + 23..];
+    let Some(tok) = rest.split_whitespace().next() else {
+        return (0, 0);
+    };
+    let tok = tok.trim_end_matches('.');
+    let Some((p_s, t_s)) = tok.split_once('/') else {
+        return (0, 0);
+    };
+    let p = p_s.parse::<i32>().unwrap_or(0);
+    let t = t_s.parse::<i32>().unwrap_or(0);
+    (p, t)
+}
+
+fn equipment_granted_keywords(norm_oracle: &str) -> Vec<KeywordAbility> {
+    let mut out = Vec::new();
+    if !(norm_oracle.contains("equipped creature has ") || norm_oracle.contains("and has ")) {
+        return out;
+    }
+    for (needle, kw) in [
+        ("flying", KeywordAbility::Flying),
+        ("vigilance", KeywordAbility::Vigilance),
+        ("trample", KeywordAbility::Trample),
+        ("lifelink", KeywordAbility::Lifelink),
+        ("deathtouch", KeywordAbility::Deathtouch),
+        ("first strike", KeywordAbility::FirstStrike),
+        ("haste", KeywordAbility::Haste),
+        ("menace", KeywordAbility::Menace),
+        ("reach", KeywordAbility::Reach),
+    ] {
+        if norm_oracle.contains(needle) {
+            out.push(kw);
+        }
+    }
+    out
 }
 
 fn brace_depth_delta(s: &str) -> i32 {
@@ -3846,6 +3997,7 @@ fn parse_player_stat_query(raw: &str) -> Option<(ExecSeat, &'static str)> {
         (".getHand().size()", "hand"),
         (".getGraveyard().size()", "graveyard"),
         (".getLibrary().size()", "library"),
+        (".getBattlefield().size()", "battlefield"),
     ] {
         if let Some(prefix) = t.strip_suffix(suffix)
             && let Some(seat) = ExecSeat::parse(prefix.trim())
@@ -5095,6 +5247,18 @@ fn parse_method_to_ir(
                     expected: u32::try_from(expected.max(0)).unwrap_or(0),
                 });
             }
+            "assertManaOptions" => {
+                if !(2..=3).contains(&args.len()) {
+                    return Err(format!("bad_arity:assertManaOptions/{}", args.len()));
+                }
+                let expected_mana = resolve_arg_str(&args[0], &string_vars)
+                    .ok_or_else(|| "dynamic_mana:assertManaOptions".to_owned())?;
+                let var_name = args[1].trim().to_owned();
+                ops.push(LiveExecIrOp::AssertManaOptions {
+                    expected_mana,
+                    var_name,
+                });
+            }
             "Assert.assertEquals" | "assertEquals" => {
                 let (exp_arg, act_arg) = match args.len() {
                     2 => (&args[0], &args[1]),
@@ -5923,6 +6087,7 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::ExpectExecuteError
                 | LiveExecIrOp::AssertManaOptionsSize { .. }
                 | LiveExecIrOp::AssertManaOptionsEmpty { .. }
+                | LiveExecIrOp::AssertManaOptions { .. }
                 | LiveExecIrOp::AssertPlayerStat { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
@@ -5979,6 +6144,8 @@ pub fn execute_single_java_test_with_hydration(
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
     let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
+    let mut mana_options_avail: BTreeMap<String, ManaOptionsAvailability> = BTreeMap::new();
+    let mut equipment_applied: BTreeMap<ObjectId, (ObjectId, i32, i32)> = BTreeMap::new();
     let mut expect_execute_error = false;
     let mut attachment_registry = AttachmentRegistry::new();
     let mut aura_hosts: BTreeMap<ObjectId, ObjectId> = BTreeMap::new();
@@ -7572,6 +7739,40 @@ pub fn execute_single_java_test_with_hydration(
                         if attach_equipment_checked(&mut attachment_registry, eq_id, ctx, host_spec)
                             .is_ok()
                         {
+                            // Remove previous P/T grant if re-equipping to another host.
+                            if let Some((prev_host, prev_p, prev_t)) =
+                                equipment_applied.remove(&eq_id)
+                                && let Some(pp) = state.permanents.get_mut(&prev_host)
+                            {
+                                pp.power = pp.power.saturating_sub(prev_p);
+                                pp.toughness = pp.toughness.saturating_sub(prev_t);
+                            }
+                            let eq_oracle = state
+                                .permanents
+                                .get(&eq_id)
+                                .and_then(|p| {
+                                    lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                })
+                                .map(|sp| sp.oracle_text.to_ascii_lowercase())
+                                .unwrap_or_default();
+                            let (dp, dt) = parse_equipment_pt_bonus(&eq_oracle);
+                            if (dp != 0 || dt != 0)
+                                && let Some(hp) = state.permanents.get_mut(&host_id)
+                            {
+                                hp.power = hp.power.saturating_add(dp);
+                                hp.toughness = hp.toughness.saturating_add(dt);
+                                let _ = equipment_applied.insert(eq_id, (host_id, dp, dt));
+                            }
+                            let granted = equipment_granted_keywords(&eq_oracle);
+                            if !granted.is_empty() {
+                                let entry = obj_keywords.entry(host_id).or_default();
+                                let names_entry = obj_keyword_names.entry(host_id).or_default();
+                                for kw in granted {
+                                    let _ = entry.insert(kw);
+                                    let kw_name = format!("{kw:?}").to_ascii_lowercase();
+                                    let _ = names_entry.insert(kw_name);
+                                }
+                            }
                             last_equipment_id = Some(eq_id);
                             ops_executed += 1;
                             continue;
@@ -8271,27 +8472,76 @@ pub fn execute_single_java_test_with_hydration(
             LiveExecIrOp::SnapshotManaOptions { var_name, player } => {
                 ops_executed += 1;
                 let pid = player.to_player_id();
-                let mut total_sources = 0usize;
+                let mut avail = ManaOptionsAvailability::default();
+                if let Some(ps) = state.players.get(&pid) {
+                    avail.pool = [
+                        ps.mana_pool.white,
+                        ps.mana_pool.blue,
+                        ps.mana_pool.black,
+                        ps.mana_pool.red,
+                        ps.mana_pool.green,
+                        ps.mana_pool.colorless,
+                    ];
+                }
                 for p in state.permanents.values() {
                     if p.controller == pid && p.tapped_state == TapState::Untapped {
-                        let prod = card_mana_produced(p.card_def_id.as_str());
-                        let h_add = lookup_card_hydrated(p.card_def_id.as_str(), hydration)
-                            .is_some_and(|sp| {
-                                sp.mana_produced > 0
-                                    || sp.oracle_text.to_ascii_lowercase().contains("add ")
-                            });
-                        if prod > 0 || h_add {
-                            total_sources = total_sources.saturating_add(1);
+                        let base_prod = card_mana_produced(p.card_def_id.as_str());
+                        let spec = lookup_card_hydrated(p.card_def_id.as_str(), hydration);
+                        let (spec_prod, oracle_lo, cols) = spec.as_deref().map_or_else(
+                            || (0u32, String::new(), Vec::new()),
+                            |sp| {
+                                (
+                                    sp.mana_produced,
+                                    sp.oracle_text.to_ascii_lowercase(),
+                                    sp.produced_colors.clone(),
+                                )
+                            },
+                        );
+                        let prod = base_prod.max(spec_prod);
+                        let produces = prod > 0 || oracle_lo.contains("add ");
+                        if produces {
+                            let amt = prod.max(1);
+                            let any_color = oracle_lo.contains("any color")
+                                || oracle_lo.contains("any one color");
+                            let chans = if any_color {
+                                vec![0, 1, 2, 3, 4]
+                            } else if !cols.is_empty() {
+                                cols.into_iter().map(color_to_channel).collect()
+                            } else {
+                                vec![5]
+                            };
+                            avail.sources.push((chans, amt));
                         }
                     }
                 }
-                let pool_mana = mana_pool.get(&pid).copied().unwrap_or(0) as usize;
-                let opts_count = if total_sources > 0 || pool_mana > 0 {
+                let pool_total: u32 = avail.pool.iter().sum();
+                let opts_count = if !avail.sources.is_empty() || pool_total > 0 {
                     1
                 } else {
                     0
                 };
                 let _ = mana_options_snapshots.insert(var_name.clone(), opts_count);
+                let _ = mana_options_avail.insert(var_name.clone(), avail);
+            }
+            LiveExecIrOp::AssertManaOptions {
+                expected_mana,
+                var_name,
+            } => {
+                assertions_checked += 1;
+                let ok = mana_options_avail
+                    .get(var_name)
+                    .is_some_and(|avail| mana_availability_satisfies(avail, expected_mana));
+                if !ok && first_mismatch.is_none() {
+                    let src_count = mana_options_avail
+                        .get(var_name)
+                        .map_or(0, |a| a.sources.len());
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertManaOptions".to_owned(),
+                        expected: expected_mana.clone(),
+                        actual: format!("sources={src_count}"),
+                    });
+                }
             }
             LiveExecIrOp::AssertManaOptionsSize { var_name, expected } => {
                 assertions_checked += 1;
@@ -8349,6 +8599,14 @@ pub fn execute_single_java_test_with_hydration(
                         &state,
                         &obj_names,
                         ZoneKind::Library,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "battlefield" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Battlefield,
                         Some(pid),
                         None,
                     ))
