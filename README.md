@@ -44,6 +44,18 @@ cargo run --offline -p ef-game-app --features native-window -- --gui
 cargo run --offline -p ef-game-app --features native-window -- --gui --name Stelle --import-deck my_deck.txt
 ```
 
+On NixOS, `winit` loads Wayland, `libxkbcommon`, and Vulkan libraries dynamically via `LD_LIBRARY_PATH`. Enable [`direnv`](https://direnv.net/) once (uses `.envrc` -> `use flake . --no-write-lock-file`), or launch through Nix directly:
+
+```bash
+# Option A: automatic shell activation with direnv + nix-direnv
+direnv allow
+cargo run --offline -p ef-game-app --features native-window -- --gui
+
+# Option B: one-shot nix develop or Nix-wrapped app
+nix develop --no-write-lock-file -c cargo run --offline -p ef-game-app --features native-window -- --gui
+nix run .#ef-game-app-gui -- --gui
+```
+
 ### 13-Format Decklist Import
 
 ```bash

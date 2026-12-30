@@ -55,6 +55,20 @@
       mkToolchain = pkgs:
         pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
 
+      mkLinuxGuiLibs = pkgs:
+        pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux (with pkgs; [
+          fontconfig.lib
+          libxkbcommon
+          wayland
+          libx11
+          libxcursor
+          libxi
+          libxrandr
+          vulkan-loader
+          alsa-lib
+          udev
+        ]);
+
       # Separated dependency build roots:
       # Third-party crates are compiled once per target (`deps-native`, `deps-wasm`)
       # via `crane.buildDepsOnly`. Workspace source edits invalidate only the
@@ -65,6 +79,7 @@
           rustToolchain = mkToolchain pkgs;
           craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
           src = craneLib.cleanCargoSource ./.;
+          linuxGuiLibs = mkLinuxGuiLibs pkgs;
 
           nativeCommon = {
             inherit src;
@@ -93,6 +108,19 @@
             cargoExtraArgs = "-p ef-game-app";
           });
 
+          ef-game-app-gui = craneLib.buildPackage (nativeCommon // {
+            cargoArtifacts = deps-native;
+            pname = "ef-game-app-gui";
+            cargoExtraArgs = "-p ef-game-app --features native-window";
+            nativeBuildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.makeWrapper
+            ];
+            postFixup = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              wrapProgram $out/bin/ef-game-app \
+                --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath linuxGuiLibs}"
+            '';
+          });
+
           ef-cli = craneLib.buildPackage (nativeCommon // {
             cargoArtifacts = deps-native;
             pname = "ef-cli";
@@ -100,8 +128,24 @@
           });
         in
         {
-          inherit deps-native deps-wasm elysian-smoke ef-game-app ef-cli;
+          inherit deps-native deps-wasm elysian-smoke ef-game-app ef-game-app-gui ef-cli;
           default = elysian-smoke;
+        };
+
+      mkApps = system:
+        let
+          pkgs = mkPkgs system;
+          packages = mkPackages system;
+          guiApp = {
+            type = "app";
+            program = "${packages.ef-game-app-gui}/bin/ef-game-app";
+          };
+        in
+        {
+          inherit (pkgs.lib.optionalAttrs true {
+            ef-game-app-gui = guiApp;
+            default = guiApp;
+          }) ef-game-app-gui default;
         };
 
       mkDevShells = system:
@@ -123,18 +167,9 @@
             git
           ];
 
-          linuxGuiLibs = pkgs.lib.optionals pkgs.stdenv.isLinux (with pkgs; [
-            fontconfig.lib
-            libxkbcommon
-            wayland
-            xorg.libX11
-            xorg.libXcursor
-            xorg.libXi
-            xorg.libXrandr
-            vulkan-loader
-          ]);
+          linuxGuiLibs = mkLinuxGuiLibs pkgs;
 
-          linuxGuiEnv = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          linuxGuiEnv = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath linuxGuiLibs;
           };
 
@@ -152,7 +187,7 @@
           # Optional M6 Stars evaluation shell exposing the pinned upstream
           # ElyMalloc and ElyLD source trees without altering default builds.
           m6 = mkShellWithProfile "m6"
-            (pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.bubblewrap ])
+            (pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.bubblewrap ])
             {
               ELYSIAN_ELYMALLOC_REV = m6Pins.elymalloc.rev;
               ELYSIAN_ELYMALLOC_SRC = "${elymalloc}";
@@ -166,6 +201,7 @@
         inherit m6Pins;
       };
       packages = forAllSystems mkPackages;
+      apps = forAllSystems mkApps;
       devShells = forAllSystems mkDevShells;
     };
 }
