@@ -269,6 +269,25 @@ fn load_card_specs(
     Ok((keys, BTreeMap::new()))
 }
 
+fn sniff_image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some(("jpg", "image/jpeg"))
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n']) {
+        Some(("png", "image/png"))
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some(("webp", "image/webp"))
+    } else {
+        None
+    }
+}
+
+fn rewrite_relative_extension(rel_path: &str, new_ext: &str) -> String {
+    match rel_path.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => format!("{stem}.{new_ext}"),
+        _ => format!("{rel_path}.{new_ext}"),
+    }
+}
+
 fn validate_mime_and_ext(path: &Path) -> Result<(&'static str, &'static str), String> {
     let ext = path
         .extension()
@@ -766,6 +785,15 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
 
         let bytes = fs::read(&tmp_dest)
             .map_err(|err| format!("failed to read downloaded '{}': {err}", tmp_dest.display()))?;
+        let Some((real_ext, real_mime)) = sniff_image_format(&bytes) else {
+            let _ = fs::remove_file(&tmp_dest);
+            return Err(format!(
+                "fetched payload for '{}' is not a recognized JPEG/PNG/WebP image",
+                item.storage_key
+            ));
+        };
+        let rel_path = rewrite_relative_extension(&rel_path, real_ext);
+        let dest = cache_dir.join(&rel_path);
         let digest = sha256_hex(&bytes);
         fs::rename(&tmp_dest, &dest)
             .map_err(|err| format!("failed to finalize '{}': {err}", dest.display()))?;
@@ -776,11 +804,7 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
             sha256: digest,
             byte_len: bytes.len() as u64,
             relative_path: rel_path,
-            mime_type: if resolved_url.ends_with(".jpg") || resolved_url.ends_with(".jpeg") {
-                "image/jpeg".to_owned()
-            } else {
-                "image/png".to_owned()
-            },
+            mime_type: real_mime.to_owned(),
             verified: false,
             composition_notes: None,
         };
@@ -851,5 +875,42 @@ fn main() -> ExitCode {
             eprintln!("error: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rewrite_relative_extension, sniff_image_format};
+
+    #[test]
+    fn sniff_image_format_detects_jpeg_png_webp_and_rejects_non_images() {
+        assert_eq!(
+            sniff_image_format(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some(("jpg", "image/jpeg"))
+        );
+        assert_eq!(
+            sniff_image_format(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0x00]),
+            Some(("png", "image/png"))
+        );
+        assert_eq!(
+            sniff_image_format(b"RIFF\x24\x00\x00\x00WEBPVP8 "),
+            Some(("webp", "image/webp"))
+        );
+        assert_eq!(sniff_image_format(b""), None);
+        assert_eq!(sniff_image_format(b"<!doctype html><html></html>"), None);
+        assert_eq!(sniff_image_format(b"RIFF\x00\x00\x00\x00WAVEfmt "), None);
+        assert_eq!(sniff_image_format(&[0xFF, 0xD8]), None);
+    }
+
+    #[test]
+    fn rewrite_relative_extension_updates_extension_cleanly() {
+        assert_eq!(
+            rewrite_relative_extension("card_art_cache/art_crop/cmm/943_f0.png", "jpg"),
+            "card_art_cache/art_crop/cmm/943_f0.jpg"
+        );
+        assert_eq!(
+            rewrite_relative_extension("card_art_cache/normal/hbl/001_f0", "webp"),
+            "card_art_cache/normal/hbl/001_f0.webp"
+        );
     }
 }
