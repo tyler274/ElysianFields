@@ -915,12 +915,30 @@ pub fn project_snapshot_to_gui_view(
             _ => None,
         });
 
+    let awaiting_viewer_blockers = snapshot
+        .combat
+        .awaiting_blockers_from
+        .iter()
+        .any(|pid| seat_u8(*pid) == viewer_seat);
+    let combat_mode = match snapshot.phase {
+        Phase::Combat(CombatStep::DeclareAttackers) if can_declare_attackers => {
+            CombatStepMode::DeclareAttackers
+        }
+        Phase::Combat(CombatStep::DeclareBlockers)
+            if can_declare_blockers || awaiting_viewer_blockers =>
+        {
+            CombatStepMode::DeclareBlockers
+        }
+        Phase::Combat(CombatStep::CombatDamage) => CombatStepMode::CombatDamage,
+        _ => CombatStepMode::None,
+    };
+
     GuiTableView {
         turn_number: snapshot.turn_number,
         active_seat,
         priority_seat: priority_seat.unwrap_or(active_seat),
         current_phase: phase_to_phase_stop(snapshot.phase),
-        combat_mode: phase_to_combat_mode(snapshot.phase),
+        combat_mode,
         local_player,
         opponents,
         stack: snapshot

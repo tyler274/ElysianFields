@@ -1870,7 +1870,7 @@ fn card_face_cache_keys_g93_layout_motifs_and_covers_eight_hsr_paths() {
 
 #[test]
 fn web_wasm_solo_pod_commanders_resolve_to_four_distinct_crystal_variants() {
-    use ef_bevy_table_3d::default_seat_anchor;
+    use ef_bevy_table_3d::commander_seat_zone_layout;
 
     let mut app = build_test_3d_app();
     let expected_by_seat = [
@@ -1882,13 +1882,19 @@ fn web_wasm_solo_pod_commanders_resolve_to_four_distinct_crystal_variants() {
     let color_identities = ["RW", "WU", "UB", "WG"];
 
     // Match the exact commander spawn metadata used by ef-bevy-web-app::tabletop_web:
-    // hsr_path = None, path_aura_id = Some("astral_gold"), and seat-offset command zone pos.
+    // hsr_path = None, path_aura_id = Some("astral_gold"), and canonical pinwheel zone layout.
     let mut entities = Vec::with_capacity(4);
     let mut resolved_variants = std::collections::HashSet::new();
     for seat in 0_u8..4 {
-        let anchor = default_seat_anchor(PlayerId(u32::from(seat)), true);
-        let side = if anchor[0] < 0.0 { 1.0 } else { -1.0 };
-        let cmdr_pos = [anchor[0] - side * 2.55, anchor[1] + 0.22, anchor[2] + 0.75];
+        let zones = commander_seat_zone_layout(seat);
+        assert_eq!(infer_seat_index_from_pos(zones.library), seat);
+        assert_eq!(infer_seat_index_from_pos(zones.graveyard), seat);
+        assert_eq!(infer_seat_index_from_pos(zones.command_zone), seat);
+        let cmdr_pos = [
+            zones.command_zone[0],
+            zones.command_zone[1] + 0.22,
+            zones.command_zone[2],
+        ];
         assert_eq!(infer_seat_index_from_pos(cmdr_pos), seat);
 
         let card = Card3dEntity {

@@ -37,7 +37,7 @@ use bevy::prelude::{
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::shape::{Cuboid, Cylinder, Plane3d};
 use ef_arena_table_ux::TacticalClarityMode;
-use ef_mtg_rules::{ObjectId, PlayerId};
+use ef_mtg_rules::ObjectId;
 use ef_procedural_card_art::{
     ArtSubjectKind, CardFaceRasterInput, CardLayoutMotif, EIGHT_HSR_PATHS, Rgba8Buffer,
     infer_layout_motif, render_card_foil_mr_rgba8, sanitize_ascii_badge_label,
@@ -57,7 +57,7 @@ use crate::fx_math::{
 };
 use crate::plugin::{Tabletop3dRuntimePlugin, Tabletop3dScheduleSet};
 use crate::resources::{
-    ClarityTransitionState, CommanderCameraRig, RuntimeTimeStep, default_seat_anchor,
+    ClarityTransitionState, CommanderCameraRig, RuntimeTimeStep, commander_seat_zone_layout,
 };
 use crate::swarm_bridge::{
     SwarmBadgeAdapter, apply_swarm_badge_to_face_input, clamped_swarm_display_instances,
@@ -1756,31 +1756,29 @@ pub fn setup_tabletop_3d_scene(
     // Layered textured 3D library, graveyard, and command-zone stacks for all 4 Commander seats.
     let mut local_zone_cache = ZoneTowerTextureCache::default();
     for seat_index in 0_u8..4_u8 {
-        let anchor = Vec3::from_array(default_seat_anchor(PlayerId(u32::from(seat_index)), true));
         let counts = zone_towers.seats[usize::from(seat_index)];
-        let side = if anchor.x < 0.0 { 1.0 } else { -1.0 };
+        let seat_zones = commander_seat_zone_layout(seat_index);
 
         let zones = [
             (
                 ZoneTowerKind::Library,
                 counts.library,
-                Vec3::new(side * 2.55, 0.0, 0.75),
+                Vec3::from_array(seat_zones.library),
             ),
             (
                 ZoneTowerKind::Graveyard,
                 counts.graveyard,
-                Vec3::new(side * 1.45, 0.0, 0.75),
+                Vec3::from_array(seat_zones.graveyard),
             ),
             (
                 ZoneTowerKind::CommandZone,
                 counts.command_zone,
-                Vec3::new(-side * 2.55, 0.0, 0.75),
+                Vec3::from_array(seat_zones.command_zone),
             ),
         ];
 
-        for (kind, card_count, offset) in zones {
+        for (kind, card_count, base_xz) in zones {
             let height = tower_height_for_count(kind, card_count);
-            let base_xz = anchor + offset;
             let (edge_mat, rim_mat) = match kind {
                 ZoneTowerKind::Library => {
                     (tower_material.clone(), zone_rim_library_material.clone())

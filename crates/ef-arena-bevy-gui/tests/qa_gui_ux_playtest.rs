@@ -1106,11 +1106,12 @@ fn qa_opponent_pods_show_all_metrics_and_no_entity_leak_over_50_rebuilds() {
     app.update();
 
     let texts = collect_all_ui_texts(&mut app);
-    for opp_idx in 2..=4 {
+    for (opp_idx, compass) in [(2, "WEST"), (3, "NORTH"), (4, "EAST")] {
         // G80.3 renders compact top-edge Opponent Medallions leaving the 3D arena unobstructed.
+        let expected_badge = format!("[{compass} - P{opp_idx}]");
         assert!(
-            texts.iter().any(|l| l.contains(&format!("(P{opp_idx})"))),
-            "missing opponent P{opp_idx} medallion nameplate"
+            texts.iter().any(|l| l.contains(&expected_badge)),
+            "missing opponent {expected_badge} medallion nameplate"
         );
         assert!(
             texts.iter().any(|l| l.contains("H:")
@@ -1215,8 +1216,8 @@ fn qa_opponent_battlefield_over_six_shows_all_or_overflow_indicator() {
     // opponent's compact medallion nameplate without crashing or leaking nodes.
     let texts = collect_all_ui_texts(&mut app);
     assert!(
-        texts.iter().any(|l| l.contains("(P2)")),
-        "expected opponent P2 medallion to stay visible with 8 battlefield permanents"
+        texts.iter().any(|l| l.contains("[WEST - P2]")),
+        "expected opponent [WEST - P2] medallion to stay visible with 8 battlefield permanents"
     );
     let table = app
         .world()

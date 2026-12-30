@@ -396,7 +396,18 @@ pub fn compute_camera_pose(
     }
 }
 
-/// Returns a deterministic world-space anchor for a player seat.
+/// Canonical world-space zone tower anchors for a single 4-player Commander seat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CommanderSeatZoneLayout {
+    /// Library deck tower world position.
+    pub library: [f32; 3],
+    /// Graveyard tower world position.
+    pub graveyard: [f32; 3],
+    /// Command zone pedestal world position.
+    pub command_zone: [f32; 3],
+}
+
+/// Returns a deterministic world-space anchor aligned with each seat's lane trim strip.
 #[must_use]
 pub fn default_seat_anchor(player_id: PlayerId, is_commander: bool) -> [f32; 3] {
     if !is_commander {
@@ -406,10 +417,40 @@ pub fn default_seat_anchor(player_id: PlayerId, is_commander: bool) -> [f32; 3] 
         };
     }
     match player_id.0 % 4 {
-        0 => [0.0, 0.0, 4.0],
-        1 => [-4.8, 0.0, -2.6],
-        2 => [0.0, 0.0, -4.4],
-        _ => [4.8, 0.0, -2.6],
+        0 => [0.0, 0.0, 4.2],
+        1 => [-5.6, 0.0, -0.4],
+        2 => [0.0, 0.0, -4.2],
+        _ => [5.6, 0.0, -0.4],
+    }
+}
+
+/// Returns the non-overlapping 4-player pinwheel zone tower layout for `seat_index % 4`.
+///
+/// Every coordinate sits strictly inside its own seat quadrant so West (P2) and East (P4)
+/// towers flank their own lanes rather than crowding North (P3).
+#[must_use]
+pub const fn commander_seat_zone_layout(seat_index: u8) -> CommanderSeatZoneLayout {
+    match seat_index % 4 {
+        0 => CommanderSeatZoneLayout {
+            library: [-3.15, 0.0, 4.25],
+            graveyard: [-2.05, 0.0, 4.25],
+            command_zone: [3.15, 0.0, 4.25],
+        },
+        1 => CommanderSeatZoneLayout {
+            library: [-6.35, 0.0, -2.45],
+            graveyard: [-6.35, 0.0, -1.35],
+            command_zone: [-6.35, 0.0, 1.65],
+        },
+        2 => CommanderSeatZoneLayout {
+            library: [3.15, 0.0, -4.35],
+            graveyard: [2.05, 0.0, -4.35],
+            command_zone: [-3.15, 0.0, -4.35],
+        },
+        _ => CommanderSeatZoneLayout {
+            library: [6.35, 0.0, 1.65],
+            graveyard: [6.35, 0.0, 0.55],
+            command_zone: [6.35, 0.0, -2.45],
+        },
     }
 }
 

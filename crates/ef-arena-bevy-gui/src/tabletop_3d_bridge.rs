@@ -32,7 +32,8 @@ use ef_bevy_renderer::profiler::HardwareExecutionLabel;
 use ef_bevy_table_3d::{
     Card3dEntity, Card3dFaceSpec, CommanderCameraRig, HeroRigController, RuntimeTimeStep,
     SPELL_STACK_ANCHOR, SPELL_STACK_MAX_VISIBLE_SLOTS, SPELL_STACK_STAGGER_X,
-    SPELL_STACK_STAGGER_Z, SPELL_STACK_STEP_HEIGHT, SwarmClusterTransform, default_seat_anchor,
+    SPELL_STACK_STAGGER_Z, SPELL_STACK_STEP_HEIGHT, SwarmClusterTransform,
+    commander_seat_zone_layout, default_seat_anchor,
 };
 use ef_commander_live_session::{CardView, RedactedTableSnapshot};
 use ef_mtg_rules::{CardKind, Color as ManaColor, CommanderStatus, ObjectId, PlayerId};
@@ -122,10 +123,10 @@ fn configure_commander_overview_camera(mut rig: ResMut<CommanderCameraRig>) {
     // hovering holo prisms, and soaring combat/targeting Bezier arcs.
     rig.viewport_mode = TableViewportMode::CommanderAdaptiveSeats;
     rig.focus_target = CameraFocusTarget::Overview;
-    rig.current_eye = [0.0, 9.8, 12.6];
-    rig.target_eye = [0.0, 9.8, 12.6];
-    rig.current_look_at = [0.0, 0.15, -0.35];
-    rig.target_look_at = [0.0, 0.15, -0.35];
+    rig.current_eye = [0.0, 10.6, 13.8];
+    rig.target_eye = [0.0, 10.6, 13.8];
+    rig.current_look_at = [0.0, 0.1, -0.25];
+    rig.target_look_at = [0.0, 0.1, -0.25];
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -380,32 +381,31 @@ fn layout_seat_cards(
 
     match seat_index % 4 {
         0 => {
-            // Local player (front/bottom edge): creatures closer to center, lands clearly above hand dock.
-            push_row(&non_lands, Vec3::new(0.0, 0.0, 1.85), Vec3::X, 1.28, out);
-            push_row(&lands, Vec3::new(0.0, 0.0, 3.25), Vec3::X, 1.18, out);
+            // South (local player): creatures closer to center, lands clearly above hand dock.
+            push_row(&non_lands, Vec3::new(0.0, 0.0, 1.75), Vec3::X, 1.28, out);
+            push_row(&lands, Vec3::new(0.0, 0.0, 3.15), Vec3::X, 1.18, out);
         }
         1 => {
-            // Left opponent lane.
-            push_row(&non_lands, Vec3::new(-4.1, 0.0, -1.2), Vec3::Z, 1.35, out);
-            push_row(&lands, Vec3::new(-5.5, 0.0, -1.2), Vec3::Z, 1.25, out);
+            // West opponent lane centered on z = -0.4 trim strip.
+            push_row(&non_lands, Vec3::new(-3.85, 0.0, -0.4), Vec3::Z, 1.35, out);
+            push_row(&lands, Vec3::new(-5.15, 0.0, -0.4), Vec3::Z, 1.25, out);
         }
         2 => {
-            // Top/across opponent lane.
-            push_row(&non_lands, Vec3::new(0.0, 0.0, -2.55), Vec3::X, 1.28, out);
-            push_row(&lands, Vec3::new(0.0, 0.0, -4.15), Vec3::X, 1.18, out);
+            // North opponent lane.
+            push_row(&non_lands, Vec3::new(0.0, 0.0, -1.95), Vec3::X, 1.28, out);
+            push_row(&lands, Vec3::new(0.0, 0.0, -3.35), Vec3::X, 1.18, out);
         }
         _ => {
-            // Right opponent lane.
-            push_row(&non_lands, Vec3::new(4.1, 0.0, -1.2), Vec3::Z, 1.35, out);
-            push_row(&lands, Vec3::new(5.5, 0.0, -1.2), Vec3::Z, 1.25, out);
+            // East opponent lane centered on z = -0.4 trim strip.
+            push_row(&non_lands, Vec3::new(3.85, 0.0, -0.4), Vec3::Z, 1.35, out);
+            push_row(&lands, Vec3::new(5.15, 0.0, -0.4), Vec3::Z, 1.25, out);
         }
     }
 
-    // Place resting Command Zone commanders prominently near each seat's gilded pedestal.
-    let anchor = Vec3::from_array(default_seat_anchor(PlayerId(u32::from(seat_index)), true));
-    let side = if anchor.x < 0.0 { 1.0 } else { -1.0 };
+    // Place resting Command Zone commanders on each seat's canonical pinwheel pedestal.
+    let cmd_zone = Vec3::from_array(commander_seat_zone_layout(seat_index).command_zone);
     for (idx, cmdr) in command_zone.iter().take(2).enumerate() {
-        let pedestal = anchor + Vec3::new(-side * 2.55, 0.20 + (idx as f32) * 0.08, 0.75);
+        let pedestal = cmd_zone + Vec3::new(0.0, 0.20 + (idx as f32) * 0.08, 0.0);
         out.push(DesiredCardSlab {
             object_id: cmdr.object_id,
             cluster_id: cmdr.object_id.0,
@@ -618,9 +618,8 @@ fn spawn_showcase_demo_slabs() -> Vec<DesiredCardSlab> {
     ];
     let mut slabs = Vec::new();
     for seat in 0_u8..4_u8 {
-        let anchor = Vec3::from_array(default_seat_anchor(PlayerId(u32::from(seat)), true));
-        let side = if anchor.x < 0.0 { 1.0 } else { -1.0 };
-        let cmdr_pos = anchor + Vec3::new(-side * 2.55, 0.22, 0.75);
+        let cmd_zone = Vec3::from_array(commander_seat_zone_layout(seat).command_zone);
+        let cmdr_pos = cmd_zone + Vec3::new(0.0, 0.22, 0.0);
         let (name, typeline, ci, mana, path, pt) = COMMANDER_FACES[usize::from(seat) % 4];
         slabs.push(DesiredCardSlab {
             object_id: ObjectId(900_000 + u64::from(seat)),
