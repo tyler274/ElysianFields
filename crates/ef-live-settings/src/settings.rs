@@ -34,7 +34,12 @@ pub const MIN_FONT_SCALE: f32 = 0.75;
 /// Maximum allowed UI font scale multiplier.
 pub const MAX_FONT_SCALE: f32 = 1.75;
 
-/// Returns all 32 setting keys managed by [`GameSettingsV1`].
+/// Minimum allowed local card-art cache budget (MiB).
+pub const MIN_CARD_ART_CACHE_MIB: u32 = 32;
+/// Maximum allowed local card-art cache budget (MiB).
+pub const MAX_CARD_ART_CACHE_MIB: u32 = 8192;
+
+/// Returns all 37 setting keys managed by [`GameSettingsV1`].
 #[must_use]
 pub fn all_setting_keys() -> &'static [&'static str] {
     &[
@@ -70,6 +75,11 @@ pub fn all_setting_keys() -> &'static [&'static str] {
         "ux.auto_pass_no_legal_moves",
         "ux.decklist_visibility_default",
         "ux.font_scale",
+        "card_art.art_style",
+        "card_art.preferred_resolution",
+        "card_art.prefer_alternate_printings",
+        "card_art.cache_max_mib",
+        "card_art.auto_fallback_procedural",
     ]
 }
 
@@ -638,6 +648,129 @@ impl Default for UxSettings {
     }
 }
 
+/// Card art lookup and rendering style preference (wire-compatible with
+/// `ef_card_art_audio_pipeline::CardArtStylePreference`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CardArtStylePreference {
+    /// Clean-room HSR AI-generated card artwork only.
+    HsrGenerated,
+    /// Locally cached downloaded reference art (personal local play only).
+    CachedReference,
+    /// Prefer HSR AI-generated art with cached reference or procedural fallback.
+    #[default]
+    HybridHsrWithFallback,
+    /// Fully offline procedural card artwork.
+    ProceduralOffline,
+}
+
+impl CardArtStylePreference {
+    /// Canonical ordered list of all style preferences.
+    pub const ALL: [Self; 4] = [
+        Self::HsrGenerated,
+        Self::CachedReference,
+        Self::HybridHsrWithFallback,
+        Self::ProceduralOffline,
+    ];
+
+    /// Stable pure-ASCII snake_case slug.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HsrGenerated => "hsr_generated",
+            Self::CachedReference => "cached_reference",
+            Self::HybridHsrWithFallback => "hybrid_hsr_with_fallback",
+            Self::ProceduralOffline => "procedural_offline",
+        }
+    }
+
+    /// Short display label for settings UI selectors.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::HsrGenerated => "HSR Generated",
+            Self::CachedReference => "Cached Reference",
+            Self::HybridHsrWithFallback => "Hybrid",
+            Self::ProceduralOffline => "Procedural",
+        }
+    }
+}
+
+/// Preferred cached card art resolution tier (wire-compatible with
+/// `ef_card_art_audio_pipeline::CardArtResolution`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CardArtResolution {
+    /// Compact thumbnail art (`146x204`).
+    Small,
+    /// Standard tabletop card art (`488x680`).
+    #[default]
+    Normal,
+    /// High-resolution inspector art (`672x936`).
+    Large,
+    /// Borderless art crop (`626x457`).
+    ArtCrop,
+}
+
+impl CardArtResolution {
+    /// Canonical ordered list of all resolution tiers.
+    pub const ALL: [Self; 4] = [Self::Small, Self::Normal, Self::Large, Self::ArtCrop];
+
+    /// Stable pure-ASCII snake_case slug.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Normal => "normal",
+            Self::Large => "large",
+            Self::ArtCrop => "art_crop",
+        }
+    }
+
+    /// Short display label for settings UI selectors.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Small => "Small",
+            Self::Normal => "Normal",
+            Self::Large => "Large",
+            Self::ArtCrop => "Art Crop",
+        }
+    }
+}
+
+/// Zero-restart local card-art cache and style preference settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CardArtSettings {
+    /// Active card-art style preference.
+    pub art_style: CardArtStylePreference,
+    /// Preferred cached image resolution tier.
+    pub preferred_resolution: CardArtResolution,
+    /// Prefer alternate/showcase printings when cached locally.
+    pub prefer_alternate_printings: bool,
+    /// Local card-art cache disk/residency budget cap in MiB (`32..=8192`).
+    pub cache_max_mib: u32,
+    /// Automatically fall back to procedural rendering when cached art is missing.
+    pub auto_fallback_procedural: bool,
+}
+
+impl Default for CardArtSettings {
+    fn default() -> Self {
+        Self {
+            art_style: CardArtStylePreference::HybridHsrWithFallback,
+            preferred_resolution: CardArtResolution::Normal,
+            prefer_alternate_printings: false,
+            cache_max_mib: 512,
+            auto_fallback_procedural: true,
+        }
+    }
+}
+
 /// Complete schema-versioned zero-restart game settings payload (`v1`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameSettingsV1 {
@@ -651,6 +784,9 @@ pub struct GameSettingsV1 {
     pub audio: AudioSettings,
     /// UX and accessibility knobs.
     pub ux: UxSettings,
+    /// Local card-art cache and style knobs (defaulted for backward compatibility).
+    #[serde(default)]
+    pub card_art: CardArtSettings,
 }
 
 impl Default for GameSettingsV1 {
@@ -661,6 +797,7 @@ impl Default for GameSettingsV1 {
             graphics: GraphicsSettings::default(),
             audio: AudioSettings::default(),
             ux: UxSettings::default(),
+            card_art: CardArtSettings::default(),
         }
     }
 }
@@ -718,6 +855,10 @@ impl GameSettingsV1 {
         self.audio.weather_db =
             clamp_finite(self.audio.weather_db, MIN_VOLUME_DB, MAX_VOLUME_DB, -6.0);
         self.ux.font_scale = clamp_finite(self.ux.font_scale, MIN_FONT_SCALE, MAX_FONT_SCALE, 1.0);
+        self.card_art.cache_max_mib = self
+            .card_art
+            .cache_max_mib
+            .clamp(MIN_CARD_ART_CACHE_MIB, MAX_CARD_ART_CACHE_MIB);
         self
     }
 
@@ -782,6 +923,16 @@ impl GameSettingsV1 {
             MIN_FONT_SCALE,
             MAX_FONT_SCALE,
         )?;
+        if !(MIN_CARD_ART_CACHE_MIB..=MAX_CARD_ART_CACHE_MIB).contains(&self.card_art.cache_max_mib)
+        {
+            return Err(SettingsError::InvalidField {
+                field: "card_art.cache_max_mib",
+                reason: format!(
+                    "value {} outside [{MIN_CARD_ART_CACHE_MIB}, {MAX_CARD_ART_CACHE_MIB}]",
+                    self.card_art.cache_max_mib
+                ),
+            });
+        }
         Ok(())
     }
 
@@ -795,6 +946,7 @@ impl GameSettingsV1 {
         self.diff_graphics(other, &mut plans);
         self.diff_audio(other, &mut plans);
         self.diff_ux(other, &mut plans);
+        self.diff_card_art(other, &mut plans);
         plans
     }
 
@@ -903,6 +1055,24 @@ impl GameSettingsV1 {
         }
         if float_changed(self.ux.font_scale, other.ux.font_scale) {
             out.push(plan_for_key("ux.font_scale"));
+        }
+    }
+
+    fn diff_card_art(&self, other: &Self, out: &mut Vec<SettingChangePlan>) {
+        if self.card_art.art_style != other.card_art.art_style {
+            out.push(plan_for_key("card_art.art_style"));
+        }
+        if self.card_art.preferred_resolution != other.card_art.preferred_resolution {
+            out.push(plan_for_key("card_art.preferred_resolution"));
+        }
+        if self.card_art.prefer_alternate_printings != other.card_art.prefer_alternate_printings {
+            out.push(plan_for_key("card_art.prefer_alternate_printings"));
+        }
+        if self.card_art.cache_max_mib != other.card_art.cache_max_mib {
+            out.push(plan_for_key("card_art.cache_max_mib"));
+        }
+        if self.card_art.auto_fallback_procedural != other.card_art.auto_fallback_procedural {
+            out.push(plan_for_key("card_art.auto_fallback_procedural"));
         }
     }
 
@@ -1122,6 +1292,16 @@ pub fn plan_for_key(key: &'static str) -> SettingChangePlan {
             ApplyMode::HotApply,
             false,
             "Apply UX and accessibility preference immediately",
+        ),
+        "card_art.art_style"
+        | "card_art.preferred_resolution"
+        | "card_art.prefer_alternate_printings"
+        | "card_art.cache_max_mib"
+        | "card_art.auto_fallback_procedural" => make(
+            SettingCategory::Graphics,
+            ApplyMode::HotApply,
+            false,
+            "Switch local card-art cache style and atlas budget live with zero restart",
         ),
         _ => make(
             SettingCategory::Ux,

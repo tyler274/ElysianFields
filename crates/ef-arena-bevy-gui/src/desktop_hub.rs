@@ -38,8 +38,8 @@ use ef_interactive_tutorial_flow::{
 };
 use ef_lapidary_bevy_ui::{ALL_CUTS, ALL_MINERALS, IntaglioTierPreview, LapidaryBenchState};
 use ef_live_settings::{
-    GameSettingsV1, GpuVramTier, GraphicsPreset, HardwarePreset, HardwareProfile, VramStatus,
-    estimate_vram,
+    CardArtResolution, CardArtSettings, CardArtStylePreference, GameSettingsV1, GpuVramTier,
+    GraphicsPreset, HardwarePreset, HardwareProfile, VramStatus, estimate_vram,
 };
 use ef_mechanic_explainer::{
     CardExplainRequest, CardTooltipStack, ExplainDepth, MechanicCategory, MechanicExplainer,
@@ -190,6 +190,8 @@ pub struct DesktopModeHubResource {
     pub tabletop_log_open: bool,
     /// Whether the Tabletop phase/hover quick-help tooltip strip is open (default `false`).
     pub tabletop_quick_help_open: bool,
+    /// Zero-restart local card-art style, resolution, and cache budget settings.
+    pub card_art_settings: CardArtSettings,
 }
 
 impl Default for DesktopModeHubResource {
@@ -300,6 +302,7 @@ impl DesktopModeHubResource {
             tabletop_inspector_open: false,
             tabletop_log_open: false,
             tabletop_quick_help_open: false,
+            card_art_settings: CardArtSettings::default(),
         }
     }
 
@@ -3016,7 +3019,8 @@ pub fn compute_settings_vram_budget_summary(
         }
     };
     let profile = HardwareProfile::from_preset(hw_preset);
-    let settings = GameSettingsV1::from_preset(gfx_preset);
+    let mut settings = GameSettingsV1::from_preset(gfx_preset);
+    settings.card_art = hub.card_art_settings.clone();
     let breakdown = estimate_vram(&profile, &settings);
     let ratio = if breakdown.usage_ratio.is_finite() {
         breakdown.usage_ratio.clamp(0.0, 1.0)
@@ -3040,6 +3044,30 @@ pub fn compute_settings_vram_budget_summary(
         status: breakdown.status,
         label,
     }
+}
+
+/// Marker component tagging the Settings panel live Card Art style/cache strip.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingsCardArtStripMarker;
+
+/// Marker component tagging the Settings panel live Card Art cache coverage text.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingsCardArtCoverageTextMarker;
+
+/// Formats the live Card Art cache coverage & settings summary string.
+#[must_use]
+pub fn format_card_art_cache_coverage_label(settings: &CardArtSettings) -> String {
+    let fallback = if settings.auto_fallback_procedural {
+        "ON"
+    } else {
+        "OFF"
+    };
+    format!(
+        "Card Art: {} | Res: {} | Cache Cap: {} MiB | Procedural Fallback: {fallback} | Zero-Restart",
+        settings.art_style.label(),
+        settings.preferred_resolution.label(),
+        settings.cache_max_mib,
+    )
 }
 
 /// Marker component tagging the Settings/Perf HUD live `343 m/s` thunder delay readout text.
@@ -3291,6 +3319,99 @@ fn spawn_perf_hud_panel(
                     ));
                 });
             }
+        });
+
+    // Live Zero-Restart Card Art Style, Resolution & Cache Coverage Selector
+    parent
+        .spawn((
+            SettingsCardArtStripMarker,
+            Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                flex_shrink: 0.0,
+                overflow: Overflow::clip(),
+                ..Default::default()
+            },
+            BackgroundColor(COLOR_PANEL_ALT),
+            BorderColor::all(COLOR_BORDER_MUTED),
+        ))
+        .with_children(|strip| {
+            strip.spawn((
+                SettingsCardArtCoverageTextMarker,
+                Text::new(format_card_art_cache_coverage_label(&hub.card_art_settings)),
+                TextFont {
+                    font_size: bevy::text::FontSize::Px(10.0),
+                    ..Default::default()
+                },
+                TextColor(COLOR_GOLD),
+            ));
+            strip
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(4.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    spawn_label(row, "Art Style:", 10.0, COLOR_TEXT_MUTED);
+                    for style in CardArtStylePreference::ALL {
+                        let active = hub.card_art_settings.art_style == style;
+                        spawn_button(
+                            row,
+                            style.label(),
+                            ArenaButtonAction::HubSetCardArtStyle(style),
+                            if active {
+                                COLOR_EMERALD
+                            } else {
+                                COLOR_BORDER_MUTED
+                            },
+                            if active { COLOR_CARD } else { COLOR_PANEL_ALT },
+                        );
+                    }
+                });
+            strip
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(6.0),
+                    row_gap: Val::Px(4.0),
+                    ..Default::default()
+                })
+                .with_children(|row| {
+                    spawn_label(row, "Art Res:", 10.0, COLOR_TEXT_MUTED);
+                    for res in CardArtResolution::ALL {
+                        let active = hub.card_art_settings.preferred_resolution == res;
+                        spawn_button(
+                            row,
+                            res.label(),
+                            ArenaButtonAction::HubSetCardArtResolution(res),
+                            if active {
+                                COLOR_TEAL
+                            } else {
+                                COLOR_BORDER_MUTED
+                            },
+                            if active { COLOR_CARD } else { COLOR_PANEL_ALT },
+                        );
+                    }
+                    let fb = hub.card_art_settings.auto_fallback_procedural;
+                    spawn_button(
+                        row,
+                        if fb { "Fallback: ON" } else { "Fallback: OFF" },
+                        ArenaButtonAction::HubToggleCardArtFallback,
+                        if fb {
+                            COLOR_EMERALD
+                        } else {
+                            COLOR_BORDER_MUTED
+                        },
+                        COLOR_CARD,
+                    );
+                });
         });
 
     // Live Zero-Restart VRAM Budget Bar backed directly by ef_live_settings::estimate_vram

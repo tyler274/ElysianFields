@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod commercial_replacement_pack;
 pub mod commercial_replacement_parity_audit;
 pub mod generator;
+pub mod hsr_card_art_pipeline;
 pub mod lifecycle;
 pub mod pack_v1;
 pub mod pack_v2;
@@ -37,6 +38,12 @@ pub use generator::{
     ReplacementBrief, StemLayerSpec, VoiceDesignPromptSpec, compute_pack_digest,
     generate_prompt_pack, lint_prompt_pack, lint_text_clean_room, render_prompt_pack_json,
     render_prompt_pack_markdown, sha256_hex,
+};
+pub use hsr_card_art_pipeline::{
+    CardArtReferenceInput, CosmicPathMotif, DEFAULT_COMPOSITION_PRESERVATION_STRENGTH,
+    HSR_AI_GENERATED_ORIGIN_TAG, HSR_CARD_ART_PLAN_SCHEMA_VERSION, HsrCardArtBatchPlan,
+    HsrCardArtForgeError, HsrCardArtRegenJob, ManaColorTag, RegisteredHsrArtRecord,
+    cosmic_motif_for_color, plan_hsr_card_art_batch, plan_hsr_card_art_regen_job,
 };
 pub use lifecycle::{
     AssetDomain, AssetLifecycleRecord, AssetLifecycleRegistry, AssetOriginState,

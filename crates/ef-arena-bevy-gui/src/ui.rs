@@ -1082,6 +1082,12 @@ pub enum ArenaButtonAction {
     HubSetColorblindPalette(ColorblindPalette),
     /// Toggle reduced-motion mode (`0 ms` summon animation skip).
     HubToggleReducedMotion,
+    /// Select zero-restart local card-art rendering/lookup style.
+    HubSetCardArtStyle(ef_live_settings::CardArtStylePreference),
+    /// Select zero-restart preferred cached card-art resolution.
+    HubSetCardArtResolution(ef_live_settings::CardArtResolution),
+    /// Toggle automatic procedural fallback for missing cached card art.
+    HubToggleCardArtFallback,
     /// Preview/hover a hand card for Arc Hand-Fan lift & Pre-Cast Auto-Tap highlighting.
     HubPreviewHandCard(u64),
     // --- G68 Desktop Arena-Polish, Politics, Replay, Draft, Advisor & 7-Pack EFX ---
@@ -2198,8 +2204,33 @@ pub fn arena_handle_button_interactions(
                 kinetic_fg.set_reduced_motion(false);
                 kinetic_stage.apply_preferences(default_style, false);
                 odds_persona.set_reduced_motion(false);
+                hub.card_art_settings = ef_live_settings::CardArtSettings::default();
                 hub.hub_status_message =
                     Some("Settings reset to canonical defaults (0 restarts).".to_owned());
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::HubSetCardArtStyle(style) => {
+                hub.card_art_settings.art_style = *style;
+                hub.hub_status_message = Some(format!(
+                    "Card art style switched to {} (0 restarts).",
+                    style.label()
+                ));
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::HubSetCardArtResolution(res) => {
+                hub.card_art_settings.preferred_resolution = *res;
+                hub.hub_status_message = Some(format!(
+                    "Card art resolution set to {} (0 restarts).",
+                    res.label()
+                ));
+                session.ui_revision = session.ui_revision.saturating_add(1);
+                continue;
+            }
+            ArenaButtonAction::HubToggleCardArtFallback => {
+                hub.card_art_settings.auto_fallback_procedural =
+                    !hub.card_art_settings.auto_fallback_procedural;
                 session.ui_revision = session.ui_revision.saturating_add(1);
                 continue;
             }

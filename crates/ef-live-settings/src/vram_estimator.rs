@@ -4,9 +4,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{
-    GameSettingsV1, GraphicsPreset, HairLod, KineticMenuStyle, MAX_RENDER_SCALE, MIN_RENDER_SCALE,
-    MsaaMode, QualityTier, RayTracingTier, RaytracedAcousticsTier, Upscaler, VolumetricFogQuality,
-    WeatherWetnessQuality, snap_target_fps,
+    CardArtResolution, CardArtStylePreference, GameSettingsV1, GraphicsPreset, HairLod,
+    KineticMenuStyle, MAX_RENDER_SCALE, MIN_RENDER_SCALE, MsaaMode, QualityTier, RayTracingTier,
+    RaytracedAcousticsTier, Upscaler, VolumetricFogQuality, WeatherWetnessQuality, snap_target_fps,
 };
 
 /// Lower bound enforced on all estimated FPS values.
@@ -167,7 +167,9 @@ pub struct VramBudgetBreakdown {
     pub audio_buffers_mb: u64,
     /// UI atlases, kinetic menu shapes, and font caches (MB).
     pub ui_atlas_mb: u64,
-    /// Exact checked sum of all 9 memory segments (MB).
+    /// Resident card-art texture atlas cache (MB).
+    pub card_art_atlas_mb: u64,
+    /// Exact checked sum of all 10 memory segments (MB).
     pub total_estimated_mb: u64,
     /// Usable adapter budget after OS reservation (MB).
     pub available_budget_mb: u64,
@@ -180,7 +182,7 @@ pub struct VramBudgetBreakdown {
 }
 
 impl VramBudgetBreakdown {
-    /// Returns the exact sum of all 9 segment buckets using saturating addition.
+    /// Returns the exact sum of all 10 segment buckets using saturating addition.
     #[must_use]
     pub const fn sum_segments(&self) -> u64 {
         self.textures_mb
@@ -192,6 +194,7 @@ impl VramBudgetBreakdown {
             .saturating_add(self.weather_particles_mb)
             .saturating_add(self.audio_buffers_mb)
             .saturating_add(self.ui_atlas_mb)
+            .saturating_add(self.card_art_atlas_mb)
     }
 }
 
@@ -357,9 +360,9 @@ fn effective_pixel_ratio_x100(settings: &GameSettingsV1) -> u64 {
     ratio.max(10)
 }
 
-/// Pure integer helper computing the 9 VRAM segments for a given `(settings)` configuration.
+/// Pure integer helper computing the 10 VRAM segments for a given `(settings)` configuration.
 #[must_use]
-pub fn compute_vram_segments_mb(settings: &GameSettingsV1) -> [u64; 9] {
+pub fn compute_vram_segments_mb(settings: &GameSettingsV1) -> [u64; 10] {
     let ratio_x100 = effective_pixel_ratio_x100(settings);
 
     let textures_mb = match settings.graphics.texture_quality {
@@ -442,6 +445,20 @@ pub fn compute_vram_segments_mb(settings: &GameSettingsV1) -> [u64; 9] {
         KineticMenuStyle::StickerOrbit => 32,
     });
 
+    let card_art_atlas_mb =
+        if settings.card_art.art_style == CardArtStylePreference::ProceduralOffline {
+            8
+        } else {
+            let res_mb: u64 = match settings.card_art.preferred_resolution {
+                CardArtResolution::Small => 16,
+                CardArtResolution::Normal => 32,
+                CardArtResolution::ArtCrop => 48,
+                CardArtResolution::Large => 64,
+            };
+            let cache_slice_mb = (u64::from(settings.card_art.cache_max_mib) / 8).clamp(4, 512);
+            res_mb.saturating_add(cache_slice_mb)
+        };
+
     [
         textures_mb,
         render_targets_mb,
@@ -452,6 +469,7 @@ pub fn compute_vram_segments_mb(settings: &GameSettingsV1) -> [u64; 9] {
         weather_particles_mb,
         audio_buffers_mb,
         ui_atlas_mb,
+        card_art_atlas_mb,
     ]
 }
 
@@ -482,6 +500,7 @@ pub fn estimate_vram(profile: &HardwareProfile, settings: &GameSettingsV1) -> Vr
         weather_particles_mb: segs[6],
         audio_buffers_mb: segs[7],
         ui_atlas_mb: segs[8],
+        card_art_atlas_mb: segs[9],
         total_estimated_mb,
         available_budget_mb,
         headroom_mb,
@@ -831,6 +850,17 @@ fn apply_single_field(dst: &mut GameSettingsV1, src: &GameSettingsV1, key: &str)
             dst.ux.decklist_visibility_default = src.ux.decklist_visibility_default;
         }
         "ux.font_scale" => dst.ux.font_scale = src.ux.font_scale,
+        "card_art.art_style" => dst.card_art.art_style = src.card_art.art_style,
+        "card_art.preferred_resolution" => {
+            dst.card_art.preferred_resolution = src.card_art.preferred_resolution;
+        }
+        "card_art.prefer_alternate_printings" => {
+            dst.card_art.prefer_alternate_printings = src.card_art.prefer_alternate_printings;
+        }
+        "card_art.cache_max_mib" => dst.card_art.cache_max_mib = src.card_art.cache_max_mib,
+        "card_art.auto_fallback_procedural" => {
+            dst.card_art.auto_fallback_procedural = src.card_art.auto_fallback_procedural;
+        }
         _ => {}
     }
 }

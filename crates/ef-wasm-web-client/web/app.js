@@ -254,7 +254,25 @@ let localLiveSettings = {
   rain_wetness: true,
   binaural_audio: true,
   autopass_default: false,
+  card_art_style: "hybrid_hsr_with_fallback",
+  card_art_resolution: "normal",
+  card_art_cache_max_mib: 512,
+  card_art_auto_fallback: true,
 };
+
+const CARD_ART_STYLE_OPTIONS = [
+  { id: "hsr_generated", label: "HSR Generated" },
+  { id: "cached_reference", label: "Cached Reference" },
+  { id: "hybrid_hsr_with_fallback", label: "Hybrid" },
+  { id: "procedural_offline", label: "Procedural" },
+];
+
+const CARD_ART_RESOLUTION_OPTIONS = [
+  { id: "small", label: "Small", atlasMb: 16 },
+  { id: "normal", label: "Normal", atlasMb: 32 },
+  { id: "large", label: "Large", atlasMb: 64 },
+  { id: "art_crop", label: "Art Crop", atlasMb: 48 },
+];
 
 const VRAM_TIER_ORDER = ["2g", "4g", "6g", "8g", "12g", "16g", "24g"];
 
@@ -1116,7 +1134,14 @@ function computeVramBudgetMb() {
     : 0;
   const rainMb = localLiveSettings.rain_wetness ? 320 : 0;
   const audioMb = localLiveSettings.binaural_audio ? 96 : 24;
-  const usedMb = baseTex + solariMb + rainMb + audioMb;
+  const resOpt =
+    CARD_ART_RESOLUTION_OPTIONS.find((r) => r.id === localLiveSettings.card_art_resolution) ||
+    CARD_ART_RESOLUTION_OPTIONS[1];
+  const cardArtMb =
+    localLiveSettings.card_art_style === "procedural_offline"
+      ? 8
+      : resOpt.atlasMb + Math.min(512, Math.max(4, Math.floor((localLiveSettings.card_art_cache_max_mib || 512) / 8)));
+  const usedMb = baseTex + solariMb + rainMb + audioMb + cardArtMb;
   const rawPct = Math.round((usedMb * 100) / Math.max(1, budgetMb));
   const pct = Math.min(100, rawPct);
   const headroomMb = Math.max(0, budgetMb - usedMb);
@@ -1133,6 +1158,8 @@ function applyLiveSettingsToBody() {
   document.body.dataset.rainWetness = localLiveSettings.rain_wetness ? "on" : "off";
   document.body.dataset.binauralAudio = localLiveSettings.binaural_audio ? "on" : "off";
   document.body.dataset.autopassDefault = localLiveSettings.autopass_default ? "on" : "off";
+  document.body.dataset.cardArtStyle = localLiveSettings.card_art_style;
+  document.body.dataset.cardArtResolution = localLiveSettings.card_art_resolution;
   const wxState = computeTabletopWeatherState();
   document.body.dataset.weatherPreset = wxState.presetId;
   document.body.dataset.weatherFlash = String(wxState.flashIntensity);
@@ -1391,6 +1418,10 @@ const DEFAULT_LIVE_SETTINGS = {
   rain_wetness: true,
   binaural_audio: true,
   autopass_default: false,
+  card_art_style: "hybrid_hsr_with_fallback",
+  card_art_resolution: "normal",
+  card_art_cache_max_mib: 512,
+  card_art_auto_fallback: true,
 };
 
 function resetLiveSettingsToDefaults() {
@@ -1436,6 +1467,23 @@ function renderSettingsModal() {
       <div class="settings-motion-cell">
         <button type="button" id="settings-toggle-reduced-motion" class="btn ${reducedMotionEnabled ? "btn-toggle-on" : ""}" aria-pressed="${reducedMotionEnabled ? "true" : "false"}">Reduced Motion: ${reducedMotionEnabled ? "ON" : "OFF"}</button>
         <span id="settings-motion-badge" class="settings-motion-badge ${reducedMotionEnabled ? "is-reduced" : "is-full"}" role="status" aria-live="polite">${escapeHtml(formatSettingsMotionBadge(reducedMotionEnabled))}</span>
+      </div>
+    </div>
+    <div id="settings-card-art-strip" role="region" aria-label="Card art style and local cache controls">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.4rem;">
+        <strong style="color:var(--gold);font-size:0.86rem;">Card Art Style (Zero-Restart)</strong>
+        <span id="settings-card-art-coverage" class="muted" role="status" aria-live="polite">Style: ${escapeHtml(localLiveSettings.card_art_style)} | Res: ${escapeHtml(localLiveSettings.card_art_resolution)} | Cache Cap: ${localLiveSettings.card_art_cache_max_mib} MiB | Fallback: ${localLiveSettings.card_art_auto_fallback ? "ON" : "OFF"}</span>
+      </div>
+      <div class="settings-tier-row" id="settings-card-art-style-row">
+        ${CARD_ART_STYLE_OPTIONS.map(
+          (opt) => `<button type="button" class="btn ${localLiveSettings.card_art_style === opt.id ? "btn-toggle-on" : ""}" data-settings-art-style="${opt.id}" aria-pressed="${localLiveSettings.card_art_style === opt.id ? "true" : "false"}">${escapeHtml(opt.label)}</button>`
+        ).join("")}
+      </div>
+      <div class="settings-tier-row" id="settings-card-art-res-row" style="margin-top:0.35rem;">
+        ${CARD_ART_RESOLUTION_OPTIONS.map(
+          (opt) => `<button type="button" class="btn ${localLiveSettings.card_art_resolution === opt.id ? "btn-toggle-on" : ""}" data-settings-art-res="${opt.id}" aria-pressed="${localLiveSettings.card_art_resolution === opt.id ? "true" : "false"}">${escapeHtml(opt.label)}</button>`
+        ).join("")}
+        <button type="button" id="settings-toggle-art-fallback" class="btn ${localLiveSettings.card_art_auto_fallback ? "btn-toggle-on" : ""}" aria-pressed="${localLiveSettings.card_art_auto_fallback ? "true" : "false"}">Procedural Fallback: ${localLiveSettings.card_art_auto_fallback ? "ON" : "OFF"}</button>
       </div>
     </div>
     <div class="vram-meter-card" id="settings-vram-meter">
@@ -1485,6 +1533,27 @@ function renderSettingsModal() {
   });
   document.getElementById("settings-toggle-reduced-motion")?.addEventListener("click", () => {
     reducedMotionEnabled = !reducedMotionEnabled;
+    applyLiveSettingsToBody();
+    renderSettingsModal();
+  });
+  body.querySelectorAll("[data-settings-art-style]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      localLiveSettings.card_art_style =
+        btn.getAttribute("data-settings-art-style") || "hybrid_hsr_with_fallback";
+      applyLiveSettingsToBody();
+      renderSettingsModal();
+    });
+  });
+  body.querySelectorAll("[data-settings-art-res]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      localLiveSettings.card_art_resolution =
+        btn.getAttribute("data-settings-art-res") || "normal";
+      applyLiveSettingsToBody();
+      renderSettingsModal();
+    });
+  });
+  document.getElementById("settings-toggle-art-fallback")?.addEventListener("click", () => {
+    localLiveSettings.card_art_auto_fallback = !localLiveSettings.card_art_auto_fallback;
     applyLiveSettingsToBody();
     renderSettingsModal();
   });

@@ -570,6 +570,7 @@ pub fn build_split_screen_ui_model(
         seg("Weather", vram.weather_particles_mb, [0.30, 0.76, 0.95]),
         seg("Audio", vram.audio_buffers_mb, [0.58, 0.82, 0.32]),
         seg("UI Atlas", vram.ui_atlas_mb, [0.76, 0.78, 0.82]),
+        seg("Card Art Atlas", vram.card_art_atlas_mb, [0.95, 0.82, 0.45]),
     ];
     let vram_bar = VramBarView {
         segments,

@@ -18,6 +18,7 @@ use crate::audio::{
     CANONICAL_NARRATOR_VOICE_ID, DistributionProfile, ResolvedVoiceCue, VoiceCueRequest,
     VoiceEngine, VoiceLicenseSpec, route_voice_cue,
 };
+use crate::card_art_cache::{CardArtDatabaseCache, CardArtStylePreference};
 use crate::lfs::{GitLfsManifest, generate_git_lfs_manifest};
 use crate::mirror::{AssetKind, LocalMirrorManifest, MirrorResolutionMode, ResolvedMirrorAsset};
 use crate::{CardAssetBundle, CardAssetPipeline};
@@ -116,6 +117,20 @@ pub struct CardArtAudioVoiceEmission {
     pub asset_id: Option<String>,
     /// Optional OmniVoice design prompt active for commercial-safe synthesis.
     pub effective_design_prompt: Option<String>,
+}
+
+/// Bevy `Resource` holding the deterministic local [`CardArtDatabaseCache`].
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct CardArtDatabaseCacheRes {
+    /// Local card-art cache index, printing overrides, and style preference.
+    pub cache: CardArtDatabaseCache,
+}
+
+impl CardArtDatabaseCacheRes {
+    /// Updates the active card-art style preference without restarting.
+    pub fn set_style_preference(&mut self, style: CardArtStylePreference) {
+        self.cache.active_style = style;
+    }
 }
 
 /// Canonical ECS resource owning the offline pipeline, catalog asset handle, and licensing state.
@@ -237,6 +252,9 @@ impl CardArtAudioPipelineBevyPlugin {
 
 impl Plugin for CardArtAudioPipelineBevyPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<CardArtDatabaseCacheRes>() {
+            app.init_resource::<CardArtDatabaseCacheRes>();
+        }
         if !app
             .world()
             .contains_resource::<CardArtAudioPipelineResource>()

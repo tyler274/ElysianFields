@@ -56,7 +56,7 @@ fn seven_tier_vram_estimation_scales_monotonically_and_clamps_safely() {
 
 #[test]
 fn settings_round_trip_sanitization_reset_and_revert_guard_hold() {
-    assert_eq!(all_setting_keys().len(), 32);
+    assert_eq!(all_setting_keys().len(), 37);
 
     let default = GameSettingsV1::default();
     let mut customized = GameSettingsV1::from_preset(GraphicsPreset::Ultra);

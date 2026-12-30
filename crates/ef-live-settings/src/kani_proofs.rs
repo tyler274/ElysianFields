@@ -4,7 +4,7 @@
 //! scaling and clamping with zero escape primitives.
 //!
 //! Proved invariants:
-//! 1. VRAM total equals the exact sum of all 9 breakdown components (no overflow/underflow).
+//! 1. VRAM total equals the exact sum of all 10 breakdown components (no overflow/underflow).
 //! 2. Higher `render_scale` or `texture_quality` yields monotonically `>=` VRAM usage.
 //! 3. `VramStatus` threshold classification (`Green`/`Yellow`/`Red`) is exhaustive and monotonic.
 //! 4. `DisplayRevertGuard` reverts strictly at `remaining_s <= 0.0` and never drops `previous`.
@@ -20,7 +20,7 @@ use crate::vram_estimator::{
 /// Total number of `#[kani::proof]` harnesses declared in this module.
 pub const LIVE_SETTINGS_KANI_HARNESS_COUNT: usize = 5;
 
-/// Invariant 1 helper: `total_estimated_mb` equals the exact sum of all 9 segments.
+/// Invariant 1 helper: `total_estimated_mb` equals the exact sum of all 10 segments.
 #[must_use]
 pub fn check_vram_sum_invariant(
     settings: &GameSettingsV1,
@@ -48,7 +48,8 @@ pub fn check_vram_sum_invariant(
         .and_then(|v| v.checked_add(breakdown.hair_cloth_arenas_mb))
         .and_then(|v| v.checked_add(breakdown.weather_particles_mb))
         .and_then(|v| v.checked_add(breakdown.audio_buffers_mb))
-        .and_then(|v| v.checked_add(breakdown.ui_atlas_mb));
+        .and_then(|v| v.checked_add(breakdown.ui_atlas_mb))
+        .and_then(|v| v.checked_add(breakdown.card_art_atlas_mb));
     exact_sum == Some(breakdown.total_estimated_mb)
         && breakdown.sum_segments() == breakdown.total_estimated_mb
         && breakdown.available_budget_mb == available_mb

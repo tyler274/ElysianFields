@@ -100,6 +100,99 @@ pub struct BrowserLiveSettingsUpdate {
     pub vram_budget_mb: u32,
 }
 
+/// Card-art style preference surfaced in the browser WASM settings modal.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserCardArtStyle {
+    /// Clean-room HSR AI-generated card artwork only.
+    HsrGenerated,
+    /// Cached reference artwork for personal local play only.
+    CachedReference,
+    /// Prefer HSR AI-generated art with fallback to cached reference or procedural art.
+    #[default]
+    HybridHsrWithFallback,
+    /// Fully offline procedural card artwork.
+    ProceduralOffline,
+}
+
+impl BrowserCardArtStyle {
+    /// Canonical ordered list of all style modes.
+    pub const ALL: [Self; 4] = [
+        Self::HsrGenerated,
+        Self::CachedReference,
+        Self::HybridHsrWithFallback,
+        Self::ProceduralOffline,
+    ];
+
+    /// Stable pure-ASCII snake_case slug.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HsrGenerated => "hsr_generated",
+            Self::CachedReference => "cached_reference",
+            Self::HybridHsrWithFallback => "hybrid_hsr_with_fallback",
+            Self::ProceduralOffline => "procedural_offline",
+        }
+    }
+
+    /// Short display label for the browser settings modal.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::HsrGenerated => "HSR Generated",
+            Self::CachedReference => "Cached Reference",
+            Self::HybridHsrWithFallback => "Hybrid",
+            Self::ProceduralOffline => "Procedural",
+        }
+    }
+}
+
+/// Preferred card-art resolution tier surfaced in the browser WASM settings modal.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserCardArtResolution {
+    /// Compact thumbnail art (`146x204`).
+    Small,
+    /// Standard card art (`488x680`).
+    #[default]
+    Normal,
+    /// High-resolution card art (`672x936`).
+    Large,
+    /// Borderless art crop (`626x457`).
+    ArtCrop,
+}
+
+impl BrowserCardArtResolution {
+    /// Canonical ordered list of all resolution tiers.
+    pub const ALL: [Self; 4] = [Self::Small, Self::Normal, Self::Large, Self::ArtCrop];
+
+    /// Stable pure-ASCII snake_case slug.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Normal => "normal",
+            Self::Large => "large",
+            Self::ArtCrop => "art_crop",
+        }
+    }
+
+    /// Short display label for the browser settings modal.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Small => "Small",
+            Self::Normal => "Normal",
+            Self::Large => "Large",
+            Self::ArtCrop => "Art Crop",
+        }
+    }
+}
+
 /// Zero-restart browser live settings adapter state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserLiveSettingsAdapter {
@@ -119,6 +212,15 @@ pub struct BrowserLiveSettingsAdapter {
     pub restarts_required: u8,
     /// Monotonic counter incremented on every live settings swap.
     pub hot_swap_count: u64,
+    /// Active card-art style preference (zero restart).
+    #[serde(default)]
+    pub card_art_style: BrowserCardArtStyle,
+    /// Active card-art resolution preference (zero restart).
+    #[serde(default)]
+    pub card_art_resolution: BrowserCardArtResolution,
+    /// Current local card-art cache coverage percentage (`0..=100`).
+    #[serde(default)]
+    pub card_art_cache_coverage_pct: u8,
 }
 
 impl Default for BrowserLiveSettingsAdapter {
@@ -132,6 +234,9 @@ impl Default for BrowserLiveSettingsAdapter {
             vram_warning_tier: BrowserVramTier::Safe,
             restarts_required: 0,
             hot_swap_count: 0,
+            card_art_style: BrowserCardArtStyle::default(),
+            card_art_resolution: BrowserCardArtResolution::default(),
+            card_art_cache_coverage_pct: 0,
         }
     }
 }
@@ -161,13 +266,37 @@ pub const fn apply_live_settings_pure(
         vram_warning_tier,
         restarts_required: 0,
         hot_swap_count: prev_hot_swap_count.saturating_add(1),
+        card_art_style: BrowserCardArtStyle::HybridHsrWithFallback,
+        card_art_resolution: BrowserCardArtResolution::Normal,
+        card_art_cache_coverage_pct: 0,
     }
 }
 
 impl BrowserLiveSettingsAdapter {
-    /// Applies `update` immediately with `restarts_required == 0`.
+    /// Applies `update` immediately with `restarts_required == 0`, preserving
+    /// live card-art cache preferences.
     pub fn apply_update(&mut self, update: &BrowserLiveSettingsUpdate) {
+        let style = self.card_art_style;
+        let res = self.card_art_resolution;
+        let cov = self.card_art_cache_coverage_pct;
         *self = apply_live_settings_pure(self.hot_swap_count, *update);
+        self.card_art_style = style;
+        self.card_art_resolution = res;
+        self.card_art_cache_coverage_pct = cov;
+    }
+
+    /// Switches the active card-art style preference live with zero restarts.
+    pub fn set_card_art_style(&mut self, style: BrowserCardArtStyle) {
+        self.card_art_style = style;
+        self.restarts_required = 0;
+        self.hot_swap_count = self.hot_swap_count.saturating_add(1);
+    }
+
+    /// Switches the preferred cached card-art resolution live with zero restarts.
+    pub fn set_card_art_resolution(&mut self, resolution: BrowserCardArtResolution) {
+        self.card_art_resolution = resolution;
+        self.restarts_required = 0;
+        self.hot_swap_count = self.hot_swap_count.saturating_add(1);
     }
 
     /// Toggles headphone binaural HRTF vs stereo speakers live.

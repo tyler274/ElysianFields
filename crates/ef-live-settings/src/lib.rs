@@ -36,13 +36,14 @@ pub use revert_timer::{
     DEFAULT_REVERT_TIMEOUT_S, DisplayRevertGuard, RevertEvent, RevertState, step_remaining_s,
 };
 pub use settings::{
-    ApplyMode, AudioSettings, DecklistVisibility, DisplaySettings, GameSettingsV1, GraphicsPreset,
-    GraphicsSettings, HairLod, KineticMenuStyle, ListeningMode, MAX_FONT_SCALE, MAX_RENDER_SCALE,
-    MAX_VOLUME_DB, MIN_FONT_SCALE, MIN_RENDER_SCALE, MIN_VOLUME_DB, MsaaMode, PresentMode,
-    QualityTier, RayTracingTier, RaytracedAcousticsTier, SETTINGS_SCHEMA_VERSION, SettingCategory,
-    SettingChangePlan, SettingsEnvelope, SettingsError, Upscaler, UpscalerMode, UxSettings,
-    VALID_TARGET_FPS, VolumetricFogQuality, WeatherWetnessQuality, WindowMode, all_setting_keys,
-    fnv1a_64,
+    ApplyMode, AudioSettings, CardArtResolution, CardArtSettings, CardArtStylePreference,
+    DecklistVisibility, DisplaySettings, GameSettingsV1, GraphicsPreset, GraphicsSettings, HairLod,
+    KineticMenuStyle, ListeningMode, MAX_CARD_ART_CACHE_MIB, MAX_FONT_SCALE, MAX_RENDER_SCALE,
+    MAX_VOLUME_DB, MIN_CARD_ART_CACHE_MIB, MIN_FONT_SCALE, MIN_RENDER_SCALE, MIN_VOLUME_DB,
+    MsaaMode, PresentMode, QualityTier, RayTracingTier, RaytracedAcousticsTier,
+    SETTINGS_SCHEMA_VERSION, SettingCategory, SettingChangePlan, SettingsEnvelope, SettingsError,
+    Upscaler, UpscalerMode, UxSettings, VALID_TARGET_FPS, VolumetricFogQuality,
+    WeatherWetnessQuality, WindowMode, all_setting_keys, fnv1a_64,
 };
 pub use vram_estimator::{
     BottleneckKind, CostTier, FpsImpactEstimate, HardwarePreset, HardwareProfile,

@@ -19,7 +19,7 @@ use ef_live_settings::{
 
 #[test]
 fn zero_restart_transitions_cover_all_presets_and_hot_reload_flags() {
-    assert_eq!(all_setting_keys().len(), 32);
+    assert_eq!(all_setting_keys().len(), 37);
 
     let presets = [
         GraphicsPreset::Low,
