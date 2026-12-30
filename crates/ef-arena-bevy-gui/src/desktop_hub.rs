@@ -1346,7 +1346,7 @@ pub(crate) fn spawn_desktop_hub_overlay(
                                     "Divergent Universe Roguelike & PvPvE Raccoon Betrayal"
                                 }
                                 DesktopHubTab::Tutorial => "5-Chapter Guided Arena Tutorial",
-                                DesktopHubTab::Glossary => "Offline 99-Mechanic Glossary",
+                                DesktopHubTab::Glossary => "Offline 104-Mechanic Glossary",
                                 DesktopHubTab::PerfHud => {
                                     "Desktop Performance Profiler & WCAG AAA Accessibility HUD"
                                 }

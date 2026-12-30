@@ -48,6 +48,11 @@ fn plugin_spawns_five_hsr_mentors_with_feathers_theme_and_zero_spoilers() {
     let mut text_q = world.query::<&Text>();
     for text in text_q.iter(world) {
         assert!(
+            text.0.is_ascii(),
+            "non-ASCII character detected in onboarding UI text: {}",
+            text.0
+        );
+        assert!(
             !text.0.to_ascii_lowercase().contains(concat!("nihi", "lux")),
             "spoiler leak detected in UI text: {}",
             text.0
@@ -56,8 +61,16 @@ fn plugin_spawns_five_hsr_mentors_with_feathers_theme_and_zero_spoilers() {
 
     let mut footer_q = world.query::<(&OnboardingNarratorFooter, &Text)>();
     let footer = footer_q.single(world).expect("narrator footer spawned").1;
-    assert!(footer.0.contains(FRAME_NARRATOR_NAME));
-    assert!(footer.0.contains(FRAME_NARRATOR_ID));
+    assert_eq!(footer.0, "Narrator Fallback: Aha - Calibre Narrator");
+    assert!(footer.0.is_ascii(), "narrator footer must be pure ASCII");
+    assert!(
+        !footer.0.contains(FRAME_NARRATOR_ID),
+        "raw narrator fallback UUID must not be exposed in player-facing footer"
+    );
+    assert!(
+        !footer.0.contains(FRAME_NARRATOR_NAME),
+        "non-ASCII FRAME_NARRATOR_NAME must be scrubbed from player-facing footer"
+    );
 }
 
 #[test]

@@ -82,7 +82,7 @@ fn qa_hub_buttons_open_all_five_mode_overlays() {
             "Divergent Universe Roguelike & PvPvE Raccoon Betrayal",
         ),
         (DesktopHubTab::Tutorial, "5-Chapter Guided Arena Tutorial"),
-        (DesktopHubTab::Glossary, "Offline 99-Mechanic Glossary"),
+        (DesktopHubTab::Glossary, "Offline 104-Mechanic Glossary"),
         (
             DesktopHubTab::PerfHud,
             "Desktop Performance Profiler & WCAG AAA Accessibility HUD",

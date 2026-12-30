@@ -1300,9 +1300,9 @@ pub const fn kinetic_ghost_placement(role: KineticPanelRole) -> KineticGhostPlac
         KineticPanelRole::MainMenuShell => KineticGhostPlacement {
             left_px: Some(12.0),
             right_px: None,
-            top_px: Some(-4.0),
+            top_px: Some(6.0),
             bottom_px: None,
-            offset_px: [12.0, -4.0],
+            offset_px: [12.0, 2.0],
             font_size_px: 42.0,
             max_opacity: 0.16,
         },
@@ -1327,9 +1327,9 @@ pub const fn kinetic_ghost_placement(role: KineticPanelRole) -> KineticGhostPlac
         _ => KineticGhostPlacement {
             left_px: Some(12.0),
             right_px: None,
-            top_px: Some(-4.0),
+            top_px: Some(6.0),
             bottom_px: None,
-            offset_px: [12.0, -4.0],
+            offset_px: [12.0, 2.0],
             font_size_px: 22.0,
             max_opacity: 0.16,
         },
@@ -1920,7 +1920,7 @@ mod ghost_watermark_tests {
         let menu = kinetic_ghost_placement(KineticPanelRole::MainMenuShell);
         assert_eq!(menu.left_px, Some(12.0));
         assert_eq!(menu.right_px, None);
-        assert_eq!(menu.top_px, Some(-4.0));
+        assert_eq!(menu.top_px, Some(6.0));
         assert_eq!(menu.bottom_px, None);
         assert_eq!(menu.font_size_px, 42.0);
 

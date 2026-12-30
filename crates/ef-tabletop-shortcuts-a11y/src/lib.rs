@@ -444,11 +444,14 @@ impl BindingMap {
         );
         let _ = bindings.insert(
             ShortcutAction::ToggleAutoPass,
-            KeyChord::with_modifiers(KeyCode::Space, MOD_SHIFT),
+            KeyChord::plain(KeyCode::KeyA),
         );
         let _ = bindings.insert(ShortcutAction::Undo, KeyChord::plain(KeyCode::KeyZ));
         let _ = bindings.insert(ShortcutAction::TapAllMana, KeyChord::plain(KeyCode::KeyM));
-        let _ = bindings.insert(ShortcutAction::AttackAll, KeyChord::plain(KeyCode::KeyA));
+        let _ = bindings.insert(
+            ShortcutAction::AttackAll,
+            KeyChord::with_modifiers(KeyCode::KeyA, MOD_SHIFT),
+        );
         let _ = bindings.insert(
             ShortcutAction::ConfirmTargets,
             KeyChord::plain(KeyCode::Enter),
@@ -1486,8 +1489,12 @@ mod tests {
             Some(KeyChord::plain(KeyCode::KeyM))
         );
         assert_eq!(
-            map.chord_for(ShortcutAction::AttackAll),
+            map.chord_for(ShortcutAction::ToggleAutoPass),
             Some(KeyChord::plain(KeyCode::KeyA))
+        );
+        assert_eq!(
+            map.chord_for(ShortcutAction::AttackAll),
+            Some(KeyChord::with_modifiers(KeyCode::KeyA, MOD_SHIFT))
         );
         assert_eq!(
             map.chord_for(ShortcutAction::ConfirmTargets),
@@ -1505,6 +1512,28 @@ mod tests {
     #[test]
     fn default_arena_bindings_have_zero_conflicts() {
         let map = BindingMap::default_arena();
+        assert!(map.detect_conflicts().is_empty());
+    }
+
+    #[test]
+    fn autopass_and_attack_all_bindings_match_hud_contract_without_conflict() {
+        let map = BindingMap::default_arena();
+        assert_eq!(
+            map.chord_for(ShortcutAction::ToggleAutoPass),
+            Some(KeyChord::plain(KeyCode::KeyA))
+        );
+        assert_eq!(
+            map.chord_for(ShortcutAction::AttackAll),
+            Some(KeyChord::with_modifiers(KeyCode::KeyA, MOD_SHIFT))
+        );
+        assert_eq!(
+            map.action_for_chord(KeyChord::plain(KeyCode::KeyA)),
+            Some(ShortcutAction::ToggleAutoPass)
+        );
+        assert_eq!(
+            map.action_for_chord(KeyChord::with_modifiers(KeyCode::KeyA, MOD_SHIFT)),
+            Some(ShortcutAction::AttackAll)
+        );
         assert!(map.detect_conflicts().is_empty());
     }
 

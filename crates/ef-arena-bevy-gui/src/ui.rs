@@ -108,6 +108,7 @@ pub(crate) const COLOR_AMBER: Color = Color::srgb(0.96, 0.62, 0.04);
 pub(crate) const COLOR_TEAL: Color = Color::srgb(0.18, 0.83, 0.75);
 pub(crate) const COLOR_SAPPHIRE: Color = Color::srgb(0.22, 0.74, 0.97);
 pub(crate) const COLOR_CRIMSON: Color = Color::srgb(0.86, 0.15, 0.15);
+pub(crate) const COLOR_BANNED_TEXT: Color = Color::srgb(0.98, 0.48, 0.48);
 pub(crate) const COLOR_TEXT: Color = Color::srgb(0.93, 0.95, 0.98);
 pub(crate) const COLOR_TEXT_MUTED: Color = Color::srgb(0.62, 0.68, 0.78);
 pub(crate) const COLOR_BORDER_MUTED: Color = Color::srgb(0.24, 0.29, 0.38);
@@ -1307,17 +1308,36 @@ pub fn setup_arena_ui_root(mut commands: Commands) {
     ));
 }
 
-/// Handles `Space`, `Esc`, `F2`, `F6`, and `Ctrl` hotkeys cleanly.
+/// Handles `Space`, `A`, `Esc`, `F2`, `F6`, and `Ctrl` hotkeys cleanly.
 pub fn arena_handle_keyboard_shortcuts(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut session: ResMut<ArenaGuiSessionResource>,
     mut ux: ResMut<ArenaClientUxResource>,
+    mut suite: Option<ResMut<ArenaFullSuiteResource>>,
+    mut g126: Option<ResMut<G126LiveSettingsAutopassState>>,
 ) {
     let Some(keys) = keys else {
         return;
     };
     if keys.just_pressed(KeyCode::Space) {
         session.queue_input(ArenaUiInput::PressSpace);
+    }
+    if keys.just_pressed(KeyCode::KeyA)
+        && session.gui.screen == ArenaScreen::LiveTabletop
+        && !session.lobby_browser_open
+        && !ux.blocker_order.open
+        && !ux.zone_drawer.open
+        && !ux.lobby_browser.create_modal_open
+        && ux.lobby_browser.password_prompt.is_none()
+        && let Some(suite) = suite.as_deref_mut()
+    {
+        let next_on = suite.toggle_auto_pass_when_no_legal_moves(session.local_seat);
+        if let Some(g126) = g126.as_deref_mut() {
+            g126.flags.autopass_enabled = next_on;
+            g126.evaluate_all_seats();
+            let _ = g126.recompute_digest();
+        }
+        session.ui_revision = session.ui_revision.saturating_add(1);
     }
     if keys.just_pressed(KeyCode::F2) {
         let actions = ux.apply(ClientUxInput::PressF2AutoPassStack);
@@ -8084,7 +8104,7 @@ fn spawn_deckbuilder(
                 spawn_label(legend, "Legend:", 10.0, COLOR_TEXT_MUTED);
                 for (label, color) in [
                     ("[LEGAL]", COLOR_EMERALD),
-                    ("[BANNED]", COLOR_CRIMSON),
+                    ("[BANNED]", COLOR_BANNED_TEXT),
                     ("[RULE-0]", COLOR_AMBER),
                     ("[STARTERS SAFE]", COLOR_TEAL),
                     ("Foil: Standard / Prismatic / Flawless", COLOR_GOLD),
@@ -8646,7 +8666,7 @@ fn spawn_deckbuilder(
                     for card in visible_rows {
                         let badge_color = match card.badge_tone {
                             ef_arena_deckbuilder_ui::BadgeTone::Green => COLOR_EMERALD,
-                            ef_arena_deckbuilder_ui::BadgeTone::Red => COLOR_CRIMSON,
+                            ef_arena_deckbuilder_ui::BadgeTone::Red => COLOR_BANNED_TEXT,
                             ef_arena_deckbuilder_ui::BadgeTone::Amber => COLOR_AMBER,
                             ef_arena_deckbuilder_ui::BadgeTone::Teal => COLOR_TEAL,
                         };
