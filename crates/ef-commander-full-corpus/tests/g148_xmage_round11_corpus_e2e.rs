@@ -30,7 +30,7 @@ public class Round11PrecisionTest extends CardTestPlayerBase {
 
     @Test
     public void testUnknownWithNameIsNotTruncatedToFirstWord() {
-        addCard(Zone.BATTLEFIELD, playerA, "One with the Stars", 1);
+        addCard(Zone.BATTLEFIELD, playerA, "One with the Fictional Stars", 1);
         execute();
     }
 
@@ -70,7 +70,7 @@ public class Round11PrecisionTest extends CardTestPlayerBase {
         .map(|e| e.name.as_str())
         .collect();
     assert!(
-        missing_names.contains(&"One with the Stars"),
+        missing_names.contains(&"One with the Fictional Stars"),
         "expected full name preserved, got {missing_names:?}"
     );
     assert!(

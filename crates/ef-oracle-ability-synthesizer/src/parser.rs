@@ -357,10 +357,14 @@ fn parse_modal_header(line: &str) -> Option<(u8, u8, bool)> {
         Some((3, 3, allow_repeat))
     } else if lower.starts_with("choose four") {
         Some((4, 4, allow_repeat))
-    } else if lower.starts_with("choose up to two") {
-        Some((0, 2, allow_repeat))
     } else if lower.starts_with("choose up to three") {
         Some((0, 3, allow_repeat))
+    } else if lower.starts_with("choose up to two") {
+        Some((0, 2, allow_repeat))
+    } else if lower.starts_with("choose up to one") {
+        Some((0, 1, allow_repeat))
+    } else if lower.starts_with("choose two or more") {
+        Some((2, u8::MAX, allow_repeat))
     } else {
         None
     }
@@ -488,7 +492,7 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         TriggerEvent::Upkeep
     } else if cond_lower.contains("beginning of") && cond_lower.contains("end step") {
         TriggerEvent::EndStep
-    } else if cond_lower.contains("casts") && cond_lower.contains("spell") {
+    } else if cond_lower.contains("casts ") || cond_lower.contains("you cast ") {
         TriggerEvent::CastSpell
     } else if cond_lower.contains("draw") && cond_lower.contains("card") {
         TriggerEvent::DrawCard
@@ -668,8 +672,9 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     if let Some(rest) = strip_prefix_ci(trimmed, "hexproof from ") {
         return Some(KeywordAbility::HexproofFrom(rest.trim().to_owned()));
     }
-    if let Some(rest) =
-        strip_prefix_ci(trimmed, "ward\u{2014}").or_else(|| strip_prefix_ci(trimmed, "ward "))
+    if let Some(rest) = strip_prefix_ci(trimmed, "ward\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "ward - "))
+        .or_else(|| strip_prefix_ci(trimmed, "ward "))
     {
         return Some(KeywordAbility::Ward(rest.trim().to_owned()));
     }
@@ -692,8 +697,9 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     if let Some(rest) = strip_prefix_ci(trimmed, "kicker ") {
         return Some(KeywordAbility::Kicker(rest.trim().to_owned()));
     }
-    if let Some(rest) = strip_prefix_ci(trimmed, "flashback ")
-        .or_else(|| strip_prefix_ci(trimmed, "flashback\u{2014}"))
+    if let Some(rest) = strip_prefix_ci(trimmed, "flashback\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "flashback - "))
+        .or_else(|| strip_prefix_ci(trimmed, "flashback "))
     {
         return Some(KeywordAbility::Flashback(rest.trim().to_owned()));
     }
@@ -710,10 +716,27 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
     if let Some(rest) = strip_prefix_ci(trimmed, "affinity for ") {
         return Some(KeywordAbility::AffinityFor(rest.trim().to_owned()));
     }
-    if let Some(rest) =
-        strip_prefix_ci(trimmed, "cycling ").or_else(|| strip_prefix_ci(trimmed, "cycling\u{2014}"))
+    if let Some(rest) = strip_prefix_ci(trimmed, "cycling\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "cycling - "))
+        .or_else(|| strip_prefix_ci(trimmed, "cycling "))
     {
         return Some(KeywordAbility::Cycling(rest.trim().to_owned()));
+    }
+    for landcycle_prefix in [
+        "basic landcycling ",
+        "plainscycling ",
+        "islandcycling ",
+        "swampcycling ",
+        "mountaincycling ",
+        "forestcycling ",
+        "landcycling ",
+    ] {
+        if let Some(rest) = strip_prefix_ci(trimmed, landcycle_prefix) {
+            return Some(KeywordAbility::Cycling(format!(
+                "{landcycle_prefix}{}",
+                rest.trim()
+            )));
+        }
     }
     if let Some(rest) = strip_prefix_ci(trimmed, "unearth ") {
         return Some(KeywordAbility::Unearth(rest.trim().to_owned()));
@@ -807,13 +830,13 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
         out.push(ReplacementEffectIr::EntersTapped);
     }
 
-    if let Some(pos) = lower
-        .find("enters the battlefield with ")
-        .or_else(|| lower.find("enters with "))
+    if (lower.contains("enters the battlefield with ") || lower.contains("enters with "))
+        && lower.contains("counter")
     {
-        let start = if lower[pos..].starts_with("enters the battlefield with ") {
+        let start = if let Some(pos) = lower.find("enters the battlefield with ") {
             pos + "enters the battlefield with ".len()
         } else {
+            let pos = lower.find("enters with ").unwrap_or(0);
             pos + "enters with ".len()
         };
         let tail = &line[start..];
@@ -828,6 +851,19 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
         out.push(ReplacementEffectIr::EntersWithCounters {
             count,
             counter_type,
+        });
+    }
+
+    if lower.contains("enters the battlefield as a copy of ")
+        || lower.contains("enter the battlefield as a copy of ")
+        || lower.contains("enters as a copy of ")
+        || lower.contains("enter as a copy of ")
+        || lower.contains("enters tapped as a copy of ")
+        || lower.contains("enter tapped as a copy of ")
+    {
+        out.push(ReplacementEffectIr::WouldReplace {
+            condition: "enters as a copy".to_owned(),
+            replacement: line.to_owned(),
         });
     }
 
