@@ -22,6 +22,7 @@ pub mod g159_mutate_copy_mana_combat;
 pub mod g160_suspect_dfc_tokens_evasion;
 pub mod g161_planeswalkers_triggers_mana_crew;
 pub mod g162_battles_storm_evasion_turns;
+pub mod g163_monarch_emblems_companion_kicker;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -118,6 +119,14 @@ pub use g162_battles_storm_evasion_turns::{
     StormOutcome, SuspendHasteOutcome, TurnSpellCastTracker, WaveJCombatCreature,
     activate_ninjutsu, can_block_wave_j_evasion, check_battle_permanent_assertion,
     evaluate_bushido_bonus, evaluate_flanking_triggers, resolve_cascade, tick_suspend_with_haste,
+};
+pub use g163_monarch_emblems_companion_kicker::{
+    AdditionalCostChoice, AdditionalCostError, AdditionalCostResolution, AdditionalCostSpec,
+    COMPANION_SPECIAL_ACTION_COST, CompanionError, CompanionLocation, CompanionSideboardState,
+    CrownDepartureOutcome, CrownTransferOutcome, EmblemWipeSurvivalOutcome, GoadAttackRequirement,
+    Layer6Layer7Trace, MultiplayerPoliticsState, PairedCommanderSession,
+    evaluate_layer6_layer7_ordered, fire_emblem_triggers, grant_wave_k_emblem,
+    resolve_additional_costs, survive_board_wipe_with_emblems,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
