@@ -39,8 +39,11 @@ pub use ir::{
 };
 pub use live_batch_executor::{
     ExecSeat, LiveBatchExecReport, LiveExecBucket, LiveExecIrOp, LiveExecMismatch,
-    LiveExecRankEntry, LiveExecTestResult, execute_corpus_dir, execute_java_sources,
-    execute_single_java_test, execute_single_java_test_with_consts, render_live_exec_markdown,
+    LiveExecRankEntry, LiveExecTestResult, OracleHydration, build_oracle_hydration_map,
+    builtin_catalog_card_count, execute_corpus_dir, execute_corpus_dir_with_hydration,
+    execute_java_sources, execute_java_sources_with_hydration, execute_single_java_test,
+    execute_single_java_test_with_consts, execute_single_java_test_with_hydration,
+    render_live_exec_markdown,
 };
 pub use log_turn_order_and_action_bounds::{
     DEFAULT_ACTIONS_PER_TURN_CAP, DEFAULT_LOG_TURN_CAP, LogActionAccounting, LogActionOutcome,

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,8 +24,8 @@ use std::sync::OnceLock;
 
 use ef_mtg_corpus::fnv1a_64;
 use ef_mtg_oracle::{
-    CardBlueprint, CardType, EffectNode, IrExecutionContext, IrExecutionEvent, IrTargetRef,
-    TapRequirement, execute_oracle_text_ir, full_builtin_card_registry,
+    CardBlueprint, CardType, CompiledOracleCard, EffectNode, IrExecutionContext, IrExecutionEvent,
+    IrTargetRef, TapRequirement, execute_oracle_text_ir, full_builtin_card_registry,
 };
 use ef_mtg_rules::combat::{
     CombatDefenderTarget, CommanderStatus, ExtendedCombatKeywords, ExtendedCombatProfile,
@@ -1008,10 +1009,588 @@ const STAPLE_CARDS: &[StapleCardSpec] = &[
         keywords: &[],
         is_instant_or_sorcery: true,
     },
+    // Top-frequency compact catalog cards hydrated with clean-room rules text & keywords (G156.1).
+    StapleCardSpec {
+        name: "disfigure",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Target creature gets -2/-2 until end of turn.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "terror",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Destroy target nonartifact, nonblack creature. It can't be regenerated.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "boomerang",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Return target permanent to its owner's hand.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "ephemerate",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Exile target creature you control, then return it to the battlefield under its owner's control.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "consider",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Look at the top card of your library. You may put that card into your graveyard. Draw a card.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "battlegrowth",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Put a +1/+1 counter on target creature.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "chaplain's blessing",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "You gain 5 life.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "stoke the flames",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Stoke the Flames deals 4 damage to any target.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "heartflame slash",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Heartflame Slash deals 3 damage to target creature.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "redcap melee",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Redcap Melee deals 4 damage to target creature or planeswalker.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "stomp",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Damage can't be prevented this turn. Stomp deals 2 damage to any target.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "psionic blast",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Psionic Blast deals 4 damage to any target and 2 damage to you.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "scar",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Put a -1/-1 counter on target creature.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "raven's crime",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Target player discards a card.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "tome scour",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Target player mills five cards.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "glimpse the unthinkable",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Target player mills ten cards.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "zombify",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Return target creature card from your graveyard to the battlefield.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "ice",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Tap target permanent. Draw a card.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "fire",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Fire deals 2 damage divided as you choose among one or two targets.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "blur",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Exile target creature you control, then return it to the battlefield under its owner's control. Draw a card.",
+        keywords: &[],
+        is_instant_or_sorcery: true,
+    },
+    StapleCardSpec {
+        name: "mind stone",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "{T}: Add {C}.",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "hanweir battlements",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "{T}: Add {C}.",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "skyline cascade",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Skyline Cascade enters tapped. {T}: Add {U}.",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "snapcaster mage",
+        is_creature: true,
+        power: 2,
+        toughness: 1,
+        oracle_text: "Flash",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "gonti, lord of luxury",
+        is_creature: true,
+        power: 2,
+        toughness: 3,
+        oracle_text: "Deathtouch",
+        keywords: &[KeywordAbility::Deathtouch],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "ambush viper",
+        is_creature: true,
+        power: 2,
+        toughness: 1,
+        oracle_text: "Flash. Deathtouch",
+        keywords: &[KeywordAbility::Deathtouch],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "colossal dreadmaw",
+        is_creature: true,
+        power: 6,
+        toughness: 6,
+        oracle_text: "Trample",
+        keywords: &[KeywordAbility::Trample],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "thalia, guardian of thraben",
+        is_creature: true,
+        power: 2,
+        toughness: 1,
+        oracle_text: "First strike",
+        keywords: &[KeywordAbility::FirstStrike],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "ancient bronze dragon",
+        is_creature: true,
+        power: 7,
+        toughness: 7,
+        oracle_text: "Flying",
+        keywords: &[KeywordAbility::Flying],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "mulldrifter",
+        is_creature: true,
+        power: 2,
+        toughness: 2,
+        oracle_text: "Flying",
+        keywords: &[KeywordAbility::Flying],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "kitesail corsair",
+        is_creature: true,
+        power: 2,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "thraben inspector",
+        is_creature: true,
+        power: 1,
+        toughness: 2,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "soul warden",
+        is_creature: true,
+        power: 1,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "myr enforcer",
+        is_creature: true,
+        power: 4,
+        toughness: 4,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "alpha myr",
+        is_creature: true,
+        power: 2,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "bear cub",
+        is_creature: true,
+        power: 2,
+        toughness: 2,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "bonecrusher giant",
+        is_creature: true,
+        power: 4,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "delver of secrets",
+        is_creature: true,
+        power: 1,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "hanweir garrison",
+        is_creature: true,
+        power: 2,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "krovikan vampire",
+        is_creature: true,
+        power: 3,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "sejiri merfolk",
+        is_creature: true,
+        power: 2,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "putrid imp",
+        is_creature: true,
+        power: 1,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "stitcher's supplier",
+        is_creature: true,
+        power: 1,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "rotcrown ghoul",
+        is_creature: true,
+        power: 3,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "juggernaut",
+        is_creature: true,
+        power: 5,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "painter's servant",
+        is_creature: true,
+        power: 1,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "rowan, scion of war",
+        is_creature: true,
+        power: 4,
+        toughness: 2,
+        oracle_text: "Menace",
+        keywords: &[KeywordAbility::Menace],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "sea-dasher octopus",
+        is_creature: true,
+        power: 2,
+        toughness: 2,
+        oracle_text: "Flash",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "asylum visitor",
+        is_creature: true,
+        power: 3,
+        toughness: 1,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "jhoira, weatherlight captain",
+        is_creature: true,
+        power: 3,
+        toughness: 3,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "karador, ghost chieftain",
+        is_creature: true,
+        power: 3,
+        toughness: 4,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "phantasmal image",
+        is_creature: true,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "spark double",
+        is_creature: true,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "indominus rex, alpha",
+        is_creature: true,
+        power: 6,
+        toughness: 6,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "isochron scepter",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "maskwood nexus",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "animate dead",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Enchant creature card in a graveyard",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "control magic",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Enchant creature",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "holy strength",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "Enchant creature",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "rest in peace",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "bitterblossom",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "fervor",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "omniscience",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
+    StapleCardSpec {
+        name: "upwelling",
+        is_creature: false,
+        power: 0,
+        toughness: 0,
+        oracle_text: "",
+        keywords: &[],
+        is_instant_or_sorcery: false,
+    },
 ];
 
 /// Unified resolved card definition merging the full built-in `ef-mtg-cards` catalog
 /// with the local minimal staple fallback table.
+#[derive(Clone)]
 struct ResolvedCardSpec {
     card_types: BTreeSet<CardType>,
     power: i32,
@@ -1332,6 +1911,27 @@ fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
                 let _ = map.insert(key, fallback);
             }
         }
+        // Recompute unconditional ETB-tapped and mana production after additive backfill.
+        for spec in map.values_mut() {
+            spec.enters_tapped = is_unconditional_etb_tapped(spec.is_land(), &spec.oracle_text);
+            if spec.mana_produced == 0 && !spec.oracle_text.is_empty() {
+                let norm = spec.oracle_text.to_ascii_lowercase();
+                if norm.contains("{t}: add") {
+                    spec.mana_produced = 1;
+                    for (tok, col) in [
+                        ("{w}", Color::White),
+                        ("{u}", Color::Blue),
+                        ("{b}", Color::Black),
+                        ("{r}", Color::Red),
+                        ("{g}", Color::Green),
+                    ] {
+                        if norm.contains(tok) && !spec.produced_colors.contains(&col) {
+                            spec.produced_colors.push(col);
+                        }
+                    }
+                }
+            }
+        }
         map
     })
 }
@@ -1342,9 +1942,160 @@ pub fn builtin_catalog_card_count() -> usize {
     builtin_card_index().len()
 }
 
+/// Optional runtime card metadata overlay hydrated from offline MTGJSON `AtomicCards` JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OracleHydration {
+    pub oracle_text: String,
+    pub keywords: Vec<String>,
+    pub subtypes: Vec<String>,
+}
+
+fn extract_subtypes_from_type_line(type_line: &str) -> Vec<String> {
+    let tail = type_line
+        .split_once('\u{2014}')
+        .or_else(|| type_line.split_once(" - "))
+        .map_or("", |(_, rhs)| rhs);
+    tail.split_whitespace()
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Converts compiled offline `AtomicCards` entries into a deterministic lowercase-keyed
+/// [`OracleHydration`] map for runtime overlay during live batch execution.
+#[must_use]
+pub fn build_oracle_hydration_map(
+    cards: &[CompiledOracleCard],
+) -> BTreeMap<String, OracleHydration> {
+    let mut map = BTreeMap::new();
+    for entry in cards {
+        let mut keywords = Vec::new();
+        let mut subtypes = Vec::new();
+        for face in &entry.card.faces {
+            for kw in &face.keywords {
+                if !keywords.contains(kw) {
+                    keywords.push(kw.clone());
+                }
+            }
+            if let Some(stl) = &face.structured_type_line {
+                for st in &stl.subtypes {
+                    let up = st.trim().to_ascii_uppercase();
+                    if !up.is_empty() && !subtypes.contains(&up) {
+                        subtypes.push(up);
+                    }
+                }
+            } else {
+                for st in extract_subtypes_from_type_line(&face.type_line) {
+                    if !subtypes.contains(&st) {
+                        subtypes.push(st);
+                    }
+                }
+            }
+        }
+        let full_key = entry.card.name.trim().to_ascii_lowercase();
+        let _ = map.insert(
+            full_key,
+            OracleHydration {
+                oracle_text: entry.card.combined_oracle_text(),
+                keywords,
+                subtypes,
+            },
+        );
+        if entry.card.faces.len() > 1 {
+            for face in &entry.card.faces {
+                let face_key = face.name.trim().to_ascii_lowercase();
+                if face_key.is_empty() {
+                    continue;
+                }
+                let f_subtypes = face.structured_type_line.as_ref().map_or_else(
+                    || extract_subtypes_from_type_line(&face.type_line),
+                    |stl| {
+                        stl.subtypes
+                            .iter()
+                            .map(|s| s.trim().to_ascii_uppercase())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    },
+                );
+                let _ = map.entry(face_key).or_insert_with(|| OracleHydration {
+                    oracle_text: face.oracle_text.clone(),
+                    keywords: face.keywords.clone(),
+                    subtypes: f_subtypes,
+                });
+            }
+        }
+    }
+    map
+}
+
+fn apply_oracle_hydration(base: &ResolvedCardSpec, h: &OracleHydration) -> ResolvedCardSpec {
+    let mut out = base.clone();
+    if !h.oracle_text.trim().is_empty() {
+        out.oracle_text = h.oracle_text.clone();
+        out.enters_tapped = is_unconditional_etb_tapped(out.is_land(), &out.oracle_text);
+        if out.mana_produced == 0 {
+            let norm = out.oracle_text.to_ascii_lowercase();
+            if norm.contains("{t}: add") {
+                out.mana_produced = 1;
+                for (tok, col) in [
+                    ("{w}", Color::White),
+                    ("{u}", Color::Blue),
+                    ("{b}", Color::Black),
+                    ("{r}", Color::Red),
+                    ("{g}", Color::Green),
+                ] {
+                    if norm.contains(tok) && !out.produced_colors.contains(&col) {
+                        out.produced_colors.push(col);
+                    }
+                }
+            }
+        }
+    }
+    for kw_str in &h.keywords {
+        let key = normalize_keyword_key(kw_str);
+        if !key.is_empty() {
+            let _ = out.keyword_names.insert(key.clone());
+        }
+        if let Some(kw) = keyword_from_name(kw_str)
+            && !out.keywords.contains(&kw)
+        {
+            out.keywords.push(kw);
+        }
+        if key == "doublestrike" {
+            out.ext_keywords = out
+                .ext_keywords
+                .union(ExtendedCombatKeywords::DOUBLE_STRIKE);
+        } else if key == "indestructible" {
+            out.ext_keywords = out
+                .ext_keywords
+                .union(ExtendedCombatKeywords::INDESTRUCTIBLE);
+        }
+    }
+    for st in &h.subtypes {
+        let up = st.trim().to_ascii_uppercase();
+        if !up.is_empty() {
+            let _ = out.subtypes.insert(up);
+        }
+    }
+    out
+}
+
 fn lookup_card(name: &str) -> Option<&'static ResolvedCardSpec> {
     let norm = strip_card_tag(name).trim().to_ascii_lowercase();
     builtin_card_index().get(&norm)
+}
+
+fn lookup_card_hydrated(
+    name: &str,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> Option<Cow<'static, ResolvedCardSpec>> {
+    let norm = strip_card_tag(name).trim().to_ascii_lowercase();
+    let base = builtin_card_index().get(&norm)?;
+    if let Some(h) = hydration.get(&norm) {
+        Some(Cow::Owned(apply_oracle_hydration(base, h)))
+    } else {
+        Some(Cow::Borrowed(base))
+    }
 }
 
 fn card_mana_value(name: &str) -> Option<u32> {
@@ -1695,6 +2446,8 @@ fn card_has_card_type(name: &str, card_type: &str) -> Option<bool> {
         "INSTANT" => spec.card_types.contains(&CardType::Instant),
         "SORCERY" => spec.card_types.contains(&CardType::Sorcery),
         "ENCHANTMENT" => spec.card_types.contains(&CardType::Enchantment),
+        "PLANESWALKER" => spec.card_types.contains(&CardType::Planeswalker),
+        "BATTLE" => spec.card_types.contains(&CardType::Battle),
         _ => return None,
     };
     Some(matched)
@@ -1739,17 +2492,33 @@ fn staple_subtypes_for(norm_name: &str) -> &'static [&'static str] {
         "maritime guard" => &["MERFOLK", "SOLDIER"],
         "nessian asp" => &["SNAKE"],
         "igneous cur" => &["ELEMENTAL", "DOG"],
+        "snapcaster mage" | "delver of secrets" | "rowan, scion of war" => &["HUMAN", "WIZARD"],
+        "gonti, lord of luxury" => &["AETHERBORN", "ROGUE"],
+        "ambush viper" => &["SNAKE"],
+        "colossal dreadmaw" => &["DINOSAUR"],
+        "thalia, guardian of thraben" | "hanweir garrison" => &["HUMAN", "SOLDIER"],
+        "thraben inspector" => &["HUMAN", "SOLDIER"],
+        "soul warden" => &["HUMAN", "CLERIC"],
+        "kitesail corsair" => &["HUMAN", "PIRATE"],
+        "sejiri merfolk" => &["MERFOLK", "SOLDIER"],
+        "ancient bronze dragon" => &["ELDER", "DRAGON"],
+        "mulldrifter" => &["ELEMENTAL"],
+        "myr enforcer" | "alpha myr" => &["MYR"],
+        "bear cub" => &["BEAR"],
+        "bonecrusher giant" => &["GIANT"],
+        "krovikan vampire" => &["VAMPIRE"],
+        "asylum visitor" => &["VAMPIRE", "WIZARD"],
+        "putrid imp" => &["ZOMBIE", "IMP"],
+        "stitcher's supplier" | "rotcrown ghoul" => &["ZOMBIE"],
+        "juggernaut" => &["JUGGERNAUT"],
+        "painter's servant" => &["SCARECROW"],
+        "sea-dasher octopus" => &["OCTOPUS"],
+        "jhoira, weatherlight captain" => &["HUMAN", "ARTIFICER"],
+        "karador, ghost chieftain" => &["CENTAUR", "SPIRIT"],
+        "phantasmal image" | "spark double" => &["ILLUSION"],
+        "indominus rex, alpha" => &["DINOSAUR", "MUTANT"],
         _ => &[],
     }
-}
-
-fn card_has_subtype(name: &str, subtype: &str) -> Option<bool> {
-    let spec = lookup_card(name)?;
-    let norm_sub = subtype
-        .trim()
-        .trim_start_matches("SubType.")
-        .to_ascii_uppercase();
-    Some(spec.subtypes.contains(&norm_sub))
 }
 
 fn parse_bool(raw: &str) -> Option<bool> {
@@ -3186,6 +3955,28 @@ pub fn execute_single_java_test_with_consts(
     body: &str,
     class_consts: &BTreeMap<String, String>,
 ) -> LiveExecTestResult {
+    let empty = BTreeMap::new();
+    execute_single_java_test_with_hydration(
+        file_label,
+        test_id,
+        base_class,
+        body,
+        class_consts,
+        &empty,
+    )
+}
+
+/// Parses and executes a single Java test method body with class constants and optional
+/// runtime MTGJSON [`OracleHydration`] metadata overlays.
+#[must_use]
+pub fn execute_single_java_test_with_hydration(
+    file_label: &str,
+    test_id: &str,
+    base_class: &str,
+    body: &str,
+    class_consts: &BTreeMap<String, String>,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> LiveExecTestResult {
     let ops = match parse_method_to_ir(body, class_consts) {
         Ok(list) => list,
         Err(reason) => return unsupported_result(file_label, test_id, reason, 0),
@@ -3312,21 +4103,22 @@ pub fn execute_single_java_test_with_consts(
                 } else {
                     Some(pid)
                 };
-                let spec = lookup_card(card_name);
+                let spec = lookup_card_hydrated(card_name, hydration);
                 for _ in 0..*count {
                     let oid = ObjectId(next_oid);
                     next_oid = next_oid.saturating_add(1);
                     let _ = obj_names.insert(oid, card_name.clone());
                     let _ = obj_owners.insert(oid, pid);
-                    if let Some(s) = spec {
+                    if let Some(s) = spec.as_deref() {
                         let _ = obj_keywords.insert(oid, s.keywords.iter().copied().collect());
                         let _ = obj_keyword_names.insert(oid, s.keyword_names.clone());
                         let _ = obj_ext_keywords.insert(oid, s.ext_keywords);
                     }
                     ensure_zone(&mut state, *zone, owner_opt).push_top(oid);
                     if *zone == ZoneKind::Battlefield {
-                        let (is_c, pow, tough) =
-                            spec.map_or((false, 0, 0), |s| (s.is_creature(), s.power, s.toughness));
+                        let (is_c, pow, tough) = spec
+                            .as_deref()
+                            .map_or((false, 0, 0), |s| (s.is_creature(), s.power, s.toughness));
                         let _ = state.permanents.insert(
                             oid,
                             PermanentState {
@@ -3362,7 +4154,7 @@ pub fn execute_single_java_test_with_consts(
                 target_card,
                 ..
             } => {
-                let Some(spec) = lookup_card(card_name) else {
+                let Some(spec) = lookup_card_hydrated(card_name, hydration) else {
                     let norm_base = strip_card_tag(card_name).trim().to_ascii_lowercase();
                     let tag = if known_corpus_cards().contains(&norm_base) {
                         format!("unmodeled_known_card:{norm_base}")
@@ -3690,14 +4482,14 @@ pub fn execute_single_java_test_with_consts(
                             .is_some_and(|nm| nm.to_ascii_lowercase() == norm)
                     })
                 });
-                let land_spec = lookup_card(card_name);
+                let land_spec = lookup_card_hydrated(card_name, hydration);
                 let oid = if let Some(existing) = from_hand {
                     if let Some(h) = state.zones.get_mut(&hand_id) {
                         let _ = h.remove(existing);
                     }
                     existing
                 } else if is_basic_or_mana_land(card_name)
-                    || land_spec.is_some_and(ResolvedCardSpec::is_land)
+                    || land_spec.as_deref().is_some_and(ResolvedCardSpec::is_land)
                 {
                     let id = ObjectId(next_oid);
                     next_oid = next_oid.saturating_add(1);
@@ -3715,7 +4507,7 @@ pub fn execute_single_java_test_with_consts(
                         ops_executed,
                     );
                 };
-                if let Some(s) = land_spec {
+                if let Some(s) = land_spec.as_deref() {
                     let _ = obj_keywords.insert(oid, s.keywords.iter().copied().collect());
                     let _ = obj_keyword_names.insert(oid, s.keyword_names.clone());
                     let _ = obj_ext_keywords.insert(oid, s.ext_keywords);
@@ -3728,7 +4520,7 @@ pub fn execute_single_java_test_with_consts(
                         card_def_id: CardDefId::new(card_name),
                         controller: pid,
                         owner: pid,
-                        tapped_state: if land_spec.is_some_and(|s| s.enters_tapped) {
+                        tapped_state: if land_spec.as_deref().is_some_and(|s| s.enters_tapped) {
                             TapState::Tapped
                         } else {
                             TapState::Untapped
@@ -4179,7 +4971,13 @@ pub fn execute_single_java_test_with_consts(
                 subtype,
                 expected,
             } => {
-                let Some(actual) = card_has_subtype(card_name, subtype) else {
+                let Some(actual) = lookup_card_hydrated(card_name, hydration).map(|spec| {
+                    let norm_sub = subtype
+                        .trim()
+                        .trim_start_matches("SubType.")
+                        .to_ascii_uppercase();
+                    spec.subtypes.contains(&norm_sub)
+                }) else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -4558,6 +5356,18 @@ pub fn execute_java_sources(
     sources: &[(String, String)],
     limit: Option<usize>,
 ) -> LiveBatchExecReport {
+    let empty = BTreeMap::new();
+    execute_java_sources_with_hydration(sources, limit, &empty)
+}
+
+/// Executes all `@Test` methods across `(file_label, java_source)` with optional runtime
+/// MTGJSON [`OracleHydration`] metadata overlays.
+#[must_use]
+pub fn execute_java_sources_with_hydration(
+    sources: &[(String, String)],
+    limit: Option<usize>,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> LiveBatchExecReport {
     let mut bucket_counts: BTreeMap<String, usize> = BTreeMap::new();
     for b in [
         LiveExecBucket::Pass,
@@ -4582,12 +5392,13 @@ pub fn execute_java_sources(
                 break 'outer;
             }
             let test_id = format!("{}::{}", case.class_name, case.method_name);
-            let res = execute_single_java_test_with_consts(
+            let res = execute_single_java_test_with_hydration(
                 label,
                 &test_id,
                 &case.base_class,
                 &case.body,
                 &class_consts,
+                hydration,
             );
             tests_executed += 1;
             *bucket_counts
@@ -4665,6 +5476,17 @@ pub fn execute_corpus_dir(
     dir: &Path,
     limit: Option<usize>,
 ) -> Result<LiveBatchExecReport, XmageOracleError> {
+    let empty = BTreeMap::new();
+    execute_corpus_dir_with_hydration(dir, limit, &empty)
+}
+
+/// Scans `dir` recursively for `.java` test files and executes them with optional runtime
+/// MTGJSON [`OracleHydration`] metadata overlays.
+pub fn execute_corpus_dir_with_hydration(
+    dir: &Path,
+    limit: Option<usize>,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> Result<LiveBatchExecReport, XmageOracleError> {
     let mut files = Vec::new();
     collect_java_files(dir, dir, &mut files)?;
     files.sort();
@@ -4679,7 +5501,9 @@ pub fn execute_corpus_dir(
             sources.push((label, text));
         }
     }
-    Ok(execute_java_sources(&sources, limit))
+    Ok(execute_java_sources_with_hydration(
+        &sources, limit, hydration,
+    ))
 }
 
 /// Renders a concise Markdown report for [`LiveBatchExecReport`].

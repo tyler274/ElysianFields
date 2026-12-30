@@ -5,15 +5,20 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ef_xmage_log_oracle::{execute_corpus_dir, render_live_exec_markdown};
+use ef_mtg_oracle::ingest_atomic_cards_json;
+use ef_xmage_log_oracle::{
+    build_oracle_hydration_map, execute_corpus_dir_with_hydration, render_live_exec_markdown,
+};
 
 fn main() -> ExitCode {
     let mut mage_tests_dir: Option<PathBuf> = env::var_os("EF_MAGE_TESTS_DIR").map(PathBuf::from);
+    let mut atomic_cards_path: Option<PathBuf> = None;
     let mut out_json: Option<PathBuf> = None;
     let mut out_md: Option<PathBuf> = None;
     let mut limit: Option<usize> = None;
@@ -22,6 +27,7 @@ fn main() -> ExitCode {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--mage-tests-dir" => mage_tests_dir = args.next().map(PathBuf::from),
+            "--atomic-cards" => atomic_cards_path = args.next().map(PathBuf::from),
             "--out-json" => out_json = args.next().map(PathBuf::from),
             "--out-md" => out_md = args.next().map(PathBuf::from),
             "--limit" => {
@@ -49,7 +55,27 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
-    let report = match execute_corpus_dir(&dir, limit) {
+    let hydration = if let Some(path) = atomic_cards_path {
+        let raw = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("failed to read --atomic-cards file: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let compiled = match ingest_atomic_cards_json(&raw) {
+            Ok(c) => c,
+            Err(err) => {
+                eprintln!("failed to parse --atomic-cards JSON: {err}");
+                return ExitCode::FAILURE;
+            }
+        };
+        build_oracle_hydration_map(&compiled)
+    } else {
+        BTreeMap::new()
+    };
+
+    let report = match execute_corpus_dir_with_hydration(&dir, limit, &hydration) {
         Ok(r) => r,
         Err(err) => {
             eprintln!("live batch execution failed: {err}");
