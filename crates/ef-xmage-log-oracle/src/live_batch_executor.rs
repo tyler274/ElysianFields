@@ -208,6 +208,27 @@ pub enum LiveExecIrOp {
         counter_type: String,
         expected: u32,
     },
+    /// `assertTappedCount([player,] cardName, expectedTapped, expectedCount)`
+    AssertTappedCount {
+        player: Option<ExecSeat>,
+        card_name: String,
+        expected_tapped: bool,
+        expected_count: usize,
+    },
+    /// `assertAbility(player, cardName, abilityExpr, expected)`
+    AssertAbility {
+        player: ExecSeat,
+        card_name: String,
+        ability_expr: String,
+        expected: bool,
+    },
+    /// `assertType([player,] cardName, cardType, expected)`
+    AssertType {
+        player: Option<ExecSeat>,
+        card_name: String,
+        card_type: String,
+        expected: bool,
+    },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -1120,29 +1141,128 @@ fn strip_java_string(raw: &str) -> Option<String> {
 }
 
 fn parse_simple_int(raw: &str) -> Option<i32> {
-    let t = raw.trim();
-    if let Ok(v) = t.parse::<i32>() {
-        return Some(v);
+    let empty = BTreeMap::new();
+    eval_int_expr(raw, &empty)
+}
+
+/// Evaluates simple deterministic integer expressions with `+`, `-`, `*`, and
+/// optional `int` variable references (e.g., `20 - 2 - 2`, `startLife - 3`).
+fn eval_int_expr(raw: &str, vars: &BTreeMap<String, i32>) -> Option<i32> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
     }
-    if let Some((lhs, rhs)) = t.split_once('+') {
-        return Some(
-            lhs.trim()
-                .parse::<i32>()
-                .ok()?
-                .saturating_add(rhs.trim().parse::<i32>().ok()?),
-        );
+    let s = s
+        .strip_prefix('(')
+        .and_then(|r| r.strip_suffix(')'))
+        .map_or(s, str::trim);
+
+    // Split top-level `+`/`-` terms (left-to-right).
+    let mut terms: Vec<(i32, &str)> = Vec::new();
+    let bytes = s.as_bytes();
+    let mut start = 0usize;
+    let mut sign = 1i32;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if (b == b'+' || b == b'-') && i > start && !s[start..i].trim().is_empty() {
+            terms.push((sign, s[start..i].trim()));
+            sign = if b == b'-' { -1 } else { 1 };
+            start = i + 1;
+        }
+        i += 1;
     }
-    if let Some((lhs, rhs)) = t.split_once('-')
-        && !lhs.trim().is_empty()
-    {
-        return Some(
-            lhs.trim()
-                .parse::<i32>()
-                .ok()?
-                .saturating_sub(rhs.trim().parse::<i32>().ok()?),
-        );
+    let tail = s[start..].trim();
+    if tail.is_empty() {
+        return None;
     }
-    None
+    terms.push((sign, tail));
+
+    let mut total = 0i32;
+    for (sgn, term) in terms {
+        let mut prod = 1i32;
+        for factor in term.split('*') {
+            let f = factor.trim();
+            let val = if let Ok(n) = f.parse::<i32>() {
+                n
+            } else {
+                *vars.get(f)?
+            };
+            prod = prod.saturating_mul(val);
+        }
+        total = total.saturating_add(prod.saturating_mul(sgn));
+    }
+    Some(total)
+}
+
+fn parse_keyword_ability_expr(raw: &str) -> Option<KeywordAbility> {
+    let norm = raw.trim();
+    let key = norm
+        .strip_suffix(".getInstance()")
+        .unwrap_or(norm)
+        .rsplit('.')
+        .next()
+        .unwrap_or(norm);
+    match key {
+        "FlyingAbility" => Some(KeywordAbility::Flying),
+        "ReachAbility" => Some(KeywordAbility::Reach),
+        "FirstStrikeAbility" => Some(KeywordAbility::FirstStrike),
+        "TrampleAbility" => Some(KeywordAbility::Trample),
+        "DeathtouchAbility" => Some(KeywordAbility::Deathtouch),
+        "LifelinkAbility" => Some(KeywordAbility::Lifelink),
+        "VigilanceAbility" => Some(KeywordAbility::Vigilance),
+        "HasteAbility" => Some(KeywordAbility::Haste),
+        "DefenderAbility" => Some(KeywordAbility::Defender),
+        "MenaceAbility" => Some(KeywordAbility::Menace),
+        _ => None,
+    }
+}
+
+fn staple_has_card_type(name: &str, card_type: &str) -> Option<bool> {
+    let spec = lookup_staple(name)?;
+    let norm_ty = card_type
+        .trim()
+        .trim_start_matches("CardType.")
+        .to_ascii_uppercase();
+    let norm_name = strip_card_tag(name).trim().to_ascii_lowercase();
+    let is_land = is_basic_or_mana_land(&norm_name);
+    let is_artifact = matches!(
+        norm_name.as_str(),
+        "memnite"
+            | "ornithopter"
+            | "sol ring"
+            | "arcane signet"
+            | "anvilwrought raptor"
+            | "darksteel myr"
+    );
+    let is_instant = matches!(
+        norm_name.as_str(),
+        "lightning bolt"
+            | "shock"
+            | "giant growth"
+            | "healing salve"
+            | "murder"
+            | "doom blade"
+            | "ancestral recall"
+            | "swords to plowshares"
+            | "path to exile"
+            | "unsummon"
+            | "dark ritual"
+    );
+    let is_sorcery = matches!(
+        norm_name.as_str(),
+        "flame slash" | "wrath of god" | "day of judgment" | "damnation" | "divination"
+    );
+    let matched = match norm_ty.as_str() {
+        "CREATURE" => spec.is_creature,
+        "LAND" => is_land,
+        "ARTIFACT" => is_artifact,
+        "INSTANT" => is_instant,
+        "SORCERY" => is_sorcery,
+        "ENCHANTMENT" => false,
+        _ => return None,
+    };
+    Some(matched)
 }
 
 fn parse_bool(raw: &str) -> Option<bool> {
@@ -1290,6 +1410,7 @@ fn parse_method_to_ir(
 ) -> Result<Vec<LiveExecIrOp>, String> {
     let mut ops = Vec::new();
     let mut string_vars: BTreeMap<String, String> = class_consts.clone();
+    let mut int_vars: BTreeMap<String, i32> = BTreeMap::new();
 
     for raw in strip_line_comments(body) {
         let stmt = raw.trim();
@@ -1305,6 +1426,18 @@ fn parse_method_to_ir(
             continue;
         }
         let no_semi = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+
+        // Local integer variable aliases (`int startLife = 20;`).
+        if let Some(rest) = no_semi
+            .strip_prefix("final ")
+            .unwrap_or(no_semi)
+            .strip_prefix("int ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && let Some(val) = eval_int_expr(rhs, &int_vars)
+        {
+            int_vars.insert(lhs.trim().to_owned(), val);
+            continue;
+        }
 
         // String variable aliases (`String name = "Lightning Bolt";`).
         if let Some(rest) = no_semi
@@ -1520,7 +1653,7 @@ fn parse_method_to_ir(
                 }
                 let player =
                     ExecSeat::parse(&args[0]).ok_or_else(|| "bad_player:assertLife".to_owned())?;
-                let expected = parse_simple_int(&args[1])
+                let expected = eval_int_expr(&args[1], &int_vars)
                     .ok_or_else(|| "dynamic_int:assertLife".to_owned())?;
                 ops.push(LiveExecIrOp::AssertLife { player, expected });
             }
@@ -1662,15 +1795,25 @@ fn parse_method_to_ir(
                     });
                 }
                 2 => {
-                    let card_name = resolve_arg_str(&args[0], &string_vars)
-                        .ok_or_else(|| "dynamic_card:assertExileCount".to_owned())?;
-                    let expected = parse_simple_int(&args[1])
-                        .ok_or_else(|| "dynamic_int:assertExileCount".to_owned())?;
-                    ops.push(LiveExecIrOp::AssertExileCount {
-                        player: None,
-                        card_name: Some(card_name),
-                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
-                    });
+                    if let Some(player) = ExecSeat::parse(&args[0]) {
+                        let expected = eval_int_expr(&args[1], &int_vars)
+                            .ok_or_else(|| "dynamic_int:assertExileCount".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: Some(player),
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                    } else {
+                        let card_name = resolve_arg_str(&args[0], &string_vars)
+                            .ok_or_else(|| "dynamic_card:assertExileCount".to_owned())?;
+                        let expected = eval_int_expr(&args[1], &int_vars)
+                            .ok_or_else(|| "dynamic_int:assertExileCount".to_owned())?;
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: None,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                    }
                 }
                 3 => {
                     let player = ExecSeat::parse(&args[0])
@@ -1789,42 +1932,151 @@ fn parse_method_to_ir(
                 n => return Err(format!("bad_arity:playLand/{n}")),
             },
             "activateManaAbility" => {
-                if args.len() != 4 {
+                if args.len() != 4 && args.len() != 5 {
                     return Err(format!("bad_arity:activateManaAbility/{}", args.len()));
                 }
-                let turn_i = parse_simple_int(&args[0])
+                let turn_i = eval_int_expr(&args[0], &int_vars)
                     .ok_or_else(|| "dynamic_turn:activateManaAbility".to_owned())?;
                 let player = ExecSeat::parse(&args[2])
                     .ok_or_else(|| "bad_player:activateManaAbility".to_owned())?;
                 let ability_text = resolve_arg_str(&args[3], &string_vars)
                     .ok_or_else(|| "dynamic_ability:activateManaAbility".to_owned())?;
-                ops.push(LiveExecIrOp::ActivateManaAbility {
-                    turn: u32::try_from(turn_i.max(1)).unwrap_or(1),
-                    phase: args[1].trim().to_owned(),
-                    player,
-                    ability_text,
-                });
-            }
-            "checkPlayableAbility" => {
-                if args.len() != 5 {
-                    return Err(format!("bad_arity:checkPlayableAbility/{}", args.len()));
+                let repeat = if args.len() == 5 {
+                    eval_int_expr(&args[4], &int_vars)
+                        .ok_or_else(|| "dynamic_int:activateManaAbility".to_owned())?
+                        .clamp(1, 64)
+                } else {
+                    1
+                };
+                for _ in 0..repeat {
+                    ops.push(LiveExecIrOp::ActivateManaAbility {
+                        turn: u32::try_from(turn_i.max(1)).unwrap_or(1),
+                        phase: args[1].trim().to_owned(),
+                        player,
+                        ability_text: ability_text.clone(),
+                    });
                 }
-                let turn_i = parse_simple_int(&args[0])
-                    .ok_or_else(|| "dynamic_turn:checkPlayableAbility".to_owned())?;
-                let player = ExecSeat::parse(&args[2])
-                    .ok_or_else(|| "bad_player:checkPlayableAbility".to_owned())?;
-                let ability_text = resolve_arg_str(&args[3], &string_vars)
-                    .ok_or_else(|| "dynamic_ability:checkPlayableAbility".to_owned())?;
-                let expected = parse_bool(&args[4])
-                    .ok_or_else(|| "dynamic_bool:checkPlayableAbility".to_owned())?;
-                ops.push(LiveExecIrOp::CheckPlayableAbility {
-                    turn: u32::try_from(turn_i.max(1)).unwrap_or(1),
-                    phase: args[1].trim().to_owned(),
+            }
+            "checkPlayableAbility" => match args.len() {
+                5 => {
+                    let turn_i = eval_int_expr(&args[0], &int_vars)
+                        .ok_or_else(|| "dynamic_turn:checkPlayableAbility".to_owned())?;
+                    let player = ExecSeat::parse(&args[2])
+                        .ok_or_else(|| "bad_player:checkPlayableAbility".to_owned())?;
+                    let ability_text = resolve_arg_str(&args[3], &string_vars)
+                        .ok_or_else(|| "dynamic_ability:checkPlayableAbility".to_owned())?;
+                    let expected = parse_bool(&args[4])
+                        .ok_or_else(|| "dynamic_bool:checkPlayableAbility".to_owned())?;
+                    ops.push(LiveExecIrOp::CheckPlayableAbility {
+                        turn: u32::try_from(turn_i.max(1)).unwrap_or(1),
+                        phase: args[1].trim().to_owned(),
+                        player,
+                        ability_text,
+                        expected,
+                    });
+                }
+                6 => {
+                    // 6-arg overload: checkPlayableAbility(desc, turn, phase, player, abilityText, expected)
+                    let turn_i = eval_int_expr(&args[1], &int_vars)
+                        .ok_or_else(|| "dynamic_turn:checkPlayableAbility".to_owned())?;
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkPlayableAbility".to_owned())?;
+                    let ability_text = resolve_arg_str(&args[4], &string_vars)
+                        .ok_or_else(|| "dynamic_ability:checkPlayableAbility".to_owned())?;
+                    let expected = parse_bool(&args[5])
+                        .ok_or_else(|| "dynamic_bool:checkPlayableAbility".to_owned())?;
+                    ops.push(LiveExecIrOp::CheckPlayableAbility {
+                        turn: u32::try_from(turn_i.max(1)).unwrap_or(1),
+                        phase: args[2].trim().to_owned(),
+                        player,
+                        ability_text,
+                        expected,
+                    });
+                }
+                n => return Err(format!("bad_arity:checkPlayableAbility/{n}")),
+            },
+            "assertTappedCount" => match args.len() {
+                3 => {
+                    let card_name = resolve_arg_str(&args[0], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertTappedCount".to_owned())?;
+                    let expected_tapped = parse_bool(&args[1])
+                        .ok_or_else(|| "dynamic_bool:assertTappedCount".to_owned())?;
+                    let expected_count = eval_int_expr(&args[2], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertTappedCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertTappedCount {
+                        player: None,
+                        card_name,
+                        expected_tapped,
+                        expected_count: usize::try_from(expected_count.max(0)).unwrap_or(0),
+                    });
+                }
+                4 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertTappedCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertTappedCount".to_owned())?;
+                    let expected_tapped = parse_bool(&args[2])
+                        .ok_or_else(|| "dynamic_bool:assertTappedCount".to_owned())?;
+                    let expected_count = eval_int_expr(&args[3], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertTappedCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertTappedCount {
+                        player: Some(player),
+                        card_name,
+                        expected_tapped,
+                        expected_count: usize::try_from(expected_count.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:assertTappedCount/{n}")),
+            },
+            "assertAbility" => {
+                if args.len() != 4 {
+                    return Err(format!("bad_arity:assertAbility/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertAbility".to_owned())?;
+                let card_name = resolve_arg_str(&args[1], &string_vars)
+                    .ok_or_else(|| "dynamic_card:assertAbility".to_owned())?;
+                let ability_expr = args[2].trim().to_owned();
+                let expected =
+                    parse_bool(&args[3]).ok_or_else(|| "dynamic_bool:assertAbility".to_owned())?;
+                ops.push(LiveExecIrOp::AssertAbility {
                     player,
-                    ability_text,
+                    card_name,
+                    ability_expr,
                     expected,
                 });
             }
+            "assertType" => match args.len() {
+                3 => {
+                    let card_name = resolve_arg_str(&args[0], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertType".to_owned())?;
+                    let card_type = args[1].trim().to_owned();
+                    let expected =
+                        parse_bool(&args[2]).ok_or_else(|| "dynamic_bool:assertType".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertType {
+                        player: None,
+                        card_name,
+                        card_type,
+                        expected,
+                    });
+                }
+                4 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertType".to_owned())?;
+                    let card_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertType".to_owned())?;
+                    let card_type = args[2].trim().to_owned();
+                    let expected =
+                        parse_bool(&args[3]).ok_or_else(|| "dynamic_bool:assertType".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertType {
+                        player: Some(player),
+                        card_name,
+                        card_type,
+                        expected,
+                    });
+                }
+                n => return Err(format!("bad_arity:assertType/{n}")),
+            },
             "assertCounterCount" => match args.len() {
                 3 => {
                     let card_name = resolve_arg_str(&args[0], &string_vars)
@@ -1999,6 +2251,9 @@ pub fn execute_single_java_test_with_consts(
                 | LiveExecIrOp::AssertTapped { .. }
                 | LiveExecIrOp::AssertExileCount { .. }
                 | LiveExecIrOp::AssertCounterCount { .. }
+                | LiveExecIrOp::AssertTappedCount { .. }
+                | LiveExecIrOp::AssertAbility { .. }
+                | LiveExecIrOp::AssertType { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
         )
     });
@@ -2622,6 +2877,112 @@ pub fn execute_single_java_test_with_consts(
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
                         kind: "assertCounterCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertTappedCount {
+                player,
+                card_name,
+                expected_tapped,
+                expected_count,
+            } => {
+                assertions_checked += 1;
+                let norm = card_name.to_ascii_lowercase();
+                let actual = state
+                    .permanents
+                    .values()
+                    .filter(|p| {
+                        p.card_def_id.as_str().to_ascii_lowercase() == norm
+                            && player.is_none_or(|s| p.controller == s.to_player_id())
+                            && (p.tapped_state == TapState::Tapped) == *expected_tapped
+                    })
+                    .count();
+                if actual != *expected_count && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertTappedCount".to_owned(),
+                        expected: expected_count.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertAbility {
+                player,
+                card_name,
+                ability_expr,
+                expected,
+            } => {
+                let Some(kw) = parse_keyword_ability_expr(ability_expr) else {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!("unmodeled_ability_assert:{ability_expr}"),
+                        ops_executed,
+                    );
+                };
+                if lookup_staple(card_name).is_none() {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "unknown_card_stats:{}",
+                            strip_card_tag(card_name).to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                }
+                assertions_checked += 1;
+                let actual = find_perm_by_name(&state, player.to_player_id(), card_name)
+                    .is_some_and(|oid| obj_keywords.get(&oid).is_some_and(|kws| kws.contains(&kw)));
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertAbility".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertType {
+                player,
+                card_name,
+                card_type,
+                expected,
+            } => {
+                let Some(actual) = staple_has_card_type(card_name, card_type) else {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "unknown_card_type:{}",
+                            strip_card_tag(card_name).to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                };
+                let norm = card_name.to_ascii_lowercase();
+                let on_bf = state.permanents.values().any(|p| {
+                    p.card_def_id.as_str().to_ascii_lowercase() == norm
+                        && player.is_none_or(|s| p.controller == s.to_player_id())
+                });
+                if !on_bf {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "missing_permanent:{}",
+                            strip_card_tag(card_name).to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                }
+                assertions_checked += 1;
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertType".to_owned(),
                         expected: expected.to_string(),
                         actual: actual.to_string(),
                     });
