@@ -1307,17 +1307,36 @@ pub fn setup_arena_ui_root(mut commands: Commands) {
     ));
 }
 
-/// Handles `Space`, `Esc`, `F2`, `F6`, and `Ctrl` hotkeys cleanly.
+/// Handles `Space`, `A`, `Esc`, `F2`, `F6`, and `Ctrl` hotkeys cleanly.
 pub fn arena_handle_keyboard_shortcuts(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut session: ResMut<ArenaGuiSessionResource>,
     mut ux: ResMut<ArenaClientUxResource>,
+    mut suite: Option<ResMut<ArenaFullSuiteResource>>,
+    mut g126: Option<ResMut<G126LiveSettingsAutopassState>>,
 ) {
     let Some(keys) = keys else {
         return;
     };
     if keys.just_pressed(KeyCode::Space) {
         session.queue_input(ArenaUiInput::PressSpace);
+    }
+    if keys.just_pressed(KeyCode::KeyA)
+        && session.gui.screen == ArenaScreen::LiveTabletop
+        && !session.lobby_browser_open
+        && !ux.blocker_order.open
+        && !ux.zone_drawer.open
+        && !ux.lobby_browser.create_modal_open
+        && ux.lobby_browser.password_prompt.is_none()
+        && let Some(suite) = suite.as_deref_mut()
+    {
+        let next_on = suite.toggle_auto_pass_when_no_legal_moves(session.local_seat);
+        if let Some(g126) = g126.as_deref_mut() {
+            g126.flags.autopass_enabled = next_on;
+            g126.evaluate_all_seats();
+            let _ = g126.recompute_digest();
+        }
+        session.ui_revision = session.ui_revision.saturating_add(1);
     }
     if keys.just_pressed(KeyCode::F2) {
         let actions = ux.apply(ClientUxInput::PressF2AutoPassStack);
