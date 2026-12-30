@@ -882,6 +882,26 @@ pub enum ArenaButtonAction {
     InspectCard(u64),
     /// Select a legal target while in [`TargetMode::Selecting`].
     SelectTarget(u64),
+    /// Stage an attacker assignment against an opponent seat during Declare Attackers.
+    AssignAttacker {
+        /// Object ID of the attacking creature.
+        attacker_id: u64,
+        /// Zero-based defending opponent seat.
+        defender_seat: u8,
+    },
+    /// Clear a staged attacker assignment.
+    ClearAttacker(u64),
+    /// Stage a blocker assignment against an incoming attacker during Declare Blockers.
+    AssignBlocker {
+        /// Object ID of the blocking creature.
+        blocker_id: u64,
+        /// Object ID of the incoming attacking creature.
+        attacker_id: u64,
+    },
+    /// Clear a staged blocker assignment.
+    ClearBlocker(u64),
+    /// Stage all legal attackers against the specified defending opponent seat.
+    AttackAllTarget(u8),
     /// Expand or collapse a grouped token cluster badge.
     ToggleTokenCluster(String),
     /// Toggle a phase stop pill (`UPK`..`END`).
@@ -1572,6 +1592,43 @@ pub fn arena_handle_button_interactions(
             ArenaButtonAction::SelectTarget(target_id) => ArenaUiInput::SelectTarget {
                 target_id: *target_id,
             },
+            ArenaButtonAction::AssignAttacker {
+                attacker_id,
+                defender_seat,
+            } => ArenaUiInput::AssignAttacker {
+                attacker_id: *attacker_id,
+                defender_seat: *defender_seat,
+            },
+            ArenaButtonAction::ClearAttacker(attacker_id) => ArenaUiInput::UnassignAttacker {
+                attacker_id: *attacker_id,
+            },
+            ArenaButtonAction::AssignBlocker {
+                blocker_id,
+                attacker_id,
+            } => ArenaUiInput::AssignBlocker {
+                blocker_id: *blocker_id,
+                attacker_id: *attacker_id,
+            },
+            ArenaButtonAction::ClearBlocker(blocker_id) => ArenaUiInput::UnassignBlocker {
+                blocker_id: *blocker_id,
+            },
+            ArenaButtonAction::AttackAllTarget(defender_seat) => {
+                if let Some(table) = session.gui.table.as_ref()
+                    && table.combat_mode == CombatStepMode::DeclareAttackers
+                {
+                    let attacker_ids = table.legal_attacker_ids.clone();
+                    let count = attacker_ids.len() as u32;
+                    for attacker_id in attacker_ids {
+                        session.queue_input(ArenaUiInput::AssignAttacker {
+                            attacker_id,
+                            defender_seat: *defender_seat,
+                        });
+                    }
+                    polish.cue_attack(count * 4, false);
+                    session.ui_revision = session.ui_revision.saturating_add(1);
+                }
+                continue;
+            }
             ArenaButtonAction::ToggleTokenCluster(cluster_id) => ArenaUiInput::ToggleTokenCluster {
                 cluster_id: cluster_id.clone(),
             },
@@ -2315,6 +2372,30 @@ pub fn arena_handle_button_interactions(
                 continue;
             }
             ArenaButtonAction::PolishCombatAttackAll => {
+                if let Some(table) = session.gui.table.as_ref()
+                    && table.combat_mode == CombatStepMode::DeclareAttackers
+                    && let Some(defender) = table
+                        .opponents
+                        .iter()
+                        .find(|o| o.life > 0 && !o.turn_state.is_eliminated())
+                        .map(|o| o.seat)
+                {
+                    let attacker_ids = table.legal_attacker_ids.clone();
+                    let count = attacker_ids.len();
+                    for attacker_id in attacker_ids {
+                        session.queue_input(ArenaUiInput::AssignAttacker {
+                            attacker_id,
+                            defender_seat: defender,
+                        });
+                    }
+                    polish.cue_attack(count as u32 * 4, false);
+                    polish.polish_status_message = Some(format!(
+                        "Staged {count} attackers at P{}",
+                        u16::from(defender) + 1
+                    ));
+                    session.ui_revision = session.ui_revision.saturating_add(1);
+                    continue;
+                }
                 let attacked = polish.combat.attack_all_legal(session.local_seat, 1);
                 polish.cue_attack(attacked.len() as u32 * 4, false);
                 polish.polish_status_message =
@@ -2323,6 +2404,42 @@ pub fn arena_handle_button_interactions(
                 continue;
             }
             ArenaButtonAction::PolishCombatAutoBlock => {
+                if let Some(table) = session.gui.table.as_ref()
+                    && table.combat_mode == CombatStepMode::DeclareBlockers
+                {
+                    let incoming: Vec<u64> = session
+                        .last_snapshot
+                        .as_ref()
+                        .map(|snap| {
+                            snap.combat
+                                .attackers
+                                .iter()
+                                .filter(|a| {
+                                    crate::adapter::seat_u8(a.defender) == session.local_seat
+                                })
+                                .map(|a| a.attacker.0)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if !incoming.is_empty() {
+                        let blocker_ids = table.legal_blocker_ids.clone();
+                        let mut assigned = 0_usize;
+                        for (idx, blocker_id) in blocker_ids.into_iter().enumerate() {
+                            if let Some(&attacker_id) = incoming.get(idx) {
+                                session.queue_input(ArenaUiInput::AssignBlocker {
+                                    blocker_id,
+                                    attacker_id,
+                                });
+                                assigned += 1;
+                            }
+                        }
+                        polish.cue_attack(2, false);
+                        polish.polish_status_message =
+                            Some(format!("Auto-assigned {assigned} blockers"));
+                        session.ui_revision = session.ui_revision.saturating_add(1);
+                        continue;
+                    }
+                }
                 let blocks = polish.combat.auto_block_optimal(1);
                 polish.cue_attack(2, false);
                 polish.polish_status_message =
@@ -2331,6 +2448,16 @@ pub fn arena_handle_button_interactions(
                 continue;
             }
             ArenaButtonAction::PolishCombatClear => {
+                let staged_attackers: Vec<u64> =
+                    session.gui.attacker_assignments.keys().copied().collect();
+                let staged_blockers: Vec<u64> =
+                    session.gui.blocker_assignments.keys().copied().collect();
+                for attacker_id in staged_attackers {
+                    session.queue_input(ArenaUiInput::UnassignAttacker { attacker_id });
+                }
+                for blocker_id in staged_blockers {
+                    session.queue_input(ArenaUiInput::UnassignBlocker { blocker_id });
+                }
                 polish.combat.clear_all_assignments();
                 polish.polish_status_message = Some("Cleared combat assignments".to_owned());
                 session.ui_revision = session.ui_revision.saturating_add(1);
@@ -4981,6 +5108,261 @@ fn spawn_live_tabletop(
                             });
                     }
 
+                    // Compact Combat Attacker Strip (DeclareAttackers)
+                    if table.combat_mode == CombatStepMode::DeclareAttackers
+                        && !table.legal_attacker_ids.is_empty()
+                    {
+                        let living_opps: Vec<(u8, &str)> = table
+                            .opponents
+                            .iter()
+                            .filter(|o| o.life > 0 && !o.turn_state.is_eliminated())
+                            .map(|o| {
+                                let compass = match o.seat % 4 {
+                                    1 => "W",
+                                    2 => "N",
+                                    3 => "E",
+                                    _ => "S",
+                                };
+                                (o.seat, compass)
+                            })
+                            .collect();
+                        float_area
+                            .spawn((
+                                Node {
+                                    width: Val::Percent(100.0),
+                                    flex_direction: FlexDirection::Column,
+                                    padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+                                    row_gap: Val::Px(4.0),
+                                    border: UiRect::all(Val::Px(1.5)),
+                                    ..Default::default()
+                                },
+                                BackgroundColor(COLOR_GLASS_DRAWER),
+                                BorderColor::all(COLOR_AMBER),
+                            ))
+                            .with_children(|strip| {
+                                strip
+                                    .spawn(Node {
+                                        flex_direction: FlexDirection::Row,
+                                        flex_wrap: FlexWrap::Wrap,
+                                        align_items: AlignItems::Center,
+                                        column_gap: Val::Px(6.0),
+                                        row_gap: Val::Px(3.0),
+                                        ..Default::default()
+                                    })
+                                    .with_children(|hdr| {
+                                        spawn_label(hdr, "COMBAT ATTACKERS", 10.5, COLOR_AMBER);
+                                        for &(seat, _compass) in &living_opps {
+                                            spawn_button(
+                                                hdr,
+                                                format!("Attack All -> P{}", u16::from(seat) + 1),
+                                                ArenaButtonAction::AttackAllTarget(seat),
+                                                COLOR_AMBER,
+                                                COLOR_PANEL_ALT,
+                                            );
+                                        }
+                                        spawn_button(
+                                            hdr,
+                                            "CLR ALL",
+                                            ArenaButtonAction::PolishCombatClear,
+                                            COLOR_BORDER_MUTED,
+                                            COLOR_PANEL_ALT,
+                                        );
+                                    });
+                                for &attacker_id in &table.legal_attacker_ids {
+                                    let atk_name = table
+                                        .local_player
+                                        .battlefield
+                                        .iter()
+                                        .find(|c| c.object_id == attacker_id)
+                                        .map_or_else(
+                                            || format!("Creature #{attacker_id}"),
+                                            |c| c.name.clone(),
+                                        );
+                                    let assigned =
+                                        session.gui.attacker_assignments.get(&attacker_id).copied();
+                                    let status = assigned.map_or_else(String::new, |seat| {
+                                        format!(" [-> P{}]", u16::from(seat) + 1)
+                                    });
+                                    strip
+                                        .spawn(Node {
+                                            flex_direction: FlexDirection::Row,
+                                            flex_wrap: FlexWrap::Wrap,
+                                            align_items: AlignItems::Center,
+                                            column_gap: Val::Px(4.0),
+                                            row_gap: Val::Px(2.0),
+                                            ..Default::default()
+                                        })
+                                        .with_children(|row| {
+                                            spawn_label(
+                                                row,
+                                                format!("{atk_name}{status}"),
+                                                10.0,
+                                                COLOR_TEXT,
+                                            );
+                                            for &(seat, compass) in &living_opps {
+                                                let active = assigned == Some(seat);
+                                                spawn_button(
+                                                    row,
+                                                    format!(
+                                                        "ATK {compass}-P{}",
+                                                        u16::from(seat) + 1
+                                                    ),
+                                                    ArenaButtonAction::AssignAttacker {
+                                                        attacker_id,
+                                                        defender_seat: seat,
+                                                    },
+                                                    if active {
+                                                        COLOR_EMERALD
+                                                    } else {
+                                                        COLOR_AMBER
+                                                    },
+                                                    COLOR_CARD,
+                                                );
+                                            }
+                                            spawn_button(
+                                                row,
+                                                "CLR",
+                                                ArenaButtonAction::ClearAttacker(attacker_id),
+                                                COLOR_BORDER_MUTED,
+                                                COLOR_CARD,
+                                            );
+                                        });
+                                }
+                            });
+                    }
+
+                    // Compact Combat Blocker Strip (DeclareBlockers)
+                    if table.combat_mode == CombatStepMode::DeclareBlockers
+                        && !table.legal_blocker_ids.is_empty()
+                    {
+                        let incoming: Vec<(u64, String)> = session
+                            .last_snapshot
+                            .as_ref()
+                            .map(|snap| {
+                                snap.combat
+                                    .attackers
+                                    .iter()
+                                    .filter(|a| {
+                                        crate::adapter::seat_u8(a.defender) == session.local_seat
+                                    })
+                                    .map(|a| {
+                                        let id = a.attacker.0;
+                                        let name = table
+                                            .opponents
+                                            .iter()
+                                            .flat_map(|o| o.battlefield.iter())
+                                            .find(|c| c.object_id == id)
+                                            .map_or_else(
+                                                || format!("Atk#{id}"),
+                                                |c| c.name.chars().take(16).collect(),
+                                            );
+                                        (id, name)
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if !incoming.is_empty() {
+                            float_area
+                                .spawn((
+                                    Node {
+                                        width: Val::Percent(100.0),
+                                        flex_direction: FlexDirection::Column,
+                                        padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+                                        row_gap: Val::Px(4.0),
+                                        border: UiRect::all(Val::Px(1.5)),
+                                        ..Default::default()
+                                    },
+                                    BackgroundColor(COLOR_GLASS_DRAWER),
+                                    BorderColor::all(COLOR_SAPPHIRE),
+                                ))
+                                .with_children(|strip| {
+                                    strip
+                                        .spawn(Node {
+                                            flex_direction: FlexDirection::Row,
+                                            flex_wrap: FlexWrap::Wrap,
+                                            align_items: AlignItems::Center,
+                                            column_gap: Val::Px(6.0),
+                                            row_gap: Val::Px(3.0),
+                                            ..Default::default()
+                                        })
+                                        .with_children(|hdr| {
+                                            spawn_label(
+                                                hdr,
+                                                "COMBAT BLOCKERS",
+                                                10.5,
+                                                COLOR_SAPPHIRE,
+                                            );
+                                            spawn_button(
+                                                hdr,
+                                                "Auto-Block",
+                                                ArenaButtonAction::PolishCombatAutoBlock,
+                                                COLOR_SAPPHIRE,
+                                                COLOR_PANEL_ALT,
+                                            );
+                                            spawn_button(
+                                                hdr,
+                                                "CLR ALL",
+                                                ArenaButtonAction::PolishCombatClear,
+                                                COLOR_BORDER_MUTED,
+                                                COLOR_PANEL_ALT,
+                                            );
+                                        });
+                                    for &blocker_id in &table.legal_blocker_ids {
+                                        let blk_name = table
+                                            .local_player
+                                            .battlefield
+                                            .iter()
+                                            .find(|c| c.object_id == blocker_id)
+                                            .map_or_else(
+                                                || format!("Blocker #{blocker_id}"),
+                                                |c| c.name.clone(),
+                                            );
+                                        let assigned = session
+                                            .gui
+                                            .blocker_assignments
+                                            .get(&blocker_id)
+                                            .copied();
+                                        strip
+                                            .spawn(Node {
+                                                flex_direction: FlexDirection::Row,
+                                                flex_wrap: FlexWrap::Wrap,
+                                                align_items: AlignItems::Center,
+                                                column_gap: Val::Px(4.0),
+                                                row_gap: Val::Px(2.0),
+                                                ..Default::default()
+                                            })
+                                            .with_children(|row| {
+                                                spawn_label(row, blk_name, 10.0, COLOR_TEXT);
+                                                for (atk_id, atk_name) in &incoming {
+                                                    let active = assigned == Some(*atk_id);
+                                                    spawn_button(
+                                                        row,
+                                                        format!("BLK {atk_name}"),
+                                                        ArenaButtonAction::AssignBlocker {
+                                                            blocker_id,
+                                                            attacker_id: *atk_id,
+                                                        },
+                                                        if active {
+                                                            COLOR_EMERALD
+                                                        } else {
+                                                            COLOR_SAPPHIRE
+                                                        },
+                                                        COLOR_CARD,
+                                                    );
+                                                }
+                                                spawn_button(
+                                                    row,
+                                                    "CLR",
+                                                    ArenaButtonAction::ClearBlocker(blocker_id),
+                                                    COLOR_BORDER_MUTED,
+                                                    COLOR_CARD,
+                                                );
+                                            });
+                                    }
+                                });
+                        }
+                    }
+
                     // Active Target Mode Banner (Esc to cancel)
                     if let Some(ctx) = targeting_ctx {
                         float_area
@@ -5032,6 +5414,7 @@ fn spawn_live_tabletop(
                                 BorderColor::all(COLOR_AMBER),
                             ))
                             .with_children(|grid| {
+                                let mut emitted_ids = std::collections::BTreeSet::new();
                                 for perm in table
                                     .opponents
                                     .iter()
@@ -5039,7 +5422,44 @@ fn spawn_live_tabletop(
                                     .chain(table.local_player.battlefield.iter())
                                     .filter(|p| ctx.valid_target_ids.contains(&p.object_id))
                                 {
+                                    emitted_ids.insert(perm.object_id);
                                     spawn_mini_permanent(grid, perm, true);
+                                }
+                                for &target_id in &ctx.valid_target_ids {
+                                    if emitted_ids.contains(&target_id) {
+                                        continue;
+                                    }
+                                    let label =
+                                        if target_id == u64::from(table.local_player.seat) + 1 {
+                                            format!(
+                                                "TGT P{} {}",
+                                                u16::from(table.local_player.seat) + 1,
+                                                table.local_player.player_name
+                                            )
+                                        } else if let Some(opp) = table
+                                            .opponents
+                                            .iter()
+                                            .find(|o| u64::from(o.seat) + 1 == target_id)
+                                        {
+                                            format!(
+                                                "TGT P{} {}",
+                                                u16::from(opp.seat) + 1,
+                                                opp.player_name
+                                            )
+                                        } else if let Some(item) =
+                                            table.stack.iter().find(|s| s.stack_id == target_id)
+                                        {
+                                            format!("TGT STACK {}", item.label)
+                                        } else {
+                                            format!("TGT #{target_id}")
+                                        };
+                                    spawn_button(
+                                        grid,
+                                        label,
+                                        ArenaButtonAction::SelectTarget(target_id),
+                                        COLOR_AMBER,
+                                        COLOR_CARD,
+                                    );
                                 }
                             });
                     }
