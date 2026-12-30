@@ -24,6 +24,7 @@ pub mod g161_planeswalkers_triggers_mana_crew;
 pub mod g162_battles_storm_evasion_turns;
 pub mod g163_monarch_emblems_companion_kicker;
 pub mod g166_banding_splice_delirium_counters;
+pub mod g167_devotion_dredge_cycling_regen;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -139,6 +140,16 @@ pub use g166_banding_splice_delirium_counters::{
     apply_toxic_combat_damage, distribute_band_damage, evaluate_rampage_bonus,
     evaluate_zone_predicates, proliferate_subset, resolve_conspire, splice_onto_spell,
     validate_attacking_band, validate_blocking_band, validate_lure_blocks,
+};
+pub use g167_devotion_dredge_cycling_regen::{
+    AlternateHandError, BasicLandType, BlockerDamageSlot, ConniveOutcome, CyclingOutcome,
+    DamageAssignmentError, DashOutcome, DestructionCause, DredgeError, DredgeOutcome,
+    DurabilityState, ExploreOutcome, ForecastTracker, GraveyardBlitzKind, GraveyardBlitzState,
+    ManifestDreadOutcome, SurveilOutcome, SurvivalOutcome, TransmuteOutcome, activate_cycling,
+    activate_dash, activate_transmute, affinity_generic_cost, apply_dredge_draw_replacement,
+    converge_colors_spent, devotion_to, domain_count, evaluate_durability, resolve_connive,
+    resolve_explore, resolve_manifest_dread, resolve_surveil,
+    validate_multiblocker_damage_assignment,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
