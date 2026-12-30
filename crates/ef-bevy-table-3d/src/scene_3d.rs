@@ -37,7 +37,7 @@ use bevy::prelude::{
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::shape::{Cuboid, Cylinder, Plane3d};
 use ef_arena_table_ux::TacticalClarityMode;
-use ef_mtg_rules::{ObjectId, PlayerId};
+use ef_mtg_rules::ObjectId;
 use ef_procedural_card_art::{
     ArtSubjectKind, CardFaceRasterInput, CardLayoutMotif, EIGHT_HSR_PATHS, Rgba8Buffer,
     infer_layout_motif, render_card_foil_mr_rgba8, sanitize_ascii_badge_label,

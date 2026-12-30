@@ -33,7 +33,7 @@ use ef_bevy_table_3d::{
     SwarmClusterTransform, Table3dSceneConfig, Table3dZoneTowers, Tabletop3dCamera,
     commander_seat_zone_layout,
 };
-use ef_mtg_rules::{CardKind, Color as ManaColor, CommanderStatus, ObjectId, PlayerId};
+use ef_mtg_rules::{CardKind, Color as ManaColor, CommanderStatus, ObjectId};
 use ef_procedural_card_art::CardFaceRasterInput;
 
 /// Translucent dark glass backdrop used behind non-tabletop modal/menu screens.
