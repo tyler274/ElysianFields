@@ -929,7 +929,10 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
             condition: cond,
             replacement: repl,
         });
-    } else if lower.starts_with("prevent ") && lower.contains("damage") {
+    } else if (lower.starts_with("prevent ")
+        || (lower.contains("prevent all ") && lower.contains("damage")))
+        && lower.contains("damage")
+    {
         out.push(ReplacementEffectIr::PreventDamage {
             detail: line.to_owned(),
         });
@@ -973,6 +976,15 @@ fn extract_counter_type(text: &str) -> String {
         "page",
         "void",
         "wish",
+        "defense",
+        "pressure",
+        "study",
+        "coin",
+        "feather",
+        "filibuster",
+        "gold",
+        "music",
+        "omen",
     ] {
         if lower.contains(kind) {
             return kind.to_owned();
@@ -1106,10 +1118,17 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         }
         // Gain / Lose life
         if let Some(amount) = extract_life_change(&lower, "gain") {
-            effects.push(AtomicEffect::GainLife {
-                amount,
-                target: "you".to_owned(),
-            });
+            let target = if lower.contains("its controller gains") {
+                "its controller".to_owned()
+            } else if lower.contains("that player gains")
+                || lower.contains("target player gains")
+                || lower.contains("opponent gains")
+            {
+                infer_player_target(&lower)
+            } else {
+                "you".to_owned()
+            };
+            effects.push(AtomicEffect::GainLife { amount, target });
         }
         if let Some(amount) = extract_life_change(&lower, "lose") {
             effects.push(AtomicEffect::LoseLife {
@@ -1122,7 +1141,10 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(token_eff);
         }
         // Search library
-        if lower.contains("search your library") || lower.contains("search target player's library")
+        if lower.contains("search your library")
+            || lower.contains("search their library")
+            || lower.contains("search its controller's library")
+            || lower.contains("search target player's library")
         {
             let destination = if lower.contains("onto the battlefield") {
                 "battlefield"
@@ -1156,7 +1178,9 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(AtomicEffect::Surveil { count });
         }
         // Bounce to hand
-        if lower.contains("return target ") && lower.contains("to its owner's hand") {
+        if (lower.contains("return target ") || lower.contains("return up to "))
+            && (lower.contains("to its owner's hand") || lower.contains("to their owners' hands"))
+        {
             effects.push(AtomicEffect::BounceToHand {
                 target: extract_target_phrase(sentence, "return "),
             });
@@ -1179,12 +1203,20 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(pump);
         }
         // Tap / Untap
-        if lower.starts_with("tap all ") || lower.starts_with("tap target ") {
+        if lower.starts_with("tap all ")
+            || lower.starts_with("tap target ")
+            || lower.starts_with("tap up to ")
+            || lower.contains(", tap target ")
+        {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Tap,
                 target: extract_target_phrase(sentence, "tap "),
             });
-        } else if lower.starts_with("untap all ") || lower.starts_with("untap target ") {
+        } else if lower.starts_with("untap all ")
+            || lower.starts_with("untap target ")
+            || lower.starts_with("untap up to ")
+            || lower.contains(", untap target ")
+        {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Untap,
                 target: extract_target_phrase(sentence, "untap "),

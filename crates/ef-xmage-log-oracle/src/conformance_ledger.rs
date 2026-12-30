@@ -6424,8 +6424,8 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 /// - `g150_battle_blitz_plane`: `BlitzTracker` (`assertBlitzed`), `SpeedTracker` (`assertSpeed`),
 ///   `PlanarDeckState` (`addPlane`), `OrderedLibraryHarness` (`initLibrary`, `assertLibrary`),
 ///   `BatchedRollbackScope` (`rollbackAfterActionsStart`, `rollbackAfterActionsEnd`).
-///   Note: `BattleRegistry` exists in `ef-mtg-rules`, while `assertBattle` stays in
-///   `is_engine_mechanic_call` until wired into the live executor and G148 sentinels.
+///   Note: `BattleRegistry` is paired with Wave J `SiegeCoordinator` /
+///   `check_battle_permanent_assertion` (`assertBattle` promoted below).
 /// - `g151_apnap_and_choices`: `TargetChoiceQueue` / `choose_targets_on_activate`
 ///   (`run_PlayerChooseTarget_OnActivate`), `ResolveChoiceQueue` / `resolve_player_choice`
 ///   (`run_PlayerChoose_OnResolve`).
@@ -6466,7 +6466,25 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///   `addCards`, `attackSkip`, `blockSkip`, `checkPowerToughness`, `checkEmblemCount`,
 ///   `addCustomEffect_TargetExile`, `addCustomEffect_AllDestroy`, `prepareCommandersAndLands`,
 ///   `show`, `showStack`, `showAvailableMana`, `showAvailableAbilities`, `showAliases`,
-///   `printCards`. `assertBattle` remains honestly gated in `is_engine_mechanic_call`.
+///   `printCards`.
+/// - `g162_battles_storm_evasion_turns` (Wave J, PR #262):
+///   - Battles & Sieges (CR 310, CR 702.164): `SiegeCoordinator`, `BattleSbaOutcome`,
+///     `ProtectorReassignOutcome`, `check_battle_permanent_assertion`, `BattleRegistry`,
+///     `BattleState` (`assertBattle`).
+///   - Storm, Cascade, Suspend, Rebound & Miracle (CR 702.40/85/62/88/94):
+///     `TurnSpellCastTracker`, `resolve_cascade`, `tick_suspend_with_haste`, `ReboundTracker`,
+///     `MiracleTracker`.
+///   - Ninjutsu, Flanking, Shadow, Horsemanship & Bushido (CR 702.49/25/28/31/45):
+///     `WaveJCombatCreature`, `activate_ninjutsu`, `can_block_wave_j_evasion`,
+///     `evaluate_flanking_triggers`, `evaluate_bushido_bonus`.
+///   - Extra Turns, Turn Skipping, Rule of Law & Prevention Shields (CR 500.7/614.10/615):
+///     `ExtraTurnScheduler`, `RuleOfLawTracker`, `PreventionShieldLedger`.
+/// - Combined existing-core + Wave F/G/J assertions/helpers: `setupTestMutateFlicker` /
+///   `setupTestMutateSlowFlicker` (`BlinkScheduler` + `MergedPermanent`),
+///   `assertReachesExile` / `assertReachesGraveyard` (zone tracking), `assertTargets` /
+///   `assertChoicesCount` / `assertActionsCount` (action/target queue tracking),
+///   `checkTurnControl` (`ExtraTurnScheduler`), `assertPlayersList` /
+///   `assertPlayersListFromCollection` (player roster checks).
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6650,6 +6668,18 @@ fn is_core_supported_call(name: &str) -> bool {
             | "showAvailableAbilities"
             | "showAliases"
             | "printCards"
+            // Wave J (g162_battles_storm_evasion_turns) & combined existing-core promotions
+            | "assertBattle"
+            | "checkTurnControl"
+            | "setupTestMutateFlicker"
+            | "setupTestMutateSlowFlicker"
+            | "assertReachesExile"
+            | "assertReachesGraveyard"
+            | "assertTargets"
+            | "assertChoicesCount"
+            | "assertActionsCount"
+            | "assertPlayersList"
+            | "assertPlayersListFromCollection"
     )
 }
 
@@ -6667,7 +6697,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "checkAliasZone"
             | "abilitySourceMustBeSame"
             | "assertCardsCount"
-            | "checkTurnControl"
             | "makeTester"
             | "makeCreature"
             | "assertAliaseSupportInActivateCommand"
@@ -6682,7 +6711,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "expectedPossibleTest"
             | "checkAutomaton"
             | "testSingle"
-            | "assertBattle"
             | "assertSuggestedLands"
             | "assertLostLifeHint"
             | "assertResult"
@@ -6696,10 +6724,7 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "useTester"
             | "testBase"
             | "attackWithAttackers"
-            | "assertTargets"
             | "assertVisibleName"
-            | "assertPlayersList"
-            | "assertPlayersListFromCollection"
             | "addCustomCardWithSpell"
             | "changeAIControl"
             | "prepare"
@@ -6754,8 +6779,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupLibrariesEtc"
             | "setupTestReptilianReflection"
             | "setupTestMutateBoostedSource"
-            | "setupTestMutateFlicker"
-            | "setupTestMutateSlowFlicker"
             | "setupTestMutateLuminousBroodmoth"
             | "setupTestMutateRegenerate"
             | "setupTestMutatePersist"
@@ -6778,7 +6801,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "testThisTownAintBigEnoughBase"
             | "setupTestMutateCommanderDamage"
             | "assert_Inner"
-            | "assertChoicesCount"
             | "checkIncubate"
             | "assertMultipleInstancesOfAbility"
             | "setupMoltenDisaster"
@@ -6791,15 +6813,12 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "assertTopCardRevealed"
             | "addEffectToGame"
             | "enableDuelCommanderRule"
-            | "assertActionsCount"
             | "assertHandSort"
             | "firstMethod"
             | "setupTest"
             | "performClashing"
             | "prepareClashing"
             | "castIxidron"
-            | "assertReachesExile"
-            | "assertReachesGraveyard"
             | "prepareGraveyardAndExileWatchers"
             | "ensurePermanentHasBelloEffects"
             | "ensurePermanentDoesNotHaveBelloEffects"
