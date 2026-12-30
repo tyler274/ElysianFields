@@ -17,6 +17,7 @@ pub mod g150_blink_emblem_coin;
 pub mod g151_apnap_and_choices;
 pub mod g155_attachments_daynight_xspells;
 pub mod g157_layers_flashback_sagas;
+pub mod g158_morph_mutate_classes_split;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -69,6 +70,15 @@ pub use g150_blink_emblem_coin::{
     ManifestCardSpec, ManifestError, ManifestedPermanent, PendingDelayedBlink,
     SuspendFreeCastTrigger, SuspendTickOutcome, TargetBlink, execute_target_blink, manifest_card,
     run_manifest_then_blink,
+};
+pub use g158_morph_mutate_classes_split::{
+    ClassEnchantment, DebtVerdict, FaceDownCardKind, FaceDownError, FaceDownMethod,
+    FaceDownPermanentState, HexproofFilter, LevelBand, LevelError, LevelUpPermanent, PhasingState,
+    PhasingTransitionOutcome, ProtectionDomain, RoomState, SplitCardKind, SplitCastChoice,
+    SplitCastError, SplitCastOutcome, SplitHalf, TurnFaceUpOutcome, UndercityBranch, WardOutcome,
+    WaveFGoadTracker, WaveFInitiativeState, WaveFMonarchState, WaveFUndercityRoom, cast_split_card,
+    evaluate_protection_debt, hexproof_blocks_targeting, resolve_ward, split_mana_value_off_stack,
+    undercity_next_room,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
