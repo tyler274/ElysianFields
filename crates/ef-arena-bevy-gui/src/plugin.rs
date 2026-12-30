@@ -226,6 +226,12 @@ pub struct ArenaGuiSessionResource {
     pub ui_revision: u64,
     /// Last UI revision rendered into Bevy ECS nodes.
     pub rendered_revision: u64,
+    /// Monotonic counter incremented each time an authoritative table snapshot is applied.
+    pub snapshot_revision: u64,
+    /// Snapshot revision awaiting server ack after a networked `PrimaryAction` (`PassPriority`).
+    pub pending_primary_ack_rev: Option<u64>,
+    /// Number of duplicate networked `PrimaryAction` dispatches suppressed while awaiting ack.
+    pub primary_ack_suppressed_count: u64,
     /// Number of bot steps permitted per `Update` tick in solo mode.
     pub bot_steps_per_tick: usize,
     /// Whether solo bots advance automatically during `Update`.
@@ -381,6 +387,9 @@ impl ArenaGuiSessionResource {
             last_error: None,
             ui_revision: 1,
             rendered_revision: 0,
+            snapshot_revision: 0,
+            pending_primary_ack_rev: None,
+            primary_ack_suppressed_count: 0,
             bot_steps_per_tick: 8,
             auto_step_bots: true,
             net_events_processed: 0,
@@ -567,8 +576,20 @@ impl ArenaGuiSessionResource {
         Ok(())
     }
 
+    /// Returns `true` when a networked `PrimaryAction` (`PassPriority`) is awaiting server ack.
+    #[must_use]
+    pub const fn is_awaiting_primary_ack(&self) -> bool {
+        self.pending_primary_ack_rev.is_some()
+    }
+
+    /// Clears any pending networked `PrimaryAction` ack guard.
+    pub fn clear_pending_primary_ack(&mut self) {
+        self.pending_primary_ack_rev = None;
+    }
+
     /// Gracefully stops any active TCP client and embedded host server.
     pub fn disconnect_network(&mut self) {
+        self.pending_primary_ack_rev = None;
         if let Some(client_mutex) = self.tcp_client.take()
             && let Ok(mut client) = client_mutex.into_inner()
         {
@@ -891,20 +912,42 @@ impl ArenaGuiSessionResource {
     }
 
     fn submit_gameplay_command(&mut self, command: ef_commander_live_session::ClientCommand) {
+        let is_pass_priority = matches!(
+            command,
+            ef_commander_live_session::ClientCommand::PassPriority
+        );
         if self.dedicated_active_match
             && !self.dedicated_spectating
             && let Some(client_mutex) = self.dedicated_client.as_ref()
         {
+            if is_pass_priority && self.pending_primary_ack_rev == Some(self.snapshot_revision) {
+                self.primary_ack_suppressed_count =
+                    self.primary_ack_suppressed_count.saturating_add(1);
+                return;
+            }
             let send_res = client_mutex
                 .lock()
                 .map_err(|err| format!("dedicated client lock poisoned: {err}"))
                 .and_then(|mut c| c.submit_command(command).map_err(|err| err.to_string()));
-            if let Err(err) = send_res {
-                self.push_rules_error("DEDICATED_SEND_FAILED", err);
+            match send_res {
+                Ok(()) => {
+                    if is_pass_priority {
+                        self.pending_primary_ack_rev = Some(self.snapshot_revision);
+                        self.ui_revision = self.ui_revision.saturating_add(1);
+                    }
+                }
+                Err(err) => {
+                    self.push_rules_error("DEDICATED_SEND_FAILED", err);
+                }
             }
             return;
         }
         if let Some(client_mutex) = self.tcp_client.as_ref() {
+            if is_pass_priority && self.pending_primary_ack_rev == Some(self.snapshot_revision) {
+                self.primary_ack_suppressed_count =
+                    self.primary_ack_suppressed_count.saturating_add(1);
+                return;
+            }
             match serde_json::to_string(&command) {
                 Ok(payload) => {
                     let send_res = client_mutex
@@ -913,8 +956,16 @@ impl ArenaGuiSessionResource {
                         .and_then(|mut c| {
                             c.send_command_json(payload).map_err(|err| err.to_string())
                         });
-                    if let Err(err) = send_res {
-                        self.push_rules_error("NET_SEND_FAILED", err);
+                    match send_res {
+                        Ok(()) => {
+                            if is_pass_priority {
+                                self.pending_primary_ack_rev = Some(self.snapshot_revision);
+                                self.ui_revision = self.ui_revision.saturating_add(1);
+                            }
+                        }
+                        Err(err) => {
+                            self.push_rules_error("NET_SEND_FAILED", err);
+                        }
                     }
                 }
                 Err(err) => {
@@ -1193,6 +1244,8 @@ impl ArenaGuiSessionResource {
             }
         }
         self.last_snapshot = Some(snapshot);
+        self.snapshot_revision = self.snapshot_revision.saturating_add(1);
+        self.pending_primary_ack_rev = None;
         self.ui_revision = self.ui_revision.saturating_add(1);
     }
 
@@ -1258,6 +1311,7 @@ impl ArenaGuiSessionResource {
 
     /// Pushes a rules-violation error toast into [`ArenaGuiState`] and records `last_error`.
     pub fn push_rules_error(&mut self, code: &str, message: String) {
+        self.pending_primary_ack_rev = None;
         let safe_code = scrub_ascii_diag(code);
         let safe_message = scrub_ascii_diag(&message);
         self.last_error = Some(safe_message.clone());
