@@ -208,21 +208,100 @@ fn fetch_fails_closed_offline_without_confirm_network_and_allowlists_host() {
     assert_eq!(refused.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("--confirm-network"));
 
-    // Even with --confirm-network, non-allowlisted URL host is rejected.
-    let bad_host = Command::new(bin)
-        .args(["fetch", "--cards"])
-        .arg(&cards_path)
+    // Even with --confirm-network, both allowlisted HTTPS prefixes pass on empty queue
+    // while HTTP and off-allowlist URLs/templates/source_url entries fail closed.
+    for allowed_template in [
+        "https://api.scryfall.com/cards/{set_code}/{collector_number}?format=image&version={resolution}",
+        "https://cards.scryfall.io/{resolution}/front/{set_code}/{collector_number}.jpg",
+    ] {
+        let ok = Command::new(bin)
+            .args(["fetch", "--cards"])
+            .arg(&cards_path)
+            .args(["--cache-dir"])
+            .arg(&cache_dir)
+            .args(["--confirm-network", "--url-template", allowed_template])
+            .output()
+            .expect("run fetch allowed prefix");
+        assert!(
+            ok.status.success(),
+            "expected allowed template '{allowed_template}' to succeed, stderr: {}",
+            String::from_utf8_lossy(&ok.stderr)
+        );
+    }
+
+    for rejected_template in [
+        "https://untrusted.example.invalid/{set_code}/{collector_number}.png",
+        "http://api.scryfall.com/cards/{set_code}/{collector_number}?format=image&version={resolution}",
+        "http://cards.scryfall.io/{resolution}/front/{set_code}/{collector_number}.jpg",
+    ] {
+        let bad = Command::new(bin)
+            .args(["fetch", "--cards"])
+            .arg(&cards_path)
+            .args(["--cache-dir"])
+            .arg(&cache_dir)
+            .args(["--confirm-network", "--url-template", rejected_template])
+            .output()
+            .expect("run fetch rejected template");
+        assert!(
+            !bad.status.success(),
+            "expected rejected template '{rejected_template}' to fail"
+        );
+        assert!(String::from_utf8_lossy(&bad.stderr).contains("allowlisted"));
+    }
+
+    // Per-card source_url override accepts allowlisted CDN/API URLs and rejects others.
+    let override_ok_path = root.join("override_ok.json");
+    fs::write(
+        &override_ok_path,
+        serde_json::to_string_pretty(&json!([
+            {
+                "card_name": "Sol Ring",
+                "set_code": "c21",
+                "collector_number": "263",
+                "source_url": "https://cards.scryfall.io/normal/front/a/b/ab1234.jpg"
+            }
+        ]))
+        .expect("serialize"),
+    )
+    .expect("write");
+    let plan_override = Command::new(bin)
+        .args(["plan", "--cards"])
+        .arg(&override_ok_path)
         .args(["--cache-dir"])
         .arg(&cache_dir)
-        .args([
-            "--confirm-network",
-            "--url-template",
-            "https://untrusted.example.invalid/{set_code}/{collector_number}.png",
-        ])
+        .arg("--json")
         .output()
-        .expect("run fetch bad host");
-    assert!(!bad_host.status.success());
-    assert!(String::from_utf8_lossy(&bad_host.stderr).contains("allowlisted"));
+        .expect("run plan override");
+    assert!(plan_override.status.success());
+    let plan_json: Value = serde_json::from_slice(&plan_override.stdout).expect("json");
+    assert_eq!(
+        plan_json["items"][0]["source_locator"],
+        json!("https://cards.scryfall.io/normal/front/a/b/ab1234.jpg")
+    );
+
+    let override_bad_path = root.join("override_bad.json");
+    fs::write(
+        &override_bad_path,
+        serde_json::to_string_pretty(&json!([
+            {
+                "card_name": "Sol Ring",
+                "set_code": "c21",
+                "collector_number": "263",
+                "source_url": "http://cards.scryfall.io/normal/front/a/b/ab1234.jpg"
+            }
+        ]))
+        .expect("serialize"),
+    )
+    .expect("write");
+    let plan_bad = Command::new(bin)
+        .args(["plan", "--cards"])
+        .arg(&override_bad_path)
+        .args(["--cache-dir"])
+        .arg(&cache_dir)
+        .output()
+        .expect("run plan bad override");
+    assert!(!plan_bad.status.success());
+    assert!(String::from_utf8_lossy(&plan_bad.stderr).contains("allowlisted"));
 
     let _ = fs::remove_dir_all(&root);
 }

@@ -6,7 +6,7 @@
 //! - `plan`: build a deterministic offline missing-art import/fetch plan with `>= 100 ms` pacing.
 //! - `import-dir <dir>`: offline import of user-supplied images with SHA-256 & safety checks.
 //! - `fetch`: fail-closed offline-by-default; refuses network activity without `--confirm-network`
-//!   and allowlists `https://cards.scryfall.io/` only.
+//!   and allowlists `https://api.scryfall.com/cards/` and `https://cards.scryfall.io/` only.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -24,10 +24,19 @@ use serde::{Deserialize, Serialize};
 
 const DEFAULT_CACHE_DIR: &str = "card_art_cache";
 const DEFAULT_MANIFEST_NAME: &str = "card_art_cache.json";
-const DEFAULT_URL_TEMPLATE: &str =
-    "https://cards.scryfall.io/{resolution}/front/{set_code}/{collector_number}.jpg";
-const ALLOWED_FETCH_PREFIX: &str = "https://cards.scryfall.io/";
+const DEFAULT_URL_TEMPLATE: &str = "https://api.scryfall.com/cards/{set_code}/{collector_number}?format=image&version={resolution}";
+const ALLOWED_FETCH_PREFIXES: [&str; 2] = [
+    "https://api.scryfall.com/cards/",
+    "https://cards.scryfall.io/",
+];
+const USER_AGENT_HEADER: &str = "ElysianFields-CardArtCache/0.1";
 const ALLOWED_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+
+fn is_allowlisted_fetch_url(url: &str) -> bool {
+    ALLOWED_FETCH_PREFIXES
+        .iter()
+        .any(|prefix| url.starts_with(prefix))
+}
 
 #[derive(Debug, Clone, Deserialize)]
 struct CardSpecInput {
@@ -40,6 +49,8 @@ struct CardSpecInput {
     face_idx: u8,
     #[serde(default)]
     resolution: Option<CardArtResolution>,
+    #[serde(default)]
+    source_url: Option<String>,
 }
 
 fn default_set_code() -> String {
@@ -192,30 +203,42 @@ fn save_cache(cache: &CardArtDatabaseCache, manifest_path: &Path) -> Result<(), 
 fn load_card_specs(
     path: &Path,
     default_res: CardArtResolution,
-) -> Result<Vec<CardArtCacheKey>, String> {
+) -> Result<(Vec<CardArtCacheKey>, BTreeMap<String, String>), String> {
     let raw = fs::read_to_string(path)
         .map_err(|err| format!("failed to read cards file '{}': {err}", path.display()))?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), BTreeMap::new()));
     }
     if trimmed.starts_with('[') {
         let specs: Vec<CardSpecInput> = serde_json::from_str(trimmed)
             .map_err(|err| format!("failed to parse card manifest JSON: {err}"))?;
         let mut keys = Vec::with_capacity(specs.len());
+        let mut source_urls = BTreeMap::new();
         for spec in specs {
             if spec.card_name.trim().is_empty() {
                 return Err("card_name must not be empty".to_owned());
             }
-            keys.push(CardArtCacheKey::new(
+            let key = CardArtCacheKey::new(
                 &spec.card_name,
                 &spec.set_code,
                 &spec.collector_number,
                 spec.face_idx,
                 spec.resolution.unwrap_or(default_res),
-            ));
+            );
+            if let Some(url) = spec.source_url {
+                let url = url.trim().to_owned();
+                if !is_allowlisted_fetch_url(&url) {
+                    return Err(format!(
+                        "source_url '{url}' rejected for '{}': only allowlisted Scryfall HTTPS endpoints are permitted",
+                        key.to_storage_key()
+                    ));
+                }
+                let _ = source_urls.insert(key.to_storage_key(), url);
+            }
+            keys.push(key);
         }
-        return Ok(keys);
+        return Ok((keys, source_urls));
     }
 
     let mut keys = Vec::new();
@@ -243,7 +266,7 @@ fn load_card_specs(
             default_res,
         ));
     }
-    Ok(keys)
+    Ok((keys, BTreeMap::new()))
 }
 
 fn validate_mime_and_ext(path: &Path) -> Result<(&'static str, &'static str), String> {
@@ -414,7 +437,7 @@ fn cmd_plan(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String>
     }
     let manifest_path = resolve_manifest_path(&cache_dir, manifest_opt.as_deref());
     let (cache, _) = load_cache_optional(&manifest_path)?;
-    let required_keys = load_card_specs(&cards, resolution)?;
+    let (required_keys, source_urls) = load_card_specs(&cards, resolution)?;
     let missing = cache.missing_art_queue(&required_keys);
     let plan = cache.build_resumable_download_plan(
         &missing,
@@ -425,11 +448,15 @@ fn cmd_plan(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String>
     let mut estimated_bytes: u64 = 0;
     let mut items = Vec::with_capacity(plan.items.len());
     for item in plan.items {
+        let source_locator = source_urls
+            .get(&item.storage_key)
+            .cloned()
+            .unwrap_or(item.source_locator);
         let est = item.key.resolution.estimated_atlas_bytes_per_card();
         estimated_bytes = estimated_bytes.saturating_add(est);
         items.push(PlanCliItem {
             storage_key: item.storage_key,
-            source_locator: item.source_locator,
+            source_locator,
             target_relative_path: item.target_relative_path,
             estimated_bytes: est,
         });
@@ -660,14 +687,16 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
 
     if !confirm_network {
         eprintln!(
-            "error: offline-by-default gate refused network fetch; re-run with --confirm-network to opt in (allowlisted host: {ALLOWED_FETCH_PREFIX}, rate limit >= {MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS} ms)"
+            "error: offline-by-default gate refused network fetch; re-run with --confirm-network to opt in (allowlisted hosts: {}, {}; rate limit >= {MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS} ms)",
+            ALLOWED_FETCH_PREFIXES[0], ALLOWED_FETCH_PREFIXES[1]
         );
         return Ok(ExitCode::from(2));
     }
 
-    if !url_template.starts_with(ALLOWED_FETCH_PREFIX) {
+    if !is_allowlisted_fetch_url(&url_template) {
         return Err(format!(
-            "url-template '{url_template}' rejected: only '{ALLOWED_FETCH_PREFIX}' is allowlisted"
+            "url-template '{url_template}' rejected: only allowlisted Scryfall HTTPS prefixes ({}, {}) are permitted",
+            ALLOWED_FETCH_PREFIXES[0], ALLOWED_FETCH_PREFIXES[1]
         ));
     }
     if has_parent_traversal(&cache_dir) {
@@ -676,7 +705,7 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
     let cards = cards_path.ok_or_else(|| "fetch requires --cards <PATH>".to_owned())?;
     let manifest_path = resolve_manifest_path(&cache_dir, manifest_opt.as_deref());
     let (mut cache, _) = load_cache_optional(&manifest_path)?;
-    let required_keys = load_card_specs(&cards, resolution)?;
+    let (required_keys, source_urls) = load_card_specs(&cards, resolution)?;
     let missing = cache.missing_art_queue(&required_keys);
     let skipped_verified = required_keys.len().saturating_sub(missing.len());
 
@@ -690,10 +719,13 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
     let mut total_bytes: u64 = 0;
 
     for (idx, item) in plan.items.iter().enumerate() {
-        if !item.source_locator.starts_with(ALLOWED_FETCH_PREFIX) {
+        let resolved_url = source_urls
+            .get(&item.storage_key)
+            .map(String::as_str)
+            .unwrap_or(item.source_locator.as_str());
+        if !is_allowlisted_fetch_url(resolved_url) {
             return Err(format!(
-                "expanded URL '{}' rejected: outside allowlist",
-                item.source_locator
+                "expanded URL '{resolved_url}' rejected: outside allowlist"
             ));
         }
         if idx > 0 {
@@ -709,9 +741,18 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
         let tmp_dest = cache_dir.join(format!("{rel_path}.part"));
 
         let status = Command::new("curl")
-            .args(["-fsSL", "--max-time", "30", "--output"])
+            .args([
+                "-fsSL",
+                "--max-time",
+                "30",
+                "-A",
+                USER_AGENT_HEADER,
+                "-H",
+                "Accept: image/*",
+                "--output",
+            ])
             .arg(&tmp_dest)
-            .arg(&item.source_locator)
+            .arg(resolved_url)
             .status()
             .map_err(|err| format!("failed to invoke curl: {err}"))?;
         if !status.success() {
@@ -735,7 +776,7 @@ fn cmd_fetch(args: &mut impl Iterator<Item = String>) -> Result<ExitCode, String
             sha256: digest,
             byte_len: bytes.len() as u64,
             relative_path: rel_path,
-            mime_type: if item.source_locator.ends_with(".jpg") {
+            mime_type: if resolved_url.ends_with(".jpg") || resolved_url.ends_with(".jpeg") {
                 "image/jpeg".to_owned()
             } else {
                 "image/png".to_owned()
