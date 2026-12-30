@@ -19,6 +19,7 @@ pub mod g155_attachments_daynight_xspells;
 pub mod g157_layers_flashback_sagas;
 pub mod g158_morph_mutate_classes_split;
 pub mod g159_mutate_copy_mana_combat;
+pub mod g160_suspect_dfc_tokens_evasion;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -89,6 +90,14 @@ pub use g159_mutate_copy_mana_combat::{
     WaveGDieRollQueue, apply_defender_damage_replacements, attacker_strikes_in_step,
     compute_advanced_spell_cost, copy_permanent_via_layer1, copy_spell_on_stack,
     indestructible_survives, overload_rewrite_text, resolve_wave_g_strike,
+};
+pub use g160_suspect_dfc_tokens_evasion::{
+    AttackDenialReason, AttackRestrictionKind, AttackTaxCheck, AttackerProfile, BlockerCapability,
+    EvasionBlockerProfile, EvasionKind, ExiledPlanCard, ExiledPlanError, ExiledPlanKind,
+    ImpendingState, MdfcCardSpec, MdfcChoice, MdfcError, MeldPairState, PredefinedTokenCost,
+    PredefinedTokenEffect, PredefinedTokenKind, RoleAuraRegistry, SuspectState, TdfcTransformError,
+    cast_or_play_mdfc, check_may_attack_defender, evasion_allows_block, predefined_token_cost,
+    predefined_token_effect, try_transform_tdfc,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
