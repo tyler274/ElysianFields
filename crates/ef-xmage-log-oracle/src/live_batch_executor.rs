@@ -276,6 +276,14 @@ pub enum LiveExecIrOp {
     },
     /// `addCustomEffect_TargetDestroy(player)`
     AddCustomEffectTargetDestroy { player: ExecSeat },
+    /// `addCustomEffect_TargetDamage(player, amount)`
+    AddCustomEffectTargetDamage { player: ExecSeat, amount: u32 },
+    /// `assertEmblemCount(player[, emblemName], expected)`
+    AssertEmblemCount {
+        player: ExecSeat,
+        emblem_name: Option<String>,
+        expected: usize,
+    },
     /// `assertAttachedTo(player, attachmentName, hostName, expected)`
     AssertAttachedTo {
         player: ExecSeat,
@@ -5123,6 +5131,49 @@ fn parse_method_to_ir(
                     .ok_or_else(|| "bad_player:addCustomEffect_TargetDestroy".to_owned())?;
                 ops.push(LiveExecIrOp::AddCustomEffectTargetDestroy { player });
             }
+            "addCustomEffect_TargetDamage" => {
+                if args.len() != 2 {
+                    return Err(format!(
+                        "bad_arity:addCustomEffect_TargetDamage/{}",
+                        args.len()
+                    ));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:addCustomEffect_TargetDamage".to_owned())?;
+                let amount = eval_int_expr(&args[1], &int_vars)
+                    .ok_or_else(|| "dynamic_int:addCustomEffect_TargetDamage".to_owned())?;
+                ops.push(LiveExecIrOp::AddCustomEffectTargetDamage {
+                    player,
+                    amount: u32::try_from(amount.max(0)).unwrap_or(0),
+                });
+            }
+            "assertEmblemCount" => match args.len() {
+                2 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertEmblemCount".to_owned())?;
+                    let expected = eval_int_expr(&args[1], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertEmblemCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertEmblemCount {
+                        player,
+                        emblem_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                3 => {
+                    let player = ExecSeat::parse(&args[0])
+                        .ok_or_else(|| "bad_player:assertEmblemCount".to_owned())?;
+                    let emblem_name = resolve_arg_str(&args[1], &string_vars)
+                        .ok_or_else(|| "dynamic_card:assertEmblemCount".to_owned())?;
+                    let expected = eval_int_expr(&args[2], &int_vars)
+                        .ok_or_else(|| "dynamic_int:assertEmblemCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertEmblemCount {
+                        player,
+                        emblem_name: Some(emblem_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:assertEmblemCount/{n}")),
+            },
             "assertAttachedTo" => {
                 if args.len() != 4 {
                     return Err(format!("bad_arity:assertAttachedTo/{}", args.len()));
@@ -6248,6 +6299,7 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertManaOptionsEmpty { .. }
                 | LiveExecIrOp::AssertManaOptions { .. }
                 | LiveExecIrOp::AssertPlayerStat { .. }
+                | LiveExecIrOp::AssertEmblemCount { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
                 | LiveExecIrOp::CheckManaPool { .. }
@@ -6303,6 +6355,8 @@ pub fn execute_single_java_test_with_hydration(
     let mut mana_pool: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
+    let mut custom_damage_effects: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut emblem_names: BTreeMap<PlayerId, Vec<String>> = BTreeMap::new();
     let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
     let mut mana_options_avail: BTreeMap<String, ManaOptionsAvailability> = BTreeMap::new();
     let mut equipment_applied: BTreeMap<ObjectId, (ObjectId, i32, i32)> = BTreeMap::new();
@@ -7627,6 +7681,35 @@ pub fn execute_single_java_test_with_hydration(
                 ops_executed += 1;
                 let _ = custom_destroy_effects.insert(player.to_player_id());
             }
+            LiveExecIrOp::AddCustomEffectTargetDamage { player, amount } => {
+                ops_executed += 1;
+                let _ = custom_damage_effects.insert(player.to_player_id(), *amount);
+            }
+            LiveExecIrOp::AssertEmblemCount {
+                player,
+                emblem_name,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let actual = emblem_names.get(&pid).map_or(0, |list| match emblem_name {
+                    None => list.len(),
+                    Some(target) => {
+                        let norm = target.trim().to_ascii_lowercase();
+                        list.iter()
+                            .filter(|n| n.to_ascii_lowercase().contains(&norm))
+                            .count()
+                    }
+                });
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertEmblemCount".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
             LiveExecIrOp::AddCounters {
                 player,
                 card_name,
@@ -8055,7 +8138,8 @@ pub fn execute_single_java_test_with_hydration(
                 // Handle `{T}: ... deals N damage` and `{T}: {this} deals` activated ping abilities.
                 let is_ping_pattern = parse_ping_damage(&norm_ab).is_some()
                     || (norm_ab.contains("{t}:") && norm_ab.contains("deals"))
-                    || norm_ab.contains("{this} deals");
+                    || norm_ab.contains("{this} deals")
+                    || (norm_ab.contains("deals ") && norm_ab.contains("damage"));
                 if is_ping_pattern
                     && let Some((src_oid, oracle_dmg)) = state
                         .permanents
@@ -8451,6 +8535,10 @@ pub fn execute_single_java_test_with_hydration(
                             ability_text.clone(),
                             EmblemEffectKind::StaticCostReduction { generic: 0 },
                         );
+                        emblem_names
+                            .entry(pid)
+                            .or_default()
+                            .push("Loyalty Emblem".to_owned());
                     }
                     if let Some(dmg) = parse_ping_damage(&norm_ab) {
                         let opp = target_player
@@ -8479,6 +8567,50 @@ pub fn execute_single_java_test_with_hydration(
                     ops_executed += 1;
                     continue;
                 }
+                if (custom_damage_effects.contains_key(&pid)
+                    || norm_ab.starts_with("target damage"))
+                    && (norm_ab.contains("target damage") || norm_ab.contains("damage target"))
+                {
+                    let dmg = custom_damage_effects.get(&pid).copied().unwrap_or(1);
+                    let mut eff_tc = target_card.clone();
+                    let mut eff_tp = target_player.map(ExecSeat::to_player_id);
+                    if eff_tc.is_none()
+                        && eff_tp.is_none()
+                        && let Some(q) = target_queue.get_mut(&pid).and_then(VecDeque::pop_front)
+                    {
+                        if let Some(seat) = ExecSeat::parse(&q) {
+                            eff_tp = Some(seat.to_player_id());
+                        } else {
+                            eff_tc = Some(q);
+                        }
+                    }
+                    if let Some(tname) = eff_tc.as_deref() {
+                        let clean_t = tname.split('^').next().unwrap_or(tname).trim();
+                        let norm_t = clean_t.to_ascii_lowercase();
+                        if let Some(oid) = state
+                            .permanents
+                            .values()
+                            .find(|p| card_name_matches_filter(p.card_def_id.as_str(), &norm_t))
+                            .map(|p| p.object_id)
+                            && let Some(perm) = state.permanents.get_mut(&oid)
+                        {
+                            perm.marked_damage = perm.marked_damage.saturating_add(dmg);
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            ops_executed += 1;
+                            continue;
+                        }
+                    } else if let Some(tp) = eff_tp
+                        && let Some(ps) = state.players.get_mut(&tp)
+                    {
+                        ps.life = ps
+                            .life
+                            .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
                 if (custom_destroy_effects.contains(&pid) || norm_ab.starts_with("target destroy"))
                     && (norm_ab.contains("target destroy") || norm_ab.contains("destroy target"))
                 {
@@ -8489,20 +8621,67 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         eff_target = Some(q);
                     }
-                    let opp = target_player
-                        .map(ExecSeat::to_player_id)
-                        .unwrap_or_else(|| default_opponent(&players, pid));
-                    if let Some(tname) = eff_target.as_deref()
-                        && let Some(oid) = find_perm_by_name(&state, opp, tname)
-                            .or_else(|| find_perm_by_name(&state, pid, tname))
+                    if let Some(tname) = eff_target.as_deref() {
+                        let clean_t = tname.split('^').next().unwrap_or(tname).trim();
+                        let norm_t = clean_t.to_ascii_lowercase();
+                        if let Some(oid) = state
+                            .permanents
+                            .values()
+                            .find(|p| card_name_matches_filter(p.card_def_id.as_str(), &norm_t))
+                            .map(|p| p.object_id)
+                        {
+                            ops_executed += 1;
+                            move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            continue;
+                        }
+                    }
+                }
+                // Generic modeled activated-ability clauses: `: untap`, `: draw`, `: gain N life`.
+                if norm_ab.contains(": untap") {
+                    let t_opt = target_card.as_deref().and_then(|tname| {
+                        find_perm_by_name(&state, pid, tname).or_else(|| {
+                            find_perm_by_name(&state, default_opponent(&players, pid), tname)
+                        })
+                    });
+                    let oid_opt = t_opt.or_else(|| {
+                        state
+                            .permanents
+                            .values()
+                            .find(|p| p.controller == pid && p.tapped_state == TapState::Tapped)
+                            .map(|p| p.object_id)
+                    });
+                    if let Some(oid) = oid_opt
+                        && let Some(p) = state.permanents.get_mut(&oid)
                     {
+                        p.tapped_state = TapState::Untapped;
                         ops_executed += 1;
-                        move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
-                        let actions = state.check_state_based_actions();
-                        state.apply_sba(&actions);
-                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                         continue;
                     }
+                }
+                if let Some(draw_n) = parse_draw_count(&norm_ab)
+                    && norm_ab.contains(':')
+                {
+                    let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                    for _ in 0..draw_n {
+                        if let Some(drawn) =
+                            state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                        }
+                    }
+                    ops_executed += 1;
+                    continue;
+                }
+                if let Some(gain) = parse_gain_life(&norm_ab)
+                    && norm_ab.contains(':')
+                    && let Some(ps) = state.players.get_mut(&pid)
+                {
+                    ps.life = ps.life.saturating_add(gain);
+                    ops_executed += 1;
+                    continue;
                 }
                 // Arbitrary card-specific abilities honestly classify as UNSUPPORTED_CALL.
                 return unsupported_result(
@@ -8673,6 +8852,10 @@ pub fn execute_single_java_test_with_hydration(
                     emblem_name.clone(),
                     EmblemEffectKind::StaticCostReduction { generic: 0 },
                 );
+                emblem_names
+                    .entry(player.to_player_id())
+                    .or_default()
+                    .push(emblem_name.clone());
             }
             LiveExecIrOp::SetFlipCoinResult { heads, .. } => {
                 ops_executed += 1;
