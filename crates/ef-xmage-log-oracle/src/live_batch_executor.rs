@@ -2946,6 +2946,88 @@ fn parse_counter_kind(raw: &str) -> Option<CounterKind> {
     }
 }
 
+/// Parses standard/Ikoria keyword and named counters not yet represented in
+/// `ef_mtg_rules::CounterKind`, returning `(normalized_key, optional_keyword, optional_ext_name)`.
+fn parse_named_counter_key(
+    raw: &str,
+) -> Option<(String, Option<KeywordAbility>, Option<&'static str>)> {
+    let norm = raw
+        .trim()
+        .trim_start_matches("CounterType.")
+        .to_ascii_uppercase();
+    match norm.as_str() {
+        "FLYING" => Some((
+            "FLYING".to_owned(),
+            Some(KeywordAbility::Flying),
+            Some("flying"),
+        )),
+        "DEATHTROUCH" => Some((
+            "DEATHTROUCH".to_owned(),
+            Some(KeywordAbility::Deathtouch),
+            Some("deathtouch"),
+        )),
+        "FIRST_STRIKE" | "FIRSTSTRIKE" => Some((
+            "FIRST_STRIKE".to_owned(),
+            Some(KeywordAbility::FirstStrike),
+            Some("firststrike"),
+        )),
+        "DOUBLE_STRIKE" | "DOUBLESTRIKE" => {
+            Some(("DOUBLE_STRIKE".to_owned(), None, Some("doublestrike")))
+        }
+        "HEXPROOF" => Some(("HEXPROOF".to_owned(), None, Some("hexproof"))),
+        "INDESTRUCTIBLE" => Some(("INDESTRUCTIBLE".to_owned(), None, Some("indestructible"))),
+        "LIFELINK" => Some((
+            "LIFELINK".to_owned(),
+            Some(KeywordAbility::Lifelink),
+            Some("lifelink"),
+        )),
+        "MENACE" => Some((
+            "MENACE".to_owned(),
+            Some(KeywordAbility::Menace),
+            Some("menace"),
+        )),
+        "REACH" => Some((
+            "REACH".to_owned(),
+            Some(KeywordAbility::Reach),
+            Some("reach"),
+        )),
+        "TRAMPLE" => Some((
+            "TRAMPLE".to_owned(),
+            Some(KeywordAbility::Trample),
+            Some("trample"),
+        )),
+        "VIGILANCE" => Some((
+            "VIGILANCE".to_owned(),
+            Some(KeywordAbility::Vigilance),
+            Some("vigilance"),
+        )),
+        "SHIELD" | "FINALITY" | "OIL" | "TIME" | "DEFENSE" | "FLOOD" | "SLIME" | "BOUNTY"
+        | "SPORE" | "KI" | "DIVINITY" | "STORAGE" | "DEPLETION" | "AGE" | "BLAST" | "BLOOD"
+        | "BRICK" | "COIN" | "ENERGY" | "FEATHER" | "GOLD" | "ICE" | "KNOWLEDGE" | "LEVEL"
+        | "MINING" | "MUSIC" | "OMEN" | "PAGE" | "PRESSURE" | "SOUL" | "STUDY" | "VOID"
+        | "WISH" => Some((norm, None, None)),
+        _ => None,
+    }
+}
+
+/// Parses a Planeswalker loyalty cost prefix (`+1:`, `-2:`, `0:`, etc.) per CR 306.
+fn parse_loyalty_delta(norm_ab: &str) -> Option<i32> {
+    let (prefix, _rest) = norm_ab.trim().split_once(':')?;
+    let p = prefix.trim();
+    if p == "0" {
+        return Some(0);
+    }
+    if let Some(num) = p.strip_prefix('+') {
+        let n = num.parse::<i32>().ok()?;
+        return (0..=30).contains(&n).then_some(n);
+    }
+    if let Some(num) = p.strip_prefix('-') {
+        let n = num.parse::<i32>().ok()?;
+        return (0..=30).contains(&n).then_some(-n);
+    }
+    None
+}
+
 fn staple_mana_value(name: &str) -> Option<u32> {
     let norm = strip_card_tag(name).trim().to_ascii_lowercase();
     match norm.as_str() {
@@ -4909,6 +4991,19 @@ fn parse_method_to_ir(
                         expected: usize::try_from(expected.max(0)).unwrap_or(0),
                     });
                 }
+                7 => {
+                    let player = ExecSeat::parse(&args[4])
+                        .ok_or_else(|| "bad_player:checkPermanentCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[5], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkPermanentCount".to_owned())?;
+                    let expected = eval_int_expr(&args[6], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkPermanentCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertPermanentCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
                 n => return Err(format!("bad_arity:checkPermanentCount/{n}")),
             },
             "checkExileCount" => match args.len() {
@@ -6197,6 +6292,7 @@ pub fn execute_single_java_test_with_hydration(
     let mut obj_keywords: BTreeMap<ObjectId, BTreeSet<KeywordAbility>> = BTreeMap::new();
     let mut obj_keyword_names: BTreeMap<ObjectId, BTreeSet<String>> = BTreeMap::new();
     let mut obj_ext_keywords: BTreeMap<ObjectId, ExtendedCombatKeywords> = BTreeMap::new();
+    let mut obj_named_counters: BTreeMap<ObjectId, BTreeMap<String, u32>> = BTreeMap::new();
     let mut obj_is_token: BTreeSet<ObjectId> = BTreeSet::new();
     let mut skip_init_shuffling: bool;
     let mut choice_queue: BTreeMap<PlayerId, VecDeque<String>> = BTreeMap::new();
@@ -7275,14 +7371,20 @@ pub fn execute_single_java_test_with_hydration(
                 counter_type,
                 expected,
             } => {
-                let Some(ck) = parse_counter_kind(counter_type) else {
+                let ck_opt = parse_counter_kind(counter_type);
+                let named_opt = if ck_opt.is_none() {
+                    parse_named_counter_key(counter_type)
+                } else {
+                    None
+                };
+                if ck_opt.is_none() && named_opt.is_none() {
                     return unsupported_result(
                         file_label,
                         test_id,
                         format!("unmodeled_counter_type:{counter_type}"),
                         ops_executed,
                     );
-                };
+                }
                 if !combat_resolved
                     && !pending_pw_attacks.is_empty()
                     && let Some(err_res) = resolve_pending_pw_attacks(
@@ -7319,16 +7421,24 @@ pub fn execute_single_java_test_with_hydration(
                 combat_resolved = true;
                 assertions_checked += 1;
                 let norm = card_name.to_ascii_lowercase();
-                let actual = state
-                    .permanents
-                    .values()
-                    .find(|p| {
-                        p.card_def_id.as_str().to_ascii_lowercase() == norm
-                            && player.is_none_or(|s| p.controller == s.to_player_id())
-                    })
-                    .and_then(|p| p.counters.get(&ck))
-                    .copied()
-                    .unwrap_or(0);
+                let found_perm = state.permanents.values().find(|p| {
+                    card_name_matches_filter(p.card_def_id.as_str(), &norm)
+                        && player.is_none_or(|s| p.controller == s.to_player_id())
+                });
+                let actual = if let Some(ck) = ck_opt {
+                    found_perm
+                        .and_then(|p| p.counters.get(&ck))
+                        .copied()
+                        .unwrap_or(0)
+                } else if let Some((ref key, _, _)) = named_opt {
+                    found_perm
+                        .and_then(|p| obj_named_counters.get(&p.object_id))
+                        .and_then(|m| m.get(key))
+                        .copied()
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -7523,14 +7633,20 @@ pub fn execute_single_java_test_with_hydration(
                 counter_type,
                 count,
             } => {
-                let Some(ck) = parse_counter_kind(counter_type) else {
+                let ck_opt = parse_counter_kind(counter_type);
+                let named_opt = if ck_opt.is_none() {
+                    parse_named_counter_key(counter_type)
+                } else {
+                    None
+                };
+                if ck_opt.is_none() && named_opt.is_none() {
                     return unsupported_result(
                         file_label,
                         test_id,
                         format!("unmodeled_counter_type:{counter_type}"),
                         ops_executed,
                     );
-                };
+                }
                 let Some(oid) = find_perm_by_name(&state, player.to_player_id(), card_name) else {
                     return unsupported_result(
                         file_label,
@@ -7543,9 +7659,42 @@ pub fn execute_single_java_test_with_hydration(
                     );
                 };
                 ops_executed += 1;
-                if let Some(perm) = state.permanents.get_mut(&oid) {
-                    let entry = perm.counters.entry(ck).or_insert(0);
+                if let Some(ck) = ck_opt {
+                    if let Some(perm) = state.permanents.get_mut(&oid) {
+                        let entry = perm.counters.entry(ck).or_insert(0);
+                        *entry = entry.saturating_add(*count);
+                    }
+                } else if let Some((key, kw_opt, ext_name_opt)) = named_opt {
+                    let entry = obj_named_counters
+                        .entry(oid)
+                        .or_default()
+                        .entry(key.clone())
+                        .or_insert(0);
                     *entry = entry.saturating_add(*count);
+                    if let Some(kw) = kw_opt {
+                        let _ = obj_keywords.entry(oid).or_default().insert(kw);
+                    }
+                    if let Some(ext_name) = ext_name_opt {
+                        let _ = obj_keyword_names
+                            .entry(oid)
+                            .or_default()
+                            .insert(ext_name.to_owned());
+                        if ext_name == "doublestrike" {
+                            let cur = obj_ext_keywords
+                                .get(&oid)
+                                .copied()
+                                .unwrap_or(ExtendedCombatKeywords::NONE);
+                            let _ = obj_ext_keywords
+                                .insert(oid, cur.union(ExtendedCombatKeywords::DOUBLE_STRIKE));
+                        } else if ext_name == "indestructible" {
+                            let cur = obj_ext_keywords
+                                .get(&oid)
+                                .copied()
+                                .unwrap_or(ExtendedCombatKeywords::NONE);
+                            let _ = obj_ext_keywords
+                                .insert(oid, cur.union(ExtendedCombatKeywords::INDESTRUCTIBLE));
+                        }
+                    }
                 }
             }
             LiveExecIrOp::AssertAttachedTo {
@@ -8245,7 +8394,92 @@ pub fn execute_single_java_test_with_hydration(
                         continue;
                     }
                 }
-                if custom_destroy_effects.contains(&pid)
+                // Handle Planeswalker loyalty activations (`+N:`, `-N:`, `0:`) per CR 306 & CR 704.5i.
+                if let Some(delta) = parse_loyalty_delta(&norm_ab)
+                    && let Some(pw_oid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.card_types.contains(&CardType::Planeswalker)
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                {
+                    let cur = state
+                        .permanents
+                        .get(&pw_oid)
+                        .and_then(|p| p.counters.get(&CounterKind::Loyalty))
+                        .copied()
+                        .unwrap_or(0);
+                    if delta < 0 {
+                        let cost = delta.unsigned_abs();
+                        if cur < cost {
+                            return unsupported_result(
+                                file_label,
+                                test_id,
+                                "insufficient_loyalty".to_owned(),
+                                ops_executed,
+                            );
+                        }
+                        let next = cur - cost;
+                        if next == 0 {
+                            if let Some(pw) = state.permanents.get_mut(&pw_oid) {
+                                let _ = pw.counters.remove(&CounterKind::Loyalty);
+                            }
+                            move_perm_to_zone(&mut state, pw_oid, ZoneKind::Graveyard, None);
+                        } else if let Some(pw) = state.permanents.get_mut(&pw_oid) {
+                            let _ = pw.counters.insert(CounterKind::Loyalty, next);
+                        }
+                    } else if delta > 0 {
+                        let gain = u32::try_from(delta).unwrap_or(0);
+                        if let Some(pw) = state.permanents.get_mut(&pw_oid) {
+                            let _ = pw
+                                .counters
+                                .insert(CounterKind::Loyalty, cur.saturating_add(gain));
+                        }
+                    }
+                    if norm_ab.contains("you get an emblem") {
+                        let eid = ObjectId(next_oid);
+                        next_oid = next_oid.saturating_add(1);
+                        let _ = emblem_registry.push_effect(
+                            eid,
+                            pid,
+                            "Loyalty Emblem".to_owned(),
+                            ability_text.clone(),
+                            EmblemEffectKind::StaticCostReduction { generic: 0 },
+                        );
+                    }
+                    if let Some(dmg) = parse_ping_damage(&norm_ab) {
+                        let opp = target_player
+                            .map(ExecSeat::to_player_id)
+                            .unwrap_or_else(|| default_opponent(&players, pid));
+                        let eff_tc = target_card
+                            .clone()
+                            .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
+                        if let Some(tname) = eff_tc.as_deref()
+                            && let Some(toid) = find_perm_by_name(&state, opp, tname)
+                                .or_else(|| find_perm_by_name(&state, pid, tname))
+                            && let Some(tperm) = state.permanents.get_mut(&toid)
+                        {
+                            tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
+                        } else if target_player.is_some()
+                            && let Some(ps) = state.players.get_mut(&opp)
+                        {
+                            ps.life = ps
+                                .life
+                                .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                        }
+                    }
+                    let actions = state.check_state_based_actions();
+                    state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    ops_executed += 1;
+                    continue;
+                }
+                if (custom_destroy_effects.contains(&pid) || norm_ab.starts_with("target destroy"))
                     && (norm_ab.contains("target destroy") || norm_ab.contains("destroy target"))
                 {
                     let mut eff_target = target_card.clone();
@@ -8266,6 +8500,7 @@ pub fn execute_single_java_test_with_hydration(
                         move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
                         let actions = state.check_state_based_actions();
                         state.apply_sba(&actions);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                         continue;
                     }
                 }
