@@ -2341,7 +2341,7 @@ fn run_ai_main_phase(
             .permanents
             .values()
             .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
-            .map(|p| card_mana_produced(p.card_def_id.as_str()))
+            .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
             .sum(),
     );
     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
@@ -2363,7 +2363,7 @@ fn run_ai_main_phase(
                 .filter(|p| {
                     p.controller == pid
                         && p.tapped_state == TapState::Untapped
-                        && card_mana_produced(p.card_def_id.as_str()) > 0
+                        && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
                 })
                 .map(|p| p.object_id)
                 .collect();
@@ -2371,8 +2371,11 @@ fn run_ai_main_phase(
                 if paid >= spec.mana_value {
                     break;
                 }
+                let prod = state.permanents.get(&tid).map_or(0, |p| {
+                    hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                });
                 if let Some(p) = state.permanents.get_mut(&tid) {
-                    paid = paid.saturating_add(card_mana_produced(p.card_def_id.as_str()));
+                    paid = paid.saturating_add(prod);
                     p.tapped_state = TapState::Tapped;
                 }
             }
@@ -2651,16 +2654,11 @@ fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
             spec.enters_tapped = is_unconditional_etb_tapped(spec.is_land(), &spec.oracle_text);
             if spec.mana_produced == 0 && !spec.oracle_text.is_empty() {
                 let norm = spec.oracle_text.to_ascii_lowercase();
-                if norm.contains("{t}: add") {
-                    spec.mana_produced = 1;
-                    for (tok, col) in [
-                        ("{w}", Color::White),
-                        ("{u}", Color::Blue),
-                        ("{b}", Color::Black),
-                        ("{r}", Color::Red),
-                        ("{g}", Color::Green),
-                    ] {
-                        if norm.contains(tok) && !spec.produced_colors.contains(&col) {
+                let (amt, cols) = infer_oracle_mana_production(&norm);
+                if amt > 0 {
+                    spec.mana_produced = amt;
+                    for col in cols {
+                        if !spec.produced_colors.contains(&col) {
                             spec.produced_colors.push(col);
                         }
                     }
@@ -2763,6 +2761,95 @@ pub fn build_oracle_hydration_map(
     map
 }
 
+fn infer_oracle_mana_production(norm_oracle: &str) -> (u32, Vec<Color>) {
+    let mut colors = Vec::new();
+    let Some(add_idx) = norm_oracle.find("add ") else {
+        return (0, colors);
+    };
+    let is_mana_ability = norm_oracle.contains("{t}: add")
+        || norm_oracle.contains("{t}, ") && norm_oracle.contains(": add ")
+        || norm_oracle.contains("add one mana of any")
+        || norm_oracle.contains("add {");
+    if !is_mana_ability {
+        return (0, colors);
+    }
+    let after = &norm_oracle[add_idx + 4..];
+    let clause = after.split(['.', ';', '\n']).next().unwrap_or(after);
+    if clause.contains("any color") || clause.contains("any one color") {
+        colors.extend([
+            Color::White,
+            Color::Blue,
+            Color::Black,
+            Color::Red,
+            Color::Green,
+        ]);
+    } else {
+        for (tok, col) in [
+            ("{w}", Color::White),
+            ("{u}", Color::Blue),
+            ("{b}", Color::Black),
+            ("{r}", Color::Red),
+            ("{g}", Color::Green),
+        ] {
+            if clause.contains(tok) && !colors.contains(&col) {
+                colors.push(col);
+            }
+        }
+    }
+    let pip_count = if clause.contains(" or ") {
+        1u32
+    } else {
+        count_added_mana_pips(norm_oracle)
+    };
+    let word_count = if clause.starts_with("three mana") {
+        3
+    } else if clause.starts_with("two mana") {
+        2
+    } else {
+        1
+    };
+    (pip_count.max(word_count).min(8), colors)
+}
+
+fn count_added_mana_pips(norm_ab: &str) -> u32 {
+    let Some(add_idx) = norm_ab.find("add ") else {
+        return 0;
+    };
+    let after = &norm_ab[add_idx + 4..];
+    let clause = after.split(['.', ';', ',', '\n']).next().unwrap_or(after);
+    if clause.contains(" or ") {
+        return 1;
+    }
+    let mut total = 0u32;
+    let mut rest = clause;
+    while let Some(open) = rest.find('{') {
+        let tail = &rest[open + 1..];
+        let Some(close) = tail.find('}') else {
+            break;
+        };
+        let sym = &tail[..close];
+        if matches!(sym, "w" | "u" | "b" | "r" | "g" | "c") {
+            total = total.saturating_add(1);
+        }
+        rest = &tail[close + 1..];
+    }
+    total.min(8)
+}
+
+fn hydrated_mana_produced(name: &str, hydration: &BTreeMap<String, OracleHydration>) -> u32 {
+    let base = card_mana_produced(name);
+    if base > 0 {
+        return base;
+    }
+    lookup_card_hydrated(name, hydration).map_or(0, |sp| {
+        if sp.mana_produced > 0 {
+            sp.mana_produced
+        } else {
+            infer_oracle_mana_production(&sp.oracle_text.to_ascii_lowercase()).0
+        }
+    })
+}
+
 fn apply_oracle_hydration(base: &ResolvedCardSpec, h: &OracleHydration) -> ResolvedCardSpec {
     let mut out = base.clone();
     if !h.oracle_text.trim().is_empty() {
@@ -2770,16 +2857,11 @@ fn apply_oracle_hydration(base: &ResolvedCardSpec, h: &OracleHydration) -> Resol
         out.enters_tapped = is_unconditional_etb_tapped(out.is_land(), &out.oracle_text);
         if out.mana_produced == 0 {
             let norm = out.oracle_text.to_ascii_lowercase();
-            if norm.contains("{t}: add") {
-                out.mana_produced = 1;
-                for (tok, col) in [
-                    ("{w}", Color::White),
-                    ("{u}", Color::Blue),
-                    ("{b}", Color::Black),
-                    ("{r}", Color::Red),
-                    ("{g}", Color::Green),
-                ] {
-                    if norm.contains(tok) && !out.produced_colors.contains(&col) {
+            let (amt, cols) = infer_oracle_mana_production(&norm);
+            if amt > 0 {
+                out.mana_produced = amt;
+                for col in cols {
+                    if !out.produced_colors.contains(&col) {
                         out.produced_colors.push(col);
                     }
                 }
@@ -6538,12 +6620,12 @@ pub fn execute_single_java_test_with_hydration(
                     eff_target_player.unwrap_or_else(|| default_opponent(&players, controller));
                 // Remove one copy from hand if present.
                 let hand_id = zone_key(ZoneKind::Hand, Some(controller));
-                let target_norm = card_name.to_ascii_lowercase();
+                let target_norm = strip_cast_mode_suffix(card_name).to_ascii_lowercase();
                 let from_hand = state.zones.get(&hand_id).and_then(|z| {
                     z.objects().iter().copied().find(|oid| {
                         obj_names
                             .get(oid)
-                            .is_some_and(|nm| nm.to_ascii_lowercase() == target_norm)
+                            .is_some_and(|nm| card_name_matches_filter(nm, &target_norm))
                     })
                 });
                 if let Some(oid) = from_hand
@@ -6665,11 +6747,10 @@ pub fn execute_single_java_test_with_hydration(
                                 }
                             }
                             IrExecutionEvent::Destroyed { all: true, .. } => {
-                                if let Some(unknown) = state
-                                    .permanents
-                                    .values()
-                                    .find(|p| lookup_card(p.card_def_id.as_str()).is_none())
-                                {
+                                if let Some(unknown) = state.permanents.values().find(|p| {
+                                    lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                        .is_none()
+                                }) {
                                     return unsupported_result(
                                         file_label,
                                         test_id,
@@ -6689,18 +6770,19 @@ pub fn execute_single_java_test_with_hydration(
                                 for oid in victims {
                                     move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
                                 }
+                                cleanup_detached_auras(&mut state, &mut aura_hosts);
                             }
                             IrExecutionEvent::Exiled { all: false, .. } => {
                                 if let Some(oid) = target_perm {
                                     move_perm_to_zone(&mut state, oid, ZoneKind::Exile, None);
+                                    cleanup_detached_auras(&mut state, &mut aura_hosts);
                                 }
                             }
                             IrExecutionEvent::Exiled { all: true, .. } => {
-                                if let Some(unknown) = state
-                                    .permanents
-                                    .values()
-                                    .find(|p| lookup_card(p.card_def_id.as_str()).is_none())
-                                {
+                                if let Some(unknown) = state.permanents.values().find(|p| {
+                                    lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                        .is_none()
+                                }) {
                                     return unsupported_result(
                                         file_label,
                                         test_id,
@@ -6720,6 +6802,7 @@ pub fn execute_single_java_test_with_hydration(
                                 for oid in victims {
                                     move_perm_to_zone(&mut state, oid, ZoneKind::Exile, None);
                                 }
+                                cleanup_detached_auras(&mut state, &mut aura_hosts);
                             }
                             IrExecutionEvent::Bounced {
                                 overload_all: false,
@@ -6960,6 +7043,65 @@ pub fn execute_single_java_test_with_hydration(
                             }
                         }
                     }
+                    if !receipt
+                        .events
+                        .iter()
+                        .any(|e| matches!(e, IrExecutionEvent::Damaged { .. }))
+                        && !norm_or.contains("damage to each creature")
+                        && let Some(dmg) = parse_ping_damage(&norm_or)
+                    {
+                        if norm_or.contains("each opponent") {
+                            for &p in &players {
+                                if p != controller
+                                    && let Some(ps) = state.players.get_mut(&p)
+                                {
+                                    ps.life = ps
+                                        .life
+                                        .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                                }
+                            }
+                        } else if let Some(oid) = target_perm
+                            && let Some(perm) = state.permanents.get_mut(&oid)
+                        {
+                            perm.marked_damage = perm.marked_damage.saturating_add(dmg);
+                        } else if let Some(ps) = state.players.get_mut(&opp) {
+                            ps.life = ps
+                                .life
+                                .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                        }
+                    }
+                    if norm_or.contains("destroy all creatures")
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::Destroyed { .. }))
+                    {
+                        let victims: Vec<ObjectId> = state
+                            .permanents
+                            .values()
+                            .filter(|p| p.is_creature)
+                            .map(|p| p.object_id)
+                            .collect();
+                        for oid in victims {
+                            move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                        }
+                    }
+                    if norm_or.contains("exile all creatures")
+                        && !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::Exiled { .. }))
+                    {
+                        let victims: Vec<ObjectId> = state
+                            .permanents
+                            .values()
+                            .filter(|p| p.is_creature)
+                            .map(|p| p.object_id)
+                            .collect();
+                        for oid in victims {
+                            move_perm_to_zone(&mut state, oid, ZoneKind::Exile, None);
+                        }
+                    }
                     if norm_or.contains("exile target")
                         && !receipt
                             .events
@@ -6978,7 +7120,8 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
                     }
-                    if norm_or.contains("to its owner's hand")
+                    if (norm_or.contains("to its owner's hand")
+                        || (norm_or.contains("return target") && norm_or.contains("to your hand")))
                         && !receipt
                             .events
                             .iter()
@@ -6986,6 +7129,30 @@ pub fn execute_single_java_test_with_hydration(
                         && let Some(oid) = target_perm
                     {
                         move_perm_to_zone(&mut state, oid, ZoneKind::Hand, None);
+                    }
+                    if norm_or.contains("put a +1/+1 counter on target")
+                        && let Some(oid) = target_perm
+                        && let Some(perm) = state.permanents.get_mut(&oid)
+                    {
+                        let c = perm
+                            .counters
+                            .entry(CounterKind::PlusOnePlusOne)
+                            .or_insert(0);
+                        *c = c.saturating_add(1);
+                        perm.power = perm.power.saturating_add(1);
+                        perm.toughness = perm.toughness.saturating_add(1);
+                    }
+                    if norm_or.contains("tap target creature")
+                        && let Some(oid) = target_perm
+                        && let Some(perm) = state.permanents.get_mut(&oid)
+                    {
+                        perm.tapped_state = TapState::Tapped;
+                    }
+                    if norm_or.contains("untap target")
+                        && let Some(oid) = target_perm
+                        && let Some(perm) = state.permanents.get_mut(&oid)
+                    {
+                        perm.tapped_state = TapState::Untapped;
                     }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
@@ -7045,7 +7212,7 @@ pub fn execute_single_java_test_with_hydration(
                     }
                     // Deterministic ETB resolution for hydrated staples.
                     let norm_or = spec.oracle_text.to_ascii_lowercase();
-                    if norm_or.contains("enters,") || norm_or.contains("enters the battlefield,") {
+                    if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
                         if let Some(draw_n) = parse_draw_count(&norm_or) {
                             let lib_id = zone_key(ZoneKind::Library, Some(controller));
                             for _ in 0..draw_n {
@@ -7120,7 +7287,8 @@ pub fn execute_single_java_test_with_hydration(
                                 );
                             }
                         }
-                        let etb_target = eff_target_card.as_deref().and_then(|tname| {
+                        let etb_target = eff_target_card.as_deref().and_then(|raw| {
+                            let tname = raw.split('^').next().unwrap_or(raw).trim();
                             find_perm_by_name(&state, opp, tname)
                                 .or_else(|| find_perm_by_name(&state, controller, tname))
                         });
@@ -7243,7 +7411,7 @@ pub fn execute_single_java_test_with_hydration(
                     z.objects().iter().copied().find(|oid| {
                         obj_names
                             .get(oid)
-                            .is_some_and(|nm| nm.to_ascii_lowercase() == norm)
+                            .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                     })
                 });
                 let land_spec = lookup_card_hydrated(card_name, hydration);
@@ -7303,30 +7471,84 @@ pub fn execute_single_java_test_with_hydration(
                 ..
             } => {
                 let pid = player.to_player_id();
-                let norm = ability_text.to_ascii_lowercase();
+                let norm = ability_text.to_ascii_lowercase().replace("&mdash;", "-");
                 let prefix_name = norm.split(':').next().unwrap_or("").trim();
-                let Some(oid) = state
+                let is_exhaust = norm.contains("exhaust");
+                let is_sacrifice_mana = norm.contains("sacrifice");
+                let explicit_unit = ["{w}", "{u}", "{b}", "{r}", "{g}", "{c}"]
+                    .into_iter()
+                    .find(|tok| norm.contains(tok))
+                    .and_then(parse_mana_unit_token);
+                let requested_color = match explicit_unit {
+                    Some(ManaUnit::Colored(c)) => Some(c),
+                    _ => None,
+                };
+                let candidates: Vec<(u8, ObjectId)> = state
                     .permanents
                     .values()
-                    .find(|p| {
-                        if p.controller != pid || p.tapped_state != TapState::Untapped {
-                            return false;
-                        }
-                        let def_lo = p.card_def_id.as_str().to_ascii_lowercase();
-                        let h_mana = lookup_card_hydrated(p.card_def_id.as_str(), hydration)
-                            .is_some_and(|sp| {
-                                sp.mana_produced > 0
-                                    || sp.oracle_text.to_ascii_lowercase().contains("add ")
-                            });
-                        def_lo == norm
+                    .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
+                    .filter_map(|p| {
+                        let def_lo = strip_card_tag(p.card_def_id.as_str())
+                            .trim()
+                            .to_ascii_lowercase();
+                        let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration);
+                        let prod = hydrated_mana_produced(p.card_def_id.as_str(), hydration);
+                        let oracle_lo = sp
+                            .as_deref()
+                            .map(|s| s.oracle_text.to_ascii_lowercase())
+                            .unwrap_or_default();
+                        let h_mana = prod > 0 || oracle_lo.contains("add ");
+                        let matched = def_lo == norm
                             || (!prefix_name.is_empty() && def_lo == prefix_name)
-                            || (norm.contains("{t}")
-                                && (card_mana_produced(p.card_def_id.as_str()) > 0 || h_mana))
-                            || (norm.contains("add")
-                                && (card_mana_produced(p.card_def_id.as_str()) > 0 || h_mana))
+                            || ((norm.contains("{t}")
+                                || norm.contains("add")
+                                || is_exhaust
+                                || is_sacrifice_mana)
+                                && h_mana
+                                && (!is_exhaust || oracle_lo.contains("exhaust"))
+                                && (!is_sacrifice_mana || oracle_lo.contains("sacrifice")));
+                        if !matched {
+                            return None;
+                        }
+                        let rank = if def_lo == norm
+                            || (!prefix_name.is_empty() && def_lo == prefix_name)
+                            || (is_exhaust && oracle_lo.contains("exhaust"))
+                        {
+                            0
+                        } else if norm.contains("any color") || norm.contains("any type") {
+                            if oracle_lo.contains("any color") || oracle_lo.contains("any type") {
+                                1
+                            } else {
+                                3
+                            }
+                        } else if let Some(rc) = requested_color {
+                            if sp.as_deref().is_some_and(|s| {
+                                s.produced_colors.contains(&rc)
+                                    || oracle_lo.contains("any color")
+                                    || oracle_lo.contains("any type")
+                            }) {
+                                1
+                            } else {
+                                3
+                            }
+                        } else if explicit_unit == Some(ManaUnit::Colorless) {
+                            let req_pips = count_added_mana_pips(&norm).max(1);
+                            if prod >= req_pips
+                                && sp.as_deref().is_some_and(|s| s.produced_colors.is_empty())
+                            {
+                                1
+                            } else if sp.as_deref().is_some_and(|s| s.produced_colors.is_empty()) {
+                                2
+                            } else {
+                                3
+                            }
+                        } else {
+                            2
+                        };
+                        Some((rank, p.object_id))
                     })
-                    .map(|p| p.object_id)
-                else {
+                    .collect();
+                let Some((_, oid)) = candidates.into_iter().min_by_key(|(r, id)| (*r, id.0)) else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -7339,16 +7561,22 @@ pub fn execute_single_java_test_with_hydration(
                     .permanents
                     .get(&oid)
                     .and_then(|p| lookup_card_hydrated(p.card_def_id.as_str(), hydration));
+                let explicit_pips = count_added_mana_pips(&norm);
                 let produced = state.permanents.get(&oid).map_or(1, |p| {
-                    let from_spec = source_spec.as_deref().map_or(0, |s| s.mana_produced);
-                    card_mana_produced(p.card_def_id.as_str())
+                    let from_spec = hydrated_mana_produced(p.card_def_id.as_str(), hydration);
+                    let base = card_mana_produced(p.card_def_id.as_str())
                         .max(from_spec)
-                        .max(1)
+                        .max(1);
+                    if explicit_pips > base {
+                        let ok = source_spec.as_deref().is_some_and(|s| {
+                            let o = s.oracle_text.to_ascii_lowercase();
+                            o.contains("add ") && count_added_mana_pips(&o) >= explicit_pips
+                        });
+                        if ok { explicit_pips } else { base }
+                    } else {
+                        base
+                    }
                 });
-                let explicit_unit = ["{w}", "{u}", "{b}", "{r}", "{g}", "{c}"]
-                    .into_iter()
-                    .find(|tok| norm.contains(tok))
-                    .and_then(parse_mana_unit_token);
                 let added_unit = explicit_unit
                     .or_else(|| {
                         source_spec
@@ -7356,7 +7584,9 @@ pub fn execute_single_java_test_with_hydration(
                             .map(color_to_mana_unit)
                     })
                     .unwrap_or(ManaUnit::Colorless);
-                if let Some(perm) = state.permanents.get_mut(&oid) {
+                if is_sacrifice_mana {
+                    move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                } else if let Some(perm) = state.permanents.get_mut(&oid) {
                     perm.tapped_state = TapState::Tapped;
                 }
                 let entry = mana_pool.entry(pid).or_insert(0);
@@ -7376,7 +7606,9 @@ pub fn execute_single_java_test_with_hydration(
                     .strip_prefix("Cast ")
                     .unwrap_or(ability_text)
                     .trim();
-                let Some(mv) = card_mana_value(card_query) else {
+                let Some(mv) = card_mana_value(card_query)
+                    .or_else(|| lookup_card_hydrated(card_query, hydration).map(|s| s.mana_value))
+                else {
                     return unsupported_result(
                         file_label,
                         test_id,
@@ -7390,19 +7622,19 @@ pub fn execute_single_java_test_with_hydration(
                 ops_executed += 1;
                 assertions_checked += 1;
                 let hand_id = zone_key(ZoneKind::Hand, Some(pid));
-                let norm = card_query.to_ascii_lowercase();
+                let norm = strip_cast_mode_suffix(card_query).to_ascii_lowercase();
                 let in_hand = state.zones.get(&hand_id).is_some_and(|z| {
                     z.objects().iter().any(|oid| {
                         obj_names
                             .get(oid)
-                            .is_some_and(|nm| nm.to_ascii_lowercase() == norm)
+                            .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                     })
                 });
                 let untapped_mana: u32 = state
                     .permanents
                     .values()
                     .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
-                    .map(|p| card_mana_produced(p.card_def_id.as_str()))
+                    .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
                     .sum();
                 let avail_mana = mana_pool
                     .get(&pid)
@@ -8055,8 +8287,29 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         eff_target = Some(q);
                     }
-                    let equip_id = last_equipment_id
-                        .filter(|id| state.permanents.contains_key(id))
+                    let equip_id = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && norm_ab.contains("equip {")
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        (sp.subtypes.contains("EQUIPMENT")
+                                            || sp
+                                                .oracle_text
+                                                .to_ascii_lowercase()
+                                                .contains("equip"))
+                                            && sp
+                                                .oracle_text
+                                                .to_ascii_lowercase()
+                                                .contains(&norm_ab)
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                        .or_else(|| {
+                            last_equipment_id.filter(|id| state.permanents.contains_key(id))
+                        })
                         .or_else(|| {
                             state
                                 .permanents
@@ -8074,17 +8327,26 @@ pub fn execute_single_java_test_with_hydration(
                                 })
                                 .map(|p| p.object_id)
                         });
-                    if let (Some(eq_id), Some(tname)) = (equip_id, eff_target.as_deref())
-                        && let Some(host_id) = find_perm_by_name(&state, pid, tname)
+                    if let (Some(eq_id), Some(raw_tname)) = (equip_id, eff_target.as_deref())
+                        && let Some(host_id) = find_perm_by_name(
+                            &state,
+                            pid,
+                            raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                        )
                         && let Some(host_perm) = state.permanents.get(&host_id)
                         && let Some(eq_perm) = state.permanents.get(&eq_id)
                     {
+                        let eq_oracle_pre =
+                            lookup_card_hydrated(eq_perm.card_def_id.as_str(), hydration)
+                                .map(|sp| sp.oracle_text.to_ascii_lowercase())
+                                .unwrap_or_default();
                         let ctx = EquipTimingContext {
                             actor: pid,
                             active_player: pid,
                             equipment_controller: eq_perm.controller,
                             sorcery_speed: true,
-                            equipment_is_creature: eq_perm.is_creature,
+                            equipment_is_creature: eq_perm.is_creature
+                                && !eq_oracle_pre.contains("reconfigure"),
                         };
                         let host_spec = AttachHostSpec {
                             host_id,
@@ -8174,13 +8436,19 @@ pub fn execute_single_java_test_with_hydration(
                             eff_tc = Some(q);
                         }
                     }
-                    if let Some(tname) = eff_tc.as_deref()
+                    if let Some(raw_tname) = eff_tc.as_deref()
                         && let Some(toid) = find_perm_by_name(
                             &state,
                             eff_tp.unwrap_or_else(|| default_opponent(&players, pid)),
-                            tname,
+                            raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
                         )
-                        .or_else(|| find_perm_by_name(&state, pid, tname))
+                        .or_else(|| {
+                            find_perm_by_name(
+                                &state,
+                                pid,
+                                raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                            )
+                        })
                         && let Some(tperm) = state.permanents.get_mut(&toid)
                     {
                         tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
@@ -8193,6 +8461,7 @@ pub fn execute_single_java_test_with_hydration(
                     }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
                     ops_executed += 1;
                     continue;
                 }
@@ -8270,6 +8539,19 @@ pub fn execute_single_java_test_with_hydration(
                                         );
                                     }
                                 }
+                                IrExecutionEvent::ModifiedPt {
+                                    power_delta,
+                                    toughness_delta,
+                                    ..
+                                } => {
+                                    if let Some(oid) = target_perm
+                                        && let Some(perm) = state.permanents.get_mut(&oid)
+                                    {
+                                        perm.power = perm.power.saturating_add(*power_delta);
+                                        perm.toughness =
+                                            perm.toughness.saturating_add(*toughness_delta);
+                                    }
+                                }
                                 IrExecutionEvent::DrewCards { count } => {
                                     let lib_id = zone_key(ZoneKind::Library, Some(pid));
                                     for _ in 0..*count {
@@ -8320,8 +8602,48 @@ pub fn execute_single_java_test_with_hydration(
                                 );
                             }
                         }
+                        let fb_or = sp.oracle_text.to_ascii_lowercase();
+                        if !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::ModifiedPt { .. }))
+                            && let Some(oid) = target_perm
+                            && let Some(rest) = fb_or.split("gets +").nth(1)
+                            && let Some((p_s, t_rest)) = rest.split_once("/+")
+                            && let Ok(pd) = p_s.parse::<i32>()
+                            && let Some(t_tok) = t_rest.split_whitespace().next()
+                            && let Ok(td) = t_tok.trim_end_matches('.').parse::<i32>()
+                            && let Some(perm) = state.permanents.get_mut(&oid)
+                        {
+                            perm.power = perm.power.saturating_add(pd);
+                            perm.toughness = perm.toughness.saturating_add(td);
+                        }
+                        if let Some(oid) = target_perm {
+                            for (phrase, kw, key) in [
+                                ("gains trample", KeywordAbility::Trample, "trample"),
+                                ("gains flying", KeywordAbility::Flying, "flying"),
+                                ("gains haste", KeywordAbility::Haste, "haste"),
+                                ("gains lifelink", KeywordAbility::Lifelink, "lifelink"),
+                                ("gains deathtouch", KeywordAbility::Deathtouch, "deathtouch"),
+                                ("gains vigilance", KeywordAbility::Vigilance, "vigilance"),
+                                (
+                                    "gains first strike",
+                                    KeywordAbility::FirstStrike,
+                                    "firststrike",
+                                ),
+                            ] {
+                                if fb_or.contains(phrase) {
+                                    let _ = obj_keywords.entry(oid).or_default().insert(kw);
+                                    let _ = obj_keyword_names
+                                        .entry(oid)
+                                        .or_default()
+                                        .insert(key.to_owned());
+                                }
+                            }
+                        }
                         let sba = state.check_state_based_actions();
                         state.apply_sba(&sba);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                         ops_executed += 1;
                         continue;
                     }
@@ -8335,11 +8657,32 @@ pub fn execute_single_java_test_with_hydration(
                         .as_deref()
                         .and_then(|nm| find_perm_by_name(&state, pid, nm))
                         .or_else(|| {
+                            choice_queue
+                                .get_mut(&pid)
+                                .and_then(VecDeque::pop_front)
+                                .and_then(|nm| find_perm_by_name(&state, pid, &nm))
+                        })
+                        .or_else(|| {
                             if norm_ab.contains("creature") {
                                 state
                                     .permanents
                                     .values()
                                     .find(|p| p.controller == pid && p.is_creature)
+                                    .map(|p| p.object_id)
+                            } else if norm_ab.contains("artifact") {
+                                state
+                                    .permanents
+                                    .values()
+                                    .find(|p| {
+                                        p.controller == pid
+                                            && lookup_card_hydrated(
+                                                p.card_def_id.as_str(),
+                                                hydration,
+                                            )
+                                            .is_some_and(|sp| {
+                                                sp.card_types.contains(&CardType::Artifact)
+                                            })
+                                    })
                                     .map(|p| p.object_id)
                             } else if norm_ab.contains("land") {
                                 state
@@ -8374,10 +8717,9 @@ pub fn execute_single_java_test_with_hydration(
                             }
                         });
                     if let Some(soid) = sac_target {
-                        let sac_mana = state
-                            .permanents
-                            .get(&soid)
-                            .map_or(0, |p| card_mana_produced(p.card_def_id.as_str()));
+                        let sac_mana = state.permanents.get(&soid).map_or(0, |p| {
+                            hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                        });
                         let sac_oracle = state
                             .permanents
                             .get(&soid)
@@ -8385,6 +8727,7 @@ pub fn execute_single_java_test_with_hydration(
                             .map(|sp| sp.oracle_text.to_ascii_lowercase())
                             .unwrap_or_default();
                         move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                         if sac_mana > 0 || sac_oracle.contains("add ") {
                             let amt = sac_mana.max(1);
                             let entry = mana_pool.entry(pid).or_insert(0);
@@ -8395,6 +8738,33 @@ pub fn execute_single_java_test_with_hydration(
                         }
                         // Dies trigger handling for sacrificed permanents.
                         if sac_oracle.contains("dies,") {
+                            if let Some(dmg) = parse_ping_damage(&sac_oracle) {
+                                let tgt = target_queue.get_mut(&pid).and_then(VecDeque::pop_front);
+                                if let Some(tp) = tgt
+                                    .as_deref()
+                                    .and_then(ExecSeat::parse)
+                                    .map(ExecSeat::to_player_id)
+                                    .or(target_player.map(ExecSeat::to_player_id))
+                                    && let Some(ps) = state.players.get_mut(&tp)
+                                {
+                                    ps.life = ps
+                                        .life
+                                        .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                                } else if let Some(tname) = tgt.as_deref()
+                                    && let Some(toid) = find_perm_by_name(
+                                        &state,
+                                        default_opponent(&players, pid),
+                                        tname,
+                                    )
+                                    .or_else(|| find_perm_by_name(&state, pid, tname))
+                                    && let Some(tperm) = state.permanents.get_mut(&toid)
+                                {
+                                    tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
+                                }
+                                let sba = state.check_state_based_actions();
+                                state.apply_sba(&sba);
+                                cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            }
                             if sac_oracle.contains("draw a card")
                                 && let Some(drawn) = state
                                     .zones
@@ -9612,7 +9982,7 @@ pub fn execute_single_java_test_with_hydration(
                                     let name_ok = norm.as_deref().is_none_or(|n| {
                                         obj_names
                                             .get(oid)
-                                            .is_some_and(|nm| nm.to_ascii_lowercase() == n)
+                                            .is_some_and(|nm| card_name_matches_filter(nm, n))
                                     });
                                     owner_ok && name_ok
                                 })
