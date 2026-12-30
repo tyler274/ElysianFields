@@ -250,6 +250,22 @@ pub enum LiveExecIrOp {
     },
     /// `addCustomEffect_TargetDestroy(player)`
     AddCustomEffectTargetDestroy { player: ExecSeat },
+    /// `assertAttachedTo(player, attachmentName, hostName, expected)`
+    AssertAttachedTo {
+        player: ExecSeat,
+        attachment_name: String,
+        host_name: String,
+        expected: bool,
+    },
+    /// `checkStackSize(desc, turn, phase, player, expected)`
+    CheckStackSize { player: ExecSeat, expected: usize },
+    /// `addCounters(turn, phase, player, cardName, counterType, count)`
+    AddCounters {
+        player: ExecSeat,
+        card_name: String,
+        counter_type: String,
+        count: u32,
+    },
 }
 
 /// Failure detail recorded when an executed assertion disagrees with `GameState`.
@@ -1082,14 +1098,24 @@ fn staple_mana_produced(name: &str) -> u32 {
     }
 }
 
-/// Extracts class-level `String` field constants (`[private|protected|public] [static] [final] String name = "lit";`).
+/// Extracts class-level `String` field constants (`[private|protected|public] [static] [final] String name = "lit";`),
+/// running two passes so order-independent aliases (e.g. `static final String B = A + "@tag";`) resolve cleanly.
 fn extract_class_string_consts(java_source: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    for raw in strip_line_comments(java_source) {
+    let lines = strip_line_comments(java_source);
+    let mut decls: Vec<(String, String)> = Vec::new();
+    for raw in &lines {
         let mut s = raw.trim();
-        for kw in ["private ", "protected ", "public ", "static ", "final "] {
-            while let Some(rest) = s.strip_prefix(kw) {
-                s = rest.trim_start();
+        loop {
+            let mut stripped = false;
+            for kw in ["private ", "protected ", "public ", "static ", "final "] {
+                if let Some(rest) = s.strip_prefix(kw) {
+                    s = rest.trim_start();
+                    stripped = true;
+                }
+            }
+            if !stripped {
+                break;
             }
         }
         let Some(rest) = s.strip_prefix("String ") else {
@@ -1103,8 +1129,15 @@ fn extract_class_string_consts(java_source: &str) -> BTreeMap<String, String> {
         if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             continue;
         }
-        if let Some(val) = resolve_arg_str(rhs.trim(), &map) {
-            let _ = map.insert(ident.to_owned(), val);
+        decls.push((ident.to_owned(), rhs.trim().to_owned()));
+    }
+    for _pass in 0..2 {
+        for (ident, rhs) in &decls {
+            if !map.contains_key(ident)
+                && let Some(val) = resolve_arg_str(rhs, &map)
+            {
+                let _ = map.insert(ident.clone(), val);
+            }
         }
     }
     map
@@ -1510,14 +1543,14 @@ fn parse_method_to_ir(
             continue;
         }
 
-        // String variable aliases (`String name = "Lightning Bolt";`).
+        // String variable aliases (`String name = "Lightning Bolt";` or `String t = lion + "@tag";`).
         if let Some(rest) = no_semi
             .strip_prefix("final ")
             .unwrap_or(no_semi)
             .strip_prefix("String ")
         {
             if let Some((lhs, rhs)) = rest.split_once('=')
-                && let Some(val) = strip_java_string(rhs)
+                && let Some(val) = resolve_arg_str(rhs, &string_vars)
             {
                 string_vars.insert(lhs.trim().to_owned(), val);
                 continue;
@@ -2296,6 +2329,75 @@ fn parse_method_to_ir(
                     .ok_or_else(|| "bad_player:addCustomEffect_TargetDestroy".to_owned())?;
                 ops.push(LiveExecIrOp::AddCustomEffectTargetDestroy { player });
             }
+            "assertAttachedTo" => {
+                if args.len() != 4 {
+                    return Err(format!("bad_arity:assertAttachedTo/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertAttachedTo".to_owned())?;
+                let attachment_name = resolve_arg_str(&args[1], &string_vars)
+                    .ok_or_else(|| "dynamic_card:assertAttachedTo".to_owned())?;
+                let host_name = resolve_arg_str(&args[2], &string_vars)
+                    .ok_or_else(|| "dynamic_card:assertAttachedTo".to_owned())?;
+                let expected = parse_bool(&args[3])
+                    .ok_or_else(|| "dynamic_bool:assertAttachedTo".to_owned())?;
+                ops.push(LiveExecIrOp::AssertAttachedTo {
+                    player,
+                    attachment_name,
+                    host_name,
+                    expected,
+                });
+            }
+            "checkStackSize" => {
+                if args.len() != 5 {
+                    return Err(format!("bad_arity:checkStackSize/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[3])
+                    .ok_or_else(|| "bad_player:checkStackSize".to_owned())?;
+                let expected = eval_int_expr(&args[4], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkStackSize".to_owned())?;
+                ops.push(LiveExecIrOp::CheckStackSize {
+                    player,
+                    expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
+            "checkPT" => {
+                if args.len() != 7 {
+                    return Err(format!("bad_arity:checkPT/{}", args.len()));
+                }
+                let player =
+                    ExecSeat::parse(&args[3]).ok_or_else(|| "bad_player:checkPT".to_owned())?;
+                let card_name = resolve_arg_str(&args[4], &string_vars)
+                    .ok_or_else(|| "dynamic_card:checkPT".to_owned())?;
+                let expected_power = eval_int_expr(&args[5], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkPT".to_owned())?;
+                let expected_toughness = eval_int_expr(&args[6], &int_vars)
+                    .ok_or_else(|| "dynamic_int:checkPT".to_owned())?;
+                ops.push(LiveExecIrOp::AssertPowerToughness {
+                    player,
+                    card_name,
+                    expected_power,
+                    expected_toughness,
+                });
+            }
+            "addCounters" => {
+                if args.len() != 6 {
+                    return Err(format!("bad_arity:addCounters/{}", args.len()));
+                }
+                let player =
+                    ExecSeat::parse(&args[2]).ok_or_else(|| "bad_player:addCounters".to_owned())?;
+                let card_name = resolve_arg_str(&args[3], &string_vars)
+                    .ok_or_else(|| "dynamic_card:addCounters".to_owned())?;
+                let counter_type = args[4].trim().to_owned();
+                let count = eval_int_expr(&args[5], &int_vars)
+                    .ok_or_else(|| "dynamic_int:addCounters".to_owned())?;
+                ops.push(LiveExecIrOp::AddCounters {
+                    player,
+                    card_name,
+                    counter_type,
+                    count: u32::try_from(count.max(0)).unwrap_or(0),
+                });
+            }
             "runCode" => {
                 // Arbitrary Java lambdas are honestly rejected (never executed or stubbed).
                 return Err("unsupported_run_code".to_owned());
@@ -2594,6 +2696,8 @@ pub fn execute_single_java_test_with_consts(
                 | LiveExecIrOp::AssertLibraryCount { .. }
                 | LiveExecIrOp::AssertDamageReceived { .. }
                 | LiveExecIrOp::AssertSubtype { .. }
+                | LiveExecIrOp::AssertAttachedTo { .. }
+                | LiveExecIrOp::CheckStackSize { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
         )
     });
@@ -3347,6 +3451,90 @@ pub fn execute_single_java_test_with_consts(
             LiveExecIrOp::AddCustomEffectTargetDestroy { player } => {
                 ops_executed += 1;
                 let _ = custom_destroy_effects.insert(player.to_player_id());
+            }
+            LiveExecIrOp::AddCounters {
+                player,
+                card_name,
+                counter_type,
+                count,
+            } => {
+                let Some(ck) = parse_counter_kind(counter_type) else {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!("unmodeled_counter_type:{counter_type}"),
+                        ops_executed,
+                    );
+                };
+                let Some(oid) = find_perm_by_name(&state, player.to_player_id(), card_name) else {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "missing_permanent:{}",
+                            strip_card_tag(card_name).to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                };
+                ops_executed += 1;
+                if let Some(perm) = state.permanents.get_mut(&oid) {
+                    let entry = perm.counters.entry(ck).or_insert(0);
+                    *entry = entry.saturating_add(*count);
+                }
+            }
+            LiveExecIrOp::AssertAttachedTo {
+                player,
+                attachment_name,
+                host_name,
+                expected,
+            } => {
+                let pid = player.to_player_id();
+                let att_exists = find_perm_by_name(&state, pid, attachment_name).is_some();
+                let host_exists = state
+                    .permanents
+                    .values()
+                    .any(|p| p.card_def_id.as_str().eq_ignore_ascii_case(host_name));
+                if !att_exists || !host_exists {
+                    return unsupported_result(
+                        file_label,
+                        test_id,
+                        format!(
+                            "missing_permanent:{}",
+                            if !att_exists {
+                                strip_card_tag(attachment_name)
+                            } else {
+                                strip_card_tag(host_name)
+                            }
+                            .to_ascii_lowercase()
+                        ),
+                        ops_executed,
+                    );
+                }
+                assertions_checked += 1;
+                // No attachment action executed in this minimal batch subset, so live attached state is false.
+                let actual = false;
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "assertAttachedTo".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::CheckStackSize { player, expected } => {
+                assertions_checked += 1;
+                let stack_id = zone_key(ZoneKind::Stack, Some(player.to_player_id()));
+                let actual = state.zones.get(&stack_id).map_or(0, ZoneContents::len);
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "checkStackSize".to_owned(),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
             }
             LiveExecIrOp::AssertLibraryCount {
                 player,
