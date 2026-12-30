@@ -8436,13 +8436,19 @@ pub fn execute_single_java_test_with_hydration(
                             eff_tc = Some(q);
                         }
                     }
-                    if let Some(tname) = eff_tc.as_deref()
+                    if let Some(raw_tname) = eff_tc.as_deref()
                         && let Some(toid) = find_perm_by_name(
                             &state,
                             eff_tp.unwrap_or_else(|| default_opponent(&players, pid)),
-                            tname,
+                            raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
                         )
-                        .or_else(|| find_perm_by_name(&state, pid, tname))
+                        .or_else(|| {
+                            find_perm_by_name(
+                                &state,
+                                pid,
+                                raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                            )
+                        })
                         && let Some(tperm) = state.permanents.get_mut(&toid)
                     {
                         tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
@@ -8455,6 +8461,7 @@ pub fn execute_single_java_test_with_hydration(
                     }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
                     ops_executed += 1;
                     continue;
                 }
@@ -8532,6 +8539,19 @@ pub fn execute_single_java_test_with_hydration(
                                         );
                                     }
                                 }
+                                IrExecutionEvent::ModifiedPt {
+                                    power_delta,
+                                    toughness_delta,
+                                    ..
+                                } => {
+                                    if let Some(oid) = target_perm
+                                        && let Some(perm) = state.permanents.get_mut(&oid)
+                                    {
+                                        perm.power = perm.power.saturating_add(*power_delta);
+                                        perm.toughness =
+                                            perm.toughness.saturating_add(*toughness_delta);
+                                    }
+                                }
                                 IrExecutionEvent::DrewCards { count } => {
                                     let lib_id = zone_key(ZoneKind::Library, Some(pid));
                                     for _ in 0..*count {
@@ -8582,8 +8602,48 @@ pub fn execute_single_java_test_with_hydration(
                                 );
                             }
                         }
+                        let fb_or = sp.oracle_text.to_ascii_lowercase();
+                        if !receipt
+                            .events
+                            .iter()
+                            .any(|e| matches!(e, IrExecutionEvent::ModifiedPt { .. }))
+                            && let Some(oid) = target_perm
+                            && let Some(rest) = fb_or.split("gets +").nth(1)
+                            && let Some((p_s, t_rest)) = rest.split_once("/+")
+                            && let Ok(pd) = p_s.parse::<i32>()
+                            && let Some(t_tok) = t_rest.split_whitespace().next()
+                            && let Ok(td) = t_tok.trim_end_matches('.').parse::<i32>()
+                            && let Some(perm) = state.permanents.get_mut(&oid)
+                        {
+                            perm.power = perm.power.saturating_add(pd);
+                            perm.toughness = perm.toughness.saturating_add(td);
+                        }
+                        if let Some(oid) = target_perm {
+                            for (phrase, kw, key) in [
+                                ("gains trample", KeywordAbility::Trample, "trample"),
+                                ("gains flying", KeywordAbility::Flying, "flying"),
+                                ("gains haste", KeywordAbility::Haste, "haste"),
+                                ("gains lifelink", KeywordAbility::Lifelink, "lifelink"),
+                                ("gains deathtouch", KeywordAbility::Deathtouch, "deathtouch"),
+                                ("gains vigilance", KeywordAbility::Vigilance, "vigilance"),
+                                (
+                                    "gains first strike",
+                                    KeywordAbility::FirstStrike,
+                                    "firststrike",
+                                ),
+                            ] {
+                                if fb_or.contains(phrase) {
+                                    let _ = obj_keywords.entry(oid).or_default().insert(kw);
+                                    let _ = obj_keyword_names
+                                        .entry(oid)
+                                        .or_default()
+                                        .insert(key.to_owned());
+                                }
+                            }
+                        }
                         let sba = state.check_state_based_actions();
                         state.apply_sba(&sba);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                         ops_executed += 1;
                         continue;
                     }
@@ -8597,11 +8657,32 @@ pub fn execute_single_java_test_with_hydration(
                         .as_deref()
                         .and_then(|nm| find_perm_by_name(&state, pid, nm))
                         .or_else(|| {
+                            choice_queue
+                                .get_mut(&pid)
+                                .and_then(VecDeque::pop_front)
+                                .and_then(|nm| find_perm_by_name(&state, pid, &nm))
+                        })
+                        .or_else(|| {
                             if norm_ab.contains("creature") {
                                 state
                                     .permanents
                                     .values()
                                     .find(|p| p.controller == pid && p.is_creature)
+                                    .map(|p| p.object_id)
+                            } else if norm_ab.contains("artifact") {
+                                state
+                                    .permanents
+                                    .values()
+                                    .find(|p| {
+                                        p.controller == pid
+                                            && lookup_card_hydrated(
+                                                p.card_def_id.as_str(),
+                                                hydration,
+                                            )
+                                            .is_some_and(|sp| {
+                                                sp.card_types.contains(&CardType::Artifact)
+                                            })
+                                    })
                                     .map(|p| p.object_id)
                             } else if norm_ab.contains("land") {
                                 state
@@ -8636,10 +8717,9 @@ pub fn execute_single_java_test_with_hydration(
                             }
                         });
                     if let Some(soid) = sac_target {
-                        let sac_mana = state
-                            .permanents
-                            .get(&soid)
-                            .map_or(0, |p| card_mana_produced(p.card_def_id.as_str()));
+                        let sac_mana = state.permanents.get(&soid).map_or(0, |p| {
+                            hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                        });
                         let sac_oracle = state
                             .permanents
                             .get(&soid)
@@ -8647,6 +8727,7 @@ pub fn execute_single_java_test_with_hydration(
                             .map(|sp| sp.oracle_text.to_ascii_lowercase())
                             .unwrap_or_default();
                         move_perm_to_zone(&mut state, soid, ZoneKind::Graveyard, None);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                         if sac_mana > 0 || sac_oracle.contains("add ") {
                             let amt = sac_mana.max(1);
                             let entry = mana_pool.entry(pid).or_insert(0);
@@ -8657,6 +8738,33 @@ pub fn execute_single_java_test_with_hydration(
                         }
                         // Dies trigger handling for sacrificed permanents.
                         if sac_oracle.contains("dies,") {
+                            if let Some(dmg) = parse_ping_damage(&sac_oracle) {
+                                let tgt = target_queue.get_mut(&pid).and_then(VecDeque::pop_front);
+                                if let Some(tp) = tgt
+                                    .as_deref()
+                                    .and_then(ExecSeat::parse)
+                                    .map(ExecSeat::to_player_id)
+                                    .or(target_player.map(ExecSeat::to_player_id))
+                                    && let Some(ps) = state.players.get_mut(&tp)
+                                {
+                                    ps.life = ps
+                                        .life
+                                        .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                                } else if let Some(tname) = tgt.as_deref()
+                                    && let Some(toid) = find_perm_by_name(
+                                        &state,
+                                        default_opponent(&players, pid),
+                                        tname,
+                                    )
+                                    .or_else(|| find_perm_by_name(&state, pid, tname))
+                                    && let Some(tperm) = state.permanents.get_mut(&toid)
+                                {
+                                    tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
+                                }
+                                let sba = state.check_state_based_actions();
+                                state.apply_sba(&sba);
+                                cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            }
                             if sac_oracle.contains("draw a card")
                                 && let Some(drawn) = state
                                     .zones
