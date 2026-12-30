@@ -7471,8 +7471,10 @@ pub fn execute_single_java_test_with_hydration(
                 ..
             } => {
                 let pid = player.to_player_id();
-                let norm = ability_text.to_ascii_lowercase();
+                let norm = ability_text.to_ascii_lowercase().replace("&mdash;", "-");
                 let prefix_name = norm.split(':').next().unwrap_or("").trim();
+                let is_exhaust = norm.contains("exhaust");
+                let is_sacrifice_mana = norm.contains("sacrifice");
                 let explicit_unit = ["{w}", "{u}", "{b}", "{r}", "{g}", "{c}"]
                     .into_iter()
                     .find(|tok| norm.contains(tok))
@@ -7491,25 +7493,39 @@ pub fn execute_single_java_test_with_hydration(
                             .to_ascii_lowercase();
                         let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration);
                         let prod = hydrated_mana_produced(p.card_def_id.as_str(), hydration);
-                        let h_mana = prod > 0
-                            || sp.as_deref().is_some_and(|s| {
-                                s.mana_produced > 0
-                                    || s.oracle_text.to_ascii_lowercase().contains("add ")
-                            });
+                        let oracle_lo = sp
+                            .as_deref()
+                            .map(|s| s.oracle_text.to_ascii_lowercase())
+                            .unwrap_or_default();
+                        let h_mana = prod > 0 || oracle_lo.contains("add ");
                         let matched = def_lo == norm
                             || (!prefix_name.is_empty() && def_lo == prefix_name)
-                            || ((norm.contains("{t}") || norm.contains("add")) && h_mana);
+                            || ((norm.contains("{t}")
+                                || norm.contains("add")
+                                || is_exhaust
+                                || is_sacrifice_mana)
+                                && h_mana
+                                && (!is_exhaust || oracle_lo.contains("exhaust"))
+                                && (!is_sacrifice_mana || oracle_lo.contains("sacrifice")));
                         if !matched {
                             return None;
                         }
                         let rank = if def_lo == norm
                             || (!prefix_name.is_empty() && def_lo == prefix_name)
+                            || (is_exhaust && oracle_lo.contains("exhaust"))
                         {
                             0
+                        } else if norm.contains("any color") || norm.contains("any type") {
+                            if oracle_lo.contains("any color") || oracle_lo.contains("any type") {
+                                1
+                            } else {
+                                3
+                            }
                         } else if let Some(rc) = requested_color {
                             if sp.as_deref().is_some_and(|s| {
                                 s.produced_colors.contains(&rc)
-                                    || s.oracle_text.to_ascii_lowercase().contains("any color")
+                                    || oracle_lo.contains("any color")
+                                    || oracle_lo.contains("any type")
                             }) {
                                 1
                             } else {
@@ -7568,7 +7584,9 @@ pub fn execute_single_java_test_with_hydration(
                             .map(color_to_mana_unit)
                     })
                     .unwrap_or(ManaUnit::Colorless);
-                if let Some(perm) = state.permanents.get_mut(&oid) {
+                if is_sacrifice_mana {
+                    move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                } else if let Some(perm) = state.permanents.get_mut(&oid) {
                     perm.tapped_state = TapState::Tapped;
                 }
                 let entry = mana_pool.entry(pid).or_insert(0);
@@ -8318,12 +8336,17 @@ pub fn execute_single_java_test_with_hydration(
                         && let Some(host_perm) = state.permanents.get(&host_id)
                         && let Some(eq_perm) = state.permanents.get(&eq_id)
                     {
+                        let eq_oracle_pre =
+                            lookup_card_hydrated(eq_perm.card_def_id.as_str(), hydration)
+                                .map(|sp| sp.oracle_text.to_ascii_lowercase())
+                                .unwrap_or_default();
                         let ctx = EquipTimingContext {
                             actor: pid,
                             active_player: pid,
                             equipment_controller: eq_perm.controller,
                             sorcery_speed: true,
-                            equipment_is_creature: eq_perm.is_creature,
+                            equipment_is_creature: eq_perm.is_creature
+                                && !eq_oracle_pre.contains("reconfigure"),
                         };
                         let host_spec = AttachHostSpec {
                             host_id,
