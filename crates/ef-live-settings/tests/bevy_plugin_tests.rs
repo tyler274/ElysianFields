@@ -59,7 +59,7 @@ fn flipping_settings_live_requires_zero_restart_and_updates_split_screen_ui_mode
         let res = app.world().resource::<LiveSettingsRes>();
         assert_eq!(res.ui_model.tabs.len(), 7);
         assert_eq!(res.ui_model.tabs, SettingsTab::ALL.to_vec());
-        assert_eq!(res.ui_model.vram_bar.segments.len(), 9);
+        assert_eq!(res.ui_model.vram_bar.segments.len(), 10);
         assert_eq!(res.ui_model.vram_bar.status, VramStatus::Green);
         assert!(!res.ui_model.requires_app_restart);
     }

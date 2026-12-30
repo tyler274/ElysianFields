@@ -6,6 +6,7 @@
 //! into deterministic img2img / style-transfer briefs aligned with cosmic path
 //! visual archetypes while strictly passing [`lint_text_clean_room`].
 
+use ef_core::digest::fnv1a_64_str;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -284,15 +285,6 @@ pub struct HsrCardArtBatchPlan {
     pub registered_outputs: Vec<RegisteredHsrArtRecord>,
 }
 
-fn fnv1a_seed(input: &str) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in input.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
-
 fn check_non_empty_ascii(field: &'static str, value: &str) -> Result<(), HsrCardArtForgeError> {
     if value.trim().is_empty() {
         return Err(HsrCardArtForgeError::EmptyField { field });
@@ -396,7 +388,7 @@ pub fn plan_hsr_card_art_regen_job(
     }
 
     let seed_material = format!("{output_cache_key}:{}", input.reference_sha256);
-    let recommended_seed = fnv1a_seed(&seed_material);
+    let recommended_seed = fnv1a_64_str(&seed_material);
 
     Ok(HsrCardArtRegenJob {
         job_id,

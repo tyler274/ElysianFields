@@ -146,7 +146,7 @@ fn live_settings_vram_bar_segments_sum_and_match_documented_budgets() {
 
             let res = app.world().resource::<LiveSettingsRes>();
             let bar = &res.ui_model.vram_bar;
-            assert_eq!(bar.segments.len(), 9);
+            assert_eq!(bar.segments.len(), 10);
             let seg_sum: u64 = bar.segments.iter().map(|s| s.mb).sum();
             assert_eq!(seg_sum, bar.total_mb);
             assert_eq!(bar.available_mb, expected_avail_mb);
