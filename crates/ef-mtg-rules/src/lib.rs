@@ -31,6 +31,8 @@ pub mod g171_counters_exile_saga_commander;
 pub mod g172_vehicles_time_layers_split;
 pub mod g173_triggers_copies_casting_sba;
 pub mod g174_replacement_copy_mana_multiplayer;
+pub mod g175_combat_artifacts_graveyard_zones;
+pub mod g176_targets_layers67_protection_planeswalker;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -215,6 +217,27 @@ pub use g174_replacement_copy_mana_multiplayer::{
     clone_of_clone_preserves_chain, copy_merged_permanent, copy_transforming_dfc,
     evaluate_clone_legend_rule, legal_attack_defenders, phased_out_blocks_action,
     resolve_damage_replacements_cr616, resolve_mana_ability_under_split_second,
+};
+pub use g175_combat_artifacts_graveyard_zones::{
+    AuraSbaVerdict, BlockerTrait, CollectEvidenceError, DelayedReturnEntry, EquipError,
+    EquipmentState, GraveyardCastMechanic, MustAttackVerdict, ReplacementVsTriggerOutcome,
+    SiegeFlipOutcome, StrikeStepSummary, WaveTCombatKeyword, ZoneTransitionRecord,
+    apply_combat_durability, attacker_taps_on_attack, blitz_graveyard_leave_zone, can_block_wave_t,
+    detach_equipment_on_animate, embalm_or_eternalize_token_stats, evaluate_aura_attachment_sba,
+    evaluate_must_attack_goad, evaluate_replacement_vs_trigger, evaluate_siege_zero_defense,
+    flush_delayed_end_step_returns, graveyard_cast_leave_replacement, inspect_predefined_token,
+    recheck_graveyard_predicates, resolve_strike_exchange, schedule_delayed_blink_entry,
+    transition_object_cr400_7, try_equip, validate_collect_evidence, validate_menace_blocker_count,
+};
+pub use g176_targets_layers67_protection_planeswalker::{
+    CombatRedirectOutcome, EmblemInteractionVerdict, IndestructibleRemovalKind,
+    IndestructibleVerdict, LoyaltyActivationOutcome, ModalTargetLegality, SagaBloodMoonVerdict,
+    ShroudVerdict, TargetRedirectError, TargetResolutionVerdict, activate_pw_loyalty_ability,
+    apply_layer7c_counters, apply_layer7d_switch, check_hexproof_wave_u,
+    check_protection_debt_wave_u, check_ward_wave_u, emblem_survives_board_wipe,
+    evaluate_indestructible_removal, evaluate_saga_under_blood_moon, evaluate_wave_u_layers67,
+    redirect_combat_damage_to_pw, redirect_single_target_cr115_7, resolve_spell_targets_cr608_2b,
+    shroud_blocks_targeting, validate_modal_targets,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{

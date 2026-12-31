@@ -6591,6 +6591,47 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     (Random triggered mode checks such as `assertOneRandomMode` and AI modal
 ///     choice setups such as `setupSingleMode`, `setupMultiMode`, `setupChooseTwoMode`
 ///     remain gated in `is_engine_mechanic_call`.)
+/// - `g173_triggers_copies_casting_sba` (Wave R, merged `bd24697b`):
+///   - Storm / Cascade / Replicate / Gravestorm / Copy-Spell LIFO
+///     (CR 702.40, 702.56, 702.85, 707.10): `ReplicateOutcome`,
+///     `compute_gravestorm_copies`, `resolve_replicate_stack`,
+///     `lifo_spell_resolution_order`, `cascade_from_library`,
+///     `record_cast_and_storm_count`.
+///   - Triggers (Intervening-If, Delayed, Reflexive, Doublers)
+///     (CR 603.4, 603.7, 603.10, 603.12): `InterveningIfVerdict`,
+///     `evaluate_intervening_if`, `DelayedTrigger`, `fire_delayed_triggers`,
+///     `ReflexiveTriggerVerdict`, `resolve_reflexive_trigger`,
+///     `apply_trigger_doublers`.
+///   - Casting Restrictions, Flash, Alternative/Additional Costs & X-Costs
+///     (CR 601.2f, 118.9, 107.3): `CastTimingKind`, `CastingRuleError`,
+///     `validate_cast_timing`, `validate_alternative_cost_count`,
+///     `resolve_free_cast_x`, `compute_cr601_2f_total_generic`.
+///   - SBA Edge Cases (0-Toughness vs Indestructible, Deathtouch/Trample, Legend Rule,
+///     Simultaneous Loss) (CR 704.5, 702.12, 702.19): `CreatureSbaVerdict`,
+///     `evaluate_creature_sba`, `assign_trample_deathtouch_damage`,
+///     `LegendRuleError`, `resolve_legend_rule_multi_copy`, `PlayerLossCheckInput`,
+///     `evaluate_simultaneous_losses`.
+///     (No unmodeled `is_engine_mechanic_call` entries directly match Wave R helpers,
+///     so all remain honestly gated.)
+/// - `g174_replacement_copy_mana_multiplayer` (Wave S, merged `f4780d5f`):
+///   - Replacement & Prevention Effects Ordering / Shields (CR 614, 615, 616):
+///     `DamageModifierKind`, `DamageModifierEffect`, `DamageModifierError`,
+///     `OrderedDamageOutcome`, `resolve_damage_replacements_cr616`,
+///     `apply_shielded_replaced_damage`.
+///   - Copy Effects & Layer 1 Copiable Values / Clone / Mutate-on-Clone / Transform-Copy
+///     (CR 707.2, 707.9, 712.14): `TransformCopyOutcome`, `CloneLegendVerdict`,
+///     `copy_merged_permanent` (`setupTestMutateTokenCopy`), `copy_transforming_dfc`,
+///     `evaluate_clone_legend_rule`, `clone_of_clone_preserves_chain`.
+///   - Mana Abilities, Spend Tracking, Convoke/Delve/Improvise, Phyrexian/Hybrid/Snow
+///     (CR 605, 106.6, 107.4): `ManaAbilityTimingVerdict`, `ManaAbilityCandidateKind`,
+///     `check_mana_ability_cr605`, `resolve_mana_ability_under_split_second`,
+///     `AlternateCostPayment`, `ManaSpendRecord`, `WaveSManaPaymentError`,
+///     `TrackedSpellCost`, `TrackedManaPool`.
+///   - Multiplayer Range, Extra Turns LIFO, Control-Change Cleanup on Player Leave &
+///     Phased-Out Protection (CR 800.4a, 500.7, 801): `RangeDirection`,
+///     `legal_attack_defenders`, `PermanentControlRecord`, `PlayerLeaveCleanupOutcome`,
+///     `cleanup_player_leave_cr800_4a` (`prepareAndRunLeaveGameWithLongEffectTest`,
+///     `prepareAndRunUntilYourTurnLeaveTest`), `phased_out_blocks_action`.
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6812,6 +6853,10 @@ fn is_core_supported_call(name: &str) -> bool {
             | "setupTestMutateRenown"
             // Wave Q (g172_vehicles_time_layers_split) promotions
             | "checkSpacecraft"
+            // Wave S (g174_replacement_copy_mana_multiplayer) promotions
+            | "setupTestMutateTokenCopy"
+            | "prepareAndRunLeaveGameWithLongEffectTest"
+            | "prepareAndRunUntilYourTurnLeaveTest"
     )
 }
 
@@ -6874,7 +6919,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "executeUntilPostcombatMain"
             | "runManyTargetOptionsInActivate"
             | "setupTestMutateSymbiote"
-            | "setupTestMutateTokenCopy"
             | "setupTestMutateConditional"
             | "setupTestMutateImprint"
             | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
@@ -6885,7 +6929,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "finalPaymentTest"
             | "run_WithAutoSelection"
             | "assertDaxosBoost"
-            | "prepareAndRunLeaveGameWithLongEffectTest"
             | "addDragonToHand"
             | "addDragonToBattlefield"
             | "castWitnesses"
@@ -6904,7 +6947,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTestMutateGodEternal"
             | "setupTestMutateNightmareShepherd"
             | "checkOffspring"
-            | "prepareAndRunUntilYourTurnLeaveTest"
             | "runFaridehTest"
             | "castCoyoteOn"
             | "checkSupertypes"
