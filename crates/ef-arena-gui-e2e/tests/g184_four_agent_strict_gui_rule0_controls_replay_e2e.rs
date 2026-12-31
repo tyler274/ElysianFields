@@ -48,8 +48,8 @@ use ef_mtg_rules::{LossReason, PlayerStatus};
 
 const CUSTOM_STARTING_LIFE: i32 = 20;
 const MAX_COMBAT_TICKS: usize = 12_000;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(120);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(180);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
 const MAX_WAIT_TICKS: usize = 1_000;
 
 #[derive(Debug, Default)]
