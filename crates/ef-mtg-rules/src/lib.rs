@@ -27,6 +27,7 @@ pub mod g166_banding_splice_delirium_counters;
 pub mod g167_devotion_dredge_cycling_regen;
 pub mod g168_mutate_daynight_dungeons_costs;
 pub mod g169_facedown_exile_phasing_politics;
+pub mod g171_counters_exile_saga_commander;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -173,6 +174,16 @@ pub use g169_facedown_exile_phasing_politics::{
     PodOutcomeRules, PodPoliticsCoordinator, cast_planned_from_exile_with_mana, cast_with_escape,
     face_down_ward_tax, phase_in_with_attachments, phase_out_with_attachments,
     reveal_face_down_on_leave, turn_face_up_with_cost,
+};
+pub use g171_counters_exile_saga_commander::{
+    BattleCombatOutcome, CommanderMoveKind, CommanderMoveOutcome, CounterCreatureState,
+    CounterStatusFlag, DiscoverCardSpec, DiscoverOutcome, ExileCastGateError, HideawayState,
+    ImpulsiveExileCard, OutlastError, PrototypeCastMode, PrototypeOutcome, PrototypeSpec,
+    SupportError, activate_adapt, activate_monstrosity, activate_outlast, advance_level_up_and_tag,
+    apply_bolster, apply_support, cast_adventure_step, enter_saga_read_ahead,
+    evaluate_battle_combat_status, identity_from_colors, prototype_off_battlefield_mv,
+    record_single_commander_hit, resolve_commander_move, resolve_discover, resolve_prototype_cast,
+    trigger_renown, validate_pair_and_identity,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
