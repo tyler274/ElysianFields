@@ -2983,35 +2983,13 @@ fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
                     .or_insert_with(|| spec_from_blueprint(bp));
             }
         }
-        // Merge STAPLE_CARDS additively: insert absent cards and backfill empty fields
-        // on compact conformance-registry entries (which omit oracle_text/keywords/subtypes).
+        // Merge STAPLE_CARDS additively: insert absent cards and replace synthetic
+        // conformance-registry placeholders via `merge_resolved_backfill`.
         for s in STAPLE_CARDS {
             let key = s.name.trim().to_ascii_lowercase();
             let fallback = spec_from_staple(s);
             if let Some(existing) = map.get_mut(&key) {
-                if existing.oracle_text.is_empty() && !fallback.oracle_text.is_empty() {
-                    existing.oracle_text = fallback.oracle_text;
-                }
-                for kw in fallback.keywords {
-                    if !existing.keywords.contains(&kw) {
-                        existing.keywords.push(kw);
-                    }
-                }
-                existing.keyword_names.extend(fallback.keyword_names);
-                existing.ext_keywords = existing.ext_keywords.union(fallback.ext_keywords);
-                existing.subtypes.extend(fallback.subtypes);
-                existing.card_types.extend(fallback.card_types);
-                if existing.mana_produced == 0 && fallback.mana_produced > 0 {
-                    existing.mana_produced = fallback.mana_produced;
-                }
-                for c in fallback.produced_colors {
-                    if !existing.produced_colors.contains(&c) {
-                        existing.produced_colors.push(c);
-                    }
-                }
-                if existing.mana_value == 0 && fallback.mana_value > 0 {
-                    existing.mana_value = fallback.mana_value;
-                }
+                merge_resolved_backfill(existing, fallback);
             } else {
                 let _ = map.insert(key, fallback);
             }
@@ -3211,6 +3189,148 @@ fn count_added_mana_pips(norm_ab: &str) -> u32 {
         rest = &tail[close + 1..];
     }
     total.min(8)
+}
+
+fn drain_mana_pool_for_cost(pool: &mut ManaPool, cost: u32, preferred: ColorIdentity) {
+    let mut rem = cost;
+    let take_slot = |slot: &mut u32, rem: &mut u32| {
+        let used = (*slot).min(*rem);
+        *slot -= used;
+        *rem -= used;
+    };
+    for (color, slot) in [
+        (Color::White, &mut pool.white),
+        (Color::Blue, &mut pool.blue),
+        (Color::Black, &mut pool.black),
+        (Color::Red, &mut pool.red),
+        (Color::Green, &mut pool.green),
+    ] {
+        if rem > 0 && preferred.contains(color) {
+            take_slot(slot, &mut rem);
+        }
+    }
+    if rem > 0 {
+        take_slot(&mut pool.colorless, &mut rem);
+    }
+    for slot in [
+        &mut pool.white,
+        &mut pool.blue,
+        &mut pool.black,
+        &mut pool.red,
+        &mut pool.green,
+    ] {
+        if rem > 0 {
+            take_slot(slot, &mut rem);
+        }
+    }
+}
+
+/// Pays a spell's generic mana value using floated mana pool FIRST (avoiding
+/// double-tapping after explicit `activateManaAbility`), then tapping just
+/// enough untapped mana sources (color-matching sources first) when total
+/// available land mana covers the remaining cost.
+fn pay_spell_mana_pool_first(
+    controller: PlayerId,
+    cost: u32,
+    preferred: ColorIdentity,
+    state: &mut GameState,
+    mana_pool: &mut BTreeMap<PlayerId, u32>,
+    hydration: &BTreeMap<String, OracleHydration>,
+) {
+    if cost == 0 {
+        return;
+    }
+    let pool_avail = mana_pool.get(&controller).copied().unwrap_or(0);
+    let use_pool = pool_avail.min(cost);
+    if use_pool > 0 {
+        let _ = mana_pool.insert(controller, pool_avail - use_pool);
+        if let Some(ps) = state.players.get_mut(&controller) {
+            drain_mana_pool_for_cost(&mut ps.mana_pool, use_pool, preferred);
+        }
+    }
+    let mut rem = cost - use_pool;
+    if rem == 0 {
+        return;
+    }
+    let mut sources: Vec<(bool, ObjectId, u32)> = state
+        .permanents
+        .values()
+        .filter_map(|p| {
+            if p.controller != controller || p.tapped_state != TapState::Untapped {
+                return None;
+            }
+            let prod = hydrated_mana_produced(p.card_def_id.as_str(), hydration);
+            if prod == 0 {
+                return None;
+            }
+            let matches_color = lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                .is_some_and(|sp| sp.produced_colors.iter().any(|&c| preferred.contains(c)));
+            Some((!matches_color, p.object_id, prod))
+        })
+        .collect();
+    let total_land_mana: u32 = sources
+        .iter()
+        .fold(0u32, |acc, &(_, _, prod)| acc.saturating_add(prod));
+    if total_land_mana < rem {
+        return;
+    }
+    // Avoid falsely tapping off-color lands when a single-color spell has no matching source.
+    let req_colors: Vec<Color> = [
+        Color::White,
+        Color::Blue,
+        Color::Black,
+        Color::Red,
+        Color::Green,
+    ]
+    .into_iter()
+    .filter(|&c| preferred.contains(c))
+    .collect();
+    if req_colors.len() == 1 {
+        let req = req_colors[0];
+        let has_matching_source = sources.iter().any(|&(_, oid, _)| {
+            state
+                .permanents
+                .get(&oid)
+                .is_some_and(|p| source_can_produce_color(p, req, hydration))
+        });
+        if use_pool == 0 && !has_matching_source {
+            return;
+        }
+    }
+    sources.sort_by_key(|&(non_match, oid, _)| (non_match, oid.0));
+    for (_, oid, prod) in sources {
+        if rem == 0 {
+            break;
+        }
+        if let Some(p) = state.permanents.get_mut(&oid) {
+            p.tapped_state = TapState::Tapped;
+            rem = rem.saturating_sub(prod);
+        }
+    }
+}
+
+fn source_can_produce_color(
+    perm: &PermanentState,
+    req: Color,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> bool {
+    if perm.card_def_id.as_str().eq_ignore_ascii_case("Treasure") {
+        return true;
+    }
+    let pip = match req {
+        Color::White => "{w}",
+        Color::Blue => "{u}",
+        Color::Black => "{b}",
+        Color::Red => "{r}",
+        Color::Green => "{g}",
+    };
+    lookup_card_hydrated(perm.card_def_id.as_str(), hydration).is_some_and(|src| {
+        let lo = src.oracle_text.to_ascii_lowercase();
+        lo.contains("any color")
+            || lo.contains("any type")
+            || src.produced_colors.contains(&req)
+            || (lo.contains("add ") && lo.contains(pip))
+    })
 }
 
 fn hydrated_mana_produced(name: &str, hydration: &BTreeMap<String, OracleHydration>) -> u32 {
@@ -8980,22 +9100,54 @@ pub fn execute_single_java_test_with_hydration(
         if consumed_choice_ops.contains(&op_idx) {
             continue;
         }
+        let advance_turn_to =
+            |tn: i32,
+             current_turn_num: &mut i32,
+             state: &mut GameState,
+             mana_pool: &mut BTreeMap<PlayerId, u32>| {
+                if tn <= *current_turn_num || players.is_empty() {
+                    return;
+                }
+                let prev = *current_turn_num;
+                *current_turn_num = tn;
+                let span = (tn - prev).min(i32::try_from(players.len()).unwrap_or(1));
+                for offset in 1..=span {
+                    let t = prev.saturating_add(offset);
+                    let turn_owner =
+                        players[usize::try_from((t - 1).max(0)).unwrap_or(0) % players.len()];
+                    for perm in state.permanents.values_mut() {
+                        if perm.controller == turn_owner && perm.tapped_state == TapState::Tapped {
+                            let doesnt_untap =
+                                lookup_card_hydrated(perm.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.oracle_text
+                                            .to_ascii_lowercase()
+                                            .contains("doesn't untap")
+                                    });
+                            if !doesnt_untap {
+                                perm.tapped_state = TapState::Untapped;
+                            }
+                        }
+                    }
+                    if let Some(ps) = state.players.get_mut(&turn_owner) {
+                        ps.mana_pool.empty_on_step_end();
+                    }
+                    let _ = mana_pool.insert(turn_owner, 0);
+                }
+            };
         match op {
             LiveExecIrOp::CastSpell { turn, player, .. }
             | LiveExecIrOp::PlayLand { turn, player, .. }
             | LiveExecIrOp::ActivateAbility { turn, player, .. }
-            | LiveExecIrOp::ActivateManaAbility { turn, player, .. } => {
+            | LiveExecIrOp::ActivateManaAbility { turn, player, .. }
+            | LiveExecIrOp::CheckPlayableAbility { turn, player, .. } => {
                 let tn = i32::try_from(*turn).unwrap_or(i32::MAX);
-                if tn > current_turn_num {
-                    current_turn_num = tn;
-                }
+                advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
                 active_player_id = player.to_player_id();
             }
             LiveExecIrOp::SetStopAt { turn, .. } => {
                 let tn = i32::try_from(*turn).unwrap_or(i32::MAX);
-                if tn > current_turn_num {
-                    current_turn_num = tn;
-                }
+                advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
             }
             _ => {}
         }
@@ -9255,6 +9407,29 @@ pub fn execute_single_java_test_with_hydration(
 
                 let is_flashback_cast = card_name.to_ascii_lowercase().contains(" using flashback");
                 let clean_card_name = strip_cast_mode_suffix(card_name).to_owned();
+                if !is_flashback_cast
+                    && !spec.is_land()
+                    && !spec.oracle_text.to_ascii_lowercase().contains("convoke")
+                    && !spec.keyword_names.contains("convoke")
+                    && !next_spell_convoke.contains(&controller)
+                {
+                    let discount = if spec.color_identity.contains(Color::Black)
+                        || spec.color_identity.contains(Color::Red)
+                    {
+                        spell_cost_discount.get(&controller).copied().unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    let eff_cost = spec.mana_value.saturating_sub(discount);
+                    pay_spell_mana_pool_first(
+                        controller,
+                        eff_cost,
+                        spec.color_identity,
+                        &mut state,
+                        &mut mana_pool,
+                        hydration,
+                    );
+                }
                 let from_hand = if is_flashback_cast {
                     let gy_id = zone_key(ZoneKind::Graveyard, Some(controller));
                     let clean_lo = clean_card_name.to_ascii_lowercase();
@@ -11080,7 +11255,7 @@ pub fn execute_single_java_test_with_hydration(
                         ) {
                             sum = sum.saturating_add(1);
                             saw_pip = true;
-                        } else if tok == "X" || tok == "x" {
+                        } else if matches!(tok, "X" | "x" | "T" | "t") {
                             saw_pip = true;
                         }
                         rest = &after[close + 1..];
@@ -11173,10 +11348,50 @@ pub fn execute_single_java_test_with_hydration(
                 } else {
                     false
                 };
+                let has_color_source = if leading_ab_cost.is_none()
+                    && eff_mv > 0
+                    && let Some(sp) = lookup_card_hydrated(card_query, hydration)
+                    && !sp
+                        .oracle_text
+                        .to_ascii_lowercase()
+                        .contains("without paying")
+                    && !sp.oracle_text.to_ascii_lowercase().contains("phyrexian")
+                    && !sp.oracle_text.to_ascii_lowercase().contains("hybrid")
+                    && !sp.oracle_text.to_ascii_lowercase().contains("convoke")
+                    && !next_spell_convoke.contains(&pid)
+                {
+                    let colors: Vec<Color> = [
+                        Color::White,
+                        Color::Blue,
+                        Color::Black,
+                        Color::Red,
+                        Color::Green,
+                    ]
+                    .into_iter()
+                    .filter(|&c| sp.color_identity.contains(c))
+                    .collect();
+                    if colors.len() == 1 {
+                        let req = colors[0];
+                        let pool_has = state
+                            .players
+                            .get(&pid)
+                            .is_some_and(|ps| ps.mana_pool.amount(color_to_mana_unit(req)) > 0);
+                        let source_has = state.permanents.values().any(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && source_can_produce_color(p, req, hydration)
+                        });
+                        pool_has || source_has || avail_mana == 0
+                    } else {
+                        true
+                    }
+                } else {
+                    true
+                };
                 let actual = if leading_ab_cost.is_some() {
                     ab_has_source && avail_mana >= eff_mv
                 } else {
-                    in_hand && avail_mana >= eff_mv
+                    in_hand && avail_mana >= eff_mv && has_color_source
                 };
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
@@ -14255,25 +14470,22 @@ pub fn execute_single_java_test_with_hydration(
                     continue;
                 }
                 // Generic CR 119 tap-ping (`{T}: {this} deals N damage`) & CR 121 tap-draw (`{T}: draw`).
-                if norm_ab.starts_with("{t}")
-                    && norm_ab.contains("deals")
-                    && norm_ab.contains("damage")
-                    && let Some(dmg) = parse_ping_damage(&norm_ab)
-                {
-                    let src_id = state
-                        .permanents
-                        .values()
-                        .find(|p| {
-                            p.controller == pid
-                                && p.tapped_state == TapState::Untapped
-                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
-                                    .is_some_and(|sp| {
-                                        let lo = sp.oracle_text.to_ascii_lowercase();
-                                        lo.contains("deals") && lo.contains("damage")
-                                    })
-                        })
-                        .map(|p| p.object_id);
-                    if let Some(sid) = src_id {
+                if norm_ab.starts_with("{t}") && norm_ab.contains("deals") {
+                    let ab_dmg = parse_ping_damage(&norm_ab);
+                    let src_hit = state.permanents.values().find_map(|p| {
+                        if p.controller != pid || p.tapped_state != TapState::Untapped {
+                            return None;
+                        }
+                        let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+                        let lo = sp.oracle_text.to_ascii_lowercase();
+                        if lo.contains("deals") && lo.contains("damage") {
+                            let dmg = ab_dmg.or_else(|| parse_ping_damage(&lo))?;
+                            Some((p.object_id, dmg))
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some((sid, dmg)) = src_hit {
                         if let Some(tname) = target_card.as_deref()
                             && let Some(tid) = find_perm_by_alias_or_name(
                                 &state,

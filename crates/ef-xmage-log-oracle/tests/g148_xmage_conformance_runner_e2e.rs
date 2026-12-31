@@ -1065,3 +1065,126 @@ public class WaveG186UtilityTest {
         Some(0)
     );
 }
+
+#[test]
+fn wave_g187_readonly_streams_queries_zone_loops_and_strict_gates_hold() {
+    let gameplay_java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG187GameplayTest extends CardTestPlayerBase {
+    @Test
+    public void testReadonlyStreamPredicatePasses() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        Assert.assertTrue(cards.stream().anyMatch(c -> c.getName().equals("Mountain")));
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testReadonlyQueryBindingsPass() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        int life = playerA.getLife();
+        int handSize = playerA.getHand().size();
+        int gySize = playerA.getGraveyard().size();
+        String name = bear.getName();
+        UUID id = bear.getId();
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testZoneForEachReadonlyPasses() {
+        addCard(Zone.GRAVEYARD, playerA, "Mountain", 1);
+        for (Card c : playerA.getGraveyard().getCards(currentGame)) {
+            if (c.getName().equals("Mountain")) {
+                Assert.assertTrue(true);
+            }
+        }
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testMutatingForEachStaysGated() {
+        addCard(Zone.GRAVEYARD, playerA, "Mountain", 1);
+        for (Card c : playerA.getGraveyard().getCards(currentGame)) {
+            if (c.getName().equals("Mountain")) {
+                game.addObject(new CustomState());
+            }
+        }
+        execute();
+    }
+
+    @Test
+    public void testMutatingRunCodeStaysGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        runCode("mutate", 1, PhaseStep.PRECOMBAT_MAIN, playerA, (info, player, game) -> {
+            player.setLife(1, game, null);
+        });
+        execute();
+    }
+
+    @Test
+    public void testTopLevelAssertNullStaysGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        assertNull(playerA);
+        execute();
+    }
+}
+"#;
+    let utility_java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG187UtilityTest {
+    @Test
+    public void testNoExtendsUtilityStaysGated() {
+        int life = playerA.getLife();
+        Assert.assertTrue(cards.stream().anyMatch(c -> c.getName().equals("Mountain")));
+        execute();
+    }
+}
+"#;
+    let known = default_known_card_names();
+    let report = scan_java_sources(
+        &[
+            (
+                "synthetic/WaveG187GameplayTest.java".to_owned(),
+                gameplay_java.to_owned(),
+            ),
+            (
+                "synthetic/WaveG187UtilityTest.java".to_owned(),
+                utility_java.to_owned(),
+            ),
+        ],
+        &known,
+    );
+    assert_eq!(report.total_tests_classified, 7);
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::Pass.as_str())
+            .copied(),
+        Some(3)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::DslUnsupported.as_str())
+            .copied(),
+        Some(4)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingEngineMechanic.as_str())
+            .copied(),
+        Some(0)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingCard.as_str())
+            .copied(),
+        Some(0)
+    );
+}

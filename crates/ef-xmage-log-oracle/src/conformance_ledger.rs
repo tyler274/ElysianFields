@@ -7640,22 +7640,9 @@ fn parse_permanent_lookup_decl(stmt: &str) -> Option<String> {
     None
 }
 
-/// Returns `true` when `stmt` is a safe read-only/assertion `runCode(...)` lambda
-/// with zero game-state mutation, zero `new ` construction, and zero unsupported
-/// control flow. Mutating `runCode` lambdas stay strictly gated in `DSL_UNSUPPORTED`.
-fn is_safe_readonly_run_code_stmt(stmt: &str) -> bool {
-    let trimmed = stmt
-        .strip_suffix(';')
-        .unwrap_or(stmt)
-        .trim()
-        .strip_prefix("this.")
-        .unwrap_or_else(|| stmt.strip_suffix(';').unwrap_or(stmt).trim());
-    if !trimmed.starts_with("runCode(") || !trimmed.ends_with(')') {
-        return false;
-    }
-    if !trimmed.contains("->") {
-        return false;
-    }
+/// Returns `true` when `stmt` contains any game-state mutation, `new ` construction,
+/// or unsupported control flow forbidden inside read-only assertions/lambdas/loops.
+fn contains_forbidden_mutation(stmt: &str) -> bool {
     const FORBIDDEN_MUTATIONS: &[&str] = &[
         "new ",
         "addObject(",
@@ -7688,16 +7675,109 @@ fn is_safe_readonly_run_code_stmt(stmt: &str) -> bool {
         "while(",
         "switch ",
     ];
-    for needle in FORBIDDEN_MUTATIONS {
-        if trimmed.contains(needle) {
-            return false;
-        }
+    FORBIDDEN_MUTATIONS
+        .iter()
+        .any(|needle| stmt.contains(needle))
+}
+
+/// Returns `true` when `stmt` is a safe read-only/assertion `runCode(...)` lambda
+/// with zero game-state mutation, zero `new ` construction, and zero unsupported
+/// control flow. Mutating `runCode` lambdas stay strictly gated in `DSL_UNSUPPORTED`.
+fn is_safe_readonly_run_code_stmt(stmt: &str) -> bool {
+    let trimmed = stmt
+        .strip_suffix(';')
+        .unwrap_or(stmt)
+        .trim()
+        .strip_prefix("this.")
+        .unwrap_or_else(|| stmt.strip_suffix(';').unwrap_or(stmt).trim());
+    trimmed.starts_with("runCode(")
+        && trimmed.ends_with(')')
+        && trimmed.contains("->")
+        && !contains_forbidden_mutation(trimmed)
+}
+
+/// Returns `true` when `stmt` is a safe read-only stream/predicate lambda inside
+/// `assertTrue` / `assertEquals` / `doTest` (or a pure `.stream()` read-only query).
+fn is_safe_readonly_stream_or_predicate_stmt(stmt: &str) -> bool {
+    let trimmed = stmt
+        .strip_suffix(';')
+        .unwrap_or(stmt)
+        .trim()
+        .strip_prefix("this.")
+        .unwrap_or_else(|| stmt.strip_suffix(';').unwrap_or(stmt).trim());
+    if !trimmed.contains("->")
+        || contains_forbidden_mutation(trimmed)
+        || trimmed.contains(".forEach(")
+    {
+        return false;
     }
-    true
+    let is_assert_or_dotest = trimmed.starts_with("assertTrue(")
+        || trimmed.starts_with("Assert.assertTrue(")
+        || trimmed.starts_with("assertEquals(")
+        || trimmed.starts_with("Assert.assertEquals(")
+        || trimmed.starts_with("doTest(");
+    let is_readonly_stream = trimmed.contains(".stream()")
+        && (trimmed.contains(".filter(")
+            || trimmed.contains(".map(")
+            || trimmed.contains(".mapToInt(")
+            || trimmed.contains(".anyMatch(")
+            || trimmed.contains(".allMatch(")
+            || trimmed.contains(".noneMatch(")
+            || trimmed.contains(".count(")
+            || trimmed.contains(".findFirst("));
+    is_assert_or_dotest || is_readonly_stream
+}
+
+/// Returns `true` when `stmt` is a read-only `String`/`int`/`long`/`boolean`/`UUID`
+/// query binding (`getLife()`, `getHand().size()`, `getGraveyard().size()`,
+/// `getPower()`, `getToughness()`, `getName()`, `.getId()`, etc.).
+fn is_readonly_query_binding_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let rest = no_final
+        .strip_prefix("String ")
+        .or_else(|| no_final.strip_prefix("int "))
+        .or_else(|| no_final.strip_prefix("long "))
+        .or_else(|| no_final.strip_prefix("boolean "))
+        .or_else(|| no_final.strip_prefix("UUID "));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    let r = rhs.trim();
+    if contains_forbidden_mutation(r) {
+        return false;
+    }
+    const QUERY_MARKERS: &[&str] = &[
+        "getLife(",
+        "getHand()",
+        "getGraveyard()",
+        "getExile()",
+        "getLibrary()",
+        "getBattlefield()",
+        "getPower(",
+        "getToughness(",
+        "getName(",
+        ".getId()",
+        "getCounters(",
+        "getManaValue(",
+        "isTapped(",
+        ".size()",
+        ".count(",
+        ".getRules(",
+        "scenario.get",
+    ];
+    QUERY_MARKERS.iter().any(|m| r.contains(m))
 }
 
 /// Returns `true` when `stmt` is a bounded `for` loop header (counted integer loop
-/// up to 100 iterations, or read-only iteration over battlefield permanents / local lists).
+/// up to 100 iterations, or read-only iteration over battlefield/zone/player collections).
 fn is_bounded_for_loop_header(stmt: &str) -> bool {
     let trimmed = stmt.trim();
     let Some(rest) = trimmed
@@ -7706,7 +7786,7 @@ fn is_bounded_for_loop_header(stmt: &str) -> bool {
     else {
         return false;
     };
-    let Some((header, _)) = rest.split_once(')') else {
+    let Some((header, _)) = rest.rsplit_once(')') else {
         return false;
     };
     let h = header.trim();
@@ -7715,6 +7795,25 @@ fn is_bounded_for_loop_header(stmt: &str) -> bool {
         return rhs_t.starts_with("currentGame.getBattlefield()")
             || rhs_t.starts_with("game.getBattlefield()")
             || rhs_t.starts_with("getBattlefield(")
+            || rhs_t.starts_with("currentGame.getExile()")
+            || rhs_t.starts_with("game.getExile()")
+            || rhs_t.starts_with("currentGame.getPlayers()")
+            || rhs_t.starts_with("game.getPlayers()")
+            || rhs_t.starts_with("playerA.getHand()")
+            || rhs_t.starts_with("playerA.getGraveyard()")
+            || rhs_t.starts_with("playerA.getLibrary()")
+            || rhs_t.starts_with("playerA.getExile()")
+            || rhs_t.starts_with("playerB.getHand()")
+            || rhs_t.starts_with("playerB.getGraveyard()")
+            || rhs_t.starts_with("playerB.getLibrary()")
+            || rhs_t.starts_with("playerB.getExile()")
+            || rhs_t.starts_with("playerC.getHand()")
+            || rhs_t.starts_with("playerC.getGraveyard()")
+            || rhs_t.starts_with("playerC.getLibrary()")
+            || rhs_t.starts_with("playerD.getHand()")
+            || rhs_t.starts_with("playerD.getGraveyard()")
+            || rhs_t.starts_with("playerD.getLibrary()")
+            || rhs_t.ends_with(".getRules(currentGame)")
             || rhs_t
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
@@ -7829,6 +7928,10 @@ fn is_mulligan_scenario_decl(stmt: &str) -> bool {
 fn is_mulligan_scenario_step_stmt(stmt: &str) -> bool {
     let t = stmt.strip_suffix(';').unwrap_or(stmt).trim();
     t.starts_with("scenario.mulligan(")
+        || t.starts_with("scenario.mulliganPlayer2(")
+        || t.starts_with("scenario.discardBottom(")
+        || t.starts_with("scenario.discardBottomPlayer2(")
+        || t.starts_with("scenario.use(")
         || t.starts_with("scenario.scry(")
         || t.starts_with("scenario.bottom(")
         || t.starts_with("scenario.run(")
@@ -7839,6 +7942,8 @@ fn is_mulligan_scenario_step_stmt(stmt: &str) -> bool {
         || t.starts_with("scenario.canadian")
         || t.starts_with("scenario.set")
         || t.starts_with("scenario.add")
+        || t.starts_with("positions.put(")
+        || (t.starts_with("Map<") && (t.contains("new LinkedHashMap") || t.contains("new HashMap")))
 }
 
 /// Returns `true` for declarative `SimpleActivatedAbility` / `SimpleStaticAbility`
@@ -7935,6 +8040,7 @@ fn is_readonly_collection_decl(stmt: &str) -> bool {
         || r.starts_with("playerC.get")
         || r.starts_with("playerD.get")
         || r.starts_with("currentGame.")
+        || r.starts_with("CardRepository.instance.")
 }
 
 /// Returns `true` for declarative `Filter*` predicate construction and `.add(new ...)`.
@@ -8244,6 +8350,12 @@ fn classify_test_case_with_halves(
         if allow_g186_gameplay_unlocks && is_game_view_projection_stmt(trimmed) {
             continue;
         }
+        if allow_g186_gameplay_unlocks && is_safe_readonly_stream_or_predicate_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_readonly_query_binding_decl(trimmed) {
+            continue;
+        }
         if trimmed == "try {" || trimmed == "try{" {
             in_try_block = true;
             continue;
@@ -8278,7 +8390,7 @@ fn classify_test_case_with_halves(
                 || trimmed.starts_with("Assert.assertEquals(")
                 || trimmed.starts_with("Assert.assertTrue(")
                 || trimmed.starts_with("Assert.assertFalse("))
-            && !trimmed.contains("new ")
+            && !contains_forbidden_mutation(trimmed)
         {
             continue;
         }
