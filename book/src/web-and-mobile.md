@@ -14,11 +14,13 @@ Browser delivery, the Chrome MV3 connector extension, and native Android/iOS OS 
 
 Mounted strictly under `/elysianfields/`:
 
-- **Clinic Web Shell** (`web/elysianfields/{index.html,boot.js,a11y-bridge.js,locales.js,styles.css}`):
+- **Clinic Web Shell** (`web/elysianfields/{index.html,boot.js,a11y-bridge.js,locales.js,styles.css,love-elf.svg}`):
+  - Favicon and header chrome use the Love Elf suite accent (`love-elf.svg`) under the `/elysianfields` subpath.
   - Single-owner `ElysianNarrowA11yBridge` projects landmark and control ARIA nodes without duplicating business state.
   - Exposes the full 4-tab workstation bar (`Chat` | `Today` | `Messages` | `Memory & Care`, `role="tablist"`, `Ctrl/Cmd+1..4`, RTL arrow navigation) wired to live `/elysianfields/api/*` workflow endpoints (`GET /api/today`, `POST /api/today/standing`, `GET /api/workspaces/{id}/memory`, `POST /api/workspaces/{id}/connected-care/invitations`).
   - Supports all 12 shipped locales (`en`, `es`, `fr`, `pt`, `de`, `zh-Hans`, `ja`, `ko`, `ar`, `he`, `vi`, `hi`), CSS logical properties for automatic RTL mirroring, WCAG 2.1 AA Dark/Light themes, 200% text-zoom reflow, `Ctrl/Cmd+Shift+L` Privacy Cover, `?` Shortcuts modal, WebGPU/WebGL2 fallback, and live HTTP/SSE streaming.
-- **Curie Mobile PWA** (`web/elysianfields/mobile/{index.html,mobile-boot.js,mobile.css,manifest.webmanifest,sw.js}`):
+- **Curie Mobile PWA** (`web/elysianfields/mobile/{index.html,mobile-boot.js,mobile.css,love-elf.svg,manifest.webmanifest,sw.js}`):
+  - Favicon and header chrome use the same Love Elf suite accent under `/elysianfields/mobile/`.
   - Touch-friendly mobile viewport (`>= 44px` touch targets, zero horizontal overflow in LTR and RTL).
   - Includes the signed-in **Personal Health Trends & Records** card (`Steps`, `Resting HR`, `Blood Pressure`, `Sleep`, `Personal Records`, clickable **Sync Health Snapshot**) strictly enforcing `SignInHoldsNothing` on sign-out, alongside 12-locale Owed Sign-Out Recovery labels.
   - Offline Service Worker (`sw.js`) precaches the mobile shell and crisis helplines (`988`, `911`, `SAMHSA`) while never caching `/elysianfields/mobile-api/*` clinical or authentication responses.
