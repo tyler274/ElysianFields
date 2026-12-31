@@ -34,6 +34,7 @@ pub mod g174_replacement_copy_mana_multiplayer;
 pub mod g175_combat_artifacts_graveyard_zones;
 pub mod g176_targets_layers67_protection_planeswalker;
 pub mod g177_ring_counterspell_mutate_freeze;
+pub mod g178_incubate_offspring_clash_duel;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -246,6 +247,16 @@ pub use g177_ring_counterspell_mutate_freeze::{
     TriggeredAnimationState, WaveVRingTracker, check_counterspell_ward_interaction,
     evaluate_counterspell_cr701_5, is_counterspell_target_valid, resolve_mutate_ltb_cr727_3c,
     validate_choose_two_mode_cast, validate_multi_mode_cast, validate_single_mode_cast,
+};
+pub use g178_incubate_offspring_clash_duel::{
+    BelloAnimationOutcome, BelloPermanentSpec, ClashChoice, ClashOutcome, ClashPlayerInput,
+    ControlRecord, DuelCommanderConfig, IncubateError, IncubatorTokenState, LifeLossHint,
+    MutateNightmareShepherdOutcome, OffspringError, OffspringOutcome, RainbowLandState,
+    TopCardVisibility, check_exiled_card_subtype, check_top_card_revealed, compute_life_loss_hint,
+    count_ability_instances_triggered, duel_commander_config, evaluate_bello_effect, has_supertype,
+    is_under_control, resolve_clash_cr701_23, resolve_mutate_god_eternal_tuck,
+    resolve_mutate_nightmare_shepherd, resolve_offspring_cast, select_one_random_mode,
+    sort_hand_deterministic, suggest_land_count, transfer_control,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
