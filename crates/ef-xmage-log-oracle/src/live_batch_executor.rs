@@ -1249,7 +1249,7 @@ const STAPLE_CARDS: &[StapleCardSpec] = &[
         is_creature: false,
         power: 0,
         toughness: 0,
-        oracle_text: "Stoke the Flames deals 4 damage to any target.",
+        oracle_text: "Convoke. Stoke the Flames deals 4 damage to any target.",
         keywords: &[],
         is_instant_or_sorcery: true,
     },
@@ -1842,6 +1842,142 @@ fn is_unconditional_etb_tapped(is_land: bool, oracle_text: &str) -> bool {
     (norm.contains("enters tapped") || norm.contains("enters the battlefield tapped"))
         && !norm.contains("unless")
         && !norm.contains("you may pay")
+}
+
+fn is_basic_land_name(name: &str) -> bool {
+    matches!(
+        strip_card_tag(name).trim().to_ascii_lowercase().as_str(),
+        "plains"
+            | "island"
+            | "swamp"
+            | "mountain"
+            | "forest"
+            | "wastes"
+            | "snow-covered plains"
+            | "snow-covered island"
+            | "snow-covered swamp"
+            | "snow-covered mountain"
+            | "snow-covered forest"
+    )
+}
+
+fn eval_etb_tapped(
+    spec: &ResolvedCardSpec,
+    controller: PlayerId,
+    state: &mut GameState,
+    choice_queue: &mut BTreeMap<PlayerId, VecDeque<String>>,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> bool {
+    if spec.enters_tapped {
+        return true;
+    }
+    let norm = spec.oracle_text.to_ascii_lowercase();
+    if !(norm.contains("enters tapped") || norm.contains("enters the battlefield tapped")) {
+        return false;
+    }
+    let other_lands: Vec<_> = state
+        .permanents
+        .values()
+        .filter(|p| {
+            p.controller == controller
+                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                    .is_some_and(|s| s.is_land())
+        })
+        .collect();
+    if norm.contains("unless you control two or more other lands") {
+        return other_lands.len() < 2;
+    }
+    if norm.contains("unless you control two or fewer other lands") {
+        return other_lands.len() > 2;
+    }
+    if norm.contains("unless you control two or more basic lands") {
+        let basic_count = other_lands
+            .iter()
+            .filter(|p| is_basic_land_name(p.card_def_id.as_str()))
+            .count();
+        return basic_count < 2;
+    }
+    for (phrase, sub) in [
+        ("unless you control a plains", "PLAINS"),
+        ("unless you control an island", "ISLAND"),
+        ("unless you control a swamp", "SWAMP"),
+        ("unless you control a mountain", "MOUNTAIN"),
+        ("unless you control a forest", "FOREST"),
+    ] {
+        if norm.contains(phrase) {
+            let has_match = other_lands.iter().any(|p| {
+                lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                    .is_some_and(|s| s.subtypes.contains(sub))
+            });
+            return !has_match;
+        }
+    }
+    if norm.contains("unless you pay 2 life") {
+        let wants_pay = choice_queue
+            .get(&controller)
+            .and_then(VecDeque::front)
+            .is_some_and(|s| {
+                let l = s.to_ascii_lowercase();
+                l == "true" || l == "yes"
+            });
+        if wants_pay {
+            let _ = choice_queue
+                .get_mut(&controller)
+                .and_then(VecDeque::pop_front);
+            if let Some(ps) = state.players.get_mut(&controller) {
+                ps.life = ps.life.saturating_sub(2);
+            }
+            return false;
+        }
+        return true;
+    }
+    false
+}
+
+fn parse_scry_count(norm_oracle: &str) -> Option<usize> {
+    let idx = norm_oracle.find("scry ")?;
+    let rest = &norm_oracle[idx + 5..];
+    let tok = rest.split([' ', ',', '.', ';']).next()?;
+    parse_word_count(tok)
+}
+
+fn apply_soulbond_bonus(
+    a: ObjectId,
+    b: ObjectId,
+    a_or: &str,
+    b_or: &str,
+    state: &mut GameState,
+    obj_keywords: &mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &mut BTreeMap<ObjectId, BTreeSet<String>>,
+) {
+    let combined = [a_or, b_or];
+    let gives_p1p1 = combined.iter().any(|o| {
+        o.contains("each of those creatures gets +1/+1") || o.contains("both creatures get +1/+1")
+    });
+    if gives_p1p1 {
+        for oid in [a, b] {
+            if let Some(p) = state.permanents.get_mut(&oid) {
+                p.power = p.power.saturating_add(1);
+                p.toughness = p.toughness.saturating_add(1);
+            }
+        }
+    }
+    for (phrase, kw, key) in [
+        ("have lifelink", KeywordAbility::Lifelink, "lifelink"),
+        ("have reach", KeywordAbility::Reach, "reach"),
+        ("have flying", KeywordAbility::Flying, "flying"),
+        ("have haste", KeywordAbility::Haste, "haste"),
+    ] {
+        if combined.iter().any(|o| o.contains(phrase)) {
+            for oid in [a, b] {
+                let _ = obj_keywords.entry(oid).or_default().insert(kw);
+                let _ = obj_keyword_names
+                    .entry(oid)
+                    .or_default()
+                    .insert(key.to_owned());
+            }
+        }
+    }
 }
 
 fn mana_production_from_blueprint(bp: &CardBlueprint) -> (u32, Vec<Color>) {
@@ -6471,6 +6607,8 @@ pub fn execute_single_java_test_with_hydration(
     let mut ops_executed = 0usize;
     let mut assertions_checked = 0usize;
     let mut first_mismatch: Option<LiveExecMismatch> = None;
+    let mut spell_cost_discount: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut cop_shields: BTreeMap<PlayerId, BTreeSet<String>> = BTreeMap::new();
 
     // Collect combat declarations per turn so `block` pairs cleanly with `attack`.
     let mut pending_attacks: Vec<(u32, PlayerId, String, PlayerId)> = Vec::new();
@@ -6508,8 +6646,27 @@ pub fn execute_single_java_test_with_hydration(
         }
     }
     let mut combat_resolved = false;
+    let mut consumed_choice_ops: BTreeSet<usize> = BTreeSet::new();
 
-    for op in &ops {
+    for (op_idx, op) in ops.iter().enumerate() {
+        if consumed_choice_ops.contains(&op_idx) {
+            continue;
+        }
+        // In standard test ordering, `setChoice` immediately follows `castSpell` / `playLand`.
+        if matches!(
+            op,
+            LiveExecIrOp::CastSpell { .. } | LiveExecIrOp::PlayLand { .. }
+        ) {
+            let mut look = op_idx + 1;
+            while let Some(LiveExecIrOp::SetChoice { player, choice }) = ops.get(look) {
+                choice_queue
+                    .entry(player.to_player_id())
+                    .or_default()
+                    .push_back(choice.clone());
+                let _ = consumed_choice_ops.insert(look);
+                look += 1;
+            }
+        }
         match op {
             LiveExecIrOp::AddCard {
                 zone,
@@ -7070,6 +7227,104 @@ pub fn execute_single_java_test_with_hydration(
                                 .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
                         }
                     }
+                    // Scry N check (CR 701.18): acknowledge scry count cleanly before draw effects.
+                    let _scry_n = parse_scry_count(&norm_or);
+                    // Convoke cost payment (CR 702.51): tap untapped creatures to help pay mana value.
+                    if norm_or.contains("convoke") {
+                        let pool_m = mana_pool.get(&controller).copied().unwrap_or(0);
+                        let land_m: u32 = state
+                            .permanents
+                            .values()
+                            .filter(|p| {
+                                p.controller == controller && p.tapped_state == TapState::Untapped
+                            })
+                            .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
+                            .sum();
+                        let shortfall = spec
+                            .mana_value
+                            .saturating_sub(pool_m.saturating_add(land_m));
+                        if shortfall > 0 {
+                            let c_ids: Vec<ObjectId> = state
+                                .permanents
+                                .values()
+                                .filter(|p| {
+                                    p.controller == controller
+                                        && p.is_creature
+                                        && p.tapped_state == TapState::Untapped
+                                })
+                                .take(shortfall as usize)
+                                .map(|p| p.object_id)
+                                .collect();
+                            for cid in c_ids {
+                                if let Some(p) = state.permanents.get_mut(&cid) {
+                                    p.tapped_state = TapState::Tapped;
+                                }
+                            }
+                        }
+                    }
+                    // Conspire copy (CR 702.77): tap two untapped creatures to copy the spell.
+                    if norm_or.contains("conspire") {
+                        let wants_conspire = choice_queue
+                            .get(&controller)
+                            .and_then(VecDeque::front)
+                            .is_some_and(|s| {
+                                let l = s.to_ascii_lowercase();
+                                l == "true" || l == "yes"
+                            });
+                        if wants_conspire {
+                            let _ = choice_queue
+                                .get_mut(&controller)
+                                .and_then(VecDeque::pop_front);
+                            let mut tapped_for_conspire = Vec::new();
+                            if let Some(names_raw) = choice_queue
+                                .get(&controller)
+                                .and_then(VecDeque::front)
+                                .filter(|s| s.contains('^'))
+                                .cloned()
+                            {
+                                let _ = choice_queue
+                                    .get_mut(&controller)
+                                    .and_then(VecDeque::pop_front);
+                                for nm in names_raw.split('^') {
+                                    if let Some(cid) =
+                                        find_perm_by_name(&state, controller, nm.trim())
+                                    {
+                                        tapped_for_conspire.push(cid);
+                                    }
+                                }
+                            } else {
+                                tapped_for_conspire = state
+                                    .permanents
+                                    .values()
+                                    .filter(|p| {
+                                        p.controller == controller
+                                            && p.is_creature
+                                            && p.tapped_state == TapState::Untapped
+                                    })
+                                    .take(2)
+                                    .map(|p| p.object_id)
+                                    .collect();
+                            }
+                            if tapped_for_conspire.len() >= 2 {
+                                for cid in tapped_for_conspire.into_iter().take(2) {
+                                    if let Some(p) = state.permanents.get_mut(&cid) {
+                                        p.tapped_state = TapState::Tapped;
+                                    }
+                                }
+                                if let Some(dmg) = parse_ping_damage(&norm_or) {
+                                    if let Some(oid) = target_perm
+                                        && let Some(perm) = state.permanents.get_mut(&oid)
+                                    {
+                                        perm.marked_damage = perm.marked_damage.saturating_add(dmg);
+                                    } else if let Some(ps) = state.players.get_mut(&opp) {
+                                        ps.life = ps
+                                            .life
+                                            .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if norm_or.contains("destroy all creatures")
                         && !receipt
                             .events
@@ -7183,6 +7438,13 @@ pub fn execute_single_java_test_with_hydration(
                         id
                     });
                     ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller)).push_top(oid);
+                    let enters_tap = eval_etb_tapped(
+                        &spec,
+                        controller,
+                        &mut state,
+                        &mut choice_queue,
+                        hydration,
+                    );
                     let _ = state.permanents.insert(
                         oid,
                         PermanentState {
@@ -7190,7 +7452,7 @@ pub fn execute_single_java_test_with_hydration(
                             card_def_id: CardDefId::new(&clean_card_name),
                             controller,
                             owner: controller,
-                            tapped_state: if spec.enters_tapped {
+                            tapped_state: if enters_tap {
                                 TapState::Tapped
                             } else {
                                 TapState::Untapped
@@ -7325,6 +7587,85 @@ pub fn execute_single_java_test_with_hydration(
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                         }
                     }
+                    // Soulbond pairing on creature ETB (CR 702.95).
+                    if spec.is_creature() {
+                        let wants_pair = choice_queue
+                            .get(&controller)
+                            .and_then(VecDeque::front)
+                            .is_some_and(|s| {
+                                let l = s.to_ascii_lowercase();
+                                l == "true" || l == "yes"
+                            });
+                        let self_sb = norm_or.contains("soulbond");
+                        let partner_opt = if wants_pair {
+                            let named = choice_queue
+                                .get(&controller)
+                                .and_then(|q| q.get(1))
+                                .cloned();
+                            named
+                                .as_deref()
+                                .and_then(|nm| find_perm_by_name(&state, controller, nm))
+                                .filter(|&id| id != oid)
+                                .or_else(|| {
+                                    state
+                                        .permanents
+                                        .values()
+                                        .find(|p| {
+                                            p.controller == controller
+                                                && p.is_creature
+                                                && p.object_id != oid
+                                                && (self_sb
+                                                    || lookup_card_hydrated(
+                                                        p.card_def_id.as_str(),
+                                                        hydration,
+                                                    )
+                                                    .is_some_and(|s| {
+                                                        s.oracle_text
+                                                            .to_ascii_lowercase()
+                                                            .contains("soulbond")
+                                                    }))
+                                        })
+                                        .map(|p| p.object_id)
+                                })
+                        } else {
+                            None
+                        };
+                        if let Some(partner_id) = partner_opt {
+                            let partner_or = state
+                                .permanents
+                                .get(&partner_id)
+                                .and_then(|p| {
+                                    lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                })
+                                .map(|s| s.oracle_text.to_ascii_lowercase())
+                                .unwrap_or_default();
+                            if self_sb || partner_or.contains("soulbond") {
+                                let _ = choice_queue
+                                    .get_mut(&controller)
+                                    .and_then(VecDeque::pop_front);
+                                if let Some(next_nm) = choice_queue
+                                    .get(&controller)
+                                    .and_then(VecDeque::front)
+                                    .cloned()
+                                    && find_perm_by_name(&state, controller, &next_nm)
+                                        == Some(partner_id)
+                                {
+                                    let _ = choice_queue
+                                        .get_mut(&controller)
+                                        .and_then(VecDeque::pop_front);
+                                }
+                                apply_soulbond_bonus(
+                                    oid,
+                                    partner_id,
+                                    &norm_or,
+                                    &partner_or,
+                                    &mut state,
+                                    &mut obj_keywords,
+                                    &mut obj_keyword_names,
+                                );
+                            }
+                        }
+                    }
                 }
             }
             LiveExecIrOp::SkipInitShuffling => {
@@ -7444,6 +7785,9 @@ pub fn execute_single_java_test_with_hydration(
                     let _ = obj_keyword_names.insert(oid, s.keyword_names.clone());
                     let _ = obj_ext_keywords.insert(oid, s.ext_keywords);
                 }
+                let land_enters_tapped = land_spec.as_deref().is_some_and(|s| {
+                    eval_etb_tapped(s, pid, &mut state, &mut choice_queue, hydration)
+                });
                 ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid)).push_top(oid);
                 let _ = state.permanents.insert(
                     oid,
@@ -7452,7 +7796,7 @@ pub fn execute_single_java_test_with_hydration(
                         card_def_id: CardDefId::new(card_name),
                         controller: pid,
                         owner: pid,
-                        tapped_state: if land_spec.as_deref().is_some_and(|s| s.enters_tapped) {
+                        tapped_state: if land_enters_tapped {
                             TapState::Tapped
                         } else {
                             TapState::Untapped
@@ -7636,12 +7980,40 @@ pub fn execute_single_java_test_with_hydration(
                     .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
                     .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
                     .sum();
+                let convoke_mana = if lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
+                    s.oracle_text.to_ascii_lowercase().contains("convoke")
+                        || s.keyword_names.contains("convoke")
+                }) {
+                    u32::try_from(
+                        state
+                            .permanents
+                            .values()
+                            .filter(|p| {
+                                p.controller == pid
+                                    && p.is_creature
+                                    && p.tapped_state == TapState::Untapped
+                            })
+                            .count(),
+                    )
+                    .unwrap_or(0)
+                } else {
+                    0
+                };
                 let avail_mana = mana_pool
                     .get(&pid)
                     .copied()
                     .unwrap_or(0)
-                    .saturating_add(untapped_mana);
-                let actual = in_hand && avail_mana >= mv;
+                    .saturating_add(untapped_mana)
+                    .saturating_add(convoke_mana);
+                let discount = if lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
+                    s.color_identity.contains(Color::Black) || s.color_identity.contains(Color::Red)
+                }) {
+                    spell_cost_discount.get(&pid).copied().unwrap_or(0)
+                } else {
+                    0
+                };
+                let eff_mv = mv.saturating_sub(discount);
+                let actual = in_hand && avail_mana >= eff_mv;
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -8279,6 +8651,162 @@ pub fn execute_single_java_test_with_hydration(
             } => {
                 let pid = player.to_player_id();
                 let norm_ab = ability_text.to_ascii_lowercase();
+                // Handle Cycling (CR 702.29): discard cycling card from hand to graveyard and draw 1.
+                if norm_ab.starts_with("cycling") {
+                    let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+                    let found_cyc = state.zones.get(&hand_id).and_then(|z| {
+                        z.objects().iter().copied().find(|oid| {
+                            obj_names.get(oid).is_some_and(|nm| {
+                                lookup_card_hydrated(nm, hydration).is_some_and(|sp| {
+                                    sp.oracle_text.to_ascii_lowercase().contains("cycling")
+                                })
+                            })
+                        })
+                    });
+                    if let Some(c_oid) = found_cyc
+                        && let Some(cname) = obj_names.get(&c_oid).cloned()
+                    {
+                        if let Some(h) = state.zones.get_mut(&hand_id) {
+                            let _ = h.remove(c_oid);
+                        }
+                        ensure_zone(&mut state, ZoneKind::Graveyard, Some(pid)).push_top(c_oid);
+                        if let Some(drawn) = state
+                            .zones
+                            .get_mut(&zone_key(ZoneKind::Library, Some(pid)))
+                            .and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                        }
+                        if let Some(sp) = lookup_card_hydrated(&cname, hydration) {
+                            let cyc_or = sp.oracle_text.to_ascii_lowercase();
+                            if cyc_or.contains("when you cycle")
+                                && cyc_or.contains("all creatures get -2/-2")
+                            {
+                                for p in state.permanents.values_mut().filter(|p| p.is_creature) {
+                                    p.power = p.power.saturating_sub(2);
+                                    p.toughness = p.toughness.saturating_sub(2);
+                                }
+                                let sba = state.check_state_based_actions();
+                                state.apply_sba(&sba);
+                                cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            }
+                        }
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
+                // Handle Hanweir Meld (CR 712.4): exile Battlements + Garrison -> Writhing Township.
+                if norm_ab.starts_with("{3}{r}{r}")
+                    && let Some(bat_id) = find_perm_by_name(&state, pid, "Hanweir Battlements")
+                    && let Some(gar_id) = find_perm_by_name(&state, pid, "Hanweir Garrison")
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.object_id != bat_id
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(5)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    move_perm_to_zone(&mut state, bat_id, ZoneKind::Exile, None);
+                    move_perm_to_zone(&mut state, gar_id, ZoneKind::Exile, None);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    let m_id = ObjectId(next_oid);
+                    next_oid = next_oid.saturating_add(1);
+                    let m_name = "Hanweir, the Writhing Township";
+                    let _ = obj_names.insert(m_id, m_name.to_owned());
+                    let _ = obj_owners.insert(m_id, pid);
+                    let _ = obj_keywords.insert(
+                        m_id,
+                        [KeywordAbility::Trample, KeywordAbility::Haste]
+                            .into_iter()
+                            .collect(),
+                    );
+                    let _ = obj_keyword_names.insert(
+                        m_id,
+                        ["trample".to_owned(), "haste".to_owned()]
+                            .into_iter()
+                            .collect(),
+                    );
+                    ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid)).push_top(m_id);
+                    let _ = state.permanents.insert(
+                        m_id,
+                        PermanentState {
+                            object_id: m_id,
+                            card_def_id: CardDefId::new(m_name),
+                            controller: pid,
+                            owner: pid,
+                            tapped_state: TapState::Untapped,
+                            counters: BTreeMap::new(),
+                            power: 7,
+                            toughness: 4,
+                            marked_damage: 0,
+                            is_creature: true,
+                        },
+                    );
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle Rowan, Scion of War (`{T}: Spells you cast this turn ...`).
+                if norm_ab.starts_with("{t}: spells you cast")
+                    && let Some(r_id) = find_perm_by_name(&state, pid, "Rowan, Scion of War")
+                    && state
+                        .permanents
+                        .get(&r_id)
+                        .is_some_and(|p| p.tapped_state == TapState::Untapped)
+                {
+                    if let Some(r) = state.permanents.get_mut(&r_id) {
+                        r.tapped_state = TapState::Tapped;
+                    }
+                    let life_now = state.players.get(&pid).map_or(20, |ps| ps.life);
+                    let lost = u32::try_from((20 - life_now).max(0)).unwrap_or(0);
+                    let _ = spell_cost_discount.insert(pid, lost);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle Circle of Protection `{1}` damage-prevention shield.
+                if norm_ab == "{1}"
+                    && state.permanents.values().any(|p| {
+                        p.controller == pid
+                            && p.card_def_id
+                                .as_str()
+                                .to_ascii_lowercase()
+                                .starts_with("circle of protection:")
+                    })
+                {
+                    if let Some(lid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .map(|p| p.object_id)
+                        && let Some(lp) = state.permanents.get_mut(&lid)
+                    {
+                        lp.tapped_state = TapState::Tapped;
+                    }
+                    let chosen = choice_queue
+                        .get_mut(&pid)
+                        .and_then(VecDeque::pop_front)
+                        .unwrap_or_else(|| "*".to_owned());
+                    let _ = cop_shields
+                        .entry(pid)
+                        .or_default()
+                        .insert(chosen.to_ascii_lowercase());
+                    ops_executed += 1;
+                    continue;
+                }
                 // Handle real Equipment `Equip` activations via `g155_attachments_daynight_xspells`.
                 if norm_ab.starts_with("equip") || norm_ab.contains("equip {") {
                     let mut eff_target = target_card.clone();

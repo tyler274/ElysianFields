@@ -6523,6 +6523,38 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///   - Regenerate, Umbra Armor, Indestructible-vs-Zero-Toughness & Multi-Blocker Damage:
 ///     `DestructionCause`, `DurabilityState`, `SurvivalOutcome`, `evaluate_durability`
 ///     (`setupTestMutateRegenerate`), `BlockerDamageSlot`, `validate_multiblocker_damage_assignment`.
+/// - `g168_mutate_daynight_dungeons_costs` (Wave N, merged `76eb87d5`):
+///   - Mutate / Bestow / Reconfigure / Living Weapon / For Mirrodin! (CR 702.140/103/151/92/163):
+///     `MutateMergeOutcome`, `resolve_mutate_merge` (`setupTestMutateBrokkosApexOfForever`,
+///     `setupTestSpellMultipleSameTargetMutateOver`), `BestowMode`, `BestowState`,
+///     `ReconfigureContext`, `ReconfigureState`, `LivingEquipmentKind`,
+///     `resolve_living_equipment_etb`, `living_equipment_token_survives_detach`.
+///   - Daybound / Nightbound / Disturb / Craft / Transforming DFCs (CR 702.145/146/167, 712):
+///     `enter_daybound_or_nightbound`, `DisturbPermanent`, `CraftMaterial`, `CraftOutcome`,
+///     `resolve_craft_ability`.
+///   - Dungeons & Venture / The Ring Tempts You / Class & Case (CR 309, 701.46/52, 716, 719):
+///     `ClassicDungeon`, `DungeonBranch`, `DungeonProgressState`, `venture_undercity_branch`,
+///     `claim_initiative_room`, `RingTemptsState` (`assertRing` remains pinned as a sentinel in
+///     `g148_xmage_conformance_runner_e2e.rs`), `CaseEnchantment`, `advance_class_safely`.
+///   - Split Second / Phyrexian Mana / Improvise / Emerge / Undaunted / Assist
+///     (CR 702.61, 107.4f, 702.126/119/125/132): `SplitSecondActionKind`, `SplitSecondError`,
+///     `check_action_under_split_second` (`setupMoltenDisaster`), `PhyrexianChoice`,
+///     `pay_cost_with_phyrexian`, `compute_improvise_cost`, `compute_emerge_cost`,
+///     `compute_undaunted_cost`, `AssistOutcome`, `resolve_assist_cost`
+///     (`addCreatureManaOnlyAssistCard`).
+/// - `g169_facedown_exile_phasing_politics` (Wave O, merged `76eb87d5`):
+///   - Morph / Megamorph / Disguise / Cloak / Manifest (CR 702.37/168, 701.34/58, 708, 116.2b):
+///     `turn_face_up_with_cost`, `face_down_ward_tax`, `FaceDownRevealOutcome`,
+///     `reveal_face_down_on_leave` (`castIxidron`).
+///   - Cast-from-Exile / Plot / Foretell / Madness / Escape (CR 702.143/170/35/138):
+///     `cast_planned_from_exile_with_mana`, `MadnessStatus`, `MadnessState`, `EscapeOutcome`,
+///     `cast_with_escape`.
+///   - Phasing / Flicker / Blink / Oblivion-Ring & Until-Leaves Exile (CR 702.26, 610.3, 603.6):
+///     `IndirectPhasingOutcome`, `phase_out_with_attachments`, `phase_in_with_attachments`,
+///     `ExileBanishKind`, `BanishTargetLocation`, `ExileBanishState`.
+///   - Multiplayer Politics & Alternate Win/Loss (CR 104.3, 119.7, 701.38, 722, 725):
+///     `OutcomeLockKind`, `OutcomeVerdict`, `PodOutcomeRules`, `PodCrownTransfer`,
+///     `PodPoliticsCoordinator`.
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6731,6 +6763,13 @@ fn is_core_supported_call(name: &str) -> bool {
             | "setupTestMutateSoulbond"
             // Wave M (g167_devotion_dredge_cycling_regen) promotions
             | "setupTestMutateRegenerate"
+            // Wave N (g168_mutate_daynight_dungeons_costs) promotions
+            | "setupTestMutateBrokkosApexOfForever"
+            | "setupTestSpellMultipleSameTargetMutateOver"
+            | "setupMoltenDisaster"
+            | "addCreatureManaOnlyAssistCard"
+            // Wave O (g169_facedown_exile_phasing_politics) promotions
+            | "castIxidron"
     )
 }
 
@@ -6817,7 +6856,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupSingleMode"
             | "setupMultiMode"
             | "setupChooseTwoMode"
-            | "addCreatureManaOnlyAssistCard"
             | "checkCounteredSpell"
             | "playDaxosAndVampire"
             | "setupLibrariesEtc"
@@ -6825,8 +6863,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTestMutateLuminousBroodmoth"
             | "setupTestMutatePersist"
             | "setupTestMutateUndying"
-            | "setupTestMutateBrokkosApexOfForever"
-            | "setupTestSpellMultipleSameTargetMutateOver"
             | "setupTestMutateGodEternal"
             | "setupTestMutateNightmareShepherd"
             | "checkOffspring"
@@ -6844,7 +6880,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "assert_Inner"
             | "checkIncubate"
             | "assertMultipleInstancesOfAbility"
-            | "setupMoltenDisaster"
             | "checkUnderControl"
             | "prepareCustomCardInHand"
             | "prepareCustomPermanent"
@@ -6859,7 +6894,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTest"
             | "performClashing"
             | "prepareClashing"
-            | "castIxidron"
             | "prepareGraveyardAndExileWatchers"
             | "ensurePermanentHasBelloEffects"
             | "ensurePermanentDoesNotHaveBelloEffects"
