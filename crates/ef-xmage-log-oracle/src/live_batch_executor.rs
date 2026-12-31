@@ -432,12 +432,29 @@ pub enum LiveExecIrOp {
         var_name: String,
         expected_empty: bool,
     },
-    /// Deterministic live player-stat check (`"life"`, `"hand"`, `"graveyard"`, `"library"`).
+    /// Deterministic live player-stat check (`"life"`, `"hand"`, `"graveyard"`, `"library"`, `"exile"`, `"battlefield"`).
     AssertPlayerStat {
         player: ExecSeat,
         stat: &'static str,
         expected: i32,
     },
+    /// Deterministic live player-stat comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`).
+    AssertPlayerStatCmp {
+        player: ExecSeat,
+        stat: &'static str,
+        op: &'static str,
+        rhs: i32,
+    },
+    /// Deterministic live player boolean query (`"hasLost"`, `"isInGame"`).
+    AssertPlayerStateBool {
+        player: ExecSeat,
+        query: &'static str,
+        expected: bool,
+    },
+    /// Deterministic live game boolean query (`"hasEnded"`, `"isADraw"`).
+    AssertGameStateBool { query: &'static str, expected: bool },
+    /// `playerX.getLibrary().clear()`
+    ClearLibrary { player: ExecSeat },
     /// `addCustomCardWithAbility(name, player, ability[, ..., CardType, manaCost, Zone, ...])`
     AddCustomCard {
         name: String,
@@ -3972,6 +3989,14 @@ fn parse_bool_expr(raw: &str, bool_vars: &BTreeMap<String, bool>) -> Option<bool
 
 /// Expands simple bounded static `for (int i = A; i < B; i++) { ... }` loops (`<= 32` iters).
 fn expand_bounded_for_loops(lines: Vec<String>, int_vars: &BTreeMap<String, i32>) -> Vec<String> {
+    let pass1 = expand_bounded_for_loops_once(lines, int_vars);
+    expand_bounded_for_loops_once(pass1, int_vars)
+}
+
+fn expand_bounded_for_loops_once(
+    lines: Vec<String>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Vec<String> {
     const MAX_FOR_ITERS: usize = 32;
     let mut out = Vec::with_capacity(lines.len());
     let mut idx = 0usize;
@@ -3980,41 +4005,68 @@ fn expand_bounded_for_loops(lines: Vec<String>, int_vars: &BTreeMap<String, i32>
         if let Some(rest) = trimmed.strip_prefix("for")
             && rest.trim_start().starts_with('(')
             && let Some(open) = rest.find('(')
-            && let Some(close) = rest.rfind(')')
-            && rest[close + 1..].trim() == "{"
-            && let Some((var_name, start, end_incl)) =
+            && let Some(close) = rest.find(')')
+            && let Some((var_name, start, end_incl, step_dir)) =
                 parse_static_for_header(&rest[open + 1..close], int_vars)
         {
-            let mut depth = 1i32;
-            let mut end_idx = idx + 1;
-            while end_idx < lines.len() && depth > 0 {
-                let lt = lines[end_idx].trim();
-                for ch in lt.chars() {
-                    if ch == '{' {
-                        depth += 1;
-                    } else if ch == '}' {
-                        depth -= 1;
+            let after_close = rest[close + 1..].trim();
+            // Single-line form: `for (int i = 0; i < N; i++) { stmt1; stmt2; }`
+            if let Some(inline_body) = after_close
+                .strip_prefix('{')
+                .and_then(|s| s.strip_suffix('}'))
+            {
+                let span = for_loop_span(start, end_incl, step_dir);
+                if let Some(n) = span
+                    && n <= MAX_FOR_ITERS
+                {
+                    let inner = inline_body.trim();
+                    for step in 0..n {
+                        let val = if step_dir > 0 {
+                            start.saturating_add(i32::try_from(step).unwrap_or(0))
+                        } else {
+                            start.saturating_sub(i32::try_from(step).unwrap_or(0))
+                        };
+                        out.push(format!("int {var_name} = {val};"));
+                        if !inner.is_empty() {
+                            out.push(inner.to_owned());
+                        }
+                    }
+                    idx += 1;
+                    continue;
+                }
+            } else if after_close == "{" {
+                let mut depth = 1i32;
+                let mut end_idx = idx + 1;
+                while end_idx < lines.len() && depth > 0 {
+                    let lt = lines[end_idx].trim();
+                    for ch in lt.chars() {
+                        if ch == '{' {
+                            depth += 1;
+                        } else if ch == '}' {
+                            depth -= 1;
+                        }
+                    }
+                    if depth > 0 {
+                        end_idx += 1;
                     }
                 }
-                if depth > 0 {
-                    end_idx += 1;
+                if depth == 0
+                    && let Some(n) = for_loop_span(start, end_incl, step_dir)
+                    && n <= MAX_FOR_ITERS
+                {
+                    let body = &lines[idx + 1..end_idx];
+                    for step in 0..n {
+                        let val = if step_dir > 0 {
+                            start.saturating_add(i32::try_from(step).unwrap_or(0))
+                        } else {
+                            start.saturating_sub(i32::try_from(step).unwrap_or(0))
+                        };
+                        out.push(format!("int {var_name} = {val};"));
+                        out.extend(body.iter().cloned());
+                    }
+                    idx = end_idx + 1;
+                    continue;
                 }
-            }
-            let span = if end_incl >= start {
-                usize::try_from(end_incl.saturating_sub(start).saturating_add(1)).unwrap_or(0)
-            } else {
-                0
-            };
-            if depth == 0 && span <= MAX_FOR_ITERS {
-                let body = &lines[idx + 1..end_idx];
-                for step in 0..span {
-                    let val = start.saturating_add(i32::try_from(step).unwrap_or(0));
-                    let val_s = val.to_string();
-                    out.push(format!("int {var_name} = {val_s};"));
-                    out.extend(body.iter().cloned());
-                }
-                idx = end_idx + 1;
-                continue;
             }
         }
         out.push(lines[idx].clone());
@@ -4023,10 +4075,24 @@ fn expand_bounded_for_loops(lines: Vec<String>, int_vars: &BTreeMap<String, i32>
     out
 }
 
+fn for_loop_span(start: i32, end_incl: i32, step_dir: i32) -> Option<usize> {
+    if step_dir > 0 {
+        if end_incl < start {
+            Some(0)
+        } else {
+            usize::try_from(end_incl.saturating_sub(start).saturating_add(1)).ok()
+        }
+    } else if start < end_incl {
+        Some(0)
+    } else {
+        usize::try_from(start.saturating_sub(end_incl).saturating_add(1)).ok()
+    }
+}
+
 fn parse_static_for_header(
     header: &str,
     int_vars: &BTreeMap<String, i32>,
-) -> Option<(String, i32, i32)> {
+) -> Option<(String, i32, i32, i32)> {
     let parts: Vec<&str> = header.split(';').map(str::trim).collect();
     if parts.len() != 3 {
         return None;
@@ -4043,31 +4109,50 @@ fn parse_static_for_header(
     }
     let start = eval_int_expr(start_raw, int_vars)?;
     let cond = parts[1];
-    let (end_incl, is_inc) = if let Some((lhs, rhs)) = cond.split_once("<=") {
-        if lhs.trim() != var_name {
-            return None;
-        }
-        (eval_int_expr(rhs, int_vars)?, true)
-    } else if let Some((lhs, rhs)) = cond.split_once('<') {
-        if lhs.trim() != var_name {
-            return None;
-        }
-        (eval_int_expr(rhs, int_vars)?.saturating_sub(1), true)
-    } else {
-        return None;
-    };
     let step = parts[2].trim();
-    if is_inc
-        && (step == format!("{var_name}++")
-            || step == format!("++{var_name}")
-            || step == format!("{var_name} += 1")
-            || step == format!("{var_name}={var_name}+1")
-            || step == format!("{var_name} = {var_name} + 1"))
-    {
-        Some((var_name.to_owned(), start, end_incl))
-    } else {
-        None
+    let is_inc = step == format!("{var_name}++")
+        || step == format!("++{var_name}")
+        || step == format!("{var_name} += 1")
+        || step == format!("{var_name}={var_name}+1")
+        || step == format!("{var_name} = {var_name} + 1");
+    let is_dec = step == format!("{var_name}--")
+        || step == format!("--{var_name}")
+        || step == format!("{var_name} -= 1")
+        || step == format!("{var_name}={var_name}-1")
+        || step == format!("{var_name} = {var_name} - 1");
+    if is_inc {
+        let end_incl = if let Some((lhs, rhs)) = cond.split_once("<=") {
+            if lhs.trim() != var_name {
+                return None;
+            }
+            eval_int_expr(rhs, int_vars)?
+        } else if let Some((lhs, rhs)) = cond.split_once('<') {
+            if lhs.trim() != var_name {
+                return None;
+            }
+            eval_int_expr(rhs, int_vars)?.saturating_sub(1)
+        } else {
+            return None;
+        };
+        return Some((var_name.to_owned(), start, end_incl, 1));
     }
+    if is_dec {
+        let end_incl = if let Some((lhs, rhs)) = cond.split_once(">=") {
+            if lhs.trim() != var_name {
+                return None;
+            }
+            eval_int_expr(rhs, int_vars)?
+        } else if let Some((lhs, rhs)) = cond.split_once('>') {
+            if lhs.trim() != var_name {
+                return None;
+            }
+            eval_int_expr(rhs, int_vars)?.saturating_add(1)
+        } else {
+            return None;
+        };
+        return Some((var_name.to_owned(), start, end_incl, -1));
+    }
+    None
 }
 
 /// Exact bounded mana-pip matcher for `assertManaOptions("{R}{G}{G}", manaOptions)`.
@@ -4354,6 +4439,7 @@ fn parse_player_stat_query(raw: &str) -> Option<(ExecSeat, &'static str)> {
         (".getLife()", "life"),
         (".getHand().size()", "hand"),
         (".getGraveyard().size()", "graveyard"),
+        (".getExile().size()", "exile"),
         (".getLibrary().size()", "library"),
         (".getBattlefield().size()", "battlefield"),
     ] {
@@ -4364,6 +4450,191 @@ fn parse_player_stat_query(raw: &str) -> Option<(ExecSeat, &'static str)> {
         }
     }
     None
+}
+
+fn parse_player_state_bool(raw: &str) -> Option<(ExecSeat, &'static str)> {
+    let t = raw.trim();
+    for (suffix, query) in [(".hasLost()", "hasLost"), (".isInGame()", "isInGame")] {
+        if let Some(prefix) = t.strip_suffix(suffix)
+            && let Some(seat) = ExecSeat::parse(prefix.trim())
+        {
+            return Some((seat, query));
+        }
+    }
+    None
+}
+
+fn parse_game_state_bool(raw: &str) -> Option<&'static str> {
+    match raw.trim() {
+        "currentGame.hasEnded()" => Some("hasEnded"),
+        "currentGame.isADraw()" => Some("isADraw"),
+        _ => None,
+    }
+}
+
+fn parse_player_stat_cmp(
+    raw: &str,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<(ExecSeat, &'static str, &'static str, i32)> {
+    let t = raw.trim();
+    for op in ["<=", ">=", "==", "!=", "<", ">"] {
+        if let Some((lhs, rhs)) = t.split_once(op)
+            && let Some((player, stat)) = parse_player_stat_query(lhs)
+            && let Some(val) = eval_int_expr(rhs, int_vars)
+        {
+            return Some((player, stat, op, val));
+        }
+    }
+    None
+}
+
+fn eval_pure_int_call(raw: &str, string_vars: &BTreeMap<String, String>) -> Option<i32> {
+    let t = raw.trim();
+    let inner = t
+        .strip_prefix("CardUtil.parseCardNumberAsInt(")
+        .and_then(|s| s.strip_suffix(')'))?;
+    let s = resolve_arg_str(inner, string_vars)?;
+    let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return Some(0);
+    }
+    digits.parse::<i32>().ok()
+}
+
+fn eval_pure_str_call(
+    raw: &str,
+    string_vars: &BTreeMap<String, String>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<String> {
+    let t = raw.trim();
+    if let Some(inner) = t
+        .strip_prefix("getColorIdentityString(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let card_name = resolve_arg_str(inner, string_vars)?;
+        let spec = lookup_card(&card_name)?;
+        let mut out = String::new();
+        let or_up = spec.oracle_text.to_ascii_uppercase();
+        for (color, ch, tok) in [
+            (Color::White, 'W', "{W"),
+            (Color::Blue, 'U', "{U"),
+            (Color::Black, 'B', "{B"),
+            (Color::Red, 'R', "{R"),
+            (Color::Green, 'G', "{G"),
+        ] {
+            let slash_tok = format!("/{ch}}}");
+            if spec.color_identity.contains(color)
+                || spec.produced_colors.contains(&color)
+                || or_up.contains(tok)
+                || or_up.contains(&slash_tok)
+            {
+                out.push(ch);
+            }
+        }
+        return Some(out);
+    }
+    if let Some(inner) = t
+        .strip_prefix("ManaUtil.condenseManaCostString(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let cost = resolve_arg_str(inner, string_vars)?;
+        return Some(eval_condense_mana_cost(&cost));
+    }
+    if let Some(inner) = t
+        .strip_prefix("CardUtil.substring(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let parts = split_java_args(inner)?;
+        if parts.len() == 2 {
+            let s = resolve_arg_str(&parts[0], string_vars)?;
+            let max_len = usize::try_from(eval_int_expr(&parts[1], int_vars)?.max(0)).unwrap_or(0);
+            if s.len() <= max_len {
+                return Some(s);
+            }
+            return Some(s.chars().take(max_len).collect());
+        }
+        if parts.len() == 3 {
+            let s = resolve_arg_str(&parts[0], string_vars)?;
+            let max_len = usize::try_from(eval_int_expr(&parts[1], int_vars)?.max(0)).unwrap_or(0);
+            let ending = resolve_arg_str(&parts[2], string_vars)?;
+            if s.len() <= max_len {
+                return Some(s);
+            }
+            let mut cut: String = s.chars().take(max_len).collect();
+            cut.push_str(&ending);
+            return Some(cut);
+        }
+    }
+    None
+}
+
+fn eval_condense_mana_cost(cost: &str) -> String {
+    let mut generic = 0u32;
+    let mut has_generic = false;
+    let mut symbols: Vec<String> = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(open_rel) = cost[cursor..].find('{') {
+        let open = cursor + open_rel;
+        let Some(close_rel) = cost[open + 1..].find('}') else {
+            break;
+        };
+        let close = open + 1 + close_rel;
+        let tok = &cost[open + 1..close];
+        if !tok.is_empty() && tok.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = tok.parse::<u32>() {
+                generic = generic.saturating_add(n);
+                has_generic = true;
+            }
+        } else if !tok.is_empty() {
+            symbols.push(format!("{{{tok}}}"));
+        }
+        cursor = close + 1;
+    }
+    let mut out = String::new();
+    if has_generic && (generic > 0 || symbols.is_empty()) {
+        out.push('{');
+        out.push_str(&generic.to_string());
+        out.push('}');
+    }
+    for s in symbols {
+        out.push_str(&s);
+    }
+    out
+}
+
+fn eval_have_same_names(raw: &str, string_vars: &BTreeMap<String, String>) -> Option<bool> {
+    let t = raw.trim();
+    let inner = t
+        .strip_prefix("CardUtil.haveSameNames(")
+        .and_then(|s| s.strip_suffix(')'))?;
+    let parts = split_java_args(inner)?;
+    if parts.len() != 2 && parts.len() != 3 {
+        return None;
+    }
+    let a = resolve_arg_str(&parts[0], string_vars)?;
+    let b = resolve_arg_str(&parts[1], string_vars)?;
+    let ignore_empty = if parts.len() == 3 {
+        parse_bool(&parts[2])?
+    } else {
+        false
+    };
+    if a.trim().is_empty() && b.trim().is_empty() {
+        return Some(ignore_empty);
+    }
+    if a.trim().is_empty() || b.trim().is_empty() {
+        return Some(false);
+    }
+    let parts_a: Vec<&str> = a.split(" // ").map(str::trim).collect();
+    let parts_b: Vec<&str> = b.split(" // ").map(str::trim).collect();
+    Some(
+        a.trim().eq_ignore_ascii_case(b.trim())
+            || (parts_a.len() == 2
+                && parts_b.len() == 1
+                && parts_a.iter().any(|p| p.eq_ignore_ascii_case(parts_b[0])))
+            || (parts_b.len() == 2
+                && parts_a.len() == 1
+                && parts_b.iter().any(|p| p.eq_ignore_ascii_case(parts_a[0]))),
+    )
 }
 
 fn parse_method_to_ir(
@@ -4463,6 +4734,12 @@ fn parse_method_to_ir(
         }
 
         let no_this = no_semi.strip_prefix("this.").unwrap_or(no_semi).trim();
+        if let Some(seat_str) = no_this.strip_suffix(".getLibrary().clear()")
+            && let Some(player) = ExecSeat::parse(seat_str.trim())
+        {
+            ops.push(LiveExecIrOp::ClearLibrary { player });
+            continue;
+        }
         let Some(open) = no_this.find('(') else {
             if no_this.contains('=') || no_this.starts_with("if ") || no_this.starts_with("for ") {
                 return Err(format!(
@@ -5725,6 +6002,18 @@ fn parse_method_to_ir(
                     var_name,
                 });
             }
+            "assertLostTheGame" => {
+                if args.len() != 1 {
+                    return Err(format!("bad_arity:assertLostTheGame/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertLostTheGame".to_owned())?;
+                ops.push(LiveExecIrOp::AssertPlayerStateBool {
+                    player,
+                    query: "hasLost",
+                    expected: true,
+                });
+            }
             "Assert.assertEquals" | "assertEquals" => {
                 let (exp_arg, act_arg) = match args.len() {
                     2 => (&args[0], &args[1]),
@@ -5767,6 +6056,35 @@ fn parse_method_to_ir(
                         stat,
                         expected: e,
                     });
+                } else if let (Some((player, stat)), Some(e)) = (
+                    parse_player_stat_query(exp_arg),
+                    eval_int_expr(act_arg, &int_vars),
+                ) {
+                    ops.push(LiveExecIrOp::AssertPlayerStat {
+                        player,
+                        stat,
+                        expected: e,
+                    });
+                } else if let (Some(e), Some(a)) = (
+                    eval_pure_int_call(exp_arg, &string_vars)
+                        .or_else(|| eval_int_expr(exp_arg, &int_vars)),
+                    eval_pure_int_call(act_arg, &string_vars),
+                ) {
+                    if e != a {
+                        ops.push(LiveExecIrOp::AssertFail {
+                            message: format!("assertEquals:exp={e}:act={a}"),
+                        });
+                    }
+                } else if let (Some(e), Some(a)) = (
+                    resolve_arg_str(exp_arg, &string_vars)
+                        .or_else(|| eval_pure_str_call(exp_arg, &string_vars, &int_vars)),
+                    eval_pure_str_call(act_arg, &string_vars, &int_vars),
+                ) {
+                    if e != a {
+                        ops.push(LiveExecIrOp::AssertFail {
+                            message: format!("assertEquals:exp={e}:act={a}"),
+                        });
+                    }
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertEquals".to_owned());
                 }
@@ -5782,7 +6100,29 @@ fn parse_method_to_ir(
                         var_name,
                         expected_empty: true,
                     });
-                } else if let Some(val) = parse_bool_expr(cond_arg, &bool_vars) {
+                } else if let Some((player, query)) = parse_player_state_bool(cond_arg) {
+                    ops.push(LiveExecIrOp::AssertPlayerStateBool {
+                        player,
+                        query,
+                        expected: true,
+                    });
+                } else if let Some(query) = parse_game_state_bool(cond_arg) {
+                    ops.push(LiveExecIrOp::AssertGameStateBool {
+                        query,
+                        expected: true,
+                    });
+                } else if let Some((player, stat, op, rhs)) =
+                    parse_player_stat_cmp(cond_arg, &int_vars)
+                {
+                    ops.push(LiveExecIrOp::AssertPlayerStatCmp {
+                        player,
+                        stat,
+                        op,
+                        rhs,
+                    });
+                } else if let Some(val) = eval_have_same_names(cond_arg, &string_vars)
+                    .or_else(|| parse_bool_expr(cond_arg, &bool_vars))
+                {
                     if !val {
                         ops.push(LiveExecIrOp::AssertFail {
                             message: "assertTrue:false".to_owned(),
@@ -5803,7 +6143,20 @@ fn parse_method_to_ir(
                         var_name,
                         expected_empty: false,
                     });
-                } else if let Some(val) = parse_bool_expr(cond_arg, &bool_vars) {
+                } else if let Some((player, query)) = parse_player_state_bool(cond_arg) {
+                    ops.push(LiveExecIrOp::AssertPlayerStateBool {
+                        player,
+                        query,
+                        expected: false,
+                    });
+                } else if let Some(query) = parse_game_state_bool(cond_arg) {
+                    ops.push(LiveExecIrOp::AssertGameStateBool {
+                        query,
+                        expected: false,
+                    });
+                } else if let Some(val) = eval_have_same_names(cond_arg, &string_vars)
+                    .or_else(|| parse_bool_expr(cond_arg, &bool_vars))
+                {
                     if val {
                         ops.push(LiveExecIrOp::AssertFail {
                             message: "assertFalse:true".to_owned(),
@@ -6607,6 +6960,9 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertManaOptionsEmpty { .. }
                 | LiveExecIrOp::AssertManaOptions { .. }
                 | LiveExecIrOp::AssertPlayerStat { .. }
+                | LiveExecIrOp::AssertPlayerStatCmp { .. }
+                | LiveExecIrOp::AssertPlayerStateBool { .. }
+                | LiveExecIrOp::AssertGameStateBool { .. }
                 | LiveExecIrOp::AssertEmblemCount { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
                 | LiveExecIrOp::CheckPlayableAbility { .. }
@@ -10987,6 +11343,14 @@ pub fn execute_single_java_test_with_hydration(
                         None,
                     ))
                     .unwrap_or(0),
+                    "exile" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Exile,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
                     "battlefield" => i32::try_from(count_in_zone(
                         &state,
                         &obj_names,
@@ -11004,6 +11368,133 @@ pub fn execute_single_java_test_with_hydration(
                         expected: expected.to_string(),
                         actual: actual.to_string(),
                     });
+                }
+            }
+            LiveExecIrOp::AssertPlayerStatCmp {
+                player,
+                stat,
+                op,
+                rhs,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let actual: i32 = match *stat {
+                    "life" => state.players.get(&pid).map_or(0, |p| p.life),
+                    "hand" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Hand,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "graveyard" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Graveyard,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "library" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Library,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "exile" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Exile,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    "battlefield" => i32::try_from(count_in_zone(
+                        &state,
+                        &obj_names,
+                        ZoneKind::Battlefield,
+                        Some(pid),
+                        None,
+                    ))
+                    .unwrap_or(0),
+                    _ => 0,
+                };
+                let ok = match *op {
+                    "<=" => actual <= *rhs,
+                    ">=" => actual >= *rhs,
+                    "==" => actual == *rhs,
+                    "!=" => actual != *rhs,
+                    "<" => actual < *rhs,
+                    ">" => actual > *rhs,
+                    _ => false,
+                };
+                if !ok && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertPlayerStatCmp:{stat}{op}{rhs}"),
+                        expected: "true".to_owned(),
+                        actual: format!("{actual}{op}{rhs}=false"),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertPlayerStateBool {
+                player,
+                query,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid = player.to_player_id();
+                let is_lost = state
+                    .players
+                    .get(&pid)
+                    .is_some_and(|ps| matches!(ps.status, PlayerStatus::Lost(_)));
+                let actual = match *query {
+                    "hasLost" => is_lost,
+                    "isInGame" => !is_lost,
+                    _ => false,
+                };
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertPlayerState:{query}"),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertGameStateBool { query, expected } => {
+                assertions_checked += 1;
+                let alive = state
+                    .players
+                    .values()
+                    .filter(|ps| !matches!(ps.status, PlayerStatus::Lost(_)))
+                    .count();
+                let actual = match *query {
+                    "hasEnded" => alive <= 1,
+                    "isADraw" => alive == 0,
+                    _ => false,
+                };
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertGameState:{query}"),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::ClearLibrary { player } => {
+                ops_executed += 1;
+                let pid = player.to_player_id();
+                let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                if let Some(lib) = state.zones.get_mut(&lib_id) {
+                    let ids: Vec<ObjectId> = lib.objects().to_vec();
+                    for oid in ids {
+                        let _ = lib.remove(oid);
+                    }
                 }
             }
             LiveExecIrOp::AddCustomCard {
