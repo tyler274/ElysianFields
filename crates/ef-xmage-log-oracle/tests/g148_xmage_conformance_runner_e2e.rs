@@ -1188,3 +1188,109 @@ public class WaveG187UtilityTest {
         Some(0)
     );
 }
+
+#[test]
+fn wave_g188_readonly_map_builder_zone_inspections_and_strict_gates_hold() {
+    let gameplay_java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG188GameplayTest extends CardTestPlayerBase {
+    @Test
+    public void testMapBuilderAndZoneQueriesPass() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        StringBuilder sb = new StringBuilder();
+        sb.append("ok");
+        int poolCount = playerA.getManaPool().count();
+        int stackSize = currentGame.getStack().size();
+        int cmdSize = currentGame.getCommandZone().size();
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testReadonlyAbilityTargetEffectInspectionsPass() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        Ability ab = currentGame.getStack().getFirst().getActivatedAbility();
+        Target t = ab.getTargets().get(0);
+        Effect e = ab.getEffects().get(0);
+        Abilities<Ability> abs = bear.getAbilities(currentGame);
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testMutatingRunCodeStillGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        runCode("mutate", 1, PhaseStep.PRECOMBAT_MAIN, playerA, (info, player, game) -> {
+            player.setLife(1, game, null);
+        });
+        execute();
+    }
+
+    @Test
+    public void testTopLevelAssertNullStillGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        assertNull(playerA);
+        execute();
+    }
+}
+"#;
+    let utility_java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG188UtilityTest {
+    @Test
+    public void testNoExtendsUtilityStillGated() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        StringBuilder sb = new StringBuilder();
+        sb.append("nope");
+        int poolCount = playerA.getManaPool().count();
+        execute();
+    }
+}
+"#;
+    let known = default_known_card_names();
+    let report = scan_java_sources(
+        &[
+            (
+                "synthetic/WaveG188GameplayTest.java".to_owned(),
+                gameplay_java.to_owned(),
+            ),
+            (
+                "synthetic/WaveG188UtilityTest.java".to_owned(),
+                utility_java.to_owned(),
+            ),
+        ],
+        &known,
+    );
+    assert_eq!(report.total_tests_classified, 5);
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::Pass.as_str())
+            .copied(),
+        Some(2)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::DslUnsupported.as_str())
+            .copied(),
+        Some(3)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingEngineMechanic.as_str())
+            .copied(),
+        Some(0)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingCard.as_str())
+            .copied(),
+        Some(0)
+    );
+}
