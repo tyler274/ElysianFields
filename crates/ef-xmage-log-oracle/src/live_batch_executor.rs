@@ -2249,7 +2249,28 @@ fn spec_from_hydrated(h: &HydratedCardSpec) -> ResolvedCardSpec {
     }
 }
 
+fn is_placeholder_catalog_entry(existing: &ResolvedCardSpec) -> bool {
+    existing.oracle_text.is_empty()
+        && existing.mana_value == 2
+        && existing.power == 2
+        && existing.toughness == 2
+        && existing.keywords.is_empty()
+        && existing.keyword_names.is_empty()
+        && existing.subtypes.is_empty()
+        && existing.card_types.len() == 1
+        && existing.card_types.contains(&CardType::Creature)
+        && existing.color_identity.contains(Color::Green)
+        && !existing.color_identity.contains(Color::White)
+        && !existing.color_identity.contains(Color::Blue)
+        && !existing.color_identity.contains(Color::Black)
+        && !existing.color_identity.contains(Color::Red)
+}
+
 fn merge_resolved_backfill(existing: &mut ResolvedCardSpec, fallback: ResolvedCardSpec) {
+    if is_placeholder_catalog_entry(existing) {
+        *existing = fallback;
+        return;
+    }
     if existing.oracle_text.is_empty() && !fallback.oracle_text.is_empty() {
         existing.oracle_text = fallback.oracle_text;
     }
@@ -6159,6 +6180,16 @@ fn parse_method_to_ir(
     Ok(ops)
 }
 
+fn parse_starting_loyalty(oracle_text: &str) -> u32 {
+    let lower = oracle_text.to_ascii_lowercase();
+    lower
+        .split("starting loyalty ")
+        .nth(1)
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|digits| digits.parse::<u32>().ok())
+        .unwrap_or(0)
+}
+
 fn strip_leading_alias_prefix(norm: &str) -> (&str, Option<&str>) {
     let trimmed = norm.trim_start();
     if let Some(rest) = trimmed.strip_prefix('@')
@@ -6785,6 +6816,15 @@ pub fn execute_single_java_test_with_hydration(
                         let (is_c, pow, tough) = spec
                             .as_deref()
                             .map_or((false, 0, 0), |s| (s.is_creature(), s.power, s.toughness));
+                        let mut counters = BTreeMap::new();
+                        if let Some(s) = spec.as_deref()
+                            && s.card_types.contains(&CardType::Planeswalker)
+                        {
+                            let loy = parse_starting_loyalty(&s.oracle_text);
+                            if loy > 0 {
+                                let _ = counters.insert(CounterKind::Loyalty, loy);
+                            }
+                        }
                         let _ = state.permanents.insert(
                             oid,
                             PermanentState {
@@ -6797,7 +6837,7 @@ pub fn execute_single_java_test_with_hydration(
                                 } else {
                                     TapState::Untapped
                                 },
-                                counters: BTreeMap::new(),
+                                counters,
                                 power: pow,
                                 toughness: tough,
                                 marked_damage: 0,
@@ -7532,6 +7572,13 @@ pub fn execute_single_java_test_with_hydration(
                         &mut choice_queue,
                         hydration,
                     );
+                    let mut counters = BTreeMap::new();
+                    if spec.card_types.contains(&CardType::Planeswalker) {
+                        let loy = parse_starting_loyalty(&spec.oracle_text);
+                        if loy > 0 {
+                            let _ = counters.insert(CounterKind::Loyalty, loy);
+                        }
+                    }
                     let _ = state.permanents.insert(
                         oid,
                         PermanentState {
@@ -7544,7 +7591,7 @@ pub fn execute_single_java_test_with_hydration(
                             } else {
                                 TapState::Untapped
                             },
-                            counters: BTreeMap::new(),
+                            counters,
                             power: spec.power,
                             toughness: spec.toughness,
                             marked_damage: 0,
@@ -7909,6 +7956,7 @@ pub fn execute_single_java_test_with_hydration(
                 let (norm, mana_alias) = strip_leading_alias_prefix(&raw_norm);
                 let prefix_name = norm.split(':').next().unwrap_or("").trim();
                 let is_exhaust = norm.contains("exhaust");
+                let is_exert = norm.contains("exert");
                 let is_sacrifice_mana = norm.contains("sacrifice");
                 let is_discard_hand_mana = norm.contains("discard your hand");
                 let is_devotion_mana = norm.starts_with("{2}, {t}: choose a color")
@@ -7965,10 +8013,12 @@ pub fn execute_single_java_test_with_hydration(
                             || ((norm.contains("{t}")
                                 || norm.contains("add")
                                 || is_exhaust
+                                || is_exert
                                 || is_sacrifice_mana
                                 || generic_tap_cost > 0)
                                 && h_mana
                                 && (!is_exhaust || oracle_lo.contains("exhaust"))
+                                && (!is_exert || oracle_lo.contains("exert"))
                                 && (!is_sacrifice_mana || oracle_lo.contains("sacrifice")));
                         if !matched {
                             return None;
@@ -9090,6 +9140,138 @@ pub fn execute_single_java_test_with_hydration(
                     ops_executed += 1;
                     continue;
                 }
+                // Handle `{2}, {T}: Exile another target creature you control` (Gilraen).
+                if norm_ab.starts_with("{2}, {t}: exile another target creature")
+                    && let Some(g_id) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.oracle_text
+                                            .to_ascii_lowercase()
+                                            .contains("exile another target creature")
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                {
+                    let eff_tc = target_card
+                        .clone()
+                        .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
+                    if let Some(raw_tname) = eff_tc.as_deref() {
+                        let clean = raw_tname
+                            .split('^')
+                            .next()
+                            .unwrap_or(raw_tname)
+                            .trim()
+                            .to_ascii_lowercase();
+                        if let Some(toid) = find_perm_by_alias_or_name(&state, Some(pid), &clean)
+                            && toid != g_id
+                        {
+                            let tap_lands: Vec<ObjectId> = state
+                                .permanents
+                                .values()
+                                .filter(|p| {
+                                    p.controller == pid
+                                        && p.object_id != g_id
+                                        && p.tapped_state == TapState::Untapped
+                                        && hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                                            > 0
+                                })
+                                .take(2)
+                                .map(|p| p.object_id)
+                                .collect();
+                            for lid in tap_lands {
+                                if let Some(l) = state.permanents.get_mut(&lid) {
+                                    l.tapped_state = TapState::Tapped;
+                                }
+                            }
+                            if let Some(g) = state.permanents.get_mut(&g_id) {
+                                g.tapped_state = TapState::Tapped;
+                            }
+                            move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            ops_executed += 1;
+                            continue;
+                        }
+                    }
+                }
+                // Handle `{2}: Transform` (Incubator token / double-faced transform activations).
+                if norm_ab.starts_with("{2}: transform")
+                    && let Some(tid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && (p
+                                    .card_def_id
+                                    .as_str()
+                                    .to_ascii_lowercase()
+                                    .contains("incubator")
+                                    || lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                        .is_some_and(|sp| {
+                                            sp.oracle_text
+                                                .to_ascii_lowercase()
+                                                .contains("transform")
+                                        }))
+                        })
+                        .map(|p| p.object_id)
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(2)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    if let Some(tp) = state.permanents.get_mut(&tid) {
+                        tp.is_creature = true;
+                    }
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle `{2}, {T}: Copy target triggered ability` (Strionic Resonator).
+                if norm_ab.starts_with("{2}, {t}: copy target triggered")
+                    && let Some(r_id) = find_perm_by_name(&state, pid, "Strionic Resonator")
+                    && state
+                        .permanents
+                        .get(&r_id)
+                        .is_some_and(|p| p.tapped_state == TapState::Untapped)
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.object_id != r_id
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(2)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    if let Some(r) = state.permanents.get_mut(&r_id) {
+                        r.tapped_state = TapState::Tapped;
+                    }
+                    ops_executed += 1;
+                    continue;
+                }
                 // Handle generic `{2}: Put a +1/+1 counter` and `{2}, {T}: Draw a card`.
                 if norm_ab.starts_with("{2}: put a +1/+1 counter")
                     && let Some(cid) = state
@@ -9389,10 +9571,15 @@ pub fn execute_single_java_test_with_hydration(
                                 .map(|p| p.object_id)
                         });
                     if let (Some(eq_id), Some(raw_tname)) = (equip_id, eff_target.as_deref())
-                        && let Some(host_id) = find_perm_by_name(
+                        && let Some(host_id) = find_perm_by_alias_or_name(
                             &state,
-                            pid,
-                            raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                            Some(pid),
+                            &raw_tname
+                                .split('^')
+                                .next()
+                                .unwrap_or(raw_tname)
+                                .trim()
+                                .to_ascii_lowercase(),
                         )
                         && let Some(host_perm) = state.permanents.get(&host_id)
                         && let Some(eq_perm) = state.permanents.get(&eq_id)
@@ -9558,8 +9745,15 @@ pub fn execute_single_java_test_with_hydration(
                             .clone()
                             .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
                         let target_perm = eff_tc.as_deref().and_then(|nm| {
-                            find_perm_by_name(&state, opp, nm)
-                                .or_else(|| find_perm_by_name(&state, pid, nm))
+                            let clean = nm
+                                .split('^')
+                                .next()
+                                .unwrap_or(nm)
+                                .trim()
+                                .to_ascii_lowercase();
+                            find_perm_by_alias_or_name(&state, Some(opp), &clean)
+                                .or_else(|| find_perm_by_alias_or_name(&state, Some(pid), &clean))
+                                .or_else(|| find_perm_by_alias_or_name(&state, None, &clean))
                         });
                         let ir_target = target_perm.map_or_else(
                             || IrTargetRef::Player(u8::try_from(opp.0).unwrap_or(0)),
