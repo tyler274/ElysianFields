@@ -157,3 +157,20 @@ fn default_preconstructed_session_preserves_commander_defaults() {
         assert_eq!(pstate.life, 40);
     }
 }
+
+#[test]
+fn decklist_visibility_open_defaults_false_for_legacy_json() {
+    let legacy = r#"{
+        "format_id": "commander",
+        "enforce_color_identity": true,
+        "min_deck_size": 100,
+        "starting_life": 40
+    }"#;
+    let parsed: LobbyRulesetConfig = serde_json::from_str(legacy).expect("legacy json parses");
+    assert!(!parsed.decklist_visibility_open);
+    let mut open = LobbyRulesetConfig::default_commander();
+    open.decklist_visibility_open = true;
+    let roundtrip: LobbyRulesetConfig =
+        serde_json::from_str(&serde_json::to_string(&open).expect("ser")).expect("de");
+    assert!(roundtrip.decklist_visibility_open);
+}

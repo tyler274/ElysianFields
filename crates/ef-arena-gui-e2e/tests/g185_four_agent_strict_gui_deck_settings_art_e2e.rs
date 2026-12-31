@@ -426,6 +426,7 @@ fn exercise_deckbuilder_round_trip(host: &mut App, metrics: &mut Wave185Metrics)
 
 fn exercise_lobby_decklist_visibility(
     apps: &mut [App],
+    start: Instant,
     seats: &[(&str, &str); 4],
     metrics: &mut Wave185Metrics,
 ) {
@@ -446,61 +447,64 @@ fn exercise_lobby_decklist_visibility(
         );
     }
 
-    // Host toggles local Lobby visibility pill Closed -> Open.
+    // Host toggles Lobby visibility pill Closed -> Open; broadcasts over TCP to all 4 seats.
     assert!(click_action(&mut apps[0], |a| *a
         == ArenaButtonAction::ToggleDecklistVisibility));
     metrics.visibility_toggles += 1;
     metrics.total_clicks += 1;
-    for app in apps.iter_mut() {
-        app.update();
+    pump_until(apps, start, "tcp_decklist_vis_open_all_4", |slice| {
+        slice.iter().all(|a| {
+            let s = a.world().resource::<ArenaGuiSessionResource>();
+            let o = a.world().resource::<OddsPersonaHudResource>();
+            s.decklist_visibility == DecklistVisibility::Open
+                && s.active_ruleset.decklist_visibility == DecklistVisibility::Open
+                && o.decklist_visibility == DecklistVisibility::Open
+        })
+    });
+
+    // Non-host seat clicking ToggleDecklistVisibility must be rejected / fail closed.
+    assert!(click_action(&mut apps[1], |a| *a
+        == ArenaButtonAction::ToggleDecklistVisibility));
+    metrics.total_clicks += 1;
+    for _ in 0..8 {
+        for app in apps.iter_mut() {
+            app.update();
+        }
     }
-    {
-        let host_s = apps[0].world().resource::<ArenaGuiSessionResource>();
-        assert_eq!(host_s.decklist_visibility, DecklistVisibility::Open);
-        assert_eq!(
-            host_s.active_ruleset.decklist_visibility,
-            DecklistVisibility::Open
-        );
-        assert_eq!(
-            apps[0]
-                .world()
-                .resource::<OddsPersonaHudResource>()
-                .decklist_visibility,
-            DecklistVisibility::Open
-        );
-    }
-    // Non-host TCP seats fail closed at Closed (LobbyRulesetConfig on ef-commander-tcp-net
-    // intentionally omits decklist_visibility, preventing unadvertised remote exposure).
-    for (i, app) in apps.iter().enumerate().skip(1) {
+    for (i, app) in apps.iter().enumerate() {
         let s = app.world().resource::<ArenaGuiSessionResource>();
         assert_eq!(
             s.decklist_visibility,
-            DecklistVisibility::Closed,
-            "{}: remote TCP seat must remain fail-closed",
+            DecklistVisibility::Open,
+            "{}: non-host toggle must not override host Open setting",
             seats[i].0
         );
     }
+    assert!(
+        apps[1]
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .toasts
+            .iter()
+            .any(|t| t.code == "DECKLIST_VIS_ADMIN_ONLY"),
+        "expected DECKLIST_VIS_ADMIN_ONLY warning toast on non-host seat"
+    );
 
-    // Host toggles back Open -> Closed.
+    // Host toggles back Open -> Closed; broadcasts over TCP to all 4 seats.
     assert!(click_action(&mut apps[0], |a| *a
         == ArenaButtonAction::ToggleDecklistVisibility));
     metrics.visibility_toggles += 1;
     metrics.total_clicks += 1;
-    apps[0].update();
-    assert_eq!(
-        apps[0]
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .decklist_visibility,
-        DecklistVisibility::Closed
-    );
-    assert_eq!(
-        apps[0]
-            .world()
-            .resource::<OddsPersonaHudResource>()
-            .decklist_visibility,
-        DecklistVisibility::Closed
-    );
+    pump_until(apps, start, "tcp_decklist_vis_closed_all_4", |slice| {
+        slice.iter().all(|a| {
+            let s = a.world().resource::<ArenaGuiSessionResource>();
+            let o = a.world().resource::<OddsPersonaHudResource>();
+            s.decklist_visibility == DecklistVisibility::Closed
+                && s.active_ruleset.decklist_visibility == DecklistVisibility::Closed
+                && o.decklist_visibility == DecklistVisibility::Closed
+        })
+    });
 }
 
 fn step_agent(
@@ -768,7 +772,7 @@ fn four_agent_strict_gui_deckbuilder_visibility_settings_art_and_match() {
         })
     });
 
-    exercise_lobby_decklist_visibility(&mut apps, &seats, &mut metrics);
+    exercise_lobby_decklist_visibility(&mut apps, start, &seats, &mut metrics);
 
     for (i, app) in apps.iter_mut().enumerate() {
         let is_ready = app

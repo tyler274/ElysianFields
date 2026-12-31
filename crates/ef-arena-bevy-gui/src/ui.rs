@@ -1788,6 +1788,8 @@ pub fn arena_handle_button_interactions(
                         .insert((*card_name).to_owned());
                 }
                 session.rule0_draft_decklist_visibility = preset.visibility();
+                session.rule0_draft.decklist_visibility_open =
+                    preset.visibility() == ef_format_ruleset_engine::DecklistVisibility::Open;
                 session.ui_revision = session.ui_revision.saturating_add(1);
                 continue;
             }
@@ -2965,10 +2967,27 @@ pub fn arena_handle_button_interactions(
                 continue;
             }
             ArenaButtonAction::ToggleDecklistVisibility => {
+                if session.tcp_client.is_some()
+                    && session.gui.screen == ArenaScreen::MultiplayerLobby
+                    && !session.gui.lobby.local_is_host()
+                {
+                    session.push_toast_notice(
+                        "DECKLIST_VIS_ADMIN_ONLY",
+                        "Only the lobby host may change decklist visibility.".to_owned(),
+                        ToastSeverity::Warning,
+                    );
+                    continue;
+                }
                 let next = session.toggle_decklist_visibility();
                 session.rule0_draft_decklist_visibility = next;
                 odds_persona.set_decklist_visibility(next);
                 session.sync_decklist_visibility_to_odds(&mut odds_persona);
+                if session.tcp_client.is_some()
+                    && session.gui.screen == ArenaScreen::MultiplayerLobby
+                    && session.gui.lobby.local_is_host()
+                {
+                    session.apply_rule0_draft();
+                }
                 continue;
             }
             ArenaButtonAction::KineticSelectStyle(style) => {
