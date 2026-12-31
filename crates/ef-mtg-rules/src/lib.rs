@@ -30,6 +30,7 @@ pub mod g169_facedown_exile_phasing_politics;
 pub mod g171_counters_exile_saga_commander;
 pub mod g172_vehicles_time_layers_split;
 pub mod g173_triggers_copies_casting_sba;
+pub mod g174_replacement_copy_mana_multiplayer;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -204,6 +205,16 @@ pub use g173_triggers_copies_casting_sba::{
     lifo_spell_resolution_order, record_cast_and_storm_count, resolve_free_cast_x,
     resolve_legend_rule_multi_copy, resolve_reflexive_trigger, resolve_replicate_stack,
     validate_alternative_cost_count, validate_cast_timing,
+};
+pub use g174_replacement_copy_mana_multiplayer::{
+    AlternateCostPayment, CloneLegendVerdict, DamageModifierEffect, DamageModifierError,
+    DamageModifierKind, ManaAbilityCandidateKind, ManaAbilityTimingVerdict, ManaSpendRecord,
+    OrderedDamageOutcome, PermanentControlRecord, PlayerLeaveCleanupOutcome, RangeDirection,
+    TrackedManaPool, TrackedSpellCost, TransformCopyOutcome, WaveSManaPaymentError,
+    apply_shielded_replaced_damage, check_mana_ability_cr605, cleanup_player_leave_cr800_4a,
+    clone_of_clone_preserves_chain, copy_merged_permanent, copy_transforming_dfc,
+    evaluate_clone_legend_rule, legal_attack_defenders, phased_out_blocks_action,
+    resolve_damage_replacements_cr616, resolve_mana_ability_under_split_second,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
