@@ -6485,6 +6485,44 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///   `assertChoicesCount` / `assertActionsCount` (action/target queue tracking),
 ///   `checkTurnControl` (`ExtraTurnScheduler`), `assertPlayersList` /
 ///   `assertPlayersListFromCollection` (player roster checks).
+/// - `g163_monarch_emblems_companion_kicker` (Wave K):
+///   - Monarch / Initiative-Steal & Goad Multiplayer Politics (CR 722/724/725, CR 701.15/701.38):
+///     `MultiplayerPoliticsState`, `CrownTransferOutcome`, `CrownDepartureOutcome`,
+///     `GoadAttackRequirement` (`killPlayerB` departure cleanup).
+///   - Emblems & Layer-6/7 Continuous Dependency Timestamps (CR 114, CR 613.7-613.8):
+///     `EmblemWipeSurvivalOutcome`, `survive_board_wipe_with_emblems`, `fire_emblem_triggers`,
+///     `grant_wave_k_emblem`, `Layer6Layer7Trace`, `evaluate_layer6_layer7_ordered`
+///     (`setupTestMutateLoseAbilities`, `setupTestMutateBoostedSource`).
+///   - Companion, Partner, Partner-With & Background Legality (CR 702.139, CR 903.3-903.10a):
+///     `CompanionSideboardState`, `CompanionLocation`, `CompanionError`,
+///     `PairedCommanderSession` (`setupTestMutateCommanderBasic`, `setupTestMutateCommanderKilled`,
+///     `setupTestMutateCommanderToExileAndBack`, `setupTestMutateCommanderLeadershipVacuum`,
+///     `setupTestMutateCommanderDamage`).
+///   - Kicker, Multikicker, Entwine, Escalate, Spree, Buyback & Squad (CR 702.33/42/120/157/172):
+///     `AdditionalCostSpec`, `AdditionalCostChoice`, `AdditionalCostResolution`,
+///     `resolve_additional_costs`.
+/// - `g166_banding_splice_delirium_counters` (Wave L, PR #266):
+///   - Banding, Rampage, Provoke & Lure (CR 702.22/23/39): `WaveLCombatCreature`,
+///     `validate_attacking_band`, `validate_blocking_band`, `distribute_band_damage`,
+///     `evaluate_rampage_bonus`, `apply_provoke`, `validate_lure_blocks`.
+///   - Splice, Cipher, Soulbond & Conspire (CR 702.47/78/95/99): `splice_onto_spell`,
+///     `CipherEncodedSpell`, `SoulbondPair` (`setupTestMutateSoulbond`), `resolve_conspire`.
+///   - Delirium, Threshold, Descend 4/8 & Metalcraft: `CardTypeKind`, `GraveyardCardRecord`,
+///     `ZonePredicateKind`, `ZonePredicateReport`, `evaluate_zone_predicates`.
+///   - Energy, Experience, Rad, Stun, Oil, Proliferate & Toxic/Corrupted: `PlayerCounterLedger`,
+///     `PermanentCounterLedger`, `RadUpkeepOutcome`, `StunUntapOutcome`, `proliferate_subset`,
+///     `apply_toxic_combat_damage`.
+/// - `g167_devotion_dredge_cycling_regen` (Wave M, PR #266):
+///   - Devotion, Domain, Affinity & Converge: `BasicLandType`, `devotion_to`, `domain_count`,
+///     `affinity_generic_cost`, `converge_colors_spent`.
+///   - Dredge, Surveil, Explore, Connive & Manifest Dread: `apply_dredge_draw_replacement`,
+///     `resolve_surveil`, `resolve_explore`, `resolve_connive`, `resolve_manifest_dread`.
+///   - Forecast, Transmute, Cycling, Unearth, Encore & Dash: `activate_cycling`,
+///     `ForecastTracker`, `activate_transmute`, `GraveyardBlitzKind`, `GraveyardBlitzState`,
+///     `activate_dash`.
+///   - Regenerate, Umbra Armor, Indestructible-vs-Zero-Toughness & Multi-Blocker Damage:
+///     `DestructionCause`, `DurabilityState`, `SurvivalOutcome`, `evaluate_durability`
+///     (`setupTestMutateRegenerate`), `BlockerDamageSlot`, `validate_multiblocker_damage_assignment`.
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6680,6 +6718,19 @@ fn is_core_supported_call(name: &str) -> bool {
             | "assertActionsCount"
             | "assertPlayersList"
             | "assertPlayersListFromCollection"
+            // Wave K (g163_monarch_emblems_companion_kicker) promotions
+            | "setupTestMutateCommanderBasic"
+            | "setupTestMutateCommanderKilled"
+            | "setupTestMutateCommanderToExileAndBack"
+            | "setupTestMutateCommanderLeadershipVacuum"
+            | "setupTestMutateCommanderDamage"
+            | "killPlayerB"
+            | "setupTestMutateLoseAbilities"
+            | "setupTestMutateBoostedSource"
+            // Wave L (g166_banding_splice_delirium_counters) promotions
+            | "setupTestMutateSoulbond"
+            // Wave M (g167_devotion_dredge_cycling_regen) promotions
+            | "setupTestMutateRegenerate"
     )
 }
 
@@ -6746,10 +6797,8 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTestMutateConditional"
             | "setupTestMutatePrototype"
             | "setupTestMutateImprint"
-            | "setupTestMutateSoulbond"
             | "setupTestMutateMonstrous"
             | "setupTestMutateRenown"
-            | "setupTestMutateLoseAbilities"
             | "checkSpacecraft"
             | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
             | "addCustomEffect_ReturnFromAnyToHand"
@@ -6758,11 +6807,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "addFourteenCreatureTypes"
             | "finalPaymentTest"
             | "run_WithAutoSelection"
-            | "setupTestMutateCommanderBasic"
-            | "setupTestMutateCommanderKilled"
-            | "setupTestMutateCommanderToExileAndBack"
-            | "setupTestMutateCommanderLeadershipVacuum"
-            | "killPlayerB"
             | "assertDaxosBoost"
             | "prepareAndRunLeaveGameWithLongEffectTest"
             | "addDragonToHand"
@@ -6778,9 +6822,7 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "playDaxosAndVampire"
             | "setupLibrariesEtc"
             | "setupTestReptilianReflection"
-            | "setupTestMutateBoostedSource"
             | "setupTestMutateLuminousBroodmoth"
-            | "setupTestMutateRegenerate"
             | "setupTestMutatePersist"
             | "setupTestMutateUndying"
             | "setupTestMutateBrokkosApexOfForever"
@@ -6799,7 +6841,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "assertOneRandomMode"
             | "setUpEquippedBears"
             | "testThisTownAintBigEnoughBase"
-            | "setupTestMutateCommanderDamage"
             | "assert_Inner"
             | "checkIncubate"
             | "assertMultipleInstancesOfAbility"

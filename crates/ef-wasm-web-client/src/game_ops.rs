@@ -7,7 +7,7 @@ use ef_commander_live_session::{
     all_starter_decks,
 };
 use ef_mechanic_explainer::{ExplainDepth, MechanicExplainer};
-use ef_mtg_rules::{CardKind, CombatStep, ObjectId, Phase, PlayerId};
+use ef_mtg_rules::{CardKind, CombatStep, LossReason, ObjectId, Phase, PlayerId, PlayerStatus};
 
 use crate::card_ui::build_tabletop_visuals;
 use crate::protocol::{StarterDeckOption, TabletopView, WasmError, WasmGameAction};
@@ -336,6 +336,18 @@ pub fn apply_game_action(
     }
 }
 
+/// Formats a rule-backed [`LossReason`] into a concise pure-ASCII display label.
+#[must_use]
+pub const fn format_loss_reason(reason: LossReason) -> &'static str {
+    match reason {
+        LossReason::ZeroOrLessLife => "Life <= 0",
+        LossReason::LethalCommanderDamage(_) => "Commander Damage",
+        LossReason::LethalPoison => "Poison Counters",
+        LossReason::EmptyLibraryDraw => "Library Empty",
+        LossReason::Conceded => "Player Conceded",
+    }
+}
+
 /// Projects the authoritative session into a redaction-safe [`TabletopView`] for seat `0`.
 pub fn project_tabletop(
     session: &CommanderLiveSession,
@@ -351,12 +363,25 @@ pub fn project_tabletop(
         .snapshot_for(human)
         .map_err(|err| WasmError::Rejected(err.message()))?;
     let session_phase = snapshot.session_phase;
-    let awaiting_human = match session_phase {
-        SessionPhase::GameOver { .. } => false,
-        SessionPhase::Mulligan => session.mulligan_state(human).is_some_and(|m| !m.has_kept),
-        SessionPhase::ActiveGame => {
-            snapshot.priority_player == Some(human)
-                || snapshot.combat.awaiting_blockers_from.contains(&human)
+    let viewer_status = snapshot
+        .seats
+        .iter()
+        .find(|s| s.player == human)
+        .map(|s| s.status);
+    let (viewer_eliminated, viewer_loss_reason) = match viewer_status {
+        Some(PlayerStatus::Lost(reason)) => (true, Some(format_loss_reason(reason).to_owned())),
+        _ => (false, None),
+    };
+    let awaiting_human = if viewer_eliminated {
+        false
+    } else {
+        match session_phase {
+            SessionPhase::GameOver { .. } => false,
+            SessionPhase::Mulligan => session.mulligan_state(human).is_some_and(|m| !m.has_kept),
+            SessionPhase::ActiveGame => {
+                snapshot.priority_player == Some(human)
+                    || snapshot.combat.awaiting_blockers_from.contains(&human)
+            }
         }
     };
     let (hand_cards, commander_cards, battlefield_cards, hover_preview) =
@@ -376,5 +401,7 @@ pub fn project_tabletop(
         battlefield_cards,
         hover_preview,
         combat_preview,
+        viewer_eliminated,
+        viewer_loss_reason,
     })
 }

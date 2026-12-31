@@ -2583,6 +2583,70 @@ function bindGlobalOverlays() {
     });
   });
 
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      const openModal = getTopOpenModal();
+      if (state?.screen !== "Tabletop" || openModal || e.ctrlKey || e.metaKey || e.altKey) return;
+      const active = document.activeElement;
+      if (active) {
+        const tag = active.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          active.isContentEditable
+        ) {
+          return;
+        }
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const tt = state.tabletop;
+      if (!tt || tt.viewer_eliminated) return;
+      const savedX = window.scrollX;
+      const savedY = window.scrollY;
+      if (tt.session_phase === "mulligan") {
+        const humanSeat = (tt.snapshot?.seats || []).find((s) => s.player === tt.human_seat);
+        if (humanSeat && Number(humanSeat.awaiting_bottom_count || 0) === 0) {
+          dispatch({ cmd: "GameAction", payload: { action: "KeepHand", bottom_card_ids: [] } });
+        }
+      } else {
+        dispatch({ cmd: "GameAction", payload: { action: "PassPriority" } });
+      }
+      window.scrollTo(savedX, savedY);
+      requestAnimationFrame(() => window.scrollTo(savedX, savedY));
+    },
+    { capture: true }
+  );
+
+  window.addEventListener(
+    "keyup",
+    (e) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (state?.screen !== "Tabletop" || getTopOpenModal() || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      const active = document.activeElement;
+      if (active) {
+        const tag = active.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          active.isContentEditable
+        ) {
+          return;
+        }
+      }
+      e.preventDefault();
+    },
+    { capture: true }
+  );
+
   document.addEventListener("keydown", (e) => {
     const openModal = getTopOpenModal();
     if (e.key === "Tab" && openModal) {
@@ -2599,21 +2663,54 @@ function bindGlobalOverlays() {
       }
       return;
     }
-    if (e.key !== "Escape") return;
-    if (glossaryOpen) {
-      closeModalDialog("glossary-modal");
-      renderGlossaryModal();
-    } else if (openModal) {
-      const id = openModal.id;
-      closeModalDialog(id);
-      if (id === "zone-browser-modal" && wasmExports) {
-        dispatch({ cmd: "CloseZoneBrowser" });
+    if (e.key === "Escape") {
+      if (glossaryOpen) {
+        closeModalDialog("glossary-modal");
+        renderGlossaryModal();
+      } else if (openModal) {
+        const id = openModal.id;
+        closeModalDialog(id);
+        if (id === "zone-browser-modal" && wasmExports) {
+          dispatch({ cmd: "CloseZoneBrowser" });
+        }
+      } else if (emoteWheelOpen) {
+        emoteWheelOpen = false;
+        render();
+      } else if (state?.inspected_card) {
+        dispatch({ cmd: "CloseInspector" });
       }
-    } else if (emoteWheelOpen) {
-      emoteWheelOpen = false;
-      render();
-    } else if (state?.inspected_card) {
-      dispatch({ cmd: "CloseInspector" });
+      return;
+    }
+
+    if (state?.screen !== "Tabletop" || openModal || e.ctrlKey || e.metaKey || e.altKey) return;
+    const active = document.activeElement;
+    if (active) {
+      const tag = active.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || active.isContentEditable) {
+        return;
+      }
+    }
+
+    if (e.code === "Space" || e.key === " ") return;
+
+    const keyLower = (e.key || "").toLowerCase();
+    if (keyLower === "q") {
+      e.preventDefault();
+      dispatch({ cmd: "ToggleFullControl" });
+    } else if (keyLower === "z") {
+      e.preventDefault();
+      dispatch({ cmd: "OpenZoneBrowser", payload: { zone: "graveyard" } });
+    } else if (keyLower === "g") {
+      e.preventDefault();
+      if (!wasmExports) return;
+      glossaryOpen = true;
+      lastModalTrigger = document.getElementById("glossary-open-btn") || document.activeElement;
+      renderGlossaryModal();
+      const input = document.getElementById("glossary-search-input");
+      if (input) {
+        input.focus();
+        input.select();
+      }
     }
   });
 }
@@ -4518,15 +4615,19 @@ function renderTabletop() {
         : "";
 
       const { identity: seatIdentity, totalTax: seatTotalTax } = computeSeatIdentityAndTax(seat);
+      const isEliminated = seat.status !== "active";
+      const elimBadgeHtml = isEliminated
+        ? `<span class="seat-eliminated-badge" data-seat-id="${seat.player}" title="${escapeHtml(formatSeatLossReason(seat.status))}">ELIMINATED</span>`
+        : "";
       const oppBadgesHtml = !isHuman
         ? `<span class="seat-identity-badge" data-seat-id="${seat.player}" title="Commander color identity">${escapeHtml(seatIdentity)}</span><span class="seat-tax-badge" data-seat-tax="${seatTotalTax}" title="Commander tax">Tax +${seatTotalTax}</span>`
         : `<span class="seat-identity-badge is-self" data-seat-id="${seat.player}" title="Commander color identity">${escapeHtml(seatIdentity)}</span>`;
 
-      return `<article class="seat-panel ${isActive ? "active-turn" : ""} ${isHuman ? "is-human" : ""}" data-seat-id="${seat.player}">
+      return `<article class="seat-panel ${isActive ? "active-turn" : ""} ${isHuman ? "is-human" : ""} ${isEliminated ? "is-eliminated" : ""}" data-seat-id="${seat.player}">
         ${bubbleHtml}
         <div class="seat-header">
           <strong>${escapeHtml(seat.display_name)}${isActive ? " &#9656;" : ""}</strong>
-          <span class="seat-header-badges">${oppBadgesHtml}<span class="life-total">${seat.life}</span></span>
+          <span class="seat-header-badges">${elimBadgeHtml}${oppBadgesHtml}<span class="life-total">${seat.life}</span></span>
         </div>
         <div class="stat-row">
           <span>Hand: ${seat.hand_count}</span>
@@ -4785,7 +4886,7 @@ function renderTabletop() {
             : `<button id="act-pass" class="btn btn-primary" type="button">Pass Priority</button>
                <button id="act-bots" class="btn" type="button">Advance Bot Turns</button>`
         }
-        <button id="act-concede" class="btn btn-danger" type="button">Concede</button>
+        <button id="act-concede" class="btn btn-danger" type="button" ${tt.viewer_eliminated || humanSeat.status !== "active" ? `disabled aria-disabled="true"` : ""}>Concede</button>
       </div>
     </div>
     ${
@@ -5210,12 +5311,74 @@ function bindTabletop() {
   });
 }
 
+function formatSeatLossReason(status) {
+  if (!status || status === "active") return "";
+  const lost = typeof status === "object" && status !== null ? status.lost : null;
+  if (lost === "conceded") return "Player Conceded";
+  if (lost === "zero_or_less_life") return "Life <= 0";
+  if (lost === "lethal_poison") return "Poison Counters";
+  if (lost === "empty_library_draw") return "Library Empty";
+  if (lost && typeof lost === "object" && "lethal_commander_damage" in lost) {
+    return "Commander Damage";
+  }
+  return "Eliminated";
+}
+
+function isSessionGameOver(phase) {
+  return phase === "game_over" || (typeof phase === "object" && phase !== null && "game_over" in phase);
+}
+
 function renderMatchSummary() {
-  const winner = state.tabletop?.snapshot?.winner;
+  const tt = state.tabletop || {};
+  const snap = tt.snapshot || {};
+  const seats = Array.isArray(snap.seats) ? snap.seats : [];
+  const turnCount = Number(snap.turn_number || 1);
+  const gameOver = isSessionGameOver(tt.session_phase ?? snap.session_phase);
+  const winnerSeatId =
+    snap.winner !== null && snap.winner !== undefined
+      ? Number(snap.winner)
+      : gameOver && typeof (tt.session_phase ?? snap.session_phase) === "object"
+        ? (tt.session_phase ?? snap.session_phase).game_over?.winner ?? null
+        : null;
+  const viewerSeat = seats.find((s) => Number(s.player) === Number(tt.human_seat ?? 0)) || null;
+  const viewerEliminated = Boolean(tt.viewer_eliminated) || (viewerSeat && viewerSeat.status !== "active");
+  const viewerReason =
+    tt.viewer_loss_reason || (viewerSeat ? formatSeatLossReason(viewerSeat.status) : "Eliminated");
+
+  let headline = "Match Complete";
+  let reasonLine = "";
+  if (!gameOver && viewerEliminated) {
+    headline = "Eliminated - Match Ongoing";
+    reasonLine = `${viewerReason} (Match Ongoing) | ${turnCount} Turn${turnCount === 1 ? "" : "s"}`;
+  } else if (winnerSeatId !== null && winnerSeatId !== undefined) {
+    const winnerSeat = seats.find((s) => Number(s.player) === Number(winnerSeatId));
+    const winnerName = winnerSeat ? winnerSeat.display_name : `Seat ${Number(winnerSeatId) + 1}`;
+    headline = `Victory: ${winnerName} (Seat ${Number(winnerSeatId) + 1})`;
+    reasonLine = `Last Player Standing | ${turnCount} Turn${turnCount === 1 ? "" : "s"}`;
+  } else {
+    headline = "Match Complete - Draw";
+    reasonLine = `All players eliminated | ${turnCount} Turn${turnCount === 1 ? "" : "s"}`;
+  }
+
+  const standings = [...seats].sort((a, b) => {
+    const aAlive = a.status === "active" ? 1 : 0;
+    const bAlive = b.status === "active" ? 1 : 0;
+    if (aAlive !== bAlive) return bAlive - aAlive;
+    return Number(b.life || 0) - Number(a.life || 0);
+  });
+  const standingsHtml = standings
+    .map((s, idx) => {
+      const alive = s.status === "active";
+      const suffix = alive ? "" : ` (${escapeHtml(formatSeatLossReason(s.status))})`;
+      return `<li class="summary-standing-row ${alive ? "is-active" : "is-eliminated"}">#${idx + 1}: ${escapeHtml(s.display_name)} - Life ${Number(s.life || 0)}${suffix}</li>`;
+    })
+    .join("");
+
   return `
     <section class="panel hero">
-      <h1>Match Complete</h1>
-      <p>${winner === null || winner === undefined ? "All players eliminated - draw." : `Winner: Seat ${winner}`}</p>
+      <h1>${escapeHtml(headline)}</h1>
+      <p class="summary-reason">${escapeHtml(reasonLine)}</p>
+      ${standingsHtml ? `<ol class="summary-standings">${standingsHtml}</ol>` : ""}
       <div class="btn-row" style="justify-content:center;">
         <button id="sum-rematch" class="btn btn-primary" type="button">Play Rematch</button>
         <button id="sum-menu" class="btn" type="button">Return to Main Menu</button>

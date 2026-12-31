@@ -566,6 +566,12 @@ pub struct TabletopView {
     /// Combat choreography outcome preview, predicted damage, and Skull/Crown badges.
     #[serde(default)]
     pub combat_preview: Option<CombatPreviewView>,
+    /// Whether the human viewer seat (`PlayerId(0)`) has been eliminated from the match.
+    #[serde(default)]
+    pub viewer_eliminated: bool,
+    /// Human-readable loss reason for the viewer seat when eliminated, if any.
+    #[serde(default)]
+    pub viewer_loss_reason: Option<String>,
 }
 
 /// Complete JSON snapshot returned after every [`WasmCommand`].
