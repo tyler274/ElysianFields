@@ -8651,8 +8651,8 @@ pub fn execute_single_java_test_with_hydration(
             } => {
                 let pid = player.to_player_id();
                 let norm_ab = ability_text.to_ascii_lowercase();
-                // Handle Cycling (CR 702.29): discard cycling card from hand to graveyard and draw 1.
-                if norm_ab.starts_with("cycling") {
+                // Handle Cycling / Typecycling (CR 702.29): discard cycling card from hand and draw 1.
+                if norm_ab.contains("cycling") {
                     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
                     let found_cyc = state.zones.get(&hand_id).and_then(|z| {
                         z.objects().iter().copied().find(|oid| {
@@ -8689,11 +8689,95 @@ pub fn execute_single_java_test_with_hydration(
                                 let sba = state.check_state_based_actions();
                                 state.apply_sba(&sba);
                                 cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            } else if cyc_or.contains("when you cycle")
+                                && cyc_or.contains("gain 2 life")
+                                && let Some(ps) = state.players.get_mut(&pid)
+                            {
+                                ps.life = ps.life.saturating_add(2);
                             }
                         }
                         ops_executed += 1;
                         continue;
                     }
+                }
+                // Handle generic `Discard` activated ability cost (e.g. Wild Mongrel, Chainer, Mayhem).
+                if norm_ab.starts_with("discard") {
+                    let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+                    let preferred = target_card
+                        .clone()
+                        .or_else(|| choice_queue.get_mut(&pid).and_then(VecDeque::pop_front));
+                    let disc_oid = preferred
+                        .as_deref()
+                        .and_then(|nm| {
+                            let nlo = nm.to_ascii_lowercase();
+                            state.zones.get(&hand_id).and_then(|z| {
+                                z.objects().iter().copied().find(|oid| {
+                                    obj_names
+                                        .get(oid)
+                                        .is_some_and(|on| card_name_matches_filter(on, &nlo))
+                                })
+                            })
+                        })
+                        .or_else(|| {
+                            state
+                                .zones
+                                .get(&hand_id)
+                                .and_then(|z| z.objects().first().copied())
+                        });
+                    if let Some(d_oid) = disc_oid {
+                        if let Some(h) = state.zones.get_mut(&hand_id) {
+                            let _ = h.remove(d_oid);
+                        }
+                        ensure_zone(&mut state, ZoneKind::Graveyard, Some(pid)).push_top(d_oid);
+                        if norm_ab.contains("gets +1/+1")
+                            && let Some(wm) = find_perm_by_name(&state, pid, "Wild Mongrel")
+                            && let Some(p) = state.permanents.get_mut(&wm)
+                        {
+                            p.power = p.power.saturating_add(1);
+                            p.toughness = p.toughness.saturating_add(1);
+                        }
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
+                // Handle Animal Sanctuary (`{2}, {T}: Put a +1/+1 counter on target ...`).
+                if norm_ab.starts_with("{2}, {t}:")
+                    && let Some(san_id) = find_perm_by_name(&state, pid, "Animal Sanctuary")
+                    && let Some(raw_tname) = target_card.as_deref()
+                    && let Some(toid) = find_perm_by_name(
+                        &state,
+                        pid,
+                        raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                    )
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.object_id != san_id
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(2)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    if let Some(s) = state.permanents.get_mut(&san_id) {
+                        s.tapped_state = TapState::Tapped;
+                    }
+                    if let Some(tp) = state.permanents.get_mut(&toid) {
+                        let c = tp.counters.entry(CounterKind::PlusOnePlusOne).or_insert(0);
+                        *c = c.saturating_add(1);
+                        tp.power = tp.power.saturating_add(1);
+                        tp.toughness = tp.toughness.saturating_add(1);
+                    }
+                    ops_executed += 1;
+                    continue;
                 }
                 // Handle Hanweir Meld (CR 712.4): exile Battlements + Garrison -> Writhing Township.
                 if norm_ab.starts_with("{3}{r}{r}")

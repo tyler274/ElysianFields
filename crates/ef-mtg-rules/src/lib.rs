@@ -28,6 +28,7 @@ pub mod g167_devotion_dredge_cycling_regen;
 pub mod g168_mutate_daynight_dungeons_costs;
 pub mod g169_facedown_exile_phasing_politics;
 pub mod g171_counters_exile_saga_commander;
+pub mod g172_vehicles_time_layers_split;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -184,6 +185,14 @@ pub use g171_counters_exile_saga_commander::{
     evaluate_battle_combat_status, identity_from_colors, prototype_off_battlefield_mv,
     record_single_commander_hit, resolve_commander_move, resolve_discover, resolve_prototype_cast,
     trigger_renown, validate_pair_and_identity,
+};
+pub use g172_vehicles_time_layers_split::{
+    CumulativeUpkeepState, EchoState, FadingState, ModalCastError, ModalCastOutcome,
+    ModalSpellSpec, OmenCastChoice, OmenCastOutcome, StationError, StationState, UpkeepSurvival,
+    VanishingState, blood_moon_effect, cast_wave_q_split, crew_vehicle,
+    dryad_all_basic_types_effects, evaluate_layer4_layer5, painters_servant_effect,
+    resolve_omen_cast, saddle_mount, urborg_swamp_effect, validate_modal_cast,
+    wave_q_room_battlefield_mv, wave_q_split_off_stack_mv,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
