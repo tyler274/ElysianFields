@@ -6607,6 +6607,8 @@ pub fn execute_single_java_test_with_hydration(
     let mut ops_executed = 0usize;
     let mut assertions_checked = 0usize;
     let mut first_mismatch: Option<LiveExecMismatch> = None;
+    let mut spell_cost_discount: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut cop_shields: BTreeMap<PlayerId, BTreeSet<String>> = BTreeMap::new();
 
     // Collect combat declarations per turn so `block` pairs cleanly with `attack`.
     let mut pending_attacks: Vec<(u32, PlayerId, String, PlayerId)> = Vec::new();
@@ -8003,7 +8005,15 @@ pub fn execute_single_java_test_with_hydration(
                     .unwrap_or(0)
                     .saturating_add(untapped_mana)
                     .saturating_add(convoke_mana);
-                let actual = in_hand && avail_mana >= mv;
+                let discount = if lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
+                    s.color_identity.contains(Color::Black) || s.color_identity.contains(Color::Red)
+                }) {
+                    spell_cost_discount.get(&pid).copied().unwrap_or(0)
+                } else {
+                    0
+                };
+                let eff_mv = mv.saturating_sub(discount);
+                let actual = in_hand && avail_mana >= eff_mv;
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -8641,6 +8651,162 @@ pub fn execute_single_java_test_with_hydration(
             } => {
                 let pid = player.to_player_id();
                 let norm_ab = ability_text.to_ascii_lowercase();
+                // Handle Cycling (CR 702.29): discard cycling card from hand to graveyard and draw 1.
+                if norm_ab.starts_with("cycling") {
+                    let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+                    let found_cyc = state.zones.get(&hand_id).and_then(|z| {
+                        z.objects().iter().copied().find(|oid| {
+                            obj_names.get(oid).is_some_and(|nm| {
+                                lookup_card_hydrated(nm, hydration).is_some_and(|sp| {
+                                    sp.oracle_text.to_ascii_lowercase().contains("cycling")
+                                })
+                            })
+                        })
+                    });
+                    if let Some(c_oid) = found_cyc
+                        && let Some(cname) = obj_names.get(&c_oid).cloned()
+                    {
+                        if let Some(h) = state.zones.get_mut(&hand_id) {
+                            let _ = h.remove(c_oid);
+                        }
+                        ensure_zone(&mut state, ZoneKind::Graveyard, Some(pid)).push_top(c_oid);
+                        if let Some(drawn) = state
+                            .zones
+                            .get_mut(&zone_key(ZoneKind::Library, Some(pid)))
+                            .and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                        }
+                        if let Some(sp) = lookup_card_hydrated(&cname, hydration) {
+                            let cyc_or = sp.oracle_text.to_ascii_lowercase();
+                            if cyc_or.contains("when you cycle")
+                                && cyc_or.contains("all creatures get -2/-2")
+                            {
+                                for p in state.permanents.values_mut().filter(|p| p.is_creature) {
+                                    p.power = p.power.saturating_sub(2);
+                                    p.toughness = p.toughness.saturating_sub(2);
+                                }
+                                let sba = state.check_state_based_actions();
+                                state.apply_sba(&sba);
+                                cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            }
+                        }
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
+                // Handle Hanweir Meld (CR 712.4): exile Battlements + Garrison -> Writhing Township.
+                if norm_ab.starts_with("{3}{r}{r}")
+                    && let Some(bat_id) = find_perm_by_name(&state, pid, "Hanweir Battlements")
+                    && let Some(gar_id) = find_perm_by_name(&state, pid, "Hanweir Garrison")
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.object_id != bat_id
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(5)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    move_perm_to_zone(&mut state, bat_id, ZoneKind::Exile, None);
+                    move_perm_to_zone(&mut state, gar_id, ZoneKind::Exile, None);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    let m_id = ObjectId(next_oid);
+                    next_oid = next_oid.saturating_add(1);
+                    let m_name = "Hanweir, the Writhing Township";
+                    let _ = obj_names.insert(m_id, m_name.to_owned());
+                    let _ = obj_owners.insert(m_id, pid);
+                    let _ = obj_keywords.insert(
+                        m_id,
+                        [KeywordAbility::Trample, KeywordAbility::Haste]
+                            .into_iter()
+                            .collect(),
+                    );
+                    let _ = obj_keyword_names.insert(
+                        m_id,
+                        ["trample".to_owned(), "haste".to_owned()]
+                            .into_iter()
+                            .collect(),
+                    );
+                    ensure_zone(&mut state, ZoneKind::Battlefield, Some(pid)).push_top(m_id);
+                    let _ = state.permanents.insert(
+                        m_id,
+                        PermanentState {
+                            object_id: m_id,
+                            card_def_id: CardDefId::new(m_name),
+                            controller: pid,
+                            owner: pid,
+                            tapped_state: TapState::Untapped,
+                            counters: BTreeMap::new(),
+                            power: 7,
+                            toughness: 4,
+                            marked_damage: 0,
+                            is_creature: true,
+                        },
+                    );
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle Rowan, Scion of War (`{T}: Spells you cast this turn ...`).
+                if norm_ab.starts_with("{t}: spells you cast")
+                    && let Some(r_id) = find_perm_by_name(&state, pid, "Rowan, Scion of War")
+                    && state
+                        .permanents
+                        .get(&r_id)
+                        .is_some_and(|p| p.tapped_state == TapState::Untapped)
+                {
+                    if let Some(r) = state.permanents.get_mut(&r_id) {
+                        r.tapped_state = TapState::Tapped;
+                    }
+                    let life_now = state.players.get(&pid).map_or(20, |ps| ps.life);
+                    let lost = u32::try_from((20 - life_now).max(0)).unwrap_or(0);
+                    let _ = spell_cost_discount.insert(pid, lost);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle Circle of Protection `{1}` damage-prevention shield.
+                if norm_ab == "{1}"
+                    && state.permanents.values().any(|p| {
+                        p.controller == pid
+                            && p.card_def_id
+                                .as_str()
+                                .to_ascii_lowercase()
+                                .starts_with("circle of protection:")
+                    })
+                {
+                    if let Some(lid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .map(|p| p.object_id)
+                        && let Some(lp) = state.permanents.get_mut(&lid)
+                    {
+                        lp.tapped_state = TapState::Tapped;
+                    }
+                    let chosen = choice_queue
+                        .get_mut(&pid)
+                        .and_then(VecDeque::pop_front)
+                        .unwrap_or_else(|| "*".to_owned());
+                    let _ = cop_shields
+                        .entry(pid)
+                        .or_default()
+                        .insert(chosen.to_ascii_lowercase());
+                    ops_executed += 1;
+                    continue;
+                }
                 // Handle real Equipment `Equip` activations via `g155_attachments_daynight_xspells`.
                 if norm_ab.starts_with("equip") || norm_ab.contains("equip {") {
                     let mut eff_target = target_card.clone();
