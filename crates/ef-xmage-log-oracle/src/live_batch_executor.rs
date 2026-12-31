@@ -9212,6 +9212,94 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         perm.tapped_state = TapState::Tapped;
                     }
+                    // Mass graveyard-to-battlefield return (Replenish, Open the Vaults, Retether, etc.)
+                    // including CR 303.4f/g Aura host attachment.
+                    if norm_or.contains("return all enchantment cards from your graveyard")
+                        || norm_or.contains(
+                            "return all artifact and enchantment cards from all graveyards",
+                        )
+                        || norm_or.contains("return all aura cards from your graveyard")
+                        || norm_or.contains("return each aura card from your graveyard")
+                    {
+                        let all_gys = norm_or.contains("from all graveyards");
+                        let want_art = norm_or.contains("artifact");
+                        let want_aura_only = norm_or.contains("all aura cards")
+                            || norm_or.contains("each aura card");
+                        let owners: Vec<PlayerId> = if all_gys {
+                            players.clone()
+                        } else {
+                            vec![controller]
+                        };
+                        for owner_cand in owners {
+                            let gy_id = zone_key(ZoneKind::Graveyard, Some(owner_cand));
+                            let gy_objs: Vec<ObjectId> = state
+                                .zones
+                                .get(&gy_id)
+                                .map(|z| z.objects().to_vec())
+                                .unwrap_or_default();
+                            for roid in gy_objs {
+                                let Some(rname) = obj_names.get(&roid).cloned() else {
+                                    continue;
+                                };
+                                let Some(rspec) = lookup_card_hydrated(&rname, hydration) else {
+                                    continue;
+                                };
+                                let is_ench = rspec.card_types.contains(&CardType::Enchantment);
+                                let is_art = rspec.card_types.contains(&CardType::Artifact);
+                                let is_aura = rspec.subtypes.contains("AURA");
+                                let eligible = if want_aura_only {
+                                    is_aura
+                                } else if want_art {
+                                    is_art || is_ench
+                                } else {
+                                    is_ench
+                                };
+                                if !eligible {
+                                    continue;
+                                }
+                                let host_opt = if is_aura {
+                                    // CR 303.4f/g: Aura needs a legal creature host on the battlefield.
+                                    let found_host = state
+                                        .permanents
+                                        .values()
+                                        .find(|p| p.controller == owner_cand && p.is_creature)
+                                        .or_else(|| {
+                                            state.permanents.values().find(|p| p.is_creature)
+                                        })
+                                        .map(|p| p.object_id);
+                                    if found_host.is_none() {
+                                        continue;
+                                    }
+                                    found_host
+                                } else {
+                                    None
+                                };
+                                if let Some(gy) = state.zones.get_mut(&gy_id) {
+                                    let _ = gy.remove(roid);
+                                }
+                                ensure_zone(&mut state, ZoneKind::Battlefield, Some(owner_cand))
+                                    .push_top(roid);
+                                let _ = state.permanents.insert(
+                                    roid,
+                                    PermanentState {
+                                        object_id: roid,
+                                        card_def_id: CardDefId::new(&rname),
+                                        controller: owner_cand,
+                                        owner: owner_cand,
+                                        tapped_state: TapState::Untapped,
+                                        counters: BTreeMap::new(),
+                                        power: rspec.power,
+                                        toughness: rspec.toughness,
+                                        marked_damage: 0,
+                                        is_creature: rspec.is_creature(),
+                                    },
+                                );
+                                if let Some(host_id) = host_opt {
+                                    let _ = aura_hosts.insert(roid, host_id);
+                                }
+                            }
+                        }
+                    }
                     if (norm_or.contains("from a graveyard onto the battlefield")
                         || norm_or.contains("from your graveyard to the battlefield"))
                         && let Some(tname) = eff_target_card.as_deref()
@@ -11181,15 +11269,38 @@ pub fn execute_single_java_test_with_hydration(
                 // Handle Cycling / Typecycling (CR 702.29): discard cycling card from hand and draw 1.
                 if norm_ab.contains("cycling") {
                     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
-                    let found_cyc = state.zones.get(&hand_id).and_then(|z| {
-                        z.objects().iter().copied().find(|oid| {
-                            obj_names.get(oid).is_some_and(|nm| {
-                                lookup_card_hydrated(nm, hydration).is_some_and(|sp| {
-                                    sp.oracle_text.to_ascii_lowercase().contains("cycling")
+                    let found_cyc = state
+                        .zones
+                        .get(&hand_id)
+                        .and_then(|z| {
+                            z.objects().iter().copied().find(|oid| {
+                                obj_names.get(oid).is_some_and(|nm| {
+                                    lookup_card_hydrated(nm, hydration).is_some_and(|sp| {
+                                        sp.oracle_text.to_ascii_lowercase().contains("cycling")
+                                    })
                                 })
                             })
                         })
-                    });
+                        .or_else(|| {
+                            let has_cyc_granter = state.permanents.values().any(|p| {
+                                p.controller == pid
+                                    && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                        .is_some_and(|sp| {
+                                            let lo = sp.oracle_text.to_ascii_lowercase();
+                                            lo.contains("have cycling")
+                                                || lo.contains("has cycling")
+                                                || lo.contains("gains cycling")
+                                        })
+                            });
+                            if has_cyc_granter {
+                                state
+                                    .zones
+                                    .get(&hand_id)
+                                    .and_then(|z| z.objects().first().copied())
+                            } else {
+                                None
+                            }
+                        });
                     if let Some(c_oid) = found_cyc
                         && let Some(cname) = obj_names.get(&c_oid).cloned()
                     {
