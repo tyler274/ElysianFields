@@ -954,3 +954,114 @@ public class WaveG185DslUnlocksTest extends CardTestPlayerBase {
         Some(0)
     );
 }
+
+#[test]
+fn wave_g186_honest_dsl_unlocks_and_strict_boundaries_hold() {
+    let gameplay_java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG186GameplayUnlocksTest extends CardTestPlayerBase {
+    @Test
+    public void testMulliganScenarioPasses() {
+        MulliganScenarioTest scenario = new MulliganScenarioTest(MulliganType.CANADIAN_HIGHLANDER, 0);
+        Set<UUID> hand1 = new HashSet<>();
+        scenario.mulligan(() -> {
+            scenario.assertSizes(7, 33);
+            hand1.addAll(scenario.getHand());
+            return true;
+        });
+        scenario.run(() -> {
+            scenario.assertSizes(6, 34);
+        });
+    }
+
+    @Test
+    public void testAbilityDeckCardFilterBookmarkViewPass() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        Ability ability = new SimpleActivatedAbility(new LoseLifeSourceControllerEffect(3), new TapSourceCost());
+        ability.addTarget(new TargetAnyTarget());
+        Deck deck = prepareDeck();
+        Card bear = CardRepository.instance.findCard("Grizzly Bears").createCard();
+        List<UUID> targets = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        FilterPermanent filter = new FilterPermanent();
+        filter.add(new TargetPermanent());
+        int bookmark = game.bookmarkState();
+        GameView gameView = getGameView(playerA);
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testMutatingRunCodeStillGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        runCode("mutate", 1, PhaseStep.PRECOMBAT_MAIN, playerA, (info, player, game) -> {
+            game.addObject(new CustomState());
+        });
+        execute();
+    }
+
+    @Test
+    public void testTopLevelAssertNullStillGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        assertNull(playerA);
+        execute();
+    }
+}
+"#;
+    let utility_java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG186UtilityTest {
+    @Test
+    public void testUnknownBaseUtilityStaysGated() {
+        List<UUID> items = new ArrayList<>();
+        Deck deck = prepareDeck();
+        execute();
+    }
+}
+"#;
+    let known = default_known_card_names();
+    let report = scan_java_sources(
+        &[
+            (
+                "synthetic/WaveG186GameplayUnlocksTest.java".to_owned(),
+                gameplay_java.to_owned(),
+            ),
+            (
+                "synthetic/WaveG186UtilityTest.java".to_owned(),
+                utility_java.to_owned(),
+            ),
+        ],
+        &known,
+    );
+    assert_eq!(report.total_tests_classified, 5);
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::Pass.as_str())
+            .copied(),
+        Some(2)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::DslUnsupported.as_str())
+            .copied(),
+        Some(3)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingEngineMechanic.as_str())
+            .copied(),
+        Some(0)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingCard.as_str())
+            .copied(),
+        Some(0)
+    );
+}

@@ -7805,6 +7805,202 @@ fn is_deck_tester_decl(stmt: &str) -> bool {
     rhs.trim().starts_with("new DeckTester(") && rhs.trim().ends_with(')')
 }
 
+/// Returns `true` for a declarative `MulliganScenarioTest <ident> = new MulliganScenarioTest(...);` binding.
+fn is_mulligan_scenario_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let Some(rest) = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("MulliganScenarioTest ")
+    else {
+        return false;
+    };
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    !ident.is_empty()
+        && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && rhs.trim().starts_with("new MulliganScenarioTest(")
+        && rhs.trim().ends_with(')')
+}
+
+/// Returns `true` for declarative `MulliganScenarioTest` step lambdas and assertions.
+fn is_mulligan_scenario_step_stmt(stmt: &str) -> bool {
+    let t = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    t.starts_with("scenario.mulligan(")
+        || t.starts_with("scenario.scry(")
+        || t.starts_with("scenario.bottom(")
+        || t.starts_with("scenario.run(")
+        || t.starts_with("scenario.assertSizes(")
+        || t.starts_with("scenario.london")
+        || t.starts_with("scenario.paris")
+        || t.starts_with("scenario.vancouver")
+        || t.starts_with("scenario.canadian")
+        || t.starts_with("scenario.set")
+        || t.starts_with("scenario.add")
+}
+
+/// Returns `true` for declarative `SimpleActivatedAbility` / `SimpleStaticAbility`
+/// builder statements and target/mode/cost configuration on a local `Ability`.
+fn is_declarative_ability_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    if let Some(rest) = no_final.strip_prefix("Ability ")
+        && let Some((lhs, rhs)) = rest.split_once('=')
+    {
+        let ident = lhs.trim();
+        let r = rhs.trim();
+        return !ident.is_empty()
+            && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && (r.starts_with("new SimpleActivatedAbility(")
+                || r.starts_with("new SimpleStaticAbility("));
+    }
+    no_final.starts_with("ability.addTarget(new ")
+        || no_final.starts_with("ability.addCost(new ")
+        || no_final.starts_with("ability.addEffect(new ")
+        || no_final.starts_with("ability.getModes().")
+        || no_final.starts_with("fakeAbility.")
+}
+
+/// Returns `true` for declarative `Deck` preparation (`prepareDeck`, `buildDeck`, `buildRandomDeck`).
+fn is_declarative_deck_prep_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let rest = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("Deck ")
+        .unwrap_or_else(|| body.strip_prefix("final ").unwrap_or(body));
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    let r = rhs.trim();
+    r.starts_with("prepareDeck(")
+        || r.starts_with("ComputerPlayer.buildDeck(")
+        || r.starts_with("DeckTestUtils.buildRandomDeck(")
+        || r.starts_with("buildRandomDeck(")
+}
+
+/// Parses `[final] (Card|SplitCard) <ident> = [(SplitCard)] CardRepository.instance.findCard("...");`
+/// and returns the quoted card name literal (if present) for offline catalog checking.
+fn parse_card_repo_lookup_decl(stmt: &str) -> Option<String> {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let rest = no_final
+        .strip_prefix("Card ")
+        .or_else(|| no_final.strip_prefix("SplitCard "))?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let r = rhs
+        .trim()
+        .strip_prefix("(SplitCard)")
+        .unwrap_or_else(|| rhs.trim())
+        .trim();
+    let after = r.strip_prefix("CardRepository.instance.findCard(")?;
+    let arg_end = after.find(')')?;
+    let raw_arg = after[..arg_end].trim();
+    Some(raw_arg.to_owned())
+}
+
+/// Returns `true` for typed read-only `List<>` / `Set<>` collection bindings.
+fn is_readonly_collection_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let is_list_or_set = no_final.starts_with("List<") || no_final.starts_with("Set<");
+    if !is_list_or_set {
+        return false;
+    }
+    let Some((_, rhs)) = no_final.split_once('=') else {
+        return false;
+    };
+    let r = rhs.trim();
+    r.starts_with("new ArrayList")
+        || r.starts_with("new HashSet")
+        || r.starts_with("new LinkedHashSet")
+        || r.starts_with("Arrays.asList(")
+        || r.starts_with("Collections.")
+        || r.starts_with("List.of(")
+        || r.starts_with("Set.of(")
+        || r.starts_with("scenario.")
+        || r.starts_with("get")
+        || r.starts_with("playerA.get")
+        || r.starts_with("playerB.get")
+        || r.starts_with("playerC.get")
+        || r.starts_with("playerD.get")
+        || r.starts_with("currentGame.")
+}
+
+/// Returns `true` for declarative `Filter*` predicate construction and `.add(new ...)`.
+fn is_declarative_filter_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    if no_final.starts_with("Filter")
+        && let Some((lhs, rhs)) = no_final.split_once('=')
+        && lhs.trim().contains(' ')
+    {
+        return rhs.trim().starts_with("new Filter");
+    }
+    if let Some((prefix, _)) = no_final.split_once(".add(new ") {
+        let p = prefix.trim().to_ascii_lowercase();
+        return p.contains("filter")
+            && prefix
+                .trim()
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+    }
+    false
+}
+
+/// Returns `true` for declarative rollback bookmark integer bindings (`bookmarkState()`).
+fn is_bookmark_state_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let Some(rest) = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("int ")
+    else {
+        return false;
+    };
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    matches!(
+        rhs.trim(),
+        "game.bookmarkState()" | "sim.bookmarkState()" | "currentGame.bookmarkState()"
+    )
+}
+
+/// Returns `true` for read-only `getGameView()` / `*View` projection queries.
+fn is_game_view_projection_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let Some((lhs, rhs)) = no_final.split_once('=') else {
+        return false;
+    };
+    let l = lhs.trim();
+    let r = rhs.trim();
+    let is_view_lhs = l.starts_with("GameView ")
+        || l.starts_with("PlayerView ")
+        || l.starts_with("PermanentView ")
+        || l.starts_with("CardView ")
+        || l.starts_with("StackAbilityView ")
+        || l == "gameView"
+        || l == "spellView"
+        || l == "playerView";
+    is_view_lhs && (r.contains("getGameView(") || r.starts_with("gameView.get"))
+}
+
 /// Parses a pure declarative `[final] String ident = "literal";` binding.
 fn parse_string_const_decl(stmt: &str) -> Option<(String, String)> {
     let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
@@ -8003,8 +8199,51 @@ fn classify_test_case_with_halves(
     let mut in_try_block = false;
     let mut in_assertion_catch = false;
     let mut in_bounded_for = false;
+    let mut in_mulligan_scenario = false;
+    let allow_g186_gameplay_unlocks = !test.base_class.is_empty() && test.base_class != "Unknown";
     for stmt_owned in joined_stmts {
         let trimmed = stmt_owned.as_str();
+        if allow_g186_gameplay_unlocks && is_mulligan_scenario_decl(trimmed) {
+            in_mulligan_scenario = true;
+            continue;
+        }
+        if in_mulligan_scenario && is_mulligan_scenario_step_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_declarative_ability_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_declarative_deck_prep_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && let Some(raw_arg) = parse_card_repo_lookup_decl(trimmed) {
+            if let Some(raw_card_name) =
+                unquote_simple(&raw_arg).or_else(|| local_strings.get(raw_arg.trim()).cloned())
+                && !is_likely_non_card_string(&raw_card_name)
+            {
+                let card_name = normalize_card_reference(&raw_card_name);
+                let norm = card_name.trim().to_ascii_lowercase();
+                if !norm.is_empty()
+                    && !is_likely_non_card_string(&card_name)
+                    && !is_known_card(&norm, known_cards, split_halves)
+                {
+                    missing_cards.insert(card_name);
+                }
+            }
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_readonly_collection_decl(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_declarative_filter_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_bookmark_state_decl(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_game_view_projection_stmt(trimmed) {
+            continue;
+        }
         if trimmed == "try {" || trimmed == "try{" {
             in_try_block = true;
             continue;
