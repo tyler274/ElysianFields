@@ -346,6 +346,8 @@ pub enum WireMessage {
     },
     /// Client request to start the match.
     StartMatch,
+    /// Client request to restart a finished pod as a fresh rematch.
+    RequestRematch,
     /// Lobby admin (seat 0 / host) request to update the active format and Rule-0 overrides.
     UpdateLobbyRuleset {
         /// Proposed ruleset/Rule-0 JSON payload.
@@ -468,6 +470,7 @@ impl WireMessage {
             Self::Join { .. }
             | Self::SetReady { .. }
             | Self::StartMatch
+            | Self::RequestRematch
             | Self::UpdateLobbyRuleset { .. }
             | Self::SubmitCustomDeck { .. }
             | Self::Reconnect { .. }

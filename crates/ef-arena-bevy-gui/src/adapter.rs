@@ -1487,6 +1487,30 @@ impl LiveSessionPodHandler {
             current_bots = current_bots.saturating_add(1);
         }
     }
+
+    fn build_session(&self) -> Result<CommanderLiveSession, String> {
+        let seat_configs: Vec<SeatConfig> = self
+            .seats
+            .iter()
+            .map(|s| SeatConfig {
+                seat: seat_id(s.seat),
+                display_name: s.name.clone(),
+                role: if s.is_bot {
+                    SeatRole::Bot
+                } else {
+                    SeatRole::Human
+                },
+                deck: deck_id_from_str(&s.deck_id),
+            })
+            .collect();
+
+        let ruleset_cfg = effective_ruleset_to_config(&self.ruleset);
+        CommanderLiveSession::new_with_ruleset(
+            SessionConfig::new(self.seed, seat_configs),
+            ruleset_cfg,
+        )
+        .map_err(|err| err.to_string())
+    }
 }
 
 impl PodCommandHandler for LiveSessionPodHandler {
@@ -1534,27 +1558,26 @@ impl PodCommandHandler for LiveSessionPodHandler {
             return Err("need at least 2 seated players or bots to start".to_owned());
         }
 
-        let seat_configs: Vec<SeatConfig> = self
-            .seats
-            .iter()
-            .map(|s| SeatConfig {
-                seat: seat_id(s.seat),
-                display_name: s.name.clone(),
-                role: if s.is_bot {
-                    SeatRole::Bot
-                } else {
-                    SeatRole::Human
-                },
-                deck: deck_id_from_str(&s.deck_id),
-            })
-            .collect();
+        let session = self.build_session()?;
+        self.session = Some(session);
+        Ok(())
+    }
 
-        let ruleset_cfg = effective_ruleset_to_config(&self.ruleset);
-        let session = CommanderLiveSession::new_with_ruleset(
-            SessionConfig::new(self.seed, seat_configs),
-            ruleset_cfg,
-        )
-        .map_err(|err| err.to_string())?;
+    fn on_request_rematch(&mut self, requester_seat: u8) -> Result<(), String> {
+        let Some(existing) = self.session.as_ref() else {
+            return Err("match has not started yet".to_owned());
+        };
+        if !matches!(existing.session_phase(), SessionPhase::GameOver { .. }) {
+            return Err("cannot request rematch before the current match has finished".to_owned());
+        }
+        let host_seat = self.seats.first().map(|s| s.seat).unwrap_or(0);
+        if requester_seat != host_seat {
+            return Err(format!(
+                "only host seat {host_seat} may request a rematch (requester {requester_seat})"
+            ));
+        }
+        self.seed = self.seed.wrapping_add(1);
+        let session = self.build_session()?;
         self.session = Some(session);
         Ok(())
     }
@@ -1687,6 +1710,13 @@ impl PodCommandHandler for SharedLiveSessionPodHandler {
             .lock()
             .map_err(|err| format!("pod handler lock poisoned: {err}"))?
             .on_start_match(requester_seat)
+    }
+
+    fn on_request_rematch(&mut self, requester_seat: u8) -> Result<(), String> {
+        self.0
+            .lock()
+            .map_err(|err| format!("pod handler lock poisoned: {err}"))?
+            .on_request_rematch(requester_seat)
     }
 
     fn on_command(&mut self, seat: u8, payload_json: &str) -> Result<(), String> {

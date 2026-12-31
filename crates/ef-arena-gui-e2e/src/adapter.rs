@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use ef_commander_live_session::{
-    ClientCommand, CommanderLiveSession, DeckId, SeatConfig, SeatRole, SessionConfig,
+    ClientCommand, CommanderLiveSession, DeckId, SeatConfig, SeatRole, SessionConfig, SessionPhase,
 };
 use ef_commander_tcp_net::{LobbySeat, LobbySnapshot, PodCommandHandler};
 use ef_mtg_rules::{CommanderStatus, ObjectId, PlayerId, ZoneKind};
@@ -178,6 +178,26 @@ impl SessionPodAdapter {
         }
         self.seats.sort_by_key(|s| s.seat);
     }
+
+    fn build_session(&self) -> Result<CommanderLiveSession, String> {
+        let seat_configs: Vec<SeatConfig> = self
+            .seats
+            .iter()
+            .map(|s| SeatConfig {
+                seat: wire_seat_to_player(s.seat),
+                display_name: s.name.clone(),
+                role: if s.is_bot {
+                    SeatRole::Bot
+                } else {
+                    SeatRole::Human
+                },
+                deck: parse_deck_id(&s.deck_id),
+            })
+            .collect();
+
+        let config = SessionConfig::new(self.seed, seat_configs);
+        CommanderLiveSession::new(config).map_err(|err| format!("session init failed: {err}"))
+    }
 }
 
 impl PodCommandHandler for SessionPodAdapter {
@@ -223,27 +243,31 @@ impl PodCommandHandler for SessionPodAdapter {
             return Err("need at least 2 seats (humans or bots) to start a match".to_owned());
         }
 
-        let seat_configs: Vec<SeatConfig> = self
-            .seats
-            .iter()
-            .map(|s| SeatConfig {
-                seat: wire_seat_to_player(s.seat),
-                display_name: s.name.clone(),
-                role: if s.is_bot {
-                    SeatRole::Bot
-                } else {
-                    SeatRole::Human
-                },
-                deck: parse_deck_id(&s.deck_id),
-            })
-            .collect();
-
-        let config = SessionConfig::new(self.seed, seat_configs);
-        let mut session = CommanderLiveSession::new(config)
-            .map_err(|err| format!("session init failed: {err}"))?;
+        let mut session = self.build_session()?;
         if let Some(hook) = self.setup_hook.take() {
             hook(&mut session);
         }
+        self.session = Some(session);
+        self.sync_audit();
+        Ok(())
+    }
+
+    fn on_request_rematch(&mut self, requester_seat: u8) -> Result<(), String> {
+        let Some(existing) = self.session.as_ref() else {
+            return Err("match has not started yet".to_owned());
+        };
+        if !matches!(existing.session_phase(), SessionPhase::GameOver { .. }) {
+            return Err("cannot request rematch before the current match has finished".to_owned());
+        }
+        let host_seat = self.seats.first().map(|s| s.seat);
+        if host_seat != Some(requester_seat) {
+            return Err(format!(
+                "only host seat {} may request a rematch",
+                host_seat.unwrap_or(0)
+            ));
+        }
+        self.seed = self.seed.wrapping_add(1);
+        let session = self.build_session()?;
         self.session = Some(session);
         self.sync_audit();
         Ok(())
