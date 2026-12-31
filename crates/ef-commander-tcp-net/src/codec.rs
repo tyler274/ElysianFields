@@ -348,6 +348,11 @@ pub enum WireMessage {
     StartMatch,
     /// Client request to restart a finished pod as a fresh rematch.
     RequestRematch,
+    /// Client request to broadcast a Politics deal/goad/crown action to the pod.
+    PoliticsAction {
+        /// Validated JSON object payload describing the politics action.
+        payload_json: String,
+    },
     /// Lobby admin (seat 0 / host) request to update the active format and Rule-0 overrides.
     UpdateLobbyRuleset {
         /// Proposed ruleset/Rule-0 JSON payload.
@@ -445,6 +450,13 @@ pub enum WireMessage {
         /// Seat index that reconnected.
         seat: u8,
     },
+    /// Server broadcast carrying a seat-authenticated Politics action.
+    PoliticsBroadcast {
+        /// Authenticated originating seat index (`0..4`).
+        from_seat: u8,
+        /// Validated JSON object payload emitted by `from_seat`.
+        payload_json: String,
+    },
     /// Server echo responding to `Ping`.
     Pong {
         /// Echoed nonce from `Ping`.
@@ -471,6 +483,7 @@ impl WireMessage {
             | Self::SetReady { .. }
             | Self::StartMatch
             | Self::RequestRematch
+            | Self::PoliticsAction { .. }
             | Self::UpdateLobbyRuleset { .. }
             | Self::SubmitCustomDeck { .. }
             | Self::Reconnect { .. }
@@ -484,6 +497,7 @@ impl WireMessage {
             | Self::CustomDeckAccepted { .. }
             | Self::PeerDisconnected { .. }
             | Self::PeerReconnected { .. }
+            | Self::PoliticsBroadcast { .. }
             | Self::Pong { .. }
             | Self::Error { .. }
             | Self::ServerShuttingDown => CHANNEL_CONTROL,

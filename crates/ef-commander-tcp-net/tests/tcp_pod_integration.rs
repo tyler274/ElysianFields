@@ -1450,3 +1450,110 @@ fn server_rematch_requires_host_and_finished_match_and_fans_out_match_started() 
 
     server.shutdown();
 }
+
+#[test]
+fn codec_politics_roundtrip_and_channel() {
+    let payload =
+        r#"{"kind":"propose_deal","deal_id":1,"target_seat":1,"summary":"truce","turns":2}"#
+            .to_owned();
+    let msg = WireMessage::PoliticsAction {
+        payload_json: payload.clone(),
+    };
+    assert_eq!(msg.channel_id(), CHANNEL_CONTROL);
+    let mut buf = encode_wire_frame(0, 51, 0, &msg, MAX_PAYLOAD_BYTES).expect("encode politics");
+    let frame = try_pop_frame(&mut buf, MAX_PAYLOAD_BYTES)
+        .expect("decode politics")
+        .expect("complete frame");
+    assert_eq!(frame.header.channel_id, CHANNEL_CONTROL);
+    assert_eq!(frame.message, msg);
+
+    let bcast = WireMessage::PoliticsBroadcast {
+        from_seat: 2,
+        payload_json: payload,
+    };
+    assert_eq!(bcast.channel_id(), CHANNEL_CONTROL);
+    let mut bbuf =
+        encode_wire_frame(SERVER_SEAT_ID, 52, 0, &bcast, MAX_PAYLOAD_BYTES).expect("encode bcast");
+    let bframe = try_pop_frame(&mut bbuf, MAX_PAYLOAD_BYTES)
+        .expect("decode bcast")
+        .expect("complete bcast");
+    assert_eq!(bframe.message, bcast);
+}
+
+#[test]
+fn server_politics_broadcasts_auth_seat_and_rejects_bad_payloads() {
+    let mut server = LiveTcpPodServer::bind(localhost_ephemeral(), TestPodHandler::default())
+        .expect("bind politics server");
+    let addr = server.local_addr();
+
+    let mut clients = Vec::new();
+    for seat in 0..4u8 {
+        let mut c = LiveTcpClient::connect(addr).expect("connect client");
+        c.send_join(format!("P{}", seat + 1), "astral-express")
+            .unwrap();
+        wait_for(
+            &mut c,
+            TIMEOUT,
+            |e| matches!(e, ClientNetEvent::Connected { seat: s, .. } if *s == seat),
+        );
+        clients.push(c);
+    }
+
+    // Malformed / non-object JSON fails closed with CommandRejected.
+    clients[0].send_politics_action("not-json").unwrap();
+    let rej_bad = wait_for(&mut clients[0], TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::CommandRejected { .. })
+    });
+    assert!(
+        matches!(rej_bad, ClientNetEvent::CommandRejected { ref reason } if reason.contains("JSON object")),
+        "unexpected bad payload rejection: {rej_bad:?}"
+    );
+    clients[0].send_politics_action("[1,2,3]").unwrap();
+    let rej_arr = wait_for(&mut clients[0], TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::CommandRejected { .. })
+    });
+    assert!(matches!(rej_arr, ClientNetEvent::CommandRejected { .. }));
+
+    // Unauthenticated client sending PoliticsAction is disconnected/rejected.
+    let mut unauth = TcpStream::connect(addr).expect("connect unauth");
+    unauth.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let frame = encode_wire_frame(
+        SERVER_SEAT_ID,
+        1,
+        0,
+        &WireMessage::PoliticsAction {
+            payload_json: r#"{"kind":"toggle_goad","target_seat":0}"#.to_owned(),
+        },
+        MAX_PAYLOAD_BYTES,
+    )
+    .unwrap();
+    unauth.write_all(&frame).unwrap();
+    let mut resp = [0u8; 512];
+    let n = unauth.read(&mut resp).unwrap_or(0);
+    assert!(
+        n == 0 || String::from_utf8_lossy(&resp[..n]).contains("must join"),
+        "expected unauth rejection or close"
+    );
+
+    // Authenticated Seat 2 broadcasts valid JSON; all 4 seats receive from_seat == 2.
+    let payload =
+        r#"{"kind":"propose_deal","deal_id":7,"target_seat":3,"summary":"truce","turns":2}"#;
+    clients[2].send_politics_action(payload).unwrap();
+    for c in &mut clients {
+        let ev = wait_for(c, TIMEOUT, |e| {
+            matches!(e, ClientNetEvent::PoliticsBroadcast { .. })
+        });
+        assert!(
+            matches!(
+                ev,
+                ClientNetEvent::PoliticsBroadcast {
+                    from_seat: 2,
+                    payload_json: ref pj
+                } if pj == payload
+            ),
+            "expected auth broadcast from seat 2, got {ev:?}"
+        );
+    }
+
+    server.shutdown();
+}

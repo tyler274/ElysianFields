@@ -218,6 +218,13 @@ pub enum ClientNetEvent {
         /// Seat index that reconnected.
         seat: u8,
     },
+    /// Seat-authenticated Politics deal/goad/crown action broadcast to all seats.
+    PoliticsBroadcast {
+        /// Authenticated originating seat index (`0..4`).
+        from_seat: u8,
+        /// Validated JSON object payload emitted by `from_seat`.
+        payload_json: String,
+    },
     /// Response to a previously sent keepalive ping.
     Pong {
         /// Echoed nonce.

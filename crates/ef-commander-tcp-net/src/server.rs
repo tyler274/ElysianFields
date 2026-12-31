@@ -604,6 +604,53 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 }
                 None
             }
+            WireMessage::PoliticsAction { payload_json } => {
+                let Some(seat) = auth_seat else {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    return Some(
+                        "must join or reconnect before sending politics action".to_string(),
+                    );
+                };
+                if payload_json.len() > 2_048 || !payload_json.is_ascii() {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: "politics payload must be pure ASCII and <= 2048 bytes"
+                                .to_string(),
+                        },
+                    );
+                    return None;
+                }
+                if let Err(err) =
+                    validate_json_nesting_depth(payload_json.as_bytes(), MAX_JSON_NESTING_DEPTH)
+                {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: format!("invalid politics json: {err}"),
+                        },
+                    );
+                    return None;
+                }
+                let parsed: Result<serde_json::Value, _> = serde_json::from_str(&payload_json);
+                if !matches!(parsed, Ok(serde_json::Value::Object(_))) {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: "politics payload must be a valid JSON object".to_string(),
+                        },
+                    );
+                    return None;
+                }
+                self.broadcast_all(&WireMessage::PoliticsBroadcast {
+                    from_seat: seat,
+                    payload_json,
+                });
+                None
+            }
             WireMessage::Ping { nonce } => {
                 self.send_to_conn(conn_id, &WireMessage::Pong { nonce });
                 None
@@ -623,6 +670,7 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
             | WireMessage::CustomDeckAccepted { .. }
             | WireMessage::PeerDisconnected { .. }
             | WireMessage::PeerReconnected { .. }
+            | WireMessage::PoliticsBroadcast { .. }
             | WireMessage::Pong { .. }
             | WireMessage::Error { .. }
             | WireMessage::ServerShuttingDown => {

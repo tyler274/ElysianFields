@@ -7,11 +7,12 @@
 //! - Zero direct `session.submit_command` or `session.queue_input`
 //!
 //! Exercises the real existing GUI controls across all 4 connected loopback TCP seats:
-//! 1. **`[F8]` Politics modal (`ModalParityTab::Politics`)**: opens with `KeyCode::F8`,
-//!    clicks spawned `ModalParityInnerButtonMarker` buttons (`PoliticsAddTruce`,
-//!    `PoliticsTickTruceTurn`, `PoliticsToggleGoad`, `PoliticsTransferCrownNext`,
-//!    `PoliticsToggleAnteEscrow`), verifies rendered labels, and closes with `Escape`.
-//!    (Cross-seat TCP politics deal relay and Accept/Reject UI are tracked as follow-up work.)
+//! 1. **`[F8]` Politics modal (`ModalParityTab::Politics`) & cross-seat TCP deal relay**:
+//!    opens with `KeyCode::F8`, tests real cross-seat deal proposal (`Propose Truce`),
+//!    server-authenticated `Accept Deal` (Deal #1 accepted by Seat 1, truce active on
+//!    all 4 seats) and `Reject Deal` (Deal #2 rejected by Seat 2, observed by all 4 seats),
+//!    plus TCP-relayed goad and Monarch crown transfer and local truce/ante controls,
+//!    and closes with `Escape`.
 //! 2. **HUD overlay toggles**: exercises spawned `G76ToggleTargetingArrows`,
 //!    `ToggleTabletopInspector`, `ToggleTabletopLog`, `ToggleOddsRail`, and
 //!    `OddsSetMode(OverlayMode::OpponentSeen / MyDeckOdds)` across turns with zero dead buttons.
@@ -33,7 +34,7 @@ use ef_arena_bevy_gui::modal_parity_panels::ModalParityInnerButtonMarker;
 use ef_arena_bevy_gui::{
     ArenaButtonAction, ArenaGuiLaunchConfig, ArenaGuiSessionResource, DesktopModalParityState,
     DesktopModeHubResource, G76UxResource, ModalParityAction, ModalParityTab,
-    OddsPersonaHudResource, build_headless_arena_app,
+    OddsPersonaHudResource, PoliticsDealStatus, build_headless_arena_app,
 };
 use ef_arena_gui_state::{
     ArenaScreen, CombatStepMode, LegalityStatus, LobbySeatStatus, PrimaryActionKind, TargetMode,
@@ -50,6 +51,9 @@ const MAX_WAIT_TICKS: usize = 1_000;
 struct PoliticsHudMetrics {
     politics_modal_opens: usize,
     politics_actions_clicked: usize,
+    deals_proposed: usize,
+    deals_accepted: usize,
+    deals_rejected: usize,
     hud_toggles_clicked: usize,
     ticks_run: usize,
     turns_reached: u32,
@@ -172,141 +176,239 @@ fn pump_until(apps: &mut [App], start: Instant, label: &str, pred: impl Fn(&[App
     panic!("{label}: timed out after {MAX_WAIT_TICKS} ticks");
 }
 
-fn verify_politics_f8_flow(
-    app: &mut App,
-    seat_label: &str,
-    full_suite: bool,
+fn has_modal_inner(app: &mut App, action: ModalParityAction) -> bool {
+    let world = app.world_mut();
+    let mut q = world.query::<&ModalParityInnerButtonMarker>();
+    q.iter(world).any(|m| m.0 == action)
+}
+
+fn verify_cross_seat_tcp_politics(
+    apps: &mut [App],
+    start: Instant,
+    seats: &[(&str, &str); 4],
     metrics: &mut PoliticsHudMetrics,
 ) {
-    press_key(app, KeyCode::F8);
-    assert_eq!(
-        app.world().resource::<DesktopModalParityState>().open_modal,
-        Some(ModalParityTab::Politics),
-        "{seat_label}: F8 did not open Politics modal"
-    );
-    metrics.politics_modal_opens += 1;
-
-    let texts = collect_rendered_texts(app);
-    assert_rendered_texts_ascii(&texts, seat_label);
-    assert!(
-        texts.iter().any(|t| t.contains("Starter Decks Protected")),
-        "{seat_label}: missing Starter Decks Protected badge in Politics modal"
-    );
-
-    if full_suite {
-        assert!(
-            texts.iter().any(|t| t.contains("Monarch: Unclaimed")),
-            "{seat_label}: expected unclaimed monarch initially"
-        );
-        assert!(click_modal_inner(app, ModalParityAction::PoliticsAddTruce));
-        metrics.politics_actions_clicked += 1;
+    // Open [F8] Politics modal on all 4 seats.
+    for (i, app) in apps.iter_mut().enumerate() {
+        press_key(app, KeyCode::F8);
         assert_eq!(
-            app.world()
-                .resource::<DesktopModalParityState>()
-                .politics
-                .truce_turns_remaining[0],
-            2
+            app.world().resource::<DesktopModalParityState>().open_modal,
+            Some(ModalParityTab::Politics),
+            "{}: F8 did not open Politics modal",
+            seats[i].0
         );
+        metrics.politics_modal_opens += 1;
+        let texts = collect_rendered_texts(app);
+        assert_rendered_texts_ascii(&texts, seats[i].0);
         assert!(
-            collect_rendered_texts(app)
-                .iter()
-                .any(|t| t.contains("Truce: 2t")),
-            "{seat_label}: missing 'Truce: 2t' after PoliticsAddTruce"
-        );
-
-        assert!(click_modal_inner(
-            app,
-            ModalParityAction::PoliticsTickTruceTurn
-        ));
-        metrics.politics_actions_clicked += 1;
-        assert_eq!(
-            app.world()
-                .resource::<DesktopModalParityState>()
-                .politics
-                .truce_turns_remaining[0],
-            1
-        );
-
-        assert!(click_modal_inner(
-            app,
-            ModalParityAction::PoliticsToggleGoad { seat: 0 }
-        ));
-        metrics.politics_actions_clicked += 1;
-        assert!(
-            app.world()
-                .resource::<DesktopModalParityState>()
-                .politics
-                .goaded_seats[0]
-        );
-        assert!(
-            collect_rendered_texts(app)
-                .iter()
-                .any(|t| t.contains("Goaded")),
-            "{seat_label}: missing 'Goaded' label after PoliticsToggleGoad"
-        );
-
-        assert!(click_modal_inner(
-            app,
-            ModalParityAction::PoliticsTransferCrownNext
-        ));
-        metrics.politics_actions_clicked += 1;
-        assert_eq!(
-            app.world()
-                .resource::<DesktopModalParityState>()
-                .politics
-                .monarch_holder,
-            Some(0)
-        );
-        assert!(click_modal_inner(
-            app,
-            ModalParityAction::PoliticsTransferCrownNext
-        ));
-        metrics.politics_actions_clicked += 1;
-        {
-            let politics = &app.world().resource::<DesktopModalParityState>().politics;
-            assert_eq!(politics.monarch_holder, Some(1));
-            assert_eq!(politics.active_monarch_count(), 1);
-        }
-
-        assert!(click_modal_inner(
-            app,
-            ModalParityAction::PoliticsToggleAnteEscrow
-        ));
-        metrics.politics_actions_clicked += 1;
-        {
-            let politics = &app.world().resource::<DesktopModalParityState>().politics;
-            assert!(politics.ante_escrow_enabled);
-            assert!(!politics.can_wager_card(true));
-        }
-        assert!(
-            collect_rendered_texts(app)
-                .iter()
-                .any(|t| t.contains("Ante Escrow: ON")),
-            "{seat_label}: missing 'Ante Escrow: ON' after PoliticsToggleAnteEscrow"
-        );
-    } else {
-        assert!(click_modal_inner(
-            app,
-            ModalParityAction::PoliticsTransferCrownNext
-        ));
-        metrics.politics_actions_clicked += 1;
-        assert_eq!(
-            app.world()
-                .resource::<DesktopModalParityState>()
-                .politics
-                .monarch_holder,
-            Some(0)
+            texts.iter().any(|t| t.contains("Starter Decks Protected")),
+            "{}: missing Starter Decks Protected badge in Politics modal",
+            seats[i].0
         );
     }
 
-    press_key(app, KeyCode::Escape);
+    // --- Deal #1: Seat 0 proposes 2-turn truce to Seat 1 -> Seat 1 ACCEPTS ---
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsProposeDeal {
+            target_seat: 1,
+            turns: 2,
+        }
+    ));
+    metrics.politics_actions_clicked += 1;
+    metrics.deals_proposed += 1;
+    pump_until(apps, start, "deal_1_pending_all_4", |slice| {
+        slice.iter().all(|a| {
+            a.world()
+                .resource::<DesktopModalParityState>()
+                .politics
+                .deals
+                .iter()
+                .any(|d| {
+                    d.deal_id == 1
+                        && d.from_seat == 0
+                        && d.target_seat == 1
+                        && d.status == PoliticsDealStatus::Pending
+                })
+        })
+    });
+
+    // Only Seat 1 (target_seat) sees Accept Deal / Reject Deal buttons for Deal #1.
+    assert!(has_modal_inner(
+        &mut apps[1],
+        ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
+    ));
+    assert!(has_modal_inner(
+        &mut apps[1],
+        ModalParityAction::PoliticsRejectDeal { deal_id: 1 }
+    ));
+    for idx in [0, 2, 3] {
+        assert!(
+            !has_modal_inner(
+                &mut apps[idx],
+                ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
+            ),
+            "{}: non-target seat should not see Accept Deal button",
+            seats[idx].0
+        );
+    }
     assert!(
-        app.world()
-            .resource::<DesktopModalParityState>()
-            .open_modal
-            .is_none(),
-        "{seat_label}: Escape failed to close Politics modal"
+        collect_rendered_texts(&mut apps[1])
+            .iter()
+            .any(|t| t == "Accept Deal"),
+        "Kafka: missing rendered 'Accept Deal' button"
     );
+    assert!(click_modal_inner(
+        &mut apps[1],
+        ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
+    ));
+    metrics.politics_actions_clicked += 1;
+    metrics.deals_accepted += 1;
+    pump_until(apps, start, "deal_1_accepted_all_4", |slice| {
+        slice.iter().all(|a| {
+            let pol = &a.world().resource::<DesktopModalParityState>().politics;
+            pol.deals
+                .iter()
+                .any(|d| d.deal_id == 1 && d.status == PoliticsDealStatus::Accepted)
+                && pol.truce_turns_remaining[0] == 2
+                && pol.truce_turns_remaining[1] == 2
+        })
+    });
+    assert!(
+        collect_rendered_texts(&mut apps[0])
+            .iter()
+            .any(|t| t.contains("Deal #1: P1->P2 (2t) [Accepted]")),
+        "Stelle: missing accepted Deal #1 label"
+    );
+
+    // --- Deal #2: Seat 1 proposes 2-turn truce to Seat 2 -> Seat 2 REJECTS ---
+    assert!(click_modal_inner(
+        &mut apps[1],
+        ModalParityAction::PoliticsProposeDeal {
+            target_seat: 2,
+            turns: 2,
+        }
+    ));
+    metrics.politics_actions_clicked += 1;
+    metrics.deals_proposed += 1;
+    pump_until(apps, start, "deal_2_pending_all_4", |slice| {
+        slice.iter().all(|a| {
+            a.world()
+                .resource::<DesktopModalParityState>()
+                .politics
+                .deals
+                .iter()
+                .any(|d| {
+                    d.deal_id == 2
+                        && d.from_seat == 1
+                        && d.target_seat == 2
+                        && d.status == PoliticsDealStatus::Pending
+                })
+        })
+    });
+    assert!(click_modal_inner(
+        &mut apps[2],
+        ModalParityAction::PoliticsRejectDeal { deal_id: 2 }
+    ));
+    metrics.politics_actions_clicked += 1;
+    metrics.deals_rejected += 1;
+    pump_until(apps, start, "deal_2_rejected_all_4", |slice| {
+        slice.iter().all(|a| {
+            a.world()
+                .resource::<DesktopModalParityState>()
+                .politics
+                .deals
+                .iter()
+                .any(|d| d.deal_id == 2 && d.status == PoliticsDealStatus::Rejected)
+        })
+    });
+    assert!(
+        collect_rendered_texts(&mut apps[3])
+            .iter()
+            .any(|t| t.contains("Deal #2: P2->P3 (2t) [Rejected]")),
+        "Aventurine: missing rejected Deal #2 label"
+    );
+
+    // --- TCP-relayed Goad & Monarch Crown transfer ---
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsToggleGoad { seat: 0 }
+    ));
+    metrics.politics_actions_clicked += 1;
+    pump_until(apps, start, "goad_synced_all_4", |slice| {
+        slice.iter().all(|a| {
+            a.world()
+                .resource::<DesktopModalParityState>()
+                .politics
+                .goaded_seats[0]
+        })
+    });
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsTransferCrownNext
+    ));
+    metrics.politics_actions_clicked += 1;
+    pump_until(apps, start, "crown_p0_all_4", |slice| {
+        slice.iter().all(|a| {
+            a.world()
+                .resource::<DesktopModalParityState>()
+                .politics
+                .monarch_holder
+                == Some(0)
+        })
+    });
+    assert!(click_modal_inner(
+        &mut apps[2],
+        ModalParityAction::PoliticsTransferCrownNext
+    ));
+    metrics.politics_actions_clicked += 1;
+    pump_until(apps, start, "crown_p1_all_4", |slice| {
+        slice.iter().all(|a| {
+            let p = &a.world().resource::<DesktopModalParityState>().politics;
+            p.monarch_holder == Some(1) && p.active_monarch_count() == 1
+        })
+    });
+
+    // Local truce countdown & ante escrow protection on Seat 0.
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsTickTruceTurn
+    ));
+    metrics.politics_actions_clicked += 1;
+    assert_eq!(
+        apps[0]
+            .world()
+            .resource::<DesktopModalParityState>()
+            .politics
+            .truce_turns_remaining[0],
+        1
+    );
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsToggleAnteEscrow
+    ));
+    metrics.politics_actions_clicked += 1;
+    {
+        let p = &apps[0]
+            .world()
+            .resource::<DesktopModalParityState>()
+            .politics;
+        assert!(p.ante_escrow_enabled);
+        assert!(!p.can_wager_card(true));
+    }
+
+    // Close [F8] modal cleanly on all 4 seats via Escape.
+    for (i, app) in apps.iter_mut().enumerate() {
+        press_key(app, KeyCode::Escape);
+        assert!(
+            app.world()
+                .resource::<DesktopModalParityState>()
+                .open_modal
+                .is_none(),
+            "{}: Escape failed to close Politics modal",
+            seats[i].0
+        );
+    }
 }
 
 fn verify_hud_toggles(
@@ -769,11 +871,12 @@ fn four_agent_strict_gui_politics_and_hud_consistency() {
 
     let mut metrics = PoliticsHudMetrics::default();
 
-    // === Pillar 1 & 2: [F8] Politics modal + HUD overlay toggles across all 4 TCP seats ===
+    // === Pillar 1: Cross-seat TCP Politics deals (propose/accept/reject/goad/crown) ===
+    verify_cross_seat_tcp_politics(&mut apps, start, &seats, &mut metrics);
+
+    // === Pillar 2: HUD overlay toggles across all 4 TCP seats ===
     for (i, app) in apps.iter_mut().enumerate() {
-        let full_suite = i == 0;
-        verify_politics_f8_flow(app, seats[i].0, full_suite, &mut metrics);
-        verify_hud_toggles(app, seats[i].0, full_suite, &mut metrics);
+        verify_hud_toggles(app, seats[i].0, i == 0, &mut metrics);
     }
 
     // === Pillar 3: Multi-seat combat + non-zero damage + cross-seat HUD consistency ===
@@ -851,9 +954,12 @@ fn four_agent_strict_gui_politics_and_hud_consistency() {
 
     let elapsed_ms = start.elapsed().as_millis();
     let digest_payload = format!(
-        "g174_4|POL{}|PA{}|HUD{}|T{}|L{}|CR{}|ATK{}|BLK{}|DMG{}",
+        "g175_3|POL{}|PA{}|DP{}|DA{}|DR{}|HUD{}|T{}|L{}|CR{}|ATK{}|BLK{}|DMG{}",
         metrics.politics_modal_opens,
         metrics.politics_actions_clicked,
+        metrics.deals_proposed,
+        metrics.deals_accepted,
+        metrics.deals_rejected,
         metrics.hud_toggles_clicked,
         metrics.turns_reached,
         metrics.lands_played,
@@ -864,13 +970,16 @@ fn four_agent_strict_gui_politics_and_hud_consistency() {
     );
     let digest = fnv1a_64(digest_payload.as_bytes());
     println!(
-        "G174_4_POLITICS_HUD_E2E: elapsed_ms={} ticks={} turns={} clicks={} pol_opens={} pol_acts={} hud_toggles={} lands={} creatures={} atk={} blk={} tgt={} life_lost={} dead={} softlocks={} digest=0x{digest:016x}",
+        "G175_3_TCP_POLITICS_HUD_E2E: elapsed_ms={} ticks={} turns={} clicks={} pol_opens={} pol_acts={} deals_prop={} deals_acc={} deals_rej={} hud_toggles={} lands={} creatures={} atk={} blk={} tgt={} life_lost={} dead={} softlocks={} digest=0x{digest:016x}",
         elapsed_ms,
         metrics.ticks_run,
         metrics.turns_reached,
         metrics.total_clicks,
         metrics.politics_modal_opens,
         metrics.politics_actions_clicked,
+        metrics.deals_proposed,
+        metrics.deals_accepted,
+        metrics.deals_rejected,
         metrics.hud_toggles_clicked,
         metrics.lands_played,
         metrics.creatures_cast,
@@ -888,6 +997,9 @@ fn four_agent_strict_gui_politics_and_hud_consistency() {
         "4-agent politics/HUD sim had dead clicks!"
     );
     assert_eq!(metrics.politics_modal_opens, 4);
+    assert_eq!(metrics.deals_proposed, 2);
+    assert_eq!(metrics.deals_accepted, 1);
+    assert_eq!(metrics.deals_rejected, 1);
     assert!(metrics.politics_actions_clicked >= 9);
     assert!(metrics.hud_toggles_clicked >= 20);
     assert!(
