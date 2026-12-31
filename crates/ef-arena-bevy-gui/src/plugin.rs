@@ -222,6 +222,8 @@ pub struct ArenaGuiSessionResource {
     pub pending_inputs: VecDeque<ArenaUiInput>,
     /// Inbound seat-authenticated Politics actions received from the TCP server.
     pub pending_politics_inbound: VecDeque<(u8, String)>,
+    /// Deferred flag instructing `sync_tcp_politics_system` to clear per-match Politics state.
+    pub pending_politics_reset: bool,
     /// Last displayed error/toast text for diagnostics and test inspection.
     pub last_error: Option<String>,
     /// Monotonic revision counter bumped whenever the UI tree should rebuild.
@@ -387,6 +389,7 @@ impl ArenaGuiSessionResource {
             room_address,
             pending_inputs: VecDeque::new(),
             pending_politics_inbound: VecDeque::new(),
+            pending_politics_reset: false,
             last_error: None,
             ui_revision: 1,
             rendered_revision: 0,
@@ -593,6 +596,8 @@ impl ArenaGuiSessionResource {
     /// Gracefully stops any active TCP client and embedded host server.
     pub fn disconnect_network(&mut self) {
         self.pending_primary_ack_rev = None;
+        self.pending_politics_inbound.clear();
+        self.pending_politics_reset = true;
         if let Some(client_mutex) = self.tcp_client.take()
             && let Ok(mut client) = client_mutex.into_inner()
         {
@@ -1151,6 +1156,8 @@ impl ArenaGuiSessionResource {
                     self.last_snapshot = None;
                     self.card_target_requirements.clear();
                     self.pending_primary_ack_rev = None;
+                    self.pending_politics_inbound.clear();
+                    self.pending_politics_reset = true;
                     self.apply_snapshot_json(&snapshot_json);
                 }
                 ClientNetEvent::Snapshot { snapshot_json, .. } => {
@@ -2688,6 +2695,10 @@ fn sync_tcp_politics_system(
     mut session: ResMut<ArenaGuiSessionResource>,
     mut modal_state: ResMut<crate::modal_parity_panels::DesktopModalParityState>,
 ) {
+    if session.pending_politics_reset {
+        session.pending_politics_reset = false;
+        modal_state.politics.reset_for_new_match();
+    }
     let tcp_active = session.tcp_client.is_some();
     if modal_state.politics.tcp_relay_active != tcp_active {
         modal_state.politics.tcp_relay_active = tcp_active;
