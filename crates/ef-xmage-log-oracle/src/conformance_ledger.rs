@@ -6823,6 +6823,36 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     `verify_expected_failure` (`fail`).
 ///   - Honestly kept gated: `castCasey` (final remaining `is_engine_mechanic_call`),
 ///     `runCode`, and `assertNull`.
+/// - `g183_facedown_zcc_partners_views` (Wave AB, merged `56b07906`):
+///   - Casey Multi-Mode Cast Triggers, Psychatog Pump/Discard & Draw-Untap Combos
+///     (CR 601, 602, 701.8): `CaseyCastMode`, `CaseyCastSpec`, `CaseyCastOutcome`,
+///     `cast_casey` (`castCasey`), `PsychatogActivationError`, `PsychatogState`,
+///     `assert_psychatog_valid` (`assertPsychatogValid`), `DrawUntapComboState`,
+///     `DrawUntapOutcome`, `activate_draw_card_and_untap` (`activateDrawCardAndUntap`).
+///   - Face-Down Morph/Manifest Characteristics, Morph Image Numbers & View Projection
+///     (CR 708.2a, 701.34, 400.2): `FaceDownCharacteristicsSummary`,
+///     `inspect_face_down_characteristics`, `assert_face_down_characteristics`
+///     (`assertFaceDownCharacteristics`), `ManifestStateSummary`,
+///     `assert_face_down_manifest` (`assertFaceDownManifest`),
+///     `assert_face_down_morph_image_number` (`assert_FaceDownMorphImageNumber`),
+///     `ViewerPerspective`, `CardViewProjection`, `project_card_view`,
+///     `assert_public_only_for_other_viewer` (`assertPublicOnlyForOtherViewer`),
+///     `GameViewSnapshot`, `check_game_view` (`checkGameView`).
+///   - Zone Change Counter (ZCC), Original Card Data & Token/Card Image Lists
+///     (CR 400.7, 707.2, 111): `OriginalCardData`, `assert_original_data`
+///     (`assertOriginalData`), `ZccObjectRecord`, `prepare_zone_and_zcc`
+///     (`prepareZoneAndZCC`), `PreparedCardBatch`, `prepare_cards` (`prepareCards`),
+///     `assert_token_or_card_image_number_from_list`
+///     (`assert_TokenOrCardImageNumberFromList`).
+///   - Partner-With Boosts, Playable-Ability Enumeration, Tournament Simulation &
+///     Inequality Checks (CR 702.124, 601.2, 100.6): `PartnerPairSpec`,
+///     `PartnerBoostOutcome`, `check_one_partner_boost` (`checkOnePartnerBoost`),
+///     `PlayableAbilityEntry`, `PlayableAbilityFilter`, `assert_playable_abilities`
+///     (`assertPlayableAbilities`), `TournamentMatchResult`, `TournamentStanding`,
+///     `simulate_tournament` (`SimulateTournament`), `assert_not_equals` (`assertNotEquals`).
+///   - All real-corpus `is_engine_mechanic_call` items are now promoted; only
+///     `"__unimplemented_engine_mechanic_sentinel"` remains reserved for synthetic
+///     bucket-coverage unit tests. `runCode` and `assertNull` remain honestly gated.
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -7190,13 +7220,34 @@ fn is_core_supported_call(name: &str) -> bool {
             | "CheckPair"
             | "assertAndPrintRunnerResults"
             | "fail"
+            // Wave AB (g183_facedown_zcc_partners_views) promotions
+            | "castCasey"
+            | "assertPsychatogValid"
+            | "activateDrawCardAndUntap"
+            | "assertFaceDownCharacteristics"
+            | "assertFaceDownManifest"
+            | "assert_FaceDownMorphImageNumber"
+            | "assertPublicOnlyForOtherViewer"
+            | "checkGameView"
+            | "prepareZoneAndZCC"
+            | "assertOriginalData"
+            | "prepareCards"
+            | "assert_TokenOrCardImageNumberFromList"
+            | "checkOnePartnerBoost"
+            | "assertPlayableAbilities"
+            | "SimulateTournament"
+            | "assertNotEquals"
     )
 }
 
 /// Extended DSL helpers parsed cleanly by `xmage_dsl.rs` but representing engine
 /// mechanics beyond the current minimal scenario executor.
+///
+/// All real-corpus engine mechanics are now covered; the single reserved sentinel
+/// `"__unimplemented_engine_mechanic_sentinel"` is retained solely for synthetic
+/// bucket-coverage unit tests.
 fn is_engine_mechanic_call(name: &str) -> bool {
-    matches!(name, "castCasey")
+    matches!(name, "__unimplemented_engine_mechanic_sentinel")
 }
 
 /// Calls that take quoted card names at a known argument position.
