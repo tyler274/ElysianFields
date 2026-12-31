@@ -276,8 +276,17 @@ pub enum LiveExecIrOp {
     },
     /// `addCustomEffect_TargetDestroy(player)`
     AddCustomEffectTargetDestroy { player: ExecSeat },
+    /// `addCustomEffect_TargetBlink(player)` (CR 400.7 exile and return under owner's control).
+    AddCustomEffectTargetBlink { player: ExecSeat },
     /// `addCustomEffect_TargetDamage(player, amount)`
     AddCustomEffectTargetDamage { player: ExecSeat, amount: u32 },
+    /// `assertAbilityCount(player, cardName, abilityClass, expected)`
+    AssertAbilityCount {
+        player: ExecSeat,
+        card_name: String,
+        ability_expr: String,
+        expected: usize,
+    },
     /// `assertEmblemCount(player[, emblemName], expected)`
     AssertEmblemCount {
         player: ExecSeat,
@@ -6697,6 +6706,35 @@ fn parse_method_to_ir(
                     .ok_or_else(|| "bad_player:addCustomEffect_TargetDestroy".to_owned())?;
                 ops.push(LiveExecIrOp::AddCustomEffectTargetDestroy { player });
             }
+            "addCustomEffect_TargetBlink" => {
+                if !(1..=2).contains(&args.len()) {
+                    return Err(format!(
+                        "bad_arity:addCustomEffect_TargetBlink/{}",
+                        args.len()
+                    ));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:addCustomEffect_TargetBlink".to_owned())?;
+                ops.push(LiveExecIrOp::AddCustomEffectTargetBlink { player });
+            }
+            "assertAbilityCount" => {
+                if args.len() != 4 {
+                    return Err(format!("bad_arity:assertAbilityCount/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertAbilityCount".to_owned())?;
+                let card_name = resolve_arg_str(&args[1], &string_vars)
+                    .ok_or_else(|| "dynamic_card:assertAbilityCount".to_owned())?;
+                let ability_expr = args[2].trim().to_owned();
+                let expected = eval_int_expr(&args[3], &int_vars)
+                    .ok_or_else(|| "dynamic_int:assertAbilityCount".to_owned())?;
+                ops.push(LiveExecIrOp::AssertAbilityCount {
+                    player,
+                    card_name,
+                    ability_expr,
+                    expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                });
+            }
             "addCustomEffect_TargetDamage" => {
                 if args.len() != 2 {
                     return Err(format!(
@@ -8509,6 +8547,7 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertPlayerCounterCount { .. }
                 | LiveExecIrOp::AssertTappedCount { .. }
                 | LiveExecIrOp::AssertAbility { .. }
+                | LiveExecIrOp::AssertAbilityCount { .. }
                 | LiveExecIrOp::AssertType { .. }
                 | LiveExecIrOp::AssertLibraryCount { .. }
                 | LiveExecIrOp::AssertDamageReceived { .. }
@@ -8608,6 +8647,7 @@ pub fn execute_single_java_test_with_hydration(
     let mut mana_pool: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
+    let mut custom_blink_effects: BTreeSet<PlayerId> = BTreeSet::new();
     let mut custom_damage_effects: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut emblem_names: BTreeMap<PlayerId, Vec<String>> = BTreeMap::new();
     let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
@@ -10607,6 +10647,95 @@ pub fn execute_single_java_test_with_hydration(
             LiveExecIrOp::AddCustomEffectTargetDestroy { player } => {
                 ops_executed += 1;
                 let _ = custom_destroy_effects.insert(player.to_player_id());
+            }
+            LiveExecIrOp::AddCustomEffectTargetBlink { player } => {
+                ops_executed += 1;
+                let _ = custom_blink_effects.insert(player.to_player_id());
+            }
+            LiveExecIrOp::AssertAbilityCount {
+                player,
+                card_name,
+                ability_expr,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let ab_cls = ability_expr
+                    .trim()
+                    .strip_suffix(".class")
+                    .or_else(|| ability_expr.trim().strip_suffix(".getInstance()"))
+                    .unwrap_or(ability_expr.trim());
+                let ab_key = ab_cls.rsplit('.').next().unwrap_or(ab_cls);
+                let perm_opt = find_perm_by_name(&state, player.to_player_id(), card_name);
+                let actual: usize = perm_opt.map_or(0, |oid| {
+                    let Some(perm) = state.permanents.get(&oid) else {
+                        return 0;
+                    };
+                    let sp = lookup_card_hydrated(perm.card_def_id.as_str(), hydration);
+                    let or_lo = sp
+                        .as_deref()
+                        .map(|s| s.oracle_text.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    match ab_key {
+                        "ColorlessManaAbility" => usize::from(
+                            or_lo.contains("{t}: add {c}")
+                                || sp.as_deref().is_some_and(|s| {
+                                    s.mana_produced > 0 && s.produced_colors.is_empty()
+                                }),
+                        ),
+                        "WhiteManaAbility" => usize::from(
+                            or_lo.contains("{t}: add {w}")
+                                || sp
+                                    .as_deref()
+                                    .is_some_and(|s| s.produced_colors.contains(&Color::White)),
+                        ),
+                        "BlueManaAbility" => usize::from(
+                            or_lo.contains("{t}: add {u}")
+                                || sp
+                                    .as_deref()
+                                    .is_some_and(|s| s.produced_colors.contains(&Color::Blue)),
+                        ),
+                        "BlackManaAbility" => usize::from(
+                            or_lo.contains("{t}: add {b}")
+                                || sp
+                                    .as_deref()
+                                    .is_some_and(|s| s.produced_colors.contains(&Color::Black)),
+                        ),
+                        "RedManaAbility" => usize::from(
+                            or_lo.contains("{t}: add {r}")
+                                || sp
+                                    .as_deref()
+                                    .is_some_and(|s| s.produced_colors.contains(&Color::Red)),
+                        ),
+                        "GreenManaAbility" => usize::from(
+                            or_lo.contains("{t}: add {g}")
+                                || sp
+                                    .as_deref()
+                                    .is_some_and(|s| s.produced_colors.contains(&Color::Green)),
+                        ),
+                        "SagaAbility" => {
+                            usize::from(sp.as_deref().is_some_and(|s| s.subtypes.contains("SAGA")))
+                        }
+                        "WerewolfFrontTriggeredAbility" => usize::from(
+                            or_lo.contains("no spells were cast")
+                                || or_lo.contains("if a player cast two or more spells"),
+                        ),
+                        _ => parse_ability_assert_key(ability_expr).map_or(0, |k| {
+                            usize::from(
+                                obj_keyword_names
+                                    .get(&oid)
+                                    .is_some_and(|set| set.contains(&k)),
+                            )
+                        }),
+                    }
+                });
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertAbilityCount:{ab_key}"),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
             }
             LiveExecIrOp::AddCustomEffectTargetDamage { player, amount } => {
                 ops_executed += 1;
@@ -13043,6 +13172,72 @@ pub fn execute_single_java_test_with_hydration(
                     }
                     ops_executed += 1;
                     continue;
+                }
+                // Handle custom blink (`addCustomEffect_TargetBlink`) per CR 400.7.
+                if custom_blink_effects.contains(&pid) && norm_ab.contains("target blink") {
+                    let mut eff_target = target_card.clone();
+                    if eff_target.is_none()
+                        && let Some(q) = target_queue.get_mut(&pid).and_then(VecDeque::pop_front)
+                    {
+                        eff_target = Some(q);
+                    }
+                    if let Some(tname) = eff_target.as_deref() {
+                        let clean_t = tname
+                            .split('^')
+                            .next()
+                            .unwrap_or(tname)
+                            .trim()
+                            .to_ascii_lowercase();
+                        if let Some(old_oid) = find_perm_by_alias_or_name(&state, None, &clean_t)
+                            && let Some(old_perm) = state.permanents.get(&old_oid).cloned()
+                        {
+                            let owner = obj_owners.get(&old_oid).copied().unwrap_or(old_perm.owner);
+                            let card_name = old_perm.card_def_id.as_str().to_owned();
+                            move_perm_to_zone(&mut state, old_oid, ZoneKind::Exile, None);
+                            let _ = state
+                                .zones
+                                .get_mut(&zone_key(ZoneKind::Exile, None))
+                                .map(|z| z.remove(old_oid));
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            let _ = attachment_registry.unattach(old_oid);
+                            let _ = equipment_applied.remove(&old_oid);
+                            let new_oid = ObjectId(next_oid);
+                            next_oid = next_oid.saturating_add(1);
+                            let _ = obj_names.insert(new_oid, card_name.clone());
+                            let _ = obj_owners.insert(new_oid, owner);
+                            let spec_opt = lookup_card_hydrated(&card_name, hydration);
+                            let (is_c, pow, tough) = spec_opt.as_deref().map_or(
+                                (old_perm.is_creature, old_perm.power, old_perm.toughness),
+                                |sp| {
+                                    let _ = obj_keywords
+                                        .insert(new_oid, sp.keywords.iter().copied().collect());
+                                    let _ =
+                                        obj_keyword_names.insert(new_oid, sp.keyword_names.clone());
+                                    let _ = obj_ext_keywords.insert(new_oid, sp.ext_keywords);
+                                    (sp.is_creature(), sp.power, sp.toughness)
+                                },
+                            );
+                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(owner))
+                                .push_top(new_oid);
+                            let _ = state.permanents.insert(
+                                new_oid,
+                                PermanentState {
+                                    object_id: new_oid,
+                                    card_def_id: CardDefId::new(&card_name),
+                                    controller: owner,
+                                    owner,
+                                    tapped_state: TapState::Untapped,
+                                    counters: BTreeMap::new(),
+                                    power: pow,
+                                    toughness: tough,
+                                    marked_damage: 0,
+                                    is_creature: is_c,
+                                },
+                            );
+                            ops_executed += 1;
+                            continue;
+                        }
+                    }
                 }
                 // Handle custom destroy / `: destroy target` (matching alias-prefixed targets too).
                 if (custom_destroy_effects.contains(&pid)
