@@ -38,7 +38,7 @@ public class Round13CorpusAuditTest extends CardTestPlayerBase {
     @Test
     public void testJunitStillFlagsDslUnsupported() {
         addCard(Zone.BATTLEFIELD, playerA, "High Market", 1);
-        assertEquals(1, 1);
+        assertNull(playerA);
         execute();
     }
 }
