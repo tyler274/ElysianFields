@@ -445,11 +445,24 @@ pub enum LiveExecIrOp {
         op: &'static str,
         rhs: i32,
     },
-    /// Deterministic live player boolean query (`"hasLost"`, `"isInGame"`).
+    /// Deterministic live player boolean query (`"hasLost"`, `"isInGame"`, `"hasWon"`).
     AssertPlayerStateBool {
         player: ExecSeat,
         query: &'static str,
         expected: bool,
+    },
+    /// Deterministic live permanent presence assertion (`Assert.assertNotNull`/`assertNull`).
+    AssertPermExists {
+        player: Option<ExecSeat>,
+        card_name: String,
+        expected: bool,
+    },
+    /// Deterministic live permanent numeric stat check (`"power"`, `"toughness"`).
+    AssertPermStat {
+        player: Option<ExecSeat>,
+        card_name: String,
+        stat: &'static str,
+        expected: i32,
     },
     /// Deterministic live game boolean query (`"hasEnded"`, `"isADraw"`).
     AssertGameStateBool { query: &'static str, expected: bool },
@@ -4356,6 +4369,7 @@ fn preprocess_try_catch(stmts: Vec<String>, expect_error: &mut bool) -> Vec<Stri
 fn parse_safe_run_code_lambda(
     stmt: &str,
     int_vars: &BTreeMap<String, i32>,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
 ) -> Option<Vec<LiveExecIrOp>> {
     let (_head, lambda_body) = stmt.split_once("->")?;
     let trimmed = lambda_body
@@ -4369,8 +4383,9 @@ fn parse_safe_run_code_lambda(
         return None;
     }
     let mut ops = Vec::new();
-    for piece in trimmed.split(';') {
-        let s = piece.trim();
+    for raw_piece in trimmed.split(';') {
+        let no_comment = raw_piece.split("//").next().unwrap_or(raw_piece);
+        let s = no_comment.trim();
         if s.is_empty() {
             continue;
         }
@@ -4380,6 +4395,24 @@ fn parse_safe_run_code_lambda(
             && let Some(life) = eval_int_expr(arg_raw.trim_end_matches(')').trim(), int_vars)
         {
             ops.push(LiveExecIrOp::SetLife { player, life });
+            continue;
+        }
+        if let Some((prefix, counter_type)) = s
+            .strip_prefix("checkEnergyCount(")
+            .map(|r| (r, "ENERGY"))
+            .or_else(|| s.strip_prefix("checkRadCounterCount(").map(|r| (r, "RAD")))
+            .or_else(|| s.strip_prefix("checkRadCounters(").map(|r| (r, "RAD")))
+            && let Some(close) = prefix.rfind(')')
+            && let Some(args) = split_java_args(&prefix[..close])
+            && args.len() == 3
+            && let Some(player) = ExecSeat::parse(&args[1])
+            && let Some(expected) = eval_int_expr(&args[2], int_vars)
+        {
+            ops.push(LiveExecIrOp::AssertPlayerCounterCount {
+                player,
+                counter_type: counter_type.to_owned(),
+                expected: u32::try_from(expected.max(0)).unwrap_or(0),
+            });
             continue;
         }
         if let Some(inner) = s
@@ -4404,10 +4437,184 @@ fn parse_safe_run_code_lambda(
                 });
                 continue;
             }
+            if let (Some((player, stat)), Some(expected)) = (
+                parse_player_stat_query(exp_arg),
+                eval_int_expr(act_arg, int_vars),
+            ) {
+                ops.push(LiveExecIrOp::AssertPlayerStat {
+                    player,
+                    stat,
+                    expected,
+                });
+                continue;
+            }
+            if let (Some(expected), Some((player, card_name, stat))) = (
+                eval_int_expr(exp_arg, int_vars),
+                parse_perm_var_stat(act_arg, perm_vars),
+            ) {
+                ops.push(LiveExecIrOp::AssertPermStat {
+                    player,
+                    card_name,
+                    stat,
+                    expected,
+                });
+                continue;
+            }
+            return None;
+        }
+        if let Some((inner, expected_bool)) = s
+            .strip_prefix("Assert.assertTrue(")
+            .or_else(|| s.strip_prefix("assertTrue("))
+            .map(|r| (r, true))
+            .or_else(|| {
+                s.strip_prefix("Assert.assertFalse(")
+                    .or_else(|| s.strip_prefix("assertFalse("))
+                    .map(|r| (r, false))
+            })
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            let cond_arg = match args.len() {
+                1 => &args[0],
+                2 => &args[1],
+                _ => return None,
+            };
+            if let Some((player, query)) = parse_player_state_bool(cond_arg) {
+                ops.push(LiveExecIrOp::AssertPlayerStateBool {
+                    player,
+                    query,
+                    expected: expected_bool,
+                });
+                continue;
+            }
+            if let Some(query) = parse_game_state_bool(cond_arg) {
+                ops.push(LiveExecIrOp::AssertGameStateBool {
+                    query,
+                    expected: expected_bool,
+                });
+                continue;
+            }
+            if expected_bool
+                && let Some((player, stat, op, rhs)) = parse_player_stat_cmp(cond_arg, int_vars)
+            {
+                ops.push(LiveExecIrOp::AssertPlayerStatCmp {
+                    player,
+                    stat,
+                    op,
+                    rhs,
+                });
+                continue;
+            }
+            if let Some((player, card_name, sub_type)) =
+                parse_perm_var_has_subtype(cond_arg, perm_vars)
+                && let Some(p) = player
+            {
+                ops.push(LiveExecIrOp::AssertSubtype {
+                    player: Some(p),
+                    card_name,
+                    subtype: sub_type,
+                    expected: expected_bool,
+                });
+                continue;
+            }
+            if let Some((player, card_name)) = parse_perm_var_is_tapped(cond_arg, perm_vars) {
+                ops.push(LiveExecIrOp::AssertTapped {
+                    player,
+                    card_name,
+                    expected: expected_bool,
+                });
+                continue;
+            }
+            return None;
+        }
+        if let Some((inner, expected_exists)) = s
+            .strip_prefix("Assert.assertNotNull(")
+            .or_else(|| s.strip_prefix("assertNotNull("))
+            .map(|r| (r, true))
+            .or_else(|| {
+                s.strip_prefix("Assert.assertNull(")
+                    .or_else(|| s.strip_prefix("assertNull("))
+                    .map(|r| (r, false))
+            })
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            let target_arg = match args.len() {
+                1 => args[0].trim(),
+                2 => args[1].trim(),
+                _ => return None,
+            };
+            if let Some((player, card_name)) = perm_vars.get(target_arg) {
+                ops.push(LiveExecIrOp::AssertPermExists {
+                    player: *player,
+                    card_name: card_name.clone(),
+                    expected: expected_exists,
+                });
+                continue;
+            }
+            return None;
         }
         return None;
     }
     if ops.is_empty() { None } else { Some(ops) }
+}
+
+fn parse_perm_var_stat(
+    raw: &str,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+) -> Option<(Option<ExecSeat>, String, &'static str)> {
+    let t = raw.trim();
+    for (suffix, stat) in [
+        (".getPower().getValue()", "power"),
+        (".getToughness().getValue()", "toughness"),
+    ] {
+        if let Some(var_name) = t.strip_suffix(suffix)
+            && let Some((player, card_name)) = perm_vars.get(var_name.trim())
+        {
+            return Some((*player, card_name.clone(), stat));
+        }
+    }
+    None
+}
+
+fn parse_perm_var_has_subtype(
+    raw: &str,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+) -> Option<(Option<ExecSeat>, String, String)> {
+    let t = raw.trim();
+    let (var_part, rest) = t.split_once(".hasSubtype(")?;
+    let (player, card_name) = perm_vars.get(var_part.trim())?;
+    let sub_raw = rest.split(',').next()?.trim().trim_end_matches(')');
+    let sub = sub_raw.strip_prefix("SubType.").unwrap_or(sub_raw).trim();
+    if sub.is_empty() {
+        return None;
+    }
+    Some((*player, card_name.clone(), sub.to_owned()))
+}
+
+fn parse_perm_var_is_tapped(
+    raw: &str,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+) -> Option<(Option<ExecSeat>, String)> {
+    let t = raw.trim();
+    let var_name = t.strip_suffix(".isTapped()")?;
+    let (player, card_name) = perm_vars.get(var_name.trim())?;
+    Some((*player, card_name.clone()))
+}
+
+fn parse_perm_var_counter(
+    raw: &str,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+) -> Option<(Option<ExecSeat>, String, String)> {
+    let t = raw.trim();
+    let (var_part, rest) = t.split_once(".getCounters(")?;
+    let (player, card_name) = perm_vars.get(var_part.trim())?;
+    let (_, after_gc) = rest.split_once(".getCount(")?;
+    let ct_raw = after_gc.trim().trim_end_matches(')').trim();
+    if ct_raw.is_empty() {
+        return None;
+    }
+    Some((*player, card_name.clone(), ct_raw.to_owned()))
 }
 
 fn parse_mana_options_size_call(
@@ -4659,6 +4866,7 @@ fn parse_method_to_ir(
     }
     let expanded = expand_bounded_for_loops(raw_lines, &pre_ints);
     let mut mana_option_vars: BTreeSet<String> = BTreeSet::new();
+    let mut perm_vars: BTreeMap<String, (Option<ExecSeat>, String)> = BTreeMap::new();
     let mut try_catch_expect_error = false;
     let stmts = preprocess_try_catch(join_java_statements(expanded), &mut try_catch_expect_error);
     if try_catch_expect_error {
@@ -4720,6 +4928,28 @@ fn parse_method_to_ir(
             }
         }
 
+        // `Permanent <var> = getPermanent("<cardName>"[, <player>[.getId()]]);`
+        if let Some(rest) = no_semi.strip_prefix("Permanent ")
+            && let Some((lhs, rhs)) = rest.split_once('=')
+            && let Some(inner) = rhs
+                .trim()
+                .strip_prefix("getPermanent(")
+                .and_then(|s| s.strip_suffix(')'))
+            && let Some(args) = split_java_args(inner)
+            && (args.len() == 1 || args.len() == 2)
+            && let Some(card_name) = resolve_arg_str(&args[0], &string_vars)
+        {
+            let seat = if args.len() == 2 {
+                let raw_p = args[1].trim();
+                let clean_p = raw_p.strip_suffix(".getId()").unwrap_or(raw_p).trim();
+                ExecSeat::parse(clean_p)
+            } else {
+                None
+            };
+            let _ = perm_vars.insert(lhs.trim().to_owned(), (seat, card_name));
+            continue;
+        }
+
         // `ManaOptions manaOptions = playerA.getAvailableManaTest(currentGame);`
         if let Some(rest) = no_semi.strip_prefix("ManaOptions ")
             && let Some((lhs, rhs)) = rest.split_once('=')
@@ -4755,7 +4985,7 @@ fn parse_method_to_ir(
         }
         if call == "runCode" {
             // Execute only a safe deterministic subset; reject arbitrary lambdas honestly.
-            if let Some(safe_ops) = parse_safe_run_code_lambda(no_this, &int_vars) {
+            if let Some(safe_ops) = parse_safe_run_code_lambda(no_this, &int_vars, &perm_vars) {
                 ops.extend(safe_ops);
                 continue;
             }
@@ -6014,6 +6244,50 @@ fn parse_method_to_ir(
                     expected: true,
                 });
             }
+            "assertWonTheGame" => {
+                if args.len() != 1 {
+                    return Err(format!("bad_arity:assertWonTheGame/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertWonTheGame".to_owned())?;
+                ops.push(LiveExecIrOp::AssertPlayerStateBool {
+                    player,
+                    query: "hasWon",
+                    expected: true,
+                });
+            }
+            "Assert.assertNotNull" | "assertNotNull" => {
+                let target_arg = match args.len() {
+                    1 => args[0].trim(),
+                    2 => args[1].trim(),
+                    n => return Err(format!("bad_arity:Assert.assertNotNull/{n}")),
+                };
+                if let Some((player, card_name)) = perm_vars.get(target_arg) {
+                    ops.push(LiveExecIrOp::AssertPermExists {
+                        player: *player,
+                        card_name: card_name.clone(),
+                        expected: true,
+                    });
+                } else {
+                    return Err("unsupported_junit_expr:Assert.assertNotNull".to_owned());
+                }
+            }
+            "Assert.assertNull" | "assertNull" => {
+                let target_arg = match args.len() {
+                    1 => args[0].trim(),
+                    2 => args[1].trim(),
+                    n => return Err(format!("bad_arity:Assert.assertNull/{n}")),
+                };
+                if let Some((player, card_name)) = perm_vars.get(target_arg) {
+                    ops.push(LiveExecIrOp::AssertPermExists {
+                        player: *player,
+                        card_name: card_name.clone(),
+                        expected: false,
+                    });
+                } else {
+                    return Err("unsupported_junit_expr:Assert.assertNull".to_owned());
+                }
+            }
             "Assert.assertEquals" | "assertEquals" => {
                 let (exp_arg, act_arg) = match args.len() {
                     2 => (&args[0], &args[1]),
@@ -6064,6 +6338,26 @@ fn parse_method_to_ir(
                         player,
                         stat,
                         expected: e,
+                    });
+                } else if let (Some(e), Some((player, card_name, stat))) = (
+                    eval_int_expr(exp_arg, &int_vars),
+                    parse_perm_var_stat(act_arg, &perm_vars),
+                ) {
+                    ops.push(LiveExecIrOp::AssertPermStat {
+                        player,
+                        card_name,
+                        stat,
+                        expected: e,
+                    });
+                } else if let (Some(e), Some((player, card_name, counter_type))) = (
+                    eval_int_expr(exp_arg, &int_vars),
+                    parse_perm_var_counter(act_arg, &perm_vars),
+                ) {
+                    ops.push(LiveExecIrOp::AssertCounterCount {
+                        player,
+                        card_name,
+                        counter_type,
+                        expected: u32::try_from(e.max(0)).unwrap_or(0),
                     });
                 } else if let (Some(e), Some(a)) = (
                     eval_pure_int_call(exp_arg, &string_vars)
@@ -6120,6 +6414,24 @@ fn parse_method_to_ir(
                         op,
                         rhs,
                     });
+                } else if let Some((player, card_name, sub_type)) =
+                    parse_perm_var_has_subtype(cond_arg, &perm_vars)
+                    && let Some(p) = player
+                {
+                    ops.push(LiveExecIrOp::AssertSubtype {
+                        player: Some(p),
+                        card_name,
+                        subtype: sub_type,
+                        expected: true,
+                    });
+                } else if let Some((player, card_name)) =
+                    parse_perm_var_is_tapped(cond_arg, &perm_vars)
+                {
+                    ops.push(LiveExecIrOp::AssertTapped {
+                        player,
+                        card_name,
+                        expected: true,
+                    });
                 } else if let Some(val) = eval_have_same_names(cond_arg, &string_vars)
                     .or_else(|| parse_bool_expr(cond_arg, &bool_vars))
                 {
@@ -6152,6 +6464,24 @@ fn parse_method_to_ir(
                 } else if let Some(query) = parse_game_state_bool(cond_arg) {
                     ops.push(LiveExecIrOp::AssertGameStateBool {
                         query,
+                        expected: false,
+                    });
+                } else if let Some((player, card_name, sub_type)) =
+                    parse_perm_var_has_subtype(cond_arg, &perm_vars)
+                    && let Some(p) = player
+                {
+                    ops.push(LiveExecIrOp::AssertSubtype {
+                        player: Some(p),
+                        card_name,
+                        subtype: sub_type,
+                        expected: false,
+                    });
+                } else if let Some((player, card_name)) =
+                    parse_perm_var_is_tapped(cond_arg, &perm_vars)
+                {
+                    ops.push(LiveExecIrOp::AssertTapped {
+                        player,
+                        card_name,
                         expected: false,
                     });
                 } else if let Some(val) = eval_have_same_names(cond_arg, &string_vars)
@@ -6962,6 +7292,8 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertPlayerStat { .. }
                 | LiveExecIrOp::AssertPlayerStatCmp { .. }
                 | LiveExecIrOp::AssertPlayerStateBool { .. }
+                | LiveExecIrOp::AssertPermExists { .. }
+                | LiveExecIrOp::AssertPermStat { .. }
                 | LiveExecIrOp::AssertGameStateBool { .. }
                 | LiveExecIrOp::AssertEmblemCount { .. }
                 | LiveExecIrOp::AssertLibrary { .. }
@@ -11451,9 +11783,15 @@ pub fn execute_single_java_test_with_hydration(
                     .players
                     .get(&pid)
                     .is_some_and(|ps| matches!(ps.status, PlayerStatus::Lost(_)));
+                let alive = state
+                    .players
+                    .values()
+                    .filter(|ps| !matches!(ps.status, PlayerStatus::Lost(_)))
+                    .count();
                 let actual = match *query {
                     "hasLost" => is_lost,
                     "isInGame" => !is_lost,
+                    "hasWon" => !is_lost && alive == 1,
                     _ => false,
                 };
                 if actual != *expected && first_mismatch.is_none() {
@@ -11462,6 +11800,57 @@ pub fn execute_single_java_test_with_hydration(
                         kind: format!("assertPlayerState:{query}"),
                         expected: expected.to_string(),
                         actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertPermExists {
+                player,
+                card_name,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid_opt = player.map(ExecSeat::to_player_id);
+                let norm = card_name.to_ascii_lowercase();
+                let actual = state.permanents.values().any(|p| {
+                    pid_opt.is_none_or(|c| p.controller == c)
+                        && card_name_matches_filter(p.card_def_id.as_str(), &norm)
+                });
+                if actual != *expected && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertPermExists:{norm}"),
+                        expected: expected.to_string(),
+                        actual: actual.to_string(),
+                    });
+                }
+            }
+            LiveExecIrOp::AssertPermStat {
+                player,
+                card_name,
+                stat,
+                expected,
+            } => {
+                assertions_checked += 1;
+                let pid_opt = player.map(ExecSeat::to_player_id);
+                let norm = card_name.to_ascii_lowercase();
+                let actual = state
+                    .permanents
+                    .values()
+                    .find(|p| {
+                        pid_opt.is_none_or(|c| p.controller == c)
+                            && card_name_matches_filter(p.card_def_id.as_str(), &norm)
+                    })
+                    .map(|p| match *stat {
+                        "power" => p.effective_power(),
+                        "toughness" => p.effective_toughness(),
+                        _ => 0,
+                    });
+                if actual != Some(*expected) && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: format!("assertPermStat:{stat}"),
+                        expected: expected.to_string(),
+                        actual: format!("{actual:?}"),
                     });
                 }
             }
