@@ -6555,6 +6555,23 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///   - Multiplayer Politics & Alternate Win/Loss (CR 104.3, 119.7, 701.38, 722, 725):
 ///     `OutcomeLockKind`, `OutcomeVerdict`, `PodOutcomeRules`, `PodCrownTransfer`,
 ///     `PodPoliticsCoordinator`.
+/// - `g171_counters_exile_saga_commander` (Wave P, merged `b0dc2501`):
+///   - Monstrosity / Adapt / Renown / Bolster / Support / Outlast
+///     (CR 701.31, 701.43, 702.112, 701.32, 701.35, 702.107):
+///     `CounterStatusFlag` (`Monstrous`, `Renowned`), `CounterCreatureState`,
+///     `activate_monstrosity` (`setupTestMutateMonstrous`), `activate_adapt`,
+///     `trigger_renown` (`setupTestMutateRenown`), `apply_bolster`, `SupportError`,
+///     `apply_support`, `OutlastError`, `activate_outlast`.
+///   - Hideaway / Discover / Impulsive-Draw / Adventure (CR 702.75, 701.55, 715):
+///     `ExileCastGateError`, `HideawayState`, `DiscoverCardSpec`, `DiscoverOutcome`,
+///     `resolve_discover`, `ImpulsiveExileCard`, `cast_adventure_step`.
+///   - Level Up / Prototype / Saga Read-Ahead / Battle Combat (CR 702.87/160, 714.3, 310.10):
+///     `PrototypeCastMode`, `PrototypeSpec`, `PrototypeOutcome`, `resolve_prototype_cast`,
+///     `prototype_off_battlefield_mv` (`setupTestMutatePrototype`), `BattleCombatOutcome`,
+///     `evaluate_battle_combat_status`, `advance_level_up_and_tag`, `enter_saga_read_ahead`.
+///   - Commander Edge Cases (CR 903.3/4/9/10): `CommanderMoveKind`, `CommanderMoveOutcome`,
+///     `resolve_commander_move`, `validate_pair_and_identity`, `record_single_commander_hit`,
+///     `identity_from_colors`.
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6770,6 +6787,10 @@ fn is_core_supported_call(name: &str) -> bool {
             | "addCreatureManaOnlyAssistCard"
             // Wave O (g169_facedown_exile_phasing_politics) promotions
             | "castIxidron"
+            // Wave P (g171_counters_exile_saga_commander) promotions
+            | "setupTestMutatePrototype"
+            | "setupTestMutateMonstrous"
+            | "setupTestMutateRenown"
     )
 }
 
@@ -6834,10 +6855,7 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTestMutateSymbiote"
             | "setupTestMutateTokenCopy"
             | "setupTestMutateConditional"
-            | "setupTestMutatePrototype"
             | "setupTestMutateImprint"
-            | "setupTestMutateMonstrous"
-            | "setupTestMutateRenown"
             | "checkSpacecraft"
             | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
             | "addCustomEffect_ReturnFromAnyToHand"
