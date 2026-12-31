@@ -6572,6 +6572,25 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///   - Commander Edge Cases (CR 903.3/4/9/10): `CommanderMoveKind`, `CommanderMoveOutcome`,
 ///     `resolve_commander_move`, `validate_pair_and_identity`, `record_single_commander_hit`,
 ///     `identity_from_colors`.
+/// - `g172_vehicles_time_layers_split` (Wave Q, `7f4c67f9`):
+///   - Vehicles / Crew / Saddle / Mount / Station (CR 702.122, 702.171):
+///     `StationError`, `StationState` (`activate_station`, `is_online`; `checkSpacecraft`),
+///     `crew_vehicle`, `saddle_mount`.
+///   - Time Counters / Vanishing / Fading / Echo / Cumulative Upkeep
+///     (CR 702.63, 702.32, 702.30, 702.24):
+///     `UpkeepSurvival`, `VanishingState`, `FadingState`, `EchoState`,
+///     `CumulativeUpkeepState`.
+///   - Layer 4/5 Type- and Color-Changing Continuous Effects (CR 613.1d-e, 613.8):
+///     `blood_moon_effect`, `urborg_swamp_effect`, `dryad_all_basic_types_effects`,
+///     `painters_servant_effect`, `evaluate_layer4_layer5`.
+///   - Split Cards / Fuse / Aftermath / Rooms / Omen & Modal Spells / Escalate
+///     (CR 709, 702.102, 702.127, 700.2):
+///     `ModalSpellSpec`, `ModalCastError`, `ModalCastOutcome`, `validate_modal_cast`,
+///     `OmenCastChoice`, `OmenCastOutcome`, `resolve_omen_cast`, `cast_wave_q_split`,
+///     `wave_q_split_off_stack_mv`, `wave_q_room_battlefield_mv`.
+///     (Random triggered mode checks such as `assertOneRandomMode` and AI modal
+///     choice setups such as `setupSingleMode`, `setupMultiMode`, `setupChooseTwoMode`
+///     remain gated in `is_engine_mechanic_call`.)
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6791,6 +6810,8 @@ fn is_core_supported_call(name: &str) -> bool {
             | "setupTestMutatePrototype"
             | "setupTestMutateMonstrous"
             | "setupTestMutateRenown"
+            // Wave Q (g172_vehicles_time_layers_split) promotions
+            | "checkSpacecraft"
     )
 }
 
@@ -6856,7 +6877,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTestMutateTokenCopy"
             | "setupTestMutateConditional"
             | "setupTestMutateImprint"
-            | "checkSpacecraft"
             | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
             | "addCustomEffect_ReturnFromAnyToHand"
             | "makeRainbowLand"
