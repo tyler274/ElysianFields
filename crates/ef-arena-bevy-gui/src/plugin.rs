@@ -224,6 +224,9 @@ pub struct ArenaGuiSessionResource {
     pub pending_politics_inbound: VecDeque<(u8, String)>,
     /// Deferred flag instructing `sync_tcp_politics_system` to clear per-match Politics state.
     pub pending_politics_reset: bool,
+    /// Deferred flag instructing `sync_tcp_politics_system` to re-broadcast seat-owned Politics
+    /// deals so a freshly reconnected peer catches up on deals and `next_deal_id`.
+    pub pending_politics_resync: bool,
     /// Last displayed error/toast text for diagnostics and test inspection.
     pub last_error: Option<String>,
     /// Monotonic revision counter bumped whenever the UI tree should rebuild.
@@ -390,6 +393,7 @@ impl ArenaGuiSessionResource {
             pending_inputs: VecDeque::new(),
             pending_politics_inbound: VecDeque::new(),
             pending_politics_reset: false,
+            pending_politics_resync: false,
             last_error: None,
             ui_revision: 1,
             rendered_revision: 0,
@@ -1180,6 +1184,7 @@ impl ArenaGuiSessionResource {
                     self.ui_revision = self.ui_revision.saturating_add(1);
                 }
                 ClientNetEvent::PeerReconnected { seat } => {
+                    self.pending_politics_resync = true;
                     let _ = self.gui.apply(ArenaUiInput::AppendActionLog(format!(
                         "Seat {} reconnected.",
                         u16::from(seat) + 1
@@ -2700,6 +2705,7 @@ fn sync_tcp_politics_system(
 ) {
     if session.pending_politics_reset {
         session.pending_politics_reset = false;
+        session.pending_politics_resync = false;
         modal_state.politics.reset_for_new_match();
     }
     let tcp_active = session.tcp_client.is_some();
@@ -2708,6 +2714,33 @@ fn sync_tcp_politics_system(
     }
     if modal_state.politics.local_seat != session.local_seat {
         modal_state.politics.local_seat = session.local_seat;
+    }
+    if session.pending_politics_resync {
+        session.pending_politics_resync = false;
+        if tcp_active {
+            let local_seat = session.local_seat;
+            let mut replay = Vec::new();
+            for deal in &modal_state.politics.deals {
+                if deal.from_seat == local_seat {
+                    replay.push(crate::modal_parity_panels::TcpPoliticsAction::ProposeDeal {
+                        deal_id: deal.deal_id,
+                        target_seat: deal.target_seat,
+                        summary: deal.summary.clone(),
+                        turns: deal.turns,
+                    });
+                }
+                if deal.target_seat == local_seat
+                    && deal.status != crate::modal_parity_panels::PoliticsDealStatus::Pending
+                {
+                    replay.push(crate::modal_parity_panels::TcpPoliticsAction::RespondDeal {
+                        deal_id: deal.deal_id,
+                        accepted: deal.status
+                            == crate::modal_parity_panels::PoliticsDealStatus::Accepted,
+                    });
+                }
+            }
+            modal_state.politics.pending_outbound.extend(replay);
+        }
     }
 
     if !modal_state.politics.pending_outbound.is_empty() {
