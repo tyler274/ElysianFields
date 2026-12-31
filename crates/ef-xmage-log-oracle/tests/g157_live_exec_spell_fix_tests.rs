@@ -75,11 +75,11 @@ fn supports_assert_type_with_subtype_and_eval_int_in_zone_and_counter_asserts() 
 #[test]
 fn unmodeled_player_counter_rejects_honestly_and_untagged_zone_count_matches_tagged_cards() {
     let energy_body = r#"
-        assertCounterCount(playerA, CounterType.ENERGY, 1);
+        assertCounterCount(playerA, CounterType.TICKET, 1);
     "#;
     let energy_res = execute_single_java_test(
-        "g157_energy.java",
-        "G157::energy_honest_reject",
+        "g157_ticket.java",
+        "G157::ticket_honest_reject",
         "CardTestPlayerBase",
         energy_body,
     );
@@ -88,7 +88,7 @@ fn unmodeled_player_counter_rejects_honestly_and_untagged_zone_count_matches_tag
         LiveExecBucket::UnsupportedCall,
         "{energy_res:?}"
     );
-    assert_eq!(energy_res.primary_reason, "unmodeled_player_counter:ENERGY");
+    assert_eq!(energy_res.primary_reason, "unmodeled_player_counter:TICKET");
 
     let tag_body = r#"
         String lionTag = "Silvercoat Lion@one";

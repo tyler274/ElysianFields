@@ -8645,6 +8645,9 @@ pub fn execute_single_java_test_with_hydration(
     let mut target_amount_queue: BTreeMap<PlayerId, VecDeque<(String, u32)>> = BTreeMap::new();
     let mut mode_queue: BTreeMap<PlayerId, VecDeque<String>> = BTreeMap::new();
     let mut mana_pool: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut player_energy: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut player_rad: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut player_experience: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut lands_played_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let mut custom_destroy_effects: BTreeSet<PlayerId> = BTreeSet::new();
     let mut custom_blink_effects: BTreeSet<PlayerId> = BTreeSet::new();
@@ -9421,6 +9424,27 @@ pub fn execute_single_java_test_with_hydration(
                             }
                         }
                     }
+                    if let Some(rest) = norm_or.split("you get ").nth(1) {
+                        let e_count = rest.split('.').next().unwrap_or("").matches("{e}").count();
+                        if e_count > 0 {
+                            let entry = player_energy.entry(controller).or_insert(0);
+                            *entry = entry.saturating_add(u32::try_from(e_count).unwrap_or(0));
+                        }
+                    }
+                    if norm_or.contains("you get an experience counter") {
+                        let entry = player_experience.entry(controller).or_insert(0);
+                        *entry = entry.saturating_add(1);
+                    }
+                    if norm_or.contains("a rad counter") || norm_or.contains("rad counters") {
+                        let target_pid =
+                            if norm_or.contains("opponent") || norm_or.contains("target player") {
+                                opp
+                            } else {
+                                controller
+                            };
+                        let entry = player_rad.entry(target_pid).or_insert(0);
+                        *entry = entry.saturating_add(1);
+                    }
                     if !receipt
                         .events
                         .iter()
@@ -9788,6 +9812,40 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        if norm_or.contains("pay {e}{e}")
+                            && norm_or.contains("return it to its owner's hand")
+                        {
+                            let cur_e = player_energy.get(&controller).copied().unwrap_or(0);
+                            if cur_e >= 2 {
+                                let _ = player_energy.insert(controller, cur_e - 2);
+                            } else {
+                                move_perm_to_zone(&mut state, oid, ZoneKind::Hand, None);
+                                let entry = player_energy.entry(controller).or_insert(0);
+                                *entry = entry.saturating_add(1);
+                            }
+                        } else if let Some(rest) = norm_or.split("you get ").nth(1) {
+                            let e_count =
+                                rest.split('.').next().unwrap_or("").matches("{e}").count();
+                            if e_count > 0 {
+                                let entry = player_energy.entry(controller).or_insert(0);
+                                *entry = entry.saturating_add(u32::try_from(e_count).unwrap_or(0));
+                            }
+                        }
+                        if norm_or.contains("you get an experience counter") {
+                            let entry = player_experience.entry(controller).or_insert(0);
+                            *entry = entry.saturating_add(1);
+                        }
+                        if norm_or.contains("a rad counter") || norm_or.contains("rad counters") {
+                            let target_pid = if norm_or.contains("opponent")
+                                || norm_or.contains("target player")
+                            {
+                                opp
+                            } else {
+                                controller
+                            };
+                            let entry = player_rad.entry(target_pid).or_insert(0);
+                            *entry = entry.saturating_add(1);
+                        }
                         if let Some(draw_n) = parse_draw_count(&norm_or) {
                             let lib_id = zone_key(ZoneKind::Library, Some(controller));
                             for _ in 0..draw_n {
@@ -10566,19 +10624,22 @@ pub fn execute_single_java_test_with_hydration(
                     .trim()
                     .trim_start_matches("CounterType.")
                     .to_ascii_uppercase();
-                if norm != "POISON" {
-                    return unsupported_result(
-                        file_label,
-                        test_id,
-                        format!("unmodeled_player_counter:{norm}"),
-                        ops_executed,
-                    );
-                }
+                let pid = player.to_player_id();
+                let actual = match norm.as_str() {
+                    "POISON" => state.players.get(&pid).map_or(0, |p| p.poison_counters),
+                    "ENERGY" => player_energy.get(&pid).copied().unwrap_or(0),
+                    "RAD" => player_rad.get(&pid).copied().unwrap_or(0),
+                    "EXPERIENCE" => player_experience.get(&pid).copied().unwrap_or(0),
+                    _ => {
+                        return unsupported_result(
+                            file_label,
+                            test_id,
+                            format!("unmodeled_player_counter:{norm}"),
+                            ops_executed,
+                        );
+                    }
+                };
                 assertions_checked += 1;
-                let actual = state
-                    .players
-                    .get(&player.to_player_id())
-                    .map_or(0, |p| p.poison_counters);
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),

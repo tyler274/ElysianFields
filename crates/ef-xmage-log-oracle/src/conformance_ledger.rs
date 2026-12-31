@@ -6771,6 +6771,36 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     (`assertDaxosBoost`).
 ///   - Honestly kept gated in `is_engine_mechanic_call`: `baseWhirlwindTest`,
 ///     `addCustomCardWithSpell`, `testThisTownAintBigEnoughBase` (no dedicated Wave Y symbol).
+/// - `g181_factories_combos_state_lifecycle` (Wave Z, merged `6c0f6471`):
+///   - Custom Card/Permanent Factories, Deck Loading & Setup State (CR 100, 103, 110):
+///     `CustomCardSpec`, `LoadedDeckConfig`, `FactorySetupState` (`init_game`,
+///     `set_deck_player_a`, `prepare_custom_card_in_hand`, `prepare_custom_permanent`,
+///     `set_library`, `battlefield_creature_count`; `setDecknamePlayerA`, `loadGameDeck`,
+///     `prepareCustomCardInHand`, `prepareCustomPermanent`, `setupLibrariesEtc`,
+///     `setupCreatures`, `makeCreature`, `initGame`, `setUp`, `setupTest`, `firstMethod`).
+///   - Token/Card Image Numbers, Error-Ability Guard & State Verification (CR 111, 704, 104):
+///     `ImageNumberRecord`, `verify_image_number` (`assert_TokenOrCardImageNumber`),
+///     `ErrorAbilityVerdict`, `ErrorAbilityGuard` (`addErrorAbility`),
+///     `StateCheckSnapshot`, `verify_state_snapshot` (`checkState`, `assertResult`,
+///     `assert_Inner`), `evaluate_ruffian_smasher_combat` (`assertRuffianSmasher`).
+///   - Pain/Shock Life-Damage & Multi-Step Tribal/Combo Triggers (CR 118, 120, 603):
+///     `resolve_pain_then_shock` (`castPainThenShock`), `resolve_triplets_lock`
+///     (`initTriplets`), `resolve_dragon_tribal_count` (`addDragonToHand`,
+///     `addDragonToBattlefield`), `resolve_goblin_combo_count` (`runGoblinTest`),
+///     `resolve_daxos_and_vampire_gain` (`playDaxosAndVampire`),
+///     `resolve_witness_recursion` (`castWitnesses`).
+///   - Parameterized Scenario Lifecycle & Batch Execution Contracts (CR 601, 608):
+///     `LifecyclePhase`, `LifecycleError`, `ScenarioLifecycleHarness` (`make_tester`,
+///     `prepare`, `execute_single`, `finish`), `run_lifecycle_batch` (`makeTester`,
+///     `useTester`, `doTest`, `testSingle`, `testBase`, `prepare`, `finish`).
+///   - Honestly kept gated in `is_engine_mechanic_call`: `castCasey` (no dedicated
+///     Wave Z symbol), `baseWhirlwindTest`, `addCustomCardWithSpell`,
+///     `testThisTownAintBigEnoughBase`, `playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase`,
+///     `assert_MemorialToGlory`, `prepareCards_MemorialToGlory`, `assert_TheHive`,
+///     `prepareCards_TheHive`, `assert_SacredCat`, `prepareCards_SacredCat`.
+/// - Live-executed JUnit assertions (`live_batch_executor.rs`, Waves 18-20):
+///   `assertEquals`, `assertTrue`, `assertFalse`, `assertNotNull` promoted to
+///   `is_core_supported_call` (keeping `runCode`, `assertNull`, and `fail` gated).
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -7086,6 +7116,43 @@ fn is_core_supported_call(name: &str) -> bool {
             | "runManyTargetOptionsInActivate"
             | "run_PlayerChoose_OnResolve_AI"
             | "assertDaxosBoost"
+            // Wave Z (g181_factories_combos_state_lifecycle) promotions
+            | "setDecknamePlayerA"
+            | "loadGameDeck"
+            | "prepareCustomCardInHand"
+            | "prepareCustomPermanent"
+            | "setupLibrariesEtc"
+            | "setupCreatures"
+            | "makeCreature"
+            | "initGame"
+            | "setUp"
+            | "setupTest"
+            | "firstMethod"
+            | "assert_TokenOrCardImageNumber"
+            | "addErrorAbility"
+            | "checkState"
+            | "assertResult"
+            | "assert_Inner"
+            | "assertRuffianSmasher"
+            | "castPainThenShock"
+            | "castWitnesses"
+            | "playDaxosAndVampire"
+            | "addDragonToHand"
+            | "addDragonToBattlefield"
+            | "runGoblinTest"
+            | "initTriplets"
+            | "makeTester"
+            | "useTester"
+            | "doTest"
+            | "testSingle"
+            | "testBase"
+            | "prepare"
+            | "finish"
+            // Live-executed JUnit assertions (live_batch_executor.rs)
+            | "assertEquals"
+            | "assertTrue"
+            | "assertFalse"
+            | "assertNotNull"
     )
 }
 
@@ -7094,44 +7161,13 @@ fn is_core_supported_call(name: &str) -> bool {
 fn is_engine_mechanic_call(name: &str) -> bool {
     matches!(
         name,
-        "makeTester"
-            | "makeCreature"
-            | "setDecknamePlayerA"
-            | "loadGameDeck"
-            | "testSingle"
-            | "assertResult"
-            | "checkState"
-            | "addErrorAbility"
-            | "useTester"
-            | "testBase"
-            | "addCustomCardWithSpell"
-            | "prepare"
-            | "finish"
-            | "doTest"
-            | "assertRuffianSmasher"
+        "addCustomCardWithSpell"
             | "castCasey"
-            | "runGoblinTest"
             | "baseWhirlwindTest"
-            | "addDragonToHand"
-            | "addDragonToBattlefield"
-            | "castWitnesses"
-            | "playDaxosAndVampire"
-            | "setupLibrariesEtc"
-            | "setupCreatures"
-            | "castPainThenShock"
-            | "setUp"
             | "testThisTownAintBigEnoughBase"
-            | "assert_Inner"
-            | "prepareCustomCardInHand"
-            | "prepareCustomPermanent"
-            | "initTriplets"
-            | "initGame"
-            | "firstMethod"
-            | "setupTest"
             | "playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase"
             | "assert_MemorialToGlory"
             | "prepareCards_MemorialToGlory"
-            | "assert_TokenOrCardImageNumber"
             | "assert_TheHive"
             | "prepareCards_TheHive"
             | "assert_SacredCat"
@@ -7749,14 +7785,7 @@ fn classify_test_case_with_halves(
 
         let stmt = trimmed.strip_suffix(';').unwrap_or(trimmed).trim();
         if let Some((call_name, args)) = extract_call_and_args(stmt) {
-            if call_name == "runCode"
-                || call_name == "assertEquals"
-                || call_name == "assertTrue"
-                || call_name == "assertFalse"
-                || call_name == "assertNotNull"
-                || call_name == "assertNull"
-                || call_name == "fail"
-            {
+            if call_name == "runCode" || call_name == "assertNull" || call_name == "fail" {
                 saw_dsl_unsupported_syntax = true;
                 unsupported_calls.insert(call_name.clone());
                 if dsl_reason.is_empty() {
