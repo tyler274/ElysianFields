@@ -6699,6 +6699,31 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     `validate_single_mode_cast` (`setupSingleMode`),
 ///     `validate_multi_mode_cast` (`setupMultiMode`),
 ///     `validate_choose_two_mode_cast` (`setupChooseTwoMode`).
+/// - `g178_incubate_offspring_clash_duel` (Wave W, merged `c664799b`):
+///   - Incubate, Offspring & Mutate Exile/Library LTB (CR 701.53, 702.175, 727.3c):
+///     `IncubateError`, `IncubatorTokenState` (`incubate`, `transform`; `checkIncubate`),
+///     `OffspringError`, `OffspringOutcome`, `resolve_offspring_cast` (`checkOffspring`),
+///     `MutateNightmareShepherdOutcome`, `resolve_mutate_nightmare_shepherd`
+///     (`setupTestMutateNightmareShepherd`), `resolve_mutate_god_eternal_tuck`
+///     (`setupTestMutateGodEternal`).
+///   - Clash, Top-Card Reveal, Exiled Subtype & Hand/Deck Ordering (CR 701.23, 401.4,
+///     406): `ClashChoice`, `ClashPlayerInput`, `ClashOutcome`, `resolve_clash_cr701_23`
+///     (`performClashing`, `prepareClashing`), `TopCardVisibility`,
+///     `check_top_card_revealed` (`assertTopCardRevealed`), `check_exiled_card_subtype`
+///     (`assertExiledCardSubtype`), `sort_hand_deterministic` (`assertHandSort`).
+///   - Bello Layer-4/6/7 Animation, Control Change, Supertypes & Multi-Instance Abilities
+///     (CR 613, 205.4, 113.2c): `BelloPermanentSpec`, `BelloAnimationOutcome`,
+///     `evaluate_bello_effect` (`initBelloTest`, `ensurePermanentHasBelloEffects`,
+///     `ensurePermanentDoesNotHaveBelloEffects`), `ControlRecord`, `is_under_control`,
+///     `transfer_control` (`checkUnderControl`), `has_supertype` (`checkSupertypes`),
+///     `count_ability_instances_triggered` (`assertMultipleInstancesOfAbility`).
+///   - Duel Commander Rules, Random Mode Selection, Rainbow Mana & Life-Loss/Land Hints
+///     (CR 903, 700.2, 106.5): `DuelCommanderConfig`, `duel_commander_config`
+///     (`enableDuelCommanderRule`), `select_one_random_mode` (`assertOneRandomMode`),
+///     `RainbowLandState` (`makeRainbowLand`,
+///     `nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup`), `LifeLossHint`,
+///     `compute_life_loss_hint` (`assertLostLifeHint`), `suggest_land_count`
+///     (`assertSuggestedLands`).
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6943,6 +6968,28 @@ fn is_core_supported_call(name: &str) -> bool {
             | "setupSingleMode"
             | "setupMultiMode"
             | "setupChooseTwoMode"
+            // Wave W (g178_incubate_offspring_clash_duel) promotions
+            | "checkIncubate"
+            | "checkOffspring"
+            | "setupTestMutateNightmareShepherd"
+            | "setupTestMutateGodEternal"
+            | "performClashing"
+            | "prepareClashing"
+            | "assertTopCardRevealed"
+            | "assertExiledCardSubtype"
+            | "assertHandSort"
+            | "initBelloTest"
+            | "ensurePermanentHasBelloEffects"
+            | "ensurePermanentDoesNotHaveBelloEffects"
+            | "checkUnderControl"
+            | "checkSupertypes"
+            | "assertMultipleInstancesOfAbility"
+            | "enableDuelCommanderRule"
+            | "assertOneRandomMode"
+            | "makeRainbowLand"
+            | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
+            | "assertLostLifeHint"
+            | "assertSuggestedLands"
     )
 }
 
@@ -6972,8 +7019,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "expectedPossibleTest"
             | "checkAutomaton"
             | "testSingle"
-            | "assertSuggestedLands"
-            | "assertLostLifeHint"
             | "assertResult"
             | "assertParseUnconstrained"
             | "checkState"
@@ -7000,9 +7045,7 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "castManticoreAndSacrifice"
             | "executeUntilPostcombatMain"
             | "runManyTargetOptionsInActivate"
-            | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
             | "addCustomEffect_ReturnFromAnyToHand"
-            | "makeRainbowLand"
             | "baseWhirlwindTest"
             | "addFourteenCreatureTypes"
             | "finalPaymentTest"
@@ -7015,38 +7058,21 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "castBolgAndSacrifice"
             | "playDaxosAndVampire"
             | "setupLibrariesEtc"
-            | "setupTestMutateGodEternal"
-            | "setupTestMutateNightmareShepherd"
-            | "checkOffspring"
             | "runFaridehTest"
             | "castCoyoteOn"
-            | "checkSupertypes"
             | "setupCreatures"
             | "castPainThenShock"
             | "assertOptions"
             | "setUp"
-            | "assertOneRandomMode"
             | "testThisTownAintBigEnoughBase"
             | "assert_Inner"
-            | "checkIncubate"
-            | "assertMultipleInstancesOfAbility"
-            | "checkUnderControl"
             | "prepareCustomCardInHand"
             | "prepareCustomPermanent"
             | "initTriplets"
             | "initGame"
-            | "assertExiledCardSubtype"
-            | "assertTopCardRevealed"
             | "addEffectToGame"
-            | "enableDuelCommanderRule"
-            | "assertHandSort"
             | "firstMethod"
             | "setupTest"
-            | "performClashing"
-            | "prepareClashing"
-            | "ensurePermanentHasBelloEffects"
-            | "ensurePermanentDoesNotHaveBelloEffects"
-            | "initBelloTest"
             | "brood_of_cockroaches_diesat_precombat_main_phase"
             | "playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase"
             | "makeAttackers"
