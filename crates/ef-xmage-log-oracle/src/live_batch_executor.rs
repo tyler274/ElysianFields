@@ -3309,6 +3309,72 @@ fn pay_spell_mana_pool_first(
     }
 }
 
+/// Parses the leading mana/tap cost before `:` on an activated ability string
+/// (e.g. `"{2}{R}, {T}: Draw"` -> `Some((3, Red))`, `"{T}: Add"` -> `Some((0, EMPTY))`).
+fn parse_leading_ability_mana_cost(text: &str) -> Option<(u32, ColorIdentity)> {
+    let trimmed = text.trim_start();
+    if !trimmed.starts_with('{') {
+        return None;
+    }
+    let head = trimmed.split(':').next()?;
+    if !trimmed.contains(':') {
+        return None;
+    }
+    let mut sum = 0u32;
+    let mut colors = ColorIdentity::EMPTY;
+    let mut saw_pip = false;
+    let mut rest = head;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            break;
+        };
+        let tok = &after[..close];
+        if let Ok(n) = tok.parse::<u32>() {
+            sum = sum.saturating_add(n);
+            saw_pip = true;
+        } else {
+            match tok {
+                "W" | "w" => {
+                    sum = sum.saturating_add(1);
+                    colors = colors.union(ColorIdentity::from_color(Color::White));
+                    saw_pip = true;
+                }
+                "U" | "u" => {
+                    sum = sum.saturating_add(1);
+                    colors = colors.union(ColorIdentity::from_color(Color::Blue));
+                    saw_pip = true;
+                }
+                "B" | "b" => {
+                    sum = sum.saturating_add(1);
+                    colors = colors.union(ColorIdentity::from_color(Color::Black));
+                    saw_pip = true;
+                }
+                "R" | "r" => {
+                    sum = sum.saturating_add(1);
+                    colors = colors.union(ColorIdentity::from_color(Color::Red));
+                    saw_pip = true;
+                }
+                "G" | "g" => {
+                    sum = sum.saturating_add(1);
+                    colors = colors.union(ColorIdentity::from_color(Color::Green));
+                    saw_pip = true;
+                }
+                "C" | "c" | "S" | "s" => {
+                    sum = sum.saturating_add(1);
+                    saw_pip = true;
+                }
+                "X" | "x" | "T" | "t" => {
+                    saw_pip = true;
+                }
+                _ => {}
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    saw_pip.then_some((sum, colors))
+}
+
 fn source_can_produce_color(
     perm: &PermanentState,
     req: Color,
@@ -10203,6 +10269,31 @@ pub fn execute_single_java_test_with_hydration(
                             move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
                         }
                     }
+                    if norm_or.contains("destroy all nonland permanents") {
+                        let victims: Vec<ObjectId> = state
+                            .permanents
+                            .values()
+                            .filter(|p| {
+                                !lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| sp.is_land())
+                            })
+                            .map(|p| p.object_id)
+                            .collect();
+                        for oid in victims {
+                            move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                        }
+                    }
+                    if norm_or.contains("return all creatures to their owners' hands") {
+                        let victims: Vec<ObjectId> = state
+                            .permanents
+                            .values()
+                            .filter(|p| p.is_creature)
+                            .map(|p| p.object_id)
+                            .collect();
+                        for oid in victims {
+                            move_perm_to_zone(&mut state, oid, ZoneKind::Hand, None);
+                        }
+                    }
                     if norm_or.contains("exile all creatures")
                         && !receipt
                             .events
@@ -10247,15 +10338,47 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         move_perm_to_zone(&mut state, oid, ZoneKind::Hand, None);
                     }
-                    if norm_or.contains("put a +1/+1 counter on target")
-                        && let Some(oid) = target_perm
-                        && let Some(perm) = state.permanents.get_mut(&oid)
+                    // CR 122.1a: "put N +1/+1 (or -1/-1) counter(s) on target / each creature you control".
+                    if !receipt
+                        .events
+                        .iter()
+                        .any(|e| matches!(e, IrExecutionEvent::AddedCounters { .. }))
+                        && let Some(rest) = norm_or.split("put ").nth(1)
                     {
-                        let c = perm
-                            .counters
-                            .entry(CounterKind::PlusOnePlusOne)
-                            .or_insert(0);
-                        *c = c.saturating_add(1);
+                        let mut toks = rest.split_whitespace();
+                        if let (Some(n_tok), Some(ck_tok)) = (toks.next(), toks.next())
+                            && let Some(n) = parse_word_count(n_tok)
+                                .and_then(|v| u32::try_from(v).ok())
+                                .filter(|&v| v > 0 && v <= 20)
+                            && matches!(ck_tok, "+1/+1" | "-1/-1")
+                        {
+                            let ck = if ck_tok == "+1/+1" {
+                                CounterKind::PlusOnePlusOne
+                            } else {
+                                CounterKind::MinusOneMinusOne
+                            };
+                            let after = rest.split('.').next().unwrap_or(rest);
+                            if after.contains("on each creature you control") {
+                                let team: Vec<ObjectId> = state
+                                    .permanents
+                                    .values()
+                                    .filter(|p| p.controller == controller && p.is_creature)
+                                    .map(|p| p.object_id)
+                                    .collect();
+                                for tid in team {
+                                    if let Some(perm) = state.permanents.get_mut(&tid) {
+                                        let c = perm.counters.entry(ck).or_insert(0);
+                                        *c = c.saturating_add(n);
+                                    }
+                                }
+                            } else if after.contains("on target")
+                                && let Some(oid) = target_perm
+                                && let Some(perm) = state.permanents.get_mut(&oid)
+                            {
+                                let c = perm.counters.entry(ck).or_insert(0);
+                                *c = c.saturating_add(n);
+                            }
+                        }
                     }
                     if norm_or.contains("tap target creature")
                         && let Some(oid) = target_perm
@@ -11223,47 +11346,8 @@ pub fn execute_single_java_test_with_hydration(
                 };
                 let card_query = resolved_query.as_str();
                 // Parse leading mana-pip cost for activated ability checks like "{3}, {T}: draw".
-                let leading_ab_cost = if card_query.starts_with('{') && card_query.contains(':') {
-                    let head = card_query.split(':').next().unwrap_or("");
-                    let mut sum = 0u32;
-                    let mut saw_pip = false;
-                    let mut rest = head;
-                    while let Some(open) = rest.find('{') {
-                        let after = &rest[open + 1..];
-                        let Some(close) = after.find('}') else {
-                            break;
-                        };
-                        let tok = &after[..close];
-                        if let Ok(n) = tok.parse::<u32>() {
-                            sum = sum.saturating_add(n);
-                            saw_pip = true;
-                        } else if matches!(
-                            tok,
-                            "W" | "U"
-                                | "B"
-                                | "R"
-                                | "G"
-                                | "C"
-                                | "S"
-                                | "w"
-                                | "u"
-                                | "b"
-                                | "r"
-                                | "g"
-                                | "c"
-                                | "s"
-                        ) {
-                            sum = sum.saturating_add(1);
-                            saw_pip = true;
-                        } else if matches!(tok, "X" | "x" | "T" | "t") {
-                            saw_pip = true;
-                        }
-                        rest = &after[close + 1..];
-                    }
-                    saw_pip.then_some(sum)
-                } else {
-                    None
-                };
+                let leading_ab = parse_leading_ability_mana_cost(card_query);
+                let leading_ab_cost = leading_ab.map(|(c, _)| c);
                 let Some(mv) = card_mana_value(card_query)
                     .or_else(|| lookup_card_hydrated(card_query, hydration).map(|s| s.mana_value))
                     .or(leading_ab_cost)
@@ -11288,6 +11372,29 @@ pub fn execute_single_java_test_with_hydration(
                             .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                     })
                 });
+                // CR 903.8: Commanders may be cast from the command zone.
+                let cmd_id = zone_key(ZoneKind::Command, Some(pid));
+                let in_command = state.zones.get(&cmd_id).is_some_and(|z| {
+                    z.objects().iter().any(|oid| {
+                        obj_names
+                            .get(oid)
+                            .is_some_and(|nm| card_name_matches_filter(nm, &norm))
+                    })
+                });
+                // CR 702.34: Cards with flashback (printed or granted) may be cast from graveyard.
+                let gy_id = zone_key(ZoneKind::Graveyard, Some(pid));
+                let in_gy_flashback = state.zones.get(&gy_id).is_some_and(|z| {
+                    z.objects().iter().any(|oid| {
+                        obj_names
+                            .get(oid)
+                            .is_some_and(|nm| card_name_matches_filter(nm, &norm))
+                            && (flashback_granted.contains(oid)
+                                || lookup_card_hydrated(card_query, hydration).is_some_and(|sp| {
+                                    sp.oracle_text.to_ascii_lowercase().contains("flashback")
+                                }))
+                    })
+                });
+                let in_castable_zone = in_hand || in_command || in_gy_flashback;
                 let untapped_mana: u32 = state
                     .permanents
                     .values()
@@ -11331,11 +11438,15 @@ pub fn execute_single_java_test_with_hydration(
                 let ab_has_source = if leading_ab_cost.is_some() {
                     let lo_ab = card_query.to_ascii_lowercase();
                     let needs_tap = lo_ab.contains("{t}");
-                    let effect_tail = lo_ab
+                    let raw_tail = lo_ab
                         .split_once(':')
                         .map(|(_, rhs)| rhs.trim())
                         .unwrap_or("")
                         .trim_end_matches('.');
+                    let effect_tail = raw_tail
+                        .strip_prefix("{this} ")
+                        .or_else(|| raw_tail.strip_prefix("this creature "))
+                        .unwrap_or(raw_tail);
                     state.permanents.values().any(|p| {
                         p.controller == pid
                             && (!needs_tap || p.tapped_state == TapState::Untapped)
@@ -11391,7 +11502,7 @@ pub fn execute_single_java_test_with_hydration(
                 let actual = if leading_ab_cost.is_some() {
                     ab_has_source && avail_mana >= eff_mv
                 } else {
-                    in_hand && avail_mana >= eff_mv && has_color_source
+                    in_castable_zone && avail_mana >= eff_mv && has_color_source
                 };
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
@@ -14399,6 +14510,19 @@ pub fn execute_single_java_test_with_hydration(
                                     sp.tapped_state = TapState::Tapped;
                                 }
                             }
+                            if let Some((ab_cost, ab_cols)) =
+                                parse_leading_ability_mana_cost(&norm_ab)
+                                && ab_cost > 0
+                            {
+                                pay_spell_mana_pool_first(
+                                    pid,
+                                    ab_cost,
+                                    ab_cols,
+                                    &mut state,
+                                    &mut mana_pool,
+                                    hydration,
+                                );
+                            }
                             ops_executed += 1;
                             move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
                             let actions = state.check_state_based_actions();
@@ -14422,10 +14546,22 @@ pub fn execute_single_java_test_with_hydration(
                             .find(|p| p.controller == pid && p.tapped_state == TapState::Tapped)
                             .map(|p| p.object_id)
                     });
-                    if let Some(oid) = oid_opt
-                        && let Some(p) = state.permanents.get_mut(&oid)
-                    {
-                        p.tapped_state = TapState::Untapped;
+                    if let Some(oid) = oid_opt {
+                        if let Some((ab_cost, ab_cols)) = parse_leading_ability_mana_cost(&norm_ab)
+                            && ab_cost > 0
+                        {
+                            pay_spell_mana_pool_first(
+                                pid,
+                                ab_cost,
+                                ab_cols,
+                                &mut state,
+                                &mut mana_pool,
+                                hydration,
+                            );
+                        }
+                        if let Some(p) = state.permanents.get_mut(&oid) {
+                            p.tapped_state = TapState::Untapped;
+                        }
                         ops_executed += 1;
                         continue;
                     }
@@ -14450,6 +14586,18 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         sp.tapped_state = TapState::Tapped;
                     }
+                    if let Some((ab_cost, ab_cols)) = parse_leading_ability_mana_cost(&norm_ab)
+                        && ab_cost > 0
+                    {
+                        pay_spell_mana_pool_first(
+                            pid,
+                            ab_cost,
+                            ab_cols,
+                            &mut state,
+                            &mut mana_pool,
+                            hydration,
+                        );
+                    }
                     let lib_id = zone_key(ZoneKind::Library, Some(pid));
                     for _ in 0..draw_n {
                         if let Some(drawn) =
@@ -14463,9 +14611,40 @@ pub fn execute_single_java_test_with_hydration(
                 }
                 if let Some(gain) = parse_gain_life(&norm_ab)
                     && norm_ab.contains(':')
-                    && let Some(ps) = state.players.get_mut(&pid)
+                    && state.players.contains_key(&pid)
                 {
-                    ps.life = ps.life.saturating_add(gain);
+                    if let Some(ps) = state.players.get_mut(&pid) {
+                        ps.life = ps.life.saturating_add(gain);
+                    }
+                    if norm_ab.contains("{t}")
+                        && let Some(sid) = state
+                            .permanents
+                            .values()
+                            .find(|p| {
+                                p.controller == pid
+                                    && p.tapped_state == TapState::Untapped
+                                    && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                        .is_some_and(|sp| {
+                                            sp.oracle_text.to_ascii_lowercase().contains("gain ")
+                                        })
+                            })
+                            .map(|p| p.object_id)
+                        && let Some(sp) = state.permanents.get_mut(&sid)
+                    {
+                        sp.tapped_state = TapState::Tapped;
+                    }
+                    if let Some((ab_cost, ab_cols)) = parse_leading_ability_mana_cost(&norm_ab)
+                        && ab_cost > 0
+                    {
+                        pay_spell_mana_pool_first(
+                            pid,
+                            ab_cost,
+                            ab_cols,
+                            &mut state,
+                            &mut mana_pool,
+                            hydration,
+                        );
+                    }
                     ops_executed += 1;
                     continue;
                 }
