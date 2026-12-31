@@ -29,6 +29,7 @@ pub mod g168_mutate_daynight_dungeons_costs;
 pub mod g169_facedown_exile_phasing_politics;
 pub mod g171_counters_exile_saga_commander;
 pub mod g172_vehicles_time_layers_split;
+pub mod g173_triggers_copies_casting_sba;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -193,6 +194,16 @@ pub use g172_vehicles_time_layers_split::{
     dryad_all_basic_types_effects, evaluate_layer4_layer5, painters_servant_effect,
     resolve_omen_cast, saddle_mount, urborg_swamp_effect, validate_modal_cast,
     wave_q_room_battlefield_mv, wave_q_split_off_stack_mv,
+};
+pub use g173_triggers_copies_casting_sba::{
+    CastTimingKind, CastingRuleError, CreatureSbaVerdict, DelayedTrigger, InterveningIfVerdict,
+    LegendRuleError, PlayerLossCheckInput, ReflexiveTriggerVerdict, ReplicateOutcome,
+    apply_trigger_doublers, assign_trample_deathtouch_damage, cascade_from_library,
+    compute_cr601_2f_total_generic, compute_gravestorm_copies, evaluate_creature_sba,
+    evaluate_intervening_if, evaluate_simultaneous_losses, fire_delayed_triggers,
+    lifo_spell_resolution_order, record_cast_and_storm_count, resolve_free_cast_x,
+    resolve_legend_rule_multi_copy, resolve_reflexive_trigger, resolve_replicate_stack,
+    validate_alternative_cost_count, validate_cast_timing,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{

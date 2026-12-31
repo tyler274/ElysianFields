@@ -293,6 +293,8 @@ pub enum LiveExecIrOp {
     },
     /// `checkStackSize(desc, turn, phase, player, expected)`
     CheckStackSize { player: ExecSeat, expected: usize },
+    /// `checkMonarch(desc, turn, phase, player, expectedOrNull)`
+    CheckMonarch { expected: Option<ExecSeat> },
     /// `addCounters(turn, phase, player, cardName, counterType, count)`
     AddCounters {
         player: ExecSeat,
@@ -5424,6 +5426,21 @@ fn parse_method_to_ir(
                     expected: usize::try_from(expected.max(0)).unwrap_or(0),
                 });
             }
+            "checkMonarch" => {
+                if args.len() != 5 {
+                    return Err(format!("bad_arity:checkMonarch/{}", args.len()));
+                }
+                let raw_exp = args[4].trim();
+                let expected = if raw_exp == "null" {
+                    None
+                } else {
+                    Some(
+                        ExecSeat::parse(raw_exp)
+                            .ok_or_else(|| "bad_player:checkMonarch".to_owned())?,
+                    )
+                };
+                ops.push(LiveExecIrOp::CheckMonarch { expected });
+            }
             "checkPT" => {
                 if args.len() != 7 {
                     return Err(format!("bad_arity:checkPT/{}", args.len()));
@@ -6499,6 +6516,7 @@ pub fn execute_single_java_test_with_hydration(
                 | LiveExecIrOp::AssertSubtype { .. }
                 | LiveExecIrOp::AssertAttachedTo { .. }
                 | LiveExecIrOp::CheckStackSize { .. }
+                | LiveExecIrOp::CheckMonarch { .. }
                 | LiveExecIrOp::CheckStackObject { .. }
                 | LiveExecIrOp::AssertColor { .. }
                 | LiveExecIrOp::AssertFail { .. }
@@ -6609,6 +6627,8 @@ pub fn execute_single_java_test_with_hydration(
     let mut first_mismatch: Option<LiveExecMismatch> = None;
     let mut spell_cost_discount: BTreeMap<PlayerId, u32> = BTreeMap::new();
     let mut cop_shields: BTreeMap<PlayerId, BTreeSet<String>> = BTreeMap::new();
+    let mut monarch: Option<PlayerId> = None;
+    let mut next_spell_convoke: BTreeSet<PlayerId> = BTreeSet::new();
 
     // Collect combat declarations per turn so `block` pairs cleanly with `attack`.
     let mut pending_attacks: Vec<(u32, PlayerId, String, PlayerId)> = Vec::new();
@@ -7409,6 +7429,9 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         perm.tapped_state = TapState::Untapped;
                     }
+                    if norm_or.contains("become the monarch") {
+                        monarch = Some(controller);
+                    }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
                     cleanup_detached_auras(&mut state, &mut aura_hosts);
@@ -7474,6 +7497,9 @@ pub fn execute_single_java_test_with_hydration(
                     }
                     // Deterministic ETB resolution for hydrated staples.
                     let norm_or = spec.oracle_text.to_ascii_lowercase();
+                    if norm_or.contains("become the monarch") {
+                        monarch = Some(controller);
+                    }
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
                         if let Some(draw_n) = parse_draw_count(&norm_or) {
                             let lib_id = zone_key(ZoneKind::Library, Some(controller));
@@ -7980,10 +8006,11 @@ pub fn execute_single_java_test_with_hydration(
                     .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
                     .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
                     .sum();
-                let convoke_mana = if lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
-                    s.oracle_text.to_ascii_lowercase().contains("convoke")
-                        || s.keyword_names.contains("convoke")
-                }) {
+                let convoke_mana = if next_spell_convoke.contains(&pid)
+                    || lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
+                        s.oracle_text.to_ascii_lowercase().contains("convoke")
+                            || s.keyword_names.contains("convoke")
+                    }) {
                     u32::try_from(
                         state
                             .permanents
@@ -8437,6 +8464,18 @@ pub fn execute_single_java_test_with_hydration(
                     });
                 }
             }
+            LiveExecIrOp::CheckMonarch { expected } => {
+                assertions_checked += 1;
+                let exp_pid = expected.map(ExecSeat::to_player_id);
+                if monarch != exp_pid && first_mismatch.is_none() {
+                    first_mismatch = Some(LiveExecMismatch {
+                        test_id: test_id.to_owned(),
+                        kind: "checkMonarch".to_owned(),
+                        expected: format!("{exp_pid:?}"),
+                        actual: format!("{monarch:?}"),
+                    });
+                }
+            }
             LiveExecIrOp::AssertLibraryCount {
                 player,
                 card_name,
@@ -8651,6 +8690,67 @@ pub fn execute_single_java_test_with_hydration(
             } => {
                 let pid = player.to_player_id();
                 let norm_ab = ability_text.to_ascii_lowercase();
+                // Handle Wand of the Worldsoul (`{T}: The next spell you cast this turn has convoke.`).
+                if norm_ab.starts_with("{t}: the next spell you cast")
+                    && let Some(w_id) = find_perm_by_name(&state, pid, "Wand of the Worldsoul")
+                    && state
+                        .permanents
+                        .get(&w_id)
+                        .is_some_and(|p| p.tapped_state == TapState::Untapped)
+                {
+                    if let Some(w) = state.permanents.get_mut(&w_id) {
+                        w.tapped_state = TapState::Tapped;
+                    }
+                    let _ = next_spell_convoke.insert(pid);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle Roon of the Hidden Realm (`{2}, {T}: Exile another target creature.`).
+                if norm_ab == "{2}"
+                    && let Some(r_id) = find_perm_by_name(&state, pid, "Roon of the Hidden Realm")
+                    && state
+                        .permanents
+                        .get(&r_id)
+                        .is_some_and(|p| p.tapped_state == TapState::Untapped)
+                    && let Some(raw_tname) = target_card.as_deref()
+                    && let Some(toid) = find_perm_by_name(
+                        &state,
+                        default_opponent(&players, pid),
+                        raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                    )
+                    .or_else(|| {
+                        find_perm_by_name(
+                            &state,
+                            pid,
+                            raw_tname.split('^').next().unwrap_or(raw_tname).trim(),
+                        )
+                    })
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.object_id != r_id
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(2)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    if let Some(r) = state.permanents.get_mut(&r_id) {
+                        r.tapped_state = TapState::Tapped;
+                    }
+                    move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    ops_executed += 1;
+                    continue;
+                }
                 // Handle Cycling / Typecycling (CR 702.29): discard cycling card from hand and draw 1.
                 if norm_ab.contains("cycling") {
                     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
@@ -9432,6 +9532,11 @@ pub fn execute_single_java_test_with_hydration(
                             && let Some(ps) = state.players.get_mut(&pid)
                         {
                             ps.life = ps.life.saturating_add(3);
+                        }
+                        if sac_oracle.contains("become the monarch")
+                            || norm_ab.contains("become the monarch")
+                        {
+                            monarch = Some(pid);
                         }
                         if let Some(outlet_id) = state
                             .permanents
