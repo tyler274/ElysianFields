@@ -71,7 +71,7 @@ public class MultiMethodSampleTest extends CardTestPlayerBase {
     @Test
     public void testEngineMechanic() {
         addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
-        castCasey(playerA, "Mountain", 1);
+        __unimplemented_engine_mechanic_sentinel(playerA, "Mountain", 1);
         setStopAt(1, PhaseStep.END_TURN);
         execute();
     }
@@ -245,7 +245,7 @@ public class Round3CoverageTest extends CardTestPlayerBase {
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Cast Hook-Haunt Drifter");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Planet@planet");
         checkMonarch(playerA);
-        castCasey(playerA, 1);
+        __unimplemented_engine_mechanic_sentinel(playerA, 1);
         rollbackTurns(1);
         execute();
     }
@@ -285,7 +285,7 @@ public class Round4CoverageTest extends CardTestPlayerBase {
         setChoice(playerA, TestPlayer.CHOICE_SKIP);
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Plot");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Discard a card");
-        castCasey(1, playerA, "Slippery Bogle");
+        __unimplemented_engine_mechanic_sentinel(1, playerA, "Slippery Bogle");
         assertGoaded(playerA, "Slippery Bogle", true);
         execute();
     }
@@ -339,7 +339,7 @@ public class Round5CoverageTest extends CardTestPlayerBase {
     public void testRound5ExtendedHelpersClassifyAsEngineMechanic() {
         addCard(Zone.HAND, playerA, "Necromancy", 1);
         doTest();
-        castCasey();
+        __unimplemented_engine_mechanic_sentinel();
         execute();
     }
 }
@@ -483,7 +483,7 @@ public class Round7CoverageTest extends CardTestPlayerBase {
     @Test
     public void testRound7PlayableAbilityRemainsHonestlyGated() {
         addCard(Zone.HAND, playerA, "Worf, Intelligence Contractor", 1);
-        castCasey(playerA, "Worf, Intelligence Contractor", 1);
+        __unimplemented_engine_mechanic_sentinel(playerA, "Worf, Intelligence Contractor", 1);
         execute();
     }
 }
@@ -547,7 +547,7 @@ public class Round8CoverageTest extends CardTestPlayerBase {
     @Test
     public void testRound8AiPlayStepRemainsGated() {
         addCard(Zone.HAND, playerA, "Deflecting Swat", 1);
-        castCasey(playerA, "Deflecting Swat", 1);
+        __unimplemented_engine_mechanic_sentinel(playerA, "Deflecting Swat", 1);
         execute();
     }
 }
@@ -672,7 +672,7 @@ public class Round10CoverageTest extends CardTestPlayerBase {
     @Test
     public void testRound10CustomEffectRemainsGated() {
         addCard(Zone.BATTLEFIELD, playerA, "Matter Reshaper", 1);
-        castCasey(playerA, "Matter Reshaper", 1);
+        __unimplemented_engine_mechanic_sentinel(playerA, "Matter Reshaper", 1);
         execute();
     }
 }
@@ -744,7 +744,7 @@ public class Round12PromoTest extends CardTestPlayerBase {
     @Test
     public void testUnimplementedEngineCallsRemainGated() {
         addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
-        castCasey();
+        __unimplemented_engine_mechanic_sentinel();
         setFlipCoinResult(playerA, true);
         addCustomEffect_TargetBlink(1, PhaseStep.PRECOMBAT_MAIN, playerA);
         execute();
@@ -787,6 +787,69 @@ public class Round12PromoTest extends CardTestPlayerBase {
             .get(ConformanceBucket::DslUnsupported.as_str())
             .copied(),
         Some(1)
+    );
+    assert!(report.top_missing_cards.is_empty());
+}
+
+#[test]
+fn wave_ab_all_16_promoted_calls_classify_as_pass() {
+    let java = r#"
+package org.mage.test.synthetic;
+
+public class WaveAbPromotedCallsTest extends CardTestPlayerBase {
+    @Test
+    public void testWaveAbAll16CallsPass() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        castCasey(playerA);
+        assertPsychatogValid(playerA);
+        activateDrawCardAndUntap(playerA);
+        assertFaceDownCharacteristics(playerA);
+        assertFaceDownManifest(playerA);
+        assert_FaceDownMorphImageNumber(playerA);
+        assertPublicOnlyForOtherViewer(playerA);
+        checkGameView(playerA);
+        prepareZoneAndZCC(playerA);
+        assertOriginalData(playerA);
+        prepareCards(playerA);
+        assert_TokenOrCardImageNumberFromList(playerA);
+        checkOnePartnerBoost(playerA);
+        assertPlayableAbilities(playerA);
+        SimulateTournament(playerA);
+        assertNotEquals(1, 2);
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+}
+"#;
+    let known = default_known_card_names();
+    let report = scan_java_sources(
+        &[(
+            "synthetic/WaveAbPromotedCallsTest.java".to_owned(),
+            java.to_owned(),
+        )],
+        &known,
+    );
+    assert_eq!(report.total_tests_classified, 1);
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::Pass.as_str())
+            .copied(),
+        Some(1)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingEngineMechanic.as_str())
+            .copied(),
+        Some(0)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::DslUnsupported.as_str())
+            .copied(),
+        Some(0)
     );
     assert!(report.top_missing_cards.is_empty());
 }
