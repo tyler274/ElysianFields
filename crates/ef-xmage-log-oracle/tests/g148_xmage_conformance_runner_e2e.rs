@@ -245,7 +245,7 @@ public class Round3CoverageTest extends CardTestPlayerBase {
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Cast Hook-Haunt Drifter");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Planet@planet");
         checkMonarch(playerA);
-        assertRing(playerA, 1);
+        checkAutomaton(playerA, 1);
         rollbackTurns(1);
         execute();
     }

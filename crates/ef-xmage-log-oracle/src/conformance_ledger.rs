@@ -6674,8 +6674,31 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     `evaluate_saga_under_blood_moon`, `CombatRedirectOutcome`,
 ///     `redirect_combat_damage_to_pw`.
 ///     (Wave U helpers have no direct remaining unmodeled matches, and pending
-///     next-wave mechanics such as Ring/counterspell/mutate-LTB/freeze/modal-setup
-///     remain honestly gated in `is_engine_mechanic_call`.)
+///     next-wave mechanics remain honestly gated in `is_engine_mechanic_call`.)
+/// - `g177_ring_counterspell_mutate_freeze` (Wave V, merged `11a5396b`):
+///   - The Ring Tempts You (CR 701.52): `RingTierSnapshot`, `WaveVRingTracker`
+///     (`tempt`, `clear_bearer_if_matches`, `can_block_bearer`, `on_bearer_attacks`,
+///     `on_bearer_becomes_blocked`, `on_bearer_combat_damage_player`, `snapshot`;
+///     `assertRing`).
+///   - Counterspell Legality & Ward Interaction (CR 701.5): `CounterspellTargetKind`,
+///     `CounterspellOutcome`, `is_counterspell_target_valid` (`assertCounterspellValid`),
+///     `evaluate_counterspell_cr701_5` (`checkCounteredSpell`),
+///     `check_counterspell_ward_interaction`.
+///   - Mutate Leave-Battlefield Interactions (CR 727.3c): `MutateComponentRecord`,
+///     `MutateLtbEffectKind` (`Persist`, `Undying`, `LuminousBroodmoth`,
+///     `MimicVatImprint`, `SymbioteToHand`, `ConditionalReturn`), `MutateLtbContext`,
+///     `MutateLtbReturnOutcome`, `resolve_mutate_ltb_cr727_3c`
+///     (`setupTestMutatePersist`, `setupTestMutateUndying`,
+///     `setupTestMutateLuminousBroodmoth`, `setupTestMutateMimicVat`,
+///     `setupTestMutateImprint`, `setupTestMutateSymbiote`,
+///     `setupTestMutateConditional`).
+///   - Freeze, Stun Stacking, Triggered Animation & Modal Validation
+///     (CR 611.2b, 122.1d, 700.2): `FreezeAndStunState` (`add_freeze`, `add_stun`,
+///     `process_untap_step`; `addFreezeAbility`), `TriggeredAnimationState`
+///     (`trigger_animate`, `cleanup_end_of_turn`; `setupTestReptilianReflection`),
+///     `validate_single_mode_cast` (`setupSingleMode`),
+///     `validate_multi_mode_cast` (`setupMultiMode`),
+///     `validate_choose_two_mode_cast` (`setupChooseTwoMode`).
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6904,6 +6927,22 @@ fn is_core_supported_call(name: &str) -> bool {
             // Wave T (g175_combat_artifacts_graveyard_zones) promotions
             | "setUpEquippedBears"
             | "prepareGraveyardAndExileWatchers"
+            // Wave V (g177_ring_counterspell_mutate_freeze) promotions
+            | "assertRing"
+            | "assertCounterspellValid"
+            | "checkCounteredSpell"
+            | "setupTestMutateMimicVat"
+            | "setupTestMutateSymbiote"
+            | "setupTestMutateConditional"
+            | "setupTestMutateImprint"
+            | "setupTestMutateLuminousBroodmoth"
+            | "setupTestMutatePersist"
+            | "setupTestMutateUndying"
+            | "addFreezeAbility"
+            | "setupTestReptilianReflection"
+            | "setupSingleMode"
+            | "setupMultiMode"
+            | "setupChooseTwoMode"
     )
 }
 
@@ -6917,7 +6956,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "addPlayerAction"
             | "prepareCardsDeck"
             | "assertDecks"
-            | "assertRing"
             | "checkAliasZone"
             | "abilitySourceMustBeSame"
             | "assertCardsCount"
@@ -6928,7 +6966,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setDecknamePlayerA"
             | "assertRuleExist"
             | "loadGameDeck"
-            | "assertCounterspellValid"
             | "assertMaxValuesUnconstrained"
             | "assertDefaultValuesUnconstrained"
             | "assertAliasSupportInChoices"
@@ -6940,7 +6977,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "assertResult"
             | "assertParseUnconstrained"
             | "checkState"
-            | "addFreezeAbility"
             | "addErrorAbility"
             | "run_PlayerChoose_OnResolve_AI"
             | "targetsRemoveCurrent"
@@ -6959,15 +6995,11 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "assertRuffianSmasher"
             | "castCasey"
             | "expectedIllegalTest"
-            | "setupTestMutateMimicVat"
             | "checkProwlers"
             | "runGoblinTest"
             | "castManticoreAndSacrifice"
             | "executeUntilPostcombatMain"
             | "runManyTargetOptionsInActivate"
-            | "setupTestMutateSymbiote"
-            | "setupTestMutateConditional"
-            | "setupTestMutateImprint"
             | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
             | "addCustomEffect_ReturnFromAnyToHand"
             | "makeRainbowLand"
@@ -6981,16 +7013,8 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "castWitnesses"
             | "addCanceledSource"
             | "castBolgAndSacrifice"
-            | "setupSingleMode"
-            | "setupMultiMode"
-            | "setupChooseTwoMode"
-            | "checkCounteredSpell"
             | "playDaxosAndVampire"
             | "setupLibrariesEtc"
-            | "setupTestReptilianReflection"
-            | "setupTestMutateLuminousBroodmoth"
-            | "setupTestMutatePersist"
-            | "setupTestMutateUndying"
             | "setupTestMutateGodEternal"
             | "setupTestMutateNightmareShepherd"
             | "checkOffspring"
