@@ -680,6 +680,15 @@ impl ArenaGuiSessionResource {
                     if let Err(err) = self.start_solo_match(&deck_slug) {
                         self.push_rules_error("REMATCH_FAILED", err.to_string());
                     }
+                } else if let Some(client_mutex) = self.tcp_client.as_ref() {
+                    let send_res = client_mutex
+                        .lock()
+                        .map_err(|err| format!("client lock poisoned: {err}"))
+                        .and_then(|mut c| c.send_request_rematch().map_err(|err| err.to_string()));
+                    if let Err(err) = send_res {
+                        self.push_rules_error("NET_SEND_FAILED", err);
+                    }
+                    self.ui_revision = self.ui_revision.saturating_add(1);
                 } else {
                     self.disconnect_network();
                     self.solo_bot_decklists.clear();
@@ -691,7 +700,7 @@ impl ArenaGuiSessionResource {
                     self.gui.lobby = LobbyView::default();
                     let _ = self.gui.apply(ArenaUiInput::PushToast {
                         code: "REMATCH_UNSUPPORTED".to_owned(),
-                        message: "Multiplayer rematch is unavailable on a finished TCP pod. Host or join a new pod from the menu.".to_owned(),
+                        message: "Multiplayer rematch is unavailable without an active TCP pod. Host or join a new pod from the menu.".to_owned(),
                         severity: ToastSeverity::Info,
                         ttl_ticks: None,
                     });
@@ -1129,8 +1138,19 @@ impl ArenaGuiSessionResource {
                         ToastSeverity::Info,
                     );
                 }
-                ClientNetEvent::MatchStarted { snapshot_json }
-                | ClientNetEvent::Snapshot { snapshot_json, .. } => {
+                ClientNetEvent::MatchStarted { snapshot_json } => {
+                    self.gui.summary = None;
+                    self.gui.table = None;
+                    self.gui.mulligan = ef_arena_gui_state::MulliganView::default();
+                    self.gui.target_mode = ef_arena_gui_state::TargetMode::Inactive;
+                    self.gui.attacker_assignments.clear();
+                    self.gui.blocker_assignments.clear();
+                    self.last_snapshot = None;
+                    self.card_target_requirements.clear();
+                    self.pending_primary_ack_rev = None;
+                    self.apply_snapshot_json(&snapshot_json);
+                }
+                ClientNetEvent::Snapshot { snapshot_json, .. } => {
                     self.apply_snapshot_json(&snapshot_json);
                 }
                 ClientNetEvent::CommandRejected { reason } => {

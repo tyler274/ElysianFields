@@ -453,6 +453,36 @@ impl<H: PodCommandHandler + Send + 'static> ReactorState<H> {
                 }
                 None
             }
+            WireMessage::RequestRematch => {
+                let Some(seat) = auth_seat else {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    return Some("must join or reconnect before requesting rematch".to_string());
+                };
+                let host_seat = self.merged_lobby_snapshot().host_seat.unwrap_or(0);
+                if seat != host_seat {
+                    self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                    self.send_to_conn(
+                        conn_id,
+                        &WireMessage::CommandRejected {
+                            reason: format!(
+                                "only host seat {host_seat} may request a rematch (requester {seat})"
+                            ),
+                        },
+                    );
+                    return None;
+                }
+                match self.handler.on_request_rematch(seat) {
+                    Ok(()) => {
+                        self.broadcast_lobby();
+                        self.fanout_match_started();
+                    }
+                    Err(reason) => {
+                        self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);
+                        self.send_to_conn(conn_id, &WireMessage::CommandRejected { reason });
+                    }
+                }
+                None
+            }
             WireMessage::UpdateLobbyRuleset { ruleset_json } => {
                 let Some(seat) = auth_seat else {
                     self.shared.rejected_frames.fetch_add(1, Ordering::Relaxed);

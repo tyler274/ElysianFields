@@ -47,6 +47,12 @@ pub trait PodCommandHandler: Send + 'static {
     fn on_join(&mut self, seat: u8, name: String, deck_id: String) -> Result<(), String>;
     /// Starts the match at the request of `requester_seat`.
     fn on_start_match(&mut self, requester_seat: u8) -> Result<(), String>;
+    /// Requests a fresh rematch on a finished pod at the request of `requester_seat`.
+    ///
+    /// Default implementation fails closed so existing handlers remain source-compatible.
+    fn on_request_rematch(&mut self, _requester_seat: u8) -> Result<(), String> {
+        Err("rematch not supported by this handler".to_string())
+    }
     /// Applies a gameplay command JSON submitted by `seat`.
     fn on_command(&mut self, seat: u8, payload_json: &str) -> Result<(), String>;
     /// Produces the strictly redacted snapshot JSON visible exclusively to `seat`.

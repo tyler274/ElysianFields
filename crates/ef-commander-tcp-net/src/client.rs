@@ -143,6 +143,11 @@ impl LiveTcpClient {
         self.send_message(WireMessage::StartMatch)
     }
 
+    /// Queues a request to restart a finished pod as a fresh rematch.
+    pub fn send_request_rematch(&mut self) -> Result<(), TcpNetError> {
+        self.send_message(WireMessage::RequestRematch)
+    }
+
     /// Queues a lobby admin format / Rule-0 ruleset override update.
     pub fn send_update_lobby_ruleset(
         &mut self,

@@ -17,9 +17,10 @@
 //!    commanders so commanders die, return to the Command Zone (CR 903.9a), display
 //!    `Cmdr (+2)` (and `Cmdr (+4)` if reached within wall cap), and are recast.
 //! 3. **Rematch (no bypasses)**:
-//!    - On a finished 4p TCP pod, clicking `Rematch` verifies the current contract:
-//!      `REMATCH_UNSUPPORTED` toast and clean return to `ArenaScreen::MainMenu`
-//!      (real multiplayer TCP pod rematch is tracked as follow-up work).
+//!    - On a finished 4p TCP pod, clicking `Rematch` on the host requests a real
+//!      multiplayer TCP rematch over `WireMessage::RequestRematch` and verifies all
+//!      4 connected seats enter a fresh Turn 1 / 40-life / 0-tax `MulliganModal`
+//!      and re-enter `LiveTabletop` cleanly.
 //!    - On a finished Solo vs 3 Bots session, clicking `Rematch` verifies a clean
 //!      reset back to a fresh `MulliganModal` / turn 1 / 40 life / 0 tax state.
 
@@ -879,25 +880,69 @@ fn four_agent_strict_gui_mulligan_tax_and_tcp_rematch_contract() {
         "Stelle: missing 'Last Player Standing' on finished TCP MatchSummary"
     );
 
+    // Trigger real multiplayer TCP Rematch from the host's MatchSummary and verify all
+    // 4 connected seats reset cleanly into a fresh Turn 1 / 40-life / 0-tax MulliganModal.
     assert!(
         click_action(&mut apps[0], |a| *a == ArenaButtonAction::Rematch),
         "Stelle: missing Rematch button on TCP MatchSummary"
     );
-    apps[0].update();
-    let host_after_rematch = apps[0].world().resource::<ArenaGuiSessionResource>();
-    assert_eq!(
-        host_after_rematch.gui.screen,
-        ArenaScreen::MainMenu,
-        "TCP finished-pod Rematch should currently return to MainMenu"
-    );
-    assert!(
-        has_toast_code(&apps[0], "REMATCH_UNSUPPORTED"),
-        "TCP finished-pod Rematch should emit REMATCH_UNSUPPORTED toast"
-    );
+    pump_until(&mut apps, start, "tcp_rematch_mulligan_modal", |slice| {
+        slice.iter().all(|a| {
+            let s = a.world().resource::<ArenaGuiSessionResource>();
+            s.gui.screen == ArenaScreen::MulliganModal && s.gui.mulligan.hand.len() == 7
+        })
+    });
+    for (i, app) in apps.iter_mut().enumerate() {
+        let s = app.world().resource::<ArenaGuiSessionResource>();
+        assert!(
+            !has_toast_code(app, "REMATCH_UNSUPPORTED"),
+            "{}: unexpected REMATCH_UNSUPPORTED toast after TCP rematch",
+            seats[i].0
+        );
+        assert!(
+            s.gui.summary.is_none(),
+            "{}: stale summary remained after TCP rematch",
+            seats[i].0
+        );
+        assert_eq!(s.gui.mulligan.mulligan_count, 0);
+        assert_eq!(s.gui.mulligan.bottom_required, 0);
+        assert!(s.gui.mulligan.free_first_mulligan_available);
+        assert!(s.gui.mulligan.selected_bottom_ids.is_empty());
+
+        let table = s
+            .gui
+            .table
+            .as_ref()
+            .expect("rematch table view present on TCP MulliganModal");
+        assert_eq!(table.turn_number, 1);
+        assert_eq!(table.local_player.life, 40);
+        assert_eq!(table.local_player.graveyard_count, 0);
+        assert_eq!(table.local_player.exile_count, 0);
+        assert!(table.local_player.battlefield.is_empty());
+        assert_eq!(table.local_player.commanders.len(), 1);
+        assert_eq!(table.local_player.commanders[0].commander_tax, 0);
+        for opp in &table.opponents {
+            assert_eq!(opp.life, 40);
+            assert_eq!(opp.graveyard_count, 0);
+            assert_eq!(opp.exile_count, 0);
+            assert!(opp.battlefield.is_empty());
+            assert_eq!(opp.commander_tax, 0);
+        }
+        assert_all_transforms_finite(app, seats[i].0);
+        assert_rendered_texts_ascii(&collect_rendered_texts(app), seats[i].0);
+    }
+    for app in &mut apps {
+        assert!(click_action(app, |a| *a == ArenaButtonAction::KeepHand));
+    }
+    pump_until(&mut apps, start, "tcp_rematch_live_tabletop", |slice| {
+        slice.iter().all(|a| {
+            a.world().resource::<ArenaGuiSessionResource>().gui.screen == ArenaScreen::LiveTabletop
+        })
+    });
 
     let elapsed_ms = start.elapsed().as_millis();
     let digest_payload = format!(
-        "g172_3_tcp|MULL=4|T{}|L{}|SP{}|CMD{}|CTGT{}|TX{}|R2{}|R4{}|H2{}|H4{}|RM=UNSUP",
+        "g173_3_tcp|MULL=4|T{}|L{}|SP{}|CMD{}|CTGT{}|TX{}|R2{}|R4{}|H2{}|H4{}|RM=OK_4P",
         metrics.turns_reached,
         metrics.lands_played,
         metrics.spells_cast,

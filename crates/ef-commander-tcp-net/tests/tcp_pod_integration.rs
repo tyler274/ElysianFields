@@ -1286,3 +1286,167 @@ fn errors_and_showcase_snapshot_are_ascii_only_and_deterministic() {
     assert!(j1.is_ascii(), "showcase JSON contains non-ASCII");
     assert_eq!(j1, j2);
 }
+
+#[derive(Default)]
+struct RematchTestPodHandler {
+    seats: Vec<LobbySeat>,
+    match_started: bool,
+    match_finished: bool,
+    match_number: u32,
+}
+
+impl PodCommandHandler for RematchTestPodHandler {
+    fn on_join(&mut self, seat: u8, name: String, deck_id: String) -> Result<(), String> {
+        self.seats.push(LobbySeat {
+            seat,
+            name,
+            deck_id,
+            connected: true,
+            ready: false,
+            is_bot: false,
+        });
+        Ok(())
+    }
+
+    fn on_start_match(&mut self, requester_seat: u8) -> Result<(), String> {
+        if requester_seat != 0 {
+            return Err("only seat 0 may start".to_owned());
+        }
+        self.match_started = true;
+        self.match_finished = false;
+        self.match_number = 1;
+        Ok(())
+    }
+
+    fn on_request_rematch(&mut self, requester_seat: u8) -> Result<(), String> {
+        if !self.match_started || !self.match_finished {
+            return Err("cannot rematch before current match finishes".to_owned());
+        }
+        if requester_seat != 0 {
+            return Err("only seat 0 may request rematch".to_owned());
+        }
+        self.match_finished = false;
+        self.match_number = self.match_number.saturating_add(1);
+        Ok(())
+    }
+
+    fn on_command(&mut self, _seat: u8, payload_json: &str) -> Result<(), String> {
+        if payload_json.contains("finish") {
+            self.match_finished = true;
+        }
+        Ok(())
+    }
+
+    fn snapshot_json_for_seat(&self, seat: u8) -> String {
+        serde_json::json!({
+            "seat": seat,
+            "match_number": self.match_number,
+        })
+        .to_string()
+    }
+
+    fn lobby_snapshot(&self) -> LobbySnapshot {
+        LobbySnapshot {
+            pod_id: "rematch-pod".to_owned(),
+            max_seats: 4,
+            host_seat: self.seats.first().map(|s| s.seat),
+            match_started: self.match_started,
+            seats: self.seats.clone(),
+        }
+    }
+
+    fn step_bots(&mut self) -> bool {
+        false
+    }
+
+    fn is_match_started(&self) -> bool {
+        self.match_started
+    }
+}
+
+#[test]
+fn codec_request_rematch_roundtrip_and_channel() {
+    let msg = WireMessage::RequestRematch;
+    assert_eq!(msg.channel_id(), CHANNEL_CONTROL);
+    let bytes = encode_wire_frame(0, 42, 0, &msg, MAX_PAYLOAD_BYTES).expect("encode rematch");
+    let mut buf = bytes;
+    let frame = try_pop_frame(&mut buf, MAX_PAYLOAD_BYTES)
+        .expect("decode rematch")
+        .expect("complete frame");
+    assert_eq!(frame.header.seat_id, 0);
+    assert_eq!(frame.header.seq, 42);
+    assert_eq!(frame.header.channel_id, CHANNEL_CONTROL);
+    assert_eq!(frame.message, WireMessage::RequestRematch);
+    assert!(buf.is_empty());
+}
+
+#[test]
+fn server_rematch_requires_host_and_finished_match_and_fans_out_match_started() {
+    let mut server =
+        LiveTcpPodServer::bind(localhost_ephemeral(), RematchTestPodHandler::default())
+            .expect("bind rematch server");
+    let addr = server.local_addr();
+
+    let mut host = LiveTcpClient::connect(addr).expect("connect host");
+    host.send_join("Host", "astral-express").unwrap();
+    wait_for(&mut host, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::Connected { seat: 0, .. })
+    });
+
+    let mut guest = LiveTcpClient::connect(addr).expect("connect guest");
+    guest.send_join("Guest", "penacony-reverie").unwrap();
+    wait_for(&mut guest, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::Connected { seat: 1, .. })
+    });
+
+    host.send_start_match().unwrap();
+    wait_for(&mut host, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::MatchStarted { .. })
+    });
+    wait_for(&mut guest, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::MatchStarted { .. })
+    });
+
+    // Non-host rematch fails closed with CommandRejected.
+    guest.send_request_rematch().unwrap();
+    let rej_guest = wait_for(&mut guest, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::CommandRejected { .. })
+    });
+    assert!(
+        matches!(rej_guest, ClientNetEvent::CommandRejected { ref reason } if reason.contains("only host seat 0")),
+        "unexpected non-host rejection: {rej_guest:?}"
+    );
+
+    // Host rematch before match completion fails closed with CommandRejected.
+    host.send_request_rematch().unwrap();
+    let rej_early = wait_for(&mut host, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::CommandRejected { .. })
+    });
+    assert!(
+        matches!(rej_early, ClientNetEvent::CommandRejected { ref reason } if reason.contains("before current match finishes")),
+        "unexpected pre-finish rejection: {rej_early:?}"
+    );
+
+    // Finish match, then host rematch succeeds and fans out MatchStarted (match_number == 2) to all.
+    host.send_command_json(r#"{"cmd":"finish"}"#).unwrap();
+    wait_for(&mut host, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::Snapshot { .. })
+    });
+    host.send_request_rematch().unwrap();
+    let host_ev = wait_for(&mut host, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::MatchStarted { .. })
+    });
+    let guest_ev = wait_for(&mut guest, TIMEOUT, |e| {
+        matches!(e, ClientNetEvent::MatchStarted { .. })
+    });
+    assert!(
+        matches!(host_ev, ClientNetEvent::MatchStarted { ref snapshot_json } if snapshot_json.contains("\"match_number\":2")),
+        "expected host rematch snapshot with match_number 2, got {host_ev:?}"
+    );
+    assert!(
+        matches!(guest_ev, ClientNetEvent::MatchStarted { ref snapshot_json } if snapshot_json.contains("\"match_number\":2")),
+        "expected guest rematch snapshot with match_number 2, got {guest_ev:?}"
+    );
+
+    server.shutdown();
+}
