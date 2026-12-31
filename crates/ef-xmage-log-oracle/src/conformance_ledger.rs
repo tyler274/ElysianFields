@@ -6632,6 +6632,50 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     `legal_attack_defenders`, `PermanentControlRecord`, `PlayerLeaveCleanupOutcome`,
 ///     `cleanup_player_leave_cr800_4a` (`prepareAndRunLeaveGameWithLongEffectTest`,
 ///     `prepareAndRunUntilYourTurnLeaveTest`), `phased_out_blocks_action`.
+/// - `g175_combat_artifacts_graveyard_zones` (Wave T, merged `a32f8612`):
+///   - Combat Edge Cases (First/Double Strike, Deathtouch, Lifelink, Menace, Skulk,
+///     Fear, Intimidate, Vigilance, Goad, Regenerate) (CR 508, 509, 510, 702):
+///     `WaveTCombatKeyword`, `BlockerTrait`, `can_block_wave_t`,
+///     `validate_menace_blocker_count`, `attacker_taps_on_attack`,
+///     `MustAttackVerdict`, `evaluate_must_attack_goad`, `StrikeStepSummary`,
+///     `resolve_strike_exchange`, `apply_combat_durability`.
+///   - Artifact & Enchantment Subtypes (Equipment, Aura SBA, Food/Clue/Treasure/Blood/Map,
+///     Battles/Sieges) (CR 301.5, 303.4, 111.10, 310): `EquipmentState`, `EquipError`,
+///     `try_equip`, `detach_equipment_on_animate` (`setUpEquippedBears`),
+///     `AuraSbaVerdict`, `evaluate_aura_attachment_sba`, `inspect_predefined_token`,
+///     `SiegeFlipOutcome`, `evaluate_siege_zero_defense`.
+///   - Graveyard Mechanics (Unearth, Embalm, Eternalize, Encore, Collect Evidence,
+///     Flashback/Jump-Start/Retrace/Aftermath, Threshold/Delirium/Descend)
+///     (CR 702.84, 702.128, 702.129, 702.141): `GraveyardCastMechanic`,
+///     `graveyard_cast_leave_replacement`, `embalm_or_eternalize_token_stats`,
+///     `CollectEvidenceError`, `validate_collect_evidence`, `blitz_graveyard_leave_zone`,
+///     `recheck_graveyard_predicates` (`prepareGraveyardAndExileWatchers`).
+///   - Zone Transitions, Tokens, Blink New-Object Identity, Delayed End-Step Returns &
+///     Replacement-vs-Trigger Ordering (CR 400.7, 111.7, 603.7, 614.6):
+///     `ZoneTransitionRecord`, `transition_object_cr400_7`, `DelayedReturnEntry`,
+///     `schedule_delayed_blink_entry`, `flush_delayed_end_step_returns`,
+///     `ReplacementVsTriggerOutcome`, `evaluate_replacement_vs_trigger`.
+/// - `g176_targets_layers67_protection_planeswalker` (Wave U, merged `a32f8612`):
+///   - Spell Fizzle, Illegal/Partial Targets, Redirect & Modal-Target Legality
+///     (CR 608.2b, 115.7, 700.2a): `TargetResolutionVerdict`,
+///     `resolve_spell_targets_cr608_2b`, `TargetRedirectError`,
+///     `redirect_single_target_cr115_7`, `ModalTargetLegality`, `validate_modal_targets`.
+///   - Layer 6 Ability Grant/Remove & Layer 7a-7d P/T Pipeline (CR 613.1f-g, 613.4a-d):
+///     `evaluate_wave_u_layers67`, `apply_layer7c_counters`, `apply_layer7d_switch`.
+///   - Protection (DEBT), Hexproof, Shroud, Ward & Indestructible
+///     (CR 702.16, 702.11, 702.18, 702.21, 702.12): `ShroudVerdict`,
+///     `shroud_blocks_targeting`, `IndestructibleRemovalKind`, `IndestructibleVerdict`,
+///     `evaluate_indestructible_removal`, `check_protection_debt_wave_u`,
+///     `check_hexproof_wave_u`, `check_ward_wave_u`.
+///   - Planeswalker Loyalty, Emblems, Saga-vs-Blood-Moon & Combat Damage Redirection
+///     (CR 306.5, 114, 714.4, 613): `LoyaltyActivationOutcome`,
+///     `activate_pw_loyalty_ability`, `EmblemInteractionVerdict`,
+///     `emblem_survives_board_wipe`, `SagaBloodMoonVerdict`,
+///     `evaluate_saga_under_blood_moon`, `CombatRedirectOutcome`,
+///     `redirect_combat_damage_to_pw`.
+///     (Wave U helpers have no direct remaining unmodeled matches, and pending
+///     next-wave mechanics such as Ring/counterspell/mutate-LTB/freeze/modal-setup
+///     remain honestly gated in `is_engine_mechanic_call`.)
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6857,6 +6901,9 @@ fn is_core_supported_call(name: &str) -> bool {
             | "setupTestMutateTokenCopy"
             | "prepareAndRunLeaveGameWithLongEffectTest"
             | "prepareAndRunUntilYourTurnLeaveTest"
+            // Wave T (g175_combat_artifacts_graveyard_zones) promotions
+            | "setUpEquippedBears"
+            | "prepareGraveyardAndExileWatchers"
     )
 }
 
@@ -6955,7 +7002,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "assertOptions"
             | "setUp"
             | "assertOneRandomMode"
-            | "setUpEquippedBears"
             | "testThisTownAintBigEnoughBase"
             | "assert_Inner"
             | "checkIncubate"
@@ -6974,7 +7020,6 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "setupTest"
             | "performClashing"
             | "prepareClashing"
-            | "prepareGraveyardAndExileWatchers"
             | "ensurePermanentHasBelloEffects"
             | "ensurePermanentDoesNotHaveBelloEffects"
             | "initBelloTest"
