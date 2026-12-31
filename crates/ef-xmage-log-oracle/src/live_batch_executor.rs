@@ -5473,11 +5473,20 @@ fn parse_player_stat_query(raw: &str) -> Option<(ExecSeat, &'static str)> {
         (".getLibrary().size()", "library"),
         (".getBattlefield().size()", "battlefield"),
         (".getLandsPlayed()", "landsPlayed"),
+        (".getManaPool().count()", "manaPool"),
     ] {
-        if let Some(prefix) = t.strip_suffix(suffix)
-            && let Some(seat) = ExecSeat::parse(prefix.trim())
-        {
-            return Some((seat, stat));
+        if let Some(prefix) = t.strip_suffix(suffix) {
+            let p_trim = prefix.trim();
+            if let Some(seat) = ExecSeat::parse(p_trim) {
+                return Some((seat, stat));
+            }
+            if let Some(inner) = p_trim
+                .strip_prefix("currentGame.getPlayer(")
+                .and_then(|s| s.strip_suffix(".getId())"))
+                && let Some(seat) = ExecSeat::parse(inner.trim())
+            {
+                return Some((seat, stat));
+            }
         }
     }
     None
@@ -7494,7 +7503,8 @@ fn parse_method_to_ir(
                 } else if let (Some(e), Some(a)) = (
                     eval_pure_int_call(exp_arg, &string_vars)
                         .or_else(|| eval_int_expr(exp_arg, &int_vars)),
-                    eval_pure_int_call(act_arg, &string_vars),
+                    eval_pure_int_call(act_arg, &string_vars)
+                        .or_else(|| eval_int_expr(act_arg, &int_vars)),
                 ) {
                     if e != a {
                         ops.push(LiveExecIrOp::AssertFail {
@@ -7504,7 +7514,8 @@ fn parse_method_to_ir(
                 } else if let (Some(e), Some(a)) = (
                     resolve_arg_str(exp_arg, &string_vars)
                         .or_else(|| eval_pure_str_call(exp_arg, &string_vars, &int_vars)),
-                    eval_pure_str_call(act_arg, &string_vars, &int_vars),
+                    resolve_arg_str(act_arg, &string_vars)
+                        .or_else(|| eval_pure_str_call(act_arg, &string_vars, &int_vars)),
                 ) {
                     if e != a {
                         ops.push(LiveExecIrOp::AssertFail {
@@ -8877,6 +8888,89 @@ pub fn execute_single_java_test_with_hydration(
                     && turn_snapshots.last().is_none_or(|(t, _)| *t != *turn)
                 {
                     turn_snapshots.push((*turn, state.clone()));
+                }
+                let norm_raw_cast = strip_card_tag(card_name).trim().to_ascii_lowercase();
+                let face_down_base = norm_raw_cast
+                    .strip_suffix(" using morph")
+                    .or_else(|| norm_raw_cast.strip_suffix(" using disguise"));
+                if let Some(base_nm) = face_down_base
+                    && lookup_card_hydrated(base_nm, hydration).is_some()
+                {
+                    let controller = player.to_player_id();
+                    let hand_id = zone_key(ZoneKind::Hand, Some(controller));
+                    let from_hand = state.zones.get(&hand_id).and_then(|z| {
+                        z.objects().iter().copied().find(|id| {
+                            obj_names
+                                .get(id)
+                                .is_some_and(|n| card_name_matches_filter(n, base_nm))
+                        })
+                    });
+                    if let Some(cid) = from_hand {
+                        let pool_m = mana_pool.get(&controller).copied().unwrap_or(0);
+                        let land_m: u32 = state
+                            .permanents
+                            .values()
+                            .filter(|p| {
+                                p.controller == controller && p.tapped_state == TapState::Untapped
+                            })
+                            .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
+                            .sum();
+                        if pool_m.saturating_add(land_m) >= 3 {
+                            let use_pool = pool_m.min(3);
+                            if use_pool > 0 {
+                                let _ = mana_pool.insert(controller, pool_m - use_pool);
+                            }
+                            let mut rem = 3 - use_pool;
+                            let tap_ids: Vec<ObjectId> = state
+                                .permanents
+                                .values()
+                                .filter(|p| {
+                                    p.controller == controller
+                                        && p.tapped_state == TapState::Untapped
+                                        && hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                                            > 0
+                                })
+                                .map(|p| p.object_id)
+                                .collect();
+                            for tid in tap_ids {
+                                if rem == 0 {
+                                    break;
+                                }
+                                let prod = state.permanents.get(&tid).map_or(0, |p| {
+                                    hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                                });
+                                if let Some(tp) = state.permanents.get_mut(&tid) {
+                                    tp.tapped_state = TapState::Tapped;
+                                    rem = rem.saturating_sub(prod);
+                                }
+                            }
+                            if let Some(h) = state.zones.get_mut(&hand_id) {
+                                let _ = h.remove(cid);
+                            }
+                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller))
+                                .push_top(cid);
+                            let _ = obj_names.insert(cid, "Face Down Creature".to_owned());
+                            let _ = state.permanents.insert(
+                                cid,
+                                PermanentState {
+                                    object_id: cid,
+                                    card_def_id: CardDefId::new("Face Down Creature"),
+                                    controller,
+                                    owner: controller,
+                                    tapped_state: TapState::Untapped,
+                                    counters: BTreeMap::new(),
+                                    power: 2,
+                                    toughness: 2,
+                                    marked_damage: 0,
+                                    is_creature: true,
+                                },
+                            );
+                            let _ = obj_keywords.insert(cid, BTreeSet::new());
+                            let _ = obj_keyword_names.insert(cid, BTreeSet::new());
+                            ops_executed += 1;
+                            continue;
+                        }
+                    }
                 }
                 let Some(spec) = lookup_card_hydrated(card_name, hydration) else {
                     let norm_base = strip_card_tag(card_name).trim().to_ascii_lowercase();
@@ -10583,12 +10677,117 @@ pub fn execute_single_java_test_with_hydration(
                 ..
             } => {
                 let pid = player.to_player_id();
-                let card_query = ability_text
+                if let Some(land_q) = ability_text.strip_prefix("Play ") {
+                    let norm_l = land_q.trim().to_ascii_lowercase();
+                    let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+                    let in_hand_land = state.zones.get(&hand_id).is_some_and(|z| {
+                        z.objects().iter().any(|oid| {
+                            obj_names.get(oid).is_some_and(|nm| {
+                                card_name_matches_filter(nm, &norm_l)
+                                    && lookup_card_hydrated(nm, hydration)
+                                        .is_some_and(|sp| sp.card_types.contains(&CardType::Land))
+                            })
+                        })
+                    });
+                    let cur_turn = u32::try_from(current_turn_num.max(1)).unwrap_or(1);
+                    let can_play_land =
+                        in_hand_land && !lands_played_turn.contains(&(pid, cur_turn));
+                    ops_executed += 1;
+                    assertions_checked += 1;
+                    if can_play_land != *expected && first_mismatch.is_none() {
+                        first_mismatch = Some(LiveExecMismatch {
+                            test_id: test_id.to_owned(),
+                            kind: "checkPlayableAbility".to_owned(),
+                            expected: expected.to_string(),
+                            actual: can_play_land.to_string(),
+                        });
+                    }
+                    continue;
+                }
+                let card_query_raw = ability_text
                     .strip_prefix("Cast ")
                     .unwrap_or(ability_text)
                     .trim();
+                let hand_id = zone_key(ZoneKind::Hand, Some(pid));
+                // Resolve unique prefix match in hand (e.g. "Lightning" -> "Lightning Bolt").
+                let resolved_query: String = if card_mana_value(card_query_raw)
+                    .or_else(|| {
+                        lookup_card_hydrated(card_query_raw, hydration).map(|s| s.mana_value)
+                    })
+                    .is_some()
+                {
+                    card_query_raw.to_owned()
+                } else {
+                    let lo_q = card_query_raw.to_ascii_lowercase();
+                    let matches: Vec<String> = state
+                        .zones
+                        .get(&hand_id)
+                        .into_iter()
+                        .flat_map(|z| z.objects().iter())
+                        .filter_map(|oid| obj_names.get(oid))
+                        .filter(|nm| {
+                            !lo_q.is_empty()
+                                && strip_card_tag(nm)
+                                    .trim()
+                                    .to_ascii_lowercase()
+                                    .starts_with(&lo_q)
+                        })
+                        .cloned()
+                        .collect();
+                    if let Some(first_nm) = matches.first()
+                        && matches.iter().all(|m| m.eq_ignore_ascii_case(first_nm))
+                    {
+                        first_nm.clone()
+                    } else {
+                        card_query_raw.to_owned()
+                    }
+                };
+                let card_query = resolved_query.as_str();
+                // Parse leading mana-pip cost for activated ability checks like "{3}, {T}: draw".
+                let leading_ab_cost = if card_query.starts_with('{') && card_query.contains(':') {
+                    let head = card_query.split(':').next().unwrap_or("");
+                    let mut sum = 0u32;
+                    let mut saw_pip = false;
+                    let mut rest = head;
+                    while let Some(open) = rest.find('{') {
+                        let after = &rest[open + 1..];
+                        let Some(close) = after.find('}') else {
+                            break;
+                        };
+                        let tok = &after[..close];
+                        if let Ok(n) = tok.parse::<u32>() {
+                            sum = sum.saturating_add(n);
+                            saw_pip = true;
+                        } else if matches!(
+                            tok,
+                            "W" | "U"
+                                | "B"
+                                | "R"
+                                | "G"
+                                | "C"
+                                | "S"
+                                | "w"
+                                | "u"
+                                | "b"
+                                | "r"
+                                | "g"
+                                | "c"
+                                | "s"
+                        ) {
+                            sum = sum.saturating_add(1);
+                            saw_pip = true;
+                        } else if tok == "X" || tok == "x" {
+                            saw_pip = true;
+                        }
+                        rest = &after[close + 1..];
+                    }
+                    saw_pip.then_some(sum)
+                } else {
+                    None
+                };
                 let Some(mv) = card_mana_value(card_query)
                     .or_else(|| lookup_card_hydrated(card_query, hydration).map(|s| s.mana_value))
+                    .or(leading_ab_cost)
                 else {
                     return unsupported_result(
                         file_label,
@@ -10602,7 +10801,6 @@ pub fn execute_single_java_test_with_hydration(
                 };
                 ops_executed += 1;
                 assertions_checked += 1;
-                let hand_id = zone_key(ZoneKind::Hand, Some(pid));
                 let norm = strip_cast_mode_suffix(card_query).to_ascii_lowercase();
                 let in_hand = state.zones.get(&hand_id).is_some_and(|z| {
                     z.objects().iter().any(|oid| {
@@ -10651,7 +10849,31 @@ pub fn execute_single_java_test_with_hydration(
                     0
                 };
                 let eff_mv = mv.saturating_sub(discount);
-                let actual = in_hand && avail_mana >= eff_mv;
+                let ab_has_source = if leading_ab_cost.is_some() {
+                    let lo_ab = card_query.to_ascii_lowercase();
+                    let needs_tap = lo_ab.contains("{t}");
+                    let effect_tail = lo_ab
+                        .split_once(':')
+                        .map(|(_, rhs)| rhs.trim())
+                        .unwrap_or("")
+                        .trim_end_matches('.');
+                    state.permanents.values().any(|p| {
+                        p.controller == pid
+                            && (!needs_tap || p.tapped_state == TapState::Untapped)
+                            && (effect_tail.is_empty()
+                                || lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.oracle_text.to_ascii_lowercase().contains(effect_tail)
+                                    }))
+                    })
+                } else {
+                    false
+                };
+                let actual = if leading_ab_cost.is_some() {
+                    ab_has_source && avail_mana >= eff_mv
+                } else {
+                    in_hand && avail_mana >= eff_mv
+                };
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -11395,6 +11617,70 @@ pub fn execute_single_java_test_with_hydration(
                 let raw_norm_ab = ability_text.to_ascii_lowercase().replace("&mdash;", "-");
                 let (norm_ab_str, ab_alias) = strip_leading_alias_prefix(&raw_norm_ab);
                 let norm_ab = norm_ab_str.to_owned();
+                // Handle CR 605 mana abilities (`{T}: Add {R}`, `{T}: Add {G}`, `{T}: Add {C}`, etc.).
+                if norm_ab.starts_with("{t}: add") {
+                    let want_unit = if norm_ab.contains("{w}") {
+                        Some(ManaUnit::Colored(Color::White))
+                    } else if norm_ab.contains("{u}") {
+                        Some(ManaUnit::Colored(Color::Blue))
+                    } else if norm_ab.contains("{b}") {
+                        Some(ManaUnit::Colored(Color::Black))
+                    } else if norm_ab.contains("{r}") {
+                        Some(ManaUnit::Colored(Color::Red))
+                    } else if norm_ab.contains("{g}") {
+                        Some(ManaUnit::Colored(Color::Green))
+                    } else if norm_ab.contains("{c}") {
+                        Some(ManaUnit::Colorless)
+                    } else {
+                        None
+                    };
+                    let src_id = state.permanents.values().find_map(|p| {
+                        if p.controller != pid || p.tapped_state != TapState::Untapped {
+                            return None;
+                        }
+                        let prod = hydrated_mana_produced(p.card_def_id.as_str(), hydration);
+                        if prod == 0 {
+                            return None;
+                        }
+                        let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+                        let or_lo = sp.oracle_text.to_ascii_lowercase();
+                        let ok = match want_unit {
+                            Some(ManaUnit::Colored(Color::White)) => {
+                                or_lo.contains("{w}") || sp.produced_colors.contains(&Color::White)
+                            }
+                            Some(ManaUnit::Colored(Color::Blue)) => {
+                                or_lo.contains("{u}") || sp.produced_colors.contains(&Color::Blue)
+                            }
+                            Some(ManaUnit::Colored(Color::Black)) => {
+                                or_lo.contains("{b}") || sp.produced_colors.contains(&Color::Black)
+                            }
+                            Some(ManaUnit::Colored(Color::Red)) => {
+                                or_lo.contains("{r}") || sp.produced_colors.contains(&Color::Red)
+                            }
+                            Some(ManaUnit::Colored(Color::Green)) => {
+                                or_lo.contains("{g}") || sp.produced_colors.contains(&Color::Green)
+                            }
+                            Some(ManaUnit::Colorless) => {
+                                or_lo.contains("{c}") || sp.produced_colors.is_empty()
+                            }
+                            None => true,
+                        };
+                        ok.then_some((p.object_id, prod))
+                    });
+                    if let Some((sid, prod)) = src_id {
+                        if let Some(sp) = state.permanents.get_mut(&sid) {
+                            sp.tapped_state = TapState::Tapped;
+                        }
+                        let entry = mana_pool.entry(pid).or_insert(0);
+                        *entry = entry.saturating_add(prod);
+                        if let Some(ps) = state.players.get_mut(&pid) {
+                            ps.mana_pool
+                                .add(want_unit.unwrap_or(ManaUnit::Colorless), prod);
+                        }
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
                 // Handle Wand of the Worldsoul (`{T}: The next spell you cast this turn has convoke.`).
                 if norm_ab.starts_with("{t}: the next spell you cast")
                     && let Some(w_id) = find_perm_by_name(&state, pid, "Wand of the Worldsoul")
@@ -13628,6 +13914,23 @@ pub fn execute_single_java_test_with_hydration(
                 if let Some(draw_n) = parse_draw_count(&norm_ab)
                     && norm_ab.contains(':')
                 {
+                    if norm_ab.contains("{t}")
+                        && let Some(sid) = state
+                            .permanents
+                            .values()
+                            .find(|p| {
+                                p.controller == pid
+                                    && p.tapped_state == TapState::Untapped
+                                    && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                        .is_some_and(|sp| {
+                                            sp.oracle_text.to_ascii_lowercase().contains("draw")
+                                        })
+                            })
+                            .map(|p| p.object_id)
+                        && let Some(sp) = state.permanents.get_mut(&sid)
+                    {
+                        sp.tapped_state = TapState::Tapped;
+                    }
                     let lib_id = zone_key(ZoneKind::Library, Some(pid));
                     for _ in 0..draw_n {
                         if let Some(drawn) =
@@ -13644,6 +13947,88 @@ pub fn execute_single_java_test_with_hydration(
                     && let Some(ps) = state.players.get_mut(&pid)
                 {
                     ps.life = ps.life.saturating_add(gain);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Generic CR 119 tap-ping (`{T}: {this} deals N damage`) & CR 121 tap-draw (`{T}: draw`).
+                if norm_ab.starts_with("{t}")
+                    && norm_ab.contains("deals")
+                    && norm_ab.contains("damage")
+                    && let Some(dmg) = parse_ping_damage(&norm_ab)
+                {
+                    let src_id = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        let lo = sp.oracle_text.to_ascii_lowercase();
+                                        lo.contains("deals") && lo.contains("damage")
+                                    })
+                        })
+                        .map(|p| p.object_id);
+                    if let Some(sid) = src_id {
+                        if let Some(tname) = target_card.as_deref()
+                            && let Some(tid) = find_perm_by_alias_or_name(
+                                &state,
+                                None,
+                                tname.split('^').next().unwrap_or(tname).trim(),
+                            )
+                            && let Some(tp) = state.permanents.get_mut(&tid)
+                        {
+                            tp.marked_damage = tp.marked_damage.saturating_add(dmg);
+                            if let Some(sp) = state.permanents.get_mut(&sid) {
+                                sp.tapped_state = TapState::Tapped;
+                            }
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            ops_executed += 1;
+                            continue;
+                        } else if let Some(tpid) = target_player
+                            .map(ExecSeat::to_player_id)
+                            .or_else(|| Some(default_opponent(&players, pid)))
+                            && let Some(ps) = state.players.get_mut(&tpid)
+                        {
+                            ps.life = ps
+                                .life
+                                .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                            if let Some(sp) = state.permanents.get_mut(&sid) {
+                                sp.tapped_state = TapState::Tapped;
+                            }
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            ops_executed += 1;
+                            continue;
+                        }
+                    }
+                }
+                if norm_ab.starts_with("{t}: draw")
+                    && let Some(sid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && p.tapped_state == TapState::Untapped
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.oracle_text.to_ascii_lowercase().contains("draw")
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                {
+                    if let Some(sp) = state.permanents.get_mut(&sid) {
+                        sp.tapped_state = TapState::Tapped;
+                    }
+                    let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                    if let Some(drawn) =
+                        state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                    {
+                        ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                    }
                     ops_executed += 1;
                     continue;
                 }
@@ -13755,6 +14140,89 @@ pub fn execute_single_java_test_with_hydration(
                         ops_executed,
                     );
                 };
+                let norm_raw_cast = strip_card_tag(card_name).trim().to_ascii_lowercase();
+                let face_down_base = norm_raw_cast
+                    .strip_suffix(" using morph")
+                    .or_else(|| norm_raw_cast.strip_suffix(" using disguise"));
+                if let Some(base_nm) = face_down_base
+                    && lookup_card_hydrated(base_nm, hydration).is_some()
+                {
+                    let controller = player.to_player_id();
+                    let hand_id = zone_key(ZoneKind::Hand, Some(controller));
+                    let from_hand = state.zones.get(&hand_id).and_then(|z| {
+                        z.objects().iter().copied().find(|id| {
+                            obj_names
+                                .get(id)
+                                .is_some_and(|n| card_name_matches_filter(n, base_nm))
+                        })
+                    });
+                    if let Some(cid) = from_hand {
+                        let pool_m = mana_pool.get(&controller).copied().unwrap_or(0);
+                        let land_m: u32 = state
+                            .permanents
+                            .values()
+                            .filter(|p| {
+                                p.controller == controller && p.tapped_state == TapState::Untapped
+                            })
+                            .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
+                            .sum();
+                        if pool_m.saturating_add(land_m) >= 3 {
+                            let use_pool = pool_m.min(3);
+                            if use_pool > 0 {
+                                let _ = mana_pool.insert(controller, pool_m - use_pool);
+                            }
+                            let mut rem = 3 - use_pool;
+                            let tap_ids: Vec<ObjectId> = state
+                                .permanents
+                                .values()
+                                .filter(|p| {
+                                    p.controller == controller
+                                        && p.tapped_state == TapState::Untapped
+                                        && hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                                            > 0
+                                })
+                                .map(|p| p.object_id)
+                                .collect();
+                            for tid in tap_ids {
+                                if rem == 0 {
+                                    break;
+                                }
+                                let prod = state.permanents.get(&tid).map_or(0, |p| {
+                                    hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                                });
+                                if let Some(tp) = state.permanents.get_mut(&tid) {
+                                    tp.tapped_state = TapState::Tapped;
+                                    rem = rem.saturating_sub(prod);
+                                }
+                            }
+                            if let Some(h) = state.zones.get_mut(&hand_id) {
+                                let _ = h.remove(cid);
+                            }
+                            ensure_zone(&mut state, ZoneKind::Battlefield, Some(controller))
+                                .push_top(cid);
+                            let _ = obj_names.insert(cid, "Face Down Creature".to_owned());
+                            let _ = state.permanents.insert(
+                                cid,
+                                PermanentState {
+                                    object_id: cid,
+                                    card_def_id: CardDefId::new("Face Down Creature"),
+                                    controller,
+                                    owner: controller,
+                                    tapped_state: TapState::Untapped,
+                                    counters: BTreeMap::new(),
+                                    power: 2,
+                                    toughness: 2,
+                                    marked_damage: 0,
+                                    is_creature: true,
+                                },
+                            );
+                            let _ = obj_keywords.insert(cid, BTreeSet::new());
+                            let _ = obj_keyword_names.insert(cid, BTreeSet::new());
+                            ops_executed += 1;
+                            continue;
+                        }
+                    }
+                }
                 let Some(spec) = lookup_card_hydrated(card_name, hydration) else {
                     return unsupported_result(
                         file_label,
@@ -14151,6 +14619,9 @@ pub fn execute_single_java_test_with_hydration(
                         None,
                     ))
                     .unwrap_or(0),
+                    "manaPool" => {
+                        i32::try_from(mana_pool.get(&pid).copied().unwrap_or(0)).unwrap_or(0)
+                    }
                     "landsPlayed" => i32::try_from(
                         lands_played_turn
                             .iter()
@@ -14222,6 +14693,9 @@ pub fn execute_single_java_test_with_hydration(
                         None,
                     ))
                     .unwrap_or(0),
+                    "manaPool" => {
+                        i32::try_from(mana_pool.get(&pid).copied().unwrap_or(0)).unwrap_or(0)
+                    }
                     "landsPlayed" => i32::try_from(
                         lands_played_turn
                             .iter()
