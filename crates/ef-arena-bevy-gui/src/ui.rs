@@ -5675,14 +5675,34 @@ fn spawn_live_tabletop(
                                     } else {
                                         COLOR_GOLD
                                     };
-                                    spawn_compact_pill_padded(
-                                        meta,
-                                        format!("Cmdr (+{})", cmdr.commander_tax),
-                                        ArenaButtonAction::CastCommander(cmdr.object_id),
-                                        border,
-                                        COLOR_CARD,
-                                        9.0,
-                                        (4.0, 2.0),
+                                    meta.spawn(Node {
+                                        flex_direction: FlexDirection::Row,
+                                        flex_wrap: FlexWrap::Wrap,
+                                        column_gap: Val::Px(4.0),
+                                        row_gap: Val::Px(2.0),
+                                        ..Default::default()
+                                    })
+                                    .with_children(
+                                        |cmdr_row| {
+                                            spawn_compact_pill_padded(
+                                                cmdr_row,
+                                                format!("Cmdr (+{})", cmdr.commander_tax),
+                                                ArenaButtonAction::CastCommander(cmdr.object_id),
+                                                border,
+                                                COLOR_CARD,
+                                                9.0,
+                                                (4.0, 2.0),
+                                            );
+                                            spawn_compact_pill_padded(
+                                                cmdr_row,
+                                                "Inspect",
+                                                ArenaButtonAction::InspectCard(cmdr.object_id),
+                                                COLOR_BORDER_MUTED,
+                                                COLOR_CARD,
+                                                9.0,
+                                                (4.0, 2.0),
+                                            );
+                                        },
                                     );
                                 }
                             });
@@ -5749,7 +5769,16 @@ fn spawn_live_tabletop(
                     },
                 ))
                 .with_children(|hand| {
-                    for (idx, card) in lp.hand.iter().take(10).enumerate() {
+                    let mut display_hand: Vec<&GuiCardView> = lp.hand.iter().collect();
+                    if display_hand.len() > 10 {
+                        // Keep playable lands and castable spells clickable inside the 10-card fan window.
+                        display_hand.sort_by_key(|c| match c.legality {
+                            LegalityStatus::Playable => 0_u8,
+                            LegalityStatus::PlayableWithMana => 1_u8,
+                            _ => 2_u8,
+                        });
+                    }
+                    for (idx, card) in display_hand.into_iter().take(10).enumerate() {
                         let is_hovered = hub.hovered_hand_card_id == Some(card.object_id);
                         spawn_hand_card(hand, card, is_hovered, hand_layout, idx);
                     }
