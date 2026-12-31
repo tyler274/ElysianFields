@@ -7979,6 +7979,16 @@ pub fn execute_single_java_test_with_hydration(
                     .into_iter()
                     .find(|tok| norm.contains(tok))
                     .and_then(parse_mana_unit_token);
+                let is_filter_mana = norm.contains("{w/u}")
+                    || norm.contains("{u/b}")
+                    || norm.contains("{b/r}")
+                    || norm.contains("{r/g}")
+                    || norm.contains("{g/w}")
+                    || norm.contains("{w/b}")
+                    || norm.contains("{u/r}")
+                    || norm.contains("{b/g}")
+                    || norm.contains("{r/w}")
+                    || norm.contains("{g/u}");
                 let requested_color = match explicit_unit {
                     Some(ManaUnit::Colored(c)) => Some(c),
                     _ => None,
@@ -8014,6 +8024,7 @@ pub fn execute_single_java_test_with_hydration(
                                 || norm.contains("add")
                                 || is_exhaust
                                 || is_exert
+                                || is_filter_mana
                                 || is_sacrifice_mana
                                 || generic_tap_cost > 0)
                                 && h_mana
@@ -9134,6 +9145,80 @@ pub fn execute_single_java_test_with_hydration(
                                 .or_else(|| find_perm_by_name(&state, pid, clean))
                         {
                             move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                        }
+                    }
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Handle generic `{2}, Sacrifice` (e.g., Clue token draw) and `{2}, {T}, Sacrifice` draw/search.
+                if (norm_ab.starts_with("{2}, sacrifice")
+                    || norm_ab.starts_with("{2}, {t}, sacrifice"))
+                    && let Some(sac_id) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            if p.controller != pid {
+                                return false;
+                            }
+                            let nm_lo = p.card_def_id.as_str().to_ascii_lowercase();
+                            let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration);
+                            let or_lo = sp
+                                .as_deref()
+                                .map(|s| s.oracle_text.to_ascii_lowercase())
+                                .unwrap_or_default();
+                            (norm_ab.contains("clue") && nm_lo.contains("clue"))
+                                || or_lo.contains("sacrifice")
+                        })
+                        .map(|p| p.object_id)
+                {
+                    let tap_lands: Vec<ObjectId> = state
+                        .permanents
+                        .values()
+                        .filter(|p| {
+                            p.controller == pid
+                                && p.object_id != sac_id
+                                && p.tapped_state == TapState::Untapped
+                                && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                        })
+                        .take(2)
+                        .map(|p| p.object_id)
+                        .collect();
+                    for lid in tap_lands {
+                        if let Some(l) = state.permanents.get_mut(&lid) {
+                            l.tapped_state = TapState::Tapped;
+                        }
+                    }
+                    let sac_oracle = state
+                        .permanents
+                        .get(&sac_id)
+                        .and_then(|p| lookup_card_hydrated(p.card_def_id.as_str(), hydration))
+                        .map(|sp| sp.oracle_text.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let is_clue = state.permanents.get(&sac_id).is_some_and(|p| {
+                        p.card_def_id.as_str().to_ascii_lowercase().contains("clue")
+                    });
+                    move_perm_to_zone(&mut state, sac_id, ZoneKind::Graveyard, None);
+                    if is_clue
+                        || sac_oracle.contains("draw two cards")
+                        || norm_ab.contains("draw two cards")
+                        || sac_oracle.contains("draw a card")
+                        || norm_ab.contains("draw a card")
+                    {
+                        let count = if sac_oracle.contains("draw two cards")
+                            || norm_ab.contains("draw two cards")
+                        {
+                            2
+                        } else {
+                            1
+                        };
+                        let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                        for _ in 0..count {
+                            if let Some(drawn) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                            }
                         }
                     }
                     cleanup_detached_auras(&mut state, &mut aura_hosts);
