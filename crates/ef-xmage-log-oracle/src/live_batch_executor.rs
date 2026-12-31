@@ -3806,6 +3806,8 @@ fn parse_ability_assert_key(raw: &str) -> Option<String> {
         "ShroudAbility" => Some("shroud".to_owned()),
         "RiotAbility" => Some("riot".to_owned()),
         "IntimidateAbility" => Some("intimidate".to_owned()),
+        "FearAbility" => Some("fear".to_owned()),
+        "InfectAbility" => Some("infect".to_owned()),
         "SwampwalkAbility" => Some("swampwalk".to_owned()),
         "IslandwalkAbility" => Some("islandwalk".to_owned()),
         "ForestwalkAbility" => Some("forestwalk".to_owned()),
@@ -9414,6 +9416,110 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         ps.life = ps.life.saturating_add(gain);
                     }
+                    if norm_or.contains("creatures you control get +") {
+                        let rest = norm_or
+                            .split("creatures you control get +")
+                            .nth(1)
+                            .unwrap_or("");
+                        let mut parts = rest.split('/');
+                        if let (Some(ps), Some(ts)) = (parts.next(), parts.next()) {
+                            let dp = ps
+                                .chars()
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<i32>()
+                                .ok();
+                            let dt = ts
+                                .chars()
+                                .skip_while(|c| *c == '+')
+                                .take_while(char::is_ascii_digit)
+                                .collect::<String>()
+                                .parse::<i32>()
+                                .ok();
+                            if let (Some(dp), Some(dt)) = (dp, dt) {
+                                let team: Vec<ObjectId> = state
+                                    .permanents
+                                    .values()
+                                    .filter(|p| p.controller == controller && p.is_creature)
+                                    .map(|p| p.object_id)
+                                    .collect();
+                                for cid in team {
+                                    if let Some(cp) = state.permanents.get_mut(&cid) {
+                                        cp.power = cp.power.saturating_add(dp);
+                                        cp.toughness = cp.toughness.saturating_add(dt);
+                                    }
+                                    if norm_or.contains("gain trample") {
+                                        let _ = obj_keywords
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert(KeywordAbility::Trample);
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("trample".to_owned());
+                                    }
+                                    if norm_or.contains("and infect")
+                                        || norm_or.contains("gain infect")
+                                    {
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("infect".to_owned());
+                                    }
+                                    if norm_or.contains("gain flying") {
+                                        let _ = obj_keywords
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert(KeywordAbility::Flying);
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("flying".to_owned());
+                                    }
+                                    if norm_or.contains("gain haste") {
+                                        let _ = obj_keywords
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert(KeywordAbility::Haste);
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("haste".to_owned());
+                                    }
+                                    if norm_or.contains("gain vigilance") {
+                                        let _ = obj_keywords
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert(KeywordAbility::Vigilance);
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("vigilance".to_owned());
+                                    }
+                                    if norm_or.contains("gain lifelink") {
+                                        let _ = obj_keywords
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert(KeywordAbility::Lifelink);
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("lifelink".to_owned());
+                                    }
+                                    if norm_or.contains("gain deathtouch") {
+                                        let _ = obj_keywords
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert(KeywordAbility::Deathtouch);
+                                        let _ = obj_keyword_names
+                                            .entry(cid)
+                                            .or_default()
+                                            .insert("deathtouch".to_owned());
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let Some(mill_n) = parse_mill_count(&norm_or) {
                         let lib_id = zone_key(ZoneKind::Library, Some(opp));
                         for _ in 0..mill_n {
@@ -9812,6 +9918,29 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        if norm_or.contains("creatures you control gain trample and get +x/+x") {
+                            let team: Vec<ObjectId> = state
+                                .permanents
+                                .values()
+                                .filter(|p| p.controller == controller && p.is_creature)
+                                .map(|p| p.object_id)
+                                .collect();
+                            let boost = i32::try_from(team.len()).unwrap_or(i32::MAX);
+                            for cid in team {
+                                if let Some(cp) = state.permanents.get_mut(&cid) {
+                                    cp.power = cp.power.saturating_add(boost);
+                                    cp.toughness = cp.toughness.saturating_add(boost);
+                                }
+                                let _ = obj_keywords
+                                    .entry(cid)
+                                    .or_default()
+                                    .insert(KeywordAbility::Trample);
+                                let _ = obj_keyword_names
+                                    .entry(cid)
+                                    .or_default()
+                                    .insert("trample".to_owned());
+                            }
+                        }
                         if norm_or.contains("pay {e}{e}")
                             && norm_or.contains("return it to its owner's hand")
                         {
