@@ -197,10 +197,11 @@ pub use modal_parity_panels::{
     ModalParityAction, ModalParityHeaderMarker, ModalParityModesPanelMarker, ModalParityPlugin,
     ModalParityPoliticsPanelMarker, ModalParityRedactedBadgeMarker, ModalParityReplayPanelMarker,
     ModalParityRootMarker, ModalParitySpoilerBadgeMarker, ModalParityStarterProtectionBadgeMarker,
-    ModalParityTab, ModesModalState, POLITICS_SEAT_COUNT, PoliticsModalState, REPLAY_MAX_TURN,
-    REPLAY_MIN_TURN, ReplayModalState, ReplayPlaybackSpeed, SPEED_OF_SOUND_MPS,
-    STORY_CHAPTER_COUNT, WeatherWetnessTier, apply_modal_parity_actions, spawn_modal_parity_panel,
-    spawn_open_modal_parity_panel, thunder_delay_ms_pure,
+    ModalParityTab, ModesModalState, POLITICS_SEAT_COUNT, PoliticsDealRecord, PoliticsDealStatus,
+    PoliticsModalState, REPLAY_MAX_TURN, REPLAY_MIN_TURN, ReplayModalState, ReplayPlaybackSpeed,
+    SPEED_OF_SOUND_MPS, STORY_CHAPTER_COUNT, TcpPoliticsAction, WeatherWetnessTier,
+    apply_modal_parity_actions, spawn_modal_parity_panel, spawn_open_modal_parity_panel,
+    thunder_delay_ms_pure,
 };
 pub use odds_persona_hud::{
     BanterHistoryBadgeMarker, BanterStripToggleButtonMarker, BanterToastEntry,

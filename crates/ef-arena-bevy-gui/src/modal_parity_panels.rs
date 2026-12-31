@@ -24,12 +24,13 @@ use bevy::ui::{
     Node, Overflow, PositionType, Pressed, UiRect, Val, ZIndex,
 };
 use ef_arena_gui_state::ArenaScreen;
+use serde::{Deserialize, Serialize};
 
 use crate::plugin::ArenaGuiSessionResource;
 
 use crate::ui::{
-    COLOR_AMBER, COLOR_BORDER_MUTED, COLOR_CARD, COLOR_EMERALD, COLOR_GLASS_DRAWER, COLOR_GOLD,
-    COLOR_PANEL_ALT, COLOR_SAPPHIRE, COLOR_TEXT, COLOR_TEXT_MUTED, spawn_label,
+    COLOR_AMBER, COLOR_BORDER_MUTED, COLOR_CARD, COLOR_CRIMSON, COLOR_EMERALD, COLOR_GLASS_DRAWER,
+    COLOR_GOLD, COLOR_PANEL_ALT, COLOR_SAPPHIRE, COLOR_TEXT, COLOR_TEXT_MUTED, spawn_label,
 };
 
 /// Canonical speed of sound denominator (m/s) used for thunder acoustic delay math.
@@ -237,6 +238,80 @@ impl ModesModalState {
     }
 }
 
+/// Typed Politics action payload relayed over `WireMessage::PoliticsAction`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TcpPoliticsAction {
+    /// Propose a table deal (such as a non-aggression truce) to `target_seat`.
+    ProposeDeal {
+        /// Monotonic deal identifier unique within the pod.
+        deal_id: u32,
+        /// Target seat index (`0..4`).
+        target_seat: u8,
+        /// Short pure-ASCII deal description.
+        summary: String,
+        /// Proposed duration in turns (`1..=9`).
+        turns: u8,
+    },
+    /// Respond to a pending incoming deal addressed to the authenticated sender.
+    RespondDeal {
+        /// Deal identifier being accepted or rejected.
+        deal_id: u32,
+        /// `true` to accept and activate the truce; `false` to reject.
+        accepted: bool,
+    },
+    /// Toggle the `Goaded` combat restriction flag on `target_seat`.
+    ToggleGoad {
+        /// Target seat index (`0..4`).
+        target_seat: u8,
+    },
+    /// Transfer the exclusive Monarch crown to `target_seat`.
+    TransferCrown {
+        /// Target seat index (`0..4`).
+        target_seat: u8,
+    },
+}
+
+/// Resolution status for a Politics table deal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoliticsDealStatus {
+    /// Proposed and awaiting target seat response.
+    Pending,
+    /// Accepted by the target seat.
+    Accepted,
+    /// Rejected by the target seat.
+    Rejected,
+}
+
+impl PoliticsDealStatus {
+    /// Pure-ASCII status label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "Pending",
+            Self::Accepted => "Accepted",
+            Self::Rejected => "Rejected",
+        }
+    }
+}
+
+/// Single replicated Politics table deal record stored in [`PoliticsModalState`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoliticsDealRecord {
+    /// Unique deal identifier.
+    pub deal_id: u32,
+    /// Server-authenticated proposing seat index (`0..4`).
+    pub from_seat: u8,
+    /// Recipient seat index (`0..4`) authorized to Accept/Reject.
+    pub target_seat: u8,
+    /// Short pure-ASCII summary string.
+    pub summary: String,
+    /// Duration in turns (`1..=9`).
+    pub turns: u8,
+    /// Current negotiation status.
+    pub status: PoliticsDealStatus,
+}
+
 /// Deterministic 4-seat Politics parity state (`Truce/Goad/Monarch/Ante` modal).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoliticsModalState {
@@ -248,6 +323,16 @@ pub struct PoliticsModalState {
     pub monarch_holder: Option<u8>,
     /// Whether optional Ante escrow wagering is toggled on.
     pub ante_escrow_enabled: bool,
+    /// Active and historical table deals replicated across seats.
+    pub deals: Vec<PoliticsDealRecord>,
+    /// Next deal ID assigned when proposing a deal.
+    pub next_deal_id: u32,
+    /// Local viewer seat index (`0..4`) controlling Accept/Reject button visibility.
+    pub local_seat: u8,
+    /// When `true`, networked Politics actions queue in `pending_outbound` for TCP relay.
+    pub tcp_relay_active: bool,
+    /// Outbound TCP Politics actions drained by the Bevy TCP sync system.
+    pub pending_outbound: Vec<TcpPoliticsAction>,
 }
 
 impl Default for PoliticsModalState {
@@ -257,6 +342,11 @@ impl Default for PoliticsModalState {
             goaded_seats: [false; POLITICS_SEAT_COUNT],
             monarch_holder: None,
             ante_escrow_enabled: false,
+            deals: Vec::new(),
+            next_deal_id: 1,
+            local_seat: 0,
+            tcp_relay_active: false,
+            pending_outbound: Vec::new(),
         }
     }
 }
@@ -309,6 +399,83 @@ impl PoliticsModalState {
     #[must_use]
     pub const fn can_wager_card(&self, is_starter_deck_card: bool) -> bool {
         self.ante_escrow_enabled && !is_starter_deck_card
+    }
+
+    /// Returns all pending incoming deals addressed to `seat`.
+    #[must_use]
+    pub fn pending_deals_for(&self, seat: u8) -> Vec<&PoliticsDealRecord> {
+        self.deals
+            .iter()
+            .filter(|d| d.status == PoliticsDealStatus::Pending && d.target_seat == seat)
+            .collect()
+    }
+
+    /// Applies an authenticated [`TcpPoliticsAction`] received from `from_seat`.
+    pub fn apply_tcp_action(&mut self, from_seat: u8, action: TcpPoliticsAction) {
+        if usize::from(from_seat) >= POLITICS_SEAT_COUNT {
+            return;
+        }
+        match action {
+            TcpPoliticsAction::ProposeDeal {
+                deal_id,
+                target_seat,
+                summary,
+                turns,
+            } => {
+                if usize::from(target_seat) >= POLITICS_SEAT_COUNT
+                    || self.deals.iter().any(|d| d.deal_id == deal_id)
+                {
+                    return;
+                }
+                let clean_summary: String = summary
+                    .chars()
+                    .filter(|c| c.is_ascii() && !c.is_ascii_control())
+                    .take(80)
+                    .collect();
+                self.deals.push(PoliticsDealRecord {
+                    deal_id,
+                    from_seat,
+                    target_seat,
+                    summary: if clean_summary.is_empty() {
+                        "Truce".to_owned()
+                    } else {
+                        clean_summary
+                    },
+                    turns: turns.clamp(1, 9),
+                    status: PoliticsDealStatus::Pending,
+                });
+                self.next_deal_id = self.next_deal_id.max(deal_id.saturating_add(1));
+            }
+            TcpPoliticsAction::RespondDeal { deal_id, accepted } => {
+                let mut activated: Option<(u8, u8, u8)> = None;
+                if let Some(deal) = self.deals.iter_mut().find(|d| d.deal_id == deal_id)
+                    && deal.status == PoliticsDealStatus::Pending
+                    && deal.target_seat == from_seat
+                {
+                    deal.status = if accepted {
+                        PoliticsDealStatus::Accepted
+                    } else {
+                        PoliticsDealStatus::Rejected
+                    };
+                    if accepted {
+                        activated = Some((deal.from_seat, deal.target_seat, deal.turns));
+                    }
+                }
+                if let Some((proposer, responder, turns)) = activated {
+                    self.set_truce(usize::from(proposer), turns);
+                    self.set_truce(usize::from(responder), turns);
+                }
+            }
+            TcpPoliticsAction::ToggleGoad { target_seat } => {
+                let idx = usize::from(target_seat);
+                if let Some(flag) = self.goaded_seats.get(idx).copied() {
+                    self.set_goaded(idx, !flag);
+                }
+            }
+            TcpPoliticsAction::TransferCrown { target_seat } => {
+                let _ = self.transfer_monarch(target_seat);
+            }
+        }
     }
 }
 
@@ -477,20 +644,77 @@ impl DesktopModalParityState {
             }
             ModalParityAction::PoliticsTickTruceTurn => self.politics.tick_truce_turn(),
             ModalParityAction::PoliticsToggleGoad { seat } => {
-                let idx = usize::from(seat);
-                if let Some(flag) = self.politics.goaded_seats.get(idx).copied() {
-                    self.politics.set_goaded(idx, !flag);
+                if self.politics.tcp_relay_active {
+                    self.politics
+                        .pending_outbound
+                        .push(TcpPoliticsAction::ToggleGoad { target_seat: seat });
+                } else {
+                    let idx = usize::from(seat);
+                    if let Some(flag) = self.politics.goaded_seats.get(idx).copied() {
+                        self.politics.set_goaded(idx, !flag);
+                    }
                 }
             }
             ModalParityAction::PoliticsTransferMonarch { seat } => {
-                let _ = self.politics.transfer_monarch(seat);
+                if self.politics.tcp_relay_active {
+                    self.politics
+                        .pending_outbound
+                        .push(TcpPoliticsAction::TransferCrown { target_seat: seat });
+                } else {
+                    let _ = self.politics.transfer_monarch(seat);
+                }
             }
             ModalParityAction::PoliticsTransferCrownNext => {
                 let next = match self.politics.monarch_holder {
                     Some(seat) => (seat.saturating_add(1)) % (POLITICS_SEAT_COUNT as u8),
                     None => 0,
                 };
-                let _ = self.politics.transfer_monarch(next);
+                if self.politics.tcp_relay_active {
+                    self.politics
+                        .pending_outbound
+                        .push(TcpPoliticsAction::TransferCrown { target_seat: next });
+                } else {
+                    let _ = self.politics.transfer_monarch(next);
+                }
+            }
+            ModalParityAction::PoliticsProposeDeal { target_seat, turns } => {
+                let deal_id = self.politics.next_deal_id;
+                let action = TcpPoliticsAction::ProposeDeal {
+                    deal_id,
+                    target_seat,
+                    summary: "Non-aggression truce".to_owned(),
+                    turns: turns.clamp(1, 9),
+                };
+                if self.politics.tcp_relay_active {
+                    self.politics.pending_outbound.push(action);
+                } else {
+                    self.politics
+                        .apply_tcp_action(self.politics.local_seat, action);
+                }
+            }
+            ModalParityAction::PoliticsAcceptDeal { deal_id } => {
+                let action = TcpPoliticsAction::RespondDeal {
+                    deal_id,
+                    accepted: true,
+                };
+                if self.politics.tcp_relay_active {
+                    self.politics.pending_outbound.push(action);
+                } else {
+                    self.politics
+                        .apply_tcp_action(self.politics.local_seat, action);
+                }
+            }
+            ModalParityAction::PoliticsRejectDeal { deal_id } => {
+                let action = TcpPoliticsAction::RespondDeal {
+                    deal_id,
+                    accepted: false,
+                };
+                if self.politics.tcp_relay_active {
+                    self.politics.pending_outbound.push(action);
+                } else {
+                    self.politics
+                        .apply_tcp_action(self.politics.local_seat, action);
+                }
             }
             ModalParityAction::PoliticsToggleAnteEscrow => {
                 self.politics
@@ -559,6 +783,23 @@ pub enum ModalParityAction {
     PoliticsTransferCrownNext,
     /// Toggle Ante escrow (starter decks remain protected unconditionally).
     PoliticsToggleAnteEscrow,
+    /// Propose a cross-seat truce deal to `target_seat`.
+    PoliticsProposeDeal {
+        /// Recipient seat index (`0..4`).
+        target_seat: u8,
+        /// Duration in turns (`1..=9`).
+        turns: u8,
+    },
+    /// Accept a pending incoming Politics deal addressed to the local seat.
+    PoliticsAcceptDeal {
+        /// Deal identifier to accept.
+        deal_id: u32,
+    },
+    /// Reject a pending incoming Politics deal addressed to the local seat.
+    PoliticsRejectDeal {
+        /// Deal identifier to reject.
+        deal_id: u32,
+    },
     /// Step replay scrubber back by one turn (clamped at `T1`).
     ReplayStepBack,
     /// Step replay scrubber forward by one turn (clamped at `T8`).
@@ -1192,7 +1433,55 @@ fn spawn_politics_section(parent: &mut ChildSpawnerCommands, politics: &Politics
                 .with_children(|badge| {
                     spawn_label(badge, "Starter Decks Protected", 9.0, COLOR_EMERALD);
                 });
+            let next_target = (politics.local_seat.saturating_add(1)) % (POLITICS_SEAT_COUNT as u8);
+            for deal in &politics.deals {
+                spawn_label(
+                    panel,
+                    format!(
+                        "Deal #{}: P{}->P{} ({}t) [{}]",
+                        deal.deal_id,
+                        deal.from_seat.saturating_add(1),
+                        deal.target_seat.saturating_add(1),
+                        deal.turns,
+                        deal.status.label()
+                    ),
+                    9.0,
+                    match deal.status {
+                        PoliticsDealStatus::Pending => COLOR_AMBER,
+                        PoliticsDealStatus::Accepted => COLOR_EMERALD,
+                        PoliticsDealStatus::Rejected => COLOR_CRIMSON,
+                    },
+                );
+                if deal.status == PoliticsDealStatus::Pending
+                    && deal.target_seat == politics.local_seat
+                {
+                    let did = deal.deal_id;
+                    spawn_inner_button_row(panel, |row| {
+                        spawn_modal_inner_action_button(
+                            row,
+                            "Accept Deal",
+                            ModalParityAction::PoliticsAcceptDeal { deal_id: did },
+                            COLOR_EMERALD,
+                        );
+                        spawn_modal_inner_action_button(
+                            row,
+                            "Reject Deal",
+                            ModalParityAction::PoliticsRejectDeal { deal_id: did },
+                            COLOR_CRIMSON,
+                        );
+                    });
+                }
+            }
             spawn_inner_button_row(panel, |row| {
+                spawn_modal_inner_action_button(
+                    row,
+                    &format!("Propose Truce (P{})", next_target.saturating_add(1)),
+                    ModalParityAction::PoliticsProposeDeal {
+                        target_seat: next_target,
+                        turns: 2,
+                    },
+                    COLOR_EMERALD,
+                );
                 spawn_modal_inner_action_button(
                     row,
                     "Add Truce",

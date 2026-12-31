@@ -208,7 +208,9 @@ impl SeatClient {
                     ttl_ticks: None,
                 });
             }
-            ClientNetEvent::RulesetUpdated { .. } | ClientNetEvent::CustomDeckAccepted { .. } => {}
+            ClientNetEvent::RulesetUpdated { .. }
+            | ClientNetEvent::CustomDeckAccepted { .. }
+            | ClientNetEvent::PoliticsBroadcast { .. } => {}
             ClientNetEvent::PeerDisconnected { seat } => {
                 self.peer_disconnects.push(seat);
             }

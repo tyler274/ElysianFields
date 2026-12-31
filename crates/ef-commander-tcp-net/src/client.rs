@@ -148,6 +148,16 @@ impl LiveTcpClient {
         self.send_message(WireMessage::RequestRematch)
     }
 
+    /// Queues a Politics deal/goad/crown action JSON object to broadcast to the pod.
+    pub fn send_politics_action(
+        &mut self,
+        payload_json: impl Into<String>,
+    ) -> Result<(), TcpNetError> {
+        self.send_message(WireMessage::PoliticsAction {
+            payload_json: payload_json.into(),
+        })
+    }
+
     /// Queues a lobby admin format / Rule-0 ruleset override update.
     pub fn send_update_lobby_ruleset(
         &mut self,
@@ -489,6 +499,13 @@ fn map_server_message(message: WireMessage, shared: &ClientShared) -> MappedMess
         WireMessage::PeerReconnected { seat } => {
             MappedMessage::Event(ClientNetEvent::PeerReconnected { seat })
         }
+        WireMessage::PoliticsBroadcast {
+            from_seat,
+            payload_json,
+        } => MappedMessage::Event(ClientNetEvent::PoliticsBroadcast {
+            from_seat,
+            payload_json,
+        }),
         WireMessage::Pong { nonce } => MappedMessage::Event(ClientNetEvent::Pong { nonce }),
         WireMessage::Error { message } => MappedMessage::Event(ClientNetEvent::Error { message }),
         WireMessage::ServerShuttingDown => MappedMessage::ShuttingDown,

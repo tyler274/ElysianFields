@@ -220,6 +220,8 @@ pub struct ArenaGuiSessionResource {
     pub room_address: String,
     /// Queued UI inputs drained on each Bevy `Update` tick.
     pub pending_inputs: VecDeque<ArenaUiInput>,
+    /// Inbound seat-authenticated Politics actions received from the TCP server.
+    pub pending_politics_inbound: VecDeque<(u8, String)>,
     /// Last displayed error/toast text for diagnostics and test inspection.
     pub last_error: Option<String>,
     /// Monotonic revision counter bumped whenever the UI tree should rebuild.
@@ -384,6 +386,7 @@ impl ArenaGuiSessionResource {
             reconnect_token: None,
             room_address,
             pending_inputs: VecDeque::new(),
+            pending_politics_inbound: VecDeque::new(),
             last_error: None,
             ui_revision: 1,
             rendered_revision: 0,
@@ -1174,6 +1177,14 @@ impl ArenaGuiSessionResource {
                         "Seat {} reconnected.",
                         u16::from(seat) + 1
                     )));
+                    self.ui_revision = self.ui_revision.saturating_add(1);
+                }
+                ClientNetEvent::PoliticsBroadcast {
+                    from_seat,
+                    payload_json,
+                } => {
+                    self.pending_politics_inbound
+                        .push_back((from_seat, payload_json));
                     self.ui_revision = self.ui_revision.saturating_add(1);
                 }
                 ClientNetEvent::Pong { .. } => {}
@@ -2510,6 +2521,7 @@ impl Plugin for ArenaBevyGuiPlugin {
                     arena_handle_button_interactions,
                     arena_update_button_hover_visuals,
                     arena_tick_session_and_network,
+                    sync_tcp_politics_system,
                     sync_arena_snapshot_to_ecs_tabletop,
                     arena_sync_screen_state,
                     crate::keyword_inspector_strip::clear_keyword_inspector_on_screen_change,
@@ -2668,6 +2680,58 @@ fn arena_tick_session_and_network(
             && toast.severity == ToastSeverity::RulesViolation
         {
             hub.record_rules_error_coach_tip(&toast.code, &toast.message);
+        }
+    }
+}
+
+fn sync_tcp_politics_system(
+    mut session: ResMut<ArenaGuiSessionResource>,
+    mut modal_state: ResMut<crate::modal_parity_panels::DesktopModalParityState>,
+) {
+    let tcp_active = session.tcp_client.is_some();
+    if modal_state.politics.tcp_relay_active != tcp_active {
+        modal_state.politics.tcp_relay_active = tcp_active;
+    }
+    if modal_state.politics.local_seat != session.local_seat {
+        modal_state.politics.local_seat = session.local_seat;
+    }
+
+    if !modal_state.politics.pending_outbound.is_empty() {
+        let outbound = std::mem::take(&mut modal_state.politics.pending_outbound);
+        let mut errors: Vec<(&'static str, String)> = Vec::new();
+        if let Some(client_mutex) = session.tcp_client.as_ref() {
+            for act in outbound {
+                match serde_json::to_string(&act) {
+                    Ok(json) => {
+                        let send_res = client_mutex
+                            .lock()
+                            .map_err(|err| format!("client lock poisoned: {err}"))
+                            .and_then(|mut c| {
+                                c.send_politics_action(json).map_err(|err| err.to_string())
+                            });
+                        if let Err(err) = send_res {
+                            errors.push(("NET_SEND_FAILED", err));
+                        }
+                    }
+                    Err(err) => {
+                        errors.push(("POLITICS_ENCODE_ERROR", err.to_string()));
+                    }
+                }
+            }
+        }
+        for (code, err) in errors {
+            session.push_rules_error(code, err);
+        }
+    }
+
+    while let Some((from_seat, payload_json)) = session.pending_politics_inbound.pop_front() {
+        match serde_json::from_str::<crate::modal_parity_panels::TcpPoliticsAction>(&payload_json) {
+            Ok(action) => {
+                modal_state.politics.apply_tcp_action(from_seat, action);
+            }
+            Err(err) => {
+                session.push_rules_error("POLITICS_PARSE_ERROR", err.to_string());
+            }
         }
     }
 }
