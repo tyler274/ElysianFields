@@ -352,6 +352,17 @@ impl Default for PoliticsModalState {
 }
 
 impl PoliticsModalState {
+    /// Clears all per-match Politics state while preserving local seat and TCP relay wiring.
+    pub fn reset_for_new_match(&mut self) {
+        self.truce_turns_remaining = [0; POLITICS_SEAT_COUNT];
+        self.goaded_seats = [false; POLITICS_SEAT_COUNT];
+        self.monarch_holder = None;
+        self.ante_escrow_enabled = false;
+        self.deals.clear();
+        self.next_deal_id = 1;
+        self.pending_outbound.clear();
+    }
+
     /// Assigns a truce countdown for `seat` (`0..4`). Out-of-range seats are ignored.
     pub fn set_truce(&mut self, seat: usize, turns: u8) {
         if let Some(slot) = self.truce_turns_remaining.get_mut(seat) {
