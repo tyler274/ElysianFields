@@ -2440,20 +2440,48 @@ fn spec_from_hydrated(h: &HydratedCardSpec) -> ResolvedCardSpec {
 }
 
 fn is_placeholder_catalog_entry(existing: &ResolvedCardSpec) -> bool {
-    existing.oracle_text.is_empty()
-        && existing.mana_value == 2
-        && existing.power == 2
-        && existing.toughness == 2
+    if !(existing.oracle_text.is_empty()
         && existing.keywords.is_empty()
         && existing.keyword_names.is_empty()
         && existing.subtypes.is_empty()
-        && existing.card_types.len() == 1
+        && existing.card_types.len() == 1)
+    {
+        return false;
+    }
+    let only_color = |target: Color| {
+        existing.color_identity.contains(target)
+            && [
+                Color::White,
+                Color::Blue,
+                Color::Black,
+                Color::Red,
+                Color::Green,
+            ]
+            .into_iter()
+            .filter(|&c| c != target)
+            .all(|c| !existing.color_identity.contains(c))
+    };
+    let is_colorless = existing.color_identity == ColorIdentity::EMPTY;
+    (existing.mana_value == 2
+        && existing.power == 2
+        && existing.toughness == 2
         && existing.card_types.contains(&CardType::Creature)
-        && existing.color_identity.contains(Color::Green)
-        && !existing.color_identity.contains(Color::White)
-        && !existing.color_identity.contains(Color::Blue)
-        && !existing.color_identity.contains(Color::Black)
-        && !existing.color_identity.contains(Color::Red)
+        && only_color(Color::Green))
+        || (existing.mana_value == 2
+            && existing.card_types.contains(&CardType::Artifact)
+            && is_colorless)
+        || (existing.mana_value == 2
+            && existing.card_types.contains(&CardType::Instant)
+            && only_color(Color::Blue))
+        || (existing.mana_value == 3
+            && existing.card_types.contains(&CardType::Enchantment)
+            && only_color(Color::White))
+        || (existing.mana_value == 3
+            && existing.card_types.contains(&CardType::Sorcery)
+            && only_color(Color::Black))
+        || (existing.mana_value == 0
+            && existing.card_types.contains(&CardType::Land)
+            && is_colorless)
 }
 
 fn merge_resolved_backfill(existing: &mut ResolvedCardSpec, fallback: ResolvedCardSpec) {
@@ -4558,7 +4586,12 @@ fn preprocess_try_catch(stmts: Vec<String>, expect_error: &mut bool) -> Vec<Stri
             if joined_block.contains("execute()")
                 && (joined_block.contains("catch (AssertionError")
                     || joined_block.contains("catch (Throwable")
-                    || joined_block.contains("catch (Exception"))
+                    || joined_block.contains("catch (Exception")
+                    || joined_block.contains("catch (UnsupportedOperationException")
+                    || joined_block.contains("catch (IllegalArgumentException")
+                    || joined_block.contains("catch (IllegalStateException")
+                    || joined_block.contains("catch (RuntimeException")
+                    || joined_block.contains("catch (Error"))
             {
                 *expect_error = true;
                 idx = end_idx + 1;
@@ -4611,6 +4644,205 @@ fn parse_safe_run_code_lambda(
         let s = no_comment.trim();
         if s.is_empty() {
             continue;
+        }
+        if let Some(inner) = s.strip_prefix("assertLife(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+            && args.len() == 2
+            && let Some(player) = resolve_run_code_seat(&args[0])
+            && let Some(expected) = eval_int_expr(&args[1], int_vars)
+        {
+            ops.push(LiveExecIrOp::AssertLife { player, expected });
+            continue;
+        }
+        if let Some(inner) = s.strip_prefix("assertTapped(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(card_name), Some(expected)) =
+                        (resolve_arg_str(&args[0], string_vars), parse_bool(&args[1]))
+                    {
+                        ops.push(LiveExecIrOp::AssertTapped {
+                            player: outer_player,
+                            card_name,
+                            expected,
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        parse_bool(&args[2]),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertTapped {
+                            player: Some(player),
+                            card_name,
+                            expected,
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertPermanentCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(player), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertPermanentCount {
+                            player,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertPermanentCount {
+                            player,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertHandCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(player), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertHandCount {
+                            player,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertHandCount {
+                            player,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertGraveyardCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(player), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertGraveyardCount {
+                            player,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertGraveyardCount {
+                            player,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertExileCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                1 => {
+                    if let Some(expected) = eval_int_expr(&args[0], int_vars) {
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: None,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                2 => {
+                    if let (Some(card_name), Some(expected)) = (
+                        resolve_arg_str(&args[0], string_vars),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: None,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: Some(player),
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
         }
         if let Some((seat_raw, rest)) = s.split_once(".setLife(")
             && let Some(player) = resolve_run_code_seat(seat_raw)
@@ -9492,14 +9724,24 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                     if let Some(loss) = parse_lose_life(&norm_or)
-                        && norm_or.contains("opponent")
                         && !receipt
                             .events
                             .iter()
                             .any(|e| matches!(e, IrExecutionEvent::LostLife { .. }))
-                        && let Some(ps) = state.players.get_mut(&opp)
                     {
-                        ps.life = ps.life.saturating_sub(loss);
+                        if norm_or.contains("each opponent loses") {
+                            for &p in &players {
+                                if p != controller
+                                    && let Some(ps) = state.players.get_mut(&p)
+                                {
+                                    ps.life = ps.life.saturating_sub(loss);
+                                }
+                            }
+                        } else if norm_or.contains("opponent")
+                            && let Some(ps) = state.players.get_mut(&opp)
+                        {
+                            ps.life = ps.life.saturating_sub(loss);
+                        }
                     }
                     if let Some(gain) = parse_gain_life(&norm_or)
                         && !receipt
@@ -10011,7 +10253,69 @@ pub fn execute_single_java_test_with_hydration(
                             let _ = flashback_granted.insert(gid);
                         }
                     }
+                    // CR 122.6: Permanent enters with N counters (`Enters with 2 +1/+1 counters.`).
+                    if let Some((prefix, rest)) = norm_or
+                        .split_once("enters with ")
+                        .or_else(|| norm_or.split_once("enters the battlefield with "))
+                    {
+                        let before_clause = prefix.rsplit('.').next().unwrap_or(prefix).trim();
+                        let after_clause = rest.split('.').next().unwrap_or(rest).trim();
+                        let applies_to_self = !before_clause.contains("other ")
+                            && !before_clause.contains("creatures you control")
+                            && !after_clause.contains(" if ");
+                        let mut toks = after_clause.split_whitespace();
+                        if applies_to_self
+                            && let (Some(n_tok), Some(ck_tok)) = (toks.next(), toks.next())
+                            && let Some(n) = parse_word_count(n_tok)
+                                .and_then(|v| u32::try_from(v).ok())
+                                .filter(|&v| v > 0 && v <= 20)
+                        {
+                            let ck_clean = ck_tok.trim_matches(|c: char| {
+                                !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/'
+                            });
+                            if let Some(ck) = parse_counter_kind(ck_clean) {
+                                if let Some(perm) = state.permanents.get_mut(&oid) {
+                                    let entry = perm.counters.entry(ck).or_insert(0);
+                                    *entry = entry.saturating_add(n);
+                                }
+                            } else if let Some((key, kw_opt, ext_opt)) =
+                                parse_named_counter_key(ck_clean)
+                            {
+                                let entry = obj_named_counters
+                                    .entry(oid)
+                                    .or_default()
+                                    .entry(key)
+                                    .or_insert(0);
+                                *entry = entry.saturating_add(n);
+                                if let Some(kw) = kw_opt {
+                                    let _ = obj_keywords.entry(oid).or_default().insert(kw);
+                                }
+                                if let Some(ext) = ext_opt {
+                                    let _ = obj_keyword_names
+                                        .entry(oid)
+                                        .or_default()
+                                        .insert(ext.to_owned());
+                                }
+                            }
+                        }
+                    }
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        if let Some(loss) = parse_lose_life(&norm_or) {
+                            if norm_or.contains("each opponent loses") {
+                                for &p in &players {
+                                    if p != controller
+                                        && let Some(ps) = state.players.get_mut(&p)
+                                    {
+                                        ps.life = ps.life.saturating_sub(loss);
+                                    }
+                                }
+                            } else if (norm_or.contains("target opponent loses")
+                                || norm_or.contains("target player loses"))
+                                && let Some(ps) = state.players.get_mut(&opp)
+                            {
+                                ps.life = ps.life.saturating_sub(loss);
+                            }
+                        }
                         if norm_or.contains("creatures you control gain trample and get +x/+x") {
                             let team: Vec<ObjectId> = state
                                 .permanents

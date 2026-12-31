@@ -7568,50 +7568,221 @@ fn is_mana_options_query_decl(stmt: &str) -> bool {
     )
 }
 
-/// Parses a declarative `[final] Permanent ident = getPermanent(<name_or_var>, player[A-D](.getId())?);`
-/// lookup and returns the raw card-name literal or identifier argument for catalog checking.
+/// Parses a declarative `[final] Permanent ident = <lookup>(...);` or bare
+/// `ident = <lookup>(...);` permanent lookup (`getPermanent`, `getPlanet`,
+/// `findCopyPermanent`, `findDoubleSparkPermanent`, `findOriginPermanent`,
+/// `getCreature`) and returns the raw card-name literal or identifier argument
+/// for catalog checking when present.
 fn parse_permanent_lookup_decl(stmt: &str) -> Option<String> {
     let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
-    let rest = body
+    let rest = if let Some(after_perm) = body
         .strip_prefix("final ")
         .unwrap_or(body)
-        .strip_prefix("Permanent ")?;
+        .strip_prefix("Permanent ")
+    {
+        after_perm
+    } else {
+        body
+    };
     let (lhs, rhs) = rest.split_once('=')?;
     let ident = lhs.trim();
-    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if ident.is_empty()
+        || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || matches!(ident, "if" | "for" | "while" | "return" | "throw" | "new")
+    {
         return None;
     }
-    let args = rhs
-        .trim()
-        .strip_prefix("getPermanent(")
-        .and_then(|s| s.strip_suffix(')'))?;
-    let name_arg = match args.rsplit_once(',') {
-        Some((n, p)) => {
-            if !matches!(
-                p.trim(),
-                "playerA"
-                    | "playerB"
-                    | "playerC"
-                    | "playerD"
-                    | "playerA.getId()"
-                    | "playerB.getId()"
-                    | "playerC.getId()"
-                    | "playerD.getId()"
-            ) {
-                return None;
+    let rhs_trimmed = rhs.trim();
+    for helper in [
+        "getPermanent(",
+        "getPlanet(",
+        "findCopyPermanent(",
+        "findDoubleSparkPermanent(",
+        "findOriginPermanent(",
+        "getCreature(",
+    ] {
+        if let Some(args) = rhs_trimmed
+            .strip_prefix(helper)
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let name_arg = if helper == "getPermanent(" {
+                match args.rsplit_once(',') {
+                    Some((n, p)) => {
+                        if !matches!(
+                            p.trim(),
+                            "playerA"
+                                | "playerB"
+                                | "playerC"
+                                | "playerD"
+                                | "playerA.getId()"
+                                | "playerB.getId()"
+                                | "playerC.getId()"
+                                | "playerD.getId()"
+                        ) {
+                            return None;
+                        }
+                        n
+                    }
+                    None => args,
+                }
+            } else {
+                args.split(',').next().unwrap_or("")
+            };
+            let n = name_arg.trim();
+            if (n.len() >= 2 && n.starts_with('"') && n.ends_with('"'))
+                || (!n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+            {
+                return Some(n.to_owned());
             }
-            n
+            return Some(String::new());
         }
-        None => args,
-    };
-    let n = name_arg.trim();
-    if (n.len() >= 2 && n.starts_with('"') && n.ends_with('"'))
-        || (!n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-    {
-        Some(n.to_owned())
-    } else {
-        None
     }
+    None
+}
+
+/// Returns `true` when `stmt` is a safe read-only/assertion `runCode(...)` lambda
+/// with zero game-state mutation, zero `new ` construction, and zero unsupported
+/// control flow. Mutating `runCode` lambdas stay strictly gated in `DSL_UNSUPPORTED`.
+fn is_safe_readonly_run_code_stmt(stmt: &str) -> bool {
+    let trimmed = stmt
+        .strip_suffix(';')
+        .unwrap_or(stmt)
+        .trim()
+        .strip_prefix("this.")
+        .unwrap_or_else(|| stmt.strip_suffix(';').unwrap_or(stmt).trim());
+    if !trimmed.starts_with("runCode(") || !trimmed.ends_with(')') {
+        return false;
+    }
+    if !trimmed.contains("->") {
+        return false;
+    }
+    const FORBIDDEN_MUTATIONS: &[&str] = &[
+        "new ",
+        "addObject(",
+        "addCard(",
+        "setLife(",
+        "setCounters(",
+        "setTapped(",
+        "setPower(",
+        "setToughness(",
+        "setController(",
+        ".damage(",
+        ".destroy(",
+        ".sacrifice(",
+        ".remove(",
+        ".moveCardTo",
+        ".drawCards(",
+        ".putOntoBattlefield",
+        ".putInZone",
+        ".createToken",
+        ".discard(",
+        ".exile(",
+        ".addCounters(",
+        ".removeCounters(",
+        ".addAbility(",
+        ".removeAbility(",
+        ".clear()",
+        ".setValue(",
+        "System.",
+        "while ",
+        "while(",
+        "switch ",
+    ];
+    for needle in FORBIDDEN_MUTATIONS {
+        if trimmed.contains(needle) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Returns `true` when `stmt` is a bounded `for` loop header (counted integer loop
+/// up to 100 iterations, or read-only iteration over battlefield permanents / local lists).
+fn is_bounded_for_loop_header(stmt: &str) -> bool {
+    let trimmed = stmt.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("for (")
+        .or_else(|| trimmed.strip_prefix("for("))
+    else {
+        return false;
+    };
+    let Some((header, _)) = rest.split_once(')') else {
+        return false;
+    };
+    let h = header.trim();
+    if let Some((_, rhs)) = h.split_once(':') {
+        let rhs_t = rhs.trim();
+        return rhs_t.starts_with("currentGame.getBattlefield()")
+            || rhs_t.starts_with("game.getBattlefield()")
+            || rhs_t.starts_with("getBattlefield(")
+            || rhs_t
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    }
+    let parts: Vec<&str> = h.split(';').map(str::trim).collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    let init_ok = parts[0].starts_with("int ");
+    let cond = parts[1];
+    let step_ok = parts[2].ends_with("++")
+        || parts[2].ends_with("--")
+        || parts[2].contains("+=")
+        || parts[2].contains("-=");
+    if !init_ok || !step_ok {
+        return false;
+    }
+    let bound_str = cond
+        .split("<=")
+        .nth(1)
+        .or_else(|| cond.split('<').nth(1))
+        .or_else(|| cond.split(">=").nth(1))
+        .or_else(|| cond.split('>').nth(1))
+        .map(str::trim);
+    match bound_str.and_then(|b| b.parse::<i32>().ok()) {
+        Some(n) => (0..=100).contains(&n),
+        None => false,
+    }
+}
+
+/// Returns `true` when `stmt` is an expected-failure `catch (AssertionError ...)` header.
+fn is_assertion_error_catch_header(stmt: &str) -> bool {
+    let t = stmt.trim();
+    let rest = t
+        .strip_prefix('}')
+        .unwrap_or(t)
+        .trim()
+        .strip_prefix("catch");
+    let Some(after_catch) = rest.map(str::trim) else {
+        return false;
+    };
+    after_catch.starts_with("(AssertionError") || after_catch.starts_with("(Throwable")
+}
+
+/// Counts net parenthesis depth delta outside Java string literals.
+fn paren_depth_delta(line: &str) -> i32 {
+    let mut delta = 0_i32;
+    let mut in_str = false;
+    let mut escaped = false;
+    for ch in line.chars() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' => delta += 1,
+            ')' => delta -= 1,
+            _ => {}
+        }
+    }
+    delta
 }
 
 /// Recognizes declarative `DeckTester ident = new DeckTester(...);` validation builders.
@@ -7632,6 +7803,202 @@ fn is_deck_tester_decl(stmt: &str) -> bool {
         return false;
     }
     rhs.trim().starts_with("new DeckTester(") && rhs.trim().ends_with(')')
+}
+
+/// Returns `true` for a declarative `MulliganScenarioTest <ident> = new MulliganScenarioTest(...);` binding.
+fn is_mulligan_scenario_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let Some(rest) = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("MulliganScenarioTest ")
+    else {
+        return false;
+    };
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    !ident.is_empty()
+        && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && rhs.trim().starts_with("new MulliganScenarioTest(")
+        && rhs.trim().ends_with(')')
+}
+
+/// Returns `true` for declarative `MulliganScenarioTest` step lambdas and assertions.
+fn is_mulligan_scenario_step_stmt(stmt: &str) -> bool {
+    let t = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    t.starts_with("scenario.mulligan(")
+        || t.starts_with("scenario.scry(")
+        || t.starts_with("scenario.bottom(")
+        || t.starts_with("scenario.run(")
+        || t.starts_with("scenario.assertSizes(")
+        || t.starts_with("scenario.london")
+        || t.starts_with("scenario.paris")
+        || t.starts_with("scenario.vancouver")
+        || t.starts_with("scenario.canadian")
+        || t.starts_with("scenario.set")
+        || t.starts_with("scenario.add")
+}
+
+/// Returns `true` for declarative `SimpleActivatedAbility` / `SimpleStaticAbility`
+/// builder statements and target/mode/cost configuration on a local `Ability`.
+fn is_declarative_ability_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    if let Some(rest) = no_final.strip_prefix("Ability ")
+        && let Some((lhs, rhs)) = rest.split_once('=')
+    {
+        let ident = lhs.trim();
+        let r = rhs.trim();
+        return !ident.is_empty()
+            && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && (r.starts_with("new SimpleActivatedAbility(")
+                || r.starts_with("new SimpleStaticAbility("));
+    }
+    no_final.starts_with("ability.addTarget(new ")
+        || no_final.starts_with("ability.addCost(new ")
+        || no_final.starts_with("ability.addEffect(new ")
+        || no_final.starts_with("ability.getModes().")
+        || no_final.starts_with("fakeAbility.")
+}
+
+/// Returns `true` for declarative `Deck` preparation (`prepareDeck`, `buildDeck`, `buildRandomDeck`).
+fn is_declarative_deck_prep_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let rest = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("Deck ")
+        .unwrap_or_else(|| body.strip_prefix("final ").unwrap_or(body));
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    let r = rhs.trim();
+    r.starts_with("prepareDeck(")
+        || r.starts_with("ComputerPlayer.buildDeck(")
+        || r.starts_with("DeckTestUtils.buildRandomDeck(")
+        || r.starts_with("buildRandomDeck(")
+}
+
+/// Parses `[final] (Card|SplitCard) <ident> = [(SplitCard)] CardRepository.instance.findCard("...");`
+/// and returns the quoted card name literal (if present) for offline catalog checking.
+fn parse_card_repo_lookup_decl(stmt: &str) -> Option<String> {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let rest = no_final
+        .strip_prefix("Card ")
+        .or_else(|| no_final.strip_prefix("SplitCard "))?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let r = rhs
+        .trim()
+        .strip_prefix("(SplitCard)")
+        .unwrap_or_else(|| rhs.trim())
+        .trim();
+    let after = r.strip_prefix("CardRepository.instance.findCard(")?;
+    let arg_end = after.find(')')?;
+    let raw_arg = after[..arg_end].trim();
+    Some(raw_arg.to_owned())
+}
+
+/// Returns `true` for typed read-only `List<>` / `Set<>` collection bindings.
+fn is_readonly_collection_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let is_list_or_set = no_final.starts_with("List<") || no_final.starts_with("Set<");
+    if !is_list_or_set {
+        return false;
+    }
+    let Some((_, rhs)) = no_final.split_once('=') else {
+        return false;
+    };
+    let r = rhs.trim();
+    r.starts_with("new ArrayList")
+        || r.starts_with("new HashSet")
+        || r.starts_with("new LinkedHashSet")
+        || r.starts_with("Arrays.asList(")
+        || r.starts_with("Collections.")
+        || r.starts_with("List.of(")
+        || r.starts_with("Set.of(")
+        || r.starts_with("scenario.")
+        || r.starts_with("get")
+        || r.starts_with("playerA.get")
+        || r.starts_with("playerB.get")
+        || r.starts_with("playerC.get")
+        || r.starts_with("playerD.get")
+        || r.starts_with("currentGame.")
+}
+
+/// Returns `true` for declarative `Filter*` predicate construction and `.add(new ...)`.
+fn is_declarative_filter_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    if no_final.starts_with("Filter")
+        && let Some((lhs, rhs)) = no_final.split_once('=')
+        && lhs.trim().contains(' ')
+    {
+        return rhs.trim().starts_with("new Filter");
+    }
+    if let Some((prefix, _)) = no_final.split_once(".add(new ") {
+        let p = prefix.trim().to_ascii_lowercase();
+        return p.contains("filter")
+            && prefix
+                .trim()
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+    }
+    false
+}
+
+/// Returns `true` for declarative rollback bookmark integer bindings (`bookmarkState()`).
+fn is_bookmark_state_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let Some(rest) = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("int ")
+    else {
+        return false;
+    };
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    matches!(
+        rhs.trim(),
+        "game.bookmarkState()" | "sim.bookmarkState()" | "currentGame.bookmarkState()"
+    )
+}
+
+/// Returns `true` for read-only `getGameView()` / `*View` projection queries.
+fn is_game_view_projection_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let Some((lhs, rhs)) = no_final.split_once('=') else {
+        return false;
+    };
+    let l = lhs.trim();
+    let r = rhs.trim();
+    let is_view_lhs = l.starts_with("GameView ")
+        || l.starts_with("PlayerView ")
+        || l.starts_with("PermanentView ")
+        || l.starts_with("CardView ")
+        || l.starts_with("StackAbilityView ")
+        || l == "gameView"
+        || l == "spellView"
+        || l == "playerView";
+    is_view_lhs && (r.contains("getGameView(") || r.starts_with("gameView.get"))
 }
 
 /// Parses a pure declarative `[final] String ident = "literal";` binding.
@@ -7784,27 +8151,33 @@ fn classify_test_case_with_halves(
     let mut in_block = false;
 
     // Join multi-line semicolon/brace-terminated statements before classification
-    // so wrapped declarative DSL calls are not falsely flagged as imperative Java.
+    // so wrapped declarative DSL calls and multi-line runCode lambdas stay intact.
     let mut joined_stmts = Vec::new();
     let mut current_stmt = String::new();
+    let mut paren_depth = 0_i32;
     for raw_line in test.body.lines() {
         let line = strip_java_comments(raw_line, &mut in_block);
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed == "{" || trimmed == "}" || trimmed == "};" {
             continue;
         }
-        let starts_control = trimmed.starts_with("for ")
-            || trimmed.starts_with("for(")
-            || trimmed.starts_with("while ")
-            || trimmed.starts_with("while(")
-            || trimmed.starts_with("if ")
-            || trimmed.starts_with("if(")
-            || trimmed.starts_with("try ")
-            || trimmed.starts_with("try{")
-            || trimmed.starts_with("switch ");
+        let starts_control = paren_depth == 0
+            && (trimmed.starts_with("for ")
+                || trimmed.starts_with("for(")
+                || trimmed.starts_with("while ")
+                || trimmed.starts_with("while(")
+                || trimmed.starts_with("if ")
+                || trimmed.starts_with("if(")
+                || trimmed.starts_with("try ")
+                || trimmed.starts_with("try{")
+                || trimmed.starts_with("} catch")
+                || trimmed.starts_with("catch ")
+                || trimmed.starts_with("catch(")
+                || trimmed.starts_with("switch "));
         if starts_control {
             if !current_stmt.is_empty() {
                 joined_stmts.push(std::mem::take(&mut current_stmt));
+                paren_depth = 0;
             }
             joined_stmts.push(trimmed.to_owned());
         } else {
@@ -7812,7 +8185,8 @@ fn classify_test_case_with_halves(
                 current_stmt.push(' ');
             }
             current_stmt.push_str(trimmed);
-            if trimmed.ends_with(';') || trimmed.ends_with('}') {
+            paren_depth = (paren_depth + paren_depth_delta(trimmed)).max(0);
+            if paren_depth == 0 && (trimmed.ends_with(';') || trimmed.ends_with('}')) {
                 joined_stmts.push(std::mem::take(&mut current_stmt));
             }
         }
@@ -7822,8 +8196,95 @@ fn classify_test_case_with_halves(
     }
 
     let mut local_strings: BTreeMap<String, String> = BTreeMap::new();
+    let mut in_try_block = false;
+    let mut in_assertion_catch = false;
+    let mut in_bounded_for = false;
+    let mut in_mulligan_scenario = false;
+    let allow_g186_gameplay_unlocks = !test.base_class.is_empty() && test.base_class != "Unknown";
     for stmt_owned in joined_stmts {
         let trimmed = stmt_owned.as_str();
+        if allow_g186_gameplay_unlocks && is_mulligan_scenario_decl(trimmed) {
+            in_mulligan_scenario = true;
+            continue;
+        }
+        if in_mulligan_scenario && is_mulligan_scenario_step_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_declarative_ability_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_declarative_deck_prep_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && let Some(raw_arg) = parse_card_repo_lookup_decl(trimmed) {
+            if let Some(raw_card_name) =
+                unquote_simple(&raw_arg).or_else(|| local_strings.get(raw_arg.trim()).cloned())
+                && !is_likely_non_card_string(&raw_card_name)
+            {
+                let card_name = normalize_card_reference(&raw_card_name);
+                let norm = card_name.trim().to_ascii_lowercase();
+                if !norm.is_empty()
+                    && !is_likely_non_card_string(&card_name)
+                    && !is_known_card(&norm, known_cards, split_halves)
+                {
+                    missing_cards.insert(card_name);
+                }
+            }
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_readonly_collection_decl(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_declarative_filter_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_bookmark_state_decl(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_game_view_projection_stmt(trimmed) {
+            continue;
+        }
+        if trimmed == "try {" || trimmed == "try{" {
+            in_try_block = true;
+            continue;
+        }
+        if is_assertion_error_catch_header(trimmed) && in_try_block {
+            in_try_block = false;
+            in_assertion_catch = true;
+            continue;
+        }
+        if is_bounded_for_loop_header(trimmed) {
+            in_bounded_for = true;
+            continue;
+        }
+        if in_assertion_catch
+            && (trimmed.starts_with("if (e.getMessage()")
+                || trimmed.starts_with("if (!e.getMessage()")
+                || trimmed.starts_with("if(e.getMessage()")
+                || trimmed.starts_with("if(!e.getMessage()")
+                || trimmed.starts_with("Assert.assertEquals(")
+                || trimmed.starts_with("Assert.assertTrue(")
+                || trimmed.starts_with("Assert.assertFalse(")
+                || trimmed.starts_with("Assert.fail(")
+                || trimmed.starts_with("throw ")
+                || trimmed.contains("= e.getMessage()")
+                || trimmed.contains("= true;"))
+        {
+            continue;
+        }
+        if in_bounded_for
+            && (trimmed.starts_with("if (")
+                || trimmed.starts_with("if(")
+                || trimmed.starts_with("Assert.assertEquals(")
+                || trimmed.starts_with("Assert.assertTrue(")
+                || trimmed.starts_with("Assert.assertFalse("))
+            && !trimmed.contains("new ")
+        {
+            continue;
+        }
+        if is_safe_readonly_run_code_stmt(trimmed) {
+            continue;
+        }
         if let Some((ident, val)) = parse_string_const_decl(trimmed) {
             local_strings.insert(ident, val);
             continue;
@@ -7832,8 +8293,9 @@ fn classify_test_case_with_halves(
             continue;
         }
         if let Some(raw_arg) = parse_permanent_lookup_decl(trimmed) {
-            if let Some(raw_card_name) =
-                unquote_simple(&raw_arg).or_else(|| local_strings.get(raw_arg.trim()).cloned())
+            if !raw_arg.is_empty()
+                && let Some(raw_card_name) =
+                    unquote_simple(&raw_arg).or_else(|| local_strings.get(raw_arg.trim()).cloned())
                 && !is_likely_non_card_string(&raw_card_name)
             {
                 let card_name = normalize_card_reference(&raw_card_name);
