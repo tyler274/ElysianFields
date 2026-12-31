@@ -3387,6 +3387,22 @@ fn parse_named_counter_key(
         .to_ascii_uppercase();
     match norm.as_str() {
         "PLAN" => Some(("PLAN".to_owned(), None, None)),
+        "QUEST" => Some(("QUEST".to_owned(), None, None)),
+        "TIDE" => Some(("TIDE".to_owned(), None, None)),
+        "HONE" => Some(("HONE".to_owned(), None, None)),
+        "REV" => Some(("REV".to_owned(), None, None)),
+        "TOWER" => Some(("TOWER".to_owned(), None, None)),
+        "SAURIAN" => Some(("SAURIAN".to_owned(), None, None)),
+        "REPRIEVE" => Some(("REPRIEVE".to_owned(), None, None)),
+        "LUCK" => Some(("LUCK".to_owned(), None, None)),
+        "GROWTH" => Some(("GROWTH".to_owned(), None, None)),
+        "FADE" => Some(("FADE".to_owned(), None, None)),
+        "REJECTION" => Some(("REJECTION".to_owned(), None, None)),
+        "HASTE" => Some((
+            "HASTE".to_owned(),
+            Some(KeywordAbility::Haste),
+            Some("haste"),
+        )),
         "FLYING" => Some((
             "FLYING".to_owned(),
             Some(KeywordAbility::Flying),
@@ -3755,10 +3771,13 @@ fn eval_int_expr(raw: &str, vars: &BTreeMap<String, i32>) -> Option<i32> {
 
 fn parse_ability_assert_key(raw: &str) -> Option<String> {
     let norm = raw.trim();
-    let stripped = norm
+    let no_new = norm.strip_prefix("new ").unwrap_or(norm).trim();
+    let stripped = no_new
         .strip_suffix(".getInstance()")
-        .or_else(|| norm.strip_suffix(".class"))
-        .unwrap_or(norm);
+        .or_else(|| no_new.strip_suffix(".class"))
+        .or_else(|| no_new.strip_suffix("()"))
+        .unwrap_or(no_new)
+        .trim();
     let key = stripped.rsplit('.').next().unwrap_or(stripped);
     match key {
         "FlyingAbility" => Some("flying".to_owned()),
@@ -3776,6 +3795,13 @@ fn parse_ability_assert_key(raw: &str) -> Option<String> {
         "HexproofAbility" => Some("hexproof".to_owned()),
         "FlashAbility" => Some("flash".to_owned()),
         "ShroudAbility" => Some("shroud".to_owned()),
+        "RiotAbility" => Some("riot".to_owned()),
+        "IntimidateAbility" => Some("intimidate".to_owned()),
+        "SwampwalkAbility" => Some("swampwalk".to_owned()),
+        "IslandwalkAbility" => Some("islandwalk".to_owned()),
+        "ForestwalkAbility" => Some("forestwalk".to_owned()),
+        "MountainwalkAbility" => Some("mountainwalk".to_owned()),
+        "PlainswalkAbility" => Some("plainswalk".to_owned()),
         _ => None,
     }
 }
@@ -8885,7 +8911,7 @@ pub fn execute_single_java_test_with_hydration(
                         find_perm_by_name(&state, opp, nm)
                             .or_else(|| find_perm_by_name(&state, controller, nm))
                     });
-                    // Multi-zone target check (Stack, Graveyard, Exile, Command) before rejecting.
+                    // Multi-zone target check (Stack, Graveyard, Exile, Command, Library) before rejecting.
                     let target_in_other_zone = eff_first_target.is_some_and(|nm| {
                         let norm = strip_card_tag(nm).trim().to_ascii_lowercase();
                         [
@@ -8896,6 +8922,8 @@ pub fn execute_single_java_test_with_hydration(
                             (ZoneKind::Exile, None),
                             (ZoneKind::Command, Some(opp)),
                             (ZoneKind::Command, Some(controller)),
+                            (ZoneKind::Library, Some(opp)),
+                            (ZoneKind::Library, Some(controller)),
                         ]
                         .into_iter()
                         .any(|(zk, owner)| {
@@ -9647,6 +9675,28 @@ pub fn execute_single_java_test_with_hydration(
                             && let Some(ps) = state.players.get_mut(&controller)
                         {
                             ps.life = ps.life.saturating_add(gain);
+                        }
+                        if norm_or.contains("put a +1/+1 counter on target")
+                            && let Some(tname) = eff_target_card.as_deref()
+                            && let Some(t_oid) = {
+                                let clean = tname
+                                    .split('^')
+                                    .next()
+                                    .unwrap_or(tname)
+                                    .trim()
+                                    .to_ascii_lowercase();
+                                find_perm_by_alias_or_name(&state, Some(controller), &clean)
+                                    .or_else(|| {
+                                        find_perm_by_alias_or_name(&state, Some(opp), &clean)
+                                    })
+                            }
+                            && let Some(perm) = state.permanents.get_mut(&t_oid)
+                        {
+                            let entry = perm
+                                .counters
+                                .entry(CounterKind::PlusOnePlusOne)
+                                .or_insert(0);
+                            *entry = entry.saturating_add(1);
                         }
                         if norm_or.contains("investigate") {
                             let tid = ObjectId(next_oid);
@@ -12909,6 +12959,54 @@ pub fn execute_single_java_test_with_hydration(
                         continue;
                     }
                 }
+                // Handle Vehicle `Crew N` (CR 702.122): tap untapped creatures with total power >= N to animate.
+                if let Some(crew_rest) = norm_ab.strip_prefix("crew ")
+                    && let Ok(req_pow) = crew_rest
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .parse::<i32>()
+                    && let Some(veh_oid) = state
+                        .permanents
+                        .values()
+                        .find(|p| {
+                            p.controller == pid
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        sp.subtypes.contains("VEHICLE")
+                                            || sp.oracle_text.to_ascii_lowercase().contains("crew ")
+                                    })
+                        })
+                        .map(|p| p.object_id)
+                {
+                    let mut crew_ids = Vec::new();
+                    let mut total_pow = 0i32;
+                    for p in state.permanents.values() {
+                        if p.controller == pid
+                            && p.object_id != veh_oid
+                            && p.is_creature
+                            && p.tapped_state == TapState::Untapped
+                        {
+                            crew_ids.push(p.object_id);
+                            total_pow = total_pow.saturating_add(p.effective_power().max(0));
+                            if total_pow >= req_pow {
+                                break;
+                            }
+                        }
+                    }
+                    if total_pow >= req_pow {
+                        for cid in crew_ids {
+                            if let Some(cp) = state.permanents.get_mut(&cid) {
+                                cp.tapped_state = TapState::Tapped;
+                            }
+                        }
+                        if let Some(vp) = state.permanents.get_mut(&veh_oid) {
+                            vp.is_creature = true;
+                        }
+                        ops_executed += 1;
+                        continue;
+                    }
+                }
                 // Handle Edge of Eternities `Station` activated ability (tap another creature, add Charge counters = power).
                 if norm_ab.starts_with("station")
                     && let Some(host_oid) = state
@@ -14767,7 +14865,6 @@ pub fn execute_java_sources_with_hydration(
                         mismatch_samples.push(res);
                     }
                 }
-                // Remove temporary EF_DIAG after iter7 if done; keeping clean!
                 LiveExecBucket::UnsupportedCall => {
                     *unsupported_freq
                         .entry(res.primary_reason.clone())
