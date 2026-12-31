@@ -37,6 +37,7 @@ pub mod g177_ring_counterspell_mutate_freeze;
 pub mod g178_incubate_offspring_clash_duel;
 pub mod g179_aliases_targets_decks_triggers;
 pub mod g180_combat_dice_types_effects;
+pub mod g181_factories_combos_state_lifecycle;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -277,6 +278,13 @@ pub use g180_combat_dice_types_effects::{
     enumerate_target_combinations, evaluate_creature_type_count, evaluate_farideh_die_roll,
     finalize_spell_payment, resolve_combat_modifier, return_from_any_zone_to_hand,
     set_fully_includes,
+};
+pub use g181_factories_combos_state_lifecycle::{
+    CustomCardSpec, ErrorAbilityGuard, ErrorAbilityVerdict, FactorySetupState, ImageNumberRecord,
+    LifecycleError, LifecyclePhase, LoadedDeckConfig, ScenarioLifecycleHarness, StateCheckSnapshot,
+    evaluate_ruffian_smasher_combat, resolve_daxos_and_vampire_gain, resolve_dragon_tribal_count,
+    resolve_goblin_combo_count, resolve_pain_then_shock, resolve_triplets_lock,
+    resolve_witness_recursion, run_lifecycle_batch, verify_image_number, verify_state_snapshot,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
