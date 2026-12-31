@@ -33,6 +33,7 @@ pub mod g173_triggers_copies_casting_sba;
 pub mod g174_replacement_copy_mana_multiplayer;
 pub mod g175_combat_artifacts_graveyard_zones;
 pub mod g176_targets_layers67_protection_planeswalker;
+pub mod g177_ring_counterspell_mutate_freeze;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -238,6 +239,13 @@ pub use g176_targets_layers67_protection_planeswalker::{
     evaluate_indestructible_removal, evaluate_saga_under_blood_moon, evaluate_wave_u_layers67,
     redirect_combat_damage_to_pw, redirect_single_target_cr115_7, resolve_spell_targets_cr608_2b,
     shroud_blocks_targeting, validate_modal_targets,
+};
+pub use g177_ring_counterspell_mutate_freeze::{
+    CounterspellOutcome, CounterspellTargetKind, FreezeAndStunState, MutateComponentRecord,
+    MutateLtbContext, MutateLtbEffectKind, MutateLtbReturnOutcome, RingTierSnapshot,
+    TriggeredAnimationState, WaveVRingTracker, check_counterspell_ward_interaction,
+    evaluate_counterspell_cr701_5, is_counterspell_target_valid, resolve_mutate_ltb_cr727_3c,
+    validate_choose_two_mode_cast, validate_multi_mode_cast, validate_single_mode_cast,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
