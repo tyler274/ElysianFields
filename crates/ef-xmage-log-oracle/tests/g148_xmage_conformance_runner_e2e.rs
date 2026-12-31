@@ -79,7 +79,7 @@ public class MultiMethodSampleTest extends CardTestPlayerBase {
     @Test
     public void testDslUnsupported() {
         runCode(1, PhaseStep.PRECOMBAT_MAIN, playerA, (info, game, player) -> {
-            assertLife(playerB, 20);
+            game.addObject(new CustomState());
         });
         setStopAt(1, PhaseStep.END_TURN);
         execute();
@@ -852,4 +852,105 @@ public class WaveAbPromotedCallsTest extends CardTestPlayerBase {
         Some(0)
     );
     assert!(report.top_missing_cards.is_empty());
+}
+
+#[test]
+fn wave_g185_honest_dsl_unlocks_and_strict_gates_hold() {
+    let java = r#"
+package org.mage.test.synthetic;
+
+public class WaveG185DslUnlocksTest extends CardTestPlayerBase {
+    @Test
+    public void testSafeReadonlyRunCodePasses() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        runCode("check", 1, PhaseStep.PRECOMBAT_MAIN, playerA, (info, player, game) -> {
+            assertLife(playerB, 20);
+        });
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testTryCatchAssertionErrorPasses() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        try {
+            execute();
+        } catch (AssertionError e) {
+            Assert.assertTrue(e.getMessage().contains("expected"));
+        }
+    }
+
+    @Test
+    public void testBoundedForLoopPasses() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        for (int i = 0; i < 6; i++) {
+            assertLife(playerB, 20);
+        }
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testNonGetPermanentLookupAndReassignPass() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        Permanent planet = getPlanet("Mountain", playerA);
+        planet = getPermanent("Mountain", playerA);
+        setStopAt(1, PhaseStep.END_TURN);
+        execute();
+    }
+
+    @Test
+    public void testMutatingRunCodeStaysGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        runCode("mutate", 1, PhaseStep.PRECOMBAT_MAIN, playerA, (info, player, game) -> {
+            game.addObject(new CustomState());
+        });
+        execute();
+    }
+
+    @Test
+    public void testTopLevelAssertNullStaysGated() {
+        addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
+        assertNull(playerA);
+        execute();
+    }
+}
+"#;
+    let known = default_known_card_names();
+    let report = scan_java_sources(
+        &[(
+            "synthetic/WaveG185DslUnlocksTest.java".to_owned(),
+            java.to_owned(),
+        )],
+        &known,
+    );
+    assert_eq!(report.total_tests_classified, 6);
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::Pass.as_str())
+            .copied(),
+        Some(4)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::DslUnsupported.as_str())
+            .copied(),
+        Some(2)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingEngineMechanic.as_str())
+            .copied(),
+        Some(0)
+    );
+    assert_eq!(
+        report
+            .bucket_counts
+            .get(ConformanceBucket::MissingCard.as_str())
+            .copied(),
+        Some(0)
+    );
 }

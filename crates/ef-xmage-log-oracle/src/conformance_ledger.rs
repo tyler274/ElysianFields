@@ -7568,50 +7568,221 @@ fn is_mana_options_query_decl(stmt: &str) -> bool {
     )
 }
 
-/// Parses a declarative `[final] Permanent ident = getPermanent(<name_or_var>, player[A-D](.getId())?);`
-/// lookup and returns the raw card-name literal or identifier argument for catalog checking.
+/// Parses a declarative `[final] Permanent ident = <lookup>(...);` or bare
+/// `ident = <lookup>(...);` permanent lookup (`getPermanent`, `getPlanet`,
+/// `findCopyPermanent`, `findDoubleSparkPermanent`, `findOriginPermanent`,
+/// `getCreature`) and returns the raw card-name literal or identifier argument
+/// for catalog checking when present.
 fn parse_permanent_lookup_decl(stmt: &str) -> Option<String> {
     let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
-    let rest = body
+    let rest = if let Some(after_perm) = body
         .strip_prefix("final ")
         .unwrap_or(body)
-        .strip_prefix("Permanent ")?;
+        .strip_prefix("Permanent ")
+    {
+        after_perm
+    } else {
+        body
+    };
     let (lhs, rhs) = rest.split_once('=')?;
     let ident = lhs.trim();
-    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if ident.is_empty()
+        || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        || matches!(ident, "if" | "for" | "while" | "return" | "throw" | "new")
+    {
         return None;
     }
-    let args = rhs
-        .trim()
-        .strip_prefix("getPermanent(")
-        .and_then(|s| s.strip_suffix(')'))?;
-    let name_arg = match args.rsplit_once(',') {
-        Some((n, p)) => {
-            if !matches!(
-                p.trim(),
-                "playerA"
-                    | "playerB"
-                    | "playerC"
-                    | "playerD"
-                    | "playerA.getId()"
-                    | "playerB.getId()"
-                    | "playerC.getId()"
-                    | "playerD.getId()"
-            ) {
-                return None;
+    let rhs_trimmed = rhs.trim();
+    for helper in [
+        "getPermanent(",
+        "getPlanet(",
+        "findCopyPermanent(",
+        "findDoubleSparkPermanent(",
+        "findOriginPermanent(",
+        "getCreature(",
+    ] {
+        if let Some(args) = rhs_trimmed
+            .strip_prefix(helper)
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let name_arg = if helper == "getPermanent(" {
+                match args.rsplit_once(',') {
+                    Some((n, p)) => {
+                        if !matches!(
+                            p.trim(),
+                            "playerA"
+                                | "playerB"
+                                | "playerC"
+                                | "playerD"
+                                | "playerA.getId()"
+                                | "playerB.getId()"
+                                | "playerC.getId()"
+                                | "playerD.getId()"
+                        ) {
+                            return None;
+                        }
+                        n
+                    }
+                    None => args,
+                }
+            } else {
+                args.split(',').next().unwrap_or("")
+            };
+            let n = name_arg.trim();
+            if (n.len() >= 2 && n.starts_with('"') && n.ends_with('"'))
+                || (!n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+            {
+                return Some(n.to_owned());
             }
-            n
+            return Some(String::new());
         }
-        None => args,
-    };
-    let n = name_arg.trim();
-    if (n.len() >= 2 && n.starts_with('"') && n.ends_with('"'))
-        || (!n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-    {
-        Some(n.to_owned())
-    } else {
-        None
     }
+    None
+}
+
+/// Returns `true` when `stmt` is a safe read-only/assertion `runCode(...)` lambda
+/// with zero game-state mutation, zero `new ` construction, and zero unsupported
+/// control flow. Mutating `runCode` lambdas stay strictly gated in `DSL_UNSUPPORTED`.
+fn is_safe_readonly_run_code_stmt(stmt: &str) -> bool {
+    let trimmed = stmt
+        .strip_suffix(';')
+        .unwrap_or(stmt)
+        .trim()
+        .strip_prefix("this.")
+        .unwrap_or_else(|| stmt.strip_suffix(';').unwrap_or(stmt).trim());
+    if !trimmed.starts_with("runCode(") || !trimmed.ends_with(')') {
+        return false;
+    }
+    if !trimmed.contains("->") {
+        return false;
+    }
+    const FORBIDDEN_MUTATIONS: &[&str] = &[
+        "new ",
+        "addObject(",
+        "addCard(",
+        "setLife(",
+        "setCounters(",
+        "setTapped(",
+        "setPower(",
+        "setToughness(",
+        "setController(",
+        ".damage(",
+        ".destroy(",
+        ".sacrifice(",
+        ".remove(",
+        ".moveCardTo",
+        ".drawCards(",
+        ".putOntoBattlefield",
+        ".putInZone",
+        ".createToken",
+        ".discard(",
+        ".exile(",
+        ".addCounters(",
+        ".removeCounters(",
+        ".addAbility(",
+        ".removeAbility(",
+        ".clear()",
+        ".setValue(",
+        "System.",
+        "while ",
+        "while(",
+        "switch ",
+    ];
+    for needle in FORBIDDEN_MUTATIONS {
+        if trimmed.contains(needle) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Returns `true` when `stmt` is a bounded `for` loop header (counted integer loop
+/// up to 100 iterations, or read-only iteration over battlefield permanents / local lists).
+fn is_bounded_for_loop_header(stmt: &str) -> bool {
+    let trimmed = stmt.trim();
+    let Some(rest) = trimmed
+        .strip_prefix("for (")
+        .or_else(|| trimmed.strip_prefix("for("))
+    else {
+        return false;
+    };
+    let Some((header, _)) = rest.split_once(')') else {
+        return false;
+    };
+    let h = header.trim();
+    if let Some((_, rhs)) = h.split_once(':') {
+        let rhs_t = rhs.trim();
+        return rhs_t.starts_with("currentGame.getBattlefield()")
+            || rhs_t.starts_with("game.getBattlefield()")
+            || rhs_t.starts_with("getBattlefield(")
+            || rhs_t
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    }
+    let parts: Vec<&str> = h.split(';').map(str::trim).collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    let init_ok = parts[0].starts_with("int ");
+    let cond = parts[1];
+    let step_ok = parts[2].ends_with("++")
+        || parts[2].ends_with("--")
+        || parts[2].contains("+=")
+        || parts[2].contains("-=");
+    if !init_ok || !step_ok {
+        return false;
+    }
+    let bound_str = cond
+        .split("<=")
+        .nth(1)
+        .or_else(|| cond.split('<').nth(1))
+        .or_else(|| cond.split(">=").nth(1))
+        .or_else(|| cond.split('>').nth(1))
+        .map(str::trim);
+    match bound_str.and_then(|b| b.parse::<i32>().ok()) {
+        Some(n) => (0..=100).contains(&n),
+        None => false,
+    }
+}
+
+/// Returns `true` when `stmt` is an expected-failure `catch (AssertionError ...)` header.
+fn is_assertion_error_catch_header(stmt: &str) -> bool {
+    let t = stmt.trim();
+    let rest = t
+        .strip_prefix('}')
+        .unwrap_or(t)
+        .trim()
+        .strip_prefix("catch");
+    let Some(after_catch) = rest.map(str::trim) else {
+        return false;
+    };
+    after_catch.starts_with("(AssertionError") || after_catch.starts_with("(Throwable")
+}
+
+/// Counts net parenthesis depth delta outside Java string literals.
+fn paren_depth_delta(line: &str) -> i32 {
+    let mut delta = 0_i32;
+    let mut in_str = false;
+    let mut escaped = false;
+    for ch in line.chars() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' => delta += 1,
+            ')' => delta -= 1,
+            _ => {}
+        }
+    }
+    delta
 }
 
 /// Recognizes declarative `DeckTester ident = new DeckTester(...);` validation builders.
@@ -7784,27 +7955,33 @@ fn classify_test_case_with_halves(
     let mut in_block = false;
 
     // Join multi-line semicolon/brace-terminated statements before classification
-    // so wrapped declarative DSL calls are not falsely flagged as imperative Java.
+    // so wrapped declarative DSL calls and multi-line runCode lambdas stay intact.
     let mut joined_stmts = Vec::new();
     let mut current_stmt = String::new();
+    let mut paren_depth = 0_i32;
     for raw_line in test.body.lines() {
         let line = strip_java_comments(raw_line, &mut in_block);
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed == "{" || trimmed == "}" || trimmed == "};" {
             continue;
         }
-        let starts_control = trimmed.starts_with("for ")
-            || trimmed.starts_with("for(")
-            || trimmed.starts_with("while ")
-            || trimmed.starts_with("while(")
-            || trimmed.starts_with("if ")
-            || trimmed.starts_with("if(")
-            || trimmed.starts_with("try ")
-            || trimmed.starts_with("try{")
-            || trimmed.starts_with("switch ");
+        let starts_control = paren_depth == 0
+            && (trimmed.starts_with("for ")
+                || trimmed.starts_with("for(")
+                || trimmed.starts_with("while ")
+                || trimmed.starts_with("while(")
+                || trimmed.starts_with("if ")
+                || trimmed.starts_with("if(")
+                || trimmed.starts_with("try ")
+                || trimmed.starts_with("try{")
+                || trimmed.starts_with("} catch")
+                || trimmed.starts_with("catch ")
+                || trimmed.starts_with("catch(")
+                || trimmed.starts_with("switch "));
         if starts_control {
             if !current_stmt.is_empty() {
                 joined_stmts.push(std::mem::take(&mut current_stmt));
+                paren_depth = 0;
             }
             joined_stmts.push(trimmed.to_owned());
         } else {
@@ -7812,7 +7989,8 @@ fn classify_test_case_with_halves(
                 current_stmt.push(' ');
             }
             current_stmt.push_str(trimmed);
-            if trimmed.ends_with(';') || trimmed.ends_with('}') {
+            paren_depth = (paren_depth + paren_depth_delta(trimmed)).max(0);
+            if paren_depth == 0 && (trimmed.ends_with(';') || trimmed.ends_with('}')) {
                 joined_stmts.push(std::mem::take(&mut current_stmt));
             }
         }
@@ -7822,8 +8000,52 @@ fn classify_test_case_with_halves(
     }
 
     let mut local_strings: BTreeMap<String, String> = BTreeMap::new();
+    let mut in_try_block = false;
+    let mut in_assertion_catch = false;
+    let mut in_bounded_for = false;
     for stmt_owned in joined_stmts {
         let trimmed = stmt_owned.as_str();
+        if trimmed == "try {" || trimmed == "try{" {
+            in_try_block = true;
+            continue;
+        }
+        if is_assertion_error_catch_header(trimmed) && in_try_block {
+            in_try_block = false;
+            in_assertion_catch = true;
+            continue;
+        }
+        if is_bounded_for_loop_header(trimmed) {
+            in_bounded_for = true;
+            continue;
+        }
+        if in_assertion_catch
+            && (trimmed.starts_with("if (e.getMessage()")
+                || trimmed.starts_with("if (!e.getMessage()")
+                || trimmed.starts_with("if(e.getMessage()")
+                || trimmed.starts_with("if(!e.getMessage()")
+                || trimmed.starts_with("Assert.assertEquals(")
+                || trimmed.starts_with("Assert.assertTrue(")
+                || trimmed.starts_with("Assert.assertFalse(")
+                || trimmed.starts_with("Assert.fail(")
+                || trimmed.starts_with("throw ")
+                || trimmed.contains("= e.getMessage()")
+                || trimmed.contains("= true;"))
+        {
+            continue;
+        }
+        if in_bounded_for
+            && (trimmed.starts_with("if (")
+                || trimmed.starts_with("if(")
+                || trimmed.starts_with("Assert.assertEquals(")
+                || trimmed.starts_with("Assert.assertTrue(")
+                || trimmed.starts_with("Assert.assertFalse("))
+            && !trimmed.contains("new ")
+        {
+            continue;
+        }
+        if is_safe_readonly_run_code_stmt(trimmed) {
+            continue;
+        }
         if let Some((ident, val)) = parse_string_const_decl(trimmed) {
             local_strings.insert(ident, val);
             continue;
@@ -7832,8 +8054,9 @@ fn classify_test_case_with_halves(
             continue;
         }
         if let Some(raw_arg) = parse_permanent_lookup_decl(trimmed) {
-            if let Some(raw_card_name) =
-                unquote_simple(&raw_arg).or_else(|| local_strings.get(raw_arg.trim()).cloned())
+            if !raw_arg.is_empty()
+                && let Some(raw_card_name) =
+                    unquote_simple(&raw_arg).or_else(|| local_strings.get(raw_arg.trim()).cloned())
                 && !is_likely_non_card_string(&raw_card_name)
             {
                 let card_name = normalize_card_reference(&raw_card_name);
