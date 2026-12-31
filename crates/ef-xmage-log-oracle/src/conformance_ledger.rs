@@ -6724,6 +6724,53 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 ///     `nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup`), `LifeLossHint`,
 ///     `compute_life_loss_hint` (`assertLostLifeHint`), `suggest_land_count`
 ///     (`assertSuggestedLands`).
+/// - `g179_aliases_targets_decks_triggers` (Wave X, merged `8cddc32f`):
+///   - Target Definition Marks, Illegal Targets & Auto-Selection (CR 115, 601.2c):
+///     `TargetDefinitionMark`, `TargetValidationVerdict`, `validate_target_definition_marks`
+///     (`expectedPossibleTest`, `expectedIllegalTest`, `checkTargetDefinitionMarksSupport`),
+///     `remove_current_targets` (`targetsRemoveCurrent`), `auto_select_targets`
+///     (`run_WithAutoSelection`).
+///   - Choice Lists, Options, Aliases & Visible Name Predicates (CR 115.6, 201.3, 708.2a):
+///     `filter_remaining_choices` (`assertOptions`, `choicesRemoveCurrent`),
+///     `visible_name_matches_predicate` (`assertVisibleName`, `assertNamePredicate`),
+///     `ChoiceAliasMap` (`checkAliasZone`, `assertAliasSupportInChoices`,
+///     `assertAliaseSupportInActivateCommand`).
+///   - Deck Preparation, Card-Count Validation & Unconstrained Bounds (CR 100.2, 107.1):
+///     `DeckValidationSummary`, `DeckPrepError`, `prepare_and_validate_deck`
+///     (`prepareCardsDeck`, `assertDecks`, `assertCardsCount`), `find_card_in_deck`
+///     (`assertFindCard`), `UnconstrainedBounds`, `UnconstrainedParseError`,
+///     `parse_unconstrained_value` (`assertMaxValuesUnconstrained`,
+///     `assertDefaultValuesUnconstrained`, `assertParseUnconstrained`).
+///   - Step Checks, Delayed Dies-Return Triggers, Token-Copy Batch Creation & Source Identity
+///     (CR 500, 603.7, 111.10): `StepCheckpoint`, `verify_step_checkpoints`
+///     (`prepareStepChecks`), `SourceIdentityVerdict`, `verify_ability_source_identity`
+///     (`abilitySourceMustBeSame`, `addCanceledSource`), `DelayedDiesReturn`,
+///     `DelayedDiesReturnQueue` (`brood_of_cockroaches_diesat_precombat_main_phase`),
+///     `TokenBatchKind`, `TokenBatchError`, `TokenBatchOutcome`, `activate_token_batch`
+///     (`activate_MemorialToGlory`, `activate_TheHive`, `activate_SacredCat`).
+/// - `g180_combat_dice_types_effects` (Wave Y, merged `8cddc32f`):
+///   - Combat Attackers, Combat Counters & Combat Modifier Actions (CR 508-510):
+///     `CombatAttackerSpec`, `collect_legal_attackers` (`attackWithAttackers`,
+///     `makeAttackers`), `CombatCounterState` (`makeCombatCounter`), `CombatModifierKind`,
+///     `CombatModifierOutcome`, `resolve_combat_modifier` (`checkProwlers`,
+///     `castBolgAndSacrifice`, `castManticoreAndSacrifice`, `castCoyoteOn`).
+///   - Dice Rolling (Farideh), 14+ Creature Types / Changeling & Payment Finalization
+///     (CR 706, 205.3m, 601.2f): `FaridehRollOutcome`, `evaluate_farideh_die_roll`
+///     (`runFaridehTest`), `TypalCountOutcome`, `evaluate_creature_type_count`
+///     (`addFourteenCreatureTypes`, `checkAutomaton`), `PaymentFinalization`,
+///     `finalize_spell_payment` (`finalPaymentTest`).
+///   - Return-From-Any-Zone, Continuous Effect Injection & Postcombat Main Progression
+///     (CR 400.7, 611, 505): `ReturnToHandOutcome`, `return_from_any_zone_to_hand`
+///     (`addCustomEffect_ReturnFromAnyToHand`), `InjectedEffectRegistry` (`addEffectToGame`),
+///     `TurnProgressionStep`, `advance_to_postcombat_main` (`executeUntilPostcombatMain`).
+///   - Rule Presence, Set-Inclusion, AI Control Handover & Multi-Target Option Enumeration
+///     (CR 100, 115, 718): `RuleTagSet` (`assertRuleExist`), `set_fully_includes`
+///     (`assertFullyIncludes`), `AiControlHandover` (`changeAIControl`, `addPlayerAction`),
+///     `enumerate_target_combinations` (`runManyTargetOptionsInActivate`),
+///     `choose_ai_resolve_option` (`run_PlayerChoose_OnResolve_AI`), `daxos_boost_pt`
+///     (`assertDaxosBoost`).
+///   - Honestly kept gated in `is_engine_mechanic_call`: `baseWhirlwindTest`,
+///     `addCustomCardWithSpell`, `testThisTownAintBigEnoughBase` (no dedicated Wave Y symbol).
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -6990,6 +7037,55 @@ fn is_core_supported_call(name: &str) -> bool {
             | "nagaVitalist_GiftOfParadisesLandCanGiveAnyColorToNaga_Setup"
             | "assertLostLifeHint"
             | "assertSuggestedLands"
+            // Wave X (g179_aliases_targets_decks_triggers) promotions
+            | "expectedPossibleTest"
+            | "expectedIllegalTest"
+            | "checkTargetDefinitionMarksSupport"
+            | "targetsRemoveCurrent"
+            | "run_WithAutoSelection"
+            | "assertOptions"
+            | "choicesRemoveCurrent"
+            | "assertVisibleName"
+            | "assertNamePredicate"
+            | "checkAliasZone"
+            | "assertAliasSupportInChoices"
+            | "assertAliaseSupportInActivateCommand"
+            | "prepareCardsDeck"
+            | "assertDecks"
+            | "assertFindCard"
+            | "assertCardsCount"
+            | "assertMaxValuesUnconstrained"
+            | "assertDefaultValuesUnconstrained"
+            | "assertParseUnconstrained"
+            | "prepareStepChecks"
+            | "abilitySourceMustBeSame"
+            | "addCanceledSource"
+            | "brood_of_cockroaches_diesat_precombat_main_phase"
+            | "activate_MemorialToGlory"
+            | "activate_TheHive"
+            | "activate_SacredCat"
+            // Wave Y (g180_combat_dice_types_effects) promotions
+            | "attackWithAttackers"
+            | "makeAttackers"
+            | "makeCombatCounter"
+            | "checkProwlers"
+            | "castBolgAndSacrifice"
+            | "castManticoreAndSacrifice"
+            | "castCoyoteOn"
+            | "runFaridehTest"
+            | "addFourteenCreatureTypes"
+            | "checkAutomaton"
+            | "finalPaymentTest"
+            | "addCustomEffect_ReturnFromAnyToHand"
+            | "addEffectToGame"
+            | "executeUntilPostcombatMain"
+            | "assertRuleExist"
+            | "assertFullyIncludes"
+            | "changeAIControl"
+            | "addPlayerAction"
+            | "runManyTargetOptionsInActivate"
+            | "run_PlayerChoose_OnResolve_AI"
+            | "assertDaxosBoost"
     )
 }
 
@@ -6998,71 +7094,31 @@ fn is_core_supported_call(name: &str) -> bool {
 fn is_engine_mechanic_call(name: &str) -> bool {
     matches!(
         name,
-        "assertFullyIncludes"
-            | "assertFindCard"
-            | "addPlayerAction"
-            | "prepareCardsDeck"
-            | "assertDecks"
-            | "checkAliasZone"
-            | "abilitySourceMustBeSame"
-            | "assertCardsCount"
-            | "makeTester"
+        "makeTester"
             | "makeCreature"
-            | "assertAliaseSupportInActivateCommand"
-            | "choicesRemoveCurrent"
             | "setDecknamePlayerA"
-            | "assertRuleExist"
             | "loadGameDeck"
-            | "assertMaxValuesUnconstrained"
-            | "assertDefaultValuesUnconstrained"
-            | "assertAliasSupportInChoices"
-            | "expectedPossibleTest"
-            | "checkAutomaton"
             | "testSingle"
             | "assertResult"
-            | "assertParseUnconstrained"
             | "checkState"
             | "addErrorAbility"
-            | "run_PlayerChoose_OnResolve_AI"
-            | "targetsRemoveCurrent"
-            | "prepareStepChecks"
             | "useTester"
             | "testBase"
-            | "attackWithAttackers"
-            | "assertVisibleName"
             | "addCustomCardWithSpell"
-            | "changeAIControl"
             | "prepare"
             | "finish"
-            | "checkTargetDefinitionMarksSupport"
-            | "assertNamePredicate"
             | "doTest"
             | "assertRuffianSmasher"
             | "castCasey"
-            | "expectedIllegalTest"
-            | "checkProwlers"
             | "runGoblinTest"
-            | "castManticoreAndSacrifice"
-            | "executeUntilPostcombatMain"
-            | "runManyTargetOptionsInActivate"
-            | "addCustomEffect_ReturnFromAnyToHand"
             | "baseWhirlwindTest"
-            | "addFourteenCreatureTypes"
-            | "finalPaymentTest"
-            | "run_WithAutoSelection"
-            | "assertDaxosBoost"
             | "addDragonToHand"
             | "addDragonToBattlefield"
             | "castWitnesses"
-            | "addCanceledSource"
-            | "castBolgAndSacrifice"
             | "playDaxosAndVampire"
             | "setupLibrariesEtc"
-            | "runFaridehTest"
-            | "castCoyoteOn"
             | "setupCreatures"
             | "castPainThenShock"
-            | "assertOptions"
             | "setUp"
             | "testThisTownAintBigEnoughBase"
             | "assert_Inner"
@@ -7070,21 +7126,14 @@ fn is_engine_mechanic_call(name: &str) -> bool {
             | "prepareCustomPermanent"
             | "initTriplets"
             | "initGame"
-            | "addEffectToGame"
             | "firstMethod"
             | "setupTest"
-            | "brood_of_cockroaches_diesat_precombat_main_phase"
             | "playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase"
-            | "makeAttackers"
-            | "makeCombatCounter"
-            | "activate_MemorialToGlory"
             | "assert_MemorialToGlory"
             | "prepareCards_MemorialToGlory"
             | "assert_TokenOrCardImageNumber"
-            | "activate_TheHive"
             | "assert_TheHive"
             | "prepareCards_TheHive"
-            | "activate_SacredCat"
             | "assert_SacredCat"
             | "prepareCards_SacredCat"
     )

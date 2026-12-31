@@ -71,7 +71,7 @@ public class MultiMethodSampleTest extends CardTestPlayerBase {
     @Test
     public void testEngineMechanic() {
         addCard(Zone.BATTLEFIELD, playerA, "Mountain", 1);
-        checkAutomaton(playerA, "Mountain", 1);
+        makeTester(playerA, "Mountain", 1);
         setStopAt(1, PhaseStep.END_TURN);
         execute();
     }
@@ -245,7 +245,7 @@ public class Round3CoverageTest extends CardTestPlayerBase {
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Cast Hook-Haunt Drifter");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Planet@planet");
         checkMonarch(playerA);
-        checkAutomaton(playerA, 1);
+        makeTester(playerA, 1);
         rollbackTurns(1);
         execute();
     }
@@ -285,7 +285,7 @@ public class Round4CoverageTest extends CardTestPlayerBase {
         setChoice(playerA, TestPlayer.CHOICE_SKIP);
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Plot");
         activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Discard a card");
-        attackWithAttackers(1, playerA, "Slippery Bogle");
+        makeTester(1, playerA, "Slippery Bogle");
         assertGoaded(playerA, "Slippery Bogle", true);
         execute();
     }
@@ -339,7 +339,7 @@ public class Round5CoverageTest extends CardTestPlayerBase {
     public void testRound5ExtendedHelpersClassifyAsEngineMechanic() {
         addCard(Zone.HAND, playerA, "Necromancy", 1);
         doTest();
-        executeUntilPostcombatMain();
+        makeTester();
         execute();
     }
 }
@@ -483,7 +483,7 @@ public class Round7CoverageTest extends CardTestPlayerBase {
     @Test
     public void testRound7PlayableAbilityRemainsHonestlyGated() {
         addCard(Zone.HAND, playerA, "Worf, Intelligence Contractor", 1);
-        checkAutomaton(playerA, "Worf, Intelligence Contractor", 1);
+        makeTester(playerA, "Worf, Intelligence Contractor", 1);
         execute();
     }
 }
@@ -547,7 +547,7 @@ public class Round8CoverageTest extends CardTestPlayerBase {
     @Test
     public void testRound8AiPlayStepRemainsGated() {
         addCard(Zone.HAND, playerA, "Deflecting Swat", 1);
-        checkAutomaton(playerA, "Deflecting Swat", 1);
+        makeTester(playerA, "Deflecting Swat", 1);
         execute();
     }
 }
@@ -672,7 +672,7 @@ public class Round10CoverageTest extends CardTestPlayerBase {
     @Test
     public void testRound10CustomEffectRemainsGated() {
         addCard(Zone.BATTLEFIELD, playerA, "Matter Reshaper", 1);
-        checkAutomaton(playerA, "Matter Reshaper", 1);
+        makeTester(playerA, "Matter Reshaper", 1);
         execute();
     }
 }
