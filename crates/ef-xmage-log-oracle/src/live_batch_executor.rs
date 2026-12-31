@@ -4558,7 +4558,12 @@ fn preprocess_try_catch(stmts: Vec<String>, expect_error: &mut bool) -> Vec<Stri
             if joined_block.contains("execute()")
                 && (joined_block.contains("catch (AssertionError")
                     || joined_block.contains("catch (Throwable")
-                    || joined_block.contains("catch (Exception"))
+                    || joined_block.contains("catch (Exception")
+                    || joined_block.contains("catch (UnsupportedOperationException")
+                    || joined_block.contains("catch (IllegalArgumentException")
+                    || joined_block.contains("catch (IllegalStateException")
+                    || joined_block.contains("catch (RuntimeException")
+                    || joined_block.contains("catch (Error"))
             {
                 *expect_error = true;
                 idx = end_idx + 1;
@@ -4611,6 +4616,205 @@ fn parse_safe_run_code_lambda(
         let s = no_comment.trim();
         if s.is_empty() {
             continue;
+        }
+        if let Some(inner) = s.strip_prefix("assertLife(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+            && args.len() == 2
+            && let Some(player) = resolve_run_code_seat(&args[0])
+            && let Some(expected) = eval_int_expr(&args[1], int_vars)
+        {
+            ops.push(LiveExecIrOp::AssertLife { player, expected });
+            continue;
+        }
+        if let Some(inner) = s.strip_prefix("assertTapped(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(card_name), Some(expected)) =
+                        (resolve_arg_str(&args[0], string_vars), parse_bool(&args[1]))
+                    {
+                        ops.push(LiveExecIrOp::AssertTapped {
+                            player: outer_player,
+                            card_name,
+                            expected,
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        parse_bool(&args[2]),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertTapped {
+                            player: Some(player),
+                            card_name,
+                            expected,
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertPermanentCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(player), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertPermanentCount {
+                            player,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertPermanentCount {
+                            player,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertHandCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(player), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertHandCount {
+                            player,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertHandCount {
+                            player,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertGraveyardCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                2 => {
+                    if let (Some(player), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertGraveyardCount {
+                            player,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertGraveyardCount {
+                            player,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(inner) = s.strip_prefix("assertExileCount(")
+            && let Some(close) = inner.rfind(')')
+            && let Some(args) = split_java_args(&inner[..close])
+        {
+            match args.len() {
+                1 => {
+                    if let Some(expected) = eval_int_expr(&args[0], int_vars) {
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: None,
+                            card_name: None,
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                2 => {
+                    if let (Some(card_name), Some(expected)) = (
+                        resolve_arg_str(&args[0], string_vars),
+                        eval_int_expr(&args[1], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: None,
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                3 => {
+                    if let (Some(player), Some(card_name), Some(expected)) = (
+                        resolve_run_code_seat(&args[0]),
+                        resolve_arg_str(&args[1], string_vars),
+                        eval_int_expr(&args[2], int_vars),
+                    ) {
+                        ops.push(LiveExecIrOp::AssertExileCount {
+                            player: Some(player),
+                            card_name: Some(card_name),
+                            expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                        });
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return None;
         }
         if let Some((seat_raw, rest)) = s.split_once(".setLife(")
             && let Some(player) = resolve_run_code_seat(seat_raw)
