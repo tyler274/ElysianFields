@@ -6801,6 +6801,28 @@ pub fn default_known_card_names() -> BTreeSet<String> {
 /// - Live-executed JUnit assertions (`live_batch_executor.rs`, Waves 18-20):
 ///   `assertEquals`, `assertTrue`, `assertFalse`, `assertNotNull` promoted to
 ///   `is_core_supported_call` (keeping `runCode`, `assertNull`, and `fail` gated).
+/// - `g182_remaining_ledger_mechanics_aa` (Wave AA, merged `772a562b`):
+///   - Whirlwind Cost-Reduction, Variable Cost Reduction & Custom Spell Factory
+///     (CR 601.2f): `WhirlwindReductionOutcome`, `compute_whirlwind_cost`
+///     (`baseWhirlwindTest`), `SpreeBounceOutcome`, `resolve_this_town_bounce`
+///     (`testThisTownAintBigEnoughBase`), `CustomSpellSpec`, `create_custom_spell_in_hand`
+///     (`addCustomCardWithSpell`).
+///   - Token-Batch Prep/Assert & Delayed Dies-Return Complete Contracts
+///     (CR 111.10, 603.7, 702.128): `TokenContractPrep`, `TokenContractVerdict`,
+///     `prepare_token_contract` (`prepareCards_MemorialToGlory`, `prepareCards_TheHive`,
+///     `prepareCards_SacredCat`), `assert_token_contract` (`assert_MemorialToGlory`,
+///     `assert_TheHive`, `assert_SacredCat`), `BroodCastOutcome`,
+///     `run_brood_of_cockroaches_contract`
+///     (`playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase`).
+///   - Energy `{E}` & Rad Player Counters (CR 122.1, 725):
+///     `WaveAAPlayerCounterKind`, `EnergyError`, `RadTriggerResult`, `PlayerEnergyRadState`.
+///   - Possible-Set Combinatorics, Pair Verification & Runner Result Diagnostics
+///     (CR 115, 601.2c): `assert_possible_sets_equal` (`assertPossibleSets`),
+///     `check_pair_equal` (`CheckPair`), `RunnerDiagnosticSummary`,
+///     `summarize_runner_results` (`assertAndPrintRunnerResults`), `ExpectedFailVerdict`,
+///     `verify_expected_failure` (`fail`).
+///   - Honestly kept gated: `castCasey` (final remaining `is_engine_mechanic_call`),
+///     `runCode`, and `assertNull`.
 fn is_core_supported_call(name: &str) -> bool {
     matches!(
         name,
@@ -7153,26 +7175,28 @@ fn is_core_supported_call(name: &str) -> bool {
             | "assertTrue"
             | "assertFalse"
             | "assertNotNull"
-    )
-}
-
-/// Extended DSL helpers parsed cleanly by `xmage_dsl.rs` but representing engine
-/// mechanics beyond the current minimal scenario executor.
-fn is_engine_mechanic_call(name: &str) -> bool {
-    matches!(
-        name,
-        "addCustomCardWithSpell"
-            | "castCasey"
+            // Wave AA (g182_remaining_ledger_mechanics_aa) promotions
             | "baseWhirlwindTest"
             | "testThisTownAintBigEnoughBase"
-            | "playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase"
+            | "addCustomCardWithSpell"
             | "assert_MemorialToGlory"
             | "prepareCards_MemorialToGlory"
             | "assert_TheHive"
             | "prepareCards_TheHive"
             | "assert_SacredCat"
             | "prepareCards_SacredCat"
+            | "playerA_casts_Brood_of_Cockroaches_at_precombat_main_phase"
+            | "assertPossibleSets"
+            | "CheckPair"
+            | "assertAndPrintRunnerResults"
+            | "fail"
     )
+}
+
+/// Extended DSL helpers parsed cleanly by `xmage_dsl.rs` but representing engine
+/// mechanics beyond the current minimal scenario executor.
+fn is_engine_mechanic_call(name: &str) -> bool {
+    matches!(name, "castCasey")
 }
 
 /// Calls that take quoted card names at a known argument position.
@@ -7785,7 +7809,7 @@ fn classify_test_case_with_halves(
 
         let stmt = trimmed.strip_suffix(';').unwrap_or(trimmed).trim();
         if let Some((call_name, args)) = extract_call_and_args(stmt) {
-            if call_name == "runCode" || call_name == "assertNull" || call_name == "fail" {
+            if call_name == "runCode" || call_name == "assertNull" {
                 saw_dsl_unsupported_syntax = true;
                 unsupported_calls.insert(call_name.clone());
                 if dsl_reason.is_empty() {
