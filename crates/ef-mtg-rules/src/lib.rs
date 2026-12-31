@@ -35,6 +35,7 @@ pub mod g175_combat_artifacts_graveyard_zones;
 pub mod g176_targets_layers67_protection_planeswalker;
 pub mod g177_ring_counterspell_mutate_freeze;
 pub mod g178_incubate_offspring_clash_duel;
+pub mod g179_aliases_targets_decks_triggers;
 pub mod ids;
 pub mod layers;
 pub mod mana;
@@ -257,6 +258,15 @@ pub use g178_incubate_offspring_clash_duel::{
     is_under_control, resolve_clash_cr701_23, resolve_mutate_god_eternal_tuck,
     resolve_mutate_nightmare_shepherd, resolve_offspring_cast, select_one_random_mode,
     sort_hand_deterministic, suggest_land_count, transfer_control,
+};
+pub use g179_aliases_targets_decks_triggers::{
+    ChoiceAliasMap, DeckPrepError, DeckValidationSummary, DelayedDiesReturn,
+    DelayedDiesReturnQueue, SourceIdentityVerdict, StepCheckpoint, TargetDefinitionMark,
+    TargetValidationVerdict, TokenBatchError, TokenBatchKind, TokenBatchOutcome,
+    UnconstrainedBounds, UnconstrainedParseError, activate_token_batch, auto_select_targets,
+    filter_remaining_choices, find_card_in_deck, parse_unconstrained_value,
+    prepare_and_validate_deck, remove_current_targets, validate_target_definition_marks,
+    verify_ability_source_identity, verify_step_checkpoints, visible_name_matches_predicate,
 };
 pub use ids::{AbilityId, CardDefId, ObjectId, PlayerId, ZoneId};
 pub use layers::{
