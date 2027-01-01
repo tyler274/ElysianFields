@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G190.3: Strict GUI-only mixed-pod (`Host + 2 Humans + 1 Bot`) TCP lobby,
 //! `AddBot`/`RemoveBot` RBAC, Commander casts, Commander damage HUD tracking, and
 //! clean `ReturnToMenu` E2E.

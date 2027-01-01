@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G184.3: Strict GUI-only 4-agent Rule-0 lobby sync, tabletop controls, Replay panel,
 //! and genuine lethal combat victory E2E (ZERO `Concede` shortcut).
 //!

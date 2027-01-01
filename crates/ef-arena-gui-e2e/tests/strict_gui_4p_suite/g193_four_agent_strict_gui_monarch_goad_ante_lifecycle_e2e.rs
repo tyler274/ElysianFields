@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G193.3: Strict GUI-only 4-player Monarch/Goad/Ante/Rule-0 full lifecycle and
 //! clean zero-stale-state second-match reset E2E.
 //!

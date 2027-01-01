@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G158.1: Strict GUI-only 4-player multi-agent TCP Commander simulation
 //! and 3-seed solo human-agent vs 3 bots simulation.
 //!

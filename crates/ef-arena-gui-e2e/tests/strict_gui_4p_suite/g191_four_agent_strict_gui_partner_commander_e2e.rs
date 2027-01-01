@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G191.3: Partner Commander GUI button rendering fix and 4-player strict-GUI
 //! loopback TCP E2E.
 //!

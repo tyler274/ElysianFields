@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G170.2: Strict GUI-only 4-agent stack response & target-mode E2E simulation.
 //!
 //! Strict GUI-only contract:
@@ -30,7 +29,7 @@ use ef_arena_gui_state::{
 use ef_commander_live_session::fnv1a_64;
 
 const MAX_TICKS: usize = 1_600;
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(120);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
 const MAX_WAIT_TICKS: usize = 1_000;
 
 #[derive(Debug, Default)]

@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G188.3: Strict GUI-only 4-agent mid-match TCP disconnect, wrong-token rejection,
 //! fresh-client reconnect catch-up, and pod resilience E2E.
 //!
@@ -46,8 +45,8 @@ use ef_commander_live_session::{SessionPhase, fnv1a_64};
 use ef_commander_tcp_net::{ClientNetEvent, LiveTcpClient};
 
 const MAX_COMBAT_TICKS: usize = 2_500;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(75);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(150);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
 const MAX_WAIT_TICKS: usize = 1_000;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 

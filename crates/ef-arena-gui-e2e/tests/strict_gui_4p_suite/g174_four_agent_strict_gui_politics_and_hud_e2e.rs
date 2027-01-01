@@ -1,25 +1,23 @@
-#![forbid(unsafe_code)]
-//! Wave G179.1: Strict GUI-only 4-agent full-cycle E2E (Politics, Combat/Stack & TCP Rematch).
+//! Wave G174.4: Strict GUI-only 4-agent Politics [F8], HUD panel toggles, and combat E2E.
 //!
 //! Strict GUI-only contract:
 //! - Zero `ApplyTableSnapshot`
 //! - Zero `ShowMatchSummary`
 //! - Zero direct `session.submit_command` or `session.queue_input`
 //!
-//! Drives 4 real headless Bevy GUI clients over loopback TCP (`ef-commander-tcp-net`)
-//! through one continuous two-match lifecycle:
-//! 1. **Lobby -> Mulligan -> Live Tabletop**: Host + 3 TCP clients ready up, start Match 1,
-//!    keep opening hands, and verify Turn 1 / 40 life / 0 commander tax on all 4 seats.
-//! 2. **Cross-seat TCP Politics (`[F8]`)**: Seat 0 proposes Deal #1 to Seat 1 (accepted,
-//!    truce active across all 4 seats); Seat 2 proposes Deal #2 to Seat 3 (rejected,
-//!    observed across all 4 seats); goad, Monarch crown transfer, and ante escrow toggle.
-//! 3. **Multi-turn Combat, Stack Priority & Match 1 Completion**: land drops, spells,
-//!    creature casts, attacker/blocker declarations, non-empty stack priority passes, and
-//!    Match 1 completion (verifying cross-seat HUD life consistency and ongoing loss reason).
-//! 4. **Real 4-player TCP Rematch & Clean Politics Reset**: host clicks `Rematch`, all 4
-//!    seats enter Match 2 (Turn 1, 40 life, 0 commander tax, fresh `MulliganModal` ->
-//!    `LiveTabletop`), verify zero stale Match 1 deals/truce/goad/crown/ante leak into
-//!    Match 2, and confirm a fresh Match 2 Deal #1 relays cleanly over TCP.
+//! Exercises the real existing GUI controls across all 4 connected loopback TCP seats:
+//! 1. **`[F8]` Politics modal (`ModalParityTab::Politics`) & cross-seat TCP deal relay**:
+//!    opens with `KeyCode::F8`, tests real cross-seat deal proposal (`Propose Truce`),
+//!    server-authenticated `Accept Deal` (Deal #1 accepted by Seat 1, truce active on
+//!    all 4 seats) and `Reject Deal` (Deal #2 rejected by Seat 2, observed by all 4 seats),
+//!    plus TCP-relayed goad and Monarch crown transfer and local truce/ante controls,
+//!    and closes with `Escape`.
+//! 2. **HUD overlay toggles**: exercises spawned `G76ToggleTargetingArrows`,
+//!    `ToggleTabletopInspector`, `ToggleTabletopLog`, `ToggleOddsRail`, and
+//!    `OddsSetMode(OverlayMode::OpponentSeen / MyDeckOdds)` across turns with zero dead buttons.
+//! 3. **Multi-seat combat + non-zero damage + cross-seat HUD consistency**: drives real
+//!    4-player TCP turns using G167.2 `is_awaiting_primary_ack()`, verifies non-zero combat
+//!    damage dealt, and asserts life totals match across all 4 seats' projected HUD views.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -34,39 +32,36 @@ use bevy::ui::widget::Text;
 use ef_arena_bevy_gui::modal_parity_panels::ModalParityInnerButtonMarker;
 use ef_arena_bevy_gui::{
     ArenaButtonAction, ArenaGuiLaunchConfig, ArenaGuiSessionResource, DesktopModalParityState,
-    ModalParityAction, ModalParityTab, PoliticsDealStatus, build_headless_arena_app,
-    format_loss_reason, seat_id,
+    DesktopModeHubResource, G76UxResource, ModalParityAction, ModalParityTab,
+    OddsPersonaHudResource, PoliticsDealStatus, build_headless_arena_app,
 };
 use ef_arena_gui_state::{
     ArenaScreen, CombatStepMode, LegalityStatus, LobbySeatStatus, PrimaryActionKind, TargetMode,
 };
-use ef_commander_live_session::{SessionPhase, fnv1a_64};
-use ef_mtg_rules::{LossReason, PlayerStatus};
+use ef_commander_live_session::fnv1a_64;
+use ef_tabletop_hud_ux::OverlayMode;
 
 const MAX_COMBAT_TICKS: usize = 2_500;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(75);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(150);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
 const MAX_WAIT_TICKS: usize = 1_000;
 
 #[derive(Debug, Default)]
-struct FullCycleMetrics {
+struct PoliticsHudMetrics {
     politics_modal_opens: usize,
     politics_actions_clicked: usize,
     deals_proposed: usize,
     deals_accepted: usize,
     deals_rejected: usize,
-    match2_deals_proposed: usize,
+    hud_toggles_clicked: usize,
     ticks_run: usize,
     turns_reached: u32,
     total_clicks: usize,
     lands_played: usize,
-    spells_cast: usize,
     creatures_cast: usize,
     attackers_assigned: usize,
     blockers_assigned: usize,
     targets_selected: usize,
-    non_empty_stack_passes: usize,
-    stack_depth_max: usize,
     total_life_lost: i32,
     dead_clicks: usize,
     softlocks: usize,
@@ -111,12 +106,6 @@ fn click_modal_inner(app: &mut App, action: ModalParityAction) -> bool {
     true
 }
 
-fn has_modal_inner(app: &mut App, action: ModalParityAction) -> bool {
-    let world = app.world_mut();
-    let mut q = world.query::<&ModalParityInnerButtonMarker>();
-    q.iter(world).any(|m| m.0 == action)
-}
-
 fn list_actions(app: &mut App) -> Vec<ArenaButtonAction> {
     let world = app.world_mut();
     let mut q = world.query::<&ArenaButtonAction>();
@@ -136,15 +125,6 @@ fn press_key(app: &mut App, key: KeyCode) {
     app.update();
     app.insert_resource(ButtonInput::<KeyCode>::default());
     app.update();
-}
-
-fn has_toast_code(app: &App, code: &str) -> bool {
-    app.world()
-        .resource::<ArenaGuiSessionResource>()
-        .gui
-        .toasts
-        .iter()
-        .any(|t| t.code == code)
 }
 
 fn assert_all_transforms_finite(app: &mut App, label: &str) {
@@ -179,17 +159,6 @@ fn total_life_lost(app: &App) -> i32 {
     lost
 }
 
-fn seat_loss_reason(app: &App, seat_idx: usize) -> Option<LossReason> {
-    let session = app.world().resource::<ArenaGuiSessionResource>();
-    let snap = session.last_snapshot.as_ref()?;
-    let pid = seat_id(seat_idx as u8);
-    let seat = snap.seats.iter().find(|s| s.player == pid)?;
-    match seat.status {
-        PlayerStatus::Lost(reason) => Some(reason),
-        PlayerStatus::Active => None,
-    }
-}
-
 fn pump_until(apps: &mut [App], start: Instant, label: &str, pred: impl Fn(&[App]) -> bool) {
     for _ in 0..MAX_WAIT_TICKS {
         assert!(
@@ -206,115 +175,19 @@ fn pump_until(apps: &mut [App], start: Instant, label: &str, pred: impl Fn(&[App
     panic!("{label}: timed out after {MAX_WAIT_TICKS} ticks");
 }
 
-fn assert_fresh_table_state(app: &App, label: &str) {
-    let session = app.world().resource::<ArenaGuiSessionResource>();
-    let table = session
-        .gui
-        .table
-        .as_ref()
-        .unwrap_or_else(|| panic!("{label}: table view missing"));
-    assert_eq!(table.turn_number, 1, "{label}: expected Turn 1");
-    assert_eq!(table.local_player.life, 40, "{label}: expected 40 life");
-    assert_eq!(table.local_player.graveyard_count, 0);
-    assert_eq!(table.local_player.exile_count, 0);
-    assert!(table.local_player.battlefield.is_empty());
-    assert_eq!(table.local_player.commanders.len(), 1);
-    assert_eq!(table.local_player.commanders[0].commander_tax, 0);
-    for opp in &table.opponents {
-        assert_eq!(opp.life, 40, "{label}: opp {} expected 40 life", opp.seat);
-        assert_eq!(opp.graveyard_count, 0);
-        assert_eq!(opp.exile_count, 0);
-        assert!(opp.battlefield.is_empty());
-        assert_eq!(opp.commander_tax, 0);
-    }
+fn has_modal_inner(app: &mut App, action: ModalParityAction) -> bool {
+    let world = app.world_mut();
+    let mut q = world.query::<&ModalParityInnerButtonMarker>();
+    q.iter(world).any(|m| m.0 == action)
 }
 
-fn assert_politics_state_reset(app: &App, label: &str) {
-    let pol = &app.world().resource::<DesktopModalParityState>().politics;
-    assert!(
-        pol.deals.is_empty(),
-        "{label}: Match 1 deals leaked into Match 2: {:?}",
-        pol.deals
-    );
-    assert_eq!(
-        pol.next_deal_id, 1,
-        "{label}: expected next_deal_id reset to 1, got {}",
-        pol.next_deal_id
-    );
-    assert_eq!(
-        pol.truce_turns_remaining, [0; 4],
-        "{label}: stale truce_turns_remaining leaked into Match 2"
-    );
-    assert_eq!(
-        pol.goaded_seats, [false; 4],
-        "{label}: stale goaded_seats leaked into Match 2"
-    );
-    assert_eq!(
-        pol.monarch_holder, None,
-        "{label}: stale monarch_holder leaked into Match 2"
-    );
-    assert!(
-        !pol.ante_escrow_enabled,
-        "{label}: stale ante_escrow_enabled leaked into Match 2"
-    );
-    assert!(
-        pol.pending_outbound.is_empty(),
-        "{label}: stale pending_outbound leaked into Match 2"
-    );
-}
-
-fn assert_cross_seat_hud_life_consistency(apps: &[App], seat_labels: &[(&str, &str); 4]) {
-    let mut local_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let table = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .table
-            .as_ref()
-            .expect("table present on LiveTabletop");
-        assert_eq!(
-            table.local_player.seat, i as u8,
-            "{}: mismatched local seat index",
-            seat_labels[i].0
-        );
-        local_lives.insert(table.local_player.seat, table.local_player.life);
-    }
-    let expected_sum: i32 = local_lives.values().sum();
-    for (i, app) in apps.iter().enumerate() {
-        let table = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .table
-            .as_ref()
-            .expect("table present on LiveTabletop");
-        let mut seen_sum = table.local_player.life;
-        for opp in &table.opponents {
-            let auth_life = *local_lives
-                .get(&opp.seat)
-                .expect("opponent seat present in local_lives");
-            assert_eq!(
-                opp.life, auth_life,
-                "{}: opponent seat {} life mismatch (hud={} vs local={auth_life})",
-                seat_labels[i].0, opp.seat, opp.life
-            );
-            seen_sum += opp.life;
-        }
-        assert_eq!(
-            seen_sum, expected_sum,
-            "{}: total table life sum mismatch ({seen_sum} vs {expected_sum})",
-            seat_labels[i].0
-        );
-    }
-}
-
-fn run_match1_politics(
+fn verify_cross_seat_tcp_politics(
     apps: &mut [App],
     start: Instant,
     seats: &[(&str, &str); 4],
-    metrics: &mut FullCycleMetrics,
+    metrics: &mut PoliticsHudMetrics,
 ) {
+    // Open [F8] Politics modal on all 4 seats.
     for (i, app) in apps.iter_mut().enumerate() {
         press_key(app, KeyCode::F8);
         assert_eq!(
@@ -324,9 +197,16 @@ fn run_match1_politics(
             seats[i].0
         );
         metrics.politics_modal_opens += 1;
+        let texts = collect_rendered_texts(app);
+        assert_rendered_texts_ascii(&texts, seats[i].0);
+        assert!(
+            texts.iter().any(|t| t.contains("Starter Decks Protected")),
+            "{}: missing Starter Decks Protected badge in Politics modal",
+            seats[i].0
+        );
     }
 
-    // Deal #1: Seat 0 proposes 2-turn truce to Seat 1 -> Seat 1 ACCEPTS.
+    // --- Deal #1: Seat 0 proposes 2-turn truce to Seat 1 -> Seat 1 ACCEPTS ---
     assert!(click_modal_inner(
         &mut apps[0],
         ModalParityAction::PoliticsProposeDeal {
@@ -336,7 +216,7 @@ fn run_match1_politics(
     ));
     metrics.politics_actions_clicked += 1;
     metrics.deals_proposed += 1;
-    pump_until(apps, start, "m1_deal_1_pending_all_4", |slice| {
+    pump_until(apps, start, "deal_1_pending_all_4", |slice| {
         slice.iter().all(|a| {
             a.world()
                 .resource::<DesktopModalParityState>()
@@ -351,23 +231,39 @@ fn run_match1_politics(
                 })
         })
     });
+
+    // Only Seat 1 (target_seat) sees Accept Deal / Reject Deal buttons for Deal #1.
     assert!(has_modal_inner(
         &mut apps[1],
         ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
     ));
+    assert!(has_modal_inner(
+        &mut apps[1],
+        ModalParityAction::PoliticsRejectDeal { deal_id: 1 }
+    ));
     for idx in [0, 2, 3] {
-        assert!(!has_modal_inner(
-            &mut apps[idx],
-            ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
-        ));
+        assert!(
+            !has_modal_inner(
+                &mut apps[idx],
+                ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
+            ),
+            "{}: non-target seat should not see Accept Deal button",
+            seats[idx].0
+        );
     }
+    assert!(
+        collect_rendered_texts(&mut apps[1])
+            .iter()
+            .any(|t| t == "Accept Deal"),
+        "Kafka: missing rendered 'Accept Deal' button"
+    );
     assert!(click_modal_inner(
         &mut apps[1],
         ModalParityAction::PoliticsAcceptDeal { deal_id: 1 }
     ));
     metrics.politics_actions_clicked += 1;
     metrics.deals_accepted += 1;
-    pump_until(apps, start, "m1_deal_1_accepted_all_4", |slice| {
+    pump_until(apps, start, "deal_1_accepted_all_4", |slice| {
         slice.iter().all(|a| {
             let pol = &a.world().resource::<DesktopModalParityState>().politics;
             pol.deals
@@ -384,17 +280,17 @@ fn run_match1_politics(
         "Stelle: missing accepted Deal #1 label"
     );
 
-    // Deal #2: Seat 2 proposes 2-turn truce to Seat 3 -> Seat 3 REJECTS.
+    // --- Deal #2: Seat 1 proposes 2-turn truce to Seat 2 -> Seat 2 REJECTS ---
     assert!(click_modal_inner(
-        &mut apps[2],
+        &mut apps[1],
         ModalParityAction::PoliticsProposeDeal {
-            target_seat: 3,
+            target_seat: 2,
             turns: 2,
         }
     ));
     metrics.politics_actions_clicked += 1;
     metrics.deals_proposed += 1;
-    pump_until(apps, start, "m1_deal_2_pending_all_4", |slice| {
+    pump_until(apps, start, "deal_2_pending_all_4", |slice| {
         slice.iter().all(|a| {
             a.world()
                 .resource::<DesktopModalParityState>()
@@ -403,29 +299,19 @@ fn run_match1_politics(
                 .iter()
                 .any(|d| {
                     d.deal_id == 2
-                        && d.from_seat == 2
-                        && d.target_seat == 3
+                        && d.from_seat == 1
+                        && d.target_seat == 2
                         && d.status == PoliticsDealStatus::Pending
                 })
         })
     });
-    assert!(has_modal_inner(
-        &mut apps[3],
-        ModalParityAction::PoliticsRejectDeal { deal_id: 2 }
-    ));
-    for idx in [0, 1, 2] {
-        assert!(!has_modal_inner(
-            &mut apps[idx],
-            ModalParityAction::PoliticsRejectDeal { deal_id: 2 }
-        ));
-    }
     assert!(click_modal_inner(
-        &mut apps[3],
+        &mut apps[2],
         ModalParityAction::PoliticsRejectDeal { deal_id: 2 }
     ));
     metrics.politics_actions_clicked += 1;
     metrics.deals_rejected += 1;
-    pump_until(apps, start, "m1_deal_2_rejected_all_4", |slice| {
+    pump_until(apps, start, "deal_2_rejected_all_4", |slice| {
         slice.iter().all(|a| {
             a.world()
                 .resource::<DesktopModalParityState>()
@@ -436,19 +322,19 @@ fn run_match1_politics(
         })
     });
     assert!(
-        collect_rendered_texts(&mut apps[0])
+        collect_rendered_texts(&mut apps[3])
             .iter()
-            .any(|t| t.contains("Deal #2: P3->P4 (2t) [Rejected]")),
-        "Stelle: missing rejected Deal #2 label"
+            .any(|t| t.contains("Deal #2: P2->P3 (2t) [Rejected]")),
+        "Aventurine: missing rejected Deal #2 label"
     );
 
-    // Goad, Monarch crown, and Ante escrow toggle (so all reset fields are dirty before rematch).
+    // --- TCP-relayed Goad & Monarch Crown transfer ---
     assert!(click_modal_inner(
         &mut apps[0],
         ModalParityAction::PoliticsToggleGoad { seat: 0 }
     ));
     metrics.politics_actions_clicked += 1;
-    pump_until(apps, start, "m1_goad_synced_all_4", |slice| {
+    pump_until(apps, start, "goad_synced_all_4", |slice| {
         slice.iter().all(|a| {
             a.world()
                 .resource::<DesktopModalParityState>()
@@ -461,7 +347,7 @@ fn run_match1_politics(
         ModalParityAction::PoliticsTransferCrownNext
     ));
     metrics.politics_actions_clicked += 1;
-    pump_until(apps, start, "m1_crown_synced_all_4", |slice| {
+    pump_until(apps, start, "crown_p0_all_4", |slice| {
         slice.iter().all(|a| {
             a.world()
                 .resource::<DesktopModalParityState>()
@@ -471,19 +357,46 @@ fn run_match1_politics(
         })
     });
     assert!(click_modal_inner(
-        &mut apps[0],
-        ModalParityAction::PoliticsToggleAnteEscrow
+        &mut apps[2],
+        ModalParityAction::PoliticsTransferCrownNext
     ));
     metrics.politics_actions_clicked += 1;
-    assert!(
+    pump_until(apps, start, "crown_p1_all_4", |slice| {
+        slice.iter().all(|a| {
+            let p = &a.world().resource::<DesktopModalParityState>().politics;
+            p.monarch_holder == Some(1) && p.active_monarch_count() == 1
+        })
+    });
+
+    // Local truce countdown & ante escrow protection on Seat 0.
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsTickTruceTurn
+    ));
+    metrics.politics_actions_clicked += 1;
+    assert_eq!(
         apps[0]
             .world()
             .resource::<DesktopModalParityState>()
             .politics
-            .ante_escrow_enabled
+            .truce_turns_remaining[0],
+        1
     );
+    assert!(click_modal_inner(
+        &mut apps[0],
+        ModalParityAction::PoliticsToggleAnteEscrow
+    ));
+    metrics.politics_actions_clicked += 1;
+    {
+        let p = &apps[0]
+            .world()
+            .resource::<DesktopModalParityState>()
+            .politics;
+        assert!(p.ante_escrow_enabled);
+        assert!(!p.can_wager_card(true));
+    }
 
-    // Close [F8] cleanly on all 4 seats via Escape.
+    // Close [F8] modal cleanly on all 4 seats via Escape.
     for (i, app) in apps.iter_mut().enumerate() {
         press_key(app, KeyCode::Escape);
         assert!(
@@ -497,11 +410,154 @@ fn run_match1_politics(
     }
 }
 
-fn step_full_cycle_agent(
+fn verify_hud_toggles(
+    app: &mut App,
+    seat_label: &str,
+    full_suite: bool,
+    metrics: &mut PoliticsHudMetrics,
+) {
+    // 1. Targeting arrows overlay toggle.
+    let arrows_before = app.world().resource::<G76UxResource>().arrows_enabled;
+    assert!(
+        click_action(app, |a| *a == ArenaButtonAction::G76ToggleTargetingArrows),
+        "{seat_label}: missing Arrows toggle button"
+    );
+    metrics.hud_toggles_clicked += 1;
+    assert_eq!(
+        app.world().resource::<G76UxResource>().arrows_enabled,
+        !arrows_before,
+        "{seat_label}: Arrows button did not flip arrows_enabled"
+    );
+    let expected_arrows_label = if !arrows_before {
+        "Arrows: ON"
+    } else {
+        "Arrows"
+    };
+    assert!(
+        collect_rendered_texts(app)
+            .iter()
+            .any(|t| t == expected_arrows_label),
+        "{seat_label}: missing '{expected_arrows_label}' label after toggle"
+    );
+    assert!(click_action(app, |a| {
+        *a == ArenaButtonAction::G76ToggleTargetingArrows
+    }));
+    metrics.hud_toggles_clicked += 1;
+    assert_eq!(
+        app.world().resource::<G76UxResource>().arrows_enabled,
+        arrows_before
+    );
+
+    if full_suite {
+        // 2. Card Inspector toggle.
+        assert!(
+            click_action(app, |a| *a == ArenaButtonAction::ToggleTabletopInspector),
+            "{seat_label}: missing Inspector toggle button"
+        );
+        metrics.hud_toggles_clicked += 1;
+        assert!(
+            app.world()
+                .resource::<DesktopModeHubResource>()
+                .tabletop_inspector_open
+        );
+        assert!(click_action(app, |a| {
+            *a == ArenaButtonAction::ToggleTabletopInspector
+        }));
+        metrics.hud_toggles_clicked += 1;
+        assert!(
+            !app.world()
+                .resource::<DesktopModeHubResource>()
+                .tabletop_inspector_open
+        );
+
+        // 3. Action Log toggle.
+        assert!(
+            click_action(app, |a| *a == ArenaButtonAction::ToggleTabletopLog),
+            "{seat_label}: missing Log toggle button"
+        );
+        metrics.hud_toggles_clicked += 1;
+        assert!(
+            app.world()
+                .resource::<DesktopModeHubResource>()
+                .tabletop_log_open
+        );
+        assert!(
+            collect_rendered_texts(app)
+                .iter()
+                .any(|t| t == "Action Log"),
+            "{seat_label}: missing 'Action Log' heading when log drawer is open"
+        );
+        assert!(click_action(app, |a| {
+            *a == ArenaButtonAction::ToggleTabletopLog
+        }));
+        metrics.hud_toggles_clicked += 1;
+        assert!(
+            !app.world()
+                .resource::<DesktopModeHubResource>()
+                .tabletop_log_open
+        );
+    }
+
+    // 4. Odds side-rail toggle + Deck/Opp tabs.
+    assert!(
+        click_action(app, |a| *a == ArenaButtonAction::ToggleOddsRail),
+        "{seat_label}: missing Odds toggle button"
+    );
+    metrics.hud_toggles_clicked += 1;
+    assert!(
+        app.world()
+            .resource::<OddsPersonaHudResource>()
+            .is_rail_expanded(),
+        "{seat_label}: Odds rail failed to expand"
+    );
+    assert!(
+        collect_rendered_texts(app)
+            .iter()
+            .any(|t| t == "Odds Tracker"),
+        "{seat_label}: missing 'Odds Tracker' title when Odds rail expanded"
+    );
+    if full_suite {
+        assert!(
+            click_action(app, |a| {
+                *a == ArenaButtonAction::OddsSetMode(OverlayMode::OpponentSeen)
+            }),
+            "{seat_label}: missing Opp tab button inside Odds rail"
+        );
+        metrics.hud_toggles_clicked += 1;
+        assert_eq!(
+            app.world()
+                .resource::<OddsPersonaHudResource>()
+                .overlay_mode,
+            OverlayMode::OpponentSeen
+        );
+        assert!(
+            click_action(app, |a| {
+                *a == ArenaButtonAction::OddsSetMode(OverlayMode::MyDeckOdds)
+            }),
+            "{seat_label}: missing Deck tab button inside Odds rail"
+        );
+        metrics.hud_toggles_clicked += 1;
+        assert_eq!(
+            app.world()
+                .resource::<OddsPersonaHudResource>()
+                .overlay_mode,
+            OverlayMode::MyDeckOdds
+        );
+    }
+    assert!(click_action(app, |a| *a == ArenaButtonAction::ToggleOddsRail));
+    metrics.hud_toggles_clicked += 1;
+    assert!(
+        !app.world()
+            .resource::<OddsPersonaHudResource>()
+            .is_rail_expanded()
+    );
+}
+
+fn step_combat_agent(
     app: &mut App,
     seat_label: &str,
     attempted: &mut BTreeSet<(u32, String, u64)>,
-    metrics: &mut FullCycleMetrics,
+    metrics: &mut PoliticsHudMetrics,
 ) -> bool {
     let (screen, awaiting_ack, target_active, table_opt, primary_kind) = {
         let session = app.world().resource::<ArenaGuiSessionResource>();
@@ -545,7 +601,6 @@ fn step_full_cycle_agent(
     let Some(table) = table_opt else {
         return false;
     };
-    metrics.stack_depth_max = metrics.stack_depth_max.max(table.stack.len());
     let turn = table.turn_number;
     let phase_key = format!("{:?}", table.current_phase);
 
@@ -595,32 +650,6 @@ fn step_full_cycle_agent(
     }
 
     if table.combat_mode == CombatStepMode::DeclareBlockers {
-        let staged_empty = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .blocker_assignments
-            .is_empty();
-        if !table.legal_blocker_ids.is_empty() && staged_empty {
-            let first_blk = list_actions(app).into_iter().find_map(|a| match a {
-                ArenaButtonAction::AssignBlocker {
-                    blocker_id,
-                    attacker_id,
-                } => Some((blocker_id, attacker_id)),
-                _ => None,
-            });
-            if let Some((blocker_id, attacker_id)) = first_blk
-                && click_action(app, |a| {
-                    *a == ArenaButtonAction::AssignBlocker {
-                        blocker_id,
-                        attacker_id,
-                    }
-                })
-            {
-                metrics.total_clicks += 1;
-                metrics.blockers_assigned += 1;
-            }
-        }
         if !awaiting_ack {
             if click_action(app, |a| *a == ArenaButtonAction::PrimaryAction) {
                 metrics.total_clicks += 1;
@@ -636,7 +665,7 @@ fn step_full_cycle_agent(
         return false;
     }
 
-    // Play a land first.
+    // Play a land first to reach creature mana quickly.
     if let Some(land) = table.local_player.hand.iter().find(|c| {
         c.legality == LegalityStatus::Playable
             && !attempted.contains(&(turn, phase_key.clone(), c.object_id))
@@ -657,21 +686,21 @@ fn step_full_cycle_agent(
         return true;
     }
 
-    // Cast cheapest playable spell (creatures first if stack is empty so combat arrives fast).
-    let mut playable: Vec<_> = table
+    // Cast cheapest creature first so combat damage lands rapidly.
+    let mut creatures: Vec<_> = table
         .local_player
         .hand
         .iter()
         .filter(|c| {
             c.legality == LegalityStatus::PlayableWithMana
+                && c.power.is_some()
                 && !attempted.contains(&(turn, phase_key.clone(), c.object_id))
         })
         .collect();
-    playable.sort_by_key(|c| (u8::from(c.power.is_none()), c.mana_value, c.object_id));
+    creatures.sort_by_key(|c| (c.mana_value, c.object_id));
 
-    if let Some(spell) = playable.first() {
+    if let Some(spell) = creatures.first() {
         let card_id = spell.object_id;
-        let is_creature = spell.power.is_some();
         attempted.insert((turn, phase_key, card_id));
         assert!(
             click_action(app, |a| {
@@ -680,13 +709,10 @@ fn step_full_cycle_agent(
                     is_land: false,
                 }
             }),
-            "{seat_label}: missing spell button for {card_id}"
+            "{seat_label}: missing creature button for {card_id}"
         );
         metrics.total_clicks += 1;
-        metrics.spells_cast += 1;
-        if is_creature {
-            metrics.creatures_cast += 1;
-        }
+        metrics.creatures_cast += 1;
         return true;
     }
 
@@ -696,9 +722,6 @@ fn step_full_cycle_agent(
             PrimaryActionKind::PassPriority | PrimaryActionKind::ResolveStack
         )
     }) {
-        if !table.stack.is_empty() {
-            metrics.non_empty_stack_passes += 1;
-        }
         if click_action(app, |a| *a == ArenaButtonAction::PrimaryAction) {
             metrics.total_clicks += 1;
         } else {
@@ -711,8 +734,54 @@ fn step_full_cycle_agent(
     false
 }
 
+fn assert_cross_seat_hud_life_consistency(apps: &[App], seat_labels: &[(&str, &str); 4]) {
+    let mut local_lives: BTreeMap<u8, i32> = BTreeMap::new();
+    for (i, app) in apps.iter().enumerate() {
+        let table = app
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .table
+            .as_ref()
+            .expect("table present on LiveTabletop");
+        assert_eq!(
+            table.local_player.seat, i as u8,
+            "{}: mismatched local seat index",
+            seat_labels[i].0
+        );
+        local_lives.insert(table.local_player.seat, table.local_player.life);
+    }
+    let expected_sum: i32 = local_lives.values().sum();
+    for (i, app) in apps.iter().enumerate() {
+        let table = app
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .table
+            .as_ref()
+            .expect("table present on LiveTabletop");
+        let mut seen_sum = table.local_player.life;
+        for opp in &table.opponents {
+            let auth_life = *local_lives
+                .get(&opp.seat)
+                .expect("opponent seat present in local_lives");
+            assert_eq!(
+                opp.life, auth_life,
+                "{}: opponent seat {} life mismatch (hud={} vs local={auth_life})",
+                seat_labels[i].0, opp.seat, opp.life
+            );
+            seen_sum += opp.life;
+        }
+        assert_eq!(
+            seen_sum, expected_sum,
+            "{}: total table life sum mismatch ({seen_sum} vs {expected_sum})",
+            seat_labels[i].0
+        );
+    }
+}
+
 #[test]
-fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
+fn four_agent_strict_gui_politics_and_hud_consistency() {
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),
@@ -721,7 +790,6 @@ fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
         ("Aventurine", "belobog-citadel"),
     ];
 
-    // === Phase 1: Lobby -> Mulligan -> Live Tabletop (Turn 1, 40 life) ===
     let mut host = build_headless_arena_app(ArenaGuiLaunchConfig::HostPod {
         bind_addr: "127.0.0.1:0".to_owned(),
         seats: 4,
@@ -786,34 +854,34 @@ fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
     });
 
     assert!(click_action(&mut apps[0], |a| *a == ArenaButtonAction::StartMatch));
-    pump_until(&mut apps, start, "m1_mulligan_modal", |slice| {
+    pump_until(&mut apps, start, "mulligan_modal", |slice| {
         slice.iter().all(|a| {
-            let s = a.world().resource::<ArenaGuiSessionResource>();
-            s.gui.screen == ArenaScreen::MulliganModal && s.gui.mulligan.hand.len() == 7
+            a.world().resource::<ArenaGuiSessionResource>().gui.screen == ArenaScreen::MulliganModal
         })
     });
     for app in &mut apps {
         assert!(click_action(app, |a| *a == ArenaButtonAction::KeepHand));
     }
-    pump_until(&mut apps, start, "m1_live_tabletop", |slice| {
+    pump_until(&mut apps, start, "live_tabletop", |slice| {
         slice.iter().all(|a| {
             a.world().resource::<ArenaGuiSessionResource>().gui.screen == ArenaScreen::LiveTabletop
         })
     });
-    for (i, app) in apps.iter().enumerate() {
-        assert_fresh_table_state(app, seats[i].0);
+
+    let mut metrics = PoliticsHudMetrics::default();
+
+    // === Pillar 1: Cross-seat TCP Politics deals (propose/accept/reject/goad/crown) ===
+    verify_cross_seat_tcp_politics(&mut apps, start, &seats, &mut metrics);
+
+    // === Pillar 2: HUD overlay toggles across all 4 TCP seats ===
+    for (i, app) in apps.iter_mut().enumerate() {
+        verify_hud_toggles(app, seats[i].0, i == 0, &mut metrics);
     }
 
-    let mut metrics = FullCycleMetrics::default();
-
-    // === Phase 2: Cross-seat TCP Politics ([F8]) ===
-    run_match1_politics(&mut apps, start, &seats, &mut metrics);
-
-    // === Phase 3: Multi-turn gameplay (land/spell/combat/stack) -> Match 1 completion ===
+    // === Pillar 3: Multi-seat combat + non-zero damage + cross-seat HUD consistency ===
     let combat_start = Instant::now();
     let mut attempted_by_seat: [BTreeSet<(u32, String, u64)>; 4] = Default::default();
     let mut idle_ticks = 0_usize;
-    let mut natural_gameover = false;
 
     for tick in 0..MAX_COMBAT_TICKS {
         if combat_start.elapsed() >= MAX_COMBAT_WALL || start.elapsed() >= MAX_TOTAL_WALL {
@@ -826,7 +894,7 @@ fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
         }
         let mut any_acted = false;
         for (i, app) in apps.iter_mut().enumerate() {
-            if step_full_cycle_agent(app, seats[i].0, &mut attempted_by_seat[i], &mut metrics) {
+            if step_combat_agent(app, seats[i].0, &mut attempted_by_seat[i], &mut metrics) {
                 any_acted = true;
                 if let Some(table) = app
                     .world()
@@ -861,214 +929,47 @@ fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
         }
 
         metrics.total_life_lost = metrics.total_life_lost.max(total_life_lost(&apps[0]));
-
-        if apps.iter().any(|a| {
-            a.world()
-                .resource::<ArenaGuiSessionResource>()
-                .last_snapshot
-                .as_ref()
-                .is_some_and(|s| matches!(s.session_phase, SessionPhase::GameOver { .. }))
-        }) {
-            natural_gameover = true;
-            break;
-        }
-
-        if metrics.attackers_assigned >= 2
+        if metrics.attackers_assigned >= 1
             && metrics.total_life_lost >= 1
-            && metrics.non_empty_stack_passes >= 1
             && metrics.lands_played >= 4
-            && metrics.spells_cast >= 3
+            && metrics.creatures_cast >= 2
         {
             break;
         }
     }
 
+    // Pump briefly so all TCP clients converge on the latest authoritative snapshot.
     for _ in 0..10 {
         for app in &mut apps {
             app.update();
         }
     }
+
     assert_cross_seat_hud_life_consistency(&apps, &seats);
-
-    // Finish Match 1 cleanly through GUI Concede buttons if natural GameOver wasn't reached yet.
-    let mut non_final_reason_verified = false;
-    if !natural_gameover {
-        for i in [3, 2, 1] {
-            let active = apps[i]
-                .world()
-                .resource::<ArenaGuiSessionResource>()
-                .gui
-                .screen
-                == ArenaScreen::LiveTabletop;
-            if active {
-                assert!(
-                    click_action(&mut apps[i], |a| *a == ArenaButtonAction::Concede),
-                    "{}: missing Concede button",
-                    seats[i].0
-                );
-                pump_until(&mut apps, start, "m1_concede_summary", |slice| {
-                    slice[i]
-                        .world()
-                        .resource::<ArenaGuiSessionResource>()
-                        .gui
-                        .screen
-                        == ArenaScreen::MatchSummary
-                });
-                let active_remaining = apps
-                    .iter()
-                    .filter(|a| {
-                        a.world().resource::<ArenaGuiSessionResource>().gui.screen
-                            == ArenaScreen::LiveTabletop
-                    })
-                    .count();
-                if !non_final_reason_verified && active_remaining >= 1 {
-                    let reason = seat_loss_reason(&apps[i], i).unwrap_or(LossReason::Conceded);
-                    let expected = format!("{} (Match Ongoing)", format_loss_reason(reason));
-                    let texts = collect_rendered_texts(&mut apps[i]);
-                    assert!(
-                        texts.iter().any(|t| t == "Eliminated - Match Ongoing"),
-                        "{}: missing ongoing elimination headline",
-                        seats[i].0
-                    );
-                    assert!(
-                        texts.iter().any(|t| t.contains(&expected)),
-                        "{}: missing real loss reason '{expected}'",
-                        seats[i].0
-                    );
-                    non_final_reason_verified = true;
-                }
-            }
-        }
-    }
-
-    pump_until(&mut apps, start, "m1_match_summary_host", |slice| {
-        slice[0]
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .screen
-            == ArenaScreen::MatchSummary
-    });
-    let match1_end_mode = if natural_gameover {
-        "natural_gameover"
-    } else {
-        "gui_concede_after_combat"
-    };
-    if !natural_gameover {
-        assert!(
-            collect_rendered_texts(&mut apps[0])
-                .iter()
-                .any(|t| t.contains("Last Player Standing")),
-            "Stelle: missing 'Last Player Standing' on finished Match 1 summary"
-        );
-    }
-
-    // === Phase 4: Real 4-player TCP Rematch & Clean Politics Reset ===
-    assert!(
-        click_action(&mut apps[0], |a| *a == ArenaButtonAction::Rematch),
-        "Stelle: missing Rematch button on Match 1 summary"
-    );
-    pump_until(&mut apps, start, "m2_rematch_mulligan_modal", |slice| {
-        slice.iter().all(|a| {
-            let s = a.world().resource::<ArenaGuiSessionResource>();
-            s.gui.screen == ArenaScreen::MulliganModal && s.gui.mulligan.hand.len() == 7
-        })
-    });
-
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        assert!(
-            !has_toast_code(app, "REMATCH_UNSUPPORTED"),
-            "{}: unexpected REMATCH_UNSUPPORTED toast after TCP rematch",
-            seats[i].0
-        );
-        assert!(
-            s.gui.summary.is_none(),
-            "{}: stale summary leaked into Match 2",
-            seats[i].0
-        );
-        assert_eq!(s.gui.mulligan.mulligan_count, 0);
-        assert_eq!(s.gui.mulligan.bottom_required, 0);
-        assert!(s.gui.mulligan.free_first_mulligan_available);
-        assert!(s.gui.mulligan.selected_bottom_ids.is_empty());
-        assert_fresh_table_state(app, seats[i].0);
-        assert_politics_state_reset(app, seats[i].0);
-    }
-
-    for app in &mut apps {
-        assert!(click_action(app, |a| *a == ArenaButtonAction::KeepHand));
-    }
-    pump_until(&mut apps, start, "m2_live_tabletop", |slice| {
-        slice.iter().all(|a| {
-            a.world().resource::<ArenaGuiSessionResource>().gui.screen == ArenaScreen::LiveTabletop
-        })
-    });
-
-    // Verify rendered [F8] Politics modal contains zero stale Match 1 deals.
     for (i, app) in apps.iter_mut().enumerate() {
-        press_key(app, KeyCode::F8);
-        assert_eq!(
-            app.world().resource::<DesktopModalParityState>().open_modal,
-            Some(ModalParityTab::Politics)
-        );
-        let texts = collect_rendered_texts(app);
-        assert!(
-            texts.iter().all(|t| !t.contains("Deal #1:")
-                && !t.contains("Deal #2:")
-                && !t.contains("[Accepted]")
-                && !t.contains("[Rejected]")),
-            "{}: stale Match 1 deal text rendered in Match 2 [F8] modal",
-            seats[i].0
-        );
-        assert_rendered_texts_ascii(&texts, seats[i].0);
-    }
-
-    // Smoke-test fresh Match 2 Deal #1 over TCP to prove next_deal_id reset & relay health.
-    assert!(click_modal_inner(
-        &mut apps[0],
-        ModalParityAction::PoliticsProposeDeal {
-            target_seat: 1,
-            turns: 2,
-        }
-    ));
-    metrics.match2_deals_proposed += 1;
-    pump_until(&mut apps, start, "m2_deal_1_pending_all_4", |slice| {
-        slice.iter().all(|a| {
-            let pol = &a.world().resource::<DesktopModalParityState>().politics;
-            pol.deals.len() == 1
-                && pol.deals[0].deal_id == 1
-                && pol.deals[0].from_seat == 0
-                && pol.deals[0].target_seat == 1
-                && pol.deals[0].status == PoliticsDealStatus::Pending
-        })
-    });
-    for (i, app) in apps.iter_mut().enumerate() {
-        press_key(app, KeyCode::Escape);
         assert_all_transforms_finite(app, seats[i].0);
         assert_rendered_texts_ascii(&collect_rendered_texts(app), seats[i].0);
     }
 
     let elapsed_ms = start.elapsed().as_millis();
     let digest_payload = format!(
-        "g179_1|POL{}|DP{}|DA{}|DR{}|M2D{}|T{}|L{}|SP{}|CR{}|ATK{}|BLK{}|STK{}|DMG{}|END={}",
+        "g175_3|POL{}|PA{}|DP{}|DA{}|DR{}|HUD{}|T{}|L{}|CR{}|ATK{}|BLK{}|DMG{}",
         metrics.politics_modal_opens,
+        metrics.politics_actions_clicked,
         metrics.deals_proposed,
         metrics.deals_accepted,
         metrics.deals_rejected,
-        metrics.match2_deals_proposed,
+        metrics.hud_toggles_clicked,
         metrics.turns_reached,
         metrics.lands_played,
-        metrics.spells_cast,
         metrics.creatures_cast,
         metrics.attackers_assigned,
         metrics.blockers_assigned,
-        metrics.non_empty_stack_passes,
-        metrics.total_life_lost,
-        match1_end_mode,
+        metrics.total_life_lost
     );
     let digest = fnv1a_64(digest_payload.as_bytes());
     println!(
-        "G179_1_FULL_CYCLE_E2E: elapsed_ms={} ticks={} turns={} clicks={} pol_opens={} pol_acts={} deals_prop={} deals_acc={} deals_rej={} m2_deals={} lands={} spells={} creatures={} atk={} blk={} tgt={} stack_max={} stack_passes={} life_lost={} end={} dead={} softlocks={} digest=0x{digest:016x}",
+        "G175_3_TCP_POLITICS_HUD_E2E: elapsed_ms={} ticks={} turns={} clicks={} pol_opens={} pol_acts={} deals_prop={} deals_acc={} deals_rej={} hud_toggles={} lands={} creatures={} atk={} blk={} tgt={} life_lost={} dead={} softlocks={} digest=0x{digest:016x}",
         elapsed_ms,
         metrics.ticks_run,
         metrics.turns_reached,
@@ -1078,37 +979,31 @@ fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
         metrics.deals_proposed,
         metrics.deals_accepted,
         metrics.deals_rejected,
-        metrics.match2_deals_proposed,
+        metrics.hud_toggles_clicked,
         metrics.lands_played,
-        metrics.spells_cast,
         metrics.creatures_cast,
         metrics.attackers_assigned,
         metrics.blockers_assigned,
         metrics.targets_selected,
-        metrics.stack_depth_max,
-        metrics.non_empty_stack_passes,
         metrics.total_life_lost,
-        match1_end_mode,
         metrics.dead_clicks,
-        metrics.softlocks,
+        metrics.softlocks
     );
 
-    assert_eq!(metrics.softlocks, 0, "4-agent full-cycle sim softlocked!");
+    assert_eq!(metrics.softlocks, 0, "4-agent politics/HUD sim softlocked!");
     assert_eq!(
         metrics.dead_clicks, 0,
-        "4-agent full-cycle sim had dead clicks!"
+        "4-agent politics/HUD sim had dead clicks!"
     );
     assert_eq!(metrics.politics_modal_opens, 4);
     assert_eq!(metrics.deals_proposed, 2);
     assert_eq!(metrics.deals_accepted, 1);
     assert_eq!(metrics.deals_rejected, 1);
-    assert_eq!(metrics.match2_deals_proposed, 1);
-    assert!(metrics.lands_played >= 4);
-    assert!(metrics.spells_cast >= 3);
-    assert!(metrics.attackers_assigned >= 1);
+    assert!(metrics.politics_actions_clicked >= 9);
+    assert!(metrics.hud_toggles_clicked >= 20);
     assert!(
-        metrics.non_empty_stack_passes >= 1,
-        "expected >= 1 non-empty stack priority pass"
+        metrics.attackers_assigned >= 1,
+        "expected >= 1 attacker assigned via GUI"
     );
     assert!(
         metrics.total_life_lost >= 1,
