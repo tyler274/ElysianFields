@@ -53,7 +53,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::conformance_ledger::{default_known_card_names, split_junit_test_methods};
 use crate::error::XmageOracleError;
+use crate::ir::{TraceAssertion, TraceZone};
 use crate::staple_card_specs::{HYDRATED_CORPUS_CARDS, HydratedCardSpec};
+use crate::xmage_dsl::{
+    MAX_FOR_LOOP_ITERS, expand_bounded_for_loops as dsl_expand_bounded_for_loops,
+    lower_assert_equals_expr, parse_int_const_decl, parse_permanent_lookup_decl,
+};
 
 /// Honest three-way classification outcome for live batch execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -6055,7 +6060,6 @@ fn expand_bounded_for_loops_once(
     lines: Vec<String>,
     int_vars: &BTreeMap<String, i32>,
 ) -> Vec<String> {
-    const MAX_FOR_ITERS: usize = 32;
     let mut out = Vec::with_capacity(lines.len());
     let mut idx = 0usize;
     while idx < lines.len() {
@@ -6064,7 +6068,7 @@ fn expand_bounded_for_loops_once(
             && rest.trim_start().starts_with('(')
             && let Some(open) = rest.find('(')
             && let Some(close) = rest.find(')')
-            && let Some((var_name, start, end_incl, step_dir)) =
+            && let Some((var_name, start, end_incl, step)) =
                 parse_static_for_header(&rest[open + 1..close], int_vars)
         {
             let after_close = rest[close + 1..].trim();
@@ -6073,20 +6077,22 @@ fn expand_bounded_for_loops_once(
                 .strip_prefix('{')
                 .and_then(|s| s.strip_suffix('}'))
             {
-                let span = for_loop_span(start, end_incl, step_dir);
+                let span = for_loop_span(start, end_incl, step);
                 if let Some(n) = span
-                    && n <= MAX_FOR_ITERS
+                    && n <= MAX_FOR_LOOP_ITERS
                 {
                     let inner = inline_body.trim();
-                    for step in 0..n {
-                        let val = if step_dir > 0 {
-                            start.saturating_add(i32::try_from(step).unwrap_or(0))
-                        } else {
-                            start.saturating_sub(i32::try_from(step).unwrap_or(0))
-                        };
+                    let inner_stmts: Vec<&str> = inner
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    for k in 0..n {
+                        let delta = i32::try_from(k).unwrap_or(0).saturating_mul(step);
+                        let val = start.saturating_add(delta);
                         out.push(format!("int {var_name} = {val};"));
-                        if !inner.is_empty() {
-                            out.push(inner.to_owned());
+                        for s in &inner_stmts {
+                            out.push(format!("{s};"));
                         }
                     }
                     idx += 1;
@@ -6109,16 +6115,13 @@ fn expand_bounded_for_loops_once(
                     }
                 }
                 if depth == 0
-                    && let Some(n) = for_loop_span(start, end_incl, step_dir)
-                    && n <= MAX_FOR_ITERS
+                    && let Some(n) = for_loop_span(start, end_incl, step)
+                    && n <= MAX_FOR_LOOP_ITERS
                 {
                     let body = &lines[idx + 1..end_idx];
-                    for step in 0..n {
-                        let val = if step_dir > 0 {
-                            start.saturating_add(i32::try_from(step).unwrap_or(0))
-                        } else {
-                            start.saturating_sub(i32::try_from(step).unwrap_or(0))
-                        };
+                    for k in 0..n {
+                        let delta = i32::try_from(k).unwrap_or(0).saturating_mul(step);
+                        let val = start.saturating_add(delta);
                         out.push(format!("int {var_name} = {val};"));
                         out.extend(body.iter().cloned());
                     }
@@ -6133,17 +6136,24 @@ fn expand_bounded_for_loops_once(
     out
 }
 
-fn for_loop_span(start: i32, end_incl: i32, step_dir: i32) -> Option<usize> {
-    if step_dir > 0 {
+fn for_loop_span(start: i32, end_incl: i32, step: i32) -> Option<usize> {
+    if step == 0 {
+        return None;
+    }
+    if step > 0 {
         if end_incl < start {
             Some(0)
         } else {
-            usize::try_from(end_incl.saturating_sub(start).saturating_add(1)).ok()
+            let dist = i64::from(end_incl) - i64::from(start);
+            let s = i64::from(step);
+            usize::try_from(dist / s + 1).ok()
         }
     } else if start < end_incl {
         Some(0)
     } else {
-        usize::try_from(start.saturating_sub(end_incl).saturating_add(1)).ok()
+        let dist = i64::from(start) - i64::from(end_incl);
+        let s = i64::from(step).abs();
+        usize::try_from(dist / s + 1).ok()
     }
 }
 
@@ -6167,18 +6177,36 @@ fn parse_static_for_header(
     }
     let start = eval_int_expr(start_raw, int_vars)?;
     let cond = parts[1];
-    let step = parts[2].trim();
-    let is_inc = step == format!("{var_name}++")
-        || step == format!("++{var_name}")
-        || step == format!("{var_name} += 1")
-        || step == format!("{var_name}={var_name}+1")
-        || step == format!("{var_name} = {var_name} + 1");
-    let is_dec = step == format!("{var_name}--")
-        || step == format!("--{var_name}")
-        || step == format!("{var_name} -= 1")
-        || step == format!("{var_name}={var_name}-1")
-        || step == format!("{var_name} = {var_name} - 1");
-    if is_inc {
+    let step_raw = parts[2].trim();
+    let step_compact: String = step_raw
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let step = if step_compact == format!("{var_name}++")
+        || step_compact == format!("++{var_name}")
+        || step_compact == format!("{var_name}={var_name}+1")
+    {
+        1
+    } else if step_compact == format!("{var_name}--")
+        || step_compact == format!("--{var_name}")
+        || step_compact == format!("{var_name}={var_name}-1")
+    {
+        -1
+    } else if let Some(delta_raw) = step_compact.strip_prefix(&format!("{var_name}+=")) {
+        let d = eval_int_expr(delta_raw, int_vars)?;
+        if d <= 0 {
+            return None;
+        }
+        d
+    } else {
+        let delta_raw = step_compact.strip_prefix(&format!("{var_name}-="))?;
+        let d = eval_int_expr(delta_raw, int_vars)?;
+        if d <= 0 {
+            return None;
+        }
+        -d
+    };
+    if step > 0 {
         let end_incl = if let Some((lhs, rhs)) = cond.split_once("<=") {
             if lhs.trim() != var_name {
                 return None;
@@ -6192,25 +6220,22 @@ fn parse_static_for_header(
         } else {
             return None;
         };
-        return Some((var_name.to_owned(), start, end_incl, 1));
+        return Some((var_name.to_owned(), start, end_incl, step));
     }
-    if is_dec {
-        let end_incl = if let Some((lhs, rhs)) = cond.split_once(">=") {
-            if lhs.trim() != var_name {
-                return None;
-            }
-            eval_int_expr(rhs, int_vars)?
-        } else if let Some((lhs, rhs)) = cond.split_once('>') {
-            if lhs.trim() != var_name {
-                return None;
-            }
-            eval_int_expr(rhs, int_vars)?.saturating_add(1)
-        } else {
+    let end_incl = if let Some((lhs, rhs)) = cond.split_once(">=") {
+        if lhs.trim() != var_name {
             return None;
-        };
-        return Some((var_name.to_owned(), start, end_incl, -1));
-    }
-    None
+        }
+        eval_int_expr(rhs, int_vars)?
+    } else if let Some((lhs, rhs)) = cond.split_once('>') {
+        if lhs.trim() != var_name {
+            return None;
+        }
+        eval_int_expr(rhs, int_vars)?.saturating_add(1)
+    } else {
+        return None;
+    };
+    Some((var_name.to_owned(), start, end_incl, step))
 }
 
 /// Exact bounded mana-pip matcher for `assertManaOptions("{R}{G}{G}", manaOptions)`.
@@ -8011,6 +8036,94 @@ fn eval_have_same_names(raw: &str, string_vars: &BTreeMap<String, String>) -> Op
     )
 }
 
+fn seat_label(seat: ExecSeat) -> Option<&'static str> {
+    match seat.0 {
+        0 => Some("playerA"),
+        1 => Some("playerB"),
+        2 => Some("playerC"),
+        3 => Some("playerD"),
+        _ => None,
+    }
+}
+
+/// Bridges `xmage_dsl::lower_assert_equals_expr` into an existing
+/// [`LiveExecIrOp`] variant without duplicating getter parsing.
+fn lower_dsl_assert_equals_op(
+    args: &[String],
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<LiveExecIrOp> {
+    let players = vec![
+        "playerA".to_owned(),
+        "playerB".to_owned(),
+        "playerC".to_owned(),
+        "playerD".to_owned(),
+    ];
+    let dsl_perms: BTreeMap<String, (String, Option<String>)> = perm_vars
+        .iter()
+        .map(|(var, (seat, card))| {
+            (
+                var.clone(),
+                (card.clone(), seat.and_then(seat_label).map(str::to_owned)),
+            )
+        })
+        .collect();
+    let dsl_ints: BTreeMap<String, i64> = int_vars
+        .iter()
+        .map(|(k, v)| (k.clone(), i64::from(*v)))
+        .collect();
+    match lower_assert_equals_expr(args, &players, &dsl_perms, &dsl_ints)? {
+        TraceAssertion::Life { player, expected } => Some(LiveExecIrOp::AssertLife {
+            player: ExecSeat::parse(&player)?,
+            expected,
+        }),
+        TraceAssertion::HandCount { player, expected } => Some(LiveExecIrOp::AssertHandCount {
+            player: ExecSeat::parse(&player)?,
+            card_name: None,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::GraveyardCount { player, expected } => {
+            Some(LiveExecIrOp::AssertGraveyardCount {
+                player: ExecSeat::parse(&player)?,
+                card_name: None,
+                expected: usize::try_from(expected).ok()?,
+            })
+        }
+        TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Library,
+            card_name,
+            expected,
+        } => Some(LiveExecIrOp::AssertLibraryCount {
+            player: ExecSeat::parse(&player)?,
+            card_name,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::ZoneCardCount {
+            zone: TraceZone::Exile,
+            card_name,
+            expected,
+            ..
+        } => Some(LiveExecIrOp::AssertExileCount {
+            player: None,
+            card_name,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::CounterCount {
+            player,
+            card_name,
+            counter_kind,
+            expected,
+        } => Some(LiveExecIrOp::AssertCounterCount {
+            player: ExecSeat::parse(&player),
+            card_name,
+            counter_type: counter_kind,
+            expected,
+        }),
+        _ => None,
+    }
+}
+
 fn parse_method_to_ir(
     body: &str,
     class_consts: &BTreeMap<String, String>,
@@ -8022,16 +8135,36 @@ fn parse_method_to_ir(
 
     let raw_lines = strip_line_comments(body);
     let mut pre_ints = BTreeMap::new();
+    let mut pre_ints_i64: BTreeMap<String, i64> = BTreeMap::new();
     for line in &raw_lines {
         let t = line.trim().strip_suffix(';').unwrap_or(line.trim()).trim();
-        if let Some(rest) = t.strip_prefix("final ").unwrap_or(t).strip_prefix("int ")
+        if let Some((name, val)) = parse_int_const_decl(t)
+            && let Ok(v32) = i32::try_from(val)
+        {
+            let _ = pre_ints_i64.insert(name.clone(), val);
+            let _ = pre_ints.insert(name, v32);
+        } else if let Some(rest) = t.strip_prefix("final ").unwrap_or(t).strip_prefix("int ")
             && let Some((lhs, rhs)) = rest.split_once('=')
             && let Some(val) = eval_int_expr(rhs, &pre_ints)
         {
-            let _ = pre_ints.insert(lhs.trim().to_owned(), val);
+            let name = lhs.trim().to_owned();
+            let _ = pre_ints_i64.insert(name.clone(), i64::from(val));
+            let _ = pre_ints.insert(name, val);
         }
     }
-    let expanded = expand_bounded_for_loops(raw_lines, &pre_ints);
+    // First apply shared `xmage_dsl` bounded ascending for-loop expansion
+    // (atomic cap rollback, single-line `;` splitting, whole-ident subst),
+    // then run local pass for decrementing / stepped / arithmetic-bound loops.
+    let numbered: Vec<(usize, String)> = raw_lines
+        .into_iter()
+        .enumerate()
+        .map(|(idx, line)| (idx + 1, line))
+        .collect();
+    let dsl_expanded: Vec<String> = dsl_expand_bounded_for_loops(&numbered, &pre_ints_i64)
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
+    let expanded = expand_bounded_for_loops(dsl_expanded, &pre_ints);
     let mut mana_option_vars: BTreeSet<String> = BTreeSet::new();
     let mut perm_vars: BTreeMap<String, (Option<ExecSeat>, String)> = BTreeMap::new();
     let mut try_catch_expect_error = false;
@@ -8054,7 +8187,14 @@ fn parse_method_to_ir(
         }
         let no_semi = stmt.strip_suffix(';').unwrap_or(stmt).trim();
 
-        // Local integer variable aliases (`int startLife = 20;`).
+        // Local integer variable aliases (`int startLife = 20;`, `long ...`),
+        // reusing `xmage_dsl::parse_int_const_decl` for literals first.
+        if let Some((name, val)) = parse_int_const_decl(no_semi)
+            && let Ok(v32) = i32::try_from(val)
+        {
+            int_vars.insert(name, v32);
+            continue;
+        }
         if let Some(rest) = no_semi
             .strip_prefix("final ")
             .unwrap_or(no_semi)
@@ -8096,27 +8236,12 @@ fn parse_method_to_ir(
         }
 
         // `[final] Permanent <var> = getPermanent("<cardName>"[, <player>[.getId()]]);`
-        if let Some(rest) = no_semi
-            .strip_prefix("final ")
-            .unwrap_or(no_semi)
-            .strip_prefix("Permanent ")
-            && let Some((lhs, rhs)) = rest.split_once('=')
-            && let Some(inner) = rhs
-                .trim()
-                .strip_prefix("getPermanent(")
-                .and_then(|s| s.strip_suffix(')'))
-            && let Some(args) = split_java_args(inner)
-            && (args.len() == 1 || args.len() == 2)
-            && let Some(card_name) = resolve_arg_str(&args[0], &string_vars)
+        // (reuses `xmage_dsl::parse_permanent_lookup_decl` first).
+        if let Some((var_name, card_name, player_opt)) =
+            parse_permanent_lookup_decl(no_semi, &string_vars)
         {
-            let seat = if args.len() == 2 {
-                let raw_p = args[1].trim();
-                let clean_p = raw_p.strip_suffix(".getId()").unwrap_or(raw_p).trim();
-                ExecSeat::parse(clean_p)
-            } else {
-                None
-            };
-            let _ = perm_vars.insert(lhs.trim().to_owned(), (seat, card_name));
+            let seat = player_opt.as_deref().and_then(ExecSeat::parse);
+            let _ = perm_vars.insert(var_name, (seat, card_name));
             continue;
         }
 
@@ -9890,6 +10015,10 @@ fn parse_method_to_ir(
                             message: format!("assertEquals:exp={e}:act={a}"),
                         });
                     }
+                } else if let Some(dsl_op) =
+                    lower_dsl_assert_equals_op(&args, &perm_vars, &int_vars)
+                {
+                    ops.push(dsl_op);
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertEquals".to_owned());
                 }

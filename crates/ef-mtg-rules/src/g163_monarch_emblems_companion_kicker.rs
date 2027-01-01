@@ -452,6 +452,11 @@ impl PairedCommanderSession {
         second_def: &CardDef,
         second_kind: &CommanderPairingKind,
     ) -> Result<Self, DeckValidationError> {
+        if first_id == second_id {
+            // CR 903.8: distinct partner commanders must carry distinct ObjectIds
+            // so their command-zone taxes cannot collide.
+            return Err(DeckValidationError::IncompatibleCommanders);
+        }
         validate_commander_pair_rule(&first_def.name, first_kind, &second_def.name, second_kind)?;
         let combined_identity =
             combined_commander_identity(&[first_def.clone(), second_def.clone()]);

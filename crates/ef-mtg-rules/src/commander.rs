@@ -355,10 +355,19 @@ pub fn validate_commander_pair_rule(
     second_name: &str,
     second_kind: &CommanderPairingKind,
 ) -> Result<(), DeckValidationError> {
+    let first_trim = first_name.trim();
+    let second_trim = second_name.trim();
+    if first_trim.is_empty()
+        || second_trim.is_empty()
+        || first_trim.eq_ignore_ascii_case(second_trim)
+    {
+        // CR 903.5b / CR 702.124: commanders cannot be unnamed or self-paired.
+        return Err(DeckValidationError::IncompatibleCommanders);
+    }
     let ok = match (first_kind, second_kind) {
         (CommanderPairingKind::PartnerAny, CommanderPairingKind::PartnerAny) => true,
         (CommanderPairingKind::PartnerWith(a), CommanderPairingKind::PartnerWith(b)) => {
-            a.eq_ignore_ascii_case(second_name) && b.eq_ignore_ascii_case(first_name)
+            a.trim().eq_ignore_ascii_case(second_trim) && b.trim().eq_ignore_ascii_case(first_trim)
         }
         (CommanderPairingKind::ChooseABackground, CommanderPairingKind::Background)
         | (CommanderPairingKind::Background, CommanderPairingKind::ChooseABackground) => true,

@@ -226,6 +226,11 @@ pub fn copy_permanent_via_layer1(
     };
 
     let mut copied_types = source.types.clone();
+    if exception.not_legendary {
+        // CR 707.9b: "except it isn't legendary" removes the Legendary supertype
+        // from copied types so characteristics stay consistent with `is_legendary`.
+        copied_types.retain(|t| !t.eq_ignore_ascii_case("legendary"));
+    }
     for extra in &exception.add_types {
         if !copied_types.contains(extra) {
             copied_types.push(extra.clone());
