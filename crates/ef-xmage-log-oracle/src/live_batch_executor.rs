@@ -5038,6 +5038,142 @@ fn exec_fight(
     }
 }
 
+fn parse_cost_less_amount(clause: &str, marker: &str) -> Option<u32> {
+    let idx = clause.find(marker)?;
+    let rest = &clause[idx + marker.len()..];
+    let inner = rest.strip_prefix('{')?.split('}').next()?;
+    inner.parse::<u32>().ok().filter(|&n| n > 0 && n <= 10)
+}
+
+/// Computes CR 601.2f generic mana cost reduction from static permanents
+/// controlled by `controller` (`spells you cast cost {N} less`).
+fn static_spell_cost_reduction(
+    controller: PlayerId,
+    spec: &ResolvedCardSpec,
+    state: &GameState,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> u32 {
+    let is_inst_sorc = spec.is_instant_or_sorcery();
+    let is_creature = spec.is_creature();
+    let is_artifact = spec.card_types.contains(&CardType::Artifact);
+    let is_enchantment = spec.card_types.contains(&CardType::Enchantment);
+    let mut total = 0u32;
+    for p in state.permanents.values() {
+        if p.controller != controller {
+            continue;
+        }
+        let Some(sp) = lookup_card_hydrated(p.card_def_id.as_str(), hydration) else {
+            continue;
+        };
+        let lo = sp.oracle_text.to_ascii_lowercase();
+        if !lo.contains("spells you cast cost ") {
+            continue;
+        }
+        if is_inst_sorc
+            && let Some(n) =
+                parse_cost_less_amount(&lo, "instant and sorcery spells you cast cost ")
+        {
+            total = total.saturating_add(n);
+        }
+        if !is_creature
+            && let Some(n) = parse_cost_less_amount(&lo, "noncreature spells you cast cost ")
+        {
+            total = total.saturating_add(n);
+        }
+        if is_creature
+            && let Some(n) = parse_cost_less_amount(&lo, "creature spells you cast cost ")
+        {
+            total = total.saturating_add(n);
+        }
+        if is_artifact
+            && let Some(n) = parse_cost_less_amount(&lo, "artifact spells you cast cost ")
+        {
+            total = total.saturating_add(n);
+        }
+        if is_enchantment
+            && let Some(n) = parse_cost_less_amount(&lo, "enchantment spells you cast cost ")
+        {
+            total = total.saturating_add(n);
+        }
+        if let Some(n) = parse_cost_less_amount(&lo, "spells you cast cost ")
+            && !lo.contains("creature spells you cast cost ")
+            && !lo.contains("noncreature spells you cast cost ")
+            && !lo.contains("instant and sorcery spells you cast cost ")
+            && !lo.contains("artifact spells you cast cost ")
+            && !lo.contains("enchantment spells you cast cost ")
+        {
+            total = total.saturating_add(n);
+        }
+    }
+    total
+}
+
+/// Applies CR 601.2d divided damage or `+1/+1` counter distribution from
+/// `addTargetAmount` entries.
+fn exec_divided_amounts(
+    clause: &str,
+    controller: PlayerId,
+    opp: PlayerId,
+    amounts: &[(String, u32)],
+    state: &mut GameState,
+) -> bool {
+    if amounts.is_empty() {
+        return false;
+    }
+    if clause.contains("damage") && clause.contains("divided as you choose") {
+        let mut applied = false;
+        for (tgt, amt) in amounts {
+            if let Some(seat) = ExecSeat::parse(tgt) {
+                if let Some(ps) = state.players.get_mut(&seat.to_player_id()) {
+                    ps.life = ps
+                        .life
+                        .saturating_sub(i32::try_from(*amt).unwrap_or(i32::MAX));
+                    applied = true;
+                }
+            } else {
+                let clean = tgt
+                    .split('^')
+                    .next()
+                    .unwrap_or(tgt)
+                    .trim()
+                    .to_ascii_lowercase();
+                if let Some(oid) = find_perm_by_alias_or_name(state, Some(opp), &clean)
+                    .or_else(|| find_perm_by_alias_or_name(state, Some(controller), &clean))
+                    && let Some(perm) = state.permanents.get_mut(&oid)
+                {
+                    perm.marked_damage = perm.marked_damage.saturating_add(*amt);
+                    applied = true;
+                }
+            }
+        }
+        return applied;
+    }
+    if clause.contains("+1/+1 counter") && clause.contains("distribute ") {
+        let mut applied = false;
+        for (tgt, amt) in amounts {
+            let clean = tgt
+                .split('^')
+                .next()
+                .unwrap_or(tgt)
+                .trim()
+                .to_ascii_lowercase();
+            if let Some(oid) = find_perm_by_alias_or_name(state, Some(controller), &clean)
+                .or_else(|| find_perm_by_alias_or_name(state, Some(opp), &clean))
+                && let Some(perm) = state.permanents.get_mut(&oid)
+            {
+                let entry = perm
+                    .counters
+                    .entry(CounterKind::PlusOnePlusOne)
+                    .or_insert(0);
+                *entry = entry.saturating_add(*amt);
+                applied = true;
+            }
+        }
+        return applied;
+    }
+    false
+}
+
 /// Parses a Planeswalker loyalty cost prefix (`+1:`, `-2:`, `0:`, etc.) per CR 306.
 fn parse_loyalty_delta(norm_ab: &str) -> Option<i32> {
     let (prefix, _rest) = norm_ab.trim().split_once(':')?;
@@ -10980,6 +11116,22 @@ pub fn execute_single_java_test_with_hydration(
                         let _ = consumed_choice_ops.insert(look);
                         look += 1;
                     }
+                    Some(LiveExecIrOp::AddTargetAmount {
+                        player,
+                        target,
+                        amount,
+                    }) if matches!(
+                        op,
+                        LiveExecIrOp::CastSpell { .. } | LiveExecIrOp::ActivateAbility { .. }
+                    ) =>
+                    {
+                        target_amount_queue
+                            .entry(player.to_player_id())
+                            .or_default()
+                            .push_back((target.clone(), *amount));
+                        let _ = consumed_choice_ops.insert(look);
+                        look += 1;
+                    }
                     _ => break,
                 }
             }
@@ -11164,16 +11316,20 @@ pub fn execute_single_java_test_with_hydration(
                 let controller = player.to_player_id();
                 let mut eff_target_player = target_player.map(ExecSeat::to_player_id);
                 let mut eff_target_card = target_card.clone();
+                let mut first_target_amount: Option<(String, u32)> = None;
                 if eff_target_player.is_none()
                     && eff_target_card.is_none()
                     && let Some(queued) = target_queue
                         .get_mut(&controller)
                         .and_then(VecDeque::pop_front)
                         .or_else(|| {
-                            target_amount_queue
+                            let pair = target_amount_queue
                                 .get_mut(&controller)
-                                .and_then(VecDeque::pop_front)
-                                .map(|(t, _amt)| t)
+                                .and_then(VecDeque::pop_front);
+                            if let Some((ref t, amt)) = pair {
+                                first_target_amount = Some((t.clone(), amt));
+                            }
+                            pair.map(|(t, _amt)| t)
                         })
                 {
                     if let Some(seat) = ExecSeat::parse(&queued) {
@@ -11211,13 +11367,15 @@ pub fn execute_single_java_test_with_hydration(
                     && !spec.keyword_names.contains("convoke")
                     && !next_spell_convoke.contains(&controller)
                 {
-                    let discount = if spec.color_identity.contains(Color::Black)
+                    let mut discount =
+                        static_spell_cost_reduction(controller, &spec, &state, hydration);
+                    if spec.color_identity.contains(Color::Black)
                         || spec.color_identity.contains(Color::Red)
                     {
-                        spell_cost_discount.get(&controller).copied().unwrap_or(0)
-                    } else {
-                        0
-                    };
+                        discount = discount.saturating_add(
+                            spell_cost_discount.get(&controller).copied().unwrap_or(0),
+                        );
+                    }
                     let eff_cost = spec.mana_value.saturating_sub(discount);
                     pay_spell_mana_pool_first(
                         controller,
@@ -11346,29 +11504,53 @@ pub fn execute_single_java_test_with_hydration(
                         };
                     let eff_oracle_text =
                         resolve_modal_oracle(&spec.oracle_text, chosen_mode.as_deref());
-                    let mut ir_added_counters = false;
+                    let eff_lo_div = eff_oracle_text.to_ascii_lowercase();
+                    let mut divided_amounts: Vec<(String, u32)> = Vec::new();
+                    if eff_lo_div.contains("divided as you choose")
+                        || eff_lo_div.contains("distribute ")
+                    {
+                        if let Some(first_pair) = first_target_amount.take() {
+                            divided_amounts.push(first_pair);
+                        }
+                        if let Some(q) = target_amount_queue.get_mut(&controller) {
+                            divided_amounts.extend(q.drain(..));
+                        }
+                    }
+                    let divided_applied = exec_divided_amounts(
+                        &eff_lo_div,
+                        controller,
+                        opp,
+                        &divided_amounts,
+                        &mut state,
+                    );
+                    let mut ir_added_counters = divided_applied;
                     let mut ir_drew_cards = false;
                     let (_rep, receipt) =
                         execute_oracle_text_ir(&eff_oracle_text, &mut ir_ctx, ir_target);
                     for ev in &receipt.events {
                         match ev {
-                            IrExecutionEvent::Damaged { amount, target } => match target {
-                                IrTargetRef::Permanent(_) => {
-                                    if let Some(oid) = target_perm
-                                        && let Some(perm) = state.permanents.get_mut(&oid)
-                                    {
-                                        perm.marked_damage =
-                                            perm.marked_damage.saturating_add(*amount);
-                                    }
+                            IrExecutionEvent::Damaged { amount, target } => {
+                                if divided_applied {
+                                    continue;
                                 }
-                                IrTargetRef::Player(_) => {
-                                    let dmg = i32::try_from(*amount).unwrap_or(i32::MAX);
-                                    if let Some(p) = state.players.get_mut(&opp) {
-                                        p.life = p.life.saturating_sub(dmg);
+                                match target {
+                                    IrTargetRef::Permanent(_) => {
+                                        if let Some(oid) = target_perm
+                                            && let Some(perm) = state.permanents.get_mut(&oid)
+                                        {
+                                            perm.marked_damage =
+                                                perm.marked_damage.saturating_add(*amount);
+                                        }
                                     }
+                                    IrTargetRef::Player(_) => {
+                                        let dmg = i32::try_from(*amount).unwrap_or(i32::MAX);
+                                        if let Some(p) = state.players.get_mut(&opp) {
+                                            p.life = p.life.saturating_sub(dmg);
+                                        }
+                                    }
+                                    _ => {}
                                 }
-                                _ => {}
-                            },
+                            }
                             IrExecutionEvent::GainedLife { amount } => {
                                 let gain = i32::try_from(*amount).unwrap_or(i32::MAX);
                                 if let Some(p) = state.players.get_mut(&controller) {
@@ -13208,10 +13390,14 @@ pub fn execute_single_java_test_with_hydration(
                     .unwrap_or(0)
                     .saturating_add(untapped_mana)
                     .saturating_add(convoke_mana);
-                let discount = if lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
-                    s.color_identity.contains(Color::Black) || s.color_identity.contains(Color::Red)
-                }) {
-                    spell_cost_discount.get(&pid).copied().unwrap_or(0)
+                let discount = if let Some(sp) = lookup_card_hydrated(card_query, hydration) {
+                    let mut d = static_spell_cost_reduction(pid, &sp, &state, hydration);
+                    if sp.color_identity.contains(Color::Black)
+                        || sp.color_identity.contains(Color::Red)
+                    {
+                        d = d.saturating_add(spell_cost_discount.get(&pid).copied().unwrap_or(0));
+                    }
+                    d
                 } else {
                     0
                 };
@@ -14214,6 +14400,39 @@ pub fn execute_single_java_test_with_hydration(
                         }
                         if let Some(sp) = lookup_card_hydrated(&cname, hydration) {
                             let cyc_or = sp.oracle_text.to_ascii_lowercase();
+                            let search_phrase = if cyc_or.contains("basic landcycling") {
+                                Some(
+                                    "search your library for a basic land card, put it into your hand",
+                                )
+                            } else if cyc_or.contains("plainscycling") {
+                                Some("search your library for a plains card, put it into your hand")
+                            } else if cyc_or.contains("islandcycling") {
+                                Some("search your library for a island card, put it into your hand")
+                            } else if cyc_or.contains("swampcycling") {
+                                Some("search your library for a swamp card, put it into your hand")
+                            } else if cyc_or.contains("mountaincycling") {
+                                Some(
+                                    "search your library for a mountain card, put it into your hand",
+                                )
+                            } else if cyc_or.contains("forestcycling") {
+                                Some("search your library for a forest card, put it into your hand")
+                            } else {
+                                None
+                            };
+                            if let Some(phrase) = search_phrase {
+                                exec_basic_land_search(
+                                    phrase,
+                                    pid,
+                                    &mut LandSearchCtx {
+                                        state: &mut state,
+                                        obj_names: &obj_names,
+                                        obj_keywords: &mut obj_keywords,
+                                        obj_keyword_names: &mut obj_keyword_names,
+                                        obj_ext_keywords: &mut obj_ext_keywords,
+                                        hydration,
+                                    },
+                                );
+                            }
                             if cyc_or.contains("when you cycle")
                                 && cyc_or.contains("all creatures get -2/-2")
                             {
@@ -14229,6 +14448,30 @@ pub fn execute_single_java_test_with_hydration(
                                 && let Some(ps) = state.players.get_mut(&pid)
                             {
                                 ps.life = ps.life.saturating_add(2);
+                            } else if let Some(cyc_clause) =
+                                extract_triggered_clause(&cyc_or, "when you cycle").or_else(|| {
+                                    extract_triggered_clause(&cyc_or, "whenever you cycle")
+                                })
+                            {
+                                let opp = default_opponent(&players, pid);
+                                let cyc_clause_owned = cyc_clause.to_owned();
+                                exec_trigger_clause_effects(
+                                    &cyc_clause_owned,
+                                    c_oid,
+                                    pid,
+                                    opp,
+                                    &players,
+                                    &mut TriggerExecCtx {
+                                        next_oid: &mut next_oid,
+                                        state: &mut state,
+                                        obj_names: &mut obj_names,
+                                        obj_owners: &mut obj_owners,
+                                        obj_is_token: &mut obj_is_token,
+                                        obj_keywords: &mut obj_keywords,
+                                        obj_keyword_names: &mut obj_keyword_names,
+                                        obj_ext_keywords: &mut obj_ext_keywords,
+                                    },
+                                );
                             }
                         }
                         ops_executed += 1;
@@ -16390,6 +16633,15 @@ pub fn execute_single_java_test_with_hydration(
                 }
                 if let Some(draw_n) = parse_draw_count(&norm_ab)
                     && norm_ab.contains(':')
+                    && !(norm_ab.contains("discard")
+                        || state.permanents.values().any(|p| {
+                            p.controller == pid
+                                && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                                    .is_some_and(|sp| {
+                                        let lo = sp.oracle_text.to_ascii_lowercase();
+                                        lo.contains("draw") && lo.contains("discard")
+                                    })
+                        }))
                 {
                     if norm_ab.contains("{t}")
                         && let Some(sid) = state
@@ -16585,7 +16837,8 @@ pub fn execute_single_java_test_with_hydration(
                                 && p.tapped_state == TapState::Untapped
                                 && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
                                     .is_some_and(|sp| {
-                                        sp.oracle_text.to_ascii_lowercase().contains("draw")
+                                        let lo = sp.oracle_text.to_ascii_lowercase();
+                                        lo.contains("draw") && !lo.contains("discard")
                                     })
                         })
                         .map(|p| p.object_id)
@@ -16643,6 +16896,12 @@ pub fn execute_single_java_test_with_hydration(
                                     || eff_t.contains("search your library for a")
                                     || eff_t.contains("proliferate")
                                     || eff_t.contains("double the number of")
+                                    || parse_mill_count(eff_t).is_some()
+                                    || eff_t.contains("discard a card")
+                                    || eff_t.contains("tap target")
+                                    || eff_t.contains("untap target")
+                                    || eff_t.contains("gets +")
+                                    || eff_t.contains("gets -")
                                     || !parse_activated_token_creations(clause).is_empty()
                                     || eff_t.contains("+1/+1 counter")
                                     || eff_t.contains("-1/-1 counter");
@@ -16722,6 +16981,53 @@ pub fn execute_single_java_test_with_hydration(
                                 state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
                             {
                                 ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                            }
+                        }
+                    }
+                    if eff_str.contains("discard a card") {
+                        let hid = zone_key(ZoneKind::Hand, Some(pid));
+                        if let Some(disc) =
+                            state.zones.get_mut(&hid).and_then(ZoneContents::pop_top)
+                        {
+                            ensure_zone(&mut state, ZoneKind::Graveyard, Some(pid)).push_top(disc);
+                        }
+                    }
+                    if let Some(mill_n) = parse_mill_count(&eff_str) {
+                        let mill_pid = if eff_str.contains("target player")
+                            || eff_str.contains("target opponent")
+                        {
+                            opp
+                        } else {
+                            pid
+                        };
+                        let lib_id = zone_key(ZoneKind::Library, Some(mill_pid));
+                        for _ in 0..mill_n {
+                            if let Some(m) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Graveyard, Some(mill_pid))
+                                    .push_top(m);
+                            }
+                        }
+                    }
+                    if eff_str.contains("tap target")
+                        && let Some(toid) = eff_toid
+                        && let Some(tp) = state.permanents.get_mut(&toid)
+                    {
+                        tp.tapped_state = TapState::Tapped;
+                    } else if eff_str.contains("untap target")
+                        && let Some(toid) = eff_toid
+                        && let Some(tp) = state.permanents.get_mut(&toid)
+                    {
+                        tp.tapped_state = TapState::Untapped;
+                    }
+                    if let Some((dp, dt)) = parse_pt_delta_after(&eff_str, "gets ") {
+                        let p_oid = eff_toid.unwrap_or(src_oid);
+                        if let Some(tp) = state.permanents.get_mut(&p_oid) {
+                            tp.power = tp.power.saturating_add(dp);
+                            tp.toughness = tp.toughness.saturating_add(dt);
+                            if eff_str.contains("until end of turn") {
+                                eot_pt_deltas.push((p_oid, dp, dt));
                             }
                         }
                     }
