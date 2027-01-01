@@ -241,6 +241,9 @@ pub struct LobbyRulesetConfig {
     /// Whether accumulating commander tax is waived.
     #[serde(default)]
     pub free_commander_tax: bool,
+    /// Whether players may inspect each other's full decklists (`false` = Closed / redacted).
+    #[serde(default)]
+    pub decklist_visibility_open: bool,
     /// Deterministic FNV-1a ruleset hash computed by the ruleset engine.
     #[serde(default)]
     pub effective_ruleset_hash: u64,
@@ -276,6 +279,7 @@ impl LobbyRulesetConfig {
             starting_life: 40,
             max_mana_value: None,
             free_commander_tax: false,
+            decklist_visibility_open: false,
             effective_ruleset_hash: 0,
             diff_badges: Vec::new(),
         }

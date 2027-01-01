@@ -233,6 +233,7 @@ pub fn effective_ruleset_to_config(effective: &EffectiveRuleset) -> LobbyRuleset
         starting_life: r.starting_life,
         max_mana_value: r.deck_size.max_mana_value,
         free_commander_tax: r.commander.free_commander_tax,
+        decklist_visibility_open: effective.decklist_visibility == DecklistVisibility::Open,
         effective_ruleset_hash: effective.effective_ruleset_hash,
         diff_badges: effective
             .rule0_diffs
@@ -325,12 +326,12 @@ pub fn apply_config_to_effective_ruleset(
     actor_seat: u8,
     cfg: &LobbyRulesetConfig,
 ) -> Result<EffectiveRuleset, String> {
-    apply_config_to_effective_ruleset_with_visibility(
-        admin_seat,
-        actor_seat,
-        cfg,
-        DecklistVisibility::Closed,
-    )
+    let vis = if cfg.decklist_visibility_open {
+        DecklistVisibility::Open
+    } else {
+        DecklistVisibility::Closed
+    };
+    apply_config_to_effective_ruleset_with_visibility(admin_seat, actor_seat, cfg, vis)
 }
 
 /// Converts a wire [`LobbyRulesetConfig`] and [`DecklistVisibility`] into an

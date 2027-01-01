@@ -2129,6 +2129,7 @@ impl ArenaGuiSessionResource {
     pub fn set_decklist_visibility(&mut self, visibility: DecklistVisibility) {
         self.decklist_visibility = visibility;
         self.rule0_draft_decklist_visibility = visibility;
+        self.rule0_draft.decklist_visibility_open = visibility == DecklistVisibility::Open;
         if visibility == DecklistVisibility::Closed {
             self.solo_bot_decklists.clear();
             self.purge_redacted_seat_decklists();
@@ -2170,6 +2171,8 @@ impl ArenaGuiSessionResource {
             DecklistVisibility::Closed => DecklistVisibility::Open,
             DecklistVisibility::Open => DecklistVisibility::Closed,
         };
+        self.rule0_draft.decklist_visibility_open =
+            self.rule0_draft_decklist_visibility == DecklistVisibility::Open;
         self.ui_revision = self.ui_revision.saturating_add(1);
         self.rule0_draft_decklist_visibility
     }
