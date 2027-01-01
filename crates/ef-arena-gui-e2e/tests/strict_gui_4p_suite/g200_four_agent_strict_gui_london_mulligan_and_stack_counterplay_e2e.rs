@@ -165,6 +165,7 @@ fn wait_for_mulligan_count(
     seat_idx: usize,
     expected_count: u32,
     expected_bottom: u32,
+    prev_hand: &[u64],
     start: Instant,
     label: &str,
 ) {
@@ -177,7 +178,9 @@ fn wait_for_mulligan_count(
         m.mulligan_count == expected_count
             && m.bottom_required == expected_bottom
             && m.hand.len() == 7
+            && m.hand.iter().map(|c| c.object_id).collect::<Vec<_>>() != prev_hand
     });
+    apps[seat_idx].update();
 }
 
 fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 4]) {
@@ -524,17 +527,35 @@ fn four_agent_strict_gui_london_mulligan_and_stack_counterplay() {
 
     // === Flow 1: Deep London Mulligan Bottom-Selection Edge Cases ===
     // Seat 0: free #1 -> paid #1 -> paid #2 -> paid #3 (must bottom exact 3 cards).
+    let prev_hand: Vec<u64> = apps[0]
+        .world()
+        .resource::<ArenaGuiSessionResource>()
+        .gui
+        .mulligan
+        .hand
+        .iter()
+        .map(|c| c.object_id)
+        .collect();
     assert!(click_action(&mut apps[0], |a| *a == ArenaButtonAction::Mulligan));
     metrics.total_clicks += 1;
-    wait_for_mulligan_count(&mut apps, 0, 1, 0, start, "s0_mull_free");
+    wait_for_mulligan_count(&mut apps, 0, 1, 0, &prev_hand, start, "s0_mull_free");
     for (mull_cnt, req_bot, label) in [
         (2, 1, "s0_mull_paid1"),
         (3, 2, "s0_mull_paid2"),
         (4, 3, "s0_mull_paid3"),
     ] {
+        let prev_hand: Vec<u64> = apps[0]
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .mulligan
+            .hand
+            .iter()
+            .map(|c| c.object_id)
+            .collect();
         assert!(click_action(&mut apps[0], |a| *a == ArenaButtonAction::Mulligan));
         metrics.total_clicks += 1;
-        wait_for_mulligan_count(&mut apps, 0, mull_cnt, req_bot, start, label);
+        wait_for_mulligan_count(&mut apps, 0, mull_cnt, req_bot, &prev_hand, start, label);
     }
 
     let s0_hand: Vec<u64> = apps[0]
@@ -622,9 +643,18 @@ fn four_agent_strict_gui_london_mulligan_and_stack_counterplay() {
 
     // Seat 1: free #1 + paid #1 (bottom 1).
     for (mull_cnt, req_bot, label) in [(1, 0, "s1_mull_free"), (2, 1, "s1_mull_paid1")] {
+        let prev_hand: Vec<u64> = apps[1]
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .mulligan
+            .hand
+            .iter()
+            .map(|c| c.object_id)
+            .collect();
         assert!(click_action(&mut apps[1], |a| *a == ArenaButtonAction::Mulligan));
         metrics.total_clicks += 1;
-        wait_for_mulligan_count(&mut apps, 1, mull_cnt, req_bot, start, label);
+        wait_for_mulligan_count(&mut apps, 1, mull_cnt, req_bot, &prev_hand, start, label);
     }
     let s1_bottom_id = apps[1]
         .world()
@@ -644,9 +674,18 @@ fn four_agent_strict_gui_london_mulligan_and_stack_counterplay() {
         (2, 1, "s2_mull_paid1"),
         (3, 2, "s2_mull_paid2"),
     ] {
+        let prev_hand: Vec<u64> = apps[2]
+            .world()
+            .resource::<ArenaGuiSessionResource>()
+            .gui
+            .mulligan
+            .hand
+            .iter()
+            .map(|c| c.object_id)
+            .collect();
         assert!(click_action(&mut apps[2], |a| *a == ArenaButtonAction::Mulligan));
         metrics.total_clicks += 1;
-        wait_for_mulligan_count(&mut apps, 2, mull_cnt, req_bot, start, label);
+        wait_for_mulligan_count(&mut apps, 2, mull_cnt, req_bot, &prev_hand, start, label);
     }
     let s2_bottom_ids: Vec<u64> = apps[2]
         .world()
@@ -666,9 +705,18 @@ fn four_agent_strict_gui_london_mulligan_and_stack_counterplay() {
     }
 
     // Seat 3: free #1 only (bottom 0).
+    let prev_hand: Vec<u64> = apps[3]
+        .world()
+        .resource::<ArenaGuiSessionResource>()
+        .gui
+        .mulligan
+        .hand
+        .iter()
+        .map(|c| c.object_id)
+        .collect();
     assert!(click_action(&mut apps[3], |a| *a == ArenaButtonAction::Mulligan));
     metrics.total_clicks += 1;
-    wait_for_mulligan_count(&mut apps, 3, 1, 0, start, "s3_mull_free");
+    wait_for_mulligan_count(&mut apps, 3, 1, 0, &prev_hand, start, "s3_mull_free");
 
     // Confirm KeepHand on all 4 seats.
     for app in &mut apps {
