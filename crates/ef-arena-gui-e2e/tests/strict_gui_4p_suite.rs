@@ -36,3 +36,5 @@ mod g191_four_agent_strict_gui_partner_commander_e2e;
 mod g193_four_agent_strict_gui_monarch_goad_ante_lifecycle_e2e;
 #[path = "strict_gui_4p_suite/g196_four_agent_strict_gui_spectator_redaction_and_deck_visibility_e2e.rs"]
 mod g196_four_agent_strict_gui_spectator_redaction_and_deck_visibility_e2e;
+#[path = "strict_gui_4p_suite/g197_four_agent_strict_gui_card_art_cache_replay_and_full_controls_e2e.rs"]
+mod g197_four_agent_strict_gui_card_art_cache_replay_and_full_controls_e2e;
