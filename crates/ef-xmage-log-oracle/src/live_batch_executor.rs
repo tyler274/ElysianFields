@@ -302,6 +302,8 @@ pub enum LiveExecIrOp {
     },
     /// `checkStackSize(desc, turn, phase, player, expected)`
     CheckStackSize { player: ExecSeat, expected: usize },
+    /// `waitStackResolved(turn, phase[, onlyOne])`
+    WaitStackResolved { only_one: bool },
     /// `checkMonarch(desc, turn, phase, player, expectedOrNull)`
     CheckMonarch { expected: Option<ExecSeat> },
     /// `addCounters(turn, phase, player, cardName, counterType, count)`
@@ -3194,6 +3196,7 @@ fn run_ai_combat_attackers(
     turn: u32,
     hydration: &BTreeMap<String, OracleHydration>,
     obj_keywords: &BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_ext_keywords: &BTreeMap<ObjectId, ExtendedCombatKeywords>,
     state: &GameState,
 ) -> Vec<(u32, PlayerId, String, PlayerId)> {
     let mut candidates: Vec<(ObjectId, String, i32, i32, bool, bool)> = Vec::new();
@@ -3222,7 +3225,7 @@ fn run_ai_combat_attackers(
     }
     candidates.sort_by_key(|c| c.0.0);
 
-    let blockers: Vec<(i32, i32, bool)> = state
+    let blockers: Vec<(ObjectId, i32, i32, bool)> = state
         .permanents
         .values()
         .filter(|p| {
@@ -3233,18 +3236,32 @@ fn run_ai_combat_attackers(
             let can_block_air = kws.is_some_and(|s| {
                 s.contains(&KeywordAbility::Flying) || s.contains(&KeywordAbility::Reach)
             });
-            (p.effective_power(), p.effective_toughness(), can_block_air)
+            (
+                p.object_id,
+                p.effective_power(),
+                p.effective_toughness(),
+                can_block_air,
+            )
         })
         .collect();
 
     let def_life = state.players.get(&defender_pid).map_or(20, |p| p.life);
-    let mut powers_desc: Vec<i32> = candidates.iter().filter(|c| c.2 > 0).map(|c| c.2).collect();
+    let mut powers_desc: Vec<i32> = candidates
+        .iter()
+        .filter(|c| c.2 > 0)
+        .map(|c| {
+            let ds = obj_ext_keywords
+                .get(&c.0)
+                .is_some_and(|e| e.contains(ExtendedCombatKeywords::DOUBLE_STRIKE));
+            if ds { c.2.saturating_mul(2) } else { c.2 }
+        })
+        .collect();
     powers_desc.sort_unstable_by(|a, b| b.cmp(a));
     let unblocked_after_single_blocks: i32 = powers_desc.iter().skip(blockers.len()).copied().sum();
     let lethal_alpha = unblocked_after_single_blocks >= def_life && def_life > 0;
 
     let mut chosen = Vec::new();
-    for (_oid, cname, pow, tough, flying, forced) in candidates {
+    for (oid, cname, pow, tough, flying, forced) in candidates {
         if forced {
             chosen.push((turn, attacker_pid, cname, defender_pid));
             continue;
@@ -3256,19 +3273,41 @@ fn run_ai_combat_attackers(
             chosen.push((turn, attacker_pid, cname, defender_pid));
             continue;
         }
-        let legal_blockers: Vec<(i32, i32)> = blockers
+        let a_kws = obj_keywords.get(&oid);
+        let a_ext = obj_ext_keywords
+            .get(&oid)
+            .copied()
+            .unwrap_or(ExtendedCombatKeywords::NONE);
+        let a_ind = a_ext.contains(ExtendedCombatKeywords::INDESTRUCTIBLE);
+        let a_ds = a_ext.contains(ExtendedCombatKeywords::DOUBLE_STRIKE);
+        let a_fs = a_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike)) || a_ds;
+        let a_dt = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
+        let a_menace = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Menace));
+        let legal_blockers: Vec<(ObjectId, i32, i32)> = blockers
             .iter()
-            .filter(|(_, _, air)| !flying || *air)
-            .map(|(bp, bt, _)| (*bp, *bt))
+            .filter(|(_, _, _, air)| !flying || *air)
+            .map(|(bid, bp, bt, _)| (*bid, *bp, *bt))
             .collect();
-        if legal_blockers.is_empty() {
+        if legal_blockers.is_empty() || (a_menace && legal_blockers.len() < 2) || a_ind || a_dt {
             chosen.push((turn, attacker_pid, cname, defender_pid));
             continue;
         }
         // Safe or favorable if no single legal blocker kills this creature for free.
-        let loses_badly = legal_blockers
-            .iter()
-            .any(|&(bp, bt)| bp >= tough && bt > pow);
+        let loses_badly = legal_blockers.iter().any(|&(bid, bp, bt)| {
+            let b_kws = obj_keywords.get(&bid);
+            let b_ext = obj_ext_keywords
+                .get(&bid)
+                .copied()
+                .unwrap_or(ExtendedCombatKeywords::NONE);
+            let b_dt = b_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
+            let b_fs = b_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike))
+                || b_ext.contains(ExtendedCombatKeywords::DOUBLE_STRIKE);
+            let b_ind = b_ext.contains(ExtendedCombatKeywords::INDESTRUCTIBLE);
+            let b_kills = bp >= tough || (b_dt && bp > 0);
+            let a_kills = !b_ind && (if a_ds { pow.saturating_mul(2) } else { pow } >= bt);
+            let a_first_kill = a_fs && !b_fs && !b_ind && pow >= bt;
+            b_kills && (!a_kills || (b_fs && !a_fs)) && !a_first_kill
+        });
         if !loses_badly {
             chosen.push((turn, attacker_pid, cname, defender_pid));
         }
@@ -3276,11 +3315,12 @@ fn run_ai_combat_attackers(
     chosen
 }
 
-/// Deterministic AI blocker declaration (Wave G160.1).
+/// Deterministic AI blocker declaration (Wave G160.1 / G198.1).
 fn run_ai_combat_blockers(
     defender_pid: PlayerId,
     attacks: &[(u32, PlayerId, String, PlayerId)],
     obj_keywords: &BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_ext_keywords: &BTreeMap<ObjectId, ExtendedCombatKeywords>,
     state: &GameState,
 ) -> Vec<(PlayerId, String, String)> {
     let mut avail_blockers: Vec<(ObjectId, String, i32, i32, bool)> = state
@@ -3318,13 +3358,36 @@ fn run_ai_combat_blockers(
             continue;
         };
         let a_kws = obj_keywords.get(&aid);
+        let a_ext = obj_ext_keywords
+            .get(&aid)
+            .copied()
+            .unwrap_or(ExtendedCombatKeywords::NONE);
         let a_fly = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Flying));
-        let a_fs = a_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike));
+        let a_menace = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Menace));
+        let a_ds = a_ext.contains(ExtendedCombatKeywords::DOUBLE_STRIKE);
+        let a_ind = a_ext.contains(ExtendedCombatKeywords::INDESTRUCTIBLE);
+        let a_fs = a_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike)) || a_ds;
         let a_dt = a_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
-        let ap = aperm.effective_power();
+        let ap = if a_ds {
+            aperm.effective_power().saturating_mul(2)
+        } else {
+            aperm.effective_power()
+        };
         let at = aperm.effective_toughness();
+        // CR 702.111: Menace cannot be blocked by a single creature.
+        if a_menace {
+            let eligible_count = avail_blockers
+                .iter()
+                .filter(|(bid, _, _, _, air)| !used.contains(bid) && (!a_fly || *air))
+                .count();
+            if eligible_count < 2 {
+                continue;
+            }
+            continue;
+        }
         // Prefer a blocker that survives while killing the attacker (honoring
-        // Deathtouch and First Strike), else a favorable/even trade.
+        // Deathtouch, First Strike, Double Strike, and Indestructible), else a
+        // favorable/even trade.
         let pick = avail_blockers
             .iter()
             .find(|(bid, _, bp, bt, air)| {
@@ -3332,10 +3395,16 @@ fn run_ai_combat_blockers(
                     return false;
                 }
                 let b_kws = obj_keywords.get(bid);
-                let b_fs = b_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike));
+                let b_ext = obj_ext_keywords
+                    .get(bid)
+                    .copied()
+                    .unwrap_or(ExtendedCombatKeywords::NONE);
+                let b_ind = b_ext.contains(ExtendedCombatKeywords::INDESTRUCTIBLE);
+                let b_fs = b_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike))
+                    || b_ext.contains(ExtendedCombatKeywords::DOUBLE_STRIKE);
                 let b_dt = b_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
-                let b_kills = *bp >= at || (b_dt && *bp > 0);
-                let a_kills = ap >= *bt || (a_dt && ap > 0);
+                let b_kills = !a_ind && (*bp >= at || (b_dt && *bp > 0));
+                let a_kills = !b_ind && (ap >= *bt || (a_dt && ap > 0));
                 b_kills && (!a_kills || (b_fs && !a_fs))
             })
             .or_else(|| {
@@ -3345,7 +3414,7 @@ fn run_ai_combat_blockers(
                     }
                     let b_kws = obj_keywords.get(bid);
                     let b_dt = b_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
-                    let b_kills = *bp >= at || (b_dt && *bp > 0);
+                    let b_kills = !a_ind && (*bp >= at || (b_dt && *bp > 0));
                     let _ = bt;
                     b_kills
                 })
@@ -8108,8 +8177,11 @@ fn parse_method_to_ir(
             | "showAvailableAbilities"
             | "showHand"
             | "showLibrary"
-            | "showGraveyard"
-            | "waitStackResolved" => {}
+            | "showGraveyard" => {}
+            "waitStackResolved" => {
+                let only_one = args.len() >= 3 && parse_bool(&args[2]) == Some(true);
+                ops.push(LiveExecIrOp::WaitStackResolved { only_one });
+            }
             "addCard" => {
                 if !(3..=5).contains(&args.len()) {
                     return Err(format!("bad_arity:addCard/{}", args.len()));
@@ -10991,6 +11063,16 @@ pub fn execute_single_java_test_with_hydration(
     });
     let mut auto_ai_ran = false;
     let mut ai_combat_ran = false;
+    let mut lifo_stack: Vec<String> = Vec::new();
+    let has_scripted_ops = ops.iter().any(|op| {
+        matches!(
+            op,
+            LiveExecIrOp::CastSpell { .. }
+                | LiveExecIrOp::PlayLand { .. }
+                | LiveExecIrOp::ActivateAbility { .. }
+                | LiveExecIrOp::Attack { .. }
+        )
+    });
     let mut ir_ctx = IrExecutionContext::default();
     let mut ops_executed = 0usize;
     let mut assertions_checked = 0usize;
@@ -11102,6 +11184,7 @@ pub fn execute_single_java_test_with_hydration(
                 let stepped =
                     advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
                 if !stepped.is_empty() {
+                    lifo_stack.clear();
                     fire_upkeep_triggers(
                         &stepped,
                         &players,
@@ -11133,6 +11216,7 @@ pub fn execute_single_java_test_with_hydration(
                 let stepped =
                     advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
                 if !stepped.is_empty() {
+                    lifo_stack.clear();
                     fire_upkeep_triggers(
                         &stepped,
                         &players,
@@ -11440,6 +11524,9 @@ pub fn execute_single_java_test_with_hydration(
                 let is_escape_cast = cast_mode_lo.contains(" using escape");
                 let is_gy_cast = is_flashback_cast || is_escape_cast;
                 let clean_card_name = strip_cast_mode_suffix(card_name).to_owned();
+                if !spec.is_land() {
+                    lifo_stack.push(format!("Cast {clean_card_name}"));
+                }
                 if !is_flashback_cast
                     && !spec.is_land()
                     && !spec.oracle_text.to_ascii_lowercase().contains("convoke")
@@ -14062,10 +14149,20 @@ pub fn execute_single_java_test_with_hydration(
                     });
                 }
             }
+            LiveExecIrOp::WaitStackResolved { only_one } => {
+                ops_executed += 1;
+                if *only_one {
+                    let _ = lifo_stack.pop();
+                } else {
+                    lifo_stack.clear();
+                }
+            }
             LiveExecIrOp::CheckStackSize { player, expected } => {
                 assertions_checked += 1;
                 let stack_id = zone_key(ZoneKind::Stack, Some(player.to_player_id()));
-                let actual = state.zones.get(&stack_id).map_or(0, ZoneContents::len);
+                let actual = lifo_stack
+                    .len()
+                    .saturating_add(state.zones.get(&stack_id).map_or(0, ZoneContents::len));
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -17242,13 +17339,25 @@ pub fn execute_single_java_test_with_hydration(
                     );
                 } else if norm_phase.contains("DECLARE_ATTACKERS") {
                     let opp = default_opponent(&players, pid);
-                    let ai_atks =
-                        run_ai_combat_attackers(pid, opp, *turn, hydration, &obj_keywords, &state);
+                    let ai_atks = run_ai_combat_attackers(
+                        pid,
+                        opp,
+                        *turn,
+                        hydration,
+                        &obj_keywords,
+                        &obj_ext_keywords,
+                        &state,
+                    );
                     pending_attacks.extend(ai_atks);
                     ai_combat_ran = true;
                 } else if norm_phase.contains("DECLARE_BLOCKERS") {
-                    let ai_blks =
-                        run_ai_combat_blockers(pid, &pending_attacks, &obj_keywords, &state);
+                    let ai_blks = run_ai_combat_blockers(
+                        pid,
+                        &pending_attacks,
+                        &obj_keywords,
+                        &obj_ext_keywords,
+                        &state,
+                    );
                     for (bc, bname, aname) in ai_blks {
                         pending_blocks
                             .entry((*turn, aname.to_ascii_lowercase()))
@@ -17273,16 +17382,20 @@ pub fn execute_single_java_test_with_hydration(
                 assertions_checked += 1;
                 let norm = text.to_ascii_lowercase();
                 let stack_id = zone_key(ZoneKind::Stack, Some(player.to_player_id()));
-                let actual = state.zones.get(&stack_id).map_or(0, |z| {
-                    z.objects()
-                        .iter()
-                        .filter(|oid| {
-                            obj_names
-                                .get(oid)
-                                .is_some_and(|nm| nm.to_ascii_lowercase().contains(&norm))
-                        })
-                        .count()
-                });
+                let actual = lifo_stack
+                    .iter()
+                    .filter(|s| s.to_ascii_lowercase().contains(&norm))
+                    .count()
+                    .saturating_add(state.zones.get(&stack_id).map_or(0, |z| {
+                        z.objects()
+                            .iter()
+                            .filter(|oid| {
+                                obj_names
+                                    .get(oid)
+                                    .is_some_and(|nm| nm.to_ascii_lowercase().contains(&norm))
+                            })
+                            .count()
+                    }));
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
                         test_id: test_id.to_owned(),
@@ -18548,8 +18661,15 @@ pub fn execute_single_java_test_with_hydration(
                 let pid = player.to_player_id();
                 if is_ai_base && !explicit_ai_ops && !ai_combat_ran && pending_attacks.is_empty() {
                     let def = default_opponent(&players, pid);
-                    let ai_atks =
-                        run_ai_combat_attackers(pid, def, *turn, hydration, &obj_keywords, &state);
+                    let ai_atks = run_ai_combat_attackers(
+                        pid,
+                        def,
+                        *turn,
+                        hydration,
+                        &obj_keywords,
+                        &obj_ext_keywords,
+                        &state,
+                    );
                     pending_attacks.extend(ai_atks);
                     ai_combat_ran = true;
                 }
@@ -18590,13 +18710,19 @@ pub fn execute_single_java_test_with_hydration(
                             *turn,
                             hydration,
                             &obj_keywords,
+                            &obj_ext_keywords,
                             &state,
                         );
                         pending_attacks.extend(ai_atks);
                         ai_combat_ran = true;
                     }
-                    let ai_blks =
-                        run_ai_combat_blockers(pid, &pending_attacks, &obj_keywords, &state);
+                    let ai_blks = run_ai_combat_blockers(
+                        pid,
+                        &pending_attacks,
+                        &obj_keywords,
+                        &obj_ext_keywords,
+                        &state,
+                    );
                     for (bc, bname, aname) in ai_blks {
                         pending_blocks
                             .entry((*turn, aname.to_ascii_lowercase()))
@@ -18668,7 +18794,7 @@ pub fn execute_single_java_test_with_hydration(
             | LiveExecIrOp::AssertPowerToughness { .. }
             | LiveExecIrOp::AssertTapped { .. }
             | LiveExecIrOp::AssertExileCount { .. } => {
-                // Auto-run one deterministic AI main phase + combat on `CardTestPlayerBaseAI` tests.
+                // Auto-run deterministic AI main phase(s) + combat on `CardTestPlayerBaseAI` tests.
                 if is_ai_base && !explicit_ai_ops && !auto_ai_ran {
                     run_ai_main_phase(
                         PlayerId(0),
@@ -18682,6 +18808,63 @@ pub fn execute_single_java_test_with_hydration(
                         &mut obj_ext_keywords,
                         &mut state,
                     );
+                    if !has_scripted_ops && current_turn_num >= 3 {
+                        let max_t = u32::try_from(current_turn_num.min(19)).unwrap_or(1);
+                        let mut t = 3u32;
+                        while t <= max_t {
+                            for perm in state.permanents.values_mut() {
+                                if perm.controller == PlayerId(0)
+                                    && perm.tapped_state == TapState::Tapped
+                                {
+                                    let doesnt_untap =
+                                        lookup_card_hydrated(perm.card_def_id.as_str(), hydration)
+                                            .is_some_and(|sp| {
+                                                sp.oracle_text
+                                                    .to_ascii_lowercase()
+                                                    .contains("doesn't untap")
+                                            });
+                                    if !doesnt_untap {
+                                        perm.tapped_state = TapState::Untapped;
+                                    }
+                                }
+                            }
+                            let lib_id = zone_key(ZoneKind::Library, Some(PlayerId(0)));
+                            if let Some(drawn) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Hand, Some(PlayerId(0)))
+                                    .push_top(drawn);
+                            }
+                            fire_upkeep_triggers(
+                                &[PlayerId(0)],
+                                &players,
+                                hydration,
+                                &mut TriggerExecCtx {
+                                    next_oid: &mut next_oid,
+                                    state: &mut state,
+                                    obj_names: &mut obj_names,
+                                    obj_owners: &mut obj_owners,
+                                    obj_is_token: &mut obj_is_token,
+                                    obj_keywords: &mut obj_keywords,
+                                    obj_keyword_names: &mut obj_keyword_names,
+                                    obj_ext_keywords: &mut obj_ext_keywords,
+                                },
+                            );
+                            run_ai_main_phase(
+                                PlayerId(0),
+                                t,
+                                hydration,
+                                &mut lands_played_turn,
+                                &mana_pool,
+                                &obj_names,
+                                &mut obj_keywords,
+                                &mut obj_keyword_names,
+                                &mut obj_ext_keywords,
+                                &mut state,
+                            );
+                            t += 2;
+                        }
+                    }
                     auto_ai_ran = true;
                 }
                 if is_ai_base && !explicit_ai_ops && !ai_combat_ran && pending_attacks.is_empty() {
@@ -18692,6 +18875,7 @@ pub fn execute_single_java_test_with_hydration(
                         1,
                         hydration,
                         &obj_keywords,
+                        &obj_ext_keywords,
                         &state,
                     );
                     pending_attacks.extend(ai_atks);
