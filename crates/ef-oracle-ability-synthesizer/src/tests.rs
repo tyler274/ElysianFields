@@ -773,3 +773,296 @@ fn showcase_helper_passes_all_invariants() {
     assert!(summary.distinct_mechanics >= 8);
     assert_ne!(summary.batch_digest, 0);
 }
+
+#[test]
+fn single_line_planeswalker_starting_loyalty_and_bracketed_abilities() {
+    let ir = synth(
+        "Sample Planeswalker",
+        "Legendary Planeswalker - Sample",
+        "Starting loyalty 3. [+2]: Each player draws a card. [-1]: Target player draws a card. [-10]: Target player mills 20 cards.",
+    );
+    assert_eq!(ir.grade, CompilationGrade::Full);
+    assert!(ir.replacements.iter().any(|r| matches!(
+        r,
+        ReplacementEffectIr::EntersWithCounters {
+            count: EffectAmount::Fixed(3),
+            counter_type,
+        } if counter_type == "loyalty"
+    )));
+    assert_eq!(ir.activated.len(), 3);
+    assert_eq!(ir.activated[0].loyalty_delta, Some(2));
+    assert_eq!(ir.activated[1].loyalty_delta, Some(-1));
+    assert_eq!(ir.activated[2].loyalty_delta, Some(-10));
+}
+
+#[test]
+fn single_line_keyword_trigger_and_mana_choice_symbols() {
+    let snap = synth(
+        "Sample Flash Creature",
+        "Creature - Wizard",
+        "Flash. When Sample Flash Creature enters, draw a card.",
+    );
+    assert_eq!(snap.grade, CompilationGrade::Full);
+    assert!(snap.keywords.contains(&KeywordAbility::Flash));
+    assert_eq!(snap.triggers.len(), 1);
+    assert_eq!(snap.triggers[0].event, TriggerEvent::EntersBattlefield);
+
+    let dual = synth("Sample Dual", "Land", "Enters tapped. {T}: Add {R} or {W}.");
+    assert_eq!(dual.grade, CompilationGrade::Full);
+    assert!(
+        dual.replacements
+            .contains(&ReplacementEffectIr::EntersTapped)
+    );
+    assert!(dual.activated[0].effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::AddMana { symbols } if symbols == "{R} or {W}"
+    )));
+}
+
+#[test]
+fn aura_enchant_split_mid_sentence_wipe_and_plural_sacrifice() {
+    let aura = synth(
+        "Sample Control Aura",
+        "Enchantment - Aura",
+        "Enchant creature You control enchanted creature.",
+    );
+    assert_eq!(aura.grade, CompilationGrade::Full);
+    assert_eq!(aura.spell_effects.len(), 2);
+
+    let wipe = synth(
+        "Sample Wipe Creature",
+        "Creature - Elemental",
+        "When Sample Wipe Creature enters, destroy all artifacts and enchantments.",
+    );
+    assert_eq!(wipe.grade, CompilationGrade::Full);
+    assert!(wipe.triggers[0].effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::BoardWipe {
+            action: WipeAction::Destroy,
+            ..
+        }
+    )));
+
+    let edict = synth(
+        "Sample Edict",
+        "Sorcery",
+        "Each opponent sacrifices a creature.",
+    );
+    assert_eq!(edict.grade, CompilationGrade::Full);
+    assert!(edict.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::SacrificePermanent { target, .. } if target == "each opponent"
+    )));
+}
+
+#[test]
+fn investigate_discard_hand_dynamic_damage_and_that_much_life() {
+    let clue = synth("Sample Clue Spell", "Instant", "Investigate.");
+    assert_eq!(clue.grade, CompilationGrade::Full);
+    assert!(clue.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::CreateTokens {
+            count: EffectAmount::Fixed(1),
+            name_or_types,
+            ..
+        } if name_or_types == "Clue artifact token"
+    )));
+
+    let disc = synth("Sample Wheel", "Sorcery", "Discard your hand.");
+    assert_eq!(disc.grade, CompilationGrade::Full);
+    assert!(disc.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::DiscardCards {
+            count: EffectAmount::VariableX,
+            ..
+        }
+    )));
+
+    let fight_dmg = synth(
+        "Sample Bite",
+        "Instant",
+        "Target creature you control deals damage equal to its power to target creature.",
+    );
+    assert_eq!(fight_dmg.grade, CompilationGrade::Full);
+    assert!(fight_dmg.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::DealDamage {
+            amount: EffectAmount::EachMatching(_),
+            ..
+        }
+    )));
+
+    let drain = synth(
+        "Sample Drain Engine",
+        "Enchantment",
+        "Whenever you gain life, target opponent loses that much life.",
+    );
+    assert_eq!(drain.grade, CompilationGrade::Full);
+    assert!(drain.triggers[0].effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::LoseLife {
+            amount: EffectAmount::EachMatching(s),
+            target,
+        } if s == "dynamic life change" && target == "target opponent"
+    )));
+}
+
+#[test]
+fn inline_modal_cost_reduction_additional_land_and_tap_cost() {
+    let modal = synth(
+        "Sample Inline Modal",
+        "Instant",
+        "Choose one - Destroy target artifact. - Draw two cards.",
+    );
+    assert_eq!(modal.grade, CompilationGrade::Full);
+    assert_eq!(modal.modals.len(), 1);
+    assert_eq!(modal.modals[0].modes.len(), 2);
+
+    let red = synth(
+        "Sample Medallion",
+        "Artifact",
+        "Artifact spells you cast cost {1} less to cast.",
+    );
+    assert_eq!(red.grade, CompilationGrade::Full);
+
+    let land_plus = synth(
+        "Sample Scout",
+        "Creature - Elf",
+        "You may play an additional land on each of your turns.",
+    );
+    assert_eq!(land_plus.grade, CompilationGrade::Full);
+
+    let tap_cost = synth(
+        "Sample Tapper",
+        "Artifact",
+        "Tap an untapped creature you control: Draw a card.",
+    );
+    assert_eq!(tap_cost.grade, CompilationGrade::Full);
+    assert_eq!(tap_cost.activated.len(), 1);
+}
+
+#[test]
+fn extended_standalone_keywords_and_add_word_mana() {
+    for kw in [
+        "Devoid",
+        "Intimidate.",
+        "Swampwalk",
+        "Evolve",
+        "Exalted",
+        "Fear.",
+    ] {
+        let ir = synth("Sample Kw", "Creature", kw);
+        assert_eq!(ir.grade, CompilationGrade::Full, "failed on {kw}");
+    }
+
+    let word_mana = synth("Sample Ritual", "Instant", "Add seven {R}.");
+    assert_eq!(word_mana.grade, CompilationGrade::Full);
+    assert!(word_mana.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::AddMana { symbols } if symbols == "{R}"
+    )));
+}
+
+#[test]
+fn wave36_reanimation_stax_reveal_and_replacement_patterns() {
+    let reanim = synth(
+        "Sample Reanimation",
+        "Sorcery",
+        "Put target creature card from a graveyard onto the battlefield under your control.",
+    );
+    assert_eq!(reanim.grade, CompilationGrade::Full);
+    assert!(reanim.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::ReturnFromGraveyard { destination, .. } if destination == "battlefield"
+    )));
+
+    let stax = [
+        "Each player can't cast more than one spell each turn.",
+        "Each opponent can't draw more than one card each turn.",
+        "You can't lose the game this turn.",
+        "Nonbasic lands are Mountains.",
+        "Each land is a Swamp in addition to its other land types.",
+        "End the turn.",
+        "All creatures able to block target creature this turn do so.",
+        "Reveal the top five cards of your library.",
+    ];
+    for text in stax {
+        let ir = synth("Sample Stax", "Enchantment", text);
+        assert_eq!(ir.grade, CompilationGrade::Full, "failed on {text}");
+    }
+
+    let panharm = synth(
+        "Sample Multiplier",
+        "Artifact",
+        "If an artifact or creature entering the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    assert_eq!(panharm.grade, CompilationGrade::Full);
+    assert!(!panharm.replacements.is_empty());
+}
+
+#[test]
+fn wave36_ability_word_stripping_and_gibberish_still_fallback() {
+    let imprint = synth(
+        "Sample Imprint Artifact",
+        "Artifact",
+        "Imprint - When Sample Imprint Artifact enters, you may exile an instant card from your hand.",
+    );
+    assert_eq!(imprint.triggers.len(), 1);
+    assert_eq!(imprint.triggers[0].event, TriggerEvent::EntersBattlefield);
+
+    let nonsense = synth(
+        "Unknown Test Card",
+        "Artifact",
+        "Quorple the zintabulator twice.",
+    );
+    assert_eq!(nonsense.grade, CompilationGrade::Fallback);
+}
+
+#[test]
+fn wave37_legacy_mill_mana_doublers_opponent_search_and_inline_kw() {
+    let legacy_mill = synth(
+        "Sample Miller",
+        "Creature - Zombie",
+        "When Sample Miller enters, put the top three cards of your library into your graveyard.",
+    );
+    assert_eq!(legacy_mill.grade, CompilationGrade::Full);
+    assert!(legacy_mill.triggers[0].effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::Mill {
+            count: EffectAmount::Fixed(3),
+            ..
+        }
+    )));
+
+    let doubler = synth(
+        "Sample Flare",
+        "Enchantment",
+        "Whenever a player taps a land for mana, that player adds one mana of any type that land produced.",
+    );
+    assert_eq!(doubler.grade, CompilationGrade::Full);
+    assert!(
+        doubler.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::AddMana { .. }))
+    );
+
+    let opp_tutor = synth(
+        "Sample Bribe",
+        "Sorcery",
+        "Search target opponent's library for an artifact card and put that card onto the battlefield under your control.",
+    );
+    assert_eq!(opp_tutor.grade, CompilationGrade::Full);
+    assert!(opp_tutor.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::SearchLibrary { destination, .. } if destination == "battlefield"
+    )));
+
+    let inline_kw = synth("Sample Vehicle", "Artifact - Vehicle", "Menace Crew 4");
+    assert_eq!(inline_kw.grade, CompilationGrade::Full);
+    assert!(inline_kw.keywords.contains(&KeywordAbility::Menace));
+    assert!(inline_kw.keywords.contains(&KeywordAbility::Crew(4)));
+
+    let nonsense2 = synth("Gibberish Two", "Sorcery", "Zorptastic flux capacitor.");
+    assert_eq!(nonsense2.grade, CompilationGrade::Fallback);
+}

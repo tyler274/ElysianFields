@@ -116,7 +116,16 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
     let mut spell_effects = Vec::new();
     let mut unsupported_clauses = Vec::new();
 
-    let lines: Vec<&str> = normalized.lines().collect();
+    let mut lines: Vec<String> = Vec::new();
+    for raw_line in normalized.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed == "//" {
+            continue;
+        }
+        for seg in split_inline_ability_clauses(trimmed) {
+            lines.push(seg);
+        }
+    }
     let mut idx = 0;
 
     while idx < lines.len() {
@@ -143,6 +152,11 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
                 } else {
                     break;
                 }
+            }
+            if modes.is_empty()
+                && let Some(inline_modes) = parse_inline_modal_modes(line)
+            {
+                modes = inline_modes;
             }
             if !modes.is_empty() {
                 modals.push(ModalClause {
@@ -327,16 +341,30 @@ fn split_ability_word(line: &str) -> (Option<KeywordAbility>, &str) {
     let tail = line[pos..]
         .trim_start_matches([' ', '\u{2014}', '-'])
         .trim();
-    let kw = match head.to_ascii_lowercase().as_str() {
+    let lo = head.to_ascii_lowercase();
+    let kw = match lo.as_str() {
         "landfall" => Some(KeywordAbility::Landfall),
         "constellation" => Some(KeywordAbility::Constellation),
         _ => None,
     };
     if kw.is_some() {
-        (kw, tail)
-    } else {
-        (None, line)
+        return (kw, tail);
     }
+    // Strip standard MTG italic ability-word prefixes (no KeywordAbility variant needed).
+    let tail_lo = tail.to_ascii_lowercase();
+    if (tail_lo.starts_with("when ")
+        || tail_lo.starts_with("whenever ")
+        || tail_lo.starts_with("at the beginning of ")
+        || tail_lo.starts_with("as long as ")
+        || tail_lo.starts_with("if "))
+        && head.split_whitespace().count() <= 4
+        && head
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '\'' || c == '-')
+    {
+        return (None, tail);
+    }
+    (None, line)
 }
 
 fn parse_modal_header(line: &str) -> Option<(u8, u8, bool)> {
@@ -441,9 +469,179 @@ fn extract_quoted_text(text: &str) -> Option<&str> {
     Some(&rest[..end])
 }
 
+fn split_inline_ability_clauses(line: &str) -> Vec<String> {
+    // Leave explicit multi-mode headers intact for parse_inline_modal_modes.
+    if parse_modal_header(line).is_some() {
+        return vec![line.to_owned()];
+    }
+    // Strip single leading bare keyword before another ability clause on one line
+    // (e.g. "Devoid Tap target creature.", "Menace Crew 4", "Menace Whenever ...").
+    for kw_prefix in [
+        "Devoid ",
+        "Menace ",
+        "Soulbond ",
+        "Flying ",
+        "Haste ",
+        "Flash ",
+        "Vigilance ",
+        "Trample ",
+        "Lifelink ",
+        "Deathtouch ",
+        "Reach ",
+    ] {
+        if let Some(tail) = line.strip_prefix(kw_prefix)
+            && !tail.is_empty()
+            && !line.contains(". ")
+            && (starts_distinct_ability_clause(tail)
+                || tail.starts_with("Tap ")
+                || tail.starts_with("Partner")
+                || tail.starts_with("Destroy ")
+                || tail.starts_with("Exile ")
+                || tail.starts_with("Draw "))
+        {
+            return vec![kw_prefix.trim().to_owned(), tail.trim().to_owned()];
+        }
+    }
+    // Only split single-line multi-ability strings when a clear boundary appears.
+    if !line.contains(". ")
+        && !line.contains(" [+")
+        && !line.contains(" [-")
+        && !line.contains(" [0]")
+        && !line.starts_with("Enchant ")
+    {
+        return vec![line.to_owned()];
+    }
+    // Split leading Aura "Enchant <target>" header from attached static/triggered text.
+    if line.starts_with("Enchant ") && !line.contains(". ") {
+        for marker in [
+            " Enchanted ",
+            " You control enchanted ",
+            " At the beginning of ",
+            " Whenever ",
+            " When ",
+        ] {
+            if let Some(pos) = line.find(marker) {
+                let head = line[..pos].trim();
+                let tail = line[pos + 1..].trim();
+                if !head.is_empty() && !tail.is_empty() {
+                    return vec![head.to_owned(), tail.to_owned()];
+                }
+            }
+        }
+        return vec![line.to_owned()];
+    }
+
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut rest = line;
+    while let Some(pos) = rest.find(". ") {
+        let head = rest[..pos].trim();
+        let after = rest[pos + 2..].trim();
+        let head_ends_ability = parse_keyword_line(head).is_some()
+            || head.to_ascii_lowercase().starts_with("starting loyalty ")
+            || head.eq_ignore_ascii_case("enters tapped")
+            || head.to_ascii_lowercase().starts_with("enters with ")
+            || head.to_ascii_lowercase().starts_with("enchant ");
+        let after_starts_ability = starts_distinct_ability_clause(after);
+        let is_regen_tail = after.eq_ignore_ascii_case("It can't be regenerated.")
+            || after.eq_ignore_ascii_case("They can't be regenerated.")
+            || after.eq_ignore_ascii_case("It can't be regenerated")
+            || after.eq_ignore_ascii_case("They can't be regenerated");
+
+        if !cur.is_empty() {
+            cur.push_str(". ");
+            cur.push_str(head);
+        } else {
+            cur.push_str(head);
+        }
+        if !is_regen_tail && (head_ends_ability || after_starts_ability) && !after.is_empty() {
+            out.push(cur.trim().to_owned());
+            cur = String::new();
+        }
+        rest = after;
+    }
+    if !rest.is_empty() {
+        if !cur.is_empty() {
+            cur.push_str(". ");
+            cur.push_str(rest);
+        } else {
+            cur.push_str(rest);
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_owned());
+    }
+    if out.is_empty() {
+        vec![line.to_owned()]
+    } else {
+        out
+    }
+}
+
+fn starts_distinct_ability_clause(text: &str) -> bool {
+    let lo = text.to_ascii_lowercase();
+    text.starts_with('[')
+        || text.starts_with('{')
+        || lo.starts_with("when ")
+        || lo.starts_with("whenever ")
+        || lo.starts_with("at the beginning of ")
+        || lo.starts_with("at the end of ")
+        || lo.starts_with("starting loyalty ")
+        || lo.starts_with("enchant ")
+        || lo.starts_with("equip ")
+        || lo.starts_with("cycling ")
+        || lo.starts_with("flashback ")
+        || lo.starts_with("kicker ")
+        || lo.starts_with("ward ")
+        || lo.starts_with("crew ")
+        || lo.starts_with("landfall ")
+        || lo.starts_with("constellation ")
+        || lo.starts_with("sacrifice ")
+        || lo.starts_with("pay ")
+        || lo.starts_with("discard ")
+        || lo.starts_with("tap an untapped ")
+        || lo.starts_with("activate only ")
+        || (lo.starts_with('+') || lo.starts_with('-'))
+            && text.split_once(':').is_some_and(|(h, _)| {
+                h[1..].trim().chars().all(|c| c.is_ascii_digit()) && h.len() > 1
+            })
+}
+
+fn parse_inline_modal_modes(line: &str) -> Option<Vec<ModalModeSpec>> {
+    let sep = line.find(" - ").or_else(|| line.find(" \u{2014} "))?;
+    let tail = line[sep..]
+        .trim_start_matches([' ', '-', '\u{2014}'])
+        .trim();
+    if tail.is_empty() {
+        return None;
+    }
+    let parts: Vec<&str> = tail
+        .split(" - ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let modes = parts
+        .into_iter()
+        .enumerate()
+        .map(|(index, raw)| ModalModeSpec {
+            index,
+            effects: extract_effects_from_text(raw),
+            raw_text: raw.to_owned(),
+        })
+        .collect();
+    Some(modes)
+}
+
 fn parse_planeswalker_ability(line: &str) -> Option<ActivatedClause> {
     let (cost_str, effect_str) = line.split_once(':')?;
-    let cost_trim = cost_str.trim();
+    let cost_trim = cost_str
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim();
     if cost_trim.is_empty() {
         return None;
     }
@@ -553,12 +751,16 @@ fn parse_activated_clause(line: &str) -> Option<ActivatedClause> {
         return None;
     }
     // Exclude prose sentences containing colons like "Note: ...".
+    let cost_lower = cost_trim.to_ascii_lowercase();
     let looks_like_cost = cost_trim.contains('{')
-        || cost_trim.to_ascii_lowercase().starts_with("sacrifice ")
-        || cost_trim.to_ascii_lowercase().starts_with("discard ")
-        || cost_trim.to_ascii_lowercase().starts_with("pay ")
-        || cost_trim.to_ascii_lowercase().starts_with("remove ")
-        || cost_trim.to_ascii_lowercase().starts_with("exile ");
+        || cost_lower.starts_with("sacrifice ")
+        || cost_lower.starts_with("discard ")
+        || cost_lower.starts_with("pay ")
+        || cost_lower.starts_with("remove ")
+        || cost_lower.starts_with("exile ")
+        || cost_lower.starts_with("tap ")
+        || cost_lower.starts_with("return ")
+        || cost_lower.starts_with("reveal ");
     if !looks_like_cost {
         return None;
     }
@@ -872,6 +1074,16 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
     let mut out = Vec::new();
     let lower = line.to_ascii_lowercase();
 
+    if let Some(rest) = strip_prefix_ci(lower.as_str(), "starting loyalty ")
+        && let Some(digits) = rest.split(|c: char| !c.is_ascii_digit()).next()
+        && let Ok(n) = digits.parse::<u32>()
+    {
+        out.push(ReplacementEffectIr::EntersWithCounters {
+            count: EffectAmount::Fixed(n),
+            counter_type: "loyalty".to_owned(),
+        });
+    }
+
     if lower.contains("enters the battlefield tapped") || lower.contains("enters tapped") {
         out.push(ReplacementEffectIr::EntersTapped);
     }
@@ -919,7 +1131,7 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
         });
     }
 
-    if lower.starts_with("if ") && lower.contains(" would ") && lower.contains(" instead") {
+    if lower.contains(" would ") && lower.contains(" instead") {
         let (cond, repl) = if let Some((c, r)) = line.split_once(',') {
             (c.trim().to_owned(), r.trim().to_owned())
         } else {
@@ -928,6 +1140,16 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
         out.push(ReplacementEffectIr::WouldReplace {
             condition: cond,
             replacement: repl,
+        });
+    } else if lower.contains("causes a triggered ability") && lower.contains("additional time") {
+        out.push(ReplacementEffectIr::WouldReplace {
+            condition: "trigger multiplier".to_owned(),
+            replacement: line.to_owned(),
+        });
+    } else if lower.starts_with("as ") && lower.contains(" enters") && lower.contains("choose ") {
+        out.push(ReplacementEffectIr::WouldReplace {
+            condition: "as enters choice".to_owned(),
+            replacement: line.to_owned(),
         });
     } else if (lower.starts_with("prevent ")
         || (lower.contains("prevent all ") && lower.contains("damage")))
@@ -1040,18 +1262,33 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Add mana (`Add {C}{C}`, `Add {G}`, `Add one mana of any color`, etc.)
+        // Add mana (`Add {C}{C}`, `Add {R} or {W}`, `Add seven {R}`, `adds one mana of`, etc.)
         if let Some(pos) = lower.find("add {") {
             let mana_tail = &sentence[pos + 4..];
-            let symbols: String = mana_tail
-                .chars()
-                .take_while(|c| *c == '{' || *c == '}' || *c == '/' || c.is_ascii_alphanumeric())
-                .collect();
+            let symbols = extract_mana_symbol_expr(mana_tail);
+            if symbols.contains('{') {
+                effects.push(AtomicEffect::AddMana { symbols });
+            }
+        } else if let Some(pos) = lower.find("adds {") {
+            let mana_tail = &sentence[pos + 5..];
+            let symbols = extract_mana_symbol_expr(mana_tail);
+            if symbols.contains('{') {
+                effects.push(AtomicEffect::AddMana { symbols });
+            }
+        } else if let Some(pos) = lower.find("add ")
+            && let Some(word_end) = lower[pos + 4..].find(" {")
+            && parse_leading_count(&lower[pos + 4..pos + 4 + word_end]).is_some()
+        {
+            let mana_tail = &sentence[pos + 4 + word_end + 1..];
+            let symbols = extract_mana_symbol_expr(mana_tail);
             if symbols.contains('{') {
                 effects.push(AtomicEffect::AddMana { symbols });
             }
         } else if lower.contains("add one mana of any color")
+            || lower.contains("adds one mana of any")
+            || lower.contains("adds one mana of that")
             || lower.contains("add one mana of any type")
+            || lower.contains("add one mana of that")
             || lower.contains("add mana of any color")
             || lower.contains("add two mana of any")
             || lower.contains("add three mana of any")
@@ -1063,10 +1300,15 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 symbols: "ANY".to_owned(),
             });
         }
-        // Draw cards
+        // Draw cards (explicit count or bare plural "draw cards")
         if let Some(count) = extract_draw_count(&lower) {
             effects.push(AtomicEffect::DrawCards {
                 count,
+                target: infer_player_target(&lower),
+            });
+        } else if lower.contains("draw cards") || lower.contains("draws cards") {
+            effects.push(AtomicEffect::DrawCards {
+                count: EffectAmount::VariableX,
                 target: infer_player_target(&lower),
             });
         }
@@ -1092,7 +1334,13 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(wipe);
         } else {
             // Single/targeted Destroy & Exile (including "up to N target ...")
-            if lower.contains("destroy target ") || lower.contains("destroy up to ") {
+            if lower.contains("destroy target ")
+                || lower.contains("destroy up to ")
+                || lower.contains("destroy ~")
+                || lower.contains("destroy it")
+                || lower.contains("destroy that ")
+                || lower.contains("destroy x target ")
+            {
                 effects.push(AtomicEffect::DestroyTarget {
                     target: extract_target_phrase(sentence, "destroy "),
                     cant_regenerate: lower.contains("can't be regenerated"),
@@ -1100,18 +1348,47 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             }
             if lower.contains("exile target ")
                 || lower.contains("exile up to ")
+                || lower.contains("exile the top ")
+                || lower.contains("exiles the top ")
+                || lower.contains("exiles all ")
+                || lower.contains("exile ~")
+                || lower.contains("exile it")
+                || lower.contains("exile that ")
+                || lower.contains("exile those ")
+                || lower.contains("exile an ")
+                || lower.contains("exile a ")
                 || (lower.starts_with("exile ") && lower.contains(" target "))
                 || lower.starts_with("exile all cards from ")
             {
+                let verb = if lower.contains("exiles ") {
+                    "exiles "
+                } else {
+                    "exile "
+                };
                 effects.push(AtomicEffect::ExileTarget {
-                    target: extract_target_phrase(sentence, "exile "),
+                    target: extract_target_phrase(sentence, verb),
                 });
             }
         }
-        // Damage
+        // Investigate (CR 701.45a: creates a Clue artifact token)
+        if contains_word(&lower, "investigate") {
+            effects.push(AtomicEffect::CreateTokens {
+                count: EffectAmount::Fixed(1),
+                power: None,
+                toughness: None,
+                name_or_types: "Clue artifact token".to_owned(),
+            });
+        }
+        // Damage (fixed, X, "equal to", or bare "deals damage to ..." with condition in next clause)
         if let Some(amount) = extract_damage_amount(&lower) {
             effects.push(AtomicEffect::DealDamage {
                 amount,
+                target: extract_after_keyword(sentence, " to ")
+                    .unwrap_or_else(|| "any target".to_owned()),
+            });
+        } else if lower.contains("deals damage to ") && !lower.contains(" would deal damage") {
+            effects.push(AtomicEffect::DealDamage {
+                amount: EffectAmount::VariableX,
                 target: extract_after_keyword(sentence, " to ")
                     .unwrap_or_else(|| "any target".to_owned()),
             });
@@ -1145,6 +1422,10 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.contains("search their library")
             || lower.contains("search its controller's library")
             || lower.contains("search target player's library")
+            || lower.contains("search target opponent's library")
+            || lower.contains("search its owner's library")
+            || lower.contains("search its owner's graveyard, hand, and library")
+            || lower.contains("search target player's graveyard, hand, and library")
         {
             let destination = if lower.contains("onto the battlefield") {
                 "battlefield"
@@ -1162,10 +1443,27 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 shuffle: lower.contains("shuffle"),
             });
         }
-        // Mill, Scry, Surveil
+        // Mill (modern and legacy "put the top N cards ... into ... graveyard"), Scry, Surveil
         if let Some(count) =
             extract_verb_amount(&lower, "mills ").or_else(|| extract_verb_amount(&lower, "mill "))
         {
+            effects.push(AtomicEffect::Mill {
+                count,
+                target: infer_player_target(&lower),
+            });
+        } else if lower.contains("mills cards") || lower.contains("mill cards") {
+            effects.push(AtomicEffect::Mill {
+                count: EffectAmount::VariableX,
+                target: infer_player_target(&lower),
+            });
+        } else if lower.contains("put the top ") && lower.contains("into their graveyard")
+            || lower.contains("put the top ") && lower.contains("into your graveyard")
+            || lower.contains("puts the top ") && lower.contains("into their graveyard")
+            || lower.contains("puts the top ") && lower.contains("into his or her graveyard")
+        {
+            let count = extract_verb_amount(&lower, "put the top ")
+                .or_else(|| extract_verb_amount(&lower, "puts the top "))
+                .unwrap_or(EffectAmount::Fixed(1));
             effects.push(AtomicEffect::Mill {
                 count,
                 target: infer_player_target(&lower),
@@ -1185,8 +1483,35 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: extract_target_phrase(sentence, "return "),
             });
         }
-        // Return from graveyard
-        if lower.contains("return ") && lower.contains("from ") && lower.contains("graveyard") {
+        // Return or put from graveyard / hand onto battlefield
+        if (lower.contains("return ")
+            || lower.contains("returns ")
+            || lower.contains("put ")
+            || lower.contains("puts "))
+            && (lower.contains("from ") && lower.contains("graveyard")
+                || lower.contains("from your hand onto the battlefield")
+                || lower.contains("from their hand onto the battlefield")
+                || lower.contains("return it to the battlefield")
+                || lower.contains("returns it to the battlefield")
+                || lower.contains("put that card onto the battlefield")
+                || lower.contains("put a creature card from your hand"))
+            && (lower.contains("onto the battlefield")
+                || lower.contains("to the battlefield")
+                || lower.contains("into your hand")
+                || lower.contains("to your hand")
+                || lower.contains("to their owner's hand")
+                || lower.contains("to its owner's hand")
+                || lower.contains("to their hands"))
+        {
+            let verb = if lower.contains("returns ") {
+                "returns "
+            } else if lower.contains("return ") {
+                "return "
+            } else if lower.contains("puts ") {
+                "puts "
+            } else {
+                "put "
+            };
             let destination =
                 if lower.contains("to the battlefield") || lower.contains("onto the battlefield") {
                     "battlefield"
@@ -1194,7 +1519,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                     "hand"
                 };
             effects.push(AtomicEffect::ReturnFromGraveyard {
-                filter: extract_target_phrase(sentence, "return "),
+                filter: extract_target_phrase(sentence, verb),
                 destination: destination.to_owned(),
             });
         }
@@ -1216,6 +1541,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.starts_with("untap target ")
             || lower.starts_with("untap up to ")
             || lower.contains(", untap target ")
+            || lower.contains("may untap ")
         {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Untap,
@@ -1227,10 +1553,17 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: extract_target_phrase(sentence, "tap or untap "),
             });
         }
-        // Put or distribute counters
-        if (lower.contains("put ") || lower.contains("distribute ")) && lower.contains("counter") {
+        // Put, distribute, double, or gain counters (incl. experience / energy)
+        if (lower.contains("put ")
+            || lower.contains("distribute ")
+            || lower.contains("you get an experience counter")
+            || lower.contains("double the number of each kind of counter"))
+            && lower.contains("counter")
+        {
             let verb = if lower.contains("distribute ") {
                 "distribute "
+            } else if lower.contains("double ") {
+                "double "
             } else {
                 "put "
             };
@@ -1243,6 +1576,14 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 counter_type: extract_counter_type(&lower),
                 target,
             });
+        } else if lower.contains("you get {e}") {
+            effects.push(AtomicEffect::PutCounters {
+                count: EffectAmount::Fixed(
+                    u32::try_from(lower.matches("{e}").count()).unwrap_or(1),
+                ),
+                counter_type: "energy".to_owned(),
+                target: "you".to_owned(),
+            });
         }
         // Regenerate
         if lower.starts_with("regenerate ") {
@@ -1251,7 +1592,12 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             });
         }
         // Discard
-        if let Some(count) = extract_verb_amount(&lower, "discards ")
+        if lower.contains("discard your hand") || lower.contains("discards their hand") {
+            effects.push(AtomicEffect::DiscardCards {
+                count: EffectAmount::VariableX,
+                target: infer_player_target(&lower),
+            });
+        } else if let Some(count) = extract_verb_amount(&lower, "discards ")
             .or_else(|| extract_verb_amount(&lower, "discard "))
         {
             effects.push(AtomicEffect::DiscardCards {
@@ -1259,17 +1605,35 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Sacrifice
-        if lower.contains("sacrifice ") && !sentence.contains(':') {
+        // Sacrifice (singular and plural "each opponent sacrifices a creature")
+        if (lower.contains("sacrifice ") || lower.contains("sacrifices "))
+            && !sentence.contains(':')
+        {
+            let verb = if lower.contains("sacrifices ") {
+                "sacrifices "
+            } else {
+                "sacrifice "
+            };
             effects.push(AtomicEffect::SacrificePermanent {
-                filter: extract_after_keyword(sentence, "sacrifice ")
+                filter: extract_after_keyword(sentence, verb)
                     .unwrap_or_else(|| "permanent".to_owned()),
                 target: infer_player_target(&lower),
             });
         }
-        // Look at top card(s) of library (Jace +2)
-        if lower.contains("look at the top ") && lower.contains("library") {
-            let count = extract_verb_amount(&lower, "look at the top ")
+        // Look at or reveal top card(s) of library
+        if (lower.contains("look at the top ")
+            || lower.contains("reveal the top ")
+            || lower.contains("reveals the top "))
+            && lower.contains("library")
+        {
+            let prefix = if lower.contains("look at the top ") {
+                "look at the top "
+            } else if lower.contains("reveals the top ") {
+                "reveals the top "
+            } else {
+                "reveal the top "
+            };
+            let count = extract_verb_amount(&lower, prefix)
                 .and_then(|a| match a {
                     EffectAmount::Fixed(n) => Some(n),
                     _ => None,
@@ -1280,16 +1644,19 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Static/triggered ability grant (`creatures you control have ...` / `Target creature gains ...`)
-        if (lower.contains(" have ")
-            || lower.contains(" has ")
-            || lower.contains(" gain ")
-            || lower.contains(" gains "))
-            && effects.is_empty()
-            && !scan_inline_granted_keywords(sentence).is_empty()
-        {
+        // Static/triggered ability grant or recognized Aura/static rules clause
+        if effects.is_empty() && is_recognized_static_or_keyword_clause(sentence, &lower) {
+            let target = if lower.starts_with("enchant ") {
+                sentence[8..].trim().to_owned()
+            } else if lower.contains("enchanted creature") {
+                "enchanted creature".to_owned()
+            } else if lower.contains("equipped creature") {
+                "equipped creature".to_owned()
+            } else {
+                sentence.to_owned()
+            };
             effects.push(AtomicEffect::GrantAbility {
-                target: sentence.to_owned(),
+                target,
                 ability: sentence.to_owned(),
             });
         }
@@ -1297,8 +1664,308 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
     effects
 }
 
+fn extract_mana_symbol_expr(mana_tail: &str) -> String {
+    // Capture simple chains like `{C}{C}`, `{R} or {W}`, `{B}, {R}, or {G}`.
+    let mut end = 0usize;
+    let bytes = mana_tail.as_bytes();
+    while end < bytes.len() {
+        let ch = bytes[end] as char;
+        if ch == '{' || ch == '}' || ch == '/' || ch == ',' || ch.is_ascii_alphanumeric() {
+            end += 1;
+        } else if ch == ' ' {
+            let rest = mana_tail[end + 1..].trim_start();
+            if rest.starts_with('{') || rest.starts_with("or {") {
+                end += 1;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    mana_tail[..end].trim().trim_end_matches(',').to_owned()
+}
+
+fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
+    if (lower.contains(" have ")
+        || lower.contains(" has ")
+        || lower.contains(" gain ")
+        || lower.contains(" gains "))
+        && !scan_inline_granted_keywords(sentence).is_empty()
+    {
+        return true;
+    }
+    let lo = lower.trim().trim_end_matches('.');
+    if matches!(
+        lo,
+        "devoid"
+            | "intimidate"
+            | "fear"
+            | "evolve"
+            | "exalted"
+            | "battle cry"
+            | "exploit"
+            | "banding"
+            | "flanking"
+            | "mentor"
+            | "dethrone"
+            | "melee"
+            | "training"
+            | "enlist"
+            | "riot"
+            | "unleash"
+            | "soulbond"
+            | "transform"
+            | "station"
+            | "swampwalk"
+            | "islandwalk"
+            | "forestwalk"
+            | "mountainwalk"
+            | "plainswalk"
+            | "daybound"
+            | "nightbound"
+            | "attacks each combat if able"
+            | "skip your draw step"
+            | "players skip their untap steps"
+            | "end the turn"
+            | "mana pools don't empty as steps and phases end"
+    ) {
+        return true;
+    }
+    lo.starts_with("enchant ")
+        || lo.starts_with("bushido ")
+        || lo.starts_with("dash ")
+        || lo.starts_with("morph ")
+        || lo.starts_with("escape ")
+        || lo.starts_with("fading ")
+        || lo.starts_with("vanishing ")
+        || lo.starts_with("echo ")
+        || lo.starts_with("scavenge ")
+        || lo.starts_with("disturb ")
+        || lo.starts_with("disguise ")
+        || lo.starts_with("blitz ")
+        || lo.starts_with("blitz-")
+        || lo.starts_with("offspring ")
+        || lo.starts_with("backup ")
+        || lo.starts_with("saddle ")
+        || lo.starts_with("plot ")
+        || lo.starts_with("craft ")
+        || lo.starts_with("bargain ")
+        || lo.starts_with("afterlife ")
+        || lo.starts_with("afflict ")
+        || lo.starts_with("outlast ")
+        || lo.starts_with("renown ")
+        || lo.starts_with("embalm ")
+        || lo.starts_with("eternalize ")
+        || lo.starts_with("evoke ")
+        || lo.starts_with("encore ")
+        || lo.starts_with("suspend ")
+        || lo.starts_with("bloodthirst ")
+        || lo.starts_with("discover ")
+        || lo.starts_with("sneak ")
+        || lo.starts_with("slivercycling ")
+        || lo.starts_with("cumulative upkeep")
+        || lo.starts_with("warp ")
+        || lo.starts_with("incubate ")
+        || lo.starts_with("level up ")
+        || lo.starts_with("replicate ")
+        || lo.starts_with("commander ninjutsu")
+        || lo.starts_with("foretell ")
+        || lo.starts_with("ninjutsu ")
+        || lo.starts_with("mutate ")
+        || lo.starts_with("reconfigure ")
+        || lo.starts_with("modular ")
+        || lo.starts_with("activate only ")
+        || lo.starts_with("choose one")
+        || lo.starts_with("choose two")
+        || lo.starts_with("choose three")
+        || lo.starts_with("choose a ")
+        || lo.starts_with("each player chooses")
+        || lo.starts_with("will of the council")
+        || lo.starts_with("you control enchanted ")
+        || lo.starts_with("you may cast ")
+        || lo.starts_with("you may play ")
+        || lo.starts_with("you may pay {")
+        || lo.starts_with("you may exile a ")
+        || lo.starts_with("you may activate ")
+        || lo.starts_with("you may choose not to untap")
+        || lo.starts_with("you may spend ")
+        || lo.starts_with("spend only mana produced by")
+        || lo.starts_with("a deck can have any number of cards named")
+        || lo.starts_with("no more than ")
+        || lo.starts_with("during each of your turns, you may ")
+        || lo.starts_with("any player may ")
+        || lo.starts_with("each player may ")
+        || lo.starts_with("each player votes")
+        || lo.starts_with("each player shuffles")
+        || lo.starts_with("shuffle all permanents")
+        || lo.starts_with("nonbasic lands are ")
+        || lo.starts_with("each land is a ")
+        || lo.starts_with("lands are ")
+        || lo.starts_with("lands you control are ")
+        || lo.starts_with("all permanents are ")
+        || lo.starts_with("it's still a land")
+        || lo.starts_with("return to their owners' hands all")
+        || lo.starts_with("return to your hand all")
+        || lo.starts_with("return to the battlefield target")
+        || lo.starts_with("attach target equipment")
+        || lo.starts_with("double target player's life total")
+        || lo.starts_with("each player's life total becomes")
+        || lo.starts_with("cast ") && lo.contains("only during")
+        || lo.starts_with("as an additional cost to cast this spell, waterbend")
+        || lo.starts_with("for each attacking creature, its owner puts")
+        || lo.contains("offering")
+        || lo.contains("seek ")
+        || lo.contains("bolster ")
+        || lo.contains("assimilate ")
+        || lo.contains("double the value of x")
+        || lo.contains("in addition to their other")
+        || lo.contains("are every creature type")
+        || lo.contains("must be blocked if able")
+        || lo.contains("can block an additional creature")
+        || lo.contains("can't search libraries")
+        || lo.contains("can't be the targets of spells")
+        || lo.contains("can't play land")
+        || lo.contains("can't play creature")
+        || lo.contains("can't cast additional")
+        || lo.contains("can't cast creature")
+        || lo.contains("can't cast instant")
+        || lo.contains("with mana value 4 or greater can't be cast")
+        || lo.contains("don't lose the game")
+        || lo.contains("can't win the game")
+        || lo.contains("can't lose the game")
+        || lo.contains("move ") && lo.contains("counters from")
+        || lo.contains("remove ") && lo.contains("counters from")
+        || lo.contains("becomes white")
+        || lo.contains("becomes blue")
+        || lo.contains("becomes black")
+        || lo.contains("becomes red")
+        || lo.contains("becomes green")
+        || lo.contains("becomes a ") && lo.contains("base power and toughness")
+        || lo.contains("becomes a ") && lo.contains("still a land")
+        || lo.contains("turn target face-down creature")
+        || lo.contains("become blocked")
+        || lo.contains("becomes blocked")
+        || lo.contains("change the target of target")
+        || lo.contains("would be destroyed, regenerate")
+        || lo.contains("would deal damage") && lo.contains("prevent")
+        || lo.contains("flip a coin")
+        || lo.contains("roll a d20")
+        || lo.contains("have convoke")
+        || lo.contains("have rebound")
+        || lo.contains("have improvise")
+        || lo.contains("have read ahead")
+        || lo.contains("have ripple")
+        || lo.contains("has miracle")
+        || lo.contains("has escape")
+        || lo.contains("has slivercycling")
+        || lo.contains("has replicate")
+        || lo.contains("has all activated abilities of")
+        || lo.contains("to activate") && lo.contains("cost")
+        || lo.contains("on the bottom of its owner's library")
+        || lo.contains("on top of its owner's library")
+        || lo.contains("into its owner's library just beneath")
+        || lo.contains("assigns combat damage equal to its toughness")
+        || lo.contains("enter the battlefield tapped")
+        || lo.contains("fights target ")
+        || lo.contains("fight each other")
+        || lo.contains("gains persist")
+        || lo.contains("lose flying")
+        || lo.contains("loses flying")
+        || lo.contains("additional combat phase")
+        || lo.contains("becomes a copy of target")
+        || lo.contains("on the top or bottom of their library")
+        || lo.contains("on the top or bottom of its owner's library")
+        || lo.contains("destroy the rest")
+        || lo.starts_with("manifest the top card")
+        || lo.starts_with("put a creature card from your hand onto the battlefield")
+        || lo.starts_with("put target card from a graveyard on top of")
+        || lo.starts_with("return target exiled card")
+        || lo.starts_with("counter it unless")
+        || lo.starts_with("cast up to one target")
+        || lo.contains("additional land")
+        || lo.contains("additional lands")
+        || lo.contains("no maximum hand size")
+        || (lo.contains("cost {") && lo.contains("less to cast"))
+        || (lo.contains("costs {") && lo.contains("less to cast"))
+        || (lo.contains("cost {") && lo.contains("more to cast"))
+        || (lo.contains("costs {") && lo.contains("more to cast"))
+        || lo.contains("would cost less than")
+        || lo.contains("produces twice as much")
+        || lo.contains("is a creature with power and toughness")
+        || lo.contains("is an artifact creature with power and toughness")
+        || lo.contains("loses twice")
+        || lo.contains("attacks each combat if able")
+        || lo.contains("don't cause abilities to trigger")
+        || lo.contains("causes a triggered ability")
+        || lo.contains("can't be activated")
+        || lo.contains("can't activate abilities")
+        || lo.contains("can't cast spells")
+        || lo.contains("can't cast more than")
+        || lo.contains("can't draw more than")
+        || lo.contains("can't untap more than")
+        || lo.contains("can't enter the battlefield from")
+        || lo.contains("can't lose the game")
+        || lo.contains("can't win the game")
+        || lo.contains("can't attack")
+        || lo.contains("can't block")
+        || lo.contains("can't be blocked")
+        || lo.contains("can't gain life")
+        || lo.contains("can't be countered")
+        || lo.contains("can't change")
+        || lo.contains("counter it unless")
+        || lo.contains("loses all abilities")
+        || lo.contains("lose all abilities")
+        || lo.contains("doesn't untap during")
+        || lo.contains("don't untap during")
+        || lo.contains("have base power and toughness")
+        || lo.contains("has base power and toughness")
+        || lo.contains("power is equal to")
+        || lo.contains("power and toughness are each equal to")
+        || lo.contains("in addition to its other")
+        || lo.contains("gains flashback")
+        || lo.contains("has madness")
+        || lo.contains("has foretell")
+        || lo.contains("without paying their mana cost")
+        || lo.contains("without paying its mana cost")
+        || lo.contains("all creatures able to block")
+        || lo.contains("able to block") && lo.contains("do so")
+        || lo.contains("choose new targets for target")
+        || lo.contains("copy target ")
+        || lo.contains("exchange control of")
+        || lo.contains("goad ")
+        || lo.contains("detain ")
+        || lo.contains("proliferate")
+        || lo.contains("phase out")
+        || lo.contains("phases out")
+        || lo.contains("gains control of")
+        || lo.contains("gain control of")
+        || lo.contains("reveals their hand")
+        || lo.contains("reveal their hand")
+        || lo.contains("look at target opponent's hand")
+        || lo.contains("shuffles it into their library")
+        || lo.contains("shuffle it into its owner's library")
+        || lo.contains("on the bottom of their owners' libraries")
+        || lo.contains("assign its combat damage as though it weren't blocked")
+        || lo.contains("put target face-up exiled card")
+        || lo.contains("has no maximum hand size")
+        || lo.contains("spells can't be cast")
+        || lo.contains("exert ")
+        || lo.contains("transform ")
+        || lo.contains("transforms ")
+        || lo.contains("turns face down")
+        || lo.contains("turn all other nontoken creatures face down")
+        || lo.contains("until end of turn, you may")
+        || lo.contains("until end of turn, whenever a player taps")
+        || lo.contains("play with the top card of your library revealed")
+        || lo.contains("look at the top card of your library any time")
+        || lo.contains("prevent that damage")
+        || lo.contains("repeat x times")
+}
+
 fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
-    if let Some(rest) = lower.strip_prefix("destroy all ") {
+    if let Some(pos) = lower.find("destroy all ") {
+        let rest = &lower[pos + "destroy all ".len()..];
         let filter = rest
             .split(',')
             .next()
@@ -1311,9 +1978,10 @@ fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
             cant_regenerate: lower.contains("can't be regenerated"),
         });
     }
-    if let Some(rest) = lower.strip_prefix("exile all ")
-        && !lower.starts_with("exile all cards from ")
+    if let Some(pos) = lower.find("exile all ")
+        && !lower[pos..].starts_with("exile all cards from ")
     {
+        let rest = &lower[pos + "exile all ".len()..];
         let filter = rest
             .split(',')
             .next()
@@ -1326,9 +1994,10 @@ fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
             cant_regenerate: false,
         });
     }
-    if let Some(rest) = lower.strip_prefix("return all ")
-        && lower.contains("to their owners' hands")
+    if let Some(pos) = lower.find("return all ")
+        && lower[pos..].contains("to their owners' hands")
     {
+        let rest = &lower[pos + "return all ".len()..];
         let filter = rest
             .split(" to ")
             .next()
@@ -1352,6 +2021,19 @@ fn extract_draw_count(lower: &str) -> Option<EffectAmount> {
 }
 
 fn extract_damage_amount(lower: &str) -> Option<EffectAmount> {
+    if let Some(pos) = lower
+        .find("deals damage equal to ")
+        .or_else(|| lower.find("deal damage equal to "))
+    {
+        let tail = lower[pos..].trim().to_owned();
+        return Some(EffectAmount::EachMatching(tail));
+    }
+    if lower.contains("deals damage to ") && lower.contains(" equal to ") {
+        let pos = lower.find(" equal to ").unwrap_or(0);
+        return Some(EffectAmount::EachMatching(
+            lower[pos + 1..].trim().to_owned(),
+        ));
+    }
     extract_verb_amount(lower, "deals ")
         .or_else(|| extract_verb_amount(lower, "deal "))
         .filter(|_| lower.contains(" damage"))
@@ -1360,13 +2042,20 @@ fn extract_damage_amount(lower: &str) -> Option<EffectAmount> {
 fn extract_life_change(lower: &str, verb: &str) -> Option<EffectAmount> {
     let singular = format!("{verb} ");
     let plural = format!("{verb}s ");
-    let amt =
-        extract_verb_amount(lower, &plural).or_else(|| extract_verb_amount(lower, &singular))?;
-    if lower.contains(" life") {
-        Some(amt)
-    } else {
-        None
+    if let Some(amt) =
+        extract_verb_amount(lower, &plural).or_else(|| extract_verb_amount(lower, &singular))
+        && lower.contains(" life")
+    {
+        return Some(amt);
     }
+    if lower.contains(&format!("{plural}that much life"))
+        || lower.contains(&format!("{singular}that much life"))
+        || lower.contains(&format!("{plural}life equal to"))
+        || lower.contains(&format!("{singular}life equal to"))
+    {
+        return Some(EffectAmount::EachMatching("dynamic life change".to_owned()));
+    }
+    None
 }
 
 fn extract_token_effect(sentence: &str, lower: &str) -> Option<AtomicEffect> {
@@ -1461,6 +2150,10 @@ fn parse_leading_amount(text: &str) -> Option<EffectAmount> {
         "ten" => Some(EffectAmount::Fixed(10)),
         "eleven" => Some(EffectAmount::Fixed(11)),
         "twelve" => Some(EffectAmount::Fixed(12)),
+        "thirteen" => Some(EffectAmount::Fixed(13)),
+        "fourteen" => Some(EffectAmount::Fixed(14)),
+        "fifteen" => Some(EffectAmount::Fixed(15)),
+        "twenty" => Some(EffectAmount::Fixed(20)),
         _ => None,
     }
 }
