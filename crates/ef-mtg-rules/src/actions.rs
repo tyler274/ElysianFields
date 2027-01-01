@@ -2843,9 +2843,14 @@ fn compute_missing_mana(pool: &ManaPool, cost: &ManaCost) -> (u32, BTreeMap<Colo
         }
     }
 
-    let remaining_after_colored = pool.total().saturating_sub(reserved_colored);
-    let generic_and_colorless = required_generic.saturating_add(required_colorless);
-    let missing_generic = generic_and_colorless.saturating_sub(remaining_after_colored);
+    let reserved_colorless = required_colorless.min(pool.colorless);
+    let missing_colorless = required_colorless.saturating_sub(pool.colorless);
+    let remaining_after_reserved = pool
+        .total()
+        .saturating_sub(reserved_colored)
+        .saturating_sub(reserved_colorless);
+    let missing_generic =
+        missing_colorless.saturating_add(required_generic.saturating_sub(remaining_after_reserved));
     (missing_generic, missing_colored)
 }
 
@@ -3287,6 +3292,12 @@ pub fn validate_and_execute_modal_choice(
 
     let chosen_len = selection.chosen_indices.len();
     if selection.entwine_paid {
+        if selection.escalate_count > 0 {
+            return Err(ModalChoiceError::EscalateMismatch {
+                paid: selection.escalate_count,
+                extra_modes: 0,
+            });
+        }
         if chosen_len != mode_count {
             return Err(ModalChoiceError::EntwineMustChooseAll {
                 chosen: chosen_len,
