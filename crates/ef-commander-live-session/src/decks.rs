@@ -159,7 +159,10 @@ pub struct CommanderDeckBlueprint {
     pub color_identity: ColorIdentity,
     /// Designated commander card template.
     pub commander: DeckCardTemplate,
-    /// Exactly 99 main-deck card templates.
+    /// Optional second Partner commander card template (`None` for solo-commander decks).
+    #[serde(default)]
+    pub partner_commander: Option<DeckCardTemplate>,
+    /// Exactly 99 main-deck card templates (or 98 when `partner_commander` is `Some`).
     pub main_deck: Vec<DeckCardTemplate>,
 }
 
@@ -167,8 +170,12 @@ impl CommanderDeckBlueprint {
     /// Converts this blueprint into a [`CommanderDeckSpec`] for `validate_commander_deck`.
     #[must_use]
     pub fn to_commander_deck_spec(&self) -> CommanderDeckSpec {
+        let mut commanders = vec![self.commander.to_card_def()];
+        if let Some(partner) = &self.partner_commander {
+            commanders.push(partner.to_card_def());
+        }
         CommanderDeckSpec {
-            commanders: vec![self.commander.to_card_def()],
+            commanders,
             main_deck: self
                 .main_deck
                 .iter()
@@ -177,11 +184,83 @@ impl CommanderDeckBlueprint {
         }
     }
 
-    /// Total card count including the commander (must equal 100).
+    /// Attaches a Partner commander to this blueprint, marking both commanders with
+    /// [`CommanderLegality::Partner`] and trimming one non-land creature so the deck
+    /// remains exactly 100 cards (2 commanders + 98 main-deck cards).
+    #[must_use]
+    pub fn with_partner_commander(mut self, mut partner: DeckCardTemplate) -> Self {
+        self.commander.commander_status = CommanderStatus::Commander;
+        self.commander.commander_legality = CommanderLegality::Partner;
+        self.commander.is_legendary = true;
+        partner.commander_status = CommanderStatus::Commander;
+        partner.commander_legality = CommanderLegality::Partner;
+        partner.is_legendary = true;
+        self.color_identity = self.color_identity.union(partner.color_identity);
+        if self.partner_commander.is_none()
+            && self.main_deck.len() >= 99
+            && let Some(idx) = self
+                .main_deck
+                .iter()
+                .rposition(|card| card.kind == CardKind::Creature)
+        {
+            let _ = self.main_deck.remove(idx);
+        }
+        self.partner_commander = Some(partner);
+        self
+    }
+
+    /// Total card count including commander(s) (must equal 100).
     #[must_use]
     pub fn total_cards(&self) -> usize {
-        self.main_deck.len().saturating_add(1)
+        self.main_deck
+            .len()
+            .saturating_add(1)
+            .saturating_add(usize::from(self.partner_commander.is_some()))
     }
+}
+
+/// Builds a rules-legal Partner commander template paired with `id`'s color identity.
+#[must_use]
+pub fn partner_commander_for_deck(id: DeckId) -> DeckCardTemplate {
+    let (card_id, name, colors, pt, keywords): (
+        &str,
+        &str,
+        &[Color],
+        (i32, i32),
+        &[KeywordAbility],
+    ) = match id {
+        DeckId::AstralExpress => (
+            "ae_partner_welt",
+            "Welt, Astral Anchor",
+            &[Color::White],
+            (2, 2),
+            &[KeywordAbility::Flying, KeywordAbility::Vigilance],
+        ),
+        DeckId::BelobogCitadel => (
+            "bc_partner_serval",
+            "Serval, Landau Vanguard",
+            &[Color::Red],
+            (2, 2),
+            &[KeywordAbility::Haste],
+        ),
+        DeckId::XianzhouLuofu => (
+            "xl_partner_yanqing",
+            "Yanqing, Sword Prodigy",
+            &[Color::Green],
+            (2, 2),
+            &[KeywordAbility::Trample],
+        ),
+        DeckId::PenaconyReverie => (
+            "pr_partner_robin",
+            "Robin, Harmonic Echo",
+            &[Color::Blue],
+            (2, 2),
+            &[KeywordAbility::Flying],
+        ),
+    };
+    let mut tpl = commander_card(card_id, name, 1, colors, pt, keywords);
+    tpl.commander_legality = CommanderLegality::Partner;
+    tpl
 }
 
 /// Returns all four starter 100-card Commander deck blueprints.
@@ -512,6 +591,7 @@ fn assemble_deck(
         archetype: id.archetype(),
         color_identity,
         commander,
+        partner_commander: None,
         main_deck,
     }
 }

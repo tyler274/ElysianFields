@@ -5688,11 +5688,17 @@ fn spawn_live_tabletop(
                                     9.0,
                                     COLOR_TEAL,
                                 );
-                                if let Some(cmdr) = lp.commanders.first() {
+                                let multi_cmdr = lp.commanders.len() > 1;
+                                for (idx, cmdr) in lp.commanders.iter().enumerate() {
                                     let border = if cmdr.is_glow_playable() {
                                         COLOR_SAPPHIRE
                                     } else {
                                         COLOR_GOLD
+                                    };
+                                    let cmdr_label = if multi_cmdr {
+                                        format!("Cmdr {} (+{})", idx + 1, cmdr.commander_tax)
+                                    } else {
+                                        format!("Cmdr (+{})", cmdr.commander_tax)
                                     };
                                     meta.spawn(Node {
                                         flex_direction: FlexDirection::Row,
@@ -5705,7 +5711,7 @@ fn spawn_live_tabletop(
                                         |cmdr_row| {
                                             spawn_compact_pill_padded(
                                                 cmdr_row,
-                                                format!("Cmdr (+{})", cmdr.commander_tax),
+                                                cmdr_label,
                                                 ArenaButtonAction::CastCommander(cmdr.object_id),
                                                 border,
                                                 COLOR_CARD,
