@@ -468,6 +468,7 @@ fn step_human_agent(
 
 #[test]
 fn four_agent_strict_gui_mixed_pod_bots_and_commander_damage_hud() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let human_seats = [
         ("Stelle", "astral-express"),

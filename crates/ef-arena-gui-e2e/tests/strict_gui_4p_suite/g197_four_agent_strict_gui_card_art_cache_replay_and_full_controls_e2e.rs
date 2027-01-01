@@ -620,6 +620,7 @@ fn step_seat(
 
 #[test]
 fn four_agent_strict_gui_card_art_cache_replay_and_full_controls() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let labels = ["Stelle", "Kafka", "Herta", "Aventurine"];
     let decks = [

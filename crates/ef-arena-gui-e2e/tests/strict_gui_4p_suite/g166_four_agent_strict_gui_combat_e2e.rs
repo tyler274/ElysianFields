@@ -399,6 +399,7 @@ fn write_report_if_requested(report: &FourAgentSimReport) {
 
 #[test]
 fn four_agent_strict_gui_loopback_tcp_combat_and_targeting() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

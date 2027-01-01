@@ -511,6 +511,7 @@ fn seat_loss_reason(app: &App, seat_idx: usize) -> Option<LossReason> {
 
 #[test]
 fn four_agent_strict_gui_mulligan_tax_and_tcp_rematch_contract() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),
@@ -1000,6 +1001,7 @@ fn four_agent_strict_gui_mulligan_tax_and_tcp_rematch_contract() {
 
 #[test]
 fn solo_four_seat_strict_gui_rematch_resets_cleanly() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let mut app = build_headless_arena_app(ArenaGuiLaunchConfig::SoloVsBots {
         player_name: "Stelle".to_owned(),

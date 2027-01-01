@@ -661,6 +661,7 @@ fn exercise_politics_modal_tcp(
 
 #[test]
 fn four_agent_strict_gui_monarch_goad_ante_lifecycle_and_clean_reset() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let labels = ["Stelle", "Kafka", "Herta", "Aventurine"];
     let decks = [

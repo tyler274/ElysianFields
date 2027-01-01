@@ -408,6 +408,7 @@ fn write_report_row_if_requested(row: &VictorySimReportRow) {
 
 #[test]
 fn four_player_tcp_full_game_to_natural_victory_and_return_to_menu() {
+    let _suite_permit = crate::acquire_suite_permit();
     let seats = [
         ("Stelle", "astral-express"),
         ("Kafka", "penacony-reverie"),
@@ -735,6 +736,7 @@ fn four_player_tcp_full_game_to_natural_victory_and_return_to_menu() {
 
 #[test]
 fn four_player_tcp_concede_match_summary_and_return_to_menu() {
+    let _suite_permit = crate::acquire_suite_permit();
     let seats = [
         ("Stelle", "astral-express"),
         ("Kafka", "penacony-reverie"),

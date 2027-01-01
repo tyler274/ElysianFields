@@ -712,6 +712,7 @@ fn step_full_cycle_agent(
 
 #[test]
 fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

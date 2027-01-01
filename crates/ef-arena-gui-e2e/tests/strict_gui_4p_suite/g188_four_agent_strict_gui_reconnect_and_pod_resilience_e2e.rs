@@ -458,6 +458,7 @@ fn verify_forged_token_rejected(server_addr: &str, seat: u8) {
 
 #[test]
 fn four_agent_strict_gui_reconnect_and_pod_resilience() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

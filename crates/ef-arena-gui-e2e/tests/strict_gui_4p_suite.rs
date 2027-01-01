@@ -1,10 +1,55 @@
 #![forbid(unsafe_code)]
-//! Consolidated parallel integration test harness for the 14 strict GUI-only
+//! Consolidated parallel integration test harness for the 16 strict GUI-only
 //! 4-player loopback TCP E2E suites.
 //!
 //! Every submodule binds ephemeral `127.0.0.1:0` ports with zero shared global
 //! state, so all suites compile and link once against Bevy and execute safely
-//! in parallel under `--test-threads=4`.
+//! while capping simultaneous heavy multi-App pods via `acquire_suite_permit`
+//! to prevent 4-vCPU runner thread/TCP starvation.
+
+use std::sync::{Condvar, Mutex, OnceLock};
+
+const MAX_CONCURRENT_SUITES: usize = 2;
+
+struct SuiteSemaphore {
+    active: Mutex<usize>,
+    cv: Condvar,
+}
+
+impl SuiteSemaphore {
+    const fn new() -> Self {
+        Self {
+            active: Mutex::new(0),
+            cv: Condvar::new(),
+        }
+    }
+}
+
+fn suite_semaphore() -> &'static SuiteSemaphore {
+    static SEM: OnceLock<SuiteSemaphore> = OnceLock::new();
+    SEM.get_or_init(SuiteSemaphore::new)
+}
+
+pub(crate) struct SuitePermit;
+
+impl Drop for SuitePermit {
+    fn drop(&mut self) {
+        let sem = suite_semaphore();
+        let mut active = sem.active.lock().unwrap_or_else(|e| e.into_inner());
+        *active = active.saturating_sub(1);
+        sem.cv.notify_one();
+    }
+}
+
+pub(crate) fn acquire_suite_permit() -> SuitePermit {
+    let sem = suite_semaphore();
+    let mut active = sem.active.lock().unwrap_or_else(|e| e.into_inner());
+    while *active >= MAX_CONCURRENT_SUITES {
+        active = sem.cv.wait(active).unwrap_or_else(|e| e.into_inner());
+    }
+    *active += 1;
+    SuitePermit
+}
 
 #[path = "strict_gui_4p_suite/g158_strict_gui_4p_agent_sim_e2e.rs"]
 mod g158_strict_gui_4p_agent_sim_e2e;
