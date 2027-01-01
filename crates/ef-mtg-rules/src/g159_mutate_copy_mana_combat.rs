@@ -569,8 +569,10 @@ pub fn resolve_wave_g_strike(
                 let new_toughness = blocker
                     .toughness
                     .saturating_sub(i32::try_from(assign).unwrap_or(i32::MAX));
-                // CR 704.5f: zero or less toughness kills even indestructible creatures!
-                blockers_destroyed[idx] = new_toughness <= 0;
+                let lethal_deathtouch = assign > 0 && has_deathtouch && !blocker.indestructible;
+                // CR 704.5f: zero or less toughness kills even indestructible creatures.
+                // CR 704.5h: nonzero damage from a deathtouch source kills non-indestructible creatures.
+                blockers_destroyed[idx] = new_toughness <= 0 || lethal_deathtouch;
             }
         }
     }

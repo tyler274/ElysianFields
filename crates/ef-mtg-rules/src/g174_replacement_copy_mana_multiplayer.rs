@@ -165,17 +165,9 @@ pub fn resolve_damage_replacements_cr616(
 
     for id in ordered_ids {
         if damage == 0 {
-            // CR 614.6: once damage is reduced to 0, further replacements still track
-            // skip/zero cleanly without creating phantom damage from non-add effects.
-            let eff = by_id[&id];
-            if matches!(
-                eff.kind,
-                DamageModifierKind::Multiply(_)
-                    | DamageModifierKind::PreventUpTo(_)
-                    | DamageModifierKind::PreventAll
-            ) {
-                continue;
-            }
+            // CR 120.8 / CR 614.6: 0 damage is not a damage event at all, so no
+            // replacement or prevention effect (including FlatAdd or SetTo) applies.
+            continue;
         }
         let eff = by_id[&id];
         match eff.kind {
