@@ -336,6 +336,7 @@ fn step_stack_agent(
 
 #[test]
 fn four_agent_strict_gui_stack_response_and_target_mode() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

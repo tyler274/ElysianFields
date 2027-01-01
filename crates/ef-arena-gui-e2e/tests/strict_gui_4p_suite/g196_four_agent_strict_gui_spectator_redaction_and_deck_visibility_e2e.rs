@@ -129,7 +129,7 @@ fn pump_until_all(
     pred: impl Fn(&[App], Option<&App>) -> bool,
 ) {
     let mut spec_opt = spec;
-    for _ in 0..MAX_WAIT_TICKS {
+    for tick in 0..MAX_WAIT_TICKS {
         assert!(
             start.elapsed() < MAX_TOTAL_WALL,
             "{label}: exceeded {MAX_TOTAL_WALL:?} wall-clock cap"
@@ -142,6 +142,11 @@ fn pump_until_all(
         }
         if pred(apps, spec_opt.as_deref()) {
             return;
+        }
+        if tick % 16 == 15 {
+            std::thread::sleep(Duration::from_millis(1));
+        } else {
+            std::thread::yield_now();
         }
     }
     panic!("{label}: timed out after {MAX_WAIT_TICKS} ticks");
@@ -443,6 +448,7 @@ fn step_player(
 
 #[test]
 fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let labels = ["Stelle", "Kafka", "Herta", "Aventurine"];
     let decks = [

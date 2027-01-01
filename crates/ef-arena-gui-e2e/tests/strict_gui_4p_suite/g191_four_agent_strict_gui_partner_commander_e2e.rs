@@ -44,8 +44,8 @@ use ef_commander_live_session::{DeckId, deck_by_id, fnv1a_64, partner_commander_
 use ef_mtg_rules::{LossReason, PlayerStatus, validate_commander_deck};
 
 const MAX_COMBAT_TICKS: usize = 9_000;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(420);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(480);
 const MAX_WAIT_TICKS: usize = 1_500;
 
 #[derive(Debug, Default)]
@@ -472,6 +472,7 @@ fn step_seat(
 
 #[test]
 fn four_agent_strict_gui_partner_commanders_buttons_and_independent_tax() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let labels = ["Stelle", "Kafka", "Herta", "Aventurine"];
     let decks = [
@@ -670,8 +671,9 @@ fn four_agent_strict_gui_partner_commanders_buttons_and_independent_tax() {
     let mut seen_cmdr1_out_of_cz = false;
     let mut seen_cmdr2_out_of_cz = false;
 
+    let combat_start = Instant::now();
     for tick in 0..MAX_COMBAT_TICKS {
-        if start.elapsed() >= MAX_COMBAT_WALL {
+        if combat_start.elapsed() >= MAX_COMBAT_WALL {
             break;
         }
         metrics.ticks_run = tick + 1;

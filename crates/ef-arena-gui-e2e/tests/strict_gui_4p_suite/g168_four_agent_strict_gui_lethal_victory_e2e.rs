@@ -401,6 +401,7 @@ fn step_agent(
 
 #[test]
 fn four_agent_strict_gui_combat_and_elimination_to_victory() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

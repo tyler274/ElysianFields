@@ -714,6 +714,7 @@ fn step_agent(
 
 #[test]
 fn four_agent_strict_gui_deckbuilder_visibility_settings_art_and_match() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

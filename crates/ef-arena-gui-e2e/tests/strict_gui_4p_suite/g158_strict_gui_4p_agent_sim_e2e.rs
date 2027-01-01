@@ -423,6 +423,7 @@ fn write_report_if_requested(key: &str, metrics: &[SimMetrics]) {
 
 #[test]
 fn four_player_tcp_multi_agent_strict_gui_simulation() {
+    let _suite_permit = crate::acquire_suite_permit();
     let seats = [
         ("Stelle", "astral-express"),
         ("Kafka", "penacony-reverie"),
@@ -667,6 +668,7 @@ fn four_player_tcp_multi_agent_strict_gui_simulation() {
 
 #[test]
 fn solo_human_vs_three_bots_multi_seed_strict_gui_simulation() {
+    let _suite_permit = crate::acquire_suite_permit();
     let seeds = [0x1580_0001_u64, 0x1580_0002_u64, 0x1580_0003_u64];
     let target_turns = 10_u32;
     let mut rows = Vec::with_capacity(seeds.len());

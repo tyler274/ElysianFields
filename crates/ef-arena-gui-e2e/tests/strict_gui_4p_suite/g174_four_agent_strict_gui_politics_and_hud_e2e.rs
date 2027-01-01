@@ -782,6 +782,7 @@ fn assert_cross_seat_hud_life_consistency(apps: &[App], seat_labels: &[(&str, &s
 
 #[test]
 fn four_agent_strict_gui_politics_and_hud_consistency() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),

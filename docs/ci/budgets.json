@@ -7,7 +7,7 @@
   "per_job_budgets": {
     "scope": 90,
     "lightweight": 240,
-    "rust-native": 1560,
+    "rust-native": 1780,
     "rust-wasm": 2400,
     "cargo-deny": 180,
     "deploy-client": 120

@@ -804,6 +804,7 @@ fn step_agent(
 
 #[test]
 fn four_agent_strict_gui_rule0_controls_replay_and_genuine_lethal_victory() {
+    let _suite_permit = crate::acquire_suite_permit();
     let start = Instant::now();
     let seats = [
         ("Stelle", "astral-express"),
