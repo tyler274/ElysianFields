@@ -1066,3 +1066,65 @@ fn wave37_legacy_mill_mana_doublers_opponent_search_and_inline_kw() {
     let nonsense2 = synth("Gibberish Two", "Sorcery", "Zorptastic flux capacitor.");
     assert_eq!(nonsense2.grade, CompilationGrade::Fallback);
 }
+
+#[test]
+fn wave38_self_name_keyword_guard_dual_keywords_and_triggers() {
+    // Card name equal to lowercase keyword must not turn granted keyword into "~".
+    let lifelink_aura = synth(
+        "lifelink",
+        "Enchantment - Aura",
+        "Enchanted creature has lifelink.",
+    );
+    assert_eq!(lifelink_aura.grade, CompilationGrade::Full);
+    assert!(lifelink_aura.keywords.contains(&KeywordAbility::Lifelink));
+
+    // "are indestructible" static clause.
+    let forge = synth(
+        "Sample Forge",
+        "Artifact",
+        "Artifacts you control are indestructible.",
+    );
+    assert_eq!(forge.grade, CompilationGrade::Full);
+    assert!(forge.keywords.contains(&KeywordAbility::Indestructible));
+
+    // Comma-separated mixed evergreen + non-IR keyword line.
+    let dual_kw = synth("Sample Shade", "Creature - Shade", "Flying, fear.");
+    assert_eq!(dual_kw.grade, CompilationGrade::Full);
+
+    // Inline keyword + Daybound / Disturb pair.
+    let day_pair = synth("Sample Traveler", "Creature - Human", "Menace Daybound");
+    assert_eq!(day_pair.grade, CompilationGrade::Full);
+    assert!(day_pair.keywords.contains(&KeywordAbility::Menace));
+
+    // Trigger with "deals that much damage".
+    let reflect = synth(
+        "Sample Reckoner",
+        "Creature - Minotaur",
+        "Whenever Sample Reckoner is dealt damage, it deals that much damage to any target.",
+    );
+    assert_eq!(reflect.grade, CompilationGrade::Full);
+    assert!(
+        reflect.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::DealDamage { .. }))
+    );
+
+    // Trigger with "counter that spell".
+    let chalice = synth(
+        "Sample Chalice",
+        "Artifact",
+        "Whenever a player casts a spell with mana value equal to the number of charge counters on Sample Chalice, counter that spell.",
+    );
+    assert_eq!(chalice.grade, CompilationGrade::Full);
+    assert!(
+        chalice.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::CounterTargetSpell { .. }))
+    );
+
+    // Gibberish remains strictly Fallback.
+    let nonsense3 = synth("Gibberish Three", "Instant", "Blargh snoodleflux wibble.");
+    assert_eq!(nonsense3.grade, CompilationGrade::Fallback);
+}

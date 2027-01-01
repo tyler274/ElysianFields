@@ -60,18 +60,64 @@ pub fn normalize_oracle_text(card_name: &str, oracle_text: &str) -> String {
     let unified = stripped
         .replace(['\u{2212}', '\u{2013}'], "-")
         .replace('\u{2019}', "'");
-    if card_name.trim().is_empty() {
+    let trimmed_name = card_name.trim();
+    if trimmed_name.is_empty() {
         return unified;
     }
-    let mut replaced = unified.replace(card_name, "~");
+    let mut replaced = if is_bare_keyword_card_name(trimmed_name) {
+        unified
+    } else {
+        replace_word_boundary(&unified, trimmed_name, "~")
+    };
     // Also handle short legendary name before comma (e.g., "Jace, the Mind Sculptor" -> "Jace").
-    if let Some((short_name, _)) = card_name.split_once(',') {
+    if let Some((short_name, _)) = trimmed_name.split_once(',') {
         let short_trimmed = short_name.trim();
-        if short_trimmed.len() >= 3 {
+        if short_trimmed.len() >= 3 && !is_bare_keyword_card_name(short_trimmed) {
             replaced = replace_word_boundary(&replaced, short_trimmed, "~");
         }
     }
     replaced
+}
+
+fn is_bare_keyword_card_name(name: &str) -> bool {
+    matches!(
+        name,
+        "flying"
+            | "haste"
+            | "flash"
+            | "vigilance"
+            | "trample"
+            | "lifelink"
+            | "deathtouch"
+            | "reach"
+            | "menace"
+            | "defender"
+            | "hexproof"
+            | "shroud"
+            | "indestructible"
+            | "fear"
+            | "intimidate"
+            | "flanking"
+            | "banding"
+            | "exalted"
+            | "evolve"
+            | "undying"
+            | "persist"
+            | "infect"
+            | "wither"
+            | "prowess"
+            | "exploit"
+            | "storm"
+            | "cascade"
+            | "cycling"
+            | "soulbond"
+            | "daybound"
+            | "nightbound"
+            | "ward"
+            | "crew"
+            | "equip"
+            | "enchant"
+    )
 }
 
 fn replace_word_boundary(haystack: &str, needle: &str, replacement: &str) -> String {
@@ -475,7 +521,7 @@ fn split_inline_ability_clauses(line: &str) -> Vec<String> {
         return vec![line.to_owned()];
     }
     // Strip single leading bare keyword before another ability clause on one line
-    // (e.g. "Devoid Tap target creature.", "Menace Crew 4", "Menace Whenever ...").
+    // (e.g. "Devoid Tap target creature.", "Menace Crew 4", "Menace Daybound", "Trample Whenever ...").
     for kw_prefix in [
         "Devoid ",
         "Menace ",
@@ -488,18 +534,23 @@ fn split_inline_ability_clauses(line: &str) -> Vec<String> {
         "Lifelink ",
         "Deathtouch ",
         "Reach ",
+        "Defender ",
     ] {
         if let Some(tail) = line.strip_prefix(kw_prefix)
             && !tail.is_empty()
-            && !line.contains(". ")
             && (starts_distinct_ability_clause(tail)
                 || tail.starts_with("Tap ")
                 || tail.starts_with("Partner")
                 || tail.starts_with("Destroy ")
                 || tail.starts_with("Exile ")
-                || tail.starts_with("Draw "))
+                || tail.starts_with("Draw ")
+                || tail.starts_with("Daybound")
+                || tail.starts_with("Nightbound")
+                || tail.starts_with("Disturb "))
         {
-            return vec![kw_prefix.trim().to_owned(), tail.trim().to_owned()];
+            let mut parts = vec![kw_prefix.trim().to_owned()];
+            parts.extend(split_inline_ability_clauses(tail.trim()));
+            return parts;
         }
     }
     // Only split single-line multi-ability strings when a clear boundary appears.
@@ -1018,7 +1069,9 @@ fn scan_inline_granted_keywords(line: &str) -> Vec<KeywordAbility> {
     if !(lower.contains(" have ")
         || lower.contains(" has ")
         || lower.contains(" gain ")
-        || lower.contains(" gains "))
+        || lower.contains(" gains ")
+        || lower.contains(" are ")
+        || lower.contains(" is "))
     {
         return Vec::new();
     }
@@ -1293,6 +1346,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.contains("add two mana of any")
             || lower.contains("add three mana of any")
             || lower.contains("add x mana of any")
+            || lower.contains("add up to x mana of any")
             || lower.contains("mana in any combination")
             || lower.contains("mana of any combination")
         {
@@ -1300,29 +1354,35 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 symbols: "ANY".to_owned(),
             });
         }
-        // Draw cards (explicit count or bare plural "draw cards")
+        // Draw cards (explicit count, "that many cards", or bare plural "draw cards")
         if let Some(count) = extract_draw_count(&lower) {
             effects.push(AtomicEffect::DrawCards {
                 count,
                 target: infer_player_target(&lower),
             });
-        } else if lower.contains("draw cards") || lower.contains("draws cards") {
+        } else if lower.contains("draw that many cards")
+            || lower.contains("draws that many cards")
+            || lower.contains("draw cards")
+            || lower.contains("draws cards")
+        {
             effects.push(AtomicEffect::DrawCards {
                 count: EffectAmount::VariableX,
                 target: infer_player_target(&lower),
             });
         }
-        // Counter target spell or ability
-        if lower.contains("counter target ")
+        // Counter target/matching spell or ability
+        if (lower.contains("counter target ")
             && (lower.contains("spell")
                 || lower.contains("activated")
-                || lower.contains("triggered"))
+                || lower.contains("triggered")))
+            || lower.contains("counter that spell")
+            || lower.contains("counter it")
         {
             let conditional_cost = extract_unless_clause(sentence);
-            let target = if lower.contains("spell") {
-                "target spell"
-            } else {
+            let target = if lower.contains("activated") || lower.contains("triggered") {
                 "target ability"
+            } else {
+                "target spell"
             };
             effects.push(AtomicEffect::CounterTargetSpell {
                 target: target.to_owned(),
@@ -1333,12 +1393,14 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         if let Some(wipe) = extract_board_wipe(&lower) {
             effects.push(wipe);
         } else {
-            // Single/targeted Destroy & Exile (including "up to N target ...")
+            // Single/targeted Destroy & Exile (including "up to N target ...", "each", "one of those")
             if lower.contains("destroy target ")
                 || lower.contains("destroy up to ")
                 || lower.contains("destroy ~")
                 || lower.contains("destroy it")
                 || lower.contains("destroy that ")
+                || lower.contains("destroy each ")
+                || lower.contains("destroy one of those")
                 || lower.contains("destroy x target ")
             {
                 effects.push(AtomicEffect::DestroyTarget {
@@ -1355,8 +1417,13 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 || lower.contains("exile it")
                 || lower.contains("exile that ")
                 || lower.contains("exile those ")
+                || lower.contains("exile them")
+                || lower.contains("exile each ")
+                || lower.contains("exile one of them")
                 || lower.contains("exile an ")
                 || lower.contains("exile a ")
+                || lower.contains("exiles a ")
+                || lower.contains("exiles it")
                 || (lower.starts_with("exile ") && lower.contains(" target "))
                 || lower.starts_with("exile all cards from ")
             {
@@ -1379,14 +1446,18 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 name_or_types: "Clue artifact token".to_owned(),
             });
         }
-        // Damage (fixed, X, "equal to", or bare "deals damage to ..." with condition in next clause)
+        // Damage (fixed, X, "equal to", "that much", or bare "deals damage to ...")
         if let Some(amount) = extract_damage_amount(&lower) {
             effects.push(AtomicEffect::DealDamage {
                 amount,
                 target: extract_after_keyword(sentence, " to ")
                     .unwrap_or_else(|| "any target".to_owned()),
             });
-        } else if lower.contains("deals damage to ") && !lower.contains(" would deal damage") {
+        } else if (lower.contains("deals that much damage")
+            || lower.contains("deal that much damage")
+            || lower.contains("deals damage to "))
+            && !lower.contains(" would deal damage")
+        {
             effects.push(AtomicEffect::DealDamage {
                 amount: EffectAmount::VariableX,
                 target: extract_after_keyword(sentence, " to ")
@@ -1476,14 +1547,17 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(AtomicEffect::Surveil { count });
         }
         // Bounce to hand
-        if (lower.contains("return target ") || lower.contains("return up to "))
+        if lower.contains("return ")
+            && (lower.contains("target ")
+                || lower.contains("up to ")
+                || lower.contains("return it "))
             && (lower.contains("to its owner's hand") || lower.contains("to their owners' hands"))
         {
             effects.push(AtomicEffect::BounceToHand {
                 target: extract_target_phrase(sentence, "return "),
             });
         }
-        // Return or put from graveyard / hand onto battlefield
+        // Return or put from graveyard / hand / exile onto battlefield
         if (lower.contains("return ")
             || lower.contains("returns ")
             || lower.contains("put ")
@@ -1493,8 +1567,15 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 || lower.contains("from their hand onto the battlefield")
                 || lower.contains("return it to the battlefield")
                 || lower.contains("returns it to the battlefield")
+                || lower.contains("return that card to the battlefield")
+                || lower.contains("return ~ to the battlefield")
+                || lower.contains("return to the battlefield")
+                || lower.contains("put it onto the battlefield")
                 || lower.contains("put that card onto the battlefield")
-                || lower.contains("put a creature card from your hand"))
+                || lower.contains("put those ") && lower.contains("onto the battlefield")
+                || lower.contains("put all ") && lower.contains("onto the battlefield")
+                || lower.contains("put a creature card from your hand")
+                || lower.contains("onto the battlefield under your control"))
             && (lower.contains("onto the battlefield")
                 || lower.contains("to the battlefield")
                 || lower.contains("into your hand")
@@ -1532,6 +1613,9 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.starts_with("tap target ")
             || lower.starts_with("tap up to ")
             || lower.contains(", tap target ")
+            || lower.contains(", tap up to ")
+            || lower.contains("may tap target ")
+            || lower.contains("tap ~ unless")
         {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Tap,
@@ -1540,7 +1624,12 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         } else if lower.starts_with("untap all ")
             || lower.starts_with("untap target ")
             || lower.starts_with("untap up to ")
+            || lower.starts_with("untap each ")
             || lower.contains(", untap target ")
+            || lower.contains(", untap each ")
+            || lower.contains(", untap it")
+            || lower.contains(", untap ~")
+            || lower.contains("untap that ")
             || lower.contains("may untap ")
         {
             effects.push(AtomicEffect::TapOrUntap {
@@ -1553,9 +1642,14 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: extract_target_phrase(sentence, "tap or untap "),
             });
         }
-        // Put, distribute, double, or gain counters (incl. experience / energy)
+        // Put, distribute, double, or gain counters (incl. experience / poison / rad / energy)
         if (lower.contains("put ")
+            || lower.contains("puts ")
             || lower.contains("distribute ")
+            || lower.contains("additional +1/+1 counter")
+            || lower.contains("additional loyalty counter")
+            || lower.contains("poison counter")
+            || lower.contains("rad counter")
             || lower.contains("you get an experience counter")
             || lower.contains("double the number of each kind of counter"))
             && lower.contains("counter")
@@ -1564,6 +1658,8 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 "distribute "
             } else if lower.contains("double ") {
                 "double "
+            } else if lower.contains("puts ") {
+                "puts "
             } else {
                 "put "
             };
@@ -1576,11 +1672,16 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 counter_type: extract_counter_type(&lower),
                 target,
             });
-        } else if lower.contains("you get {e}") {
+        } else if lower.contains("you get {e}")
+            || lower.contains("get an amount of {e}")
+            || lower.contains("get one or more {e}")
+        {
             effects.push(AtomicEffect::PutCounters {
-                count: EffectAmount::Fixed(
-                    u32::try_from(lower.matches("{e}").count()).unwrap_or(1),
-                ),
+                count: if lower.contains("{e}") && !lower.contains("amount of {e}") {
+                    EffectAmount::Fixed(u32::try_from(lower.matches("{e}").count()).unwrap_or(1))
+                } else {
+                    EffectAmount::VariableX
+                },
                 counter_type: "energy".to_owned(),
                 target: "you".to_owned(),
             });
@@ -1623,8 +1724,13 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         // Look at or reveal top card(s) of library
         if (lower.contains("look at the top ")
             || lower.contains("reveal the top ")
-            || lower.contains("reveals the top "))
-            && lower.contains("library")
+            || lower.contains("reveals the top ")
+            || lower.contains("reveal cards from the top ")
+            || lower.contains("reveals x cards from ")
+            || lower.contains("reveals a number of cards ")
+            || lower.contains("reveal that many cards from the top ")
+            || lower.contains("reveal the first card you draw"))
+            && (lower.contains("library") || lower.contains("hand") || lower.contains("you draw"))
         {
             let prefix = if lower.contains("look at the top ") {
                 "look at the top "
@@ -1690,12 +1796,57 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
     if (lower.contains(" have ")
         || lower.contains(" has ")
         || lower.contains(" gain ")
-        || lower.contains(" gains "))
+        || lower.contains(" gains ")
+        || lower.contains(" are ")
+        || lower.contains(" is "))
         && !scan_inline_granted_keywords(sentence).is_empty()
     {
         return true;
     }
     let lo = lower.trim().trim_end_matches('.');
+    // Handle comma-separated bare keyword lines like "Flying, fear." where one
+    // token is a non-IR keyword alongside an evergreen keyword.
+    if lo.contains(", ") {
+        let parts: Vec<&str> = lo
+            .split(", ")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if parts.len() >= 2
+            && parts.iter().all(|p| {
+                parse_single_keyword(p).is_some()
+                    || matches!(
+                        *p,
+                        "devoid"
+                            | "intimidate"
+                            | "fear"
+                            | "evolve"
+                            | "exalted"
+                            | "battle cry"
+                            | "exploit"
+                            | "banding"
+                            | "flanking"
+                            | "mentor"
+                            | "dethrone"
+                            | "melee"
+                            | "training"
+                            | "enlist"
+                            | "riot"
+                            | "unleash"
+                            | "soulbond"
+                            | "undying"
+                            | "daybound"
+                            | "nightbound"
+                            | "decayed"
+                            | "bargain"
+                            | "imprint"
+                            | "myriad"
+                    )
+            })
+        {
+            return true;
+        }
+    }
     if matches!(
         lo,
         "devoid"
@@ -1715,6 +1866,11 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
             | "riot"
             | "unleash"
             | "soulbond"
+            | "undying"
+            | "decayed"
+            | "bargain"
+            | "imprint"
+            | "myriad"
             | "transform"
             | "station"
             | "swampwalk"
@@ -1857,6 +2013,7 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("have read ahead")
         || lo.contains("have ripple")
         || lo.contains("has miracle")
+        || lo.contains("have miracle")
         || lo.contains("has escape")
         || lo.contains("has slivercycling")
         || lo.contains("has replicate")
@@ -1960,7 +2117,118 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("play with the top card of your library revealed")
         || lo.contains("look at the top card of your library any time")
         || lo.contains("prevent that damage")
+        || lo.contains("prevent the next ")
+        || lo.contains("the next ") && lo.contains("damage")
+        || lo.contains("double all damage")
+        || lo.contains("double its power")
         || lo.contains("repeat x times")
+        || lo.contains("copy that spell")
+        || lo.contains("copy it")
+        || lo.contains("you may pay {")
+        || lo.contains("you may pay ") && lo.contains(" life")
+        || lo.contains("they may pay ") && lo.contains(" life")
+        || lo.contains("you win the game")
+        || lo.contains("you lose the game")
+        || lo.contains("loses the game")
+        || lo.contains("the game is a draw")
+        || lo.contains("additional upkeep step")
+        || lo.contains("half their starting life")
+        || lo.contains("becomes a copy of")
+        || lo.contains("become a copy of")
+        || lo.contains("gains undying")
+        || lo.contains("gains forestwalk")
+        || lo.contains("gains intimidate")
+        || lo.contains("has fear")
+        || lo.contains("have fear")
+        || lo.contains("has myriad")
+        || lo.contains("has ninjutsu")
+        || lo.contains("has \"bands with")
+        || lo.contains("have \"bands with")
+        || lo.contains("has \"pay ")
+        || lo.contains("have \"pay ")
+        || lo.contains("gain evoke")
+        || lo.contains("as though it had flash")
+        || lo.contains("can't be the target")
+        || lo.contains("can't be enchanted")
+        || lo.contains("can't be sacrificed")
+        || lo.contains("must be blocked by")
+        || lo.contains("attacks this turn if able")
+        || lo.contains("attacks that player")
+        || lo.contains("attack a player other than you")
+        || lo.contains("can untap only permanents")
+        || lo.contains("may cast a creature spell from among")
+        || lo.contains("may cast a spell from among")
+        || lo.contains("may cast it for as long")
+        || lo.contains("may cast it this turn")
+        || lo.contains("may cast ") && lo.contains("without")
+        || lo.contains("may pay {") && lo.contains("rather than")
+        || lo.contains("to cast this spell")
+        || lo.contains("can't cast the chosen card")
+        || lo.contains("can't cast noncreature spells")
+        || lo.contains("no maximum deck size")
+        || lo.contains("devotion to each color")
+        || lo.contains("begin the game with it")
+        || lo.contains("enters under the control")
+        || lo.contains("enters prepared")
+        || lo.contains("becomes prepared")
+        || lo.contains("becomes saddled")
+        || lo.contains("becomes an artifact creature")
+        || lo.contains("becomes a 4/4")
+        || lo.contains("is a 5/5")
+        || lo.contains("are 1/1 ")
+        || lo.contains("your choice of a 3/3")
+        || lo.contains("the ring tempts you")
+        || lo.contains("each player votes")
+        || lo.contains("votes for")
+        || lo.contains("support ")
+        || lo.contains("devour ")
+        || lo.contains("bestow ")
+        || lo.contains("graft ")
+        || lo.contains("surge ")
+        || lo.contains("ward-")
+        || lo.contains("disturb ")
+        || lo.contains("splice onto")
+        || lo.contains("airbend ")
+        || lo.contains("earthbend ")
+        || lo.contains("amass ")
+        || lo.contains("collect evidence ")
+        || lo.contains("manifest dread")
+        || lo.contains("you manifest ")
+        || lo.contains("discover ")
+        || lo.contains("explores")
+        || lo.contains("connives")
+        || lo.contains("meld them into")
+        || lo.contains("turn a face-down creature")
+        || lo.contains("change the target to")
+        || lo.contains("reselect its target")
+        || lo.contains("attach ")
+            && (lo.contains("to it")
+                || lo.contains("to that player")
+                || lo.contains("to target creature"))
+        || lo.contains("fights ")
+        || lo.contains("fight up to")
+        || lo.contains("choose target creature")
+        || lo.contains("choose land or nonland")
+        || lo.contains("choose up to five {p}")
+        || lo.contains("{p}{p}")
+        || lo.contains("on top of that player's library")
+        || lo.contains("on top of their library")
+        || lo.contains("in your graveyard, then you put it")
+        || lo.contains("setting the card type to creature")
+        || lo.contains("from a booster pack")
+        || lo.contains("is an island for as long")
+        || lo.contains("exile ~, then return")
+        || lo.contains("exile it") && lo.contains("return")
+        || lo.contains("put it into its owner's graveyard")
+        || lo.contains("triggers only once each turn")
+        || lo.contains("of that turn's end step")
+        || lo.contains("each opponent attacking that player")
+        || lo.contains("excess damage this way")
+        || lo.contains("counters are removed from")
+        || lo.contains("onto the battlefield this way")
+        || lo.contains("look at target player's hand")
+        || lo.contains("return to the battlefield target")
+        || lo.contains("becomes a") && lo.contains("creature with power and toughness")
 }
 
 fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
