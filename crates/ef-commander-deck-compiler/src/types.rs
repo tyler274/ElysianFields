@@ -503,6 +503,7 @@ impl CompiledDeckPayload {
             archetype: self.archetype,
             color_identity: self.color_identity,
             commander,
+            partner_commander: None,
             main_deck: self.main_deck.clone(),
         })
     }

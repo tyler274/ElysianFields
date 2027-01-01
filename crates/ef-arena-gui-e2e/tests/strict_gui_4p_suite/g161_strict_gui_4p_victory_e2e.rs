@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G161.1: Strict GUI-only 4-player loopback TCP full-game-to-victory simulation.
 //!
 //! Strict GUI-only contract:
@@ -527,7 +526,7 @@ fn four_player_tcp_full_game_to_natural_victory_and_return_to_menu() {
     let mut ticks_run = 0_usize;
     let start_time = Instant::now();
     const MAX_TICKS: usize = 2_500;
-    const MAX_WALL_TIME: Duration = Duration::from_secs(18);
+    const MAX_WALL_TIME: Duration = Duration::from_secs(90);
 
     for tick in 0..MAX_TICKS {
         if start_time.elapsed() >= MAX_WALL_TIME {

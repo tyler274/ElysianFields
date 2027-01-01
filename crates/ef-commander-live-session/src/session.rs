@@ -177,6 +177,16 @@ impl CommanderLiveSession {
         config: SessionConfig,
         ruleset: LobbyRulesetConfig,
     ) -> Result<Self, SessionError> {
+        Self::new_with_ruleset_and_blueprints(config, ruleset, &BTreeMap::new())
+    }
+
+    /// Initializes a deterministic session with a Rule-0 [`LobbyRulesetConfig`] and optional
+    /// per-seat [`CommanderDeckBlueprint`] overrides (supporting Partner commander pairs).
+    pub fn new_with_ruleset_and_blueprints(
+        config: SessionConfig,
+        ruleset: LobbyRulesetConfig,
+        blueprint_overrides: &BTreeMap<PlayerId, CommanderDeckBlueprint>,
+    ) -> Result<Self, SessionError> {
         if ruleset.starting_life <= 0 {
             return Err(SessionError::InvalidRuleset(format!(
                 "starting_life must be positive, got {}",
@@ -220,7 +230,10 @@ impl CommanderLiveSession {
                     player: seat_cfg.seat,
                 });
             }
-            let blueprint = deck_by_id(seat_cfg.deck);
+            let blueprint = blueprint_overrides
+                .get(&seat_cfg.seat)
+                .cloned()
+                .unwrap_or_else(|| deck_by_id(seat_cfg.deck));
             let spec = blueprint.to_commander_deck_spec();
             if let Err(source) = validate_commander_deck(&spec) {
                 return Err(SessionError::InvalidDeck {
@@ -245,12 +258,17 @@ impl CommanderLiveSession {
         let mut mulligans = BTreeMap::new();
 
         for (seat_idx, (player_id, blueprint)) in blueprints.into_iter().enumerate() {
-            // Register commander in the shared command zone (registers CR 903.9a replacement).
+            // Register commander(s) in the shared command zone (registers CR 903.9a replacement).
             let cmd_meta = blueprint
                 .commander
                 .instantiate(ObjectId(next_obj_id), player_id);
             next_obj_id = next_obj_id.saturating_add(1);
             engine.register_card_in_zone(cmd_meta, ZoneKind::Command, None);
+            if let Some(partner) = blueprint.partner_commander {
+                let partner_meta = partner.instantiate(ObjectId(next_obj_id), player_id);
+                next_obj_id = next_obj_id.saturating_add(1);
+                engine.register_card_in_zone(partner_meta, ZoneKind::Command, None);
+            }
 
             // Instantiate and deterministically shuffle the 99-card main deck.
             let mut library_cards: Vec<ObjectMetadata> = blueprint

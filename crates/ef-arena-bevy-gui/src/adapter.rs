@@ -16,9 +16,10 @@ use ef_arena_gui_state::{
     StackItemView as GuiStackItemView, StandingEntry, TokenClusterView,
 };
 use ef_commander_live_session::{
-    CardView, ClientCommand, CommanderLiveSession, CustomDeckSubmission, DeckId,
-    LobbyRulesetConfig, PublicSeatView, RedactedTableSnapshot, SeatConfig, SeatRole, SessionConfig,
-    SessionPhase, StackItemView as SessionStackItemView,
+    CardView, ClientCommand, CommanderDeckBlueprint, CommanderLiveSession, CustomDeckSubmission,
+    DeckId, LobbyRulesetConfig, PublicSeatView, RedactedTableSnapshot, SeatConfig, SeatRole,
+    SessionConfig, SessionPhase, StackItemView as SessionStackItemView, deck_by_id,
+    partner_commander_for_deck,
 };
 use ef_commander_tcp_net::{LobbySeat, LobbySnapshot, PodCommandHandler};
 use ef_format_ruleset_engine::EffectiveRuleset;
@@ -1320,6 +1321,7 @@ pub struct LiveSessionPodHandler {
     ruleset: EffectiveRuleset,
     catalog: CardCatalogSnapshot,
     custom_decks: BTreeMap<u8, CustomDeckSubmission>,
+    blueprint_overrides: BTreeMap<u8, CommanderDeckBlueprint>,
 }
 
 impl LiveSessionPodHandler {
@@ -1338,7 +1340,22 @@ impl LiveSessionPodHandler {
             ruleset: default_effective_ruleset(),
             catalog: build_deckbuilder_catalog(),
             custom_decks: BTreeMap::new(),
+            blueprint_overrides: BTreeMap::new(),
         }
+    }
+
+    /// Registers an explicit deck blueprint override for `seat` (for example, a Partner
+    /// commander pair) before match start.
+    pub fn set_seat_blueprint_override(
+        &mut self,
+        seat: u8,
+        blueprint: CommanderDeckBlueprint,
+    ) -> Result<(), String> {
+        if self.session.is_some() {
+            return Err("cannot change deck blueprint after match has started".to_owned());
+        }
+        let _ = self.blueprint_overrides.insert(seat, blueprint);
+        Ok(())
     }
 
     /// Returns the currently active [`EffectiveRuleset`] enforced by this pod handler.
@@ -1409,6 +1426,7 @@ impl LiveSessionPodHandler {
         self.seats.retain(|s| s.seat != seat || s.is_bot);
         if had_human {
             self.custom_decks.remove(&seat);
+            self.blueprint_overrides.remove(&seat);
         }
     }
 
@@ -1504,10 +1522,30 @@ impl LiveSessionPodHandler {
             })
             .collect();
 
+        let mut overrides: BTreeMap<PlayerId, CommanderDeckBlueprint> = BTreeMap::new();
+        for s in &self.seats {
+            let pid = seat_id(s.seat);
+            if let Some(bp) = self.blueprint_overrides.get(&s.seat) {
+                let _ = overrides.insert(pid, bp.clone());
+            } else if let Some(custom) = self.custom_decks.get(&s.seat)
+                && let Some(partner_name) = custom.partner_name.as_deref()
+            {
+                let trimmed = partner_name.trim();
+                if !trimmed.is_empty() {
+                    let base_id = deck_id_from_str(&s.deck_id);
+                    let mut partner = partner_commander_for_deck(base_id);
+                    partner.name = trimmed.to_owned();
+                    let bp = deck_by_id(base_id).with_partner_commander(partner);
+                    let _ = overrides.insert(pid, bp);
+                }
+            }
+        }
+
         let ruleset_cfg = effective_ruleset_to_config(&self.ruleset);
-        CommanderLiveSession::new_with_ruleset(
+        CommanderLiveSession::new_with_ruleset_and_blueprints(
             SessionConfig::new(self.seed, seat_configs),
             ruleset_cfg,
+            &overrides,
         )
         .map_err(|err| err.to_string())
     }

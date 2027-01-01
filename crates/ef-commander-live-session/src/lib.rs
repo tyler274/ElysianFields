@@ -19,7 +19,10 @@ pub use cr602_modal_mana::{
     evaluate_live_ability_playable, execute_live_modal_choice, validate_modal_choice_with_sources,
 };
 pub use cr706_choices_autopay::Cr706SessionSnapshot;
-pub use decks::{CommanderDeckBlueprint, DeckCardTemplate, DeckId, all_starter_decks, deck_by_id};
+pub use decks::{
+    CommanderDeckBlueprint, DeckCardTemplate, DeckId, all_starter_decks, deck_by_id,
+    partner_commander_for_deck,
+};
 pub use mechanics_and_watchers::{
     CombatDamageMechanicsOutcome, CommanderMechanicsLedger, RollbackAttemptError,
     TurnStartMechanicsSummary,

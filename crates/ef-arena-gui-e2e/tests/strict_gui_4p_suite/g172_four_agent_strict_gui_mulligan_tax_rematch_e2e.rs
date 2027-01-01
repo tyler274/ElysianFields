@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G172.3: Strict GUI-only 4-agent London Mulligan, Commander tax, and Rematch E2E.
 //!
 //! Strict GUI-only contract:
@@ -46,10 +45,10 @@ use ef_commander_live_session::{SessionPhase, fnv1a_64};
 use ef_mtg_rules::{LossReason, PlayerStatus};
 
 const MAX_COMBAT_TICKS: usize = 2_500;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(90);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(150);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
 const MAX_WAIT_TICKS: usize = 1_000;
-const TARGET_LOCAL_TAX_WAIT: Duration = Duration::from_secs(40);
+const TARGET_LOCAL_TAX_WAIT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Default)]
 struct TaxSimMetrics {

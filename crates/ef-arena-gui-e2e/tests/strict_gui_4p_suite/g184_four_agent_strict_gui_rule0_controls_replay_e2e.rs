@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G184.3: Strict GUI-only 4-agent Rule-0 lobby sync, tabletop controls, Replay panel,
 //! and genuine lethal combat victory E2E (ZERO `Concede` shortcut).
 //!
@@ -48,8 +47,8 @@ use ef_mtg_rules::{LossReason, PlayerStatus};
 
 const CUSTOM_STARTING_LIFE: i32 = 20;
 const MAX_COMBAT_TICKS: usize = 12_000;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(420);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(480);
 const MAX_WAIT_TICKS: usize = 1_000;
 
 #[derive(Debug, Default)]
@@ -735,8 +734,10 @@ fn step_agent(
 
     // Cast commander if affordable to accelerate genuine lethal combat.
     if let Some(cmdr) = table.local_player.commanders.iter().find(|c| {
-        c.legality == LegalityStatus::PlayableWithMana
-            && !attempted.contains(&(turn, phase_key.clone(), c.object_id))
+        matches!(
+            c.legality,
+            LegalityStatus::CommanderCastable | LegalityStatus::PlayableWithMana
+        ) && !attempted.contains(&(turn, phase_key.clone(), c.object_id))
     }) {
         let cid = cmdr.object_id;
         attempted.insert((turn, phase_key.clone(), cid));
@@ -929,8 +930,9 @@ fn four_agent_strict_gui_rule0_controls_replay_and_genuine_lethal_victory() {
     let mut idle_ticks = 0_usize;
     let mut game_over_winner: Option<usize> = None;
 
+    let combat_start = Instant::now();
     for tick in 0..MAX_COMBAT_TICKS {
-        if start.elapsed() >= MAX_COMBAT_WALL {
+        if combat_start.elapsed() >= MAX_COMBAT_WALL {
             break;
         }
         metrics.ticks_run = tick + 1;

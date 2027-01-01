@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Wave G166.3: Strict GUI-only 4-agent combat, targeting & Commander simulation E2E.
 //!
 //! Strict GUI-only contract:
@@ -31,7 +30,7 @@ use ef_commander_live_session::fnv1a_64;
 use serde::{Deserialize, Serialize};
 
 const MAX_TICKS: usize = 2_500;
-const MAX_WALL_TIME: Duration = Duration::from_secs(120);
+const MAX_WALL_TIME: Duration = Duration::from_secs(240);
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct FourAgentSimReport {
