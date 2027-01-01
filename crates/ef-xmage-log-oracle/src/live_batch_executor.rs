@@ -6414,13 +6414,14 @@ fn equipment_granted_keywords(norm_oracle: &str) -> Vec<KeywordAbility> {
 struct AttachmentGrantCtx<'a> {
     state: &'a mut GameState,
     applied: &'a mut BTreeMap<ObjectId, (ObjectId, i32, i32)>,
+    aura_control_original: &'a mut BTreeMap<ObjectId, (ObjectId, PlayerId)>,
     obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
     obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
     obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
 }
 
-/// Applies Aura or Equipment P/T and keyword grants to `host_id`, reverting any
-/// prior grant tracked for `attach_id`.
+/// Applies Aura or Equipment P/T, keyword, and Layer 2 control grants to
+/// `host_id`, reverting any prior grant tracked for `attach_id`.
 fn apply_attachment_grants(
     attach_id: ObjectId,
     host_id: ObjectId,
@@ -6432,6 +6433,23 @@ fn apply_attachment_grants(
     {
         pp.power = pp.power.saturating_sub(prev_p);
         pp.toughness = pp.toughness.saturating_sub(prev_t);
+    }
+    if let Some((prev_host, prev_ctrl)) = ctx.aura_control_original.remove(&attach_id)
+        && let Some(pp) = ctx.state.permanents.get_mut(&prev_host)
+    {
+        pp.controller = prev_ctrl;
+    }
+    // CR 613.1b Layer 2 control-changing Auras ("You control enchanted ...").
+    if oracle_lo.contains("you control enchanted ")
+        && let Some(attach_ctrl) = ctx.state.permanents.get(&attach_id).map(|p| p.controller)
+        && let Some(hp) = ctx.state.permanents.get_mut(&host_id)
+        && hp.controller != attach_ctrl
+    {
+        let prev_ctrl = hp.controller;
+        hp.controller = attach_ctrl;
+        let _ = ctx
+            .aura_control_original
+            .insert(attach_id, (host_id, prev_ctrl));
     }
     let (dp, dt) = if oracle_lo.contains("enchanted creature gets ") {
         parse_aura_pt_bonus(oracle_lo)
@@ -6491,6 +6509,125 @@ fn revert_orphaned_attachment_bonuses(
             hp.toughness = hp.toughness.saturating_sub(dt);
         }
     }
+}
+
+/// Restores original controller for any Layer 2 control-changing Aura that has
+/// left the battlefield (CR 613.1b).
+fn revert_orphaned_aura_control(
+    state: &mut GameState,
+    aura_control_original: &mut BTreeMap<ObjectId, (ObjectId, PlayerId)>,
+) {
+    let orphaned: Vec<ObjectId> = aura_control_original
+        .keys()
+        .copied()
+        .filter(|aid| !state.permanents.contains_key(aid))
+        .collect();
+    for aid in orphaned {
+        if let Some((host_id, prev_ctrl)) = aura_control_original.remove(&aid)
+            && let Some(hp) = state.permanents.get_mut(&host_id)
+        {
+            hp.controller = prev_ctrl;
+        }
+    }
+}
+
+struct AutoAiMainCtx<'a> {
+    is_ai_base: bool,
+    explicit_ai_ops: bool,
+    has_scripted_ops: bool,
+    current_turn_num: i32,
+    auto_ai_ran: &'a mut bool,
+    players: &'a [PlayerId],
+    hydration: &'a BTreeMap<String, OracleHydration>,
+    lands_played_turn: &'a mut BTreeSet<(PlayerId, u32)>,
+    mana_pool: &'a BTreeMap<PlayerId, u32>,
+    next_oid: &'a mut u64,
+    state: &'a mut GameState,
+    obj_names: &'a mut BTreeMap<ObjectId, String>,
+    obj_owners: &'a mut BTreeMap<ObjectId, PlayerId>,
+    obj_is_token: &'a mut BTreeSet<ObjectId>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+}
+
+/// Runs deterministic turn-1 (and multi-turn when `current_turn_num >= 3` with
+/// no scripted actions) AI main phases once per `CardTestPlayerBaseAI` test.
+fn maybe_run_auto_ai_main(ctx: &mut AutoAiMainCtx<'_>) {
+    if !ctx.is_ai_base || ctx.explicit_ai_ops || *ctx.auto_ai_ran {
+        return;
+    }
+    run_ai_main_phase(
+        PlayerId(0),
+        1,
+        ctx.hydration,
+        ctx.lands_played_turn,
+        ctx.mana_pool,
+        ctx.obj_names,
+        ctx.obj_keywords,
+        ctx.obj_keyword_names,
+        ctx.obj_ext_keywords,
+        ctx.state,
+    );
+    if !ctx.has_scripted_ops && ctx.current_turn_num >= 3 {
+        let max_t = u32::try_from(ctx.current_turn_num.min(19)).unwrap_or(1);
+        let mut t = 3u32;
+        while t <= max_t {
+            for perm in ctx.state.permanents.values_mut() {
+                if perm.controller == PlayerId(0) && perm.tapped_state == TapState::Tapped {
+                    let doesnt_untap =
+                        lookup_card_hydrated(perm.card_def_id.as_str(), ctx.hydration).is_some_and(
+                            |sp| {
+                                sp.oracle_text
+                                    .to_ascii_lowercase()
+                                    .contains("doesn't untap")
+                            },
+                        );
+                    if !doesnt_untap {
+                        perm.tapped_state = TapState::Untapped;
+                    }
+                }
+            }
+            let lib_id = zone_key(ZoneKind::Library, Some(PlayerId(0)));
+            if let Some(drawn) = ctx
+                .state
+                .zones
+                .get_mut(&lib_id)
+                .and_then(ZoneContents::pop_top)
+            {
+                ensure_zone(ctx.state, ZoneKind::Hand, Some(PlayerId(0))).push_top(drawn);
+            }
+            fire_upkeep_triggers(
+                &[PlayerId(0)],
+                ctx.players,
+                ctx.hydration,
+                &mut TriggerExecCtx {
+                    next_oid: ctx.next_oid,
+                    state: ctx.state,
+                    obj_names: ctx.obj_names,
+                    obj_owners: ctx.obj_owners,
+                    obj_is_token: ctx.obj_is_token,
+                    obj_keywords: ctx.obj_keywords,
+                    obj_keyword_names: ctx.obj_keyword_names,
+                    obj_ext_keywords: ctx.obj_ext_keywords,
+                },
+            );
+            run_ai_main_phase(
+                PlayerId(0),
+                t,
+                ctx.hydration,
+                ctx.lands_played_turn,
+                ctx.mana_pool,
+                ctx.obj_names,
+                ctx.obj_keywords,
+                ctx.obj_keyword_names,
+                ctx.obj_ext_keywords,
+                ctx.state,
+            );
+            t += 2;
+        }
+    }
+    *ctx.auto_ai_ran = true;
 }
 
 struct PumpGrantCtx<'a> {
@@ -11166,6 +11303,7 @@ pub fn execute_single_java_test_with_hydration(
     let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
     let mut mana_options_avail: BTreeMap<String, ManaOptionsAvailability> = BTreeMap::new();
     let mut equipment_applied: BTreeMap<ObjectId, (ObjectId, i32, i32)> = BTreeMap::new();
+    let mut aura_control_original: BTreeMap<ObjectId, (ObjectId, PlayerId)> = BTreeMap::new();
     let mut eot_pt_deltas: Vec<(ObjectId, i32, i32)> = Vec::new();
     let mut turn_snapshots: Vec<(u32, GameState)> = Vec::new();
     let mut expect_execute_error = false;
@@ -11490,6 +11628,18 @@ pub fn execute_single_java_test_with_hydration(
                                 is_creature: is_c,
                             },
                         );
+                        // CR 122.6: Apply self-only unconditional "enters with N counters".
+                        if let Some(s) = spec.as_deref() {
+                            let norm_or = s.oracle_text.to_ascii_lowercase();
+                            apply_enters_with_counters(
+                                oid,
+                                &norm_or,
+                                &mut state,
+                                &mut obj_named_counters,
+                                &mut obj_keywords,
+                                &mut obj_keyword_names,
+                            );
+                        }
                     }
                 }
             }
@@ -12161,6 +12311,7 @@ pub fn execute_single_java_test_with_hydration(
                                         &mut AttachmentGrantCtx {
                                             state: &mut state,
                                             applied: &mut equipment_applied,
+                                            aura_control_original: &mut aura_control_original,
                                             obj_keywords: &mut obj_keywords,
                                             obj_keyword_names: &mut obj_keyword_names,
                                             obj_ext_keywords: &mut obj_ext_keywords,
@@ -12677,6 +12828,7 @@ pub fn execute_single_java_test_with_hydration(
                             &mut AttachmentGrantCtx {
                                 state: &mut state,
                                 applied: &mut equipment_applied,
+                                aura_control_original: &mut aura_control_original,
                                 obj_keywords: &mut obj_keywords,
                                 obj_keyword_names: &mut obj_keyword_names,
                                 obj_ext_keywords: &mut obj_ext_keywords,
@@ -12703,15 +12855,26 @@ pub fn execute_single_java_test_with_hydration(
                     }
                     // Deterministic ETB resolution for hydrated staples.
                     let norm_or = spec.oracle_text.to_ascii_lowercase();
-                    // Clone / Copy ETB (`enters as a copy of ...`).
+                    // Clone / Copy ETB (`enters as a copy of ...`, CR 707.2 / 707.9).
                     if norm_or.contains("as a copy of") {
+                        let mut declined_copy = false;
                         let copy_query = eff_target_card.clone().or_else(|| {
-                            choice_queue
-                                .get(&controller)
-                                .and_then(VecDeque::front)
-                                .cloned()
+                            let q = choice_queue.get_mut(&controller)?;
+                            while let Some(front) = q.front() {
+                                let lo = front.trim().to_ascii_lowercase();
+                                if lo == "true" || lo == "yes" {
+                                    let _ = q.pop_front();
+                                } else if lo == "false" || lo == "no" {
+                                    let _ = q.pop_front();
+                                    declined_copy = true;
+                                    return None;
+                                } else {
+                                    break;
+                                }
+                            }
+                            q.front().cloned()
                         });
-                        if let Some(raw_copy) = copy_query {
+                        if !declined_copy && let Some(raw_copy) = copy_query {
                             let clean = raw_copy
                                 .split('^')
                                 .next()
@@ -12724,16 +12887,28 @@ pub fn execute_single_java_test_with_hydration(
                                         find_perm_by_alias_or_name(&state, Some(opp), &clean)
                                     })
                                 && src_oid != oid
-                                && let Some((sp_p, sp_t, sp_c)) = state
-                                    .permanents
-                                    .get(&src_oid)
-                                    .map(|p| (p.power, p.toughness, p.is_creature))
+                                && let Some((sp_name, sp_p, sp_t, sp_c)) =
+                                    state.permanents.get(&src_oid).map(|p| {
+                                        (
+                                            p.card_def_id.as_str().to_owned(),
+                                            p.power,
+                                            p.toughness,
+                                            p.is_creature,
+                                        )
+                                    })
                             {
+                                if eff_target_card.is_none()
+                                    && let Some(q) = choice_queue.get_mut(&controller)
+                                {
+                                    let _ = q.pop_front();
+                                }
                                 if let Some(cp) = state.permanents.get_mut(&oid) {
+                                    cp.card_def_id = CardDefId::new(&sp_name);
                                     cp.power = sp_p;
                                     cp.toughness = sp_t;
                                     cp.is_creature = sp_c;
                                 }
+                                let _ = obj_names.insert(oid, sp_name);
                                 if let Some(kws) = obj_keywords.get(&src_oid).cloned() {
                                     let _ = obj_keywords.insert(oid, kws);
                                 }
@@ -13026,6 +13201,7 @@ pub fn execute_single_java_test_with_hydration(
                             move_perm_to_zone(&mut state, toid, ZoneKind::Hand, None);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                             revert_orphaned_attachment_bonuses(&mut state, &mut equipment_applied);
+                            revert_orphaned_aura_control(&mut state, &mut aura_control_original);
                         }
                         exec_gain_control(etb_scope, controller, etb_target, &mut state);
                         if let Some(dmg) = parse_ping_damage(etb_scope) {
@@ -13906,6 +14082,25 @@ pub fn execute_single_java_test_with_hydration(
                 expected_tapped,
                 expected_count,
             } => {
+                maybe_run_auto_ai_main(&mut AutoAiMainCtx {
+                    is_ai_base,
+                    explicit_ai_ops,
+                    has_scripted_ops,
+                    current_turn_num,
+                    auto_ai_ran: &mut auto_ai_ran,
+                    players: &players,
+                    hydration,
+                    lands_played_turn: &mut lands_played_turn,
+                    mana_pool: &mana_pool,
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                });
                 if !combat_resolved
                     && !pending_pw_attacks.is_empty()
                     && let Some(err_res) = resolve_pending_pw_attacks(
@@ -15718,6 +15913,7 @@ pub fn execute_single_java_test_with_hydration(
                                 &mut AttachmentGrantCtx {
                                     state: &mut state,
                                     applied: &mut equipment_applied,
+                                    aura_control_original: &mut aura_control_original,
                                     obj_keywords: &mut obj_keywords,
                                     obj_keyword_names: &mut obj_keyword_names,
                                     obj_ext_keywords: &mut obj_ext_keywords,
@@ -18924,78 +19120,25 @@ pub fn execute_single_java_test_with_hydration(
             | LiveExecIrOp::AssertTapped { .. }
             | LiveExecIrOp::AssertExileCount { .. } => {
                 // Auto-run deterministic AI main phase(s) + combat on `CardTestPlayerBaseAI` tests.
-                if is_ai_base && !explicit_ai_ops && !auto_ai_ran {
-                    run_ai_main_phase(
-                        PlayerId(0),
-                        1,
-                        hydration,
-                        &mut lands_played_turn,
-                        &mana_pool,
-                        &obj_names,
-                        &mut obj_keywords,
-                        &mut obj_keyword_names,
-                        &mut obj_ext_keywords,
-                        &mut state,
-                    );
-                    if !has_scripted_ops && current_turn_num >= 3 {
-                        let max_t = u32::try_from(current_turn_num.min(19)).unwrap_or(1);
-                        let mut t = 3u32;
-                        while t <= max_t {
-                            for perm in state.permanents.values_mut() {
-                                if perm.controller == PlayerId(0)
-                                    && perm.tapped_state == TapState::Tapped
-                                {
-                                    let doesnt_untap =
-                                        lookup_card_hydrated(perm.card_def_id.as_str(), hydration)
-                                            .is_some_and(|sp| {
-                                                sp.oracle_text
-                                                    .to_ascii_lowercase()
-                                                    .contains("doesn't untap")
-                                            });
-                                    if !doesnt_untap {
-                                        perm.tapped_state = TapState::Untapped;
-                                    }
-                                }
-                            }
-                            let lib_id = zone_key(ZoneKind::Library, Some(PlayerId(0)));
-                            if let Some(drawn) =
-                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
-                            {
-                                ensure_zone(&mut state, ZoneKind::Hand, Some(PlayerId(0)))
-                                    .push_top(drawn);
-                            }
-                            fire_upkeep_triggers(
-                                &[PlayerId(0)],
-                                &players,
-                                hydration,
-                                &mut TriggerExecCtx {
-                                    next_oid: &mut next_oid,
-                                    state: &mut state,
-                                    obj_names: &mut obj_names,
-                                    obj_owners: &mut obj_owners,
-                                    obj_is_token: &mut obj_is_token,
-                                    obj_keywords: &mut obj_keywords,
-                                    obj_keyword_names: &mut obj_keyword_names,
-                                    obj_ext_keywords: &mut obj_ext_keywords,
-                                },
-                            );
-                            run_ai_main_phase(
-                                PlayerId(0),
-                                t,
-                                hydration,
-                                &mut lands_played_turn,
-                                &mana_pool,
-                                &obj_names,
-                                &mut obj_keywords,
-                                &mut obj_keyword_names,
-                                &mut obj_ext_keywords,
-                                &mut state,
-                            );
-                            t += 2;
-                        }
-                    }
-                    auto_ai_ran = true;
-                }
+                maybe_run_auto_ai_main(&mut AutoAiMainCtx {
+                    is_ai_base,
+                    explicit_ai_ops,
+                    has_scripted_ops,
+                    current_turn_num,
+                    auto_ai_ran: &mut auto_ai_ran,
+                    players: &players,
+                    hydration,
+                    lands_played_turn: &mut lands_played_turn,
+                    mana_pool: &mana_pool,
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                });
                 if is_ai_base && !explicit_ai_ops && !ai_combat_ran && pending_attacks.is_empty() {
                     let def = default_opponent(&players, PlayerId(0));
                     let ai_atks = run_ai_combat_attackers(
