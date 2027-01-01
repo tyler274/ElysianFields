@@ -1017,3 +1017,52 @@ fn wave36_ability_word_stripping_and_gibberish_still_fallback() {
     );
     assert_eq!(nonsense.grade, CompilationGrade::Fallback);
 }
+
+#[test]
+fn wave37_legacy_mill_mana_doublers_opponent_search_and_inline_kw() {
+    let legacy_mill = synth(
+        "Sample Miller",
+        "Creature - Zombie",
+        "When Sample Miller enters, put the top three cards of your library into your graveyard.",
+    );
+    assert_eq!(legacy_mill.grade, CompilationGrade::Full);
+    assert!(legacy_mill.triggers[0].effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::Mill {
+            count: EffectAmount::Fixed(3),
+            ..
+        }
+    )));
+
+    let doubler = synth(
+        "Sample Flare",
+        "Enchantment",
+        "Whenever a player taps a land for mana, that player adds one mana of any type that land produced.",
+    );
+    assert_eq!(doubler.grade, CompilationGrade::Full);
+    assert!(
+        doubler.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::AddMana { .. }))
+    );
+
+    let opp_tutor = synth(
+        "Sample Bribe",
+        "Sorcery",
+        "Search target opponent's library for an artifact card and put that card onto the battlefield under your control.",
+    );
+    assert_eq!(opp_tutor.grade, CompilationGrade::Full);
+    assert!(opp_tutor.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::SearchLibrary { destination, .. } if destination == "battlefield"
+    )));
+
+    let inline_kw = synth("Sample Vehicle", "Artifact - Vehicle", "Menace Crew 4");
+    assert_eq!(inline_kw.grade, CompilationGrade::Full);
+    assert!(inline_kw.keywords.contains(&KeywordAbility::Menace));
+    assert!(inline_kw.keywords.contains(&KeywordAbility::Crew(4)));
+
+    let nonsense2 = synth("Gibberish Two", "Sorcery", "Zorptastic flux capacitor.");
+    assert_eq!(nonsense2.grade, CompilationGrade::Fallback);
+}
