@@ -5615,26 +5615,36 @@ fn mana_availability_satisfies(avail: &ManaOptionsAvailability, req_str: &str) -
     can_satisfy_mana_pips(capped, 0, &mut rem, &mut nodes)
 }
 
+fn parse_pt_delta_after(norm_oracle: &str, marker: &str) -> Option<(i32, i32)> {
+    let idx = norm_oracle.find(marker)?;
+    let rest = &norm_oracle[idx + marker.len()..];
+    let tok = rest
+        .split_whitespace()
+        .next()?
+        .trim_end_matches([',', ';', '.']);
+    let (p_s, t_s) = tok.split_once('/')?;
+    let p = p_s.parse::<i32>().ok()?;
+    let t = t_s.parse::<i32>().ok()?;
+    Some((p, t))
+}
+
 fn parse_equipment_pt_bonus(norm_oracle: &str) -> (i32, i32) {
-    let Some(idx) = norm_oracle.find("equipped creature gets ") else {
-        return (0, 0);
-    };
-    let rest = &norm_oracle[idx + 23..];
-    let Some(tok) = rest.split_whitespace().next() else {
-        return (0, 0);
-    };
-    let tok = tok.trim_end_matches('.');
-    let Some((p_s, t_s)) = tok.split_once('/') else {
-        return (0, 0);
-    };
-    let p = p_s.parse::<i32>().unwrap_or(0);
-    let t = t_s.parse::<i32>().unwrap_or(0);
-    (p, t)
+    parse_pt_delta_after(norm_oracle, "equipped creature gets ").unwrap_or((0, 0))
+}
+
+fn parse_aura_pt_bonus(norm_oracle: &str) -> (i32, i32) {
+    parse_pt_delta_after(norm_oracle, "enchanted creature gets ").unwrap_or((0, 0))
+}
+
+fn attachment_has_keyword_clause(norm_oracle: &str) -> bool {
+    norm_oracle.contains("equipped creature has ")
+        || norm_oracle.contains("enchanted creature has ")
+        || norm_oracle.contains("and has ")
 }
 
 fn equipment_granted_extra_keywords(norm_oracle: &str) -> Vec<&'static str> {
     let mut out = Vec::new();
-    if !(norm_oracle.contains("equipped creature has ") || norm_oracle.contains("and has ")) {
+    if !attachment_has_keyword_clause(norm_oracle) {
         return out;
     }
     for (needle, key) in [
@@ -5653,7 +5663,7 @@ fn equipment_granted_extra_keywords(norm_oracle: &str) -> Vec<&'static str> {
 
 fn equipment_granted_keywords(norm_oracle: &str) -> Vec<KeywordAbility> {
     let mut out = Vec::new();
-    if !(norm_oracle.contains("equipped creature has ") || norm_oracle.contains("and has ")) {
+    if !attachment_has_keyword_clause(norm_oracle) {
         return out;
     }
     for (needle, kw) in [
@@ -5672,6 +5682,270 @@ fn equipment_granted_keywords(norm_oracle: &str) -> Vec<KeywordAbility> {
         }
     }
     out
+}
+
+struct AttachmentGrantCtx<'a> {
+    state: &'a mut GameState,
+    applied: &'a mut BTreeMap<ObjectId, (ObjectId, i32, i32)>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+}
+
+/// Applies Aura or Equipment P/T and keyword grants to `host_id`, reverting any
+/// prior grant tracked for `attach_id`.
+fn apply_attachment_grants(
+    attach_id: ObjectId,
+    host_id: ObjectId,
+    oracle_lo: &str,
+    ctx: &mut AttachmentGrantCtx<'_>,
+) {
+    if let Some((prev_host, prev_p, prev_t)) = ctx.applied.remove(&attach_id)
+        && let Some(pp) = ctx.state.permanents.get_mut(&prev_host)
+    {
+        pp.power = pp.power.saturating_sub(prev_p);
+        pp.toughness = pp.toughness.saturating_sub(prev_t);
+    }
+    let (dp, dt) = if oracle_lo.contains("enchanted creature gets ") {
+        parse_aura_pt_bonus(oracle_lo)
+    } else {
+        parse_equipment_pt_bonus(oracle_lo)
+    };
+    if (dp != 0 || dt != 0)
+        && let Some(hp) = ctx.state.permanents.get_mut(&host_id)
+    {
+        hp.power = hp.power.saturating_add(dp);
+        hp.toughness = hp.toughness.saturating_add(dt);
+        let _ = ctx.applied.insert(attach_id, (host_id, dp, dt));
+    }
+    let granted = equipment_granted_keywords(oracle_lo);
+    if !granted.is_empty() {
+        let entry = ctx.obj_keywords.entry(host_id).or_default();
+        let names_entry = ctx.obj_keyword_names.entry(host_id).or_default();
+        for kw in granted {
+            let _ = entry.insert(kw);
+            let kw_name = format!("{kw:?}").to_ascii_lowercase();
+            let _ = names_entry.insert(kw_name);
+        }
+    }
+    let extra_granted = equipment_granted_extra_keywords(oracle_lo);
+    if !extra_granted.is_empty() {
+        let names_entry = ctx.obj_keyword_names.entry(host_id).or_default();
+        let ext_entry = ctx
+            .obj_ext_keywords
+            .entry(host_id)
+            .or_insert(ExtendedCombatKeywords::NONE);
+        for key in extra_granted {
+            let _ = names_entry.insert(key.to_owned());
+            if key == "doublestrike" {
+                *ext_entry = ext_entry.union(ExtendedCombatKeywords::DOUBLE_STRIKE);
+            } else if key == "indestructible" {
+                *ext_entry = ext_entry.union(ExtendedCombatKeywords::INDESTRUCTIBLE);
+            }
+        }
+    }
+}
+
+/// Reverts P/T bonuses granted by any Aura or Equipment that has left the battlefield.
+fn revert_orphaned_attachment_bonuses(
+    state: &mut GameState,
+    applied: &mut BTreeMap<ObjectId, (ObjectId, i32, i32)>,
+) {
+    let orphaned: Vec<ObjectId> = applied
+        .keys()
+        .copied()
+        .filter(|aid| !state.permanents.contains_key(aid))
+        .collect();
+    for aid in orphaned {
+        if let Some((host_id, dp, dt)) = applied.remove(&aid)
+            && let Some(hp) = state.permanents.get_mut(&host_id)
+        {
+            hp.power = hp.power.saturating_sub(dp);
+            hp.toughness = hp.toughness.saturating_sub(dt);
+        }
+    }
+}
+
+struct PumpGrantCtx<'a> {
+    state: &'a mut GameState,
+    eot_pt_deltas: &'a mut Vec<(ObjectId, i32, i32)>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+}
+
+/// Applies CR 613.4c team anthem/pump (`creatures you control get +X/+Y`) and
+/// keyword grants (`have`/`gain`), recording `"until end of turn"` deltas for
+/// cleanup at turn advance.
+fn apply_team_pump_and_keywords(
+    clause: &str,
+    controller: PlayerId,
+    self_oid: Option<ObjectId>,
+    ctx: &mut PumpGrantCtx<'_>,
+) {
+    let is_eot = clause.contains("until end of turn");
+    let (marker, skip_self) = if clause.contains("other creatures you control get ") {
+        ("other creatures you control get ", true)
+    } else if clause.contains("creatures you control get ") {
+        ("creatures you control get ", false)
+    } else {
+        ("", false)
+    };
+    if !marker.is_empty()
+        && let Some((dp, dt)) = parse_pt_delta_after(clause, marker)
+    {
+        let team: Vec<ObjectId> = ctx
+            .state
+            .permanents
+            .values()
+            .filter(|p| {
+                p.controller == controller
+                    && p.is_creature
+                    && (!skip_self || Some(p.object_id) != self_oid)
+            })
+            .map(|p| p.object_id)
+            .collect();
+        for cid in team {
+            if let Some(cp) = ctx.state.permanents.get_mut(&cid) {
+                cp.power = cp.power.saturating_add(dp);
+                cp.toughness = cp.toughness.saturating_add(dt);
+                if is_eot {
+                    ctx.eot_pt_deltas.push((cid, dp, dt));
+                }
+            }
+        }
+    }
+    let kw_clause = clause
+        .split("creatures you control have ")
+        .nth(1)
+        .or_else(|| clause.split("creatures you control gain ").nth(1))
+        .or_else(|| {
+            if !marker.is_empty() {
+                clause
+                    .split("and have ")
+                    .nth(1)
+                    .or_else(|| clause.split("and gain ").nth(1))
+            } else {
+                None
+            }
+        });
+    if let Some(kw_text) = kw_clause {
+        let seg = kw_text.split('.').next().unwrap_or(kw_text);
+        let team: Vec<ObjectId> = ctx
+            .state
+            .permanents
+            .values()
+            .filter(|p| {
+                p.controller == controller
+                    && p.is_creature
+                    && (!skip_self || Some(p.object_id) != self_oid)
+            })
+            .map(|p| p.object_id)
+            .collect();
+        for (needle, kw_opt, key_opt, ext_opt) in [
+            ("flying", Some(KeywordAbility::Flying), Some("flying"), None),
+            (
+                "vigilance",
+                Some(KeywordAbility::Vigilance),
+                Some("vigilance"),
+                None,
+            ),
+            (
+                "trample",
+                Some(KeywordAbility::Trample),
+                Some("trample"),
+                None,
+            ),
+            (
+                "lifelink",
+                Some(KeywordAbility::Lifelink),
+                Some("lifelink"),
+                None,
+            ),
+            (
+                "deathtouch",
+                Some(KeywordAbility::Deathtouch),
+                Some("deathtouch"),
+                None,
+            ),
+            (
+                "first strike",
+                Some(KeywordAbility::FirstStrike),
+                Some("firststrike"),
+                None,
+            ),
+            (
+                "double strike",
+                None,
+                Some("doublestrike"),
+                Some(ExtendedCombatKeywords::DOUBLE_STRIKE),
+            ),
+            ("haste", Some(KeywordAbility::Haste), Some("haste"), None),
+            ("menace", Some(KeywordAbility::Menace), Some("menace"), None),
+            ("reach", Some(KeywordAbility::Reach), Some("reach"), None),
+            ("infect", None, Some("infect"), None),
+            (
+                "indestructible",
+                None,
+                Some("indestructible"),
+                Some(ExtendedCombatKeywords::INDESTRUCTIBLE),
+            ),
+            ("hexproof", None, Some("hexproof"), None),
+        ] {
+            if seg.contains(needle) {
+                for &cid in &team {
+                    if let Some(kw) = kw_opt {
+                        let _ = ctx.obj_keywords.entry(cid).or_default().insert(kw);
+                    }
+                    if let Some(key) = key_opt {
+                        let _ = ctx
+                            .obj_keyword_names
+                            .entry(cid)
+                            .or_default()
+                            .insert(key.to_owned());
+                    }
+                    if let Some(ext) = ext_opt {
+                        let entry = ctx
+                            .obj_ext_keywords
+                            .entry(cid)
+                            .or_insert(ExtendedCombatKeywords::NONE);
+                        *entry = entry.union(ext);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Applies CR 613.1b control-changing effects (`gain control of target ...`).
+fn exec_gain_control(
+    clause: &str,
+    controller: PlayerId,
+    target_perm: Option<ObjectId>,
+    state: &mut GameState,
+) {
+    if !clause.contains("gain control of target") {
+        return;
+    }
+    let Some(tid) = target_perm else {
+        return;
+    };
+    let Some(old_ctrl) = state.permanents.get(&tid).map(|p| p.controller) else {
+        return;
+    };
+    if old_ctrl != controller {
+        let old_bf = zone_key(ZoneKind::Battlefield, Some(old_ctrl));
+        if let Some(z) = state.zones.get_mut(&old_bf) {
+            let _ = z.remove(tid);
+        }
+        ensure_zone(state, ZoneKind::Battlefield, Some(controller)).push_top(tid);
+    }
+    if let Some(perm) = state.permanents.get_mut(&tid) {
+        perm.controller = controller;
+        if clause.contains("untap it") || clause.contains("untap that creature") {
+            perm.tapped_state = TapState::Untapped;
+        }
+    }
 }
 
 fn brace_depth_delta(s: &str) -> i32 {
@@ -10054,6 +10328,7 @@ pub fn execute_single_java_test_with_hydration(
     let mut mana_options_snapshots: BTreeMap<String, usize> = BTreeMap::new();
     let mut mana_options_avail: BTreeMap<String, ManaOptionsAvailability> = BTreeMap::new();
     let mut equipment_applied: BTreeMap<ObjectId, (ObjectId, i32, i32)> = BTreeMap::new();
+    let mut eot_pt_deltas: Vec<(ObjectId, i32, i32)> = Vec::new();
     let mut turn_snapshots: Vec<(u32, GameState)> = Vec::new();
     let mut expect_execute_error = false;
     let mut attachment_registry = AttachmentRegistry::new();
@@ -10175,11 +10450,27 @@ pub fn execute_single_java_test_with_hydration(
             | LiveExecIrOp::ActivateManaAbility { turn, player, .. }
             | LiveExecIrOp::CheckPlayableAbility { turn, player, .. } => {
                 let tn = i32::try_from(*turn).unwrap_or(i32::MAX);
+                if tn > current_turn_num && !eot_pt_deltas.is_empty() {
+                    for (oid, dp, dt) in eot_pt_deltas.drain(..) {
+                        if let Some(p) = state.permanents.get_mut(&oid) {
+                            p.power = p.power.saturating_sub(dp);
+                            p.toughness = p.toughness.saturating_sub(dt);
+                        }
+                    }
+                }
                 advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
                 active_player_id = player.to_player_id();
             }
             LiveExecIrOp::SetStopAt { turn, .. } => {
                 let tn = i32::try_from(*turn).unwrap_or(i32::MAX);
+                if tn > current_turn_num && !eot_pt_deltas.is_empty() {
+                    for (oid, dp, dt) in eot_pt_deltas.drain(..) {
+                        if let Some(p) = state.permanents.get_mut(&oid) {
+                            p.power = p.power.saturating_sub(dp);
+                            p.toughness = p.toughness.saturating_sub(dt);
+                        }
+                    }
+                }
                 advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
             }
             _ => {}
@@ -10603,7 +10894,11 @@ pub fn execute_single_java_test_with_hydration(
                                 cleanup_detached_auras(&mut state, &mut aura_hosts);
                             }
                             IrExecutionEvent::Exiled { all: false, .. } => {
-                                if let Some(oid) = target_perm {
+                                let lo_sp = spec.oracle_text.to_ascii_lowercase();
+                                let is_flicker = lo_sp
+                                    .contains("then return it to the battlefield")
+                                    || lo_sp.contains("then return that card to the battlefield");
+                                if !is_flicker && let Some(oid) = target_perm {
                                     move_perm_to_zone(&mut state, oid, ZoneKind::Exile, None);
                                     cleanup_detached_auras(&mut state, &mut aura_hosts);
                                 }
@@ -10820,6 +11115,19 @@ pub fn execute_single_java_test_with_hydration(
                                 );
                                 if let Some(host_id) = host_opt {
                                     let _ = aura_hosts.insert(roid, host_id);
+                                    let aura_or = rspec.oracle_text.to_ascii_lowercase();
+                                    apply_attachment_grants(
+                                        roid,
+                                        host_id,
+                                        &aura_or,
+                                        &mut AttachmentGrantCtx {
+                                            state: &mut state,
+                                            applied: &mut equipment_applied,
+                                            obj_keywords: &mut obj_keywords,
+                                            obj_keyword_names: &mut obj_keyword_names,
+                                            obj_ext_keywords: &mut obj_ext_keywords,
+                                        },
+                                    );
                                 }
                             }
                         }
@@ -10944,110 +11252,6 @@ pub fn execute_single_java_test_with_hydration(
                         && let Some(ps) = state.players.get_mut(&controller)
                     {
                         ps.life = ps.life.saturating_add(gain);
-                    }
-                    if norm_or.contains("creatures you control get +") {
-                        let rest = norm_or
-                            .split("creatures you control get +")
-                            .nth(1)
-                            .unwrap_or("");
-                        let mut parts = rest.split('/');
-                        if let (Some(ps), Some(ts)) = (parts.next(), parts.next()) {
-                            let dp = ps
-                                .chars()
-                                .take_while(char::is_ascii_digit)
-                                .collect::<String>()
-                                .parse::<i32>()
-                                .ok();
-                            let dt = ts
-                                .chars()
-                                .skip_while(|c| *c == '+')
-                                .take_while(char::is_ascii_digit)
-                                .collect::<String>()
-                                .parse::<i32>()
-                                .ok();
-                            if let (Some(dp), Some(dt)) = (dp, dt) {
-                                let team: Vec<ObjectId> = state
-                                    .permanents
-                                    .values()
-                                    .filter(|p| p.controller == controller && p.is_creature)
-                                    .map(|p| p.object_id)
-                                    .collect();
-                                for cid in team {
-                                    if let Some(cp) = state.permanents.get_mut(&cid) {
-                                        cp.power = cp.power.saturating_add(dp);
-                                        cp.toughness = cp.toughness.saturating_add(dt);
-                                    }
-                                    if norm_or.contains("gain trample") {
-                                        let _ = obj_keywords
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert(KeywordAbility::Trample);
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("trample".to_owned());
-                                    }
-                                    if norm_or.contains("and infect")
-                                        || norm_or.contains("gain infect")
-                                    {
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("infect".to_owned());
-                                    }
-                                    if norm_or.contains("gain flying") {
-                                        let _ = obj_keywords
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert(KeywordAbility::Flying);
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("flying".to_owned());
-                                    }
-                                    if norm_or.contains("gain haste") {
-                                        let _ = obj_keywords
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert(KeywordAbility::Haste);
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("haste".to_owned());
-                                    }
-                                    if norm_or.contains("gain vigilance") {
-                                        let _ = obj_keywords
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert(KeywordAbility::Vigilance);
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("vigilance".to_owned());
-                                    }
-                                    if norm_or.contains("gain lifelink") {
-                                        let _ = obj_keywords
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert(KeywordAbility::Lifelink);
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("lifelink".to_owned());
-                                    }
-                                    if norm_or.contains("gain deathtouch") {
-                                        let _ = obj_keywords
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert(KeywordAbility::Deathtouch);
-                                        let _ = obj_keyword_names
-                                            .entry(cid)
-                                            .or_default()
-                                            .insert("deathtouch".to_owned());
-                                    }
-                                }
-                            }
-                        }
                     }
                     if let Some(mill_n) = parse_mill_count(&norm_or) {
                         let lib_id = zone_key(ZoneKind::Library, Some(opp));
@@ -11216,6 +11420,8 @@ pub fn execute_single_java_test_with_hydration(
                         exec_sweepers_clause(&norm_or, hydration, &mut state);
                     }
                     if norm_or.contains("exile target")
+                        && !(norm_or.contains("then return it to the battlefield")
+                            || norm_or.contains("then return that card to the battlefield"))
                         && !receipt
                             .events
                             .iter()
@@ -11279,6 +11485,19 @@ pub fn execute_single_java_test_with_hydration(
                     if norm_or.contains("become the monarch") {
                         monarch = Some(controller);
                     }
+                    apply_team_pump_and_keywords(
+                        &norm_or,
+                        controller,
+                        None,
+                        &mut PumpGrantCtx {
+                            state: &mut state,
+                            eot_pt_deltas: &mut eot_pt_deltas,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                        },
+                    );
+                    exec_gain_control(&norm_or, controller, target_perm, &mut state);
                     if norm_or.contains("search your library for a") {
                         exec_basic_land_search(
                             &norm_or,
@@ -11370,19 +11589,87 @@ pub fn execute_single_java_test_with_hydration(
                             is_creature: spec.is_creature(),
                         },
                     );
-                    // Attach Aura permanents to their chosen host for CR 704.5m SBA.
+                    // Attach Aura permanents to their chosen host for CR 704.5m SBA & CR 303.4 grants.
                     if spec.subtypes.contains("AURA")
                         && let Some(tname) = eff_target_card.as_deref()
                         && let Some(host_id) = find_perm_by_name(&state, opp, tname)
                             .or_else(|| find_perm_by_name(&state, controller, tname))
                     {
                         let _ = aura_hosts.insert(oid, host_id);
+                        let aura_or = spec.oracle_text.to_ascii_lowercase();
+                        apply_attachment_grants(
+                            oid,
+                            host_id,
+                            &aura_or,
+                            &mut AttachmentGrantCtx {
+                                state: &mut state,
+                                applied: &mut equipment_applied,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                            },
+                        );
                     }
                     // Deterministic ETB resolution for hydrated staples.
                     let norm_or = spec.oracle_text.to_ascii_lowercase();
+                    // Clone / Copy ETB (`enters as a copy of ...`).
+                    if norm_or.contains("as a copy of") {
+                        let copy_query = eff_target_card.clone().or_else(|| {
+                            choice_queue
+                                .get(&controller)
+                                .and_then(VecDeque::front)
+                                .cloned()
+                        });
+                        if let Some(raw_copy) = copy_query {
+                            let clean = raw_copy
+                                .split('^')
+                                .next()
+                                .unwrap_or(&raw_copy)
+                                .trim()
+                                .to_ascii_lowercase();
+                            if let Some(src_oid) =
+                                find_perm_by_alias_or_name(&state, Some(controller), &clean)
+                                    .or_else(|| {
+                                        find_perm_by_alias_or_name(&state, Some(opp), &clean)
+                                    })
+                                && src_oid != oid
+                                && let Some((sp_p, sp_t, sp_c)) = state
+                                    .permanents
+                                    .get(&src_oid)
+                                    .map(|p| (p.power, p.toughness, p.is_creature))
+                            {
+                                if let Some(cp) = state.permanents.get_mut(&oid) {
+                                    cp.power = sp_p;
+                                    cp.toughness = sp_t;
+                                    cp.is_creature = sp_c;
+                                }
+                                if let Some(kws) = obj_keywords.get(&src_oid).cloned() {
+                                    let _ = obj_keywords.insert(oid, kws);
+                                }
+                                if let Some(kwn) = obj_keyword_names.get(&src_oid).cloned() {
+                                    let _ = obj_keyword_names.insert(oid, kwn);
+                                }
+                                if let Some(ext) = obj_ext_keywords.get(&src_oid).copied() {
+                                    let _ = obj_ext_keywords.insert(oid, ext);
+                                }
+                            }
+                        }
+                    }
                     if norm_or.contains("become the monarch") {
                         monarch = Some(controller);
                     }
+                    apply_team_pump_and_keywords(
+                        &norm_or,
+                        controller,
+                        Some(oid),
+                        &mut PumpGrantCtx {
+                            state: &mut state,
+                            eot_pt_deltas: &mut eot_pt_deltas,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                        },
+                    );
                     if norm_or.contains("gains flashback") {
                         let gy_id = zone_key(ZoneKind::Graveyard, Some(controller));
                         let granted_oid = eff_target_card
@@ -11647,7 +11934,9 @@ pub fn execute_single_java_test_with_hydration(
                         {
                             move_perm_to_zone(&mut state, toid, ZoneKind::Hand, None);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
+                            revert_orphaned_attachment_bonuses(&mut state, &mut equipment_applied);
                         }
+                        exec_gain_control(etb_scope, controller, etb_target, &mut state);
                         if let Some(dmg) = parse_ping_damage(etb_scope) {
                             if etb_scope.contains("each opponent") {
                                 for &p in &players {
@@ -14251,14 +14540,6 @@ pub fn execute_single_java_test_with_hydration(
                         if attach_equipment_checked(&mut attachment_registry, eq_id, ctx, host_spec)
                             .is_ok()
                         {
-                            // Remove previous P/T grant if re-equipping to another host.
-                            if let Some((prev_host, prev_p, prev_t)) =
-                                equipment_applied.remove(&eq_id)
-                                && let Some(pp) = state.permanents.get_mut(&prev_host)
-                            {
-                                pp.power = pp.power.saturating_sub(prev_p);
-                                pp.toughness = pp.toughness.saturating_sub(prev_t);
-                            }
                             let eq_oracle = state
                                 .permanents
                                 .get(&eq_id)
@@ -14267,41 +14548,18 @@ pub fn execute_single_java_test_with_hydration(
                                 })
                                 .map(|sp| sp.oracle_text.to_ascii_lowercase())
                                 .unwrap_or_default();
-                            let (dp, dt) = parse_equipment_pt_bonus(&eq_oracle);
-                            if (dp != 0 || dt != 0)
-                                && let Some(hp) = state.permanents.get_mut(&host_id)
-                            {
-                                hp.power = hp.power.saturating_add(dp);
-                                hp.toughness = hp.toughness.saturating_add(dt);
-                                let _ = equipment_applied.insert(eq_id, (host_id, dp, dt));
-                            }
-                            let granted = equipment_granted_keywords(&eq_oracle);
-                            if !granted.is_empty() {
-                                let entry = obj_keywords.entry(host_id).or_default();
-                                let names_entry = obj_keyword_names.entry(host_id).or_default();
-                                for kw in granted {
-                                    let _ = entry.insert(kw);
-                                    let kw_name = format!("{kw:?}").to_ascii_lowercase();
-                                    let _ = names_entry.insert(kw_name);
-                                }
-                            }
-                            let extra_granted = equipment_granted_extra_keywords(&eq_oracle);
-                            if !extra_granted.is_empty() {
-                                let names_entry = obj_keyword_names.entry(host_id).or_default();
-                                let ext_entry = obj_ext_keywords
-                                    .entry(host_id)
-                                    .or_insert(ExtendedCombatKeywords::NONE);
-                                for key in extra_granted {
-                                    let _ = names_entry.insert(key.to_owned());
-                                    if key == "doublestrike" {
-                                        *ext_entry =
-                                            ext_entry.union(ExtendedCombatKeywords::DOUBLE_STRIKE);
-                                    } else if key == "indestructible" {
-                                        *ext_entry =
-                                            ext_entry.union(ExtendedCombatKeywords::INDESTRUCTIBLE);
-                                    }
-                                }
-                            }
+                            apply_attachment_grants(
+                                eq_id,
+                                host_id,
+                                &eq_oracle,
+                                &mut AttachmentGrantCtx {
+                                    state: &mut state,
+                                    applied: &mut equipment_applied,
+                                    obj_keywords: &mut obj_keywords,
+                                    obj_keyword_names: &mut obj_keyword_names,
+                                    obj_ext_keywords: &mut obj_ext_keywords,
+                                },
+                            );
                             last_equipment_id = Some(eq_id);
                             let eq_cost: usize = norm_ab
                                 .split("equip {")
