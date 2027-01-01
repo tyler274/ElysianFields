@@ -3801,6 +3801,7 @@ fn apply_oracle_hydration(base: &ResolvedCardSpec, h: &OracleHydration) -> Resol
 }
 
 fn strip_cast_mode_suffix(name: &str) -> &str {
+    let lo = name.to_ascii_lowercase();
     for suffix in [
         " using mutate",
         " using morph",
@@ -3818,7 +3819,7 @@ fn strip_cast_mode_suffix(name: &str) -> &str {
         " using craft",
         " using bestow",
     ] {
-        if let Some(idx) = name.rfind(suffix) {
+        if let Some(idx) = lo.rfind(suffix) {
             return name[..idx].trim();
         }
     }
@@ -4617,6 +4618,288 @@ fn exec_sweepers_clause(
         for oid in victims {
             move_perm_to_zone(state, oid, ZoneKind::Hand, None);
         }
+    }
+}
+
+/// Resolves CR 700.2 `"Choose one"` modal spells by selecting the 1-indexed
+/// branch chosen via `setModeChoice`, falling back to full oracle text.
+fn resolve_modal_oracle(oracle_text: &str, mode_opt: Option<&str>) -> String {
+    let Some(mode_raw) = mode_opt else {
+        return oracle_text.to_owned();
+    };
+    let mode_idx = mode_raw
+        .trim()
+        .trim_start_matches("mode ")
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|n| (1..=10).contains(n));
+    let Some(idx) = mode_idx else {
+        return oracle_text.to_owned();
+    };
+    let lo = oracle_text.to_ascii_lowercase();
+    if lo.contains("choose one or more") {
+        return oracle_text.to_owned();
+    }
+    let Some(pos) = lo.find("choose one") else {
+        return oracle_text.to_owned();
+    };
+    let after = &oracle_text[pos + 10..];
+    let body = after
+        .trim_start()
+        .trim_start_matches("--")
+        .trim_start_matches(['-', ':', '.', ' ']);
+    let mut modes: Vec<&str> = if body.contains('\n') {
+        body.lines()
+            .map(|l| l.trim().trim_start_matches(['*', '-', ' ']).trim())
+            .filter(|l| !l.is_empty())
+            .collect()
+    } else if body.contains(" - ") {
+        body.split(" - ")
+            .map(|s| s.trim().trim_end_matches(';').trim())
+            .filter(|s| !s.is_empty())
+            .collect()
+    } else {
+        body.split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+    if modes.len() < 2 {
+        modes = body
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    modes
+        .get(idx - 1)
+        .map_or_else(|| oracle_text.to_owned(), |&m| m.to_owned())
+}
+
+struct TriggerExecCtx<'a> {
+    next_oid: &'a mut u64,
+    state: &'a mut GameState,
+    obj_names: &'a mut BTreeMap<ObjectId, String>,
+    obj_owners: &'a mut BTreeMap<ObjectId, PlayerId>,
+    obj_is_token: &'a mut BTreeSet<ObjectId>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+}
+
+fn exec_trigger_clause_effects(
+    clause: &str,
+    source_oid: ObjectId,
+    controller: PlayerId,
+    opp: PlayerId,
+    players: &[PlayerId],
+    ctx: &mut TriggerExecCtx<'_>,
+) {
+    if let Some(draw_n) = parse_draw_count(clause) {
+        let lib_id = zone_key(ZoneKind::Library, Some(controller));
+        for _ in 0..draw_n {
+            if let Some(drawn) = ctx
+                .state
+                .zones
+                .get_mut(&lib_id)
+                .and_then(ZoneContents::pop_top)
+            {
+                ensure_zone(ctx.state, ZoneKind::Hand, Some(controller)).push_top(drawn);
+            }
+        }
+    }
+    if let Some(gain) = parse_gain_life(clause)
+        && let Some(ps) = ctx.state.players.get_mut(&controller)
+    {
+        ps.life = ps.life.saturating_add(gain);
+    }
+    if let Some(loss) = parse_lose_life(clause) {
+        if clause.contains("each opponent loses") {
+            for &p in players {
+                if p != controller
+                    && let Some(ps) = ctx.state.players.get_mut(&p)
+                {
+                    ps.life = ps.life.saturating_sub(loss);
+                }
+            }
+        } else if clause.contains("you lose")
+            && let Some(ps) = ctx.state.players.get_mut(&controller)
+        {
+            ps.life = ps.life.saturating_sub(loss);
+        } else if (clause.contains("target opponent loses")
+            || clause.contains("target player loses"))
+            && let Some(ps) = ctx.state.players.get_mut(&opp)
+        {
+            ps.life = ps.life.saturating_sub(loss);
+        }
+    }
+    if let Some(dmg) = parse_ping_damage(clause)
+        && clause.contains("each opponent")
+    {
+        let dmg_i = i32::try_from(dmg).unwrap_or(i32::MAX);
+        for &p in players {
+            if p != controller
+                && let Some(ps) = ctx.state.players.get_mut(&p)
+            {
+                ps.life = ps.life.saturating_sub(dmg_i);
+            }
+        }
+    }
+    let token_specs = parse_token_creations(clause);
+    if !token_specs.is_empty() {
+        spawn_tokens(
+            &token_specs,
+            controller,
+            &mut TokenSpawnCtx {
+                next_oid: ctx.next_oid,
+                state: ctx.state,
+                obj_names: ctx.obj_names,
+                obj_owners: ctx.obj_owners,
+                obj_is_token: ctx.obj_is_token,
+                obj_keywords: ctx.obj_keywords,
+                obj_keyword_names: ctx.obj_keyword_names,
+                obj_ext_keywords: ctx.obj_ext_keywords,
+            },
+        );
+    }
+    let _ = exec_put_counters(clause, controller, None, Some(source_oid), ctx.state);
+}
+
+fn extract_triggered_clause<'a>(norm_oracle: &'a str, marker: &str) -> Option<&'a str> {
+    let idx = norm_oracle.find(marker)?;
+    let rest = &norm_oracle[idx + marker.len()..];
+    let after = rest.split_once(',').map_or(rest, |(_, rhs)| rhs);
+    let end = after.find(['.', '\n']).unwrap_or(after.len());
+    let seg = after[..end].trim();
+    if seg.is_empty()
+        || seg.starts_with("if ")
+        || seg.starts_with("unless ")
+        || seg.starts_with("you may ")
+        || seg.contains("you may ")
+        || seg.contains("unless you")
+        || seg.contains("otherwise")
+    {
+        return None;
+    }
+    Some(seg)
+}
+
+/// Fires CR 503.1 upkeep triggers (`at the beginning of your/each upkeep`).
+fn fire_upkeep_triggers(
+    turn_owners: &[PlayerId],
+    players: &[PlayerId],
+    hydration: &BTreeMap<String, OracleHydration>,
+    ctx: &mut TriggerExecCtx<'_>,
+) {
+    for &turn_owner in turn_owners {
+        let triggers: Vec<(ObjectId, PlayerId, String)> = ctx
+            .state
+            .permanents
+            .values()
+            .filter_map(|p| {
+                let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+                let lo = sp.oracle_text.to_ascii_lowercase();
+                let seg = if p.controller == turn_owner {
+                    extract_triggered_clause(&lo, "at the beginning of your upkeep").or_else(|| {
+                        extract_triggered_clause(&lo, "at the beginning of each upkeep")
+                    })
+                } else {
+                    extract_triggered_clause(&lo, "at the beginning of each upkeep")
+                }?;
+                Some((p.object_id, p.controller, seg.to_owned()))
+            })
+            .collect();
+        for (src_oid, ctrl, clause) in triggers {
+            let opp = default_opponent(players, ctrl);
+            exec_trigger_clause_effects(&clause, src_oid, ctrl, opp, players, ctx);
+        }
+    }
+}
+
+/// Fires ETB watcher triggers (`whenever a/another creature enters ...`).
+fn fire_creature_etb_watcher_triggers(
+    entering_oid: ObjectId,
+    entering_ctrl: PlayerId,
+    players: &[PlayerId],
+    hydration: &BTreeMap<String, OracleHydration>,
+    ctx: &mut TriggerExecCtx<'_>,
+) {
+    let watchers: Vec<(ObjectId, PlayerId, String)> = ctx
+        .state
+        .permanents
+        .values()
+        .filter(|p| p.object_id != entering_oid)
+        .filter_map(|p| {
+            let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+            let lo = sp.oracle_text.to_ascii_lowercase();
+            let seg = if p.controller == entering_ctrl {
+                extract_triggered_clause(&lo, "whenever another creature you control enters")
+                    .or_else(|| {
+                        extract_triggered_clause(&lo, "whenever a creature you control enters")
+                    })
+                    .or_else(|| extract_triggered_clause(&lo, "whenever another creature enters"))
+                    .or_else(|| extract_triggered_clause(&lo, "whenever a creature enters"))
+            } else {
+                extract_triggered_clause(&lo, "whenever another creature enters")
+                    .or_else(|| extract_triggered_clause(&lo, "whenever a creature enters"))
+            }?;
+            Some((p.object_id, p.controller, seg.to_owned()))
+        })
+        .collect();
+    for (src_oid, ctrl, clause) in watchers {
+        let opp = default_opponent(players, ctrl);
+        exec_trigger_clause_effects(&clause, src_oid, ctrl, opp, players, ctx);
+    }
+}
+
+/// Fires self and watcher dies triggers when a creature moves to a graveyard.
+fn fire_dies_triggers(
+    dying_oid: ObjectId,
+    dying_ctrl: PlayerId,
+    dying_name: &str,
+    dying_oracle: &str,
+    players: &[PlayerId],
+    hydration: &BTreeMap<String, OracleHydration>,
+    ctx: &mut TriggerExecCtx<'_>,
+) {
+    let lo_self = dying_oracle.to_ascii_lowercase();
+    let named_marker = format!(
+        "when {} dies",
+        strip_card_tag(dying_name).trim().to_ascii_lowercase()
+    );
+    if let Some(seg) = extract_triggered_clause(&lo_self, "when this creature dies")
+        .or_else(|| extract_triggered_clause(&lo_self, "when {this} dies"))
+        .or_else(|| extract_triggered_clause(&lo_self, &named_marker))
+    {
+        let opp = default_opponent(players, dying_ctrl);
+        exec_trigger_clause_effects(seg, dying_oid, dying_ctrl, opp, players, ctx);
+    }
+    let watchers: Vec<(ObjectId, PlayerId, String)> = ctx
+        .state
+        .permanents
+        .values()
+        .filter(|p| p.object_id != dying_oid)
+        .filter_map(|p| {
+            let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+            let lo = sp.oracle_text.to_ascii_lowercase();
+            let seg = if p.controller == dying_ctrl {
+                extract_triggered_clause(&lo, "whenever another creature you control dies")
+                    .or_else(|| {
+                        extract_triggered_clause(&lo, "whenever a creature you control dies")
+                    })
+                    .or_else(|| extract_triggered_clause(&lo, "whenever another creature dies"))
+                    .or_else(|| extract_triggered_clause(&lo, "whenever a creature dies"))
+            } else {
+                extract_triggered_clause(&lo, "whenever another creature dies")
+                    .or_else(|| extract_triggered_clause(&lo, "whenever a creature dies"))
+            }?;
+            Some((p.object_id, p.controller, seg.to_owned()))
+        })
+        .collect();
+    for (src_oid, ctrl, clause) in watchers {
+        let opp = default_opponent(players, ctrl);
+        exec_trigger_clause_effects(&clause, src_oid, ctrl, opp, players, ctx);
     }
 }
 
@@ -10408,41 +10691,45 @@ pub fn execute_single_java_test_with_hydration(
         if consumed_choice_ops.contains(&op_idx) {
             continue;
         }
-        let advance_turn_to =
-            |tn: i32,
-             current_turn_num: &mut i32,
-             state: &mut GameState,
-             mana_pool: &mut BTreeMap<PlayerId, u32>| {
-                if tn <= *current_turn_num || players.is_empty() {
-                    return;
-                }
-                let prev = *current_turn_num;
-                *current_turn_num = tn;
-                let span = (tn - prev).min(i32::try_from(players.len()).unwrap_or(1));
-                for offset in 1..=span {
-                    let t = prev.saturating_add(offset);
-                    let turn_owner =
-                        players[usize::try_from((t - 1).max(0)).unwrap_or(0) % players.len()];
-                    for perm in state.permanents.values_mut() {
-                        if perm.controller == turn_owner && perm.tapped_state == TapState::Tapped {
-                            let doesnt_untap =
-                                lookup_card_hydrated(perm.card_def_id.as_str(), hydration)
-                                    .is_some_and(|sp| {
-                                        sp.oracle_text
-                                            .to_ascii_lowercase()
-                                            .contains("doesn't untap")
-                                    });
-                            if !doesnt_untap {
-                                perm.tapped_state = TapState::Untapped;
-                            }
+        let advance_turn_to = |tn: i32,
+                               current_turn_num: &mut i32,
+                               state: &mut GameState,
+                               mana_pool: &mut BTreeMap<PlayerId, u32>|
+         -> Vec<PlayerId> {
+            let mut stepped = Vec::new();
+            if tn <= *current_turn_num || players.is_empty() {
+                return stepped;
+            }
+            let prev = *current_turn_num;
+            *current_turn_num = tn;
+            let span = (tn - prev).min(i32::try_from(players.len()).unwrap_or(1));
+            for offset in 1..=span {
+                let t = prev.saturating_add(offset);
+                let turn_owner =
+                    players[usize::try_from((t - 1).max(0)).unwrap_or(0) % players.len()];
+                stepped.push(turn_owner);
+                for perm in state.permanents.values_mut() {
+                    if perm.controller == turn_owner && perm.tapped_state == TapState::Tapped {
+                        let doesnt_untap =
+                            lookup_card_hydrated(perm.card_def_id.as_str(), hydration).is_some_and(
+                                |sp| {
+                                    sp.oracle_text
+                                        .to_ascii_lowercase()
+                                        .contains("doesn't untap")
+                                },
+                            );
+                        if !doesnt_untap {
+                            perm.tapped_state = TapState::Untapped;
                         }
                     }
-                    if let Some(ps) = state.players.get_mut(&turn_owner) {
-                        ps.mana_pool.empty_on_step_end();
-                    }
-                    let _ = mana_pool.insert(turn_owner, 0);
                 }
-            };
+                if let Some(ps) = state.players.get_mut(&turn_owner) {
+                    ps.mana_pool.empty_on_step_end();
+                }
+                let _ = mana_pool.insert(turn_owner, 0);
+            }
+            stepped
+        };
         match op {
             LiveExecIrOp::CastSpell { turn, player, .. }
             | LiveExecIrOp::PlayLand { turn, player, .. }
@@ -10458,7 +10745,25 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                 }
-                advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
+                let stepped =
+                    advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
+                if !stepped.is_empty() {
+                    fire_upkeep_triggers(
+                        &stepped,
+                        &players,
+                        hydration,
+                        &mut TriggerExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                        },
+                    );
+                }
                 active_player_id = player.to_player_id();
             }
             LiveExecIrOp::SetStopAt { turn, .. } => {
@@ -10471,7 +10776,25 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                 }
-                advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
+                let stepped =
+                    advance_turn_to(tn, &mut current_turn_num, &mut state, &mut mana_pool);
+                if !stepped.is_empty() {
+                    fire_upkeep_triggers(
+                        &stepped,
+                        &players,
+                        hydration,
+                        &mut TriggerExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                        },
+                    );
+                }
             }
             _ => {}
         }
@@ -10495,10 +10818,19 @@ pub fn execute_single_java_test_with_hydration(
                         let _ = consumed_choice_ops.insert(look);
                         look += 1;
                     }
+                    Some(LiveExecIrOp::SetModeChoice { player, mode }) => {
+                        mode_queue
+                            .entry(player.to_player_id())
+                            .or_default()
+                            .push_back(mode.clone());
+                        let _ = consumed_choice_ops.insert(look);
+                        look += 1;
+                    }
                     Some(LiveExecIrOp::AddTarget { player, target })
                         if matches!(
                             op,
-                            LiveExecIrOp::ActivateAbility { .. }
+                            LiveExecIrOp::CastSpell { .. }
+                                | LiveExecIrOp::ActivateAbility { .. }
                                 | LiveExecIrOp::ActivateManaAbility { .. }
                         ) =>
                     {
@@ -10729,7 +11061,10 @@ pub fn execute_single_java_test_with_hydration(
                     let _ = h.remove(oid);
                 }
 
-                let is_flashback_cast = card_name.to_ascii_lowercase().contains(" using flashback");
+                let cast_mode_lo = card_name.to_ascii_lowercase();
+                let is_flashback_cast = cast_mode_lo.contains(" using flashback");
+                let is_escape_cast = cast_mode_lo.contains(" using escape");
+                let is_gy_cast = is_flashback_cast || is_escape_cast;
                 let clean_card_name = strip_cast_mode_suffix(card_name).to_owned();
                 if !is_flashback_cast
                     && !spec.is_land()
@@ -10754,7 +11089,7 @@ pub fn execute_single_java_test_with_hydration(
                         hydration,
                     );
                 }
-                let from_hand = if is_flashback_cast {
+                let from_hand = if is_gy_cast {
                     let gy_id = zone_key(ZoneKind::Graveyard, Some(controller));
                     let clean_lo = clean_card_name.to_ascii_lowercase();
                     let found_gy = state.zones.get(&gy_id).and_then(|z| {
@@ -10768,6 +11103,22 @@ pub fn execute_single_java_test_with_hydration(
                         && let Some(gy) = state.zones.get_mut(&gy_id)
                     {
                         let _ = gy.remove(oid);
+                    }
+                    if is_escape_cast {
+                        let or_lo = spec.oracle_text.to_ascii_lowercase();
+                        let ex_n = or_lo
+                            .split("exile ")
+                            .nth(1)
+                            .and_then(|r| r.split_whitespace().next())
+                            .and_then(parse_word_count)
+                            .unwrap_or(0);
+                        for _ in 0..ex_n {
+                            if let Some(fodder) =
+                                state.zones.get_mut(&gy_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Exile, None).push_top(fodder);
+                            }
+                        }
                     }
                     found_gy.or(from_hand)
                 } else {
@@ -10828,9 +11179,19 @@ pub fn execute_single_java_test_with_hydration(
                         || IrTargetRef::Player(u8::try_from(opp.0).unwrap_or(0)),
                         |oid| IrTargetRef::Permanent(oid.0),
                     );
+                    let chosen_mode =
+                        if spec.oracle_text.to_ascii_lowercase().contains("choose one") {
+                            mode_queue
+                                .get_mut(&controller)
+                                .and_then(VecDeque::pop_front)
+                        } else {
+                            None
+                        };
+                    let eff_oracle_text =
+                        resolve_modal_oracle(&spec.oracle_text, chosen_mode.as_deref());
                     let mut ir_added_counters = false;
                     let (_rep, receipt) =
-                        execute_oracle_text_ir(&spec.oracle_text, &mut ir_ctx, ir_target);
+                        execute_oracle_text_ir(&eff_oracle_text, &mut ir_ctx, ir_target);
                     for ev in &receipt.events {
                         match ev {
                             IrExecutionEvent::Damaged { amount, target } => match target {
@@ -10864,7 +11225,48 @@ pub fn execute_single_java_test_with_hydration(
                             }
                             IrExecutionEvent::Destroyed { all: false, .. } => {
                                 if let Some(oid) = target_perm {
+                                    let dying_info = state.permanents.get(&oid).and_then(|p| {
+                                        p.is_creature.then(|| {
+                                            let or_s = lookup_card_hydrated(
+                                                p.card_def_id.as_str(),
+                                                hydration,
+                                            )
+                                            .map(|sp| sp.oracle_text.clone())
+                                            .unwrap_or_default();
+                                            (p.controller, p.card_def_id.as_str().to_owned(), or_s)
+                                        })
+                                    });
+                                    let eff_lo = eff_oracle_text.to_ascii_lowercase();
+                                    if eff_lo.contains("lose life equal to its toughness")
+                                        && let Some(t) = state
+                                            .permanents
+                                            .get(&oid)
+                                            .map(PermanentState::effective_toughness)
+                                        && let Some(ps) = state.players.get_mut(&controller)
+                                    {
+                                        ps.life = ps.life.saturating_sub(t.max(0));
+                                    }
                                     move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                                    if let Some((dc, dn, dor)) = dying_info {
+                                        fire_dies_triggers(
+                                            oid,
+                                            dc,
+                                            &dn,
+                                            &dor,
+                                            &players,
+                                            hydration,
+                                            &mut TriggerExecCtx {
+                                                next_oid: &mut next_oid,
+                                                state: &mut state,
+                                                obj_names: &mut obj_names,
+                                                obj_owners: &mut obj_owners,
+                                                obj_is_token: &mut obj_is_token,
+                                                obj_keywords: &mut obj_keywords,
+                                                obj_keyword_names: &mut obj_keyword_names,
+                                                obj_ext_keywords: &mut obj_ext_keywords,
+                                            },
+                                        );
+                                    }
                                 }
                             }
                             IrExecutionEvent::Destroyed { all: true, .. } => {
@@ -10986,7 +11388,7 @@ pub fn execute_single_java_test_with_hydration(
                             _ => {}
                         }
                     }
-                    let norm_or = spec.oracle_text.to_ascii_lowercase();
+                    let norm_or = eff_oracle_text.to_ascii_lowercase();
                     // Synthesized clean-room spell resolution for high-frequency corpus effects.
                     if norm_or.contains("exile target creature")
                         && norm_or.contains("return")
@@ -11604,6 +12006,24 @@ pub fn execute_single_java_test_with_hydration(
                             &mut AttachmentGrantCtx {
                                 state: &mut state,
                                 applied: &mut equipment_applied,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                            },
+                        );
+                    }
+                    if spec.is_creature() {
+                        fire_creature_etb_watcher_triggers(
+                            oid,
+                            controller,
+                            &players,
+                            hydration,
+                            &mut TriggerExecCtx {
+                                next_oid: &mut next_oid,
+                                state: &mut state,
+                                obj_names: &mut obj_names,
+                                obj_owners: &mut obj_owners,
+                                obj_is_token: &mut obj_is_token,
                                 obj_keywords: &mut obj_keywords,
                                 obj_keyword_names: &mut obj_keyword_names,
                                 obj_ext_keywords: &mut obj_ext_keywords,
@@ -12556,7 +12976,8 @@ pub fn execute_single_java_test_with_hydration(
                             .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                             && (flashback_granted.contains(oid)
                                 || lookup_card_hydrated(card_query, hydration).is_some_and(|sp| {
-                                    sp.oracle_text.to_ascii_lowercase().contains("flashback")
+                                    let lo = sp.oracle_text.to_ascii_lowercase();
+                                    lo.contains("flashback") || lo.contains("escape")
                                 }))
                     })
                 });
