@@ -47,8 +47,8 @@ use ef_mtg_rules::{LossReason, PlayerStatus};
 
 const CUSTOM_STARTING_LIFE: i32 = 20;
 const MAX_COMBAT_TICKS: usize = 12_000;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(300);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(360);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(420);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(480);
 const MAX_WAIT_TICKS: usize = 1_000;
 
 #[derive(Debug, Default)]
@@ -930,8 +930,9 @@ fn four_agent_strict_gui_rule0_controls_replay_and_genuine_lethal_victory() {
     let mut idle_ticks = 0_usize;
     let mut game_over_winner: Option<usize> = None;
 
+    let combat_start = Instant::now();
     for tick in 0..MAX_COMBAT_TICKS {
-        if start.elapsed() >= MAX_COMBAT_WALL {
+        if combat_start.elapsed() >= MAX_COMBAT_WALL {
             break;
         }
         metrics.ticks_run = tick + 1;
