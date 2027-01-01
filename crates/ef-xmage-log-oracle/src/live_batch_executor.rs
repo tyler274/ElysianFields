@@ -4903,6 +4903,141 @@ fn fire_dies_triggers(
     }
 }
 
+/// Fires CR 601.2i cast triggers (`whenever you cast ...`).
+fn fire_cast_triggers(
+    caster: PlayerId,
+    spec: &ResolvedCardSpec,
+    players: &[PlayerId],
+    hydration: &BTreeMap<String, OracleHydration>,
+    ctx: &mut TriggerExecCtx<'_>,
+) {
+    let is_inst_sorc = spec.is_instant_or_sorcery();
+    let is_creature = spec.is_creature();
+    let is_artifact = spec.card_types.contains(&CardType::Artifact);
+    let is_enchantment = spec.card_types.contains(&CardType::Enchantment);
+    let watchers: Vec<(ObjectId, PlayerId, String)> = ctx
+        .state
+        .permanents
+        .values()
+        .filter(|p| p.controller == caster)
+        .filter_map(|p| {
+            let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+            let lo = sp.oracle_text.to_ascii_lowercase();
+            let seg = extract_triggered_clause(&lo, "whenever you cast a spell")
+                .or_else(|| {
+                    (is_inst_sorc)
+                        .then(|| {
+                            extract_triggered_clause(&lo, "whenever you cast an instant or sorcery")
+                        })
+                        .flatten()
+                })
+                .or_else(|| {
+                    (!is_creature)
+                        .then(|| {
+                            extract_triggered_clause(&lo, "whenever you cast a noncreature spell")
+                        })
+                        .flatten()
+                })
+                .or_else(|| {
+                    is_creature
+                        .then(|| {
+                            extract_triggered_clause(&lo, "whenever you cast a creature spell")
+                        })
+                        .flatten()
+                })
+                .or_else(|| {
+                    is_artifact
+                        .then(|| {
+                            extract_triggered_clause(&lo, "whenever you cast an artifact spell")
+                        })
+                        .flatten()
+                })
+                .or_else(|| {
+                    is_enchantment
+                        .then(|| {
+                            extract_triggered_clause(&lo, "whenever you cast an enchantment spell")
+                        })
+                        .flatten()
+                })?;
+            Some((p.object_id, p.controller, seg.to_owned()))
+        })
+        .collect();
+    for (src_oid, ctrl, clause) in watchers {
+        let opp = default_opponent(players, ctrl);
+        exec_trigger_clause_effects(&clause, src_oid, ctrl, opp, players, ctx);
+    }
+}
+
+/// Applies CR 701.12 Fight (`fights target creature` / `fight target creature`):
+/// each creature deals damage equal to its effective power to the other.
+fn exec_fight(
+    clause: &str,
+    controller: PlayerId,
+    opp: PlayerId,
+    target_perm: Option<ObjectId>,
+    raw_target: Option<&str>,
+    state: &mut GameState,
+) {
+    if !(clause.contains("fights target") || clause.contains("fight target")) {
+        return;
+    }
+    let mut ids: Vec<ObjectId> = Vec::new();
+    if let Some(raw) = raw_target
+        && raw.contains('^')
+    {
+        for part in raw.split('^') {
+            let clean = part.trim().to_ascii_lowercase();
+            if let Some(oid) = find_perm_by_alias_or_name(state, Some(controller), &clean)
+                .or_else(|| find_perm_by_alias_or_name(state, Some(opp), &clean))
+                && !ids.contains(&oid)
+            {
+                ids.push(oid);
+            }
+        }
+    }
+    if ids.len() < 2
+        && let Some(t1) = target_perm
+    {
+        let partner = state
+            .permanents
+            .get(&t1)
+            .map(|p| p.controller)
+            .and_then(|t1_ctrl| {
+                let want_ctrl = if t1_ctrl == controller {
+                    opp
+                } else {
+                    controller
+                };
+                state
+                    .permanents
+                    .values()
+                    .find(|p| p.controller == want_ctrl && p.is_creature && p.object_id != t1)
+                    .map(|p| p.object_id)
+            });
+        if let Some(t2) = partner {
+            ids = vec![t1, t2];
+        }
+    }
+    if ids.len() >= 2 {
+        let a = ids[0];
+        let b = ids[1];
+        let (pa, pb) = (
+            state.permanents.get(&a).map_or(0, |p| {
+                u32::try_from(p.effective_power().max(0)).unwrap_or(0)
+            }),
+            state.permanents.get(&b).map_or(0, |p| {
+                u32::try_from(p.effective_power().max(0)).unwrap_or(0)
+            }),
+        );
+        if let Some(perm_a) = state.permanents.get_mut(&a) {
+            perm_a.marked_damage = perm_a.marked_damage.saturating_add(pb);
+        }
+        if let Some(perm_b) = state.permanents.get_mut(&b) {
+            perm_b.marked_damage = perm_b.marked_damage.saturating_add(pa);
+        }
+    }
+}
+
 /// Parses a Planeswalker loyalty cost prefix (`+1:`, `-2:`, `0:`, etc.) per CR 306.
 fn parse_loyalty_delta(norm_ab: &str) -> Option<i32> {
     let (prefix, _rest) = norm_ab.trim().split_once(':')?;
@@ -8169,8 +8304,12 @@ fn parse_method_to_ir(
                 }
                 let player =
                     ExecSeat::parse(&args[0]).ok_or_else(|| "bad_player:addTarget".to_owned())?;
-                let target = resolve_arg_str(&args[1], &string_vars)
-                    .unwrap_or_else(|| args[1].trim().to_owned());
+                let raw_target = args[1].trim();
+                if raw_target.contains("TARGET_SKIP") {
+                    continue;
+                }
+                let target = resolve_arg_str(raw_target, &string_vars)
+                    .unwrap_or_else(|| raw_target.to_owned());
                 let repeat = if args.len() == 3 {
                     parse_simple_int(&args[2]).unwrap_or(1).clamp(1, 16)
                 } else {
@@ -11039,7 +11178,7 @@ pub fn execute_single_java_test_with_hydration(
                 {
                     if let Some(seat) = ExecSeat::parse(&queued) {
                         eff_target_player = Some(seat.to_player_id());
-                    } else {
+                    } else if !queued.contains("TARGET_SKIP") {
                         eff_target_card = Some(queued);
                     }
                 }
@@ -11124,6 +11263,24 @@ pub fn execute_single_java_test_with_hydration(
                 } else {
                     from_hand
                 };
+                if !spec.is_land() {
+                    fire_cast_triggers(
+                        controller,
+                        &spec,
+                        &players,
+                        hydration,
+                        &mut TriggerExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                        },
+                    );
+                }
                 if spec.is_instant_or_sorcery() {
                     let eff_first_target = eff_target_card
                         .as_deref()
@@ -11190,6 +11347,7 @@ pub fn execute_single_java_test_with_hydration(
                     let eff_oracle_text =
                         resolve_modal_oracle(&spec.oracle_text, chosen_mode.as_deref());
                     let mut ir_added_counters = false;
+                    let mut ir_drew_cards = false;
                     let (_rep, receipt) =
                         execute_oracle_text_ir(&eff_oracle_text, &mut ir_ctx, ir_target);
                     for ev in &receipt.events {
@@ -11375,6 +11533,7 @@ pub fn execute_single_java_test_with_hydration(
                                 }
                             }
                             IrExecutionEvent::DrewCards { count } => {
+                                ir_drew_cards = true;
                                 for _ in 0..*count {
                                     let lib_id = zone_key(ZoneKind::Library, Some(controller));
                                     if let Some(drawn) =
@@ -11900,6 +12059,41 @@ pub fn execute_single_java_test_with_hydration(
                         },
                     );
                     exec_gain_control(&norm_or, controller, target_perm, &mut state);
+                    exec_fight(
+                        &norm_or,
+                        controller,
+                        opp,
+                        target_perm,
+                        eff_target_card.as_deref(),
+                        &mut state,
+                    );
+                    if norm_or.contains("each player draws") {
+                        let n = parse_draw_count(&norm_or).unwrap_or(1);
+                        for &p in &players {
+                            if ir_drew_cards && p == controller {
+                                continue;
+                            }
+                            let lib_id = zone_key(ZoneKind::Library, Some(p));
+                            for _ in 0..n {
+                                if let Some(drawn) =
+                                    state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                                {
+                                    ensure_zone(&mut state, ZoneKind::Hand, Some(p))
+                                        .push_top(drawn);
+                                }
+                            }
+                        }
+                    } else if !ir_drew_cards && let Some(draw_n) = parse_draw_count(&norm_or) {
+                        let lib_id = zone_key(ZoneKind::Library, Some(controller));
+                        for _ in 0..draw_n {
+                            if let Some(drawn) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Hand, Some(controller))
+                                    .push_top(drawn);
+                            }
+                        }
+                    }
                     if norm_or.contains("search your library for a") {
                         exec_basic_land_search(
                             &norm_or,
