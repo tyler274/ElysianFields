@@ -903,7 +903,7 @@ fn investigate_discard_hand_dynamic_damage_and_that_much_life() {
         AtomicEffect::LoseLife {
             amount: EffectAmount::EachMatching(s),
             target,
-        } if s == "that much life" && target == "target opponent"
+        } if s == "dynamic life change" && target == "target opponent"
     )));
 }
 
@@ -961,4 +961,59 @@ fn extended_standalone_keywords_and_add_word_mana() {
         e,
         AtomicEffect::AddMana { symbols } if symbols == "{R}"
     )));
+}
+
+#[test]
+fn wave36_reanimation_stax_reveal_and_replacement_patterns() {
+    let reanim = synth(
+        "Sample Reanimation",
+        "Sorcery",
+        "Put target creature card from a graveyard onto the battlefield under your control.",
+    );
+    assert_eq!(reanim.grade, CompilationGrade::Full);
+    assert!(reanim.spell_effects.iter().any(|e| matches!(
+        e,
+        AtomicEffect::ReturnFromGraveyard { destination, .. } if destination == "battlefield"
+    )));
+
+    let stax = [
+        "Each player can't cast more than one spell each turn.",
+        "Each opponent can't draw more than one card each turn.",
+        "You can't lose the game this turn.",
+        "Nonbasic lands are Mountains.",
+        "Each land is a Swamp in addition to its other land types.",
+        "End the turn.",
+        "All creatures able to block target creature this turn do so.",
+        "Reveal the top five cards of your library.",
+    ];
+    for text in stax {
+        let ir = synth("Sample Stax", "Enchantment", text);
+        assert_eq!(ir.grade, CompilationGrade::Full, "failed on {text}");
+    }
+
+    let panharm = synth(
+        "Sample Multiplier",
+        "Artifact",
+        "If an artifact or creature entering the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    assert_eq!(panharm.grade, CompilationGrade::Full);
+    assert!(!panharm.replacements.is_empty());
+}
+
+#[test]
+fn wave36_ability_word_stripping_and_gibberish_still_fallback() {
+    let imprint = synth(
+        "Sample Imprint Artifact",
+        "Artifact",
+        "Imprint - When Sample Imprint Artifact enters, you may exile an instant card from your hand.",
+    );
+    assert_eq!(imprint.triggers.len(), 1);
+    assert_eq!(imprint.triggers[0].event, TriggerEvent::EntersBattlefield);
+
+    let nonsense = synth(
+        "Unknown Test Card",
+        "Artifact",
+        "Quorple the zintabulator twice.",
+    );
+    assert_eq!(nonsense.grade, CompilationGrade::Fallback);
 }
