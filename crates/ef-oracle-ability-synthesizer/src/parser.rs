@@ -64,19 +64,67 @@ pub fn normalize_oracle_text(card_name: &str, oracle_text: &str) -> String {
     if trimmed_name.is_empty() {
         return unified;
     }
-    let mut replaced = if is_bare_keyword_card_name(trimmed_name) {
+    let name_lower = trimmed_name.to_ascii_lowercase();
+    let mut replaced = if is_bare_keyword_card_name(&name_lower) {
         unified
     } else {
-        replace_word_boundary(&unified, trimmed_name, "~")
+        replace_word_boundary_proper(&unified, trimmed_name, "~")
     };
     // Also handle short legendary name before comma (e.g., "Jace, the Mind Sculptor" -> "Jace").
     if let Some((short_name, _)) = trimmed_name.split_once(',') {
         let short_trimmed = short_name.trim();
-        if short_trimmed.len() >= 3 && !is_bare_keyword_card_name(short_trimmed) {
-            replaced = replace_word_boundary(&replaced, short_trimmed, "~");
+        let short_lower = short_trimmed.to_ascii_lowercase();
+        if short_trimmed.len() >= 3 && !is_bare_keyword_card_name(&short_lower) {
+            replaced = replace_word_boundary_proper(&replaced, short_trimmed, "~");
         }
     }
     replaced
+}
+
+/// Replaces word-boundary occurrences of `needle` with `replacement`.
+/// Matches exact case always, and matches ASCII case-insensitively when the
+/// occurrence begins with an uppercase letter (preserving lowercase prose words
+/// such as `"intervention"` inside `"remove an intervention counter from Divine Intervention"`).
+fn replace_word_boundary_proper(haystack: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return haystack.to_owned();
+    }
+    let needle_bytes = needle.as_bytes();
+    let hay_bytes = haystack.as_bytes();
+    if !needle.is_ascii() || needle_bytes.len() > hay_bytes.len() {
+        return replace_word_boundary(haystack, needle, replacement);
+    }
+    let mut out = String::with_capacity(haystack.len());
+    let mut i = 0;
+    while i + needle_bytes.len() <= hay_bytes.len() {
+        let slice = &hay_bytes[i..i + needle_bytes.len()];
+        let exact = slice == needle_bytes;
+        let proper_ci = slice.eq_ignore_ascii_case(needle_bytes) && slice[0].is_ascii_uppercase();
+        if (exact || proper_ci)
+            && haystack.is_char_boundary(i)
+            && haystack.is_char_boundary(i + needle_bytes.len())
+        {
+            let before_ok = haystack[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+            let after_idx = i + needle_bytes.len();
+            let after_ok = haystack[after_idx..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphanumeric());
+            if before_ok && after_ok {
+                out.push_str(replacement);
+                i = after_idx;
+                continue;
+            }
+        }
+        let ch = haystack[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out.push_str(&haystack[i..]);
+    out
 }
 
 fn is_bare_keyword_card_name(name: &str) -> bool {
@@ -117,6 +165,16 @@ fn is_bare_keyword_card_name(name: &str) -> bool {
             | "crew"
             | "equip"
             | "enchant"
+            | "regenerate"
+            | "proliferate"
+            | "investigate"
+            | "scry"
+            | "surveil"
+            | "mill"
+            | "detain"
+            | "goad"
+            | "exert"
+            | "transform"
     )
 }
 
@@ -724,7 +782,16 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
     if !is_trigger {
         return None;
     }
-    let (cond_part, effect_part) = line.split_once(',').unwrap_or((line, ""));
+    let (cond_part, effect_part) = if let Some(pair) = line.split_once(',') {
+        pair
+    } else if let Some(pair) = line.split_once(". ") {
+        pair
+    } else if lower.starts_with("when it deals excess damage this way ") {
+        let split_at = "when it deals excess damage this way ".len();
+        (&line[..split_at], &line[split_at..])
+    } else {
+        (line, "")
+    };
     let cond_lower = cond_part.to_ascii_lowercase();
     let effect_trim = effect_part.trim();
     let effect_lower = effect_trim.to_ascii_lowercase();
@@ -1409,6 +1476,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 });
             }
             if lower.contains("exile target ")
+                || lower.contains("exile another target ")
                 || lower.contains("exile up to ")
                 || lower.contains("exile the top ")
                 || lower.contains("exiles the top ")
@@ -1615,7 +1683,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.contains(", tap target ")
             || lower.contains(", tap up to ")
             || lower.contains("may tap target ")
-            || lower.contains("tap ~ unless")
+            || lower.contains("tap ~")
         {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::Tap,
@@ -1630,6 +1698,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.contains(", untap it")
             || lower.contains(", untap ~")
             || lower.contains("untap that ")
+            || lower.contains("untap ~")
             || lower.contains("may untap ")
         {
             effects.push(AtomicEffect::TapOrUntap {
@@ -1991,7 +2060,9 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("can't win the game")
         || lo.contains("can't lose the game")
         || lo.contains("move ") && lo.contains("counters from")
+        || lo.contains("move ") && lo.contains("counter from")
         || lo.contains("remove ") && lo.contains("counters from")
+        || lo.contains("remove ") && lo.contains("counter from")
         || lo.contains("becomes white")
         || lo.contains("becomes blue")
         || lo.contains("becomes black")
@@ -2025,6 +2096,7 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("assigns combat damage equal to its toughness")
         || lo.contains("enter the battlefield tapped")
         || lo.contains("fights target ")
+        || lo.contains("fight target ")
         || lo.contains("fight each other")
         || lo.contains("gains persist")
         || lo.contains("lose flying")
@@ -2053,6 +2125,7 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("is an artifact creature with power and toughness")
         || lo.contains("loses twice")
         || lo.contains("attacks each combat if able")
+        || lo.contains("attack each combat if able")
         || lo.contains("don't cause abilities to trigger")
         || lo.contains("causes a triggered ability")
         || lo.contains("can't be activated")
@@ -2075,6 +2148,7 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("lose all abilities")
         || lo.contains("doesn't untap during")
         || lo.contains("don't untap during")
+        || lo.contains("base power and toughness") && lo.contains("become")
         || lo.contains("have base power and toughness")
         || lo.contains("has base power and toughness")
         || lo.contains("power is equal to")

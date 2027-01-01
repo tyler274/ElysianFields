@@ -1128,3 +1128,92 @@ fn wave38_self_name_keyword_guard_dual_keywords_and_triggers() {
     let nonsense3 = synth("Gibberish Three", "Instant", "Blargh snoodleflux wibble.");
     assert_eq!(nonsense3.grade, CompilationGrade::Fallback);
 }
+
+#[test]
+fn wave39_proper_self_ref_trigger_punct_and_final_partials() {
+    // Proper-noun self-reference normalizes Title Case while keeping lowercase prose intact.
+    let intervention = synth(
+        "divine intervention",
+        "Enchantment",
+        "At the beginning of your upkeep, remove an intervention counter from Divine Intervention.",
+    );
+    assert_eq!(intervention.grade, CompilationGrade::Full);
+    assert!(
+        intervention.triggers[0]
+            .raw_text
+            .contains("intervention counter from ~"),
+        "raw_text={}",
+        intervention.triggers[0].raw_text
+    );
+
+    // Lowercase keyword / keyword-action card names still refuse self-name replacement.
+    let lifelink_aura = synth(
+        "lifelink",
+        "Enchantment - Aura",
+        "Enchanted creature has lifelink.",
+    );
+    assert_eq!(lifelink_aura.grade, CompilationGrade::Full);
+    assert!(lifelink_aura.keywords.contains(&KeywordAbility::Lifelink));
+
+    let regen = synth("regenerate", "Instant", "Regenerate target creature.");
+    assert_eq!(regen.grade, CompilationGrade::Full);
+    assert!(
+        regen
+            .spell_effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::Regenerate { .. }))
+    );
+
+    // Period-separated trigger clause (no comma after "enters").
+    let edict = synth(
+        "plaguecrafter",
+        "Creature - Human Shaman",
+        "When Plaguecrafter enters. Each player sacrifices a creature or planeswalker. Each player who can't discards a card.",
+    );
+    assert_eq!(edict.grade, CompilationGrade::Full);
+    assert!(
+        edict.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::SacrificePermanent { .. }))
+    );
+
+    // Comma-less excess-damage follow-up trigger.
+    let excess = synth(
+        "sample inferno",
+        "Instant",
+        "When it deals excess damage this way destroy target artifact or enchantment.",
+    );
+    assert_eq!(excess.grade, CompilationGrade::Full);
+    assert!(
+        excess.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::DestroyTarget { .. }))
+    );
+
+    // "exile another target" emits ExileTarget.
+    let drift = synth(
+        "sample drift",
+        "Enchantment",
+        "Whenever you cycle a card, you may exile another target creature.",
+    );
+    assert_eq!(drift.grade, CompilationGrade::Full);
+    assert!(
+        drift.triggers[0]
+            .effects
+            .iter()
+            .any(|e| matches!(e, AtomicEffect::ExileTarget { .. }))
+    );
+
+    // Truncated trailing trigger stays Partial (never greenwashed), gibberish stays Fallback.
+    let truncated = synth(
+        "sample truncated",
+        "Creature",
+        "At the beginning of that turn's end step,",
+    );
+    assert_eq!(truncated.grade, CompilationGrade::Partial);
+
+    let nonsense4 = synth("Gibberish Four", "Sorcery", "Snarfle quarkulate zizzle.");
+    assert_eq!(nonsense4.grade, CompilationGrade::Fallback);
+}

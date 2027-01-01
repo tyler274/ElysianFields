@@ -2563,15 +2563,20 @@ fn merge_resolved_backfill(existing: &mut ResolvedCardSpec, fallback: ResolvedCa
 }
 
 fn parse_ping_damage(norm_ab: &str) -> Option<u32> {
-    let idx = norm_ab.find("deals ")?;
-    let rest = &norm_ab[idx + 6..];
-    let num_str = rest.split_whitespace().next()?;
-    let amt = num_str.parse::<u32>().ok()?;
-    if rest.contains("damage") && amt > 0 {
-        Some(amt)
-    } else {
-        None
+    for (idx, _) in norm_ab.match_indices("deals ") {
+        let rest = &norm_ab[idx + 6..];
+        let seg = rest.split(['.', '\n']).next().unwrap_or(rest);
+        let Some(num_str) = seg.split_whitespace().next() else {
+            continue;
+        };
+        if let Some(amt) = parse_word_count(num_str).and_then(|v| u32::try_from(v).ok())
+            && amt > 0
+            && seg.contains("damage")
+        {
+            return Some(amt);
+        }
     }
+    None
 }
 
 struct TokenSpec {
@@ -2932,45 +2937,73 @@ fn parse_word_count(tok: &str) -> Option<usize> {
 }
 
 fn parse_gain_life(norm_oracle: &str) -> Option<i32> {
-    let idx = norm_oracle.find("gain ")?;
-    let rest = &norm_oracle[idx + 5..];
-    let num = rest.split_whitespace().next()?;
-    let amt = num.parse::<i32>().ok()?;
-    if rest.contains("life") && amt > 0 {
-        Some(amt)
-    } else {
-        None
+    for (idx, _) in norm_oracle.match_indices("gain ") {
+        let rest = &norm_oracle[idx + 5..];
+        let seg = rest.split(['.', '\n']).next().unwrap_or(rest);
+        let Some(num) = seg.split_whitespace().next() else {
+            continue;
+        };
+        if let Some(amt) = parse_word_count(num).and_then(|v| i32::try_from(v).ok())
+            && amt > 0
+            && seg.contains("life")
+        {
+            return Some(amt);
+        }
     }
+    None
 }
 
 fn parse_lose_life(norm_oracle: &str) -> Option<i32> {
-    let rest = norm_oracle
-        .find("loses ")
-        .map(|i| &norm_oracle[i + 6..])
-        .or_else(|| norm_oracle.find("lose ").map(|i| &norm_oracle[i + 5..]))?;
-    let num = rest.split_whitespace().next()?;
-    let amt = num.parse::<i32>().ok()?;
-    if rest.contains("life") && amt > 0 {
-        Some(amt)
-    } else {
-        None
+    for marker in ["loses ", "lose "] {
+        for (idx, _) in norm_oracle.match_indices(marker) {
+            let rest = &norm_oracle[idx + marker.len()..];
+            let seg = rest.split(['.', '\n']).next().unwrap_or(rest);
+            let Some(num) = seg.split_whitespace().next() else {
+                continue;
+            };
+            if let Some(amt) = parse_word_count(num).and_then(|v| i32::try_from(v).ok())
+                && amt > 0
+                && seg.contains("life")
+            {
+                return Some(amt);
+            }
+        }
     }
+    None
 }
 
 fn parse_draw_count(norm_oracle: &str) -> Option<usize> {
-    let idx = norm_oracle.find("draw ")?;
-    let rest = &norm_oracle[idx + 5..];
-    let tok = rest.split_whitespace().next()?;
-    let n = parse_word_count(tok)?;
-    if rest.contains("card") { Some(n) } else { None }
+    for (idx, _) in norm_oracle.match_indices("draw ") {
+        let rest = &norm_oracle[idx + 5..];
+        let seg = rest.split(['.', '\n']).next().unwrap_or(rest);
+        let Some(tok) = seg.split_whitespace().next() else {
+            continue;
+        };
+        if let Some(n) = parse_word_count(tok)
+            && seg.contains("card")
+        {
+            return Some(n);
+        }
+    }
+    None
 }
 
 fn parse_mill_count(norm_oracle: &str) -> Option<usize> {
-    let idx = norm_oracle.find("mills ")?;
-    let rest = &norm_oracle[idx + 6..];
-    let tok = rest.split_whitespace().next()?;
-    let n = parse_word_count(tok)?;
-    if rest.contains("card") { Some(n) } else { None }
+    for marker in ["mills ", "mill "] {
+        for (idx, _) in norm_oracle.match_indices(marker) {
+            let rest = &norm_oracle[idx + marker.len()..];
+            let seg = rest.split(['.', '\n']).next().unwrap_or(rest);
+            let Some(tok) = seg.split_whitespace().next() else {
+                continue;
+            };
+            if let Some(n) = parse_word_count(tok)
+                && seg.contains("card")
+            {
+                return Some(n);
+            }
+        }
+    }
+    None
 }
 
 /// Enforces CR 704.5m: any Aura attached to a permanent that left the battlefield
@@ -3042,72 +3075,101 @@ fn run_ai_main_phase(
             );
         }
     }
-    let avail_mana: u32 = mana_pool.get(&pid).copied().unwrap_or(0).saturating_add(
-        state
-            .permanents
-            .values()
-            .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
-            .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
-            .sum(),
-    );
     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
-    let found_creature = state.zones.get(&hand_id).and_then(|z| {
-        z.objects().iter().copied().find(|oid| {
-            obj_names.get(oid).is_some_and(|nm| {
-                lookup_card_hydrated(nm, hydration)
-                    .is_some_and(|s| s.is_creature() && s.mana_value <= avail_mana)
-            })
-        })
-    });
-    if let Some(cid) = found_creature {
-        let cname = obj_names.get(&cid).cloned().unwrap_or_default();
-        if let Some(spec) = lookup_card_hydrated(&cname, hydration) {
-            let mut paid = 0u32;
-            let tap_ids: Vec<ObjectId> = state
+    let mut casts = 0usize;
+    while casts < 8 {
+        let avail_mana: u32 = mana_pool.get(&pid).copied().unwrap_or(0).saturating_add(
+            state
                 .permanents
                 .values()
-                .filter(|p| {
-                    p.controller == pid
-                        && p.tapped_state == TapState::Untapped
-                        && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+                .filter(|p| p.controller == pid && p.tapped_state == TapState::Untapped)
+                .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
+                .sum(),
+        );
+        let found_creature = state.zones.get(&hand_id).and_then(|z| {
+            z.objects()
+                .iter()
+                .copied()
+                .filter_map(|oid| {
+                    let nm = obj_names.get(&oid)?;
+                    let s = lookup_card_hydrated(nm, hydration)?;
+                    if !s.is_creature() {
+                        return None;
+                    }
+                    let red = static_spell_cost_reduction(pid, &s, state, hydration);
+                    let eff_mv = s.mana_value.saturating_sub(red);
+                    (eff_mv <= avail_mana).then_some((eff_mv, oid))
                 })
-                .map(|p| p.object_id)
-                .collect();
-            for tid in tap_ids {
-                if paid >= spec.mana_value {
-                    break;
-                }
-                let prod = state.permanents.get(&tid).map_or(0, |p| {
-                    hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                .max_by_key(|(mv, oid)| (*mv, std::cmp::Reverse(oid.0)))
+                .map(|(eff_mv, oid)| (oid, eff_mv))
+        });
+        let Some((cid, eff_mv)) = found_creature else {
+            break;
+        };
+        let cname = obj_names.get(&cid).cloned().unwrap_or_default();
+        let Some(spec) = lookup_card_hydrated(&cname, hydration) else {
+            break;
+        };
+        let mut paid = 0u32;
+        let mut tap_ids: Vec<(u8, ObjectId)> = state
+            .permanents
+            .values()
+            .filter(|p| {
+                p.controller == pid
+                    && p.tapped_state == TapState::Untapped
+                    && hydrated_mana_produced(p.card_def_id.as_str(), hydration) > 0
+            })
+            .map(|p| {
+                let matches_color = [
+                    Color::White,
+                    Color::Blue,
+                    Color::Black,
+                    Color::Red,
+                    Color::Green,
+                ]
+                .into_iter()
+                .any(|c| {
+                    spec.color_identity.contains(c) && source_can_produce_color(p, c, hydration)
                 });
-                if let Some(p) = state.permanents.get_mut(&tid) {
-                    paid = paid.saturating_add(prod);
-                    p.tapped_state = TapState::Tapped;
-                }
+                (u8::from(!matches_color), p.object_id)
+            })
+            .collect();
+        tap_ids.sort_by_key(|(rank, oid)| (*rank, oid.0));
+        for (_, tid) in tap_ids {
+            if paid >= eff_mv {
+                break;
             }
-            if let Some(h) = state.zones.get_mut(&hand_id) {
-                let _ = h.remove(cid);
+            let prod = state.permanents.get(&tid).map_or(0, |p| {
+                hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+            });
+            if let Some(p) = state.permanents.get_mut(&tid) {
+                paid = paid.saturating_add(prod);
+                p.tapped_state = TapState::Tapped;
             }
-            ensure_zone(state, ZoneKind::Battlefield, Some(pid)).push_top(cid);
-            let _ = obj_keywords.insert(cid, spec.keywords.iter().copied().collect());
-            let _ = obj_keyword_names.insert(cid, spec.keyword_names.clone());
-            let _ = obj_ext_keywords.insert(cid, spec.ext_keywords);
-            let _ = state.permanents.insert(
-                cid,
-                PermanentState {
-                    object_id: cid,
-                    card_def_id: CardDefId::new(cname),
-                    controller: pid,
-                    owner: pid,
-                    tapped_state: TapState::Untapped,
-                    counters: BTreeMap::new(),
-                    power: spec.power,
-                    toughness: spec.toughness,
-                    marked_damage: 0,
-                    is_creature: true,
-                },
-            );
         }
+        if let Some(h) = state.zones.get_mut(&hand_id) {
+            let _ = h.remove(cid);
+        }
+        ensure_zone(state, ZoneKind::Battlefield, Some(pid)).push_top(cid);
+        let _ = obj_keywords.insert(cid, spec.keywords.iter().copied().collect());
+        let _ = obj_keyword_names.insert(cid, spec.keyword_names.clone());
+        let _ = obj_ext_keywords.insert(cid, spec.ext_keywords);
+        let _ = state.permanents.insert(
+            cid,
+            PermanentState {
+                object_id: cid,
+                card_def_id: CardDefId::new(cname),
+                controller: pid,
+                owner: pid,
+                tapped_state: TapState::Untapped,
+                counters: BTreeMap::new(),
+                power: spec.power,
+                toughness: spec.toughness,
+                marked_damage: 0,
+                is_creature: true,
+            },
+        );
+        casts += 1;
     }
 }
 
@@ -5058,6 +5120,23 @@ fn static_spell_cost_reduction(
     let is_artifact = spec.card_types.contains(&CardType::Artifact);
     let is_enchantment = spec.card_types.contains(&CardType::Enchantment);
     let mut total = 0u32;
+    // CR 702.41: Affinity for artifacts reduces generic cost by controlled artifacts.
+    if spec
+        .oracle_text
+        .to_ascii_lowercase()
+        .contains("affinity for artifacts")
+    {
+        let art_count = state
+            .permanents
+            .values()
+            .filter(|p| {
+                p.controller == controller
+                    && lookup_card_hydrated(p.card_def_id.as_str(), hydration)
+                        .is_some_and(|sp| sp.card_types.contains(&CardType::Artifact))
+            })
+            .count();
+        total = total.saturating_add(u32::try_from(art_count).unwrap_or(u32::MAX));
+    }
     for p in state.permanents.values() {
         if p.controller != controller {
             continue;
