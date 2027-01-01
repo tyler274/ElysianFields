@@ -2056,7 +2056,10 @@ fn eval_etb_tapped(
             return !has_match;
         }
     }
-    if norm.contains("unless you pay 2 life") {
+    if norm.contains("unless you pay 2 life")
+        || (norm.contains("you may pay 2 life")
+            && (norm.contains("enters tapped") || norm.contains("enters the battlefield tapped")))
+    {
         let wants_pay = choice_queue
             .get(&controller)
             .and_then(VecDeque::front)
@@ -2357,9 +2360,20 @@ fn merge_leading_oracle_keywords(
     keyword_names: &mut BTreeSet<String>,
     ext_keywords: &mut ExtendedCombatKeywords,
 ) {
-    let first = oracle_text.split('.').next().unwrap_or(oracle_text);
-    for raw_tok in first.split(',') {
-        let tok = raw_tok.trim().to_ascii_lowercase();
+    for raw_tok in oracle_text.split(['.', ',', '\n']) {
+        let trimmed = raw_tok.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let tok = trimmed
+            .split('(')
+            .next()
+            .unwrap_or(trimmed)
+            .trim()
+            .to_ascii_lowercase();
+        if tok.is_empty() {
+            continue;
+        }
         let (kw_opt, key_opt, ext_opt) = match tok.as_str() {
             "flying" => (Some(KeywordAbility::Flying), Some("flying"), None),
             "reach" => (Some(KeywordAbility::Reach), Some("reach"), None),
@@ -2384,7 +2398,7 @@ fn merge_leading_oracle_keywords(
             "hexproof" => (None, Some("hexproof"), None),
             "shroud" => (None, Some("shroud"), None),
             "flash" => (None, Some("flash"), None),
-            _ => (None, None, None),
+            _ => break,
         };
         if let Some(kw) = kw_opt
             && !keywords.contains(&kw)
@@ -3738,6 +3752,12 @@ fn apply_oracle_hydration(base: &ResolvedCardSpec, h: &OracleHydration) -> Resol
     if !h.oracle_text.trim().is_empty() {
         out.oracle_text = h.oracle_text.clone();
         out.enters_tapped = is_unconditional_etb_tapped(out.is_land(), &out.oracle_text);
+        merge_leading_oracle_keywords(
+            &out.oracle_text,
+            &mut out.keywords,
+            &mut out.keyword_names,
+            &mut out.ext_keywords,
+        );
         if out.mana_produced == 0 {
             let norm = out.oracle_text.to_ascii_lowercase();
             let (amt, cols) = infer_oracle_mana_production(&norm);
@@ -4106,30 +4126,40 @@ struct LandSearchCtx<'a> {
 }
 
 /// Parses `"search your library for a ... land"` and moves one matching basic
-/// land from library to battlefield (tapped if `"tapped"`) or hand.
+/// or subtype-typed land (including `"Plains or Island"` dual/shock/triome lands)
+/// from library to battlefield (tapped if `"tapped"`) or hand.
 fn exec_basic_land_search(clause: &str, controller: PlayerId, ctx: &mut LandSearchCtx<'_>) {
+    let land_types: Vec<(&str, &str)> = [
+        ("plains", "PLAINS"),
+        ("island", "ISLAND"),
+        ("swamp", "SWAMP"),
+        ("mountain", "MOUNTAIN"),
+        ("forest", "FOREST"),
+    ]
+    .into_iter()
+    .filter(|(word, _)| clause.contains(word))
+    .collect();
+    let only_basic = clause.contains("basic land") || clause.contains("basic ");
     if !clause.contains("search your library for a")
-        || !(clause.contains("basic land")
-            || clause.contains("plains")
-            || clause.contains("island")
-            || clause.contains("swamp")
-            || clause.contains("mountain")
-            || clause.contains("forest"))
+        || (!clause.contains("basic land") && land_types.is_empty())
     {
         return;
     }
-    let want_specific = ["plains", "island", "swamp", "mountain", "forest"]
-        .into_iter()
-        .find(|&b| clause.contains(b));
     let lib_id = zone_key(ZoneKind::Library, Some(controller));
     let found = ctx.state.zones.get(&lib_id).and_then(|z| {
         z.objects().iter().copied().find(|oid| {
             ctx.obj_names.get(oid).is_some_and(|nm| {
                 let lo = strip_card_tag(nm).trim().to_ascii_lowercase();
-                if let Some(sp) = want_specific {
-                    lo == sp || lo == format!("snow-covered {sp}")
-                } else {
+                if land_types.is_empty() {
                     is_basic_land_name(&lo)
+                } else {
+                    land_types.iter().any(|(word, sub)| {
+                        lo == *word
+                            || lo == format!("snow-covered {word}")
+                            || (!only_basic
+                                && lookup_card_hydrated(nm, ctx.hydration)
+                                    .is_some_and(|s| s.subtypes.contains(*sub)))
+                    })
                 }
             })
         })
@@ -4174,6 +4204,154 @@ fn exec_basic_land_search(clause: &str, controller: PlayerId, ctx: &mut LandSear
                 toughness: 0,
                 marked_damage: 0,
                 is_creature: false,
+            },
+        );
+    }
+}
+
+struct EdictAndGyCtx<'a> {
+    state: &'a mut GameState,
+    obj_names: &'a BTreeMap<ObjectId, String>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+    hydration: &'a BTreeMap<String, OracleHydration>,
+}
+
+fn sacrifice_one_creature_for_player(
+    player: PlayerId,
+    state: &mut GameState,
+    chosen_name: Option<&str>,
+) -> bool {
+    let target = chosen_name
+        .and_then(|nm| find_perm_by_alias_or_name(state, Some(player), nm))
+        .filter(|oid| state.permanents.get(oid).is_some_and(|p| p.is_creature))
+        .or_else(|| {
+            state
+                .permanents
+                .values()
+                .filter(|p| p.controller == player && p.is_creature)
+                .map(|p| p.object_id)
+                .min_by_key(|id| id.0)
+        });
+    if let Some(oid) = target {
+        move_perm_to_zone(state, oid, ZoneKind::Graveyard, None);
+        return true;
+    }
+    false
+}
+
+/// Applies CR 701.17 creature edicts and single-target graveyard-to-hand /
+/// graveyard-to-battlefield return clauses.
+fn exec_edict_and_gy_return(
+    clause: &str,
+    controller: PlayerId,
+    opp: PlayerId,
+    players: &[PlayerId],
+    target_card: Option<&str>,
+    ctx: &mut EdictAndGyCtx<'_>,
+) {
+    if clause.contains("each player sacrifices a creature") {
+        for &p in players {
+            let _ = sacrifice_one_creature_for_player(p, ctx.state, None);
+        }
+    } else if clause.contains("each opponent sacrifices a creature") {
+        for &p in players {
+            if p != controller {
+                let _ = sacrifice_one_creature_for_player(p, ctx.state, None);
+            }
+        }
+    } else if clause.contains("target opponent sacrifices a creature")
+        || clause.contains("target player sacrifices a creature")
+    {
+        let _ = sacrifice_one_creature_for_player(opp, ctx.state, None);
+    }
+
+    let is_action = clause.contains("return ") || clause.contains("put ");
+    let to_hand = is_action
+        && (clause.contains("from your graveyard to your hand")
+            || (clause.contains("from a graveyard") && clause.contains("to your hand")));
+    let to_bf = is_action
+        && (clause.contains("from your graveyard onto the battlefield")
+            || (clause.contains("from a graveyard") && clause.contains("onto the battlefield")));
+    if !to_hand && !to_bf {
+        return;
+    }
+    let clean_target = target_card.map(|raw| {
+        strip_card_tag(raw.split('^').next().unwrap_or(raw))
+            .trim()
+            .to_ascii_lowercase()
+    });
+    let want_creature = clause.contains("creature card");
+    let gy_owners: Vec<PlayerId> = if clause.contains("from a graveyard") {
+        vec![controller, opp]
+    } else {
+        vec![controller]
+    };
+    let mut found: Option<(PlayerId, ObjectId, String)> = None;
+    for owner in gy_owners {
+        let gy_id = zone_key(ZoneKind::Graveyard, Some(owner));
+        let hit = ctx.state.zones.get(&gy_id).and_then(|z| {
+            z.objects().iter().rev().copied().find_map(|oid| {
+                let nm = ctx.obj_names.get(&oid)?;
+                let lo = strip_card_tag(nm).trim().to_ascii_lowercase();
+                let matches = if let Some(ref want) = clean_target {
+                    lo == *want
+                } else if want_creature {
+                    lookup_card_hydrated(nm, ctx.hydration).is_some_and(|s| s.is_creature())
+                } else {
+                    true
+                };
+                matches.then(|| (owner, oid, nm.clone()))
+            })
+        });
+        if hit.is_some() {
+            found = hit;
+            break;
+        }
+    }
+    let Some((src_owner, gy_oid, card_name)) = found else {
+        return;
+    };
+    let gy_id = zone_key(ZoneKind::Graveyard, Some(src_owner));
+    if let Some(gy) = ctx.state.zones.get_mut(&gy_id) {
+        let _ = gy.remove(gy_oid);
+    }
+    if to_hand {
+        ensure_zone(ctx.state, ZoneKind::Hand, Some(controller)).push_top(gy_oid);
+    } else {
+        let sp = lookup_card_hydrated(&card_name, ctx.hydration);
+        let (power, toughness, is_creature) = match sp.as_deref() {
+            Some(s) => (s.power, s.toughness, s.is_creature()),
+            None => (0, 0, false),
+        };
+        if let Some(s) = sp {
+            let _ = ctx
+                .obj_keywords
+                .insert(gy_oid, s.keywords.iter().copied().collect());
+            let _ = ctx
+                .obj_keyword_names
+                .insert(gy_oid, s.keyword_names.clone());
+            let _ = ctx.obj_ext_keywords.insert(gy_oid, s.ext_keywords);
+        }
+        ensure_zone(ctx.state, ZoneKind::Battlefield, Some(controller)).push_top(gy_oid);
+        let _ = ctx.state.permanents.insert(
+            gy_oid,
+            PermanentState {
+                object_id: gy_oid,
+                card_def_id: CardDefId::new(&card_name),
+                controller,
+                owner: src_owner,
+                tapped_state: if clause.contains("tapped") {
+                    TapState::Tapped
+                } else {
+                    TapState::Untapped
+                },
+                counters: BTreeMap::new(),
+                power,
+                toughness,
+                marked_damage: 0,
+                is_creature,
             },
         );
     }
@@ -7544,6 +7722,33 @@ fn parse_method_to_ir(
                 }
                 n => return Err(format!("bad_arity:checkExileCount/{n}")),
             },
+            "checkLibraryCount" => match args.len() {
+                5 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkLibraryCount".to_owned())?;
+                    let expected = eval_int_expr(&args[4], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkLibraryCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertLibraryCount {
+                        player,
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                6 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkLibraryCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[4], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkLibraryCount".to_owned())?;
+                    let expected = eval_int_expr(&args[5], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkLibraryCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertLibraryCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:checkLibraryCount/{n}")),
+            },
             "assertLibraryCount" => match args.len() {
                 2 => {
                     let player = ExecSeat::parse(&args[0])
@@ -10877,6 +11082,35 @@ pub fn execute_single_java_test_with_hydration(
                     if norm_or.contains("become the monarch") {
                         monarch = Some(controller);
                     }
+                    if norm_or.contains("search your library for a") {
+                        exec_basic_land_search(
+                            &norm_or,
+                            controller,
+                            &mut LandSearchCtx {
+                                state: &mut state,
+                                obj_names: &obj_names,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                                hydration,
+                            },
+                        );
+                    }
+                    exec_edict_and_gy_return(
+                        &norm_or,
+                        controller,
+                        opp,
+                        &players,
+                        eff_target_card.as_deref(),
+                        &mut EdictAndGyCtx {
+                            state: &mut state,
+                            obj_names: &obj_names,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            hydration,
+                        },
+                    );
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
                     cleanup_detached_auras(&mut state, &mut aura_hosts);
@@ -11061,6 +11295,21 @@ pub fn execute_single_java_test_with_hydration(
                                 },
                             );
                         }
+                        exec_edict_and_gy_return(
+                            etb_scope,
+                            controller,
+                            opp,
+                            &players,
+                            eff_target_card.as_deref(),
+                            &mut EdictAndGyCtx {
+                                state: &mut state,
+                                obj_names: &obj_names,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                                hydration,
+                            },
+                        );
                         if let Some(loss) = parse_lose_life(&norm_or) {
                             if norm_or.contains("each opponent loses") {
                                 for &p in &players {
@@ -11505,10 +11754,11 @@ pub fn execute_single_java_test_with_hydration(
                             .as_deref()
                             .map(|s| s.oracle_text.to_ascii_lowercase())
                             .unwrap_or_default();
-                        let h_mana = prod > 0
-                            || oracle_lo.contains("add ")
-                            || def_lo == "treasure"
-                            || def_lo == "gold";
+                        let is_sac_token = def_lo == "treasure"
+                            || def_lo == "treasure token"
+                            || def_lo == "gold"
+                            || def_lo == "gold token";
+                        let h_mana = prod > 0 || oracle_lo.contains("add ") || is_sac_token;
                         let alias_hit = mana_alias.is_some_and(|al| {
                             let base_al = al.split('.').next().unwrap_or(al);
                             p.card_def_id
@@ -11516,7 +11766,6 @@ pub fn execute_single_java_test_with_hydration(
                                 .to_ascii_lowercase()
                                 .contains(base_al)
                         });
-                        let is_sac_token = def_lo == "treasure" || def_lo == "gold";
                         let matched = alias_hit
                             || def_lo == norm
                             || (!prefix_name.is_empty() && def_lo == prefix_name)
@@ -11554,11 +11803,7 @@ pub fn execute_single_java_test_with_hydration(
                                 3
                             }
                         } else if let Some(rc) = requested_color {
-                            if sp.as_deref().is_some_and(|s| {
-                                s.produced_colors.contains(&rc)
-                                    || oracle_lo.contains("any color")
-                                    || oracle_lo.contains("any type")
-                            }) {
+                            if is_sac_token || source_can_produce_color(p, rc, hydration) {
                                 1
                             } else {
                                 3
@@ -15299,6 +15544,7 @@ pub fn execute_single_java_test_with_hydration(
                                     || eff_t.contains("destroy target")
                                     || eff_t.contains("exile target")
                                     || eff_t.contains("to its owner's hand")
+                                    || eff_t.contains("search your library for a")
                                     || !parse_activated_token_creations(clause).is_empty()
                                     || eff_t.contains("+1/+1 counter");
                                 if modeled {
@@ -15331,6 +15577,28 @@ pub fn execute_single_java_test_with_hydration(
                             &mut mana_pool,
                             hydration,
                         );
+                    }
+                    if cost_str.contains("pay 1 life")
+                        && let Some(ps) = state.players.get_mut(&pid)
+                    {
+                        ps.life = ps.life.saturating_sub(1);
+                    } else if cost_str.contains("pay 2 life")
+                        && let Some(ps) = state.players.get_mut(&pid)
+                    {
+                        ps.life = ps.life.saturating_sub(2);
+                    }
+                    if cost_str.contains("sacrifice ")
+                        && let Some(src_nm) = state.permanents.get(&src_oid).map(|p| {
+                            strip_card_tag(p.card_def_id.as_str())
+                                .trim()
+                                .to_ascii_lowercase()
+                        })
+                        && (cost_str.contains("sacrifice {this}")
+                            || cost_str.contains("sacrifice this ")
+                            || (!src_nm.is_empty()
+                                && cost_str.contains(&format!("sacrifice {src_nm}"))))
+                    {
+                        move_perm_to_zone(&mut state, src_oid, ZoneKind::Graveyard, None);
                     }
                     let opp = target_player
                         .map(ExecSeat::to_player_id)
@@ -15420,6 +15688,20 @@ pub fn execute_single_java_test_with_hydration(
                                 obj_keywords: &mut obj_keywords,
                                 obj_keyword_names: &mut obj_keyword_names,
                                 obj_ext_keywords: &mut obj_ext_keywords,
+                            },
+                        );
+                    }
+                    if eff_str.contains("search your library for a") {
+                        exec_basic_land_search(
+                            &eff_str,
+                            pid,
+                            &mut LandSearchCtx {
+                                state: &mut state,
+                                obj_names: &obj_names,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                                hydration,
                             },
                         );
                     }
