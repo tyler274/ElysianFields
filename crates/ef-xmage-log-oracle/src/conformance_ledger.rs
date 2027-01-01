@@ -7772,8 +7772,97 @@ fn is_readonly_query_binding_decl(stmt: &str) -> bool {
         ".count(",
         ".getRules(",
         "scenario.get",
+        "getManaPool()",
+        "getStack()",
+        "getCommandZone()",
+        "getCommanders",
+        "getTargets()",
+        "getEffects()",
+        "getAbilities(",
+        "getSavedStateSize(",
+        "getCopiedCount(",
+        "getAvailableManaTest(",
     ];
     QUERY_MARKERS.iter().any(|m| r.contains(m))
+}
+
+/// Returns `true` for declarative read-only `Map<>` / `StringBuilder` formatting helpers
+/// on gameplay test bases (zero state mutation or arbitrary construction).
+fn is_readonly_map_or_builder_stmt(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    if no_final.starts_with("StringBuilder ")
+        && let Some((lhs, rhs)) = no_final.split_once('=')
+    {
+        let ident = lhs.strip_prefix("StringBuilder ").unwrap_or("").trim();
+        return !ident.is_empty()
+            && ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && rhs.trim().starts_with("new StringBuilder(");
+    }
+    if let Some((prefix, _)) = no_final.split_once(".append(") {
+        let p = prefix.trim();
+        return !p.is_empty()
+            && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !contains_forbidden_mutation(no_final);
+    }
+    if no_final.starts_with("Map<")
+        && let Some((_, rhs)) = no_final.split_once('=')
+    {
+        let r = rhs.trim();
+        return r.starts_with("new HashMap")
+            || r.starts_with("new LinkedHashMap")
+            || r.starts_with("new TreeMap")
+            || r.starts_with("Map.of(")
+            || r.starts_with("Collections.emptyMap(");
+    }
+    false
+}
+
+/// Returns `true` for pure read-only `Ability`/`Target`/`Effect`/`StackObject`/`ManaPool`
+/// query inspection bindings (rejecting all state mutation and `new ` construction).
+fn is_readonly_ability_target_effect_inspection_decl(stmt: &str) -> bool {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_final = body.strip_prefix("final ").unwrap_or(body);
+    let rest = no_final
+        .strip_prefix("Target ")
+        .or_else(|| no_final.strip_prefix("Effect "))
+        .or_else(|| no_final.strip_prefix("Ability "))
+        .or_else(|| no_final.strip_prefix("ActivatedAbility "))
+        .or_else(|| no_final.strip_prefix("SpellAbility "))
+        .or_else(|| no_final.strip_prefix("Spell "))
+        .or_else(|| no_final.strip_prefix("Abilities<Ability> "))
+        .or_else(|| no_final.strip_prefix("ManaPool "))
+        .or_else(|| no_final.strip_prefix("StackObject "))
+        .or_else(|| no_final.strip_prefix("Zone "));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let Some((lhs, rhs)) = rest.split_once('=') else {
+        return false;
+    };
+    let ident = lhs.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    let r = rhs.trim();
+    if contains_forbidden_mutation(r) {
+        return false;
+    }
+    const INSPECTION_MARKERS: &[&str] = &[
+        "getTargets()",
+        "getEffects()",
+        "getAbilities(",
+        "getManaPool()",
+        "getStack()",
+        "getStackAbility()",
+        "getFirstOrNull()",
+        "getCommandZone()",
+        "getCommanders",
+        "getFirstTarget()",
+        "getSourceObject(",
+        "getActivatedAbility(",
+    ];
+    INSPECTION_MARKERS.iter().any(|m| r.contains(m))
 }
 
 /// Returns `true` when `stmt` is a bounded `for` loop header (counted integer loop
@@ -8354,6 +8443,13 @@ fn classify_test_case_with_halves(
             continue;
         }
         if allow_g186_gameplay_unlocks && is_readonly_query_binding_decl(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_readonly_map_or_builder_stmt(trimmed) {
+            continue;
+        }
+        if allow_g186_gameplay_unlocks && is_readonly_ability_target_effect_inspection_decl(trimmed)
+        {
             continue;
         }
         if trimmed == "try {" || trimmed == "try{" {
