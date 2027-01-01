@@ -2930,8 +2930,10 @@ fn parse_gain_life(norm_oracle: &str) -> Option<i32> {
 }
 
 fn parse_lose_life(norm_oracle: &str) -> Option<i32> {
-    let idx = norm_oracle.find("loses ")?;
-    let rest = &norm_oracle[idx + 6..];
+    let rest = norm_oracle
+        .find("loses ")
+        .map(|i| &norm_oracle[i + 6..])
+        .or_else(|| norm_oracle.find("lose ").map(|i| &norm_oracle[i + 5..]))?;
     let num = rest.split_whitespace().next()?;
     let amt = num.parse::<i32>().ok()?;
     if rest.contains("life") && amt > 0 {
@@ -3995,6 +3997,185 @@ fn parse_named_counter_key(
         | "MINING" | "MUSIC" | "OMEN" | "PAGE" | "PRESSURE" | "SOUL" | "STUDY" | "VOID"
         | "WISH" => Some((norm, None, None)),
         _ => None,
+    }
+}
+
+/// Applies CR 122.6 self-only unconditional `"enters with N <counter> counter(s)"`
+/// clauses on both permanent `CastSpell` and `PlayLand`.
+fn apply_enters_with_counters(
+    oid: ObjectId,
+    norm_or: &str,
+    state: &mut GameState,
+    obj_named_counters: &mut BTreeMap<ObjectId, BTreeMap<String, u32>>,
+    obj_keywords: &mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &mut BTreeMap<ObjectId, BTreeSet<String>>,
+) {
+    let Some((prefix, rest)) = norm_or
+        .split_once("enters with ")
+        .or_else(|| norm_or.split_once("enters the battlefield with "))
+    else {
+        return;
+    };
+    let before_clause = prefix.rsplit('.').next().unwrap_or(prefix).trim();
+    let after_clause = rest.split('.').next().unwrap_or(rest).trim();
+    let applies_to_self = !before_clause.contains("other ")
+        && !before_clause.contains("creatures you control")
+        && !after_clause.contains(" if ");
+    let mut toks = after_clause.split_whitespace();
+    if !applies_to_self {
+        return;
+    }
+    let (Some(n_tok), Some(ck_tok)) = (toks.next(), toks.next()) else {
+        return;
+    };
+    let Some(n) = parse_word_count(n_tok)
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|&v| v > 0 && v <= 20)
+    else {
+        return;
+    };
+    let ck_clean = ck_tok
+        .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/');
+    if let Some(ck) = parse_counter_kind(ck_clean) {
+        if let Some(perm) = state.permanents.get_mut(&oid) {
+            let entry = perm.counters.entry(ck).or_insert(0);
+            *entry = entry.saturating_add(n);
+        }
+    } else if let Some((key, kw_opt, ext_opt)) = parse_named_counter_key(ck_clean) {
+        let entry = obj_named_counters
+            .entry(oid)
+            .or_default()
+            .entry(key)
+            .or_insert(0);
+        *entry = entry.saturating_add(n);
+        if let Some(kw) = kw_opt {
+            let _ = obj_keywords.entry(oid).or_default().insert(kw);
+        }
+        if let Some(ext) = ext_opt {
+            let _ = obj_keyword_names
+                .entry(oid)
+                .or_default()
+                .insert(ext.to_owned());
+        }
+    }
+}
+
+/// Extracts only the sentence(s) containing an ETB trigger so activated-ability
+/// or loyalty clauses later on the card do not misfire on ETB.
+fn etb_clause_text(norm_or: &str) -> String {
+    let mut parts = Vec::new();
+    for raw in norm_or.split('.') {
+        let s = raw.trim();
+        if (s.contains("enters,") || s.contains("enters the battlefield")) && !s.contains(':') {
+            parts.push(s);
+        }
+    }
+    parts.join(". ")
+}
+
+/// Matches a Planeswalker loyalty line (`+1:`, `0:`, `-3:`) in oracle text.
+fn find_loyalty_oracle_line(oracle_text: &str, delta: i32) -> Option<String> {
+    let norm = oracle_text
+        .to_ascii_lowercase()
+        .replace("&mdash;", "-")
+        .replace('\u{2014}', "-");
+    let tag = if delta > 0 {
+        format!("+{delta}:")
+    } else {
+        format!("{delta}:")
+    };
+    for raw in norm.split(['.', '\n']) {
+        let s = raw.trim();
+        if let Some(idx) = s.find(&tag) {
+            let before = s[..idx].trim();
+            if before.is_empty() || before.ends_with([' ', ',']) {
+                return Some(s[idx..].to_owned());
+            }
+        }
+    }
+    None
+}
+
+struct LandSearchCtx<'a> {
+    state: &'a mut GameState,
+    obj_names: &'a BTreeMap<ObjectId, String>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+    hydration: &'a BTreeMap<String, OracleHydration>,
+}
+
+/// Parses `"search your library for a ... land"` and moves one matching basic
+/// land from library to battlefield (tapped if `"tapped"`) or hand.
+fn exec_basic_land_search(clause: &str, controller: PlayerId, ctx: &mut LandSearchCtx<'_>) {
+    if !clause.contains("search your library for a")
+        || !(clause.contains("basic land")
+            || clause.contains("plains")
+            || clause.contains("island")
+            || clause.contains("swamp")
+            || clause.contains("mountain")
+            || clause.contains("forest"))
+    {
+        return;
+    }
+    let want_specific = ["plains", "island", "swamp", "mountain", "forest"]
+        .into_iter()
+        .find(|&b| clause.contains(b));
+    let lib_id = zone_key(ZoneKind::Library, Some(controller));
+    let found = ctx.state.zones.get(&lib_id).and_then(|z| {
+        z.objects().iter().copied().find(|oid| {
+            ctx.obj_names.get(oid).is_some_and(|nm| {
+                let lo = strip_card_tag(nm).trim().to_ascii_lowercase();
+                if let Some(sp) = want_specific {
+                    lo == sp || lo == format!("snow-covered {sp}")
+                } else {
+                    is_basic_land_name(&lo)
+                }
+            })
+        })
+    });
+    let Some(land_oid) = found else {
+        return;
+    };
+    let Some(land_name) = ctx.obj_names.get(&land_oid).cloned() else {
+        return;
+    };
+    if let Some(lib) = ctx.state.zones.get_mut(&lib_id) {
+        let _ = lib.remove(land_oid);
+    }
+    if clause.contains("into your hand") {
+        ensure_zone(ctx.state, ZoneKind::Hand, Some(controller)).push_top(land_oid);
+    } else {
+        let tapped = clause.contains("tapped");
+        if let Some(sp) = lookup_card_hydrated(&land_name, ctx.hydration) {
+            let _ = ctx
+                .obj_keywords
+                .insert(land_oid, sp.keywords.iter().copied().collect());
+            let _ = ctx
+                .obj_keyword_names
+                .insert(land_oid, sp.keyword_names.clone());
+            let _ = ctx.obj_ext_keywords.insert(land_oid, sp.ext_keywords);
+        }
+        ensure_zone(ctx.state, ZoneKind::Battlefield, Some(controller)).push_top(land_oid);
+        let _ = ctx.state.permanents.insert(
+            land_oid,
+            PermanentState {
+                object_id: land_oid,
+                card_def_id: CardDefId::new(&land_name),
+                controller,
+                owner: controller,
+                tapped_state: if tapped {
+                    TapState::Tapped
+                } else {
+                    TapState::Untapped
+                },
+                counters: BTreeMap::new(),
+                power: 0,
+                toughness: 0,
+                marked_damage: 0,
+                is_creature: false,
+            },
+        );
     }
 }
 
@@ -10805,52 +10986,81 @@ pub fn execute_single_java_test_with_hydration(
                         }
                     }
                     // CR 122.6: Permanent enters with N counters (`Enters with 2 +1/+1 counters.`).
-                    if let Some((prefix, rest)) = norm_or
-                        .split_once("enters with ")
-                        .or_else(|| norm_or.split_once("enters the battlefield with "))
-                    {
-                        let before_clause = prefix.rsplit('.').next().unwrap_or(prefix).trim();
-                        let after_clause = rest.split('.').next().unwrap_or(rest).trim();
-                        let applies_to_self = !before_clause.contains("other ")
-                            && !before_clause.contains("creatures you control")
-                            && !after_clause.contains(" if ");
-                        let mut toks = after_clause.split_whitespace();
-                        if applies_to_self
-                            && let (Some(n_tok), Some(ck_tok)) = (toks.next(), toks.next())
-                            && let Some(n) = parse_word_count(n_tok)
-                                .and_then(|v| u32::try_from(v).ok())
-                                .filter(|&v| v > 0 && v <= 20)
-                        {
-                            let ck_clean = ck_tok.trim_matches(|c: char| {
-                                !c.is_ascii_alphanumeric() && c != '+' && c != '-' && c != '/'
-                            });
-                            if let Some(ck) = parse_counter_kind(ck_clean) {
-                                if let Some(perm) = state.permanents.get_mut(&oid) {
-                                    let entry = perm.counters.entry(ck).or_insert(0);
-                                    *entry = entry.saturating_add(n);
-                                }
-                            } else if let Some((key, kw_opt, ext_opt)) =
-                                parse_named_counter_key(ck_clean)
-                            {
-                                let entry = obj_named_counters
-                                    .entry(oid)
-                                    .or_default()
-                                    .entry(key)
-                                    .or_insert(0);
-                                *entry = entry.saturating_add(n);
-                                if let Some(kw) = kw_opt {
-                                    let _ = obj_keywords.entry(oid).or_default().insert(kw);
-                                }
-                                if let Some(ext) = ext_opt {
-                                    let _ = obj_keyword_names
-                                        .entry(oid)
-                                        .or_default()
-                                        .insert(ext.to_owned());
+                    apply_enters_with_counters(
+                        oid,
+                        &norm_or,
+                        &mut state,
+                        &mut obj_named_counters,
+                        &mut obj_keywords,
+                        &mut obj_keyword_names,
+                    );
+                    if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        let etb_txt = etb_clause_text(&norm_or);
+                        let etb_scope = if etb_txt.is_empty() {
+                            norm_or.as_str()
+                        } else {
+                            etb_txt.as_str()
+                        };
+                        if let Some(draw_n) = parse_draw_count(etb_scope) {
+                            let lib_id = zone_key(ZoneKind::Library, Some(controller));
+                            for _ in 0..draw_n {
+                                if let Some(drawn) =
+                                    state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                                {
+                                    ensure_zone(&mut state, ZoneKind::Hand, Some(controller))
+                                        .push_top(drawn);
                                 }
                             }
                         }
-                    }
-                    if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        if etb_scope.contains("each opponent discards") {
+                            for &p in &players {
+                                if p != controller {
+                                    let hid = zone_key(ZoneKind::Hand, Some(p));
+                                    if let Some(d) =
+                                        state.zones.get_mut(&hid).and_then(ZoneContents::pop_top)
+                                    {
+                                        ensure_zone(&mut state, ZoneKind::Graveyard, Some(p))
+                                            .push_top(d);
+                                    }
+                                }
+                            }
+                        } else if etb_scope.contains("target opponent discards")
+                            || etb_scope.contains("target player discards")
+                        {
+                            let hid = zone_key(ZoneKind::Hand, Some(opp));
+                            if let Some(d) =
+                                state.zones.get_mut(&hid).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Graveyard, Some(opp)).push_top(d);
+                            }
+                        } else if etb_scope.contains("you discard a card") {
+                            let hid = zone_key(ZoneKind::Hand, Some(controller));
+                            if let Some(d) =
+                                state.zones.get_mut(&hid).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Graveyard, Some(controller))
+                                    .push_top(d);
+                            }
+                        }
+                        if let Some(gain) = parse_gain_life(etb_scope)
+                            && let Some(ps) = state.players.get_mut(&controller)
+                        {
+                            ps.life = ps.life.saturating_add(gain);
+                        }
+                        if etb_scope.contains("search your library for a") {
+                            exec_basic_land_search(
+                                etb_scope,
+                                controller,
+                                &mut LandSearchCtx {
+                                    state: &mut state,
+                                    obj_names: &obj_names,
+                                    obj_keywords: &mut obj_keywords,
+                                    obj_keyword_names: &mut obj_keyword_names,
+                                    obj_ext_keywords: &mut obj_ext_keywords,
+                                    hydration,
+                                },
+                            );
+                        }
                         if let Some(loss) = parse_lose_life(&norm_or) {
                             if norm_or.contains("each opponent loses") {
                                 for &p in &players {
@@ -10923,22 +11133,6 @@ pub fn execute_single_java_test_with_hydration(
                             };
                             let entry = player_rad.entry(target_pid).or_insert(0);
                             *entry = entry.saturating_add(1);
-                        }
-                        if let Some(draw_n) = parse_draw_count(&norm_or) {
-                            let lib_id = zone_key(ZoneKind::Library, Some(controller));
-                            for _ in 0..draw_n {
-                                if let Some(drawn) =
-                                    state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
-                                {
-                                    ensure_zone(&mut state, ZoneKind::Hand, Some(controller))
-                                        .push_top(drawn);
-                                }
-                            }
-                        }
-                        if let Some(gain) = parse_gain_life(&norm_or)
-                            && let Some(ps) = state.players.get_mut(&controller)
-                        {
-                            ps.life = ps.life.saturating_add(gain);
                         }
                         if norm_or.contains("put a +1/+1 counter on target")
                             && let Some(tname) = eff_target_card.as_deref()
@@ -11238,6 +11432,17 @@ pub fn execute_single_java_test_with_hydration(
                         is_creature: false,
                     },
                 );
+                if let Some(s) = land_spec.as_deref() {
+                    let norm_land = s.oracle_text.to_ascii_lowercase();
+                    apply_enters_with_counters(
+                        oid,
+                        &norm_land,
+                        &mut state,
+                        &mut obj_named_counters,
+                        &mut obj_keywords,
+                        &mut obj_keyword_names,
+                    );
+                }
             }
             LiveExecIrOp::ActivateManaAbility {
                 player,
@@ -14400,7 +14605,34 @@ pub fn execute_single_java_test_with_hydration(
                                 .insert(CounterKind::Loyalty, cur.saturating_add(gain));
                         }
                     }
-                    if norm_ab.contains("you get an emblem") {
+                    let pw_oracle = state
+                        .permanents
+                        .get(&pw_oid)
+                        .and_then(|p| lookup_card_hydrated(p.card_def_id.as_str(), hydration))
+                        .map(|sp| sp.oracle_text.clone())
+                        .unwrap_or_default();
+                    let matched_loyalty_line = find_loyalty_oracle_line(&pw_oracle, delta);
+                    let eff_loyalty_text = matched_loyalty_line
+                        .as_deref()
+                        .unwrap_or(norm_ab.as_str())
+                        .to_owned();
+                    let opp = target_player
+                        .map(ExecSeat::to_player_id)
+                        .unwrap_or_else(|| default_opponent(&players, pid));
+                    let eff_tc = target_card
+                        .clone()
+                        .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
+                    let eff_toid = eff_tc.as_deref().and_then(|tname| {
+                        let clean = tname
+                            .split('^')
+                            .next()
+                            .unwrap_or(tname)
+                            .trim()
+                            .to_ascii_lowercase();
+                        find_perm_by_alias_or_name(&state, Some(opp), &clean)
+                            .or_else(|| find_perm_by_alias_or_name(&state, Some(pid), &clean))
+                    });
+                    if eff_loyalty_text.contains("you get an emblem") {
                         let eid = ObjectId(next_oid);
                         next_oid = next_oid.saturating_add(1);
                         let _ = emblem_registry.push_effect(
@@ -14415,26 +14647,94 @@ pub fn execute_single_java_test_with_hydration(
                             .or_default()
                             .push("Loyalty Emblem".to_owned());
                     }
-                    if let Some(dmg) = parse_ping_damage(&norm_ab) {
-                        let opp = target_player
-                            .map(ExecSeat::to_player_id)
-                            .unwrap_or_else(|| default_opponent(&players, pid));
-                        let eff_tc = target_card
-                            .clone()
-                            .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
-                        if let Some(tname) = eff_tc.as_deref()
-                            && let Some(toid) = find_perm_by_name(&state, opp, tname)
-                                .or_else(|| find_perm_by_name(&state, pid, tname))
+                    if let Some(draw_n) = parse_draw_count(&eff_loyalty_text) {
+                        let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                        for _ in 0..draw_n {
+                            if let Some(drawn) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                            }
+                        }
+                    }
+                    if let Some(gain) = parse_gain_life(&eff_loyalty_text)
+                        && let Some(ps) = state.players.get_mut(&pid)
+                    {
+                        ps.life = ps.life.saturating_add(gain);
+                    }
+                    if let Some(loss) = parse_lose_life(&eff_loyalty_text) {
+                        if eff_loyalty_text.contains("each opponent loses") {
+                            for &p in &players {
+                                if p != pid
+                                    && let Some(ps) = state.players.get_mut(&p)
+                                {
+                                    ps.life = ps.life.saturating_sub(loss);
+                                }
+                            }
+                        } else if eff_loyalty_text.contains("you lose")
+                            && let Some(ps) = state.players.get_mut(&pid)
+                        {
+                            ps.life = ps.life.saturating_sub(loss);
+                        } else if let Some(ps) = state.players.get_mut(&opp) {
+                            ps.life = ps.life.saturating_sub(loss);
+                        }
+                    }
+                    if eff_loyalty_text.contains("destroy target")
+                        && let Some(toid) = eff_toid
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
+                    } else if eff_loyalty_text.contains("exile target")
+                        && let Some(toid) = eff_toid
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                    }
+                    if let Some(dmg) = parse_ping_damage(&eff_loyalty_text) {
+                        if let Some(toid) = eff_toid
                             && let Some(tperm) = state.permanents.get_mut(&toid)
                         {
                             tperm.marked_damage = tperm.marked_damage.saturating_add(dmg);
-                        } else if target_player.is_some()
+                        } else if (target_player.is_some()
+                            || eff_loyalty_text.contains("opponent")
+                            || eff_loyalty_text.contains("any target"))
                             && let Some(ps) = state.players.get_mut(&opp)
                         {
                             ps.life = ps
                                 .life
                                 .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
                         }
+                    }
+                    if let Some(rest) = eff_loyalty_text.split("put ").nth(1) {
+                        let mut toks = rest.split_whitespace();
+                        if let (Some(n_tok), Some("+1/+1")) = (toks.next(), toks.next())
+                            && let Some(n) = parse_word_count(n_tok)
+                                .and_then(|v| u32::try_from(v).ok())
+                                .filter(|&v| v > 0 && v <= 20)
+                            && let Some(toid) = eff_toid
+                            && let Some(tperm) = state.permanents.get_mut(&toid)
+                        {
+                            let c = tperm
+                                .counters
+                                .entry(CounterKind::PlusOnePlusOne)
+                                .or_insert(0);
+                            *c = c.saturating_add(n);
+                        }
+                    }
+                    let token_specs = parse_activated_token_creations(&eff_loyalty_text);
+                    if !token_specs.is_empty() {
+                        spawn_tokens(
+                            &token_specs,
+                            pid,
+                            &mut TokenSpawnCtx {
+                                next_oid: &mut next_oid,
+                                state: &mut state,
+                                obj_names: &mut obj_names,
+                                obj_owners: &mut obj_owners,
+                                obj_is_token: &mut obj_is_token,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                            },
+                        );
                     }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
@@ -14958,6 +15258,174 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
                     }
+                    ops_executed += 1;
+                    continue;
+                }
+                // General CR 602.2 oracle-text activated-ability matcher for abbreviated
+                // queries (`"{T}"`, `"{2}:"`, `"{W}"`, `"{1}, {T}:"`, etc.).
+                let matched_ab = {
+                    let needle = norm_ab.trim().trim_end_matches(':');
+                    state.permanents.values().find_map(|p| {
+                        if p.controller != pid {
+                            return None;
+                        }
+                        if let Some(al) = ab_alias
+                            && obj_names
+                                .get(&p.object_id)
+                                .is_some_and(|n| !card_name_matches_filter(n, al))
+                        {
+                            return None;
+                        }
+                        let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
+                        let lo = sp.oracle_text.to_ascii_lowercase();
+                        for raw in lo.split(['.', '\n']) {
+                            let clause = raw.trim();
+                            if let Some((cost_part, eff_part)) = clause.split_once(':') {
+                                let cost_t = cost_part.trim();
+                                let needs_tap = cost_t.contains("{t}");
+                                if needs_tap && p.tapped_state != TapState::Untapped {
+                                    continue;
+                                }
+                                let matches_query = !needle.is_empty()
+                                    && (clause.contains(needle) || cost_t.starts_with(needle));
+                                if !matches_query {
+                                    continue;
+                                }
+                                let eff_t = eff_part.trim();
+                                let modeled = parse_draw_count(eff_t).is_some()
+                                    || parse_gain_life(eff_t).is_some()
+                                    || parse_lose_life(eff_t).is_some()
+                                    || parse_ping_damage(eff_t).is_some()
+                                    || eff_t.contains("destroy target")
+                                    || eff_t.contains("exile target")
+                                    || eff_t.contains("to its owner's hand")
+                                    || !parse_activated_token_creations(clause).is_empty()
+                                    || eff_t.contains("+1/+1 counter");
+                                if modeled {
+                                    return Some((
+                                        p.object_id,
+                                        needs_tap,
+                                        cost_t.to_owned(),
+                                        eff_t.to_owned(),
+                                        clause.to_owned(),
+                                    ));
+                                }
+                            }
+                        }
+                        None
+                    })
+                };
+                if let Some((src_oid, needs_tap, cost_str, eff_str, full_clause)) = matched_ab {
+                    if needs_tap && let Some(sp) = state.permanents.get_mut(&src_oid) {
+                        sp.tapped_state = TapState::Tapped;
+                    }
+                    if let Some((ab_cost, ab_cols)) =
+                        parse_leading_ability_mana_cost(&format!("{cost_str}:"))
+                        && ab_cost > 0
+                    {
+                        pay_spell_mana_pool_first(
+                            pid,
+                            ab_cost,
+                            ab_cols,
+                            &mut state,
+                            &mut mana_pool,
+                            hydration,
+                        );
+                    }
+                    let opp = target_player
+                        .map(ExecSeat::to_player_id)
+                        .unwrap_or_else(|| default_opponent(&players, pid));
+                    let eff_tc = target_card
+                        .clone()
+                        .or_else(|| target_queue.get_mut(&pid).and_then(VecDeque::pop_front));
+                    let eff_toid = eff_tc.as_deref().and_then(|tname| {
+                        let clean = tname
+                            .split('^')
+                            .next()
+                            .unwrap_or(tname)
+                            .trim()
+                            .to_ascii_lowercase();
+                        find_perm_by_alias_or_name(&state, Some(opp), &clean)
+                            .or_else(|| find_perm_by_alias_or_name(&state, Some(pid), &clean))
+                    });
+                    if let Some(draw_n) = parse_draw_count(&eff_str) {
+                        let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                        for _ in 0..draw_n {
+                            if let Some(drawn) =
+                                state.zones.get_mut(&lib_id).and_then(ZoneContents::pop_top)
+                            {
+                                ensure_zone(&mut state, ZoneKind::Hand, Some(pid)).push_top(drawn);
+                            }
+                        }
+                    }
+                    if let Some(gain) = parse_gain_life(&eff_str)
+                        && let Some(ps) = state.players.get_mut(&pid)
+                    {
+                        ps.life = ps.life.saturating_add(gain);
+                    }
+                    if let Some(loss) = parse_lose_life(&eff_str)
+                        && let Some(ps) = state.players.get_mut(&opp)
+                    {
+                        ps.life = ps.life.saturating_sub(loss);
+                    }
+                    if eff_str.contains("destroy target")
+                        && let Some(toid) = eff_toid
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
+                    } else if eff_str.contains("exile target")
+                        && let Some(toid) = eff_toid
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Exile, None);
+                    } else if eff_str.contains("to its owner's hand")
+                        && let Some(toid) = eff_toid
+                    {
+                        move_perm_to_zone(&mut state, toid, ZoneKind::Hand, None);
+                    }
+                    if let Some(dmg) = parse_ping_damage(&eff_str) {
+                        if let Some(toid) = eff_toid
+                            && let Some(tp) = state.permanents.get_mut(&toid)
+                        {
+                            tp.marked_damage = tp.marked_damage.saturating_add(dmg);
+                        } else if let Some(ps) = state.players.get_mut(&opp) {
+                            ps.life = ps
+                                .life
+                                .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
+                        }
+                    }
+                    if eff_str.contains("+1/+1 counter") {
+                        let c_oid = eff_toid.unwrap_or(src_oid);
+                        let n = eff_str
+                            .split("put ")
+                            .nth(1)
+                            .and_then(|r| r.split_whitespace().next())
+                            .and_then(parse_word_count)
+                            .and_then(|v| u32::try_from(v).ok())
+                            .unwrap_or(1);
+                        if let Some(cp) = state.permanents.get_mut(&c_oid) {
+                            let e = cp.counters.entry(CounterKind::PlusOnePlusOne).or_insert(0);
+                            *e = e.saturating_add(n);
+                        }
+                    }
+                    let token_specs = parse_activated_token_creations(&full_clause);
+                    if !token_specs.is_empty() {
+                        spawn_tokens(
+                            &token_specs,
+                            pid,
+                            &mut TokenSpawnCtx {
+                                next_oid: &mut next_oid,
+                                state: &mut state,
+                                obj_names: &mut obj_names,
+                                obj_owners: &mut obj_owners,
+                                obj_is_token: &mut obj_is_token,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                            },
+                        );
+                    }
+                    let actions = state.check_state_based_actions();
+                    state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
                     ops_executed += 1;
                     continue;
                 }
