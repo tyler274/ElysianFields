@@ -47,8 +47,8 @@ use ef_mtg_rules::{LossReason, PlayerStatus};
 
 const CUSTOM_STARTING_LIFE: i32 = 20;
 const MAX_COMBAT_TICKS: usize = 12_000;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(300);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(360);
 const MAX_WAIT_TICKS: usize = 1_000;
 
 #[derive(Debug, Default)]
@@ -734,8 +734,10 @@ fn step_agent(
 
     // Cast commander if affordable to accelerate genuine lethal combat.
     if let Some(cmdr) = table.local_player.commanders.iter().find(|c| {
-        c.legality == LegalityStatus::PlayableWithMana
-            && !attempted.contains(&(turn, phase_key.clone(), c.object_id))
+        matches!(
+            c.legality,
+            LegalityStatus::CommanderCastable | LegalityStatus::PlayableWithMana
+        ) && !attempted.contains(&(turn, phase_key.clone(), c.object_id))
     }) {
         let cid = cmdr.object_id;
         attempted.insert((turn, phase_key.clone(), cid));
