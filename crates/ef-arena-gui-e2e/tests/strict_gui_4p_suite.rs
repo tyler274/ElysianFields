@@ -87,3 +87,5 @@ mod g197_four_agent_strict_gui_card_art_cache_replay_and_full_controls_e2e;
 mod g200_four_agent_strict_gui_london_mulligan_and_stack_counterplay_e2e;
 #[path = "strict_gui_4p_suite/g201_four_agent_strict_gui_instant_stack_clash_e2e.rs"]
 mod g201_four_agent_strict_gui_instant_stack_clash_e2e;
+#[path = "strict_gui_4p_suite/g202_four_agent_strict_gui_multi_combat_trade_e2e.rs"]
+mod g202_four_agent_strict_gui_multi_combat_trade_e2e;
