@@ -13,6 +13,593 @@ use crate::ir::{
 
 const FMT_NAME: &str = "xmage_java";
 
+/// Maximum iterations allowed when unrolling a single bounded `for` loop.
+pub const MAX_FOR_LOOP_ITERS: usize = 64;
+
+/// Maximum total lines emitted by bounded `for`-loop expansion per snippet.
+pub const MAX_FOR_LOOP_TOTAL_EMITTED: usize = 256;
+
+/// Maximum nesting depth allowed when unrolling bounded `for` loops.
+const MAX_FOR_LOOP_NESTING: usize = 4;
+
+/// Parsed header of a bounded ascending integer `for` loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundedForHeader {
+    /// Loop index identifier (for example, `"i"`).
+    pub var: String,
+    /// Inclusive starting value.
+    pub start: i64,
+    /// Ending bound value.
+    pub end: i64,
+    /// `true` for `<=`, `false` for `<`.
+    pub inclusive: bool,
+}
+
+impl BoundedForHeader {
+    /// Materializes the sequence of index values when bounded by [`MAX_FOR_LOOP_ITERS`].
+    #[must_use]
+    pub fn iter_values(&self) -> Option<Vec<i64>> {
+        let last = if self.inclusive {
+            self.end
+        } else {
+            self.end.checked_sub(1)?
+        };
+        if last < self.start {
+            return Some(Vec::new());
+        }
+        let span = i128::from(last) - i128::from(self.start) + 1;
+        if span <= 0 || span > MAX_FOR_LOOP_ITERS as i128 {
+            return None;
+        }
+        let count = usize::try_from(span).ok()?;
+        let mut out = Vec::with_capacity(count);
+        for offset in 0..count {
+            let off_i64 = i64::try_from(offset).ok()?;
+            out.push(self.start.checked_add(off_i64)?);
+        }
+        Some(out)
+    }
+}
+
+/// Parses a bounded ascending integer `for` loop header such as
+/// `for (int i = 0; i < 6; i++)`, `<=`, `++i`, `i += 1`, or `i = i + 1`.
+#[must_use]
+pub fn parse_bounded_for_header(
+    stmt: &str,
+    int_vars: &BTreeMap<String, i64>,
+) -> Option<BoundedForHeader> {
+    let trimmed = stmt.trim();
+    let rest = trimmed.strip_prefix("for")?.trim_start();
+    let after_open = rest.strip_prefix('(')?;
+    let close_idx = find_matching_paren(after_open)?;
+    let inner = after_open[..close_idx].trim();
+    let mut parts = inner.split(';');
+    let init = parts.next()?.trim();
+    let cond = parts.next()?.trim();
+    let step = parts.next()?.trim();
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let init_rest = init.strip_prefix("int ")?.trim();
+    let (lhs, start_raw) = init_rest.split_once('=')?;
+    let var = lhs.trim();
+    if !is_ident(var) {
+        return None;
+    }
+    let start = resolve_int_or_var(start_raw.trim(), int_vars)?;
+
+    let (cond_var, inclusive, end_raw) = if let Some((l, r)) = cond.split_once("<=") {
+        (l.trim(), true, r.trim())
+    } else if let Some((l, r)) = cond.split_once('<') {
+        (l.trim(), false, r.trim())
+    } else {
+        return None;
+    };
+    if cond_var != var {
+        return None;
+    }
+    let end = resolve_int_or_var(end_raw, int_vars)?;
+
+    let step_compact: String = step.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let valid_step = step_compact == format!("{var}++")
+        || step_compact == format!("++{var}")
+        || step_compact == format!("{var}+=1")
+        || step_compact == format!("{var}={var}+1");
+    if !valid_step {
+        return None;
+    }
+
+    Some(BoundedForHeader {
+        var: var.to_owned(),
+        start,
+        end,
+        inclusive,
+    })
+}
+
+/// Replaces whole-identifier occurrences of `ident` outside double-quoted strings.
+#[must_use]
+pub fn subst_ident_outside_strings(line: &str, ident: &str, replacement: &str) -> String {
+    if ident.is_empty() || !line.contains(ident) {
+        return line.to_owned();
+    }
+    let bytes = line.as_bytes();
+    let ident_bytes = ident.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while i < bytes.len() {
+        if in_string {
+            let ch = line[i..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_string = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(ident_bytes) {
+            let prev_ok = i == 0 || !is_ident_byte(bytes[i - 1]);
+            let after = i + ident_bytes.len();
+            let next_ok = after == bytes.len() || !is_ident_byte(bytes[after]);
+            if prev_ok && next_ok {
+                out.push_str(replacement);
+                i = after;
+                continue;
+            }
+        }
+        let ch = line[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Expands bounded ascending integer `for` loops (single-line and multi-line)
+/// into `(line_no, statement)` pairs.
+///
+/// Unrecognized, enhanced, unbounded, or oversized loops are preserved verbatim
+/// so callers handle or reject them honestly.
+#[must_use]
+pub fn expand_bounded_for_loops(
+    lines: &[(usize, String)],
+    int_vars: &BTreeMap<String, i64>,
+) -> Vec<(usize, String)> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut local_ints = int_vars.clone();
+    let _ = expand_for_loops_inner(
+        lines,
+        &mut local_ints,
+        0,
+        MAX_FOR_LOOP_TOTAL_EMITTED,
+        &mut out,
+    );
+    out
+}
+
+/// Returns `true` if expanding this block would exceed `max_total_emitted`.
+fn expand_for_loops_inner(
+    lines: &[(usize, String)],
+    int_vars: &mut BTreeMap<String, i64>,
+    depth: usize,
+    max_total_emitted: usize,
+    out: &mut Vec<(usize, String)>,
+) -> bool {
+    let mut idx = 0;
+    while idx < lines.len() {
+        let (line_no, ref raw) = lines[idx];
+        let trimmed = raw.trim();
+        if let Some((name, val)) = parse_int_const_decl(trimmed) {
+            int_vars.insert(name, val);
+            out.push((line_no, raw.clone()));
+            idx += 1;
+            continue;
+        }
+        if depth < MAX_FOR_LOOP_NESTING
+            && trimmed.starts_with("for")
+            && let Some(header) = parse_bounded_for_header(trimmed, int_vars)
+            && let Some(values) = header.iter_values()
+            && let Some(after_header) = skip_for_header(trimmed)
+        {
+            let after_header = after_header.trim_start();
+            if let Some(body_after_open) = after_header.strip_prefix('{') {
+                // Single-line `for (...) { stmt1; stmt2; }`
+                if let Some(close_rel) = find_matching_brace(body_after_open) {
+                    let body_str = &body_after_open[..close_rel];
+                    let trailing = body_after_open[close_rel + 1..].trim();
+                    if trailing.is_empty() {
+                        let stmts = split_statements_outside_delims(body_str);
+                        let est = values.len().saturating_mul(stmts.len());
+                        if out.len().saturating_add(est) <= max_total_emitted {
+                            for val in values {
+                                let val_str = val.to_string();
+                                for s in &stmts {
+                                    out.push((
+                                        line_no,
+                                        subst_ident_outside_strings(s, &header.var, &val_str),
+                                    ));
+                                }
+                            }
+                            idx += 1;
+                            continue;
+                        }
+                        if depth > 0 {
+                            return true;
+                        }
+                    }
+                } else if body_after_open.trim().is_empty()
+                    && let Some(end_idx) = find_closing_brace_line(lines, idx + 1)
+                {
+                    let body_lines = &lines[idx + 1..end_idx];
+                    let est = values.len().saturating_mul(body_lines.len());
+                    if out.len().saturating_add(est) <= max_total_emitted {
+                        let mut trial = Vec::with_capacity(est);
+                        let mut overflowed = false;
+                        let remaining = max_total_emitted.saturating_sub(out.len());
+                        for val in values {
+                            let val_str = val.to_string();
+                            let substituted: Vec<(usize, String)> = body_lines
+                                .iter()
+                                .map(|(ln, l)| {
+                                    (*ln, subst_ident_outside_strings(l, &header.var, &val_str))
+                                })
+                                .collect();
+                            let mut inner_ints = int_vars.clone();
+                            inner_ints.insert(header.var.clone(), val);
+                            if expand_for_loops_inner(
+                                &substituted,
+                                &mut inner_ints,
+                                depth + 1,
+                                remaining,
+                                &mut trial,
+                            ) || trial.len() > remaining
+                            {
+                                overflowed = true;
+                                break;
+                            }
+                        }
+                        if !overflowed {
+                            out.extend(trial);
+                            idx = end_idx + 1;
+                            continue;
+                        }
+                    }
+                    if depth > 0 {
+                        return true;
+                    }
+                    // Top-level cap hit: preserve the entire loop block verbatim.
+                    out.extend(lines[idx..=end_idx].iter().cloned());
+                    idx = end_idx + 1;
+                    continue;
+                }
+            }
+        }
+        out.push((line_no, raw.clone()));
+        idx += 1;
+    }
+    false
+}
+
+/// Parses a `[final] (int|long) ident = <integer literal>;` declaration.
+#[must_use]
+pub fn parse_int_const_decl(stmt: &str) -> Option<(String, i64)> {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let without_final = body.strip_prefix("final ").unwrap_or(body);
+    let rest = without_final
+        .strip_prefix("int ")
+        .or_else(|| without_final.strip_prefix("long "))?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = lhs.trim();
+    if !is_ident(ident) {
+        return None;
+    }
+    let val = rhs.trim().parse::<i64>().ok()?;
+    Some((ident.to_owned(), val))
+}
+
+/// Parses a `[final] Permanent ident = getPermanent("Card"[, playerX[.getId()]]);` declaration.
+#[must_use]
+pub fn parse_permanent_lookup_decl(
+    stmt: &str,
+    string_vars: &BTreeMap<String, String>,
+) -> Option<(String, String, Option<String>)> {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let rest = body
+        .strip_prefix("final ")
+        .unwrap_or(body)
+        .strip_prefix("Permanent ")?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = lhs.trim();
+    if !is_ident(ident) {
+        return None;
+    }
+    let args = rhs
+        .trim()
+        .strip_prefix("getPermanent(")
+        .and_then(|s| s.strip_suffix(')'))?;
+    let (name_arg, player) = match args.rsplit_once(',') {
+        Some((n, p)) => {
+            let clean_p = p.trim().strip_suffix(".getId()").unwrap_or(p.trim());
+            if !matches!(clean_p, "playerA" | "playerB" | "playerC" | "playerD") {
+                return None;
+            }
+            (n, Some(clean_p.to_owned()))
+        }
+        None => (args, None),
+    };
+    let n = name_arg.trim();
+    let card_name = if let Ok(lit) = unquote(n, 0, "getPermanent") {
+        lit
+    } else {
+        string_vars.get(n)?.clone()
+    };
+    Some((ident.to_owned(), card_name, player))
+}
+
+/// Lowers safe, unambiguous JUnit `Assert.assertEquals([msg,] expected, actual)`
+/// idioms into existing [`TraceAssertion`] variants.
+///
+/// Returns `None` when the expression is ambiguous or needs an IR variant that
+/// does not exist (honest skip, zero guessing).
+#[must_use]
+pub fn lower_assert_equals_expr(
+    args: &[String],
+    players: &[String],
+    perm_vars: &BTreeMap<String, (String, Option<String>)>,
+    int_vars: &BTreeMap<String, i64>,
+) -> Option<TraceAssertion> {
+    let (expected_raw, actual_raw) = match args.len() {
+        2 => (args[0].trim(), args[1].trim()),
+        3 => {
+            // Optional JUnit message must be a string literal.
+            let msg = args[0].trim();
+            if !(msg.len() >= 2 && msg.starts_with('"') && msg.ends_with('"')) {
+                return None;
+            }
+            (args[1].trim(), args[2].trim())
+        }
+        _ => return None,
+    };
+    let expected_i64 = resolve_int_or_var(expected_raw, int_vars)?;
+    let actual_compact: String = actual_raw
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+
+    // Direct player getters: `playerX.getLife()`, `currentGame.getPlayer(playerX[.getId()]).getLife()`
+    if let Some((player, method)) = split_player_getter(&actual_compact, players) {
+        return match method {
+            "getLife()" => {
+                let expected = i32::try_from(expected_i64).ok()?;
+                Some(TraceAssertion::Life { player, expected })
+            }
+            "getHand().size()" | "getHand().count(currentGame)" => {
+                let expected = u32::try_from(expected_i64).ok()?;
+                Some(TraceAssertion::HandCount { player, expected })
+            }
+            "getGraveyard().size()" | "getGraveyard().count(currentGame)" => {
+                let expected = u32::try_from(expected_i64).ok()?;
+                Some(TraceAssertion::GraveyardCount { player, expected })
+            }
+            "getLibrary().size()" | "getLibrary().count(currentGame)" => {
+                let expected = u32::try_from(expected_i64).ok()?;
+                Some(TraceAssertion::ZoneCardCount {
+                    player,
+                    zone: TraceZone::Library,
+                    card_name: None,
+                    expected,
+                })
+            }
+            _ => None,
+        };
+    }
+
+    // Unfiltered exile total count.
+    if actual_compact == "currentGame.getExile().getAllCards(currentGame).size()" {
+        let player = players.first()?.clone();
+        let expected = u32::try_from(expected_i64).ok()?;
+        return Some(TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Exile,
+            card_name: None,
+            expected,
+        });
+    }
+
+    // Bound `Permanent` variable counter getter: `perm.getCounters(currentGame).getCount(CounterType.P1P1)`.
+    if let Some((var, rest)) = actual_compact.split_once(".getCounters(currentGame).getCount(")
+        && let Some(counter_raw) = rest.strip_suffix(')')
+        && let Some((card_name, Some(player))) = perm_vars.get(var)
+    {
+        let counter_kind = counter_raw.trim_start_matches("CounterType.");
+        if !counter_kind.is_empty() && !counter_kind.contains('(') {
+            let expected = u32::try_from(expected_i64).ok()?;
+            return Some(TraceAssertion::CounterCount {
+                player: player.clone(),
+                card_name: card_name.clone(),
+                counter_kind: counter_kind.to_owned(),
+                expected,
+            });
+        }
+    }
+
+    None
+}
+
+fn is_ident(s: &str) -> bool {
+    !s.is_empty() && !s.as_bytes()[0].is_ascii_digit() && s.bytes().all(is_ident_byte)
+}
+
+const fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn resolve_int_or_var(raw: &str, int_vars: &BTreeMap<String, i64>) -> Option<i64> {
+    raw.parse::<i64>()
+        .ok()
+        .or_else(|| int_vars.get(raw).copied())
+}
+
+fn find_matching_paren(after_open: &str) -> Option<usize> {
+    find_matching_delim(after_open, b'(', b')')
+}
+
+fn find_matching_brace(after_open: &str) -> Option<usize> {
+    find_matching_delim(after_open, b'{', b'}')
+}
+
+fn find_matching_delim(after_open: &str, open: u8, close: u8) -> Option<usize> {
+    let bytes = after_open.as_bytes();
+    let mut depth = 1usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+        } else if b == open {
+            depth += 1;
+        } else if b == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn skip_for_header(trimmed: &str) -> Option<&str> {
+    let rest = trimmed.strip_prefix("for")?.trim_start();
+    let after_open = rest.strip_prefix('(')?;
+    let close_idx = find_matching_paren(after_open)?;
+    Some(&after_open[close_idx + 1..])
+}
+
+fn find_closing_brace_line(lines: &[(usize, String)], start_idx: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    for (offset, (_, line)) in lines[start_idx..].iter().enumerate() {
+        let mut in_string = false;
+        let mut escaped = false;
+        for b in line.bytes() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if b == b'\\' {
+                    escaped = true;
+                } else if b == b'"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            if b == b'"' {
+                in_string = true;
+            } else if b == b'{' {
+                depth += 1;
+            } else if b == b'}' {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start_idx + offset);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn split_statements_outside_delims(body: &str) -> Vec<String> {
+    let mut stmts = Vec::new();
+    let mut current = String::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut depth = 0usize;
+    for ch in body.chars() {
+        if in_string {
+            current.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_string = true;
+                current.push(ch);
+            }
+            '(' => {
+                depth += 1;
+                current.push(ch);
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                current.push(ch);
+            }
+            ';' if depth == 0 => {
+                let s = current.trim();
+                if !s.is_empty() {
+                    stmts.push(format!("{s};"));
+                }
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    let tail = current.trim();
+    if !tail.is_empty() {
+        stmts.push(tail.to_owned());
+    }
+    stmts
+}
+
+fn split_player_getter<'a>(compact: &'a str, players: &[String]) -> Option<(String, &'a str)> {
+    if let Some(rest) = compact.strip_prefix("currentGame.getPlayer(")
+        && let Some((arg, method)) = rest.split_once(").")
+    {
+        let clean = arg.strip_suffix(".getId()").unwrap_or(arg);
+        if players.iter().any(|p| p == clean) {
+            return Some((clean.to_owned(), method));
+        }
+    }
+    for p in players {
+        if let Some(rest) = compact.strip_prefix(p.as_str())
+            && let Some(method) = rest.strip_prefix('.')
+        {
+            return Some((p.clone(), method));
+        }
+    }
+    None
+}
+
 /// Parses an XMage `CardTestPlayerBase` or `CardTestMultiPlayerBase` Java snippet into an [`OracleTrace`].
 ///
 /// Supports `addCard`, `castSpell`, `activateAbility`, `setChoice`, `addTarget`, `attack`, `block`,
@@ -66,10 +653,27 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
     let mut trace = OracleTrace::new(id, name, source_kind, format, players);
     let mut in_block_comment = false;
     let mut string_vars: BTreeMap<String, String> = BTreeMap::new();
+    let mut int_vars: BTreeMap<String, i64> = BTreeMap::new();
+    let mut perm_vars: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
 
-    for (zero_idx, raw_line) in source.lines().enumerate() {
-        let line_no = zero_idx + 1;
-        let cleaned = strip_comments(raw_line, &mut in_block_comment);
+    let cleaned_lines: Vec<(usize, String)> = source
+        .lines()
+        .enumerate()
+        .map(|(zero_idx, raw_line)| {
+            let line_no = zero_idx + 1;
+            (line_no, strip_comments(raw_line, &mut in_block_comment))
+        })
+        .collect();
+    if in_block_comment {
+        return Err(XmageOracleError::SyntaxError {
+            format: FMT_NAME,
+            line: source.lines().count(),
+            message: "unterminated block comment `/*`".to_owned(),
+        });
+    }
+    let expanded_lines = expand_bounded_for_loops(&cleaned_lines, &int_vars);
+
+    for (line_no, cleaned) in expanded_lines {
         let stmt = cleaned.trim();
         if stmt.is_empty()
             || stmt.starts_with("package ")
@@ -90,6 +694,13 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
             string_vars.insert(var_name, literal);
             continue;
         }
+        if let Some((var_name, val)) = parse_int_const_decl(stmt) {
+            int_vars.insert(var_name, val);
+            trace
+                .notes
+                .push(format!("line {line_no}: primitive const decl `{stmt}`"));
+            continue;
+        }
         if is_primitive_const_decl(stmt) {
             trace
                 .notes
@@ -100,6 +711,14 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
             trace
                 .notes
                 .push(format!("line {line_no}: mana options query `{stmt}`"));
+            continue;
+        }
+        if let Some((var_name, card_name, player)) = parse_permanent_lookup_decl(stmt, &string_vars)
+        {
+            perm_vars.insert(var_name, (card_name, player));
+            trace
+                .notes
+                .push(format!("line {line_no}: permanent lookup `{stmt}`"));
             continue;
         }
         if is_permanent_lookup_decl(stmt) {
@@ -142,21 +761,31 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
         }
         let args_str = &stmt[open_paren + 1..close_paren];
         let mut args = split_args(args_str, line_no)?;
-        for arg in &mut args {
-            if let Some(val) = string_vars.get(arg.trim()) {
-                *arg = format!("\"{}\"", val.replace('\\', "\\\\").replace('"', "\\\""));
+        let is_assert_eq = matches!(call_name, "Assert.assertEquals" | "assertEquals");
+        if !is_assert_eq {
+            for arg in &mut args {
+                let key = arg.trim();
+                if let Some(val) = string_vars.get(key) {
+                    *arg = format!("\"{}\"", val.replace('\\', "\\\\").replace('"', "\\\""));
+                } else if let Some(val) = int_vars.get(key) {
+                    *arg = val.to_string();
+                }
             }
+        } else {
+            if let Some(assertion) =
+                lower_assert_equals_expr(&args, &trace.players, &perm_vars, &int_vars)
+            {
+                trace.assertions.push(assertion);
+            } else {
+                trace.notes.push(format!(
+                    "line {line_no}: unlowered `{call_name}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+            continue;
         }
 
         parse_call(call_name, &args, line_no, &mut trace)?;
-    }
-
-    if in_block_comment {
-        return Err(XmageOracleError::SyntaxError {
-            format: FMT_NAME,
-            line: source.lines().count(),
-            message: "unterminated block comment `/*`".to_owned(),
-        });
     }
 
     if trace.events.is_empty() && trace.assertions.is_empty() {
@@ -933,6 +1562,90 @@ fn parse_call(
                 expected,
             });
         }
+        "checkLife" => {
+            if !lower_check_life(args, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkHandCount" => {
+            if !lower_check_hand_count(args, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkHandCardCount" => {
+            if !lower_check_zone_card_count(args, TraceZone::Hand, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkPermanentCount" => {
+            if !lower_check_permanent_count(args, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkGraveyardCount" => {
+            if !lower_check_zone_card_count(args, TraceZone::Graveyard, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkExileCount" => {
+            if !lower_check_zone_card_count(args, TraceZone::Exile, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkLibraryCount" => {
+            if !lower_check_zone_card_count(args, TraceZone::Library, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkCommandCardCount" => {
+            if !lower_check_zone_card_count(args, TraceZone::Command, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "checkPT" => {
+            if !lower_check_pt(args, line, trace) {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
+        "assertWonTheGame" => {
+            if args.len() == 1
+                && let Ok(player) = check_player(&args[0], line, trace)
+            {
+                trace.assertions.push(TraceAssertion::Winner { player });
+            } else {
+                trace.notes.push(format!(
+                    "line {line}: extended helper `{call}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+        }
         "setStrictChooseMode"
         | "waitStackResolved"
         | "assertAbility"
@@ -951,11 +1664,6 @@ fn parse_call(
         | "assertManaOptions"
         | "assertLost"
         | "checkPlayableAbility"
-        | "checkPermanentCount"
-        | "checkExileCount"
-        | "checkGraveyardCount"
-        | "checkPT"
-        | "checkLife"
         | "checkStackSize"
         | "checkAbility"
         | "removeAllCardsFromLibrary"
@@ -963,7 +1671,6 @@ fn parse_call(
         | "addCustomEffect_TargetDestroy"
         | "addCustomCardWithAbility"
         | "checkStackObject"
-        | "checkHandCardCount"
         | "checkManaPool"
         | "assertFullyIncludes"
         | "checkMayAttackDefender"
@@ -971,7 +1678,6 @@ fn parse_call(
         | "checkPermanentTapped"
         | "addCards"
         | "setChoiceAmount"
-        | "checkHandCount"
         | "concede"
         | "disableManaAutoPayment"
         | "checkAttackers"
@@ -992,8 +1698,6 @@ fn parse_call(
         | "rollbackTurns"
         | "checkPlayerInGame"
         | "checkAliasZone"
-        | "checkLibraryCount"
-        | "checkCommandCardCount"
         | "checkSubType"
         | "checkType"
         | "abilitySourceMustBeSame"
@@ -1011,7 +1715,6 @@ fn parse_call(
         | "testManaToPayVsLand"
         | "assertAliaseSupportInActivateCommand"
         | "choicesRemoveCurrent"
-        | "assertWonTheGame"
         | "assertAbilityCount"
         | "addPlane"
         | "rollbackAfterActionsStart"
@@ -1255,4 +1958,136 @@ fn parse_call(
         }
     }
     Ok(())
+}
+
+fn lower_check_life(args: &[String], line: usize, trace: &mut OracleTrace) -> bool {
+    if args.len() != 5 || parse_u32(&args[1], line).is_err() || parse_phase(&args[2], line).is_err()
+    {
+        return false;
+    }
+    let Ok(player) = check_player(&args[3], line, trace) else {
+        return false;
+    };
+    let Ok(expected) = parse_i32(&args[4], line) else {
+        return false;
+    };
+    trace
+        .assertions
+        .push(TraceAssertion::Life { player, expected });
+    true
+}
+
+fn lower_check_hand_count(args: &[String], line: usize, trace: &mut OracleTrace) -> bool {
+    if args.len() != 5 || parse_u32(&args[1], line).is_err() || parse_phase(&args[2], line).is_err()
+    {
+        return false;
+    }
+    let Ok(player) = check_player(&args[3], line, trace) else {
+        return false;
+    };
+    let Ok(expected) = parse_u32(&args[4], line) else {
+        return false;
+    };
+    trace
+        .assertions
+        .push(TraceAssertion::HandCount { player, expected });
+    true
+}
+
+fn lower_check_permanent_count(args: &[String], line: usize, trace: &mut OracleTrace) -> bool {
+    if args.len() < 6 || parse_u32(&args[1], line).is_err() || parse_phase(&args[2], line).is_err()
+    {
+        return false;
+    }
+    let (player_arg, card_arg, count_arg) = match args.len() {
+        6 => (&args[3], &args[4], &args[5]),
+        7 => (&args[4], &args[5], &args[6]),
+        _ => return false,
+    };
+    let Ok(player) = check_player(player_arg, line, trace) else {
+        return false;
+    };
+    let Ok(card_name) = unquote(card_arg, line, "checkPermanentCount") else {
+        return false;
+    };
+    let Ok(expected) = parse_u32(count_arg, line) else {
+        return false;
+    };
+    trace.assertions.push(TraceAssertion::PermanentCount {
+        player,
+        card_name,
+        expected,
+    });
+    true
+}
+
+fn lower_check_zone_card_count(
+    args: &[String],
+    zone: TraceZone,
+    line: usize,
+    trace: &mut OracleTrace,
+) -> bool {
+    if args.len() < 5 || parse_u32(&args[1], line).is_err() || parse_phase(&args[2], line).is_err()
+    {
+        return false;
+    }
+    let Ok(player) = check_player(&args[3], line, trace) else {
+        return false;
+    };
+    match args.len() {
+        5 => {
+            let Ok(expected) = parse_u32(&args[4], line) else {
+                return false;
+            };
+            trace.assertions.push(TraceAssertion::ZoneCardCount {
+                player,
+                zone,
+                card_name: None,
+                expected,
+            });
+            true
+        }
+        6 => {
+            let Ok(card_name) = unquote(&args[4], line, "checkZoneCount") else {
+                return false;
+            };
+            let Ok(expected) = parse_u32(&args[5], line) else {
+                return false;
+            };
+            trace.assertions.push(TraceAssertion::ZoneCardCount {
+                player,
+                zone,
+                card_name: Some(card_name),
+                expected,
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
+fn lower_check_pt(args: &[String], line: usize, trace: &mut OracleTrace) -> bool {
+    if args.len() != 7 || parse_u32(&args[1], line).is_err() || parse_phase(&args[2], line).is_err()
+    {
+        return false;
+    }
+    let Ok(player) = check_player(&args[3], line, trace) else {
+        return false;
+    };
+    let Ok(card_name) = unquote(&args[4], line, "checkPT") else {
+        return false;
+    };
+    let Ok(power) = parse_i32(&args[5], line) else {
+        return false;
+    };
+    let Ok(toughness) = parse_i32(&args[6], line) else {
+        return false;
+    };
+    trace.assertions.push(TraceAssertion::PowerToughness {
+        player,
+        card_name,
+        power,
+        toughness,
+    });
+    true
 }
