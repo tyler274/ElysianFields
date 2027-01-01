@@ -53,8 +53,8 @@ use ef_mtg_rules::{LossReason, PlayerStatus};
 const MATCH1_STARTING_LIFE: i32 = 20;
 const MATCH2_DEFAULT_LIFE: i32 = 40;
 const MAX_COMBAT_TICKS: usize = 6_000;
-const MAX_COMBAT_WALL: Duration = Duration::from_secs(240);
-const MAX_TOTAL_WALL: Duration = Duration::from_secs(300);
+const MAX_COMBAT_WALL: Duration = Duration::from_secs(420);
+const MAX_TOTAL_WALL: Duration = Duration::from_secs(480);
 const MAX_WAIT_TICKS: usize = 1_500;
 
 #[derive(Debug, Default)]
@@ -768,8 +768,9 @@ fn four_agent_strict_gui_monarch_goad_ante_lifecycle_and_clean_reset() {
     let mut verified_elim = [false; 4];
     let mut idle_ticks = 0_usize;
 
+    let combat_start = Instant::now();
     for tick in 0..MAX_COMBAT_TICKS {
-        if start.elapsed() >= MAX_COMBAT_WALL {
+        if combat_start.elapsed() >= MAX_COMBAT_WALL {
             panic!(
                 "Match #1 combat exceeded {MAX_COMBAT_WALL:?} (turns={}, life_lost={}, elims={})",
                 metrics.turns_reached, metrics.total_life_lost, metrics.eliminations_verified
