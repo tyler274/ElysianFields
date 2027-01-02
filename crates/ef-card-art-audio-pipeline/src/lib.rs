@@ -24,14 +24,14 @@ pub use bevy_plugin::{
     CardArtAudioPipelineBevyPlugin, CardArtAudioPipelineResource, CardArtAudioSystemSet,
     CardArtAudioVoiceCommand, CardArtAudioVoiceEmission, CardArtAudioVolumeCommand,
     CardArtCatalogManifestAsset, CardArtDatabaseCacheRes, CardArtMirrorResolveCommand,
-    CardArtProfileCommand,
+    CardArtProfileCommand, CardArtSourceModeCommand,
 };
 pub use card_art_cache::{
     ArtHydrationSource, ArtOrigin, CARD_ART_CACHE_SCHEMA_VERSION, CardArtCacheCoverageSummary,
     CardArtCacheEntry, CardArtCacheKey, CardArtCommercialBlocker, CardArtCommercialGateReport,
     CardArtDatabaseCache, CardArtDownloadPlan, CardArtDownloadPlanItem, CardArtResolution,
-    CardArtResolutionOutcome, CardArtStylePreference, MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS,
-    MissingArtRequest, normalize_card_name,
+    CardArtResolutionOutcome, CardArtSourceMode, CardArtStylePreference,
+    MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS, MissingArtRequest, normalize_card_name,
 };
 pub use error::AssetPipelineError;
 pub use lfs::{
