@@ -13,9 +13,11 @@
       url = "github:tyler274/ElyMalloc/cce11466569646e4e1f7afe9b44c6c80dd613b9f";
       flake = false;
     };
+    # Linux native linker (default in Nix devShells; platform defaults
+    # remain untouched on macOS, Windows, and wasm32-unknown-unknown).
     elyld = {
-      url = "github:tyler274/ElyLD/1b1e263ff40d5eea10966f6d2651f50ce43831ab";
-      flake = false;
+      url = "github:tyler274/ElyLD/3f3c20c8f9c0157023f149e38f55ef60b7bdf5b4";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
@@ -31,7 +33,7 @@
         elyld = {
           repo = "tyler274/ElyLD";
           branch = "main";
-          rev = "1b1e263ff40d5eea10966f6d2651f50ce43831ab";
+          rev = "3f3c20c8f9c0157023f149e38f55ef60b7bdf5b4";
           src = elyld;
         };
       };
@@ -153,7 +155,24 @@
           pkgs = mkPkgs system;
           rustToolchain = mkToolchain pkgs;
 
-          basePackages = with pkgs; [
+          elyldPkg = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+            pkg = elyld.packages.${system}.elyld-unwrapped;
+          };
+
+          linuxElyldPackages = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+            elyldPkg.pkg
+          ];
+
+          linuxElyldEnv =
+            if system == "x86_64-linux" then {
+              CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "clang";
+              CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=--ld-path=${elyldPkg.pkg}/bin/elyld";
+            } else if system == "aarch64-linux" then {
+              CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "clang";
+              CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS = "-C link-arg=--ld-path=${elyldPkg.pkg}/bin/elyld";
+            } else { };
+
+          basePackages = (with pkgs; [
             rustToolchain
             clang
             lld
@@ -165,7 +184,7 @@
             binaryen
             pkg-config
             git
-          ];
+          ]) ++ linuxElyldPackages;
 
           linuxGuiLibs = mkLinuxGuiLibs pkgs;
 
@@ -179,7 +198,7 @@
               packages = basePackages ++ extraPackages;
               ELYSIAN_DEV_SHELL = "1";
               ELYSIAN_SHELL_PROFILE = profile;
-            } // extraEnv);
+            } // linuxElyldEnv // extraEnv);
         in
         {
           default = mkShellWithProfile "default" linuxGuiLibs linuxGuiEnv;

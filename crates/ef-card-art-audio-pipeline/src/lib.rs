@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod archetype_map;
 pub mod audio;
 #[cfg(feature = "bevy-plugin")]
 pub mod bevy_plugin;
@@ -13,6 +14,9 @@ pub mod material;
 pub mod mirror;
 pub mod mirror_commercial_gate;
 
+pub use archetype_map::{
+    ARCHETYPE_ART_MAP_SCHEMA_VERSION, ArchetypeArtEntry, ArchetypeArtMap, ArchetypeArtRecord,
+};
 pub use audio::{
     AudioCueBundle, AudioTriggerKind, BossPhaseCrossfadeSpec, CANONICAL_NARRATOR_LABEL,
     CANONICAL_NARRATOR_VOICE_ID, DistributionProfile, ResolvedVoiceCue, StemBus, StemCrossfade,
@@ -24,14 +28,14 @@ pub use bevy_plugin::{
     CardArtAudioPipelineBevyPlugin, CardArtAudioPipelineResource, CardArtAudioSystemSet,
     CardArtAudioVoiceCommand, CardArtAudioVoiceEmission, CardArtAudioVolumeCommand,
     CardArtCatalogManifestAsset, CardArtDatabaseCacheRes, CardArtMirrorResolveCommand,
-    CardArtProfileCommand,
+    CardArtProfileCommand, CardArtSourceModeCommand,
 };
 pub use card_art_cache::{
     ArtHydrationSource, ArtOrigin, CARD_ART_CACHE_SCHEMA_VERSION, CardArtCacheCoverageSummary,
     CardArtCacheEntry, CardArtCacheKey, CardArtCommercialBlocker, CardArtCommercialGateReport,
     CardArtDatabaseCache, CardArtDownloadPlan, CardArtDownloadPlanItem, CardArtResolution,
-    CardArtResolutionOutcome, CardArtStylePreference, MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS,
-    MissingArtRequest, normalize_card_name,
+    CardArtResolutionOutcome, CardArtSourceMode, CardArtStylePreference,
+    MIN_CARD_ART_DOWNLOAD_RATE_LIMIT_MS, MissingArtRequest, normalize_card_name,
 };
 pub use error::AssetPipelineError;
 pub use lfs::{

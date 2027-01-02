@@ -1,0 +1,1008 @@
+{
+  "all_commercial_safe": true,
+  "archetype_count": 10,
+  "archetypes": [
+    {
+      "archetype": "cedh_turbo_ad_naus",
+      "commander": {
+        "asset_id": "art.cards.wave7.w7_cmdr_crimson_conductor",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "b8c91228da65d5b318c389474f71ef3e0e7ccbce7756f9f1bea2b1c812e7a9b8",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave7/w7-cmdr-crimson-conductor.jpg"
+      },
+      "commander_name": "Kraum, Ludevic's Opus // Tymna the Weaver",
+      "default_slot_fallback": {
+        "asset_id": "art.cards.wave5.w5_spell_echo_inversion",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "e0a18811e8e9114abd73a866adebc28882f06312133a1bc03ab6dee9c1df4236",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave5/w5-spell-echo-inversion.jpg"
+      },
+      "display_name": "cEDH Turbo Ad Nauseam",
+      "signature_cards": {
+        "Ad Nauseam": {
+          "asset_id": "w1-card-spell-resonance-fracture",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "411cc6a98109ceab676e04debc5ea8c4555fd27fb379f7ff2d59273415910d87",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-resonance-fracture.jpg"
+        },
+        "Dark Ritual": {
+          "asset_id": "w1-card-spell-lacebound-decree",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "e5544ce7ae3d679e76a7b155cb6bc2e1f3a908fdf87dd0318276ed7d2c70c08f",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-lacebound-decree.jpg"
+        },
+        "Demonic Consultation": {
+          "asset_id": "art.cards.wave5.w5_cmdr_abyssal_archivist",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "c7549a8e183cace2c6bd0ccef426e1e0f629fbfba5a9cd8d1d49e540e3fe0850",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-cmdr-abyssal-archivist.jpg"
+        },
+        "Sol Ring": {
+          "asset_id": "art.cards.wave6.w6_artf_sol_ring_halo",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "af252d144cbb518b8a0c84dcfc1691ffe30751042b1bf3d21b304a3ff09c6ae2",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave6/w6-artf-sol-ring-halo.jpg"
+        },
+        "Thassa's Oracle": {
+          "asset_id": "art.cards.wave7.w7_cmdr_jade_oracle",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "8b9b9b5a96cabaaa0e1da4b41285592cc4709c7119940821723118a29cfc530f",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-jade-oracle.jpg"
+        },
+        "Underworld Breach": {
+          "asset_id": "art.cards.wave5.w5_spell_echo_inversion",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "e0a18811e8e9114abd73a866adebc28882f06312133a1bc03ab6dee9c1df4236",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-echo-inversion.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "cedh_rule_of_law_stax",
+      "commander": {
+        "asset_id": "art.cards.wave5.w5_cmdr_ironclad_sentinel",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "f21747ade3936f176309e647f743784793a28f828962548b875d7fbc2316c467",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave5/w5-cmdr-ironclad-sentinel.jpg"
+      },
+      "commander_name": "Derevi, Empyrial Tactician",
+      "default_slot_fallback": {
+        "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+      },
+      "display_name": "cEDH Rule of Law Stax",
+      "signature_cards": {
+        "Archon of Emeria": {
+          "asset_id": "w1-card-cmdr-astral-marshal",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "c1ae39b5c3196ce932b3f25d8b610f2768a457c407b51d73dd91d4623225c75e",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-astral-marshal.jpg"
+        },
+        "Collector Ouphe": {
+          "asset_id": "art.cards.wave5.w5_creat_prism_vanguard",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "f63f9f055edd155ebfe65d4407cfc2cd75fd66519cbd030881c378e7c672346a",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-creat-prism-vanguard.jpg"
+        },
+        "Counterspell": {
+          "asset_id": "w1-card-spell-horizon-dissolve",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4f0f9c6d1b2e1902702f5285364365da938f19fa878058e5e4d8be4e7d0ae025",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-horizon-dissolve.jpg"
+        },
+        "Deafening Silence": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        },
+        "Rule of Law": {
+          "asset_id": "w1-card-spell-lacebound-decree",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "e5544ce7ae3d679e76a7b155cb6bc2e1f3a908fdf87dd0318276ed7d2c70c08f",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-lacebound-decree.jpg"
+        },
+        "Swords to Plowshares": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "cedh_midrange_value",
+      "commander": {
+        "asset_id": "art.cards.wave5.w5_cmdr_astral_chronomancer",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "40811ec11f486ca648b38c5afa421653afb89c502a0f74b36fecf7131040348d",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave5/w5-cmdr-astral-chronomancer.jpg"
+      },
+      "commander_name": "Thrasios, Triton Hero // Tymna the Weaver",
+      "default_slot_fallback": {
+        "asset_id": "w1-card-spell-celestial-convergence",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "cd097b67ee7b6cad725a3a338ea0f66f21ebb64771bf2e317a6a60295e6c8685",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-spell-celestial-convergence.jpg"
+      },
+      "display_name": "cEDH Midrange Value",
+      "signature_cards": {
+        "Counterspell": {
+          "asset_id": "w1-card-spell-horizon-dissolve",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4f0f9c6d1b2e1902702f5285364365da938f19fa878058e5e4d8be4e7d0ae025",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-horizon-dissolve.jpg"
+        },
+        "Esper Sentinel": {
+          "asset_id": "art.cards.wave5.w5_creat_brass_owl_courier",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "2d4936f0bd7161d0e94207cd808c82b924bcfa6e8cd871a30a7410a5659fe4c1",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-creat-brass-owl-courier.jpg"
+        },
+        "Mystic Remora": {
+          "asset_id": "art.cards.wave5.w5_token_spirit_echo",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "5c898b05dd59929d043f91446ee961b93fc80c84d6f5f893de79ddabbf503186",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-token-spirit-echo.jpg"
+        },
+        "Rhystic Study": {
+          "asset_id": "art.cards.wave5.w5_cmdr_abyssal_archivist",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "c7549a8e183cace2c6bd0ccef426e1e0f629fbfba5a9cd8d1d49e540e3fe0850",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-cmdr-abyssal-archivist.jpg"
+        },
+        "Smothering Tithe": {
+          "asset_id": "art.cards.wave5.w5_token_treasure_shard",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "74855befdc3966ece180c4da10d57f4c034b4a7da6c869c274ceb0713bb5cf81",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-token-treasure-shard.jpg"
+        },
+        "Swords to Plowshares": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "voltron_commander_damage",
+      "commander": {
+        "asset_id": "w1-card-cmdr-rift-swordmistress",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "7abf3704f81762a76ba5c7f7b68e34328932ebc4b8c98bd18b8957e415ba71cf",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-rift-swordmistress.jpg"
+      },
+      "commander_name": "Light-Paws, Emperor's Voice",
+      "default_slot_fallback": {
+        "asset_id": "art.cards.wave5.w5_artf_solstice_reliquary",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "4db2bdd5e36f8111c90fa76cd203dca2ee3f00c9eb07071751efd34303c7fb33",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave5/w5-artf-solstice-reliquary.jpg"
+      },
+      "display_name": "Voltron Commander Damage",
+      "signature_cards": {
+        "Colossus Hammer": {
+          "asset_id": "art.cards.wave7.w7_cmdr_starforge_smith",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "9374bad36b65f81ca84fa5525660c6e1e4f8bc67fecd0456de2499977f9d76a9",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-starforge-smith.jpg"
+        },
+        "Lightning Bolt": {
+          "asset_id": "w1-card-spell-resonance-fracture",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "411cc6a98109ceab676e04debc5ea8c4555fd27fb379f7ff2d59273415910d87",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-resonance-fracture.jpg"
+        },
+        "Sigarda's Aid": {
+          "asset_id": "art.cards.wave5.w5_artf_solstice_reliquary",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4db2bdd5e36f8111c90fa76cd203dca2ee3f00c9eb07071751efd34303c7fb33",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-artf-solstice-reliquary.jpg"
+        },
+        "Swiftfoot Boots": {
+          "asset_id": "w1-card-artf-porcelain-sovereign-key",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "e6b209dbb1c3605dd33ec477d743d9793ae41b2a97ab0d62d8b39d01343ab184",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-artf-porcelain-sovereign-key.jpg"
+        },
+        "Sword of Feast and Famine": {
+          "asset_id": "w1-card-cmdr-rift-swordmistress",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "7abf3704f81762a76ba5c7f7b68e34328932ebc4b8c98bd18b8957e415ba71cf",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-rift-swordmistress.jpg"
+        },
+        "Swords to Plowshares": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "aristocrats_tokens",
+      "commander": {
+        "asset_id": "w1-card-cmdr-velvet-inquisitor",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "77552702928b2c7933b148fbc189f845844a62e32779c15bc7e69fb1ad417568",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-velvet-inquisitor.jpg"
+      },
+      "commander_name": "Teysa Karlov",
+      "default_slot_fallback": {
+        "asset_id": "art.cards.wave6.w6_token_soldier_ward_guard",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "f097d80196a8ff6b5c7188205d2aa8dc9fd8109537dbe73e0791e12ef2e9934a",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave6/w6-token-soldier-ward-guard.jpg"
+      },
+      "display_name": "Aristocrats Tokens",
+      "signature_cards": {
+        "Ashnod's Altar": {
+          "asset_id": "art.cards.wave5.w5_artf_solstice_reliquary",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4db2bdd5e36f8111c90fa76cd203dca2ee3f00c9eb07071751efd34303c7fb33",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-artf-solstice-reliquary.jpg"
+        },
+        "Bitterblossom": {
+          "asset_id": "art.cards.wave5.w5_token_spirit_echo",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "5c898b05dd59929d043f91446ee961b93fc80c84d6f5f893de79ddabbf503186",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-token-spirit-echo.jpg"
+        },
+        "Blood Artist": {
+          "asset_id": "art.cards.wave6.w6_token_blood_crimson_vial",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "89a48d2e2d047f3cdd9c83073bdce61c5aedab5c8ecebf6825e51cf16a337b5d",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave6/w6-token-blood-crimson-vial.jpg"
+        },
+        "Swords to Plowshares": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        },
+        "Wrath of God": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        },
+        "Zulaport Cutthroat": {
+          "asset_id": "art.cards.wave7.w7_cmdr_crimson_conductor",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "b8c91228da65d5b318c389474f71ef3e0e7ccbce7756f9f1bea2b1c812e7a9b8",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-crimson-conductor.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "spellslinger_storm",
+      "commander": {
+        "asset_id": "art.cards.wave7.w7_cmdr_storm_valkyrie",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "1815bfdccc98b626f0713f255d70a686681ee4b59ea18d7796e04aaa217e8e68",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave7/w7-cmdr-storm-valkyrie.jpg"
+      },
+      "commander_name": "Veyran, Voice of Duality",
+      "default_slot_fallback": {
+        "asset_id": "w1-card-spell-resonance-fracture",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "411cc6a98109ceab676e04debc5ea8c4555fd27fb379f7ff2d59273415910d87",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-spell-resonance-fracture.jpg"
+      },
+      "display_name": "Spellslinger Storm",
+      "signature_cards": {
+        "Birgi, God of Storytelling": {
+          "asset_id": "art.cards.wave7.w7_cmdr_gilded_sovereign",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "76fe0d1870b51642b498ef3889321869263901664731b11c71c1596bf81906cf",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-gilded-sovereign.jpg"
+        },
+        "Brain Freeze": {
+          "asset_id": "w1-card-spell-horizon-dissolve",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4f0f9c6d1b2e1902702f5285364365da938f19fa878058e5e4d8be4e7d0ae025",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-horizon-dissolve.jpg"
+        },
+        "Counterspell": {
+          "asset_id": "w1-card-spell-horizon-dissolve",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4f0f9c6d1b2e1902702f5285364365da938f19fa878058e5e4d8be4e7d0ae025",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-horizon-dissolve.jpg"
+        },
+        "Grapeshot": {
+          "asset_id": "w1-card-spell-resonance-fracture",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "411cc6a98109ceab676e04debc5ea8c4555fd27fb379f7ff2d59273415910d87",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-resonance-fracture.jpg"
+        },
+        "Lightning Bolt": {
+          "asset_id": "w1-card-spell-resonance-fracture",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "411cc6a98109ceab676e04debc5ea8c4555fd27fb379f7ff2d59273415910d87",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-resonance-fracture.jpg"
+        },
+        "Storm-Kiln Artist": {
+          "asset_id": "art.cards.wave7.w7_cmdr_starforge_smith",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "9374bad36b65f81ca84fa5525660c6e1e4f8bc67fecd0456de2499977f9d76a9",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-starforge-smith.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "graveyard_reanimator",
+      "commander": {
+        "asset_id": "art.cards.wave5.w5_cmdr_abyssal_archivist",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "c7549a8e183cace2c6bd0ccef426e1e0f629fbfba5a9cd8d1d49e540e3fe0850",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave5/w5-cmdr-abyssal-archivist.jpg"
+      },
+      "commander_name": "Muldrotha, the Gravetide",
+      "default_slot_fallback": {
+        "asset_id": "art.emblems.wave5.w5_emblem_graveyard_sigil",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "6ec3eaee898f163007010fc4af16bacac0fd675ee066450a2a531b1c9d7285fa",
+        "slot_kind": "tabletop_emblem",
+        "target_relpath": "assets/art/emblems/wave5/w5-emblem-graveyard-sigil.jpg"
+      },
+      "display_name": "Graveyard Reanimator",
+      "signature_cards": {
+        "Animate Dead": {
+          "asset_id": "art.cards.wave5.w5_token_spirit_echo",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "5c898b05dd59929d043f91446ee961b93fc80c84d6f5f893de79ddabbf503186",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-token-spirit-echo.jpg"
+        },
+        "Beast Within": {
+          "asset_id": "art.cards.wave5.w5_cmdr_verdant_mechanist",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "6aec2fc5c6c240a77ce52e0463b601a4ccd4a45ce6a21441ab0e2a1d085c9cdd",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-cmdr-verdant-mechanist.jpg"
+        },
+        "Cultivate": {
+          "asset_id": "art.cards.wave6.w6_land_forest_emerald_canopy",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "0c0ed7461433aafa1100d40f061ef097f35b6211a446455460276067a2718ab5",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave6/w6-land-forest-emerald-canopy.jpg"
+        },
+        "Entomb": {
+          "asset_id": "art.emblems.wave5.w5_emblem_graveyard_sigil",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "6ec3eaee898f163007010fc4af16bacac0fd675ee066450a2a531b1c9d7285fa",
+          "slot_kind": "tabletop_emblem",
+          "target_relpath": "assets/art/emblems/wave5/w5-emblem-graveyard-sigil.jpg"
+        },
+        "Living Death": {
+          "asset_id": "w1-card-spell-celestial-convergence",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "cd097b67ee7b6cad725a3a338ea0f66f21ebb64771bf2e317a6a60295e6c8685",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-spell-celestial-convergence.jpg"
+        },
+        "Reanimate": {
+          "asset_id": "art.cards.wave5.w5_spell_echo_inversion",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "e0a18811e8e9114abd73a866adebc28882f06312133a1bc03ab6dee9c1df4236",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-echo-inversion.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "group_hug_politics",
+      "commander": {
+        "asset_id": "art.cards.wave7.w7_cmdr_amber_warden",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "8e8463701ac57df30b55fa382dad9602e1a0d1f9095ed6a2794eb6cf67863e93",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave7/w7-cmdr-amber-warden.jpg"
+      },
+      "commander_name": "Phelddagrif",
+      "default_slot_fallback": {
+        "asset_id": "art.cards.wave6.w6_token_food_starlight_tart",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "013da9f0402c2529e8df3f2fd5577dd07f8797767b2a1fd7794e28dc69efe50c",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave6/w6-token-food-starlight-tart.jpg"
+      },
+      "display_name": "Group Hug Politics",
+      "signature_cards": {
+        "Cultivate": {
+          "asset_id": "art.cards.wave6.w6_land_forest_emerald_canopy",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "0c0ed7461433aafa1100d40f061ef097f35b6211a446455460276067a2718ab5",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave6/w6-land-forest-emerald-canopy.jpg"
+        },
+        "Howling Mine": {
+          "asset_id": "w1-card-artf-orrery-chronometer",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "059b8343243b6956e015f7af9a4295d100304ac3e5464911bc6a203d19030d60",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-artf-orrery-chronometer.jpg"
+        },
+        "Rites of Flourishing": {
+          "asset_id": "art.cards.wave5.w5_cmdr_verdant_mechanist",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "6aec2fc5c6c240a77ce52e0463b601a4ccd4a45ce6a21441ab0e2a1d085c9cdd",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-cmdr-verdant-mechanist.jpg"
+        },
+        "Secret Rendezvous": {
+          "asset_id": "art.cards.wave6.w6_token_clue_astrolabe_lens",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "7ae288bb2c620537a0480d7b3e5234a5c38c3520423dd5e7a83c7f3b5aed52fa",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave6/w6-token-clue-astrolabe-lens.jpg"
+        },
+        "Swords to Plowshares": {
+          "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+        },
+        "Tempt with Discovery": {
+          "asset_id": "art.cards.wave6.w6_land_command_beacon",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "b84cc445f52a668ee737e9976accec9e1d3b02e860ef03d981b0423d00829bdf",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave6/w6-land-command-beacon.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "hsr_penacony_allied_draft",
+      "commander": {
+        "asset_id": "w1-card-cmdr-gilded-sovereign",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "1cde2aef1d56df6c6768324f738ca4c02ea0f42ca43ef241ce2587c769203b4a",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-gilded-sovereign.jpg"
+      },
+      "commander_name": "Sunday, Choir of Order",
+      "default_slot_fallback": {
+        "asset_id": "w1-card-land-neon-gilded-boulevard",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "fd962089d7c96710b2080d7e12127549e2b92df5aa01cd5aec795592e2537e02",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-land-neon-gilded-boulevard.jpg"
+      },
+      "display_name": "HSR Penacony Allied Draft",
+      "signature_cards": {
+        "Aventurine of Stratagems": {
+          "asset_id": "art.cards.wave7.w7_cmdr_gilded_sovereign",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "76fe0d1870b51642b498ef3889321869263901664731b11c71c1596bf81906cf",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-gilded-sovereign.jpg"
+        },
+        "Duke Ifrit Inferno": {
+          "asset_id": "art.cards.wave7.w7_cmdr_crimson_conductor",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "b8c91228da65d5b318c389474f71ef3e0e7ccbce7756f9f1bea2b1c812e7a9b8",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-crimson-conductor.jpg"
+        },
+        "Firefly, the Stowaway": {
+          "asset_id": "art.cards.wave7.w7_cmdr_storm_valkyrie",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "1815bfdccc98b626f0713f255d70a686681ee4b59ea18d7796e04aaa217e8e68",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-storm-valkyrie.jpg"
+        },
+        "Robin, Voice of Harmony": {
+          "asset_id": "art.cards.wave7.w7_cmdr_jade_oracle",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "8b9b9b5a96cabaaa0e1da4b41285592cc4709c7119940821723118a29cfc530f",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave7/w7-cmdr-jade-oracle.jpg"
+        },
+        "Sunday, Choir of Order": {
+          "asset_id": "w1-card-cmdr-gilded-sovereign",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "1cde2aef1d56df6c6768324f738ca4c02ea0f42ca43ef241ce2587c769203b4a",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-gilded-sovereign.jpg"
+        }
+      }
+    },
+    {
+      "archetype": "hsr_planar_boss_saga",
+      "commander": {
+        "asset_id": "w1-card-cmdr-frost-warden",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "1a488f9a800ce8ffe6463f75f0c09ad51603f98897679d9f09e9c852e61e953c",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-frost-warden.jpg"
+      },
+      "commander_name": "Doomsday Beast, Engine of Ruin",
+      "default_slot_fallback": {
+        "asset_id": "w1-card-spell-celestial-convergence",
+        "commercial_safe": true,
+        "license_tier": "clean_room_original",
+        "sha256": "cd097b67ee7b6cad725a3a338ea0f66f21ebb64771bf2e317a6a60295e6c8685",
+        "slot_kind": "card_art_2d",
+        "target_relpath": "assets/art/cards/wave1/w1-card-spell-celestial-convergence.jpg"
+      },
+      "display_name": "HSR Planar Boss Saga",
+      "signature_cards": {
+        "Astral Express": {
+          "asset_id": "art.cards.wave5.w5_land_starport_concourse",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "4d9fdcaf04420f831910d341cc77f5ae28eda2eaadc99ee1acfca722c7a9c5c4",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-land-starport-concourse.jpg"
+        },
+        "Cocolia, Mother of Deception": {
+          "asset_id": "w1-card-cmdr-frost-warden",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "1a488f9a800ce8ffe6463f75f0c09ad51603f98897679d9f09e9c852e61e953c",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-frost-warden.jpg"
+        },
+        "Doomsday Beast, Engine of Ruin": {
+          "asset_id": "w1-card-cmdr-frost-warden",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "1a488f9a800ce8ffe6463f75f0c09ad51603f98897679d9f09e9c852e61e953c",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-frost-warden.jpg"
+        },
+        "Engine of Creation": {
+          "asset_id": "art.cards.wave5.w5_cmdr_ironclad_sentinel",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "f21747ade3936f176309e647f743784793a28f828962548b875d7fbc2316c467",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave5/w5-cmdr-ironclad-sentinel.jpg"
+        },
+        "Stelle, Trailblazer of Destruction": {
+          "asset_id": "w1-card-cmdr-astral-marshal",
+          "commercial_safe": true,
+          "license_tier": "clean_room_original",
+          "sha256": "c1ae39b5c3196ce932b3f25d8b610f2768a457c407b51d73dd91d4623225c75e",
+          "slot_kind": "card_art_2d",
+          "target_relpath": "assets/art/cards/wave1/w1-card-cmdr-astral-marshal.jpg"
+        }
+      }
+    }
+  ],
+  "basic_lands": {
+    "Forest": {
+      "asset_id": "art.cards.wave6.w6_land_forest_emerald_canopy",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "0c0ed7461433aafa1100d40f061ef097f35b6211a446455460276067a2718ab5",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-forest-emerald-canopy.jpg"
+    },
+    "Island": {
+      "asset_id": "art.cards.wave6.w6_land_island_celestial_atoll",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "21453c9d4410e300b8322376d000e9da3bdafafea7f5c4145202ae4cc8a9fbca",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-island-celestial-atoll.jpg"
+    },
+    "Mountain": {
+      "asset_id": "art.cards.wave6.w6_land_mountain_crimson_foundry",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "8834b7f37303c2c3cc451d7a590e40876a39f2b2369ce2da19cee9702d1c99e6",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-mountain-crimson-foundry.jpg"
+    },
+    "Plains": {
+      "asset_id": "art.cards.wave6.w6_land_plains_radiant_steppe",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "5fe7fae594284a09b04c4edb74106f7d9512be4a9d5188a07e4645369312efcb",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-plains-radiant-steppe.jpg"
+    },
+    "Swamp": {
+      "asset_id": "art.cards.wave6.w6_land_swamp_obsidian_fen",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "4fc6e62f397e51c310c27530942dea9ebcbfd937ff511e8bd88c9566f0f946ef",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-swamp-obsidian-fen.jpg"
+    },
+    "Wastes": {
+      "asset_id": "w1-card-land-meridian-viaduct",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "10a5f588ca5d2513f176cc545a73a4f6590a4295d7cdcbae1688f03e4f0a7a67",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-land-meridian-viaduct.jpg"
+    }
+  },
+  "core_staples": {
+    "Arcane Signet": {
+      "asset_id": "w1-card-artf-porcelain-sovereign-key",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "e6b209dbb1c3605dd33ec477d743d9793ae41b2a97ab0d62d8b39d01343ab184",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-artf-porcelain-sovereign-key.jpg"
+    },
+    "Beast Within": {
+      "asset_id": "art.cards.wave5.w5_cmdr_verdant_mechanist",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "6aec2fc5c6c240a77ce52e0463b601a4ccd4a45ce6a21441ab0e2a1d085c9cdd",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-cmdr-verdant-mechanist.jpg"
+    },
+    "Command Beacon": {
+      "asset_id": "art.cards.wave6.w6_land_command_beacon",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "b84cc445f52a668ee737e9976accec9e1d3b02e860ef03d981b0423d00829bdf",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-command-beacon.jpg"
+    },
+    "Command Tower": {
+      "asset_id": "art.cards.wave6.w6_land_command_beacon",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "b84cc445f52a668ee737e9976accec9e1d3b02e860ef03d981b0423d00829bdf",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-command-beacon.jpg"
+    },
+    "Counterspell": {
+      "asset_id": "w1-card-spell-horizon-dissolve",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "4f0f9c6d1b2e1902702f5285364365da938f19fa878058e5e4d8be4e7d0ae025",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-spell-horizon-dissolve.jpg"
+    },
+    "Cultivate": {
+      "asset_id": "art.cards.wave6.w6_land_forest_emerald_canopy",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "0c0ed7461433aafa1100d40f061ef097f35b6211a446455460276067a2718ab5",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-forest-emerald-canopy.jpg"
+    },
+    "Lightning Bolt": {
+      "asset_id": "w1-card-spell-resonance-fracture",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "411cc6a98109ceab676e04debc5ea8c4555fd27fb379f7ff2d59273415910d87",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-spell-resonance-fracture.jpg"
+    },
+    "Sol Ring": {
+      "asset_id": "art.cards.wave6.w6_artf_sol_ring_halo",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "af252d144cbb518b8a0c84dcfc1691ffe30751042b1bf3d21b304a3ff09c6ae2",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-artf-sol-ring-halo.jpg"
+    },
+    "Swords to Plowshares": {
+      "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+    },
+    "Wrath of God": {
+      "asset_id": "art.cards.wave5.w5_spell_starlight_verdict",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "a92a48ef1ecb96df5ab8b9e0b3af72efb518efe3b910951a69170bf94bc6c0cc",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-spell-starlight-verdict.jpg"
+    }
+  },
+  "core_tokens": {
+    "Blood": {
+      "asset_id": "art.cards.wave6.w6_token_blood_crimson_vial",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "89a48d2e2d047f3cdd9c83073bdce61c5aedab5c8ecebf6825e51cf16a337b5d",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-token-blood-crimson-vial.jpg"
+    },
+    "Clue": {
+      "asset_id": "art.cards.wave6.w6_token_clue_astrolabe_lens",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "7ae288bb2c620537a0480d7b3e5234a5c38c3520423dd5e7a83c7f3b5aed52fa",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-token-clue-astrolabe-lens.jpg"
+    },
+    "Food": {
+      "asset_id": "art.cards.wave6.w6_token_food_starlight_tart",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "013da9f0402c2529e8df3f2fd5577dd07f8797767b2a1fd7794e28dc69efe50c",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-token-food-starlight-tart.jpg"
+    },
+    "Goblin": {
+      "asset_id": "art.cards.wave6.w6_token_goblin_spark_gremlin",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "7930188149153aa2dcc04814b4e65dfec2679a4afa60b855880ffb6f8f248ff4",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-token-goblin-spark-gremlin.jpg"
+    },
+    "Soldier": {
+      "asset_id": "art.cards.wave6.w6_token_soldier_ward_guard",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "f097d80196a8ff6b5c7188205d2aa8dc9fd8109537dbe73e0791e12ef2e9934a",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-token-soldier-ward-guard.jpg"
+    },
+    "Spirit": {
+      "asset_id": "art.cards.wave5.w5_token_spirit_echo",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "5c898b05dd59929d043f91446ee961b93fc80c84d6f5f893de79ddabbf503186",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-token-spirit-echo.jpg"
+    },
+    "Treasure": {
+      "asset_id": "art.cards.wave5.w5_token_treasure_shard",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "74855befdc3966ece180c4da10d57f4c034b4a7da6c869c274ceb0713bb5cf81",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-token-treasure-shard.jpg"
+    }
+  },
+  "pipeline_name": "archetype_card_art_map",
+  "role_fallbacks": {
+    "artifact": {
+      "asset_id": "w1-card-artf-orrery-chronometer",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "059b8343243b6956e015f7af9a4295d100304ac3e5464911bc6a203d19030d60",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-artf-orrery-chronometer.jpg"
+    },
+    "basic_land": {
+      "asset_id": "art.cards.wave6.w6_land_plains_radiant_steppe",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "5fe7fae594284a09b04c4edb74106f7d9512be4a9d5188a07e4645369312efcb",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-land-plains-radiant-steppe.jpg"
+    },
+    "battle": {
+      "asset_id": "art.cards.wave7.w7_cmdr_storm_valkyrie",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "1815bfdccc98b626f0713f255d70a686681ee4b59ea18d7796e04aaa217e8e68",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave7/w7-cmdr-storm-valkyrie.jpg"
+    },
+    "commander": {
+      "asset_id": "art.cards.wave7.w7_cmdr_gilded_sovereign",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "76fe0d1870b51642b498ef3889321869263901664731b11c71c1596bf81906cf",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave7/w7-cmdr-gilded-sovereign.jpg"
+    },
+    "creature": {
+      "asset_id": "art.cards.wave5.w5_creat_prism_vanguard",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "f63f9f055edd155ebfe65d4407cfc2cd75fd66519cbd030881c378e7c672346a",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-creat-prism-vanguard.jpg"
+    },
+    "default": {
+      "asset_id": "art.cards.wave5.w5_creat_brass_owl_courier",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "2d4936f0bd7161d0e94207cd808c82b924bcfa6e8cd871a30a7410a5659fe4c1",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-creat-brass-owl-courier.jpg"
+    },
+    "emblem": {
+      "asset_id": "art.emblems.wave5.w5_emblem_command_sigil",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "5db60d1410bd6ea3af9bc6b4d5108b915b4449ebbb90c261c441c582c4c5a283",
+      "slot_kind": "tabletop_emblem",
+      "target_relpath": "assets/art/emblems/wave5/w5-emblem-command-sigil.jpg"
+    },
+    "enchantment": {
+      "asset_id": "w1-card-spell-lacebound-decree",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "e5544ce7ae3d679e76a7b155cb6bc2e1f3a908fdf87dd0318276ed7d2c70c08f",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-spell-lacebound-decree.jpg"
+    },
+    "instant": {
+      "asset_id": "w1-card-spell-horizon-dissolve",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "4f0f9c6d1b2e1902702f5285364365da938f19fa878058e5e4d8be4e7d0ae025",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-spell-horizon-dissolve.jpg"
+    },
+    "land": {
+      "asset_id": "w1-card-land-jade-sky-terrace",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "5ed5c3f71e570e9d827f0f937ac9c464b945c87c330cf06c53b74970dd404644",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-land-jade-sky-terrace.jpg"
+    },
+    "planeswalker": {
+      "asset_id": "art.cards.wave5.w5_cmdr_astral_chronomancer",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "40811ec11f486ca648b38c5afa421653afb89c502a0f74b36fecf7131040348d",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave5/w5-cmdr-astral-chronomancer.jpg"
+    },
+    "saga": {
+      "asset_id": "w1-card-spell-celestial-convergence",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "cd097b67ee7b6cad725a3a338ea0f66f21ebb64771bf2e317a6a60295e6c8685",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-spell-celestial-convergence.jpg"
+    },
+    "sorcery": {
+      "asset_id": "w1-card-spell-celestial-convergence",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "cd097b67ee7b6cad725a3a338ea0f66f21ebb64771bf2e317a6a60295e6c8685",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave1/w1-card-spell-celestial-convergence.jpg"
+    },
+    "token": {
+      "asset_id": "art.cards.wave6.w6_token_soldier_ward_guard",
+      "commercial_safe": true,
+      "license_tier": "clean_room_original",
+      "sha256": "f097d80196a8ff6b5c7188205d2aa8dc9fd8109537dbe73e0791e12ef2e9934a",
+      "slot_kind": "card_art_2d",
+      "target_relpath": "assets/art/cards/wave6/w6-token-soldier-ward-guard.jpg"
+    }
+  },
+  "schema_version": 1,
+  "unique_mapped_card_count": 74,
+  "zero_missing_slots": true
+}

@@ -2592,13 +2592,7 @@ function bindGlobalOverlays() {
       const active = document.activeElement;
       if (active) {
         const tag = active.tagName;
-        if (
-          tag === "INPUT" ||
-          tag === "TEXTAREA" ||
-          tag === "SELECT" ||
-          tag === "BUTTON" ||
-          active.isContentEditable
-        ) {
+        if (tag === "INPUT" || tag === "TEXTAREA" || active.isContentEditable) {
           return;
         }
       }
@@ -2632,13 +2626,7 @@ function bindGlobalOverlays() {
       const active = document.activeElement;
       if (active) {
         const tag = active.tagName;
-        if (
-          tag === "INPUT" ||
-          tag === "TEXTAREA" ||
-          tag === "SELECT" ||
-          tag === "BUTTON" ||
-          active.isContentEditable
-        ) {
+        if (tag === "INPUT" || tag === "TEXTAREA" || active.isContentEditable) {
           return;
         }
       }
@@ -2868,11 +2856,51 @@ function renderTopbar() {
   wsBadge.className = `badge ${state.multiplayer.status === "ready" ? "badge-ok" : "badge-muted"}`;
 }
 
+const TOAST_AUTO_DISMISS_MS = 4500;
+const toastSeenAt = new Map();
+const dismissedToastKeys = new Set();
+let toastSweepTimer = null;
+let nextLocalToastId = 1;
+
+function toastKey(t) {
+  if (t && t.id !== undefined && t.id !== null) {
+    return `id:${t.id}`;
+  }
+  return `${t?.level || "info"}|${t?.text || ""}`;
+}
+
+function isFalsePriorityBanner(t) {
+  const txt = String(t?.text || "");
+  if (!txt.includes("Not Your Priority") && !txt.includes("CR 117.1")) return false;
+  const tt = state?.tabletop;
+  const snap = tt?.snapshot;
+  return Boolean(
+    state?.screen === "Tabletop" &&
+      tt &&
+      snap &&
+      snap.priority_player === tt.human_seat &&
+      tt.session_phase !== "mulligan"
+  );
+}
+
 function renderToasts() {
   const stack = document.getElementById("toast-stack");
-  stack.innerHTML = (state.toasts || [])
-    .slice(-2)
-    .map((t) => {
+  if (!stack) return;
+  const now = Date.now();
+  const visible = [];
+  for (const t of state.toasts || []) {
+    const key = toastKey(t);
+    if (dismissedToastKeys.has(key) || isFalsePriorityBanner(t)) continue;
+    if (!toastSeenAt.has(key)) toastSeenAt.set(key, now);
+    if (now - toastSeenAt.get(key) >= TOAST_AUTO_DISMISS_MS) {
+      dismissedToastKeys.add(key);
+      continue;
+    }
+    visible.push({ t, key });
+  }
+  const capped = visible.slice(-2);
+  stack.innerHTML = capped
+    .map(({ t, key }) => {
       const tip = t.coach_tip;
       const tipHtml = tip
         ? `<div class="toast-coach">
@@ -2882,9 +2910,28 @@ function renderToasts() {
             <div style="margin-top:0.2rem;color:var(--teal);">Next: ${escapeHtml(tip.actionable_next_step)}</div>
           </div>`
         : "";
-      return `<div class="toast ${escapeHtml(t.level)}">${escapeHtml(t.text)}${tipHtml}</div>`;
+      return `<div class="toast ${escapeHtml(t.level)}" data-toast-key="${escapeHtml(key)}"><span>${escapeHtml(t.text)}</span><button type="button" class="toast-dismiss" aria-label="Dismiss notification">&times;</button>${tipHtml}</div>`;
     })
     .join("");
+  stack.querySelectorAll(".toast-dismiss").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const parent = btn.closest(".toast");
+      const key = parent?.getAttribute("data-toast-key");
+      if (key) dismissedToastKeys.add(key);
+      renderToasts();
+    });
+  });
+  if (toastSweepTimer !== null) {
+    clearTimeout(toastSweepTimer);
+    toastSweepTimer = null;
+  }
+  if (capped.length > 0 && typeof setTimeout === "function") {
+    toastSweepTimer = setTimeout(() => {
+      toastSweepTimer = null;
+      if (state) renderToasts();
+    }, 1000);
+  }
 }
 
 const GLOSSARY_CATEGORIES = [
@@ -3346,8 +3393,20 @@ function render() {
   renderInspectorDrawer();
 
   const root = document.getElementById("screen-root");
-  if (lastRenderedScreen !== null && lastRenderedScreen !== state.screen) {
+  const screenChanged = lastRenderedScreen !== null && lastRenderedScreen !== state.screen;
+  if (screenChanged) {
     triggerSlashWipe();
+    if (state.screen === "Tabletop") {
+      if (typeof window.scrollTo === "function") {
+        window.scrollTo(0, 0);
+      }
+      for (const t of state.toasts || []) {
+        const txt = String(t?.text || "");
+        if (txt.includes("Not Your Priority") || txt.includes("CR 117.1")) {
+          dismissedToastKeys.add(toastKey(t));
+        }
+      }
+    }
   }
   lastRenderedScreen = state.screen;
   if (state.screen === "MainMenu") {
@@ -3501,7 +3560,23 @@ function computeHeroStatusReadout(verified) {
   return `Engine: Bevy 0.20.1 / wgpu 30.0.2 / WASM Offline | WASM: ${ver} | Theme: ${theme} | Reduced Motion: ${reducedMotionLabel}`;
 }
 
+const KINETIC_ASSET_MANIFEST = [
+  "assets/kinetic/p5_callout_badge.svg",
+  "assets/kinetic/zzz_sticker_burst_tag.svg",
+  "assets/kinetic/p5_autopass_bolt.svg",
+  "assets/kinetic/p5_roguelike_skull_crown.svg",
+];
+
+const ARROW_KIND_PALETTE = {
+  attack: "#ef4444",
+  block: "#10b981",
+  spell: "#38bdf8",
+  fight: "#f97316",
+  trigger: "#f59e0b",
+};
+
 function renderMainMenu() {
+  void KINETIC_ASSET_MANIFEST;
   const deckOpts = state.starter_decks
     .map(
       (d) =>
@@ -3517,10 +3592,6 @@ function renderMainMenu() {
         <div class="hero-keyart-scrim"></div>
       </div>
       <div class="hero-foreground">
-        <div class="hero-tag-row" aria-hidden="true">
-          <img class="kinetic-badge-svg" src="assets/kinetic/p5_callout_badge.svg" alt="" />
-          <img class="kinetic-tag-svg" src="assets/kinetic/zzz_sticker_burst_tag.svg" alt="" />
-        </div>
         <h1>ELYSIAN FIELDS</h1>
         <img class="hero-slash-divider" src="assets/kinetic/p5_slash_divider.svg" alt="" aria-hidden="true" />
         <p>Play rules-enforced 4-player Commander with inline SVG card frames, rich mana symbols, layered mechanic reminder tooltips, golden auto-tap previews, 13-format deck import/export, and Rule-0 overrides entirely inside WebAssembly.</p>
@@ -3588,9 +3659,10 @@ function renderMainMenu() {
       </article>
 
       <article class="panel menu-card menu-card-kinetic">
-        <div class="menu-card-accent-strip" aria-hidden="true">
-          <img class="kinetic-emblem-icon" src="assets/kinetic/p5_mana_wheel_pentagon.svg" alt="" />
-          <img class="kinetic-emblem-icon" src="assets/kinetic/p5_autopass_bolt.svg" alt="" />
+        <div class="menu-card-banner" aria-hidden="true">
+          <img class="menu-card-banner-img" src="assets/art/p5_main_menu_hero_keyart.jpg" alt="" loading="lazy" />
+          <div class="menu-card-banner-scrim"></div>
+          <img class="menu-card-crest" src="assets/kinetic/p5_mana_wheel_pentagon.svg" alt="" />
         </div>
         <div>
           <h2 class="menu-card-title">${SVG_EMBLEM_MANA_WHEEL}<span>Multiplayer WebSocket Hook</span></h2>
@@ -3600,9 +3672,10 @@ function renderMainMenu() {
       </article>
 
       <article class="panel menu-card menu-card-kinetic">
-        <div class="menu-card-accent-strip" aria-hidden="true">
-          <img class="kinetic-emblem-icon" src="assets/kinetic/p5_roguelike_skull_crown.svg" alt="" />
-          <img class="kinetic-emblem-icon" src="assets/kinetic/p5_settings_gear_shard.svg" alt="" />
+        <div class="menu-card-banner" aria-hidden="true">
+          <img class="menu-card-banner-img" src="assets/art/lapidary_intaglio_gem_showcase.jpg" alt="" loading="lazy" />
+          <div class="menu-card-banner-scrim"></div>
+          <img class="menu-card-crest" src="assets/kinetic/p5_settings_gear_shard.svg" alt="" />
         </div>
         <div>
           <h2 class="menu-card-title">${SVG_EMBLEM_MANA_WHEEL}<span>Rule-0 Sandbox</span></h2>
@@ -4319,7 +4392,7 @@ function renderLobby() {
     <div id="lobby-readiness-strip" class="lobby-readiness-strip" role="region" aria-label="Lobby and Rule-0 offline pod readiness" tabindex="0">
       <div class="lobby-readiness-badge-row">
         <span id="lobby-local-ready-badge" class="lobby-readiness-badge">[LOCAL POD READY]</span>
-        <span id="lobby-closed-decklists-badge" class="lobby-readiness-badge">[CLOSED DECKLISTS]</span>
+        <span id="lobby-closed-decklists-badge" class="lobby-readiness-badge ${localRule0.decklist_visibility === "open" ? "is-open" : "is-closed"}">${localRule0.decklist_visibility === "open" ? "[OPEN DECKLISTS]" : "[CLOSED DECKLISTS]"}</span>
         <span id="lobby-starters-safe-badge" class="lobby-readiness-badge">[STARTERS SAFE]</span>
       </div>
       <div id="lobby-readiness-readout" class="lobby-readiness-readout" role="status" aria-live="polite">${escapeHtml(readiness.readout)}</div>
@@ -4375,6 +4448,7 @@ function renderLobby() {
             : `<p class="muted" style="margin-top:0.65rem;">Strict format defaults active (no Rule-0 deviations).</p>`
         }
         <div class="btn-row" style="margin-top:0.8rem;">
+          <button id="lobby-launch-match-btn" class="btn btn-primary" type="button">Launch Match</button>
           <button id="lobby-rule0-btn" class="btn" type="button">Edit Rule-0 in Deckbuilder</button>
         </div>
       </section>
@@ -4411,6 +4485,17 @@ function bindLobby() {
       localRule0.ante_mode === "disabled" ? "unanimous_opt_in" : "disabled";
     render();
   });
+  document.getElementById("lobby-launch-match-btn")?.addEventListener("click", () => {
+    dispatch({
+      cmd: "StartSoloCommander",
+      payload: {
+        player_name: draftPlayerName || "Trailblazer",
+        deck_id: draftDeckId || "astral_express",
+        bot_count: Number(draftBotCount || 3),
+        seed: Number(draftSeed || 42),
+      },
+    });
+  });
   document.getElementById("lobby-rule0-btn").addEventListener("click", () =>
     dispatch({ cmd: "Navigate", payload: "Deckbuilder" })
   );
@@ -4428,6 +4513,88 @@ function formatSnakeLabel(raw) {
   return String(raw || "")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function phaseSlugLower(phase) {
+  if (typeof phase === "string") return phase.toLowerCase();
+  if (phase && typeof phase === "object") {
+    const entries = Object.entries(phase);
+    if (entries.length > 0) return String(entries[0][1] || entries[0][0] || "").toLowerCase();
+  }
+  return String(phase || "").toLowerCase();
+}
+
+function isMainPhaseEmptyStack(snap) {
+  const slug = phaseSlugLower(snap?.phase);
+  const isMain = slug.includes("main") || slug === "precombat_main" || slug === "postcombat_main";
+  const emptyStack = !Array.isArray(snap?.stack_top_to_bottom) || snap.stack_top_to_bottom.length === 0;
+  return isMain && emptyStack;
+}
+
+function seatHasPlayableLand(snap, humanSeat) {
+  if (!snap || !humanSeat) return false;
+  if (snap.active_player !== humanSeat.player) return false;
+  if (snap.priority_player !== humanSeat.player) return false;
+  if (Number(humanSeat.land_drops_used || 0) >= Number(humanSeat.max_land_drops || 1)) return false;
+  if (!isMainPhaseEmptyStack(snap)) return false;
+  return (snap.viewer_hand || []).some((c) => isLandKind(c?.kind));
+}
+
+function buildEntityNameLookup(snap) {
+  const cardNames = new Map();
+  const seatNames = new Map();
+  for (const seat of snap?.seats || []) {
+    const playerName = seat.display_name || seat.name || "";
+    seatNames.set(
+      String(seat.player),
+      playerName ? `Seat ${seat.player} (${playerName})` : `Seat ${seat.player}`
+    );
+    for (const perm of seat.battlefield || []) {
+      if (perm?.object_id !== undefined && perm?.name) {
+        cardNames.set(String(perm.object_id), perm.name);
+      }
+    }
+    for (const cmd of seat.command_zone || []) {
+      if (cmd?.object_id !== undefined && cmd?.name) {
+        cardNames.set(String(cmd.object_id), cmd.name);
+      }
+    }
+  }
+  for (const card of snap?.viewer_hand || []) {
+    if (card?.object_id !== undefined && card?.name) {
+      cardNames.set(String(card.object_id), card.name);
+    }
+  }
+  for (const item of snap?.stack_top_to_bottom || []) {
+    if (item?.object_id !== undefined && item?.name) {
+      cardNames.set(String(item.object_id), item.name);
+    }
+  }
+  return { cardNames, seatNames };
+}
+
+function humanizeTargetText(raw, lookup) {
+  let out = String(raw || "");
+  out = out.replace(/(?:ObjectId\(|#)(\d+)\)?/g, (m, id) => lookup.cardNames.get(id) || m);
+  out = out.replace(/\bSeat\s+(\d+)\b/g, (m, seatId) => lookup.seatNames.get(seatId) || m);
+  return out;
+}
+
+function computeDeclaredAttackDamage(snap) {
+  const attackers = Array.isArray(snap?.combat?.attackers) ? snap.combat.attackers : [];
+  if (attackers.length === 0) return 0;
+  const powerById = new Map();
+  for (const seat of snap?.seats || []) {
+    for (const perm of seat.battlefield || []) {
+      if (perm?.object_id !== undefined) {
+        const rawPower = Array.isArray(perm.power_toughness)
+          ? perm.power_toughness[0]
+          : perm.power;
+        powerById.set(String(perm.object_id), Math.max(0, Number(rawPower || 0)));
+      }
+    }
+  }
+  return attackers.reduce((sum, atk) => sum + (powerById.get(String(atk?.attacker)) || 0), 0);
 }
 
 function formatPhaseLabel(phase) {
@@ -4698,9 +4865,15 @@ function renderTabletop() {
         visual?.playability_glow === "CastSorcery" ||
         visual?.playability_glow === "CastSorceryMain" ||
         visual?.playability_glow === "CastInstantPriority";
+      const isOwnMainLandPlayable =
+        isLand &&
+        snap.active_player === humanSeat.player &&
+        snap.priority_player === humanSeat.player &&
+        humanSeat.land_drops_used < humanSeat.max_land_drops &&
+        isMainPhaseEmptyStack(snap);
       const canPlay =
         !isMulligan &&
-        (playableIds.has(Number(card.object_id)) || (!isLand && isCastableGlow)) &&
+        (playableIds.has(Number(card.object_id)) || (!isLand && isCastableGlow) || isOwnMainLandPlayable) &&
         affordable;
       const stateClass = isMulligan
         ? ""
@@ -4769,15 +4942,33 @@ function renderTabletop() {
       ? "preview-ready"
       : "";
 
+  const activeSlug = phaseSlugLower(snap.phase);
   const phaseSlots = state.phase_rail?.slots || [];
+  const hasExactActive = phaseSlots.some(
+    (s) => phaseSlugLower(s.step) === activeSlug
+  );
   const phaseRailHtml = phaseSlots.length
     ? `<nav class="phase-rail" aria-label="11-step turn phase rail">
         ${phaseSlots
           .map((slot) => {
+            const slotSlug = phaseSlugLower(slot.step);
+            const isEndOfCombat = activeSlug.includes("end_of_combat") && slotSlug.includes("end_of_combat");
+            const isDamageSuppressed =
+              activeSlug.includes("end_of_combat") &&
+              slotSlug.includes("damage") &&
+              !slotSlug.includes("end_of_combat");
+            const isActiveSlot = isEndOfCombat
+              ? true
+              : isDamageSuppressed
+                ? false
+                : hasExactActive
+                  ? slotSlug === activeSlug
+                  : Boolean(slot.is_active);
             const cls = [
               "phase-rail-slot",
               slot.timeline,
-              slot.is_active ? "active" : "",
+              isActiveSlot ? "active" : "",
+              isEndOfCombat ? "active-end-of-combat" : "",
               slot.is_combat ? "combat" : "",
               slot.is_pinned ? "pinned" : "",
             ]
@@ -4816,16 +5007,19 @@ function renderTabletop() {
     : "";
 
   const cp = tt.combat_preview;
-  const combatBarHtml = cp?.show_quick_bar
+  const declaredCombatDmg = computeDeclaredAttackDamage(snap);
+  const shownPredictedDmg = Math.max(Number(cp?.total_predicted_damage || 0), declaredCombatDmg);
+  const entityLookup = buildEntityNameLookup(snap);
+  const combatBarHtml = cp?.show_quick_bar || declaredCombatDmg > 0
     ? `<div class="combat-quick-bar" aria-label="Combat quick bar">
         <div class="combat-quick-summary">
-          <strong style="color:${cp.any_lethal ? "var(--gold-bright)" : "var(--crimson)"};">Combat Preview:</strong>
-          <span>${cp.total_predicted_damage} predicted dmg</span>
-          ${cp.any_lethal ? `<span class="badge badge-gold">&#9813; LETHAL</span>` : ""}
-          <span class="muted">(${cp.legal_attacker_count} legal attacker${cp.legal_attacker_count === 1 ? "" : "s"})</span>
+          <strong style="color:${cp?.any_lethal ? "var(--gold-bright)" : "var(--crimson)"};">Combat Preview:</strong>
+          <span>${shownPredictedDmg} ${declaredCombatDmg > 0 ? "declared combat dmg" : "predicted dmg"}</span>
+          ${cp?.any_lethal ? `<span class="badge badge-gold">&#9813; LETHAL</span>` : ""}
+          <span class="muted">(${cp?.legal_attacker_count ?? 0} legal attacker${(cp?.legal_attacker_count ?? 0) === 1 ? "" : "s"})</span>
         </div>
         <div class="btn-row">
-          <button id="act-attack-all" class="btn btn-primary" type="button" ${cp.can_attack_all ? "" : "disabled"}>Attack All</button>
+          <button id="act-attack-all" class="btn btn-primary" type="button" ${cp?.can_attack_all ? "" : "disabled"}>Attack All</button>
           <button id="act-combat-preview" class="btn" type="button">${combatPreviewExpanded ? "Hide Preview" : "Combat Preview"}</button>
         </div>
         ${
@@ -4892,7 +5086,15 @@ function renderTabletop() {
     ${
       banterEnabled
         ? (() => {
-            const line = BANTER_LINES[(Number(snap.turn_number || 1) - 1) % BANTER_LINES.length];
+            const rawLine = BANTER_LINES[(Number(snap.turn_number || 1) - 1) % BANTER_LINES.length];
+            const landPlayed = Number(humanSeat.land_drops_used || 0) > 0;
+            const line =
+              rawLine.persona === "Herta" && landPlayed
+                ? {
+                    persona: "Herta",
+                    text: "Land drop logged. Now spend that mana efficiently.",
+                  }
+                : rawLine;
             const tac = computeTabletopTacticalHud(snap, humanSeat);
             return `<div id="character-banter-strip" class="character-banter-strip" role="status" aria-live="polite">
               <span class="banter-persona-badge">${escapeHtml(line.persona)}</span>
@@ -4916,9 +5118,17 @@ function renderTabletop() {
         ${
           state.targeting_overlay?.enabled && (state.targeting_overlay.badges || []).length
             ? `<div class="targeting-badges-bar">${state.targeting_overlay.badges
-                .map(
-                  (b) => `<span class="targeting-badge state-${escapeHtml(b.state)}" title="${escapeHtml(b.tooltip)}">${escapeHtml(b.target_label)}: ${escapeHtml(b.tooltip)}</span>`
-                )
+                .map((b) => {
+                  const lbl = humanizeTargetText(b.target_label, entityLookup);
+                  const tip = humanizeTargetText(b.tooltip, entityLookup);
+                  const rawKind = String(b.kind || b.kind_label || "").toLowerCase();
+                  const kindCls = rawKind.includes("attack")
+                    ? "attack"
+                    : rawKind.includes("block")
+                      ? "block"
+                      : "spell";
+                  return `<span class="targeting-badge state-${escapeHtml(b.state)} arrow-kind-${escapeHtml(kindCls)}" title="${escapeHtml(tip)}">${escapeHtml(lbl)}: ${escapeHtml(tip)}</span>`;
+                })
                 .join("")}</div>`
             : ""
         }
@@ -5022,7 +5232,7 @@ function collectLiveDomArrowSpecs(snap) {
     if (atkId === undefined || defId === undefined) continue;
     specs.push({
       kind: "attack",
-      color: "#f97316",
+      color: ARROW_KIND_PALETTE.attack,
       srcSelector: `[data-obj-id="${atkId}"], [data-perm-id="${atkId}"]`,
       dstSelector: `article.seat-panel[data-seat-id="${defId}"]`,
     });
@@ -5034,7 +5244,7 @@ function collectLiveDomArrowSpecs(snap) {
     if (blkId === undefined || atkId === undefined) continue;
     specs.push({
       kind: "block",
-      color: "#f59e0b",
+      color: ARROW_KIND_PALETTE.block,
       srcSelector: `[data-obj-id="${blkId}"], [data-perm-id="${blkId}"]`,
       dstSelector: `[data-obj-id="${atkId}"], [data-perm-id="${atkId}"]`,
     });
@@ -5092,19 +5302,29 @@ function syncDomAnchoredArrows() {
   const h = Math.max(1, Math.round(layerRect.height));
   const paths = [];
   const defs = [
-    `<marker id="ef-dom-arrow-attack" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f97316"/></marker>`,
-    `<marker id="ef-dom-arrow-block" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>`,
+    `<marker id="ef-dom-arrow-attack" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ef4444"/></marker>`,
+    `<marker id="ef-dom-arrow-block" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#10b981"/></marker>`,
     `<marker id="ef-dom-arrow-spell" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#38bdf8"/></marker>`,
   ];
   for (const spec of specs) {
-    const src = resolveDomCenter(layout, spec.srcSelector, layerRect);
+    let src = resolveDomCenter(layout, spec.srcSelector, layerRect);
     const dst = resolveDomCenter(layout, spec.dstSelector, layerRect);
     if (!src || !dst) continue;
+    if (spec.kind === "spell") {
+      const srcEl = layout.querySelector(spec.srcSelector);
+      if (srcEl && typeof srcEl.getBoundingClientRect === "function") {
+        const sr = srcEl.getBoundingClientRect();
+        src = {
+          x: sr.left - layerRect.left - 4,
+          y: sr.top + sr.height * 0.5 - layerRect.top,
+        };
+      }
+    }
     const dx = dst.x - src.x;
     const dy = dst.y - src.y;
     const dist = Math.hypot(dx, dy);
     const lift = Math.min(72, Math.max(24, dist * 0.2));
-    const cx = (src.x + dst.x) / 2;
+    const cx = spec.kind === "spell" ? (src.x + dst.x) / 2 - 18 : (src.x + dst.x) / 2;
     const cy = (src.y + dst.y) / 2 - lift;
     paths.push(
       `<path class="ef-dom-arrow ef-dom-arrow-${spec.kind}" d="M ${src.x.toFixed(1)} ${src.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${dst.x.toFixed(1)} ${dst.y.toFixed(1)}" fill="none" stroke="${spec.color}" stroke-width="3.2" stroke-linecap="round" marker-end="url(#ef-dom-arrow-${spec.kind})" opacity="0.92"/>`
@@ -5161,9 +5381,34 @@ function bindTabletop() {
   document.getElementById("act-pass")?.addEventListener("click", () =>
     dispatch({ cmd: "GameAction", payload: { action: "PassPriority" } })
   );
-  document.getElementById("act-bots")?.addEventListener("click", () =>
-    dispatch({ cmd: "GameAction", payload: { action: "AdvanceBotTurns", max_steps: 250 } })
-  );
+  document.getElementById("act-bots")?.addEventListener("click", () => {
+    const tt = state?.tabletop;
+    const snap = tt?.snapshot;
+    const humanSeat = (snap?.seats || []).find((s) => s.player === tt?.human_seat);
+    const autoPassOn = Boolean(state?.priority_controls?.auto_pass_no_moves);
+    const hasLand = seatHasPlayableLand(snap, humanSeat);
+    const hasPlayable = (snap?.playable_object_ids || []).length > 0;
+    if (
+      snap &&
+      humanSeat &&
+      snap.priority_player === tt?.human_seat &&
+      ((!autoPassOn && (hasLand || hasPlayable)) || (autoPassOn && hasLand))
+    ) {
+      state.toasts = [
+        ...(state.toasts || []).slice(-1),
+        {
+          id: `local-${nextLocalToastId++}`,
+          level: "warn",
+          text: hasLand
+            ? "You have a playable land in Main Phase. Play it or Pass Priority manually."
+            : "Auto-Pass is OFF while you hold priority with legal actions.",
+        },
+      ];
+      renderToasts();
+      return;
+    }
+    dispatch({ cmd: "GameAction", payload: { action: "AdvanceBotTurns", max_steps: 250 } });
+  });
   document.getElementById("act-concede")?.addEventListener("click", () =>
     dispatch({ cmd: "GameAction", payload: { action: "Concede" } })
   );
@@ -5224,7 +5469,9 @@ function bindTabletop() {
   });
 
   document.querySelectorAll("[data-hand-id]").forEach((el) => {
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (e) => {
+      if (el.disabled) return;
+      e.stopPropagation();
       const objectId = Number(el.getAttribute("data-hand-id"));
       const kind = el.getAttribute("data-hand-kind");
       if (isLandKind(kind)) {
@@ -5244,7 +5491,9 @@ function bindTabletop() {
   });
 
   document.querySelectorAll("[data-cast-cmd]").forEach((el) => {
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (e) => {
+      if (el.disabled) return;
+      e.stopPropagation();
       const objectId = Number(el.getAttribute("data-cast-cmd"));
       dispatch({
         cmd: "GameAction",

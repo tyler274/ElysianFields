@@ -18,7 +18,7 @@ use crate::audio::{
     CANONICAL_NARRATOR_VOICE_ID, DistributionProfile, ResolvedVoiceCue, VoiceCueRequest,
     VoiceEngine, VoiceLicenseSpec, route_voice_cue,
 };
-use crate::card_art_cache::{CardArtDatabaseCache, CardArtStylePreference};
+use crate::card_art_cache::{CardArtDatabaseCache, CardArtSourceMode, CardArtStylePreference};
 use crate::lfs::{GitLfsManifest, generate_git_lfs_manifest};
 use crate::mirror::{AssetKind, LocalMirrorManifest, MirrorResolutionMode, ResolvedMirrorAsset};
 use crate::{CardAssetBundle, CardAssetPipeline};
@@ -69,6 +69,13 @@ pub struct CardArtProfileCommand {
     pub profile: DistributionProfile,
     /// Optional override for missing-asset resolution behavior.
     pub resolution_mode: Option<MirrorResolutionMode>,
+}
+
+/// Hot-swaps the active runtime [`CardArtSourceMode`] with zero restart.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardArtSourceModeCommand {
+    /// Target runtime source mode (`OriginalHsr`, `ReferenceCache`, or `ProceduralFallback`).
+    pub mode: CardArtSourceMode,
 }
 
 /// Updates the master linear gain applied to [`GlobalVolume`] and emitted [`PlaybackSettings`].
@@ -130,6 +137,17 @@ impl CardArtDatabaseCacheRes {
     /// Updates the active card-art style preference without restarting.
     pub fn set_style_preference(&mut self, style: CardArtStylePreference) {
         self.cache.active_style = style;
+    }
+
+    /// Returns the active runtime [`CardArtSourceMode`].
+    #[must_use]
+    pub const fn source_mode(&self) -> CardArtSourceMode {
+        self.cache.active_source_mode()
+    }
+
+    /// Hot-swaps the active runtime [`CardArtSourceMode`] with zero restart.
+    pub fn set_source_mode(&mut self, mode: CardArtSourceMode) {
+        self.cache.set_source_mode(mode);
     }
 }
 
@@ -273,6 +291,7 @@ impl Plugin for CardArtAudioPipelineBevyPlugin {
             .catalog_handle = Some(handle);
 
         app.add_message::<CardArtProfileCommand>()
+            .add_message::<CardArtSourceModeCommand>()
             .add_message::<CardArtAudioVolumeCommand>()
             .add_message::<CardArtMirrorResolveCommand>()
             .add_message::<CardArtAudioVoiceCommand>()
@@ -287,7 +306,11 @@ impl Plugin for CardArtAudioPipelineBevyPlugin {
             )
             .add_systems(
                 Update,
-                (apply_profile_commands, apply_volume_commands)
+                (
+                    apply_profile_commands,
+                    apply_source_mode_commands,
+                    apply_volume_commands,
+                )
                     .chain()
                     .in_set(CardArtAudioSystemSet::ApplyCommands),
             )
@@ -349,6 +372,15 @@ fn apply_profile_commands(
         {
             asset.distribution_profile = cmd.profile;
         }
+    }
+}
+
+fn apply_source_mode_commands(
+    mut commands: MessageReader<CardArtSourceModeCommand>,
+    mut cache_res: ResMut<CardArtDatabaseCacheRes>,
+) {
+    for cmd in commands.read() {
+        cache_res.set_source_mode(cmd.mode);
     }
 }
 

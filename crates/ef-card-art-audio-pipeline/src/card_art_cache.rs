@@ -78,6 +78,77 @@ impl fmt::Display for CardArtStylePreference {
     }
 }
 
+/// Runtime hot-swappable card-art source mode (zero restart required).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CardArtSourceMode {
+    /// Clean-room original HSR artwork only (commercial-safe).
+    #[default]
+    OriginalHsr,
+    /// Local reference card-art cache (non-commercial local play only; fails closed in Commercial).
+    ReferenceCache,
+    /// Built-in deterministic procedural fallback artwork (zero external assets).
+    ProceduralFallback,
+}
+
+impl CardArtSourceMode {
+    /// Canonical ordered list of all runtime source modes.
+    pub const ALL: [Self; 3] = [
+        Self::OriginalHsr,
+        Self::ReferenceCache,
+        Self::ProceduralFallback,
+    ];
+
+    /// Stable pure-ASCII snake_case identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OriginalHsr => "original_hsr",
+            Self::ReferenceCache => "reference_cache",
+            Self::ProceduralFallback => "procedural_fallback",
+        }
+    }
+
+    /// Short human-readable label for Settings UI selectors.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OriginalHsr => "Original HSR",
+            Self::ReferenceCache => "Reference Cache",
+            Self::ProceduralFallback => "Procedural Fallback",
+        }
+    }
+
+    /// Maps this runtime source mode to its corresponding [`CardArtStylePreference`].
+    #[must_use]
+    pub const fn to_style_preference(self) -> CardArtStylePreference {
+        match self {
+            Self::OriginalHsr => CardArtStylePreference::HsrGenerated,
+            Self::ReferenceCache => CardArtStylePreference::CachedReference,
+            Self::ProceduralFallback => CardArtStylePreference::ProceduralOffline,
+        }
+    }
+
+    /// Maps a [`CardArtStylePreference`] back to the closest runtime [`CardArtSourceMode`].
+    #[must_use]
+    pub const fn from_style_preference(style: CardArtStylePreference) -> Self {
+        match style {
+            CardArtStylePreference::HsrGenerated
+            | CardArtStylePreference::HybridHsrWithFallback => Self::OriginalHsr,
+            CardArtStylePreference::CachedReference => Self::ReferenceCache,
+            CardArtStylePreference::ProceduralOffline => Self::ProceduralFallback,
+        }
+    }
+}
+
+impl fmt::Display for CardArtSourceMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Cached card art resolution tier.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
@@ -519,6 +590,28 @@ impl CardArtDatabaseCache {
             validate_relative_path(&entry.relative_path)?;
         }
         Ok(self.entries.len())
+    }
+
+    /// Returns the active runtime [`CardArtSourceMode`].
+    #[must_use]
+    pub const fn active_source_mode(&self) -> CardArtSourceMode {
+        CardArtSourceMode::from_style_preference(self.active_style)
+    }
+
+    /// Hot-swaps the active runtime [`CardArtSourceMode`] with zero restart.
+    pub fn set_source_mode(&mut self, mode: CardArtSourceMode) {
+        self.active_style = mode.to_style_preference();
+    }
+
+    /// Resolves card art for a runtime [`CardArtSourceMode`] under `profile`.
+    #[must_use]
+    pub fn resolve_for_source_mode(
+        &self,
+        key: &CardArtCacheKey,
+        mode: CardArtSourceMode,
+        profile: DistributionProfile,
+    ) -> CardArtResolutionOutcome {
+        self.resolve_for_style(key, mode.to_style_preference(), profile)
     }
 
     /// Resolves card art according to `style`, per-card printing overrides, and
