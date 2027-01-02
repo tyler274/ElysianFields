@@ -477,7 +477,8 @@ impl RulesUndercityRoom {
         match self {
             Self::SecretEntrance => Some(Self::Forge),
             Self::Forge | Self::LostWell => Some(Self::Arena),
-            Self::Trap | Self::Arena | Self::Stash => Some(Self::Archives),
+            Self::Trap | Self::Arena => Some(Self::Archives),
+            Self::Stash => Some(Self::Catacombs),
             Self::Archives | Self::Catacombs => Some(Self::ThroneOfTheDeadThree),
             Self::ThroneOfTheDeadThree => None,
         }
