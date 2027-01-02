@@ -22,6 +22,438 @@ pub const MAX_FOR_LOOP_TOTAL_EMITTED: usize = 256;
 /// Maximum nesting depth allowed when unrolling bounded `for` loops.
 const MAX_FOR_LOOP_NESTING: usize = 4;
 
+/// Maximum positive step magnitude accepted by stepped counted `for` loops.
+const MAX_FOR_LOOP_STEP: i64 = 16;
+
+/// Maximum recursion depth allowed when inlining same-file private Java helper methods.
+pub const MAX_HELPER_INLINE_DEPTH: usize = 3;
+
+/// Maximum body lines permitted for an inlineable private Java helper method.
+pub const MAX_HELPER_INLINE_LINES: usize = 64;
+
+/// Maximum total lines emitted by [`inline_private_helpers`].
+const MAX_HELPER_INLINE_TOTAL_LINES: usize = 512;
+
+/// Parsed loop specification used internally by [`expand_bounded_for_loops`].
+enum ForLoopSpec {
+    Counted { var: String, values: Vec<i64> },
+    ForEach { var: String, values: Vec<String> },
+}
+
+/// Evaluates a simple deterministic integer expression supporting literals,
+/// `int_vars` lookup, optional `(int)` / `(long)` casts, unary `-`/`+`,
+/// parentheses, and checked `+`, `-`, `*`.
+fn eval_simple_int_expr(raw: &str, int_vars: &BTreeMap<String, i64>) -> Option<i64> {
+    struct Parser<'a> {
+        bytes: &'a [u8],
+        pos: usize,
+        vars: &'a BTreeMap<String, i64>,
+        depth: usize,
+    }
+    impl<'a> Parser<'a> {
+        fn skip_ws(&mut self) {
+            while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+                self.pos += 1;
+            }
+        }
+        fn parse_expr(&mut self) -> Option<i64> {
+            let mut acc = self.parse_term()?;
+            loop {
+                self.skip_ws();
+                if self.pos >= self.bytes.len() {
+                    break;
+                }
+                match self.bytes[self.pos] {
+                    b'+' => {
+                        self.pos += 1;
+                        acc = acc.checked_add(self.parse_term()?)?;
+                    }
+                    b'-' => {
+                        self.pos += 1;
+                        acc = acc.checked_sub(self.parse_term()?)?;
+                    }
+                    _ => break,
+                }
+            }
+            Some(acc)
+        }
+        fn parse_term(&mut self) -> Option<i64> {
+            let mut acc = self.parse_unary()?;
+            loop {
+                self.skip_ws();
+                if self.pos < self.bytes.len() && self.bytes[self.pos] == b'*' {
+                    self.pos += 1;
+                    acc = acc.checked_mul(self.parse_unary()?)?;
+                } else {
+                    break;
+                }
+            }
+            Some(acc)
+        }
+        fn parse_unary(&mut self) -> Option<i64> {
+            self.skip_ws();
+            if self.depth > 16 || self.pos >= self.bytes.len() {
+                return None;
+            }
+            if self.bytes[self.pos] == b'-' {
+                self.pos += 1;
+                self.depth += 1;
+                let inner = self.parse_unary();
+                self.depth -= 1;
+                return inner?.checked_neg();
+            }
+            if self.bytes[self.pos] == b'+' {
+                self.pos += 1;
+                self.depth += 1;
+                let inner = self.parse_unary();
+                self.depth -= 1;
+                return inner;
+            }
+            // Optional `(int)` or `(long)` cast prefix.
+            let rest = std::str::from_utf8(&self.bytes[self.pos..]).ok()?;
+            for cast in ["(int)", "(long)"] {
+                if rest.starts_with(cast) {
+                    self.pos += cast.len();
+                    self.depth += 1;
+                    let inner = self.parse_unary();
+                    self.depth -= 1;
+                    return inner;
+                }
+            }
+            if self.bytes[self.pos] == b'(' {
+                self.pos += 1;
+                self.depth += 1;
+                let v = self.parse_expr()?;
+                self.depth -= 1;
+                self.skip_ws();
+                if self.pos >= self.bytes.len() || self.bytes[self.pos] != b')' {
+                    return None;
+                }
+                self.pos += 1;
+                return Some(v);
+            }
+            let start = self.pos;
+            if self.bytes[self.pos].is_ascii_digit() {
+                while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                    self.pos += 1;
+                }
+                let s = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
+                return s.parse::<i64>().ok();
+            }
+            if is_ident_byte(self.bytes[self.pos]) {
+                while self.pos < self.bytes.len() && is_ident_byte(self.bytes[self.pos]) {
+                    self.pos += 1;
+                }
+                let ident = std::str::from_utf8(&self.bytes[start..self.pos]).ok()?;
+                return self.vars.get(ident).copied();
+            }
+            None
+        }
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut p = Parser {
+        bytes: trimmed.as_bytes(),
+        pos: 0,
+        vars: int_vars,
+        depth: 0,
+    };
+    let val = p.parse_expr()?;
+    p.skip_ws();
+    if p.pos == p.bytes.len() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+/// Parses a local `String[]`, `Player[]`, `int[]`, or `List<String>` literal declaration.
+fn parse_array_or_list_decl(stmt: &str) -> Option<(String, Vec<String>)> {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let no_mod = body
+        .strip_prefix("private ")
+        .or_else(|| body.strip_prefix("protected "))
+        .or_else(|| body.strip_prefix("public "))
+        .unwrap_or(body);
+    let no_static = no_mod.strip_prefix("static ").unwrap_or(no_mod);
+    let no_final = no_static.strip_prefix("final ").unwrap_or(no_static);
+    let rest = no_final
+        .strip_prefix("String[] ")
+        .or_else(|| no_final.strip_prefix("String [] "))
+        .or_else(|| no_final.strip_prefix("Player[] "))
+        .or_else(|| no_final.strip_prefix("int[] "))
+        .or_else(|| no_final.strip_prefix("List<String> "))?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = lhs.trim();
+    if !is_ident(ident) {
+        return None;
+    }
+    let vals = parse_iterable_values(rhs.trim(), &BTreeMap::new())?;
+    Some((ident.to_owned(), vals))
+}
+
+/// Parses inline array/list expressions such as `new String[]{"a", "b"}`,
+/// `{"a", "b"}`, `Arrays.asList("a", "b")`, `List.of("a", "b")`,
+/// `new Player[]{playerA, playerB}`, or `new int[]{1, 2}`.
+fn parse_iterable_values(
+    expr: &str,
+    array_vars: &BTreeMap<String, Vec<String>>,
+) -> Option<Vec<String>> {
+    let trimmed = expr.trim();
+    if let Some(existing) = array_vars.get(trimmed) {
+        return Some(existing.clone());
+    }
+    let inner = if let Some(s) = trimmed
+        .strip_prefix("new String[]")
+        .or_else(|| trimmed.strip_prefix("new String []"))
+        .or_else(|| trimmed.strip_prefix("new Player[]"))
+        .or_else(|| trimmed.strip_prefix("new int[]"))
+        .map(str::trim)
+        .and_then(|s| s.strip_prefix('{'))
+        .and_then(|s| s.strip_suffix('}'))
+    {
+        s
+    } else if let Some(s) = trimmed.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        s
+    } else {
+        trimmed
+            .strip_prefix("Arrays.asList(")
+            .or_else(|| trimmed.strip_prefix("List.of("))
+            .and_then(|s| s.strip_suffix(')'))?
+    };
+    let items = split_args(inner, 0).ok()?;
+    if items.len() > MAX_FOR_LOOP_ITERS {
+        return None;
+    }
+    // Accept only literals or player tokens to keep unrolling deterministic.
+    for item in &items {
+        let t = item.trim();
+        let is_str = t.len() >= 2 && t.starts_with('"') && t.ends_with('"');
+        let is_int = t.parse::<i64>().is_ok();
+        let is_player = matches!(t, "playerA" | "playerB" | "playerC" | "playerD");
+        if !(is_str || is_int || is_player) {
+            return None;
+        }
+    }
+    Some(items)
+}
+
+/// Parses an extended bounded `for` loop header: ascending/descending counted
+/// loops (unit or bounded step `1..=16`), `arr.length` upper bounds, or
+/// enhanced `for (String|Player|int x : iterable)` loops.
+fn parse_extended_for_spec(
+    stmt: &str,
+    int_vars: &BTreeMap<String, i64>,
+    array_vars: &BTreeMap<String, Vec<String>>,
+) -> Option<ForLoopSpec> {
+    let trimmed = stmt.trim();
+    let rest = trimmed.strip_prefix("for")?.trim_start();
+    let after_open = rest.strip_prefix('(')?;
+    let close_idx = find_matching_paren(after_open)?;
+    let inner = after_open[..close_idx].trim();
+
+    // Enhanced for-each: `for ([final] Type var : iterable)`
+    if !inner.contains(';')
+        && let Some((lhs, rhs)) = inner.split_once(':')
+    {
+        let lhs_clean = lhs.trim().strip_prefix("final ").unwrap_or(lhs.trim());
+        let var = lhs_clean
+            .strip_prefix("String ")
+            .or_else(|| lhs_clean.strip_prefix("Player "))
+            .or_else(|| lhs_clean.strip_prefix("int "))?
+            .trim();
+        if !is_ident(var) {
+            return None;
+        }
+        let values = parse_iterable_values(rhs.trim(), array_vars)?;
+        return Some(ForLoopSpec::ForEach {
+            var: var.to_owned(),
+            values,
+        });
+    }
+
+    // Counted loop with `<`, `<=`, `>`, `>=` and unit/bounded step.
+    let mut parts = inner.split(';');
+    let init = parts.next()?.trim();
+    let cond = parts.next()?.trim();
+    let step = parts.next()?.trim();
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let mut aug_ints = int_vars.clone();
+    for (arr_name, vals) in array_vars {
+        if let Ok(len_i64) = i64::try_from(vals.len()) {
+            aug_ints.insert(format!("{arr_name}.length"), len_i64);
+        }
+    }
+    let resolve_bound = |expr: &str| -> Option<i64> {
+        let e = expr.trim();
+        if let Some((arr, _)) = e.split_once(".length")
+            && is_ident(arr.trim())
+            && let Some(vals) = array_vars.get(arr.trim())
+        {
+            let len_i64 = i64::try_from(vals.len()).ok()?;
+            let replaced = e.replace(&format!("{}.length", arr.trim()), &len_i64.to_string());
+            return eval_simple_int_expr(&replaced, int_vars);
+        }
+        eval_simple_int_expr(e, &aug_ints)
+    };
+
+    let init_rest = init.strip_prefix("int ")?.trim();
+    let (lhs, start_raw) = init_rest.split_once('=')?;
+    let var = lhs.trim();
+    if !is_ident(var) {
+        return None;
+    }
+    let start = resolve_bound(start_raw)?;
+
+    let (cond_var, op, end_raw) = if let Some((l, r)) = cond.split_once("<=") {
+        (l.trim(), "<=", r.trim())
+    } else if let Some((l, r)) = cond.split_once(">=") {
+        (l.trim(), ">=", r.trim())
+    } else if let Some((l, r)) = cond.split_once('<') {
+        (l.trim(), "<", r.trim())
+    } else if let Some((l, r)) = cond.split_once('>') {
+        (l.trim(), ">", r.trim())
+    } else {
+        return None;
+    };
+    if cond_var != var {
+        return None;
+    }
+    let end = resolve_bound(end_raw)?;
+
+    let sc: String = step.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let delta: i64 = if sc == format!("{var}++") || sc == format!("++{var}") {
+        1
+    } else if sc == format!("{var}--") || sc == format!("--{var}") {
+        -1
+    } else if let Some(k) = sc.strip_prefix(&format!("{var}+=")) {
+        let v = k.parse::<i64>().ok()?;
+        if (1..=MAX_FOR_LOOP_STEP).contains(&v) {
+            v
+        } else {
+            return None;
+        }
+    } else if let Some(k) = sc.strip_prefix(&format!("{var}-=")) {
+        let v = k.parse::<i64>().ok()?;
+        if (1..=MAX_FOR_LOOP_STEP).contains(&v) {
+            -v
+        } else {
+            return None;
+        }
+    } else if let Some(k) = sc.strip_prefix(&format!("{var}={var}+")) {
+        let v = k.parse::<i64>().ok()?;
+        if (1..=MAX_FOR_LOOP_STEP).contains(&v) {
+            v
+        } else {
+            return None;
+        }
+    } else {
+        let k = sc.strip_prefix(&format!("{var}={var}-"))?;
+        let v = k.parse::<i64>().ok()?;
+        if (1..=MAX_FOR_LOOP_STEP).contains(&v) {
+            -v
+        } else {
+            return None;
+        }
+    };
+
+    let mut values = Vec::new();
+    let mut cur = start;
+    loop {
+        let keep = match op {
+            "<" => cur < end,
+            "<=" => cur <= end,
+            ">" => cur > end,
+            ">=" => cur >= end,
+            _ => false,
+        };
+        if !keep {
+            break;
+        }
+        if values.len() >= MAX_FOR_LOOP_ITERS {
+            return None;
+        }
+        values.push(cur);
+        cur = cur.checked_add(delta)?;
+    }
+
+    Some(ForLoopSpec::Counted {
+        var: var.to_owned(),
+        values,
+    })
+}
+
+/// Substitutes loop index `var` and tracked `arr[var]` accesses outside strings.
+fn subst_loop_body(
+    line: &str,
+    var: &str,
+    replacement: &str,
+    array_vars: &BTreeMap<String, Vec<String>>,
+    idx_val: Option<i64>,
+) -> String {
+    let mut cur = line.to_owned();
+    if let Some(i_val) = idx_val
+        && let Ok(idx_usize) = usize::try_from(i_val)
+    {
+        for (arr_name, vals) in array_vars {
+            if let Some(elem) = vals.get(idx_usize) {
+                let needle = format!("{arr_name}[{var}]");
+                if cur.contains(&needle) {
+                    cur = replace_outside_strings(&cur, &needle, elem);
+                }
+            }
+        }
+    }
+    subst_ident_outside_strings(&cur, var, replacement)
+}
+
+fn replace_outside_strings(line: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() || !line.contains(needle) {
+        return line.to_owned();
+    }
+    let bytes = line.as_bytes();
+    let nb = needle.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        if in_string {
+            let ch = line[i..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_string = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(nb) {
+            out.push_str(replacement);
+            i += nb.len();
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// Parsed header of a bounded ascending integer `for` loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoundedForHeader {
@@ -168,11 +600,12 @@ pub fn subst_ident_outside_strings(line: &str, ident: &str, replacement: &str) -
     out
 }
 
-/// Expands bounded ascending integer `for` loops (single-line and multi-line)
-/// into `(line_no, statement)` pairs.
+/// Expands bounded integer and enhanced for-each `for` loops (single-line,
+/// multi-line with same-line or next-line `{`, and braceless single-statement
+/// forms) into `(line_no, statement)` pairs.
 ///
-/// Unrecognized, enhanced, unbounded, or oversized loops are preserved verbatim
-/// so callers handle or reject them honestly.
+/// Unrecognized, unbounded, or oversized loops are preserved verbatim so
+/// callers handle or reject them honestly.
 #[must_use]
 pub fn expand_bounded_for_loops(
     lines: &[(usize, String)],
@@ -180,9 +613,11 @@ pub fn expand_bounded_for_loops(
 ) -> Vec<(usize, String)> {
     let mut out = Vec::with_capacity(lines.len());
     let mut local_ints = int_vars.clone();
+    let mut local_arrays: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let _ = expand_for_loops_inner(
         lines,
         &mut local_ints,
+        &mut local_arrays,
         0,
         MAX_FOR_LOOP_TOTAL_EMITTED,
         &mut out,
@@ -194,6 +629,7 @@ pub fn expand_bounded_for_loops(
 fn expand_for_loops_inner(
     lines: &[(usize, String)],
     int_vars: &mut BTreeMap<String, i64>,
+    array_vars: &mut BTreeMap<String, Vec<String>>,
     depth: usize,
     max_total_emitted: usize,
     out: &mut Vec<(usize, String)>,
@@ -208,12 +644,29 @@ fn expand_for_loops_inner(
             idx += 1;
             continue;
         }
+        if let Some((arr_name, vals)) = parse_array_or_list_decl(trimmed) {
+            array_vars.insert(arr_name, vals);
+            out.push((line_no, raw.clone()));
+            idx += 1;
+            continue;
+        }
         if depth < MAX_FOR_LOOP_NESTING
             && trimmed.starts_with("for")
-            && let Some(header) = parse_bounded_for_header(trimmed, int_vars)
-            && let Some(values) = header.iter_values()
+            && let Some(spec) = parse_extended_for_spec(trimmed, int_vars, array_vars)
             && let Some(after_header) = skip_for_header(trimmed)
         {
+            let (var_name, replacements): (String, Vec<(String, Option<i64>)>) = match spec {
+                ForLoopSpec::Counted { var, values } => (
+                    var,
+                    values
+                        .into_iter()
+                        .map(|v| (v.to_string(), Some(v)))
+                        .collect(),
+                ),
+                ForLoopSpec::ForEach { var, values } => {
+                    (var, values.into_iter().map(|v| (v, None)).collect())
+                }
+            };
             let after_header = after_header.trim_start();
             if let Some(body_after_open) = after_header.strip_prefix('{') {
                 // Single-line `for (...) { stmt1; stmt2; }`
@@ -222,14 +675,15 @@ fn expand_for_loops_inner(
                     let trailing = body_after_open[close_rel + 1..].trim();
                     if trailing.is_empty() {
                         let stmts = split_statements_outside_delims(body_str);
-                        let est = values.len().saturating_mul(stmts.len());
+                        let est = replacements.len().saturating_mul(stmts.len());
                         if out.len().saturating_add(est) <= max_total_emitted {
-                            for val in values {
-                                let val_str = val.to_string();
+                            for (val_str, idx_opt) in &replacements {
                                 for s in &stmts {
                                     out.push((
                                         line_no,
-                                        subst_ident_outside_strings(s, &header.var, &val_str),
+                                        subst_loop_body(
+                                            s, &var_name, val_str, array_vars, *idx_opt,
+                                        ),
                                     ));
                                 }
                             }
@@ -244,24 +698,32 @@ fn expand_for_loops_inner(
                     && let Some(end_idx) = find_closing_brace_line(lines, idx + 1)
                 {
                     let body_lines = &lines[idx + 1..end_idx];
-                    let est = values.len().saturating_mul(body_lines.len());
+                    let est = replacements.len().saturating_mul(body_lines.len());
                     if out.len().saturating_add(est) <= max_total_emitted {
                         let mut trial = Vec::with_capacity(est);
                         let mut overflowed = false;
                         let remaining = max_total_emitted.saturating_sub(out.len());
-                        for val in values {
-                            let val_str = val.to_string();
+                        for (val_str, idx_opt) in &replacements {
                             let substituted: Vec<(usize, String)> = body_lines
                                 .iter()
                                 .map(|(ln, l)| {
-                                    (*ln, subst_ident_outside_strings(l, &header.var, &val_str))
+                                    (
+                                        *ln,
+                                        subst_loop_body(
+                                            l, &var_name, val_str, array_vars, *idx_opt,
+                                        ),
+                                    )
                                 })
                                 .collect();
                             let mut inner_ints = int_vars.clone();
-                            inner_ints.insert(header.var.clone(), val);
+                            if let Some(v) = idx_opt {
+                                inner_ints.insert(var_name.clone(), *v);
+                            }
+                            let mut inner_arrays = array_vars.clone();
                             if expand_for_loops_inner(
                                 &substituted,
                                 &mut inner_ints,
+                                &mut inner_arrays,
                                 depth + 1,
                                 remaining,
                                 &mut trial,
@@ -285,6 +747,74 @@ fn expand_for_loops_inner(
                     idx = end_idx + 1;
                     continue;
                 }
+            } else if after_header.is_empty()
+                && idx + 1 < lines.len()
+                && lines[idx + 1].1.trim() == "{"
+                && let Some(end_idx) = find_closing_brace_line(lines, idx + 2)
+            {
+                // Multi-line `for (...)\n{\n ... \n}`
+                let body_lines = &lines[idx + 2..end_idx];
+                let est = replacements.len().saturating_mul(body_lines.len());
+                if out.len().saturating_add(est) <= max_total_emitted {
+                    let mut trial = Vec::with_capacity(est);
+                    let mut overflowed = false;
+                    let remaining = max_total_emitted.saturating_sub(out.len());
+                    for (val_str, idx_opt) in &replacements {
+                        let substituted: Vec<(usize, String)> = body_lines
+                            .iter()
+                            .map(|(ln, l)| {
+                                (
+                                    *ln,
+                                    subst_loop_body(l, &var_name, val_str, array_vars, *idx_opt),
+                                )
+                            })
+                            .collect();
+                        let mut inner_ints = int_vars.clone();
+                        if let Some(v) = idx_opt {
+                            inner_ints.insert(var_name.clone(), *v);
+                        }
+                        let mut inner_arrays = array_vars.clone();
+                        if expand_for_loops_inner(
+                            &substituted,
+                            &mut inner_ints,
+                            &mut inner_arrays,
+                            depth + 1,
+                            remaining,
+                            &mut trial,
+                        ) || trial.len() > remaining
+                        {
+                            overflowed = true;
+                            break;
+                        }
+                    }
+                    if !overflowed {
+                        out.extend(trial);
+                        idx = end_idx + 1;
+                        continue;
+                    }
+                }
+                if depth > 0 {
+                    return true;
+                }
+                out.extend(lines[idx..=end_idx].iter().cloned());
+                idx = end_idx + 1;
+                continue;
+            } else if after_header.ends_with(';') && !after_header.contains('{') {
+                // Braceless single-statement `for (...) stmt;`
+                let est = replacements.len();
+                if out.len().saturating_add(est) <= max_total_emitted {
+                    for (val_str, idx_opt) in &replacements {
+                        out.push((
+                            line_no,
+                            subst_loop_body(after_header, &var_name, val_str, array_vars, *idx_opt),
+                        ));
+                    }
+                    idx += 1;
+                    continue;
+                }
+                if depth > 0 {
+                    return true;
+                }
             }
         }
         out.push((line_no, raw.clone()));
@@ -293,11 +823,19 @@ fn expand_for_loops_inner(
     false
 }
 
-/// Parses a `[final] (int|long) ident = <integer literal>;` declaration.
+/// Parses a `[private|public|protected] [static] [final] (int|long) ident = <int expr>;` declaration.
 #[must_use]
 pub fn parse_int_const_decl(stmt: &str) -> Option<(String, i64)> {
     let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
-    let without_final = body.strip_prefix("final ").unwrap_or(body);
+    let without_vis = body
+        .strip_prefix("private ")
+        .or_else(|| body.strip_prefix("protected "))
+        .or_else(|| body.strip_prefix("public "))
+        .unwrap_or(body);
+    let without_static = without_vis.strip_prefix("static ").unwrap_or(without_vis);
+    let without_final = without_static
+        .strip_prefix("final ")
+        .unwrap_or(without_static);
     let rest = without_final
         .strip_prefix("int ")
         .or_else(|| without_final.strip_prefix("long "))?;
@@ -306,11 +844,11 @@ pub fn parse_int_const_decl(stmt: &str) -> Option<(String, i64)> {
     if !is_ident(ident) {
         return None;
     }
-    let val = rhs.trim().parse::<i64>().ok()?;
+    let val = eval_simple_int_expr(rhs.trim(), &BTreeMap::new())?;
     Some((ident.to_owned(), val))
 }
 
-/// Parses a `[final] Permanent ident = getPermanent("Card"[, playerX[.getId()]]);` declaration.
+/// Parses a `[final] Permanent ident = getPermanent("Card"[, playerX[.getId()][, assertExist]]);` declaration.
 #[must_use]
 pub fn parse_permanent_lookup_decl(
     stmt: &str,
@@ -326,19 +864,32 @@ pub fn parse_permanent_lookup_decl(
     if !is_ident(ident) {
         return None;
     }
-    let args = rhs
+    let args_raw = rhs
         .trim()
         .strip_prefix("getPermanent(")
         .and_then(|s| s.strip_suffix(')'))?;
-    let (name_arg, player) = match args.rsplit_once(',') {
-        Some((n, p)) => {
+    let args = split_args(args_raw, 0).ok()?;
+    let (name_arg, player) = match args.as_slice() {
+        [n] => (n.as_str(), None),
+        [n, p] => {
             let clean_p = p.trim().strip_suffix(".getId()").unwrap_or(p.trim());
             if !matches!(clean_p, "playerA" | "playerB" | "playerC" | "playerD") {
                 return None;
             }
-            (n, Some(clean_p.to_owned()))
+            (n.as_str(), Some(clean_p.to_owned()))
         }
-        None => (args, None),
+        [n, p, flag] => {
+            let flag_t = flag.trim();
+            if flag_t != "true" && flag_t != "false" {
+                return None;
+            }
+            let clean_p = p.trim().strip_suffix(".getId()").unwrap_or(p.trim());
+            if !matches!(clean_p, "playerA" | "playerB" | "playerC" | "playerD") {
+                return None;
+            }
+            (n.as_str(), Some(clean_p.to_owned()))
+        }
+        _ => return None,
     };
     let n = name_arg.trim();
     let card_name = if let Ok(lit) = unquote(n, 0, "getPermanent") {
@@ -347,6 +898,32 @@ pub fn parse_permanent_lookup_decl(
         string_vars.get(n)?.clone()
     };
     Some((ident.to_owned(), card_name, player))
+}
+
+fn compact_outside_strings(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in raw.chars() {
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+        } else if !ch.is_ascii_whitespace() {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Lowers safe, unambiguous JUnit `Assert.assertEquals([msg,] expected, actual)`
@@ -364,37 +941,145 @@ pub fn lower_assert_equals_expr(
     let (expected_raw, actual_raw) = match args.len() {
         2 => (args[0].trim(), args[1].trim()),
         3 => {
-            // Optional JUnit message must be a string literal.
+            // Optional JUnit message must be a string literal or concat starting with `"`.
             let msg = args[0].trim();
-            if !(msg.len() >= 2 && msg.starts_with('"') && msg.ends_with('"')) {
+            if !msg.starts_with('"') {
                 return None;
             }
             (args[1].trim(), args[2].trim())
         }
         _ => return None,
     };
-    let expected_i64 = resolve_int_or_var(expected_raw, int_vars)?;
-    let actual_compact: String = actual_raw
-        .chars()
-        .filter(|c| !c.is_ascii_whitespace())
-        .collect();
+    let expected_i64 = eval_simple_int_expr(expected_raw, int_vars)?;
+    let actual_compact = compact_outside_strings(actual_raw);
 
-    // Direct player getters: `playerX.getLife()`, `currentGame.getPlayer(playerX[.getId()]).getLife()`
-    if let Some((player, method)) = split_player_getter(&actual_compact, players) {
+    lower_int_getter_assertion(&actual_compact, expected_i64, players, perm_vars)
+}
+
+/// Lowers safe, unambiguous JUnit `Assert.assertTrue([msg,] cond)` expressions
+/// into existing [`TraceAssertion`] variants when an exact equality holds.
+#[must_use]
+pub fn lower_assert_true_expr(
+    args: &[String],
+    players: &[String],
+    perm_vars: &BTreeMap<String, (String, Option<String>)>,
+    int_vars: &BTreeMap<String, i64>,
+) -> Option<TraceAssertion> {
+    let cond_raw = match args.len() {
+        1 => args[0].trim(),
+        2 => {
+            let msg = args[0].trim();
+            if !msg.starts_with('"') {
+                return None;
+            }
+            args[1].trim()
+        }
+        _ => return None,
+    };
+    let (lhs, rhs) = cond_raw.split_once("==")?;
+    let lhs_t = lhs.trim();
+    let rhs_t = rhs.trim();
+    let (expr_raw, expected_i64) = if let Some(v) = eval_simple_int_expr(rhs_t, int_vars) {
+        (lhs_t, v)
+    } else {
+        let v = eval_simple_int_expr(lhs_t, int_vars)?;
+        (rhs_t, v)
+    };
+    let compact = compact_outside_strings(expr_raw);
+    lower_int_getter_assertion(&compact, expected_i64, players, perm_vars)
+}
+
+/// Lowers a safe, assertion-only `runCode("...", turn, phase, player, (info, p, g) -> { ... })`
+/// lambda into [`TraceAssertion`] items. Returns `None` if the lambda body contains any
+/// non-assertion or mutating statement.
+#[must_use]
+pub fn lower_safe_run_code_lambda(
+    stmt: &str,
+    players: &[String],
+    perm_vars: &BTreeMap<String, (String, Option<String>)>,
+    int_vars: &BTreeMap<String, i64>,
+) -> Option<Vec<TraceAssertion>> {
+    let trimmed = stmt.trim().strip_suffix(';').unwrap_or(stmt.trim()).trim();
+    let no_this = trimmed.strip_prefix("this.").unwrap_or(trimmed).trim();
+    if !no_this.starts_with("runCode(") {
+        return None;
+    }
+    let arrow_idx = no_this.find("->")?;
+    let after_arrow = no_this[arrow_idx + 2..].trim_start();
+    let body_after_open = after_arrow.strip_prefix('{')?;
+    let close_brace = find_matching_brace(body_after_open)?;
+    let body = body_after_open[..close_brace].trim();
+    if body.is_empty() {
+        return None;
+    }
+    let stmts = split_statements_outside_delims(body);
+    let mut assertions = Vec::with_capacity(stmts.len());
+    for raw_s in stmts {
+        let s = raw_s
+            .trim()
+            .strip_suffix(';')
+            .unwrap_or(raw_s.trim())
+            .trim();
+        if s.is_empty() {
+            continue;
+        }
+        let open = s.find('(')?;
+        let close = s.rfind(')')?;
+        if close <= open {
+            return None;
+        }
+        let call = s[..open].trim();
+        let args = split_args(&s[open + 1..close], 0).ok()?;
+        let parsed = match call {
+            "Assert.assertEquals" | "assertEquals" => {
+                lower_assert_equals_expr(&args, players, perm_vars, int_vars)?
+            }
+            "Assert.assertTrue" | "assertTrue" => {
+                lower_assert_true_expr(&args, players, perm_vars, int_vars)?
+            }
+            _ => return None,
+        };
+        assertions.push(parsed);
+    }
+    if assertions.is_empty() {
+        None
+    } else {
+        Some(assertions)
+    }
+}
+
+fn lower_int_getter_assertion(
+    actual_compact: &str,
+    expected_i64: i64,
+    players: &[String],
+    perm_vars: &BTreeMap<String, (String, Option<String>)>,
+) -> Option<TraceAssertion> {
+    // Direct player getters (including `currentGame.getState().getPlayer(...)`).
+    if let Some((player, method)) = split_player_getter(actual_compact, players) {
         return match method {
             "getLife()" => {
                 let expected = i32::try_from(expected_i64).ok()?;
                 Some(TraceAssertion::Life { player, expected })
             }
-            "getHand().size()" | "getHand().count(currentGame)" => {
+            "getHand().size()"
+            | "getHand().count(currentGame)"
+            | "getHand().count(null,currentGame)"
+            | "getHand().getCards(currentGame).size()" => {
                 let expected = u32::try_from(expected_i64).ok()?;
                 Some(TraceAssertion::HandCount { player, expected })
             }
-            "getGraveyard().size()" | "getGraveyard().count(currentGame)" => {
+            "getGraveyard().size()"
+            | "getGraveyard().count(currentGame)"
+            | "getGraveyard().count(null,currentGame)"
+            | "getGraveyard().getCards(currentGame).size()" => {
                 let expected = u32::try_from(expected_i64).ok()?;
                 Some(TraceAssertion::GraveyardCount { player, expected })
             }
-            "getLibrary().size()" | "getLibrary().count(currentGame)" => {
+            "getLibrary().size()"
+            | "getLibrary().count(currentGame)"
+            | "getLibrary().count(null,currentGame)"
+            | "getLibrary().getCards(currentGame).size()"
+            | "getLibrary().getCardList().size()" => {
                 let expected = u32::try_from(expected_i64).ok()?;
                 Some(TraceAssertion::ZoneCardCount {
                     player,
@@ -407,7 +1092,7 @@ pub fn lower_assert_equals_expr(
         };
     }
 
-    // Unfiltered exile total count.
+    // Exile zone total counts.
     if actual_compact == "currentGame.getExile().getAllCards(currentGame).size()" {
         let player = players.first()?.clone();
         let expected = u32::try_from(expected_i64).ok()?;
@@ -418,15 +1103,43 @@ pub fn lower_assert_equals_expr(
             expected,
         });
     }
-
-    // Bound `Permanent` variable counter getter: `perm.getCounters(currentGame).getCount(CounterType.P1P1)`.
-    if let Some((var, rest)) = actual_compact.split_once(".getCounters(currentGame).getCount(")
-        && let Some(counter_raw) = rest.strip_suffix(')')
-        && let Some((card_name, Some(player))) = perm_vars.get(var)
+    if let Some(rest) = actual_compact
+        .strip_prefix("currentGame.getExile().getCardsInRange(currentGame,")
+        .or_else(|| {
+            actual_compact.strip_prefix("currentGame.getExile().getCardsOwned(currentGame,")
+        })
+        && let Some(arg) = rest.strip_suffix(").size()")
     {
-        let counter_kind = counter_raw.trim_start_matches("CounterType.");
-        if !counter_kind.is_empty() && !counter_kind.contains('(') {
+        let clean = arg.strip_suffix(".getId()").unwrap_or(arg);
+        if players.iter().any(|p| p == clean) {
             let expected = u32::try_from(expected_i64).ok()?;
+            return Some(TraceAssertion::ZoneCardCount {
+                player: clean.to_owned(),
+                zone: TraceZone::Exile,
+                card_name: None,
+                expected,
+            });
+        }
+    }
+
+    // Bound `Permanent` variable or inline `getPermanent(...)` counter getter.
+    if let Some((target_raw, rest)) =
+        actual_compact.split_once(".getCounters(currentGame).getCount(")
+        && let Some(counter_raw) = rest.strip_suffix(')')
+    {
+        let counter_kind = if let Some(inner) = counter_raw
+            .strip_prefix("CounterType.getByName(\"")
+            .and_then(|s| s.strip_suffix("\")"))
+        {
+            inner
+        } else {
+            counter_raw.trim_start_matches("CounterType.")
+        };
+        if counter_kind.is_empty() || counter_kind.contains('(') {
+            return None;
+        }
+        let expected = u32::try_from(expected_i64).ok()?;
+        if let Some((card_name, Some(player))) = perm_vars.get(target_raw) {
             return Some(TraceAssertion::CounterCount {
                 player: player.clone(),
                 card_name: card_name.clone(),
@@ -434,9 +1147,324 @@ pub fn lower_assert_equals_expr(
                 expected,
             });
         }
+        if let Some(inner) = target_raw
+            .strip_prefix("getPermanent(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let parts = split_args(inner, 0).ok()?;
+            if parts.len() == 2
+                && let Ok(card_name) = unquote(&parts[0], 0, "getPermanent")
+            {
+                let clean_p = parts[1]
+                    .trim()
+                    .strip_suffix(".getId()")
+                    .unwrap_or(parts[1].trim());
+                if players.iter().any(|p| p == clean_p) {
+                    return Some(TraceAssertion::CounterCount {
+                        player: clean_p.to_owned(),
+                        card_name,
+                        counter_kind: counter_kind.to_owned(),
+                        expected,
+                    });
+                }
+            }
+        }
     }
 
     None
+}
+
+/// Parsed same-file private/package-private Java helper method definition.
+struct PrivateHelperDef {
+    params: Vec<(String, String)>,
+    body_lines: Vec<String>,
+    def_range: (usize, usize),
+}
+
+fn is_atomic_int_arg(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if t.parse::<i64>().is_ok() || is_ident(t) {
+        return true;
+    }
+    t.starts_with('(') && find_matching_paren(&t[1..]).is_some_and(|close| close + 2 == t.len())
+}
+
+fn format_param_arg(param_ty: &str, raw_arg: &str) -> String {
+    let trimmed = raw_arg.trim();
+    if matches!(param_ty, "int" | "long") && !is_atomic_int_arg(trimmed) {
+        format!("({trimmed})")
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Replaces all identifiers present in `subst_map` outside double-quoted strings
+/// in a single left-to-right pass (no sequential re-substitution).
+fn subst_idents_simultaneous_outside_strings(
+    line: &str,
+    subst_map: &BTreeMap<String, String>,
+) -> String {
+    if subst_map.is_empty() {
+        return line.to_owned();
+    }
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while i < bytes.len() {
+        if in_string {
+            let ch = line[i..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_string = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if is_ident_byte(bytes[i]) && !bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && is_ident_byte(bytes[i]) {
+                i += 1;
+            }
+            let ident = &line[start..i];
+            if let Some(repl) = subst_map.get(ident) {
+                out.push_str(repl);
+            } else {
+                out.push_str(ident);
+            }
+            continue;
+        }
+        let ch = line[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Inlines same-file private/package-private `void` helper method calls up to
+/// [`MAX_HELPER_INLINE_DEPTH`] levels deep with cycle protection and original
+/// source line-number preservation (expanded lines inherit their call-site line).
+fn inline_private_helpers_with_lines(source: &str) -> Vec<(usize, String)> {
+    use std::collections::BTreeSet;
+
+    let lines: Vec<String> = source.lines().map(str::to_owned).collect();
+    let indexed_lines: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .map(|(idx, l)| (idx + 1, l.clone()))
+        .collect();
+    let mut helpers: BTreeMap<(String, usize), PrivateHelperDef> = BTreeMap::new();
+    let mut ambiguous_keys: BTreeSet<(String, usize)> = BTreeSet::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        let prev_is_test = i > 0
+            && (lines[i - 1].trim().starts_with("@Test")
+                || lines[i - 1].trim().starts_with("@Before")
+                || lines[i - 1].trim().starts_with("@After")
+                || lines[i - 1].trim().starts_with("@Override"));
+        let sig_rest = if !prev_is_test {
+            trimmed
+                .strip_prefix("private void ")
+                .or_else(|| trimmed.strip_prefix("void "))
+        } else {
+            None
+        };
+        if let Some(rest) = sig_rest
+            && let Some(open) = rest.find('(')
+            && let Some(close) = find_matching_paren(&rest[open + 1..]).map(|c| open + 1 + c)
+        {
+            let name = rest[..open].trim();
+            let after_paren = rest[close + 1..].trim();
+            if is_ident(name)
+                && !name.starts_with("test")
+                && after_paren == "{"
+                && let Some(end_idx) = find_closing_brace_line(&indexed_lines, i + 1)
+            {
+                let body_slice = &lines[i + 1..end_idx];
+                if body_slice.len() <= MAX_HELPER_INLINE_LINES {
+                    let params_raw = &rest[open + 1..close];
+                    let mut params = Vec::new();
+                    let mut valid = true;
+                    if !params_raw.trim().is_empty() {
+                        for p in params_raw.split(',') {
+                            let pt = p.trim().strip_prefix("final ").unwrap_or(p.trim());
+                            let mut toks = pt.split_whitespace();
+                            let Some(ty) = toks.next() else {
+                                valid = false;
+                                break;
+                            };
+                            let Some(pname) = toks.next() else {
+                                valid = false;
+                                break;
+                            };
+                            if toks.next().is_some()
+                                || ty.contains("...")
+                                || !is_ident(pname)
+                                || !matches!(
+                                    ty,
+                                    "String"
+                                        | "int"
+                                        | "long"
+                                        | "boolean"
+                                        | "Zone"
+                                        | "Player"
+                                        | "PhaseStep"
+                                        | "CardType"
+                                        | "SubType"
+                                        | "SuperType"
+                                        | "CounterType"
+                                )
+                            {
+                                valid = false;
+                                break;
+                            }
+                            params.push((ty.to_owned(), pname.to_owned()));
+                        }
+                    }
+                    if valid {
+                        let key = (name.to_owned(), params.len());
+                        if !ambiguous_keys.contains(&key) {
+                            match helpers.entry(key) {
+                                std::collections::btree_map::Entry::Occupied(entry) => {
+                                    // Same-arity overload detected: mark ineligible instead of overwriting.
+                                    let (dup_key, _) = entry.remove_entry();
+                                    let _ = ambiguous_keys.insert(dup_key);
+                                }
+                                std::collections::btree_map::Entry::Vacant(entry) => {
+                                    let _ = entry.insert(PrivateHelperDef {
+                                        params,
+                                        body_lines: body_slice.to_vec(),
+                                        def_range: (i, end_idx),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                i = end_idx + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    if helpers.is_empty() {
+        return indexed_lines;
+    }
+
+    // Drop only surviving unambiguous private helper definitions while keeping
+    // original 1-based line numbers intact on every remaining line.
+    let mut helper_ranges: Vec<(usize, usize)> =
+        helpers.values().map(|def| def.def_range).collect();
+    helper_ranges.sort_unstable();
+    let mut active_lines: Vec<(usize, String)> = Vec::with_capacity(lines.len());
+    let mut r_idx = 0usize;
+    let mut line_idx = 0usize;
+    while line_idx < lines.len() {
+        if r_idx < helper_ranges.len() && line_idx == helper_ranges[r_idx].0 {
+            line_idx = helper_ranges[r_idx].1 + 1;
+            r_idx += 1;
+            continue;
+        }
+        active_lines.push((line_idx + 1, lines[line_idx].clone()));
+        line_idx += 1;
+    }
+
+    fn expand_lines(
+        lines: &[(usize, String)],
+        helpers: &BTreeMap<(String, usize), PrivateHelperDef>,
+        active: &mut BTreeSet<(String, usize)>,
+        depth: usize,
+        out: &mut Vec<(usize, String)>,
+    ) {
+        for (line_no, raw) in lines {
+            if out.len() >= MAX_HELPER_INLINE_TOTAL_LINES {
+                out.push((*line_no, raw.clone()));
+                continue;
+            }
+            let t = raw.trim();
+            let no_semi = t.strip_suffix(';').unwrap_or(t).trim();
+            let no_this = no_semi.strip_prefix("this.").unwrap_or(no_semi).trim();
+            if depth < MAX_HELPER_INLINE_DEPTH
+                && !no_this.starts_with("private ")
+                && !no_this.starts_with("public ")
+                && !no_this.starts_with("protected ")
+                && !no_this.starts_with("void ")
+                && !no_this.contains('{')
+                && let Some(open) = no_this.find('(')
+                && let Some(close) = no_this.rfind(')')
+                && close > open
+                && close + 1 == no_this.len()
+            {
+                let call = no_this[..open].trim();
+                if is_ident(call)
+                    && let Ok(args) = split_args(&no_this[open + 1..close], 0)
+                {
+                    let key = (call.to_owned(), args.len());
+                    if let Some(def) = helpers.get(&key)
+                        && !active.contains(&key)
+                    {
+                        let mut subst_map: BTreeMap<String, String> = BTreeMap::new();
+                        for ((pty, pname), arg_val) in def.params.iter().zip(args.iter()) {
+                            subst_map.insert(pname.clone(), format_param_arg(pty, arg_val));
+                        }
+                        let subst_body: Vec<(usize, String)> = def
+                            .body_lines
+                            .iter()
+                            .map(|bl| {
+                                (
+                                    *line_no,
+                                    subst_idents_simultaneous_outside_strings(bl, &subst_map),
+                                )
+                            })
+                            .collect();
+                        active.insert(key.clone());
+                        expand_lines(&subst_body, helpers, active, depth + 1, out);
+                        active.remove(&key);
+                        continue;
+                    }
+                }
+            }
+            out.push((*line_no, raw.clone()));
+        }
+    }
+
+    let mut active = BTreeSet::new();
+    let mut out = Vec::with_capacity(active_lines.len());
+    expand_lines(&active_lines, &helpers, &mut active, 0, &mut out);
+    out
+}
+
+/// Inlines same-file private/package-private `void` helper method calls up to
+/// [`MAX_HELPER_INLINE_DEPTH`] levels deep with cycle protection.
+///
+/// Only methods with plain scalar/enum/player parameters and bodies of at most
+/// [`MAX_HELPER_INLINE_LINES`] lines are eligible. Test methods (`@Test`,
+/// `public void`), varargs, same-arity overloads, and recursive cycles are
+/// left untouched honestly.
+#[must_use]
+pub fn inline_private_helpers(source: &str) -> String {
+    inline_private_helpers_with_lines(source)
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn is_ident(s: &str) -> bool {
@@ -582,7 +1610,9 @@ fn split_statements_outside_delims(body: &str) -> Vec<String> {
 }
 
 fn split_player_getter<'a>(compact: &'a str, players: &[String]) -> Option<(String, &'a str)> {
-    if let Some(rest) = compact.strip_prefix("currentGame.getPlayer(")
+    if let Some(rest) = compact
+        .strip_prefix("currentGame.getState().getPlayer(")
+        .or_else(|| compact.strip_prefix("currentGame.getPlayer("))
         && let Some((arg, method)) = rest.split_once(").")
     {
         let clean = arg.strip_suffix(".getId()").unwrap_or(arg);
@@ -656,13 +1686,10 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
     let mut int_vars: BTreeMap<String, i64> = BTreeMap::new();
     let mut perm_vars: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
 
-    let cleaned_lines: Vec<(usize, String)> = source
-        .lines()
-        .enumerate()
-        .map(|(zero_idx, raw_line)| {
-            let line_no = zero_idx + 1;
-            (line_no, strip_comments(raw_line, &mut in_block_comment))
-        })
+    let inlined_lines = inline_private_helpers_with_lines(source);
+    let cleaned_lines: Vec<(usize, String)> = inlined_lines
+        .into_iter()
+        .map(|(line_no, raw_line)| (line_no, strip_comments(&raw_line, &mut in_block_comment)))
         .collect();
     if in_block_comment {
         return Err(XmageOracleError::SyntaxError {
@@ -759,10 +1786,17 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
                 message: format!("malformed call delimiters in `{stmt}`"),
             });
         }
+        if let Some(safe_assertions) =
+            lower_safe_run_code_lambda(stmt, &trace.players, &perm_vars, &int_vars)
+        {
+            trace.assertions.extend(safe_assertions);
+            continue;
+        }
         let args_str = &stmt[open_paren + 1..close_paren];
         let mut args = split_args(args_str, line_no)?;
         let is_assert_eq = matches!(call_name, "Assert.assertEquals" | "assertEquals");
-        if !is_assert_eq {
+        let is_assert_true = matches!(call_name, "Assert.assertTrue" | "assertTrue");
+        if !is_assert_eq && !is_assert_true {
             for arg in &mut args {
                 let key = arg.trim();
                 if let Some(val) = string_vars.get(key) {
@@ -771,9 +1805,21 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
                     *arg = val.to_string();
                 }
             }
-        } else {
+        } else if is_assert_eq {
             if let Some(assertion) =
                 lower_assert_equals_expr(&args, &trace.players, &perm_vars, &int_vars)
+            {
+                trace.assertions.push(assertion);
+            } else {
+                trace.notes.push(format!(
+                    "line {line_no}: unlowered `{call_name}` ({} arg(s))",
+                    args.len()
+                ));
+            }
+            continue;
+        } else {
+            if let Some(assertion) =
+                lower_assert_true_expr(&args, &trace.players, &perm_vars, &int_vars)
             {
                 trace.assertions.push(assertion);
             } else {
