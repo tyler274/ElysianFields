@@ -13,6 +13,7 @@ workspace = true
 ef-mtg-scenario-dsl.workspace = true
 ef-mtg-oracle.workspace = true
 ef-mtg-rules.workspace = true
+ef-oracle-ability-synthesizer.workspace = true
 ef-mtg-corpus.workspace = true
 ef-qa-corpus-extended.workspace = true
 serde.workspace = true

@@ -4887,6 +4887,7 @@ fn exec_trigger_clause_effects(
     players: &[PlayerId],
     ctx: &mut TriggerExecCtx<'_>,
 ) {
+    let before_trig_fp = crate::synth_ir_bridge::state_fingerprint(ctx.state);
     if let Some(draw_n) = parse_draw_count(clause) {
         let lib_id = zone_key(ZoneKind::Library, Some(controller));
         for _ in 0..draw_n {
@@ -4955,6 +4956,28 @@ fn exec_trigger_clause_effects(
         );
     }
     let _ = exec_put_counters(clause, controller, None, Some(source_oid), ctx.state);
+    if crate::synth_ir_bridge::state_fingerprint(ctx.state) == before_trig_fp {
+        let params = crate::synth_ir_bridge::SynthTargetParams {
+            controller,
+            opp,
+            players,
+            source_oid: Some(source_oid),
+            target_player: None,
+            target_perm: None,
+            x_value: None,
+        };
+        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+            next_oid: ctx.next_oid,
+            state: ctx.state,
+            obj_names: ctx.obj_names,
+            obj_owners: ctx.obj_owners,
+            obj_is_token: ctx.obj_is_token,
+            obj_keywords: ctx.obj_keywords,
+            obj_keyword_names: ctx.obj_keyword_names,
+            obj_ext_keywords: ctx.obj_ext_keywords,
+        };
+        let _ = crate::synth_ir_bridge::execute_trigger_ir_fallback(clause, &params, &mut sctx);
+    }
 }
 
 fn extract_triggered_clause<'a>(norm_oracle: &'a str, marker: &str) -> Option<&'a str> {
@@ -12017,6 +12040,7 @@ pub fn execute_single_java_test_with_hydration(
                             ops_executed,
                         );
                     }
+                    let before_spell_fp = crate::synth_ir_bridge::state_fingerprint(&state);
                     let _queued_amt = choice_amount_queue
                         .get_mut(&controller)
                         .and_then(VecDeque::pop_front);
@@ -12836,6 +12860,38 @@ pub fn execute_single_java_test_with_hydration(
                             hydration,
                         },
                     );
+                    if !ir_drew_cards
+                        && !ir_added_counters
+                        && crate::synth_ir_bridge::state_fingerprint(&state) == before_spell_fp
+                    {
+                        let params = crate::synth_ir_bridge::SynthTargetParams {
+                            controller,
+                            opp,
+                            players: &players,
+                            source_oid: None,
+                            target_player: eff_target_player,
+                            target_perm,
+                            x_value: None,
+                        };
+                        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                        };
+                        let _ = crate::synth_ir_bridge::execute_spell_ir_fallback(
+                            &clean_card_name,
+                            "",
+                            "",
+                            &eff_oracle_text,
+                            &params,
+                            &mut sctx,
+                        );
+                    }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
                     cleanup_detached_auras(&mut state, &mut aura_hosts);
@@ -13085,6 +13141,7 @@ pub fn execute_single_java_test_with_hydration(
                         &mut obj_keyword_names,
                     );
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        let before_etb_fp = crate::synth_ir_bridge::state_fingerprint(&state);
                         let etb_txt = etb_clause_text(&norm_or);
                         let etb_scope = if etb_txt.is_empty() {
                             norm_or.as_str()
@@ -13332,6 +13389,33 @@ pub fn execute_single_java_test_with_hydration(
                                     .life
                                     .saturating_sub(i32::try_from(dmg).unwrap_or(i32::MAX));
                             }
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                        }
+                        if crate::synth_ir_bridge::state_fingerprint(&state) == before_etb_fp {
+                            let params = crate::synth_ir_bridge::SynthTargetParams {
+                                controller,
+                                opp,
+                                players: &players,
+                                source_oid: Some(oid),
+                                target_player: eff_target_player,
+                                target_perm: etb_target,
+                                x_value: None,
+                            };
+                            let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                                next_oid: &mut next_oid,
+                                state: &mut state,
+                                obj_names: &mut obj_names,
+                                obj_owners: &mut obj_owners,
+                                obj_is_token: &mut obj_is_token,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                            };
+                            let _ = crate::synth_ir_bridge::execute_trigger_ir_fallback(
+                                etb_scope, &params, &mut sctx,
+                            );
                             let actions = state.check_state_based_actions();
                             state.apply_sba(&actions);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
@@ -17850,6 +17934,49 @@ pub fn execute_single_java_test_with_hydration(
                             },
                         );
                     }
+                    let actions = state.check_state_based_actions();
+                    state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    ops_executed += 1;
+                    continue;
+                }
+                // Synthesized IR fallback for unmodeled activated abilities before classifying unsupported.
+                let synth_opp = players.iter().copied().find(|&p| p != pid).unwrap_or(pid);
+                let synth_target_perm = target_card.as_deref().and_then(|raw| {
+                    let clean = raw
+                        .split(':')
+                        .next()
+                        .unwrap_or(raw)
+                        .trim()
+                        .to_ascii_lowercase();
+                    find_perm_by_alias_or_name(&state, Some(synth_opp), &clean)
+                        .or_else(|| find_perm_by_alias_or_name(&state, Some(pid), &clean))
+                });
+                let synth_params = crate::synth_ir_bridge::SynthTargetParams {
+                    controller: pid,
+                    opp: synth_opp,
+                    players: &players,
+                    source_oid: None,
+                    target_player: target_player.map(ExecSeat::to_player_id),
+                    target_perm: synth_target_perm,
+                    x_value: None,
+                };
+                let mut synth_ctx = crate::synth_ir_bridge::SynthExecCtx {
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                };
+                if crate::synth_ir_bridge::execute_activated_ir_fallback(
+                    ability_text,
+                    &synth_params,
+                    &mut synth_ctx,
+                ) > 0
+                {
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
                     cleanup_detached_auras(&mut state, &mut aura_hosts);

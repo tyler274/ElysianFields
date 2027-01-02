@@ -14,6 +14,7 @@ pub mod log_turn_order_and_action_bounds;
 pub mod logs;
 pub mod report;
 pub mod staple_card_specs;
+pub mod synth_ir_bridge;
 pub mod xmage_dsl;
 
 pub use commander_parity::{

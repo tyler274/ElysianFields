@@ -6412,6 +6412,7 @@ dependencies = [
  "ef-mtg-oracle",
  "ef-mtg-rules",
  "ef-mtg-scenario-dsl",
+ "ef-oracle-ability-synthesizer",
  "ef-qa-corpus-extended",
  "serde",
  "serde_json",
