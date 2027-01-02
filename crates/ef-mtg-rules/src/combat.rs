@@ -436,6 +436,9 @@ pub fn resolve_combat_damage(
             &deathtouch_damaged,
             &mut dead_creatures,
         );
+        // CR 702.2b / CR 704.5h: deathtouch destruction checks damage dealt since the
+        // last time SBAs were checked; surviving creatures reset before Regular damage.
+        deathtouch_damaged.clear();
     }
 
     apply_combat_substep(
@@ -944,6 +947,9 @@ pub fn resolve_multi_blocker_combat_cr509_510(
             &mut dead_creatures,
             &mut indestruct_survivors,
         );
+        // CR 702.2b / CR 704.5h: deathtouch destruction checks damage dealt since the
+        // last time SBAs were checked; surviving indestructible blockers reset before Regular.
+        deathtouch_damaged.clear();
     }
 
     outcome.regular_step_ran = true;

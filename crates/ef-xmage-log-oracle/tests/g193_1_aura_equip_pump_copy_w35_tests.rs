@@ -271,9 +271,9 @@ fn clone_etb_copies_stats_and_keywords() {
         setChoice(playerA, "Serra Angel");
         setStopAt(1, PhaseStep.END_TURN);
         execute();
-        assertPowerToughness(playerA, "Grizzly Bears", 4, 4);
-        assertAbility(playerA, "Grizzly Bears", FlyingAbility.getInstance(), true);
-        assertAbility(playerA, "Grizzly Bears", VigilanceAbility.getInstance(), true);
+        assertPowerToughness(playerA, "Serra Angel", 4, 4);
+        assertAbility(playerA, "Serra Angel", FlyingAbility.getInstance(), true);
+        assertAbility(playerA, "Serra Angel", VigilanceAbility.getInstance(), true);
     "#;
     let res = execute_single_java_test_with_hydration(
         "Wave193CloneTest.java",
