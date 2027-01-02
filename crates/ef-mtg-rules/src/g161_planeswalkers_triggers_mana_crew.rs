@@ -304,8 +304,9 @@ pub fn stack_intervening_if_apnap(
     Vec<TriggeredEntry>,
     BTreeMap<ObjectId, InterveningIfCondition>,
 ) {
-    let mut condition_by_key: BTreeMap<(ObjectId, AbilityId, u32), InterveningIfCondition> =
-        BTreeMap::new();
+    type TriggerCondKey = (ObjectId, PlayerId, AbilityId);
+    type TriggerCondEntry = (u32, Option<InterveningIfCondition>);
+    let mut cond_lists: BTreeMap<TriggerCondKey, Vec<TriggerCondEntry>> = BTreeMap::new();
     let mut eligible = Vec::new();
     for spec in specs {
         let passes = spec
@@ -313,49 +314,42 @@ pub fn stack_intervening_if_apnap(
             .as_ref()
             .is_none_or(|cond| should_trigger_on_event(cond, state, watchers));
         if passes {
-            if let Some(cond) = spec.condition {
-                let _ = condition_by_key.insert(
-                    (
-                        spec.pending.source,
-                        spec.pending.ability_id,
-                        spec.pending.order_hint,
-                    ),
-                    cond,
-                );
-            }
+            cond_lists
+                .entry((
+                    spec.pending.source,
+                    spec.pending.controller,
+                    spec.pending.ability_id,
+                ))
+                .or_default()
+                .push((spec.pending.order_hint, spec.condition));
             eligible.push(spec.pending);
         }
     }
 
-    // Build source/ability lookup before push_triggers_apnap consumes `eligible`.
-    let mut hint_lookup: BTreeMap<(ObjectId, AbilityId), Vec<u32>> = BTreeMap::new();
-    for trig in &eligible {
-        hint_lookup
-            .entry((trig.source, trig.ability_id))
-            .or_default()
-            .push(trig.order_hint);
-    }
-    for hints in hint_lookup.values_mut() {
-        hints.sort_unstable();
+    // Sort stably per (source, controller, ability_id) so equal order_hint
+    // triggers preserve distinct intervening-if conditions 1-to-1.
+    for list in cond_lists.values_mut() {
+        list.sort_by_key(|(hint, _)| *hint);
     }
 
     let entries = push_triggers_apnap(stack, turn_order, active_player, eligible, next_object_id);
     let mut by_stack_id = BTreeMap::new();
-    let mut used_counts: BTreeMap<(ObjectId, AbilityId), usize> = BTreeMap::new();
+    let mut used_counts: BTreeMap<(ObjectId, PlayerId, AbilityId), usize> = BTreeMap::new();
     for entry in &entries {
         if let StackItemKind::TriggeredAbility {
-            source, ability_id, ..
+            source,
+            controller,
+            ability_id,
         } = entry.stack_item.kind
         {
-            let idx_slot = used_counts.entry((source, ability_id)).or_insert(0);
-            let order_hint = hint_lookup
-                .get(&(source, ability_id))
+            let key = (source, controller, ability_id);
+            let idx_slot = used_counts.entry(key).or_insert(0);
+            let cond_opt = cond_lists
+                .get(&key)
                 .and_then(|v| v.get(*idx_slot))
-                .copied();
+                .and_then(|(_, cond)| cond.as_ref());
             *idx_slot = idx_slot.saturating_add(1);
-            if let Some(hint) = order_hint
-                && let Some(cond) = condition_by_key.get(&(source, ability_id, hint))
-            {
+            if let Some(cond) = cond_opt {
                 let _ = by_stack_id.insert(entry.stack_item.id, cond.clone());
             }
         }
@@ -958,6 +952,9 @@ pub enum CrewError {
     /// Duplicate creature supplied in the tap payment list.
     #[error("duplicate creature {object_id} supplied")]
     DuplicateCandidate { object_id: ObjectId },
+    /// Vehicle or Mount cannot tap itself to pay its own Crew or Saddle cost (CR 702.122a / 702.171a).
+    #[error("permanent {object_id} cannot tap itself to pay its own cost")]
+    SelfTap { object_id: ObjectId },
     /// Candidate is not a creature.
     #[error("object {object_id} is not a creature")]
     NotCreature { object_id: ObjectId },
@@ -970,6 +967,7 @@ pub enum CrewError {
 }
 
 fn validate_tap_power_cost(
+    source_id: ObjectId,
     candidates: &[CrewCandidate],
     required_power: u32,
 ) -> Result<Vec<ObjectId>, CrewError> {
@@ -978,6 +976,11 @@ fn validate_tap_power_cost(
     let mut tapped_ids = Vec::with_capacity(candidates.len());
 
     for cand in candidates {
+        if cand.object_id == source_id {
+            return Err(CrewError::SelfTap {
+                object_id: source_id,
+            });
+        }
         if !seen.insert(cand.object_id) {
             return Err(CrewError::DuplicateCandidate {
                 object_id: cand.object_id,
@@ -1032,7 +1035,7 @@ impl VehicleState {
 
     /// Activates Crew at instant speed (summoning-sick creatures may tap, CR 702.122a).
     pub fn crew(&mut self, candidates: &[CrewCandidate]) -> Result<Vec<ObjectId>, CrewError> {
-        let tapped = validate_tap_power_cost(candidates, self.crew_value)?;
+        let tapped = validate_tap_power_cost(self.object_id, candidates, self.crew_value)?;
         self.crewed_this_turn = true;
         Ok(tapped)
     }
@@ -1075,7 +1078,7 @@ impl MountState {
         if !is_active_player || !sorcery_speed {
             return Err(CrewError::NotSorcerySpeed);
         }
-        let tapped = validate_tap_power_cost(candidates, self.saddle_value)?;
+        let tapped = validate_tap_power_cost(self.object_id, candidates, self.saddle_value)?;
         self.saddled_this_turn = true;
         Ok(tapped)
     }
