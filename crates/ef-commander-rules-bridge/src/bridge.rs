@@ -1346,6 +1346,7 @@ impl CommanderRulesBridge {
                 if let Some(choice) = self.move_permanent_to_zone(object_id, ZoneKind::Graveyard) {
                     pending_choices.push(choice);
                 }
+                let _ = self.planeswalkers.remove(&object_id);
                 all_events.push(BridgeSbaEvent::PlaneswalkerZeroLoyalty { object_id });
                 changed = true;
             }
@@ -1366,6 +1367,8 @@ impl CommanderRulesBridge {
                 match action {
                     AttachmentSbaAction::PutAuraIntoGraveyard { object_id, .. } => {
                         let _ = self.move_permanent_to_zone(object_id, ZoneKind::Graveyard);
+                        let _ = self.attachments.remove(&object_id);
+                        let _ = self.attachment_bonuses.remove(&object_id);
                         all_events.push(BridgeSbaEvent::AuraPutInGraveyard { object_id });
                         changed = true;
                     }
@@ -1427,7 +1430,25 @@ impl CommanderRulesBridge {
             if let Some(perm) = self.permanents.get_mut(&obj_id) {
                 perm.controller = owner;
             }
+            if let Some(pw) = self.planeswalkers.get_mut(&obj_id) {
+                pw.controller = owner;
+            }
+            if let Some(att) = self.attachments.get_mut(&obj_id) {
+                att.controller = owner;
+            }
             returned_ids.push(obj_id);
+        }
+        self.planeswalkers
+            .retain(|id, pw| pw.controller != player || self.permanents.contains_key(id));
+        let orphan_atts: Vec<ObjectId> = self
+            .attachments
+            .iter()
+            .filter(|(id, att)| att.controller == player && !self.permanents.contains_key(*id))
+            .map(|(&id, _)| id)
+            .collect();
+        for att_id in orphan_atts {
+            let _ = self.attachments.remove(&att_id);
+            let _ = self.attachment_bonuses.remove(&att_id);
         }
 
         let removed_stack_items = self.stack.remove_by_player(player).len();
