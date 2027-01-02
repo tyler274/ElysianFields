@@ -605,9 +605,9 @@ pub const fn undercity_next_room(
         (RulesUndercityRoom::Forge, _) => Some(RulesUndercityRoom::Arena),
         (RulesUndercityRoom::LostWell, UndercityBranch::Left) => Some(RulesUndercityRoom::Arena),
         (RulesUndercityRoom::LostWell, _) => Some(RulesUndercityRoom::Stash),
-        (RulesUndercityRoom::Trap | RulesUndercityRoom::Arena, _) => {
-            Some(RulesUndercityRoom::Archives)
-        }
+        (RulesUndercityRoom::Trap, _) => Some(RulesUndercityRoom::Archives),
+        (RulesUndercityRoom::Arena, UndercityBranch::Left) => Some(RulesUndercityRoom::Archives),
+        (RulesUndercityRoom::Arena, _) => Some(RulesUndercityRoom::Catacombs),
         (RulesUndercityRoom::Stash, _) => Some(RulesUndercityRoom::Catacombs),
         (RulesUndercityRoom::Archives | RulesUndercityRoom::Catacombs, _) => {
             Some(RulesUndercityRoom::ThroneOfTheDeadThree)

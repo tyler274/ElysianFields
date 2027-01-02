@@ -15,10 +15,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::ids::{CardDefId, ObjectId, PlayerId};
+use crate::ids::{CardDefId, ObjectId, PlayerId, ZoneId};
 use crate::planeswalker::{EmblemDescriptor, EmblemRegistry, MAX_EMBLEMS_PER_REGISTRY};
 use crate::random_and_choices::{DEFAULT_DIE_ROLL_SEED, DieRollQueue};
 use crate::state::{CounterKind, GameState, PermanentState, TapState};
+use crate::zones::ZoneKind;
 
 /// Hard ceiling on pending delayed blink returns preventing unbounded allocation.
 pub const MAX_PENDING_BLINKS: usize = 256;
@@ -219,10 +220,29 @@ pub enum BlinkError {
     },
 }
 
+fn find_target_zone_id(
+    state: &GameState,
+    kind: ZoneKind,
+    preferred_owner: PlayerId,
+) -> Option<ZoneId> {
+    state
+        .zones
+        .iter()
+        .find(|(_, z)| z.kind() == kind && z.owner() == Some(preferred_owner))
+        .or_else(|| {
+            state
+                .zones
+                .iter()
+                .find(|(_, z)| z.kind() == kind && z.owner().is_none())
+        })
+        .map(|(&id, _)| id)
+}
+
 fn capture_and_exile_permanent(
     state: &mut GameState,
     target_id: ObjectId,
-) -> Option<BlinkLkiSnapshot> {
+    move_to_exile: bool,
+) -> Option<(BlinkLkiSnapshot, Option<ZoneId>)> {
     let old_perm = state.permanents.remove(&target_id)?;
     let attacking = state.attacking_objects.remove(&target_id);
     let blitzed = state.blitzed.remove(&target_id).is_some();
@@ -232,31 +252,47 @@ fn capture_and_exile_permanent(
         let _ = state.attachments.unattach(*att_id);
     }
     let _ = state.attachments.unattach(target_id);
+    let mut source_bf_zone = None;
+    for (&zone_id, zone) in &mut state.zones {
+        if zone.kind() == ZoneKind::Battlefield && zone.remove(target_id).is_some() {
+            source_bf_zone = Some(zone_id);
+        }
+    }
+    if move_to_exile
+        && let Some(exile_id) = find_target_zone_id(state, ZoneKind::Exile, old_perm.owner)
+        && let Some(exile_zone) = state.zones.get_mut(&exile_id)
+    {
+        exile_zone.push_top(target_id);
+    }
 
-    Some(BlinkLkiSnapshot {
-        old_id: target_id,
-        card_def_id: old_perm.card_def_id,
-        previous_controller: old_perm.controller,
-        owner: old_perm.owner,
-        previous_tapped_state: old_perm.tapped_state,
-        previous_counters: old_perm.counters,
-        previous_marked_damage: old_perm.marked_damage,
-        detached_attachments,
-        power: old_perm.power,
-        toughness: old_perm.toughness,
-        is_creature: old_perm.is_creature,
-        previous_markers: BlinkClearedMarkers {
-            blitzed,
-            battle,
-            attacking,
+    Some((
+        BlinkLkiSnapshot {
+            old_id: target_id,
+            card_def_id: old_perm.card_def_id,
+            previous_controller: old_perm.controller,
+            owner: old_perm.owner,
+            previous_tapped_state: old_perm.tapped_state,
+            previous_counters: old_perm.counters,
+            previous_marked_damage: old_perm.marked_damage,
+            detached_attachments,
+            power: old_perm.power,
+            toughness: old_perm.toughness,
+            is_creature: old_perm.is_creature,
+            previous_markers: BlinkClearedMarkers {
+                blitzed,
+                battle,
+                attacking,
+            },
         },
-    })
+        source_bf_zone,
+    ))
 }
 
 fn materialize_returned_permanent(
     state: &mut GameState,
     lki: &BlinkLkiSnapshot,
     fresh_id: ObjectId,
+    fallback_bf_zone: Option<ZoneId>,
 ) -> Result<(), BlinkError> {
     if fresh_id == lki.old_id {
         return Err(BlinkError::FreshIdEqualsOldId {
@@ -266,6 +302,11 @@ fn materialize_returned_permanent(
     }
     if state.permanents.contains_key(&fresh_id) {
         return Err(BlinkError::FreshIdOccupied { fresh_id });
+    }
+    for zone in state.zones.values_mut() {
+        if zone.kind() == ZoneKind::Exile {
+            let _ = zone.remove(lki.old_id);
+        }
     }
     let returned = PermanentState {
         object_id: fresh_id,
@@ -280,6 +321,12 @@ fn materialize_returned_permanent(
         is_creature: lki.is_creature,
     };
     let _ = state.permanents.insert(fresh_id, returned);
+    if let Some(bf_id) =
+        find_target_zone_id(state, ZoneKind::Battlefield, lki.owner).or(fallback_bf_zone)
+        && let Some(bf_zone) = state.zones.get_mut(&bf_id)
+    {
+        bf_zone.push_top(fresh_id);
+    }
     Ok(())
 }
 
@@ -331,7 +378,7 @@ impl BlinkScheduler {
                     max: MAX_PENDING_BLINKS,
                 });
             }
-            let lki = capture_and_exile_permanent(state, request.target_id).ok_or(
+            let (lki, _) = capture_and_exile_permanent(state, request.target_id, true).ok_or(
                 BlinkError::TargetNotOnBattlefield {
                     target_id: request.target_id,
                 },
@@ -350,7 +397,7 @@ impl BlinkScheduler {
         }
 
         if request.is_token {
-            let lki = capture_and_exile_permanent(state, request.target_id).ok_or(
+            let (lki, _) = capture_and_exile_permanent(state, request.target_id, false).ok_or(
                 BlinkError::TargetNotOnBattlefield {
                     target_id: request.target_id,
                 },
@@ -374,12 +421,11 @@ impl BlinkScheduler {
         if state.permanents.contains_key(&new_id) {
             return Err(BlinkError::FreshIdOccupied { fresh_id: new_id });
         }
-        let lki = capture_and_exile_permanent(state, request.target_id).ok_or(
-            BlinkError::TargetNotOnBattlefield {
+        let (lki, src_bf_zone) = capture_and_exile_permanent(state, request.target_id, false)
+            .ok_or(BlinkError::TargetNotOnBattlefield {
                 target_id: request.target_id,
-            },
-        )?;
-        materialize_returned_permanent(state, &lki, new_id)?;
+            })?;
+        materialize_returned_permanent(state, &lki, new_id, src_bf_zone)?;
         Ok(BlinkEventOutcome {
             lki,
             timing: BlinkTiming::Immediate,
@@ -415,7 +461,7 @@ impl BlinkScheduler {
                 candidate = ObjectId(*next_fresh_id);
             }
             *next_fresh_id = next_fresh_id.wrapping_add(1);
-            materialize_returned_permanent(state, &entry.lki, candidate)?;
+            materialize_returned_permanent(state, &entry.lki, candidate, None)?;
             returned_events.push(BlinkEventOutcome {
                 lki: entry.lki,
                 timing: BlinkTiming::EndStep,
@@ -581,6 +627,16 @@ pub fn manifest_card(
         is_creature: true,
     };
     let _ = state.permanents.insert(face_down_id, perm);
+    for zone in state.zones.values_mut() {
+        if zone.kind() == ZoneKind::Library {
+            let _ = zone.remove(face_down_id);
+        }
+    }
+    if let Some(bf_id) = find_target_zone_id(state, ZoneKind::Battlefield, spec.controller)
+        && let Some(bf_zone) = state.zones.get_mut(&bf_id)
+    {
+        bf_zone.push_top(face_down_id);
+    }
     Ok(ManifestedPermanent {
         face_down_id,
         spec,
@@ -609,7 +665,8 @@ pub fn run_manifest_then_blink(
         }
     }
 
-    let lki = capture_and_exile_permanent(state, old_id)
+    let move_to_exile = !matches!(manifested.spec.kind, ManifestCardKind::Permanent { .. });
+    let (lki, src_bf_zone) = capture_and_exile_permanent(state, old_id, move_to_exile)
         .ok_or(ManifestError::NotOnBattlefield { object_id: old_id })?;
 
     match manifested.spec.kind {
@@ -631,6 +688,13 @@ pub fn run_manifest_then_blink(
                 is_creature,
             };
             let _ = state.permanents.insert(fresh_id, returned);
+            if let Some(bf_id) =
+                find_target_zone_id(state, ZoneKind::Battlefield, manifested.spec.owner)
+                    .or(src_bf_zone)
+                && let Some(bf_zone) = state.zones.get_mut(&bf_id)
+            {
+                bf_zone.push_top(fresh_id);
+            }
             Ok(ManifestBlinkOutcome::ReturnedFaceUp {
                 old_id,
                 new_id: fresh_id,

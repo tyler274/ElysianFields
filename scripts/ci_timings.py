@@ -235,6 +235,30 @@ def merged_active_seconds(jobs: list[Timing]) -> float | None:
     return total
 
 
+STAGE2_PARALLEL_KEYS = frozenset({"lightweight", "cargo-deny", "rust-wasm", "rust-native"})
+KNOWN_DAG_KEYS = STAGE2_PARALLEL_KEYS | frozenset({"scope", "deploy-client"})
+
+
+def dag_critical_path_seconds(jobs: list[Timing]) -> float | None:
+    """Return the workflow DAG critical path across known CI stages.
+
+    Parallel Stage-2 fan-out jobs (lightweight, cargo-deny, rust-wasm, and all
+    rust-native shards/desktop) contribute max(duration) rather than the union
+    of their intervals, so org-level runner concurrency throttling or `--failed`
+    reruns do not turn parallel work into fake sequential wall time. Falls back
+    to merged_active_seconds when any non-result job has an unknown budget key.
+    """
+    non_result = [j for j in jobs if not is_result_job(j.label)]
+    if not non_result:
+        return None
+    if any(j.budget_key not in KNOWN_DAG_KEYS for j in non_result):
+        return merged_active_seconds(non_result)
+    stage1 = max((j.seconds for j in non_result if j.budget_key == "scope"), default=0.0)
+    stage2 = max((j.seconds for j in non_result if j.budget_key in STAGE2_PARALLEL_KEYS), default=0.0)
+    stage3 = max((j.seconds for j in non_result if j.budget_key == "deploy-client"), default=0.0)
+    return stage1 + stage2 + stage3
+
+
 def analyze(repo: str, run: dict, jobs: list[dict]) -> ReportRun:
     completed_jobs: list[Timing] = []
     steps: list[Timing] = []
@@ -278,7 +302,7 @@ def analyze(repo: str, run: dict, jobs: list[dict]) -> ReportRun:
     )
     end = max((j.end for j in completed_jobs), default=None)
     elapsed = (end - run_start).total_seconds() if run_start and end and end >= run_start else None
-    active_elapsed = merged_active_seconds(completed_jobs)
+    active_elapsed = dag_critical_path_seconds(completed_jobs)
     queue_wait_secs = (
         max(0.0, elapsed - active_elapsed)
         if elapsed is not None and active_elapsed is not None

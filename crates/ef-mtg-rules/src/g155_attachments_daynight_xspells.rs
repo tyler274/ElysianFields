@@ -18,7 +18,9 @@ use crate::random_and_choices::DayNightState;
 use crate::stack::Stack;
 use crate::state::{GameState, LossReason, PlayerStatus};
 use crate::turn::TurnOrder;
-use crate::zones::{AttachmentKind, AttachmentRegistry, AttachmentUnattachReason, UnattachSba};
+use crate::zones::{
+    AttachmentKind, AttachmentRegistry, AttachmentUnattachReason, UnattachSba, ZoneKind,
+};
 
 // ---------------------------------------------------------------------------
 // 1. Equipment / Aura Attachment & SBA Unattach (CR 301.5 / 303.4 / 704.5m-n)
@@ -476,10 +478,18 @@ pub struct ComputedSpellCost {
 /// Computes payable total mana cost and on-stack/off-stack mana values (CR 601.2f / CR 202.3e).
 #[must_use]
 pub fn compute_spell_cost(spec: &SpellCostSpec) -> ComputedSpellCost {
+    // Per CR 107.3b, if a spell is cast via an alternate cost that lacks {X}
+    // (such as casting without paying its mana cost), X must be 0.
+    let alt_lacks_x = spec
+        .alternate_cost
+        .as_ref()
+        .is_some_and(|alt| !alt.as_mana_cost().symbols.contains(&ManaSymbol::VariableX));
+    let effective_x = if alt_lacks_x { 0 } else { spec.x_value };
+
     let mana_value_off_stack = spec.base_cost.mana_value();
     let mana_value_on_stack = spec.base_cost.symbols.iter().copied().fold(0u32, |acc, s| {
         let add = match s {
-            ManaSymbol::VariableX => spec.x_value,
+            ManaSymbol::VariableX => effective_x,
             other => other.mana_value(),
         };
         acc.saturating_add(add)
@@ -497,7 +507,7 @@ pub fn compute_spell_cost(spec: &SpellCostSpec) -> ComputedSpellCost {
 
     accumulate_cost_symbols(
         &chosen_base,
-        spec.x_value,
+        effective_x,
         1,
         &mut total_generic,
         &mut colored_counts,
@@ -510,7 +520,7 @@ pub fn compute_spell_cost(spec: &SpellCostSpec) -> ComputedSpellCost {
     {
         accumulate_cost_symbols(
             kicker,
-            spec.x_value,
+            effective_x,
             spec.kicker_count,
             &mut total_generic,
             &mut colored_counts,
@@ -647,6 +657,11 @@ pub fn concede_player(
         let _ = state.attacking_objects.remove(&oid);
         let _ = state.blitzed.remove(&oid);
         let _ = state.battles.remove(&oid);
+        for zone in state.zones.values_mut() {
+            if zone.kind() == ZoneKind::Battlefield {
+                let _ = zone.remove(oid);
+            }
+        }
         let attached = state.attachments.attachments_on(oid);
         for att_id in attached {
             let _ = state.attachments.unattach(att_id);
@@ -657,6 +672,23 @@ pub fn concede_player(
     for &(oid, owner) in &reverted_to_owners {
         if let Some(perm) = state.permanents.get_mut(&oid) {
             perm.controller = owner;
+        }
+        let owner_bf_id = state
+            .zones
+            .iter()
+            .find(|(_, z)| z.kind() == ZoneKind::Battlefield && z.owner() == Some(owner))
+            .map(|(zid, _)| *zid);
+        if let Some(target_bf) = owner_bf_id {
+            for (zid, zone) in &mut state.zones {
+                if zone.kind() == ZoneKind::Battlefield && *zid != target_bf {
+                    let _ = zone.remove(oid);
+                }
+            }
+            if let Some(zone) = state.zones.get_mut(&target_bf)
+                && !zone.contains(oid)
+            {
+                zone.push_top(oid);
+            }
         }
     }
 

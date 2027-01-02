@@ -24,12 +24,16 @@ pub use ability_ast_depth_and_cost_bounds::{
 };
 
 pub use ir::{
-    ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom, EffectAmount,
-    KeywordAbility, ModalClause, ModalModeSpec, OracleCardInput, ReplacementEffectIr,
-    SagaChapterClause, TapAction, TriggerClause, TriggerEvent, WipeAction,
+    ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom,
+    CostReductionSpec, EffectAmount, KeywordAbility, KeywordGrantSpec, LordBuffSpec, ManaKind,
+    ManaProductionSpec, ModalClause, ModalModeSpec, OracleCardInput, PredefinedTokenKind,
+    ReplacementEffectIr, SagaChapterClause, TapAction, TokenSpec, TriggerClause, TriggerEvent,
+    WipeAction,
 };
 pub use parser::{
-    compute_ir_digest, extract_effects_from_text, normalize_oracle_text, parse_single_keyword,
+    classify_predefined_token, compute_ir_digest, extract_effects_from_text, normalize_oracle_text,
+    parse_cost_reductions, parse_enters_tapped_unless, parse_intervening_if, parse_keyword_grants,
+    parse_lord_buffs, parse_mana_production, parse_single_keyword, parse_token_specs,
     strip_reminder_text, synthesize_card_ir,
 };
 pub use telemetry::{

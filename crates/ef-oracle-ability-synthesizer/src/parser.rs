@@ -1,9 +1,11 @@
 //! Deterministic Oracle text normalization, keyword recognition, and clause parsing.
 
 use crate::ir::{
-    ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom, EffectAmount,
-    KeywordAbility, ModalClause, ModalModeSpec, OracleCardInput, ReplacementEffectIr,
-    SagaChapterClause, TapAction, TriggerClause, TriggerEvent, WipeAction,
+    ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom,
+    CostReductionSpec, EffectAmount, KeywordAbility, KeywordGrantSpec, LordBuffSpec, ManaKind,
+    ManaProductionSpec, ModalClause, ModalModeSpec, OracleCardInput, PredefinedTokenKind,
+    ReplacementEffectIr, SagaChapterClause, TapAction, TokenSpec, TriggerClause, TriggerEvent,
+    WipeAction,
 };
 use crate::telemetry::fnv1a_64_str;
 
@@ -663,7 +665,12 @@ fn split_inline_ability_clauses(line: &str) -> Vec<String> {
         } else {
             cur.push_str(head);
         }
-        if !is_regen_tail && (head_ends_ability || after_starts_ability) && !after.is_empty() {
+        if !is_regen_tail
+            && (head_ends_ability
+                || after_starts_ability
+                || is_standalone_replacement_sentence(after))
+            && !after.is_empty()
+        {
             out.push(cur.trim().to_owned());
             cur = String::new();
         }
@@ -714,6 +721,11 @@ fn starts_distinct_ability_clause(text: &str) -> bool {
             && text.split_once(':').is_some_and(|(h, _)| {
                 h[1..].trim().chars().all(|c| c.is_ascii_digit()) && h.len() > 1
             })
+}
+
+fn is_standalone_replacement_sentence(text: &str) -> bool {
+    let lo = text.to_ascii_lowercase();
+    lo.starts_with("if ") && lo.contains(" would ") && lo.contains(" instead")
 }
 
 fn parse_inline_modal_modes(line: &str) -> Option<Vec<ModalModeSpec>> {
@@ -773,6 +785,55 @@ fn parse_planeswalker_ability(line: &str) -> Option<ActivatedClause> {
     })
 }
 
+/// Extracts a CR 603.4 intervening-`if` condition clause from a triggered ability line.
+///
+/// Matches `"When/Whenever/At the beginning of <event>, if <condition>, <effect>."` and returns
+/// `<condition>`. Returns `None` when no intervening-`if` clause is present.
+#[must_use]
+pub fn parse_intervening_if(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    if !(lower.starts_with("when ")
+        || lower.starts_with("whenever ")
+        || lower.starts_with("at the beginning of ")
+        || lower.starts_with("at the end of "))
+    {
+        return None;
+    }
+    let (_, after_event) = line.split_once(',')?;
+    let (cond, _) = split_intervening_if(after_event.trim());
+    cond
+}
+
+fn split_intervening_if(effect_part: &str) -> (Option<String>, &str) {
+    let trimmed = effect_part.trim();
+    let Some(rest) = strip_prefix_ci(trimmed, "if ") else {
+        return (None, trimmed);
+    };
+    let mut search_from = 0usize;
+    while let Some(rel) = rest[search_from..].find(',') {
+        let idx = search_from + rel;
+        let tail = rest[idx + 1..].trim();
+        let tail_lo = tail.to_ascii_lowercase();
+        let is_list_continuation = tail.contains(',')
+            && (tail_lo.starts_with("a ")
+                || tail_lo.starts_with("an ")
+                || tail_lo.starts_with("and ")
+                || tail_lo.starts_with("or ")
+                || tail_lo.starts_with("both ")
+                || tail_lo.starts_with("another "));
+        if is_list_continuation {
+            search_from = idx + 1;
+            continue;
+        }
+        let cond = rest[..idx].trim();
+        if cond.is_empty() {
+            return (None, trimmed);
+        }
+        return (Some(cond.to_owned()), tail);
+    }
+    (None, trimmed)
+}
+
 fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClause> {
     let lower = line.to_ascii_lowercase();
     let is_trigger = lower.starts_with("when ")
@@ -793,7 +854,7 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         (line, "")
     };
     let cond_lower = cond_part.to_ascii_lowercase();
-    let effect_trim = effect_part.trim();
+    let (_intervening_if, effect_trim) = split_intervening_if(effect_part);
     let effect_lower = effect_trim.to_ascii_lowercase();
 
     let event = if force_landfall
@@ -805,6 +866,13 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         TriggerEvent::DealsCombatDamage
     } else if cond_lower.contains("enters the battlefield") || cond_lower.contains("enters") {
         TriggerEvent::EntersBattlefield
+    } else if cond_lower.contains("leaves the battlefield")
+        || cond_lower.contains("leaves a battlefield")
+        || cond_lower.contains("left the battlefield")
+        || (cond_lower.contains("battlefield")
+            && (cond_lower.ends_with(" leaves") || cond_lower.contains(" leaves ")))
+    {
+        TriggerEvent::LeavesBattlefield
     } else if cond_lower.contains("dies")
         || cond_lower.contains("is put into a graveyard")
         || cond_lower.contains("is put into your graveyard")
@@ -827,6 +895,8 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         || cond_lower.contains("cast a ")
         || cond_lower.contains("cast an ")
         || cond_lower.contains("cast your ")
+        || cond_lower.contains("is cast")
+        || cond_lower.contains("cast this")
     {
         TriggerEvent::CastSpell
     } else if cond_lower.contains("draw") && cond_lower.contains("card") {
@@ -1157,11 +1227,53 @@ fn scan_inline_granted_keywords(line: &str) -> Vec<KeywordAbility> {
         ("indestructible", KeywordAbility::Indestructible),
         ("menace", KeywordAbility::Menace),
         ("reach", KeywordAbility::Reach),
+        ("flash", KeywordAbility::Flash),
+        ("defender", KeywordAbility::Defender),
+        ("prowess", KeywordAbility::Prowess),
+        ("persist", KeywordAbility::Persist),
+        ("undying", KeywordAbility::Undying),
+        ("infect", KeywordAbility::Infect),
+        ("wither", KeywordAbility::Wither),
+        ("shadow", KeywordAbility::Shadow),
+        ("horsemanship", KeywordAbility::Horsemanship),
+        ("phasing", KeywordAbility::Phasing),
+        ("changeling", KeywordAbility::Changeling),
+        ("convoke", KeywordAbility::Convoke),
+        ("delve", KeywordAbility::Delve),
+        ("extort", KeywordAbility::Extort),
+        ("myriad", KeywordAbility::Myriad),
+        ("cascade", KeywordAbility::Cascade),
+        ("rebound", KeywordAbility::Rebound),
+        ("split second", KeywordAbility::SplitSecond),
     ];
     for (word, kw) in table {
         if contains_word(&lower, word) {
             found.push(kw.clone());
         }
+    }
+    let mut search_from = 0usize;
+    while let Some(rel) = lower[search_from..].find("ward ") {
+        let pos = search_from + rel;
+        let before_ok = lower[..pos]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        if before_ok {
+            let rest = &line[pos + "ward ".len()..];
+            let trimmed = rest
+                .split(['.', ',', ';'])
+                .next()
+                .unwrap_or(rest)
+                .split(" until end of turn")
+                .next()
+                .unwrap_or(rest)
+                .trim();
+            if !trimmed.is_empty() {
+                found.push(KeywordAbility::Ward(trimmed.to_owned()));
+                break;
+            }
+        }
+        search_from = pos + "ward ".len();
     }
     if let Some(pos) = lower.find("protection from ") {
         let rest = &line[pos + "protection from ".len()..];
@@ -1218,18 +1330,25 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
             pos + "enters with ".len()
         };
         let tail = &line[start..];
-        let count = if tail.to_ascii_lowercase().contains("for each ") {
-            EffectAmount::EachMatching(tail.to_owned())
-        } else if let Some(n) = parse_leading_count(tail) {
-            EffectAmount::Fixed(n)
-        } else {
-            EffectAmount::VariableX
-        };
-        let counter_type = extract_counter_type(tail);
-        out.push(ReplacementEffectIr::EntersWithCounters {
-            count,
-            counter_type,
-        });
+        let counter_clauses: Vec<&str> = split_compound_counter_segments(tail);
+        for seg in counter_clauses {
+            let seg_lo = seg.to_ascii_lowercase();
+            if !seg_lo.contains("counter") {
+                continue;
+            }
+            let count = if seg_lo.contains("for each ") {
+                EffectAmount::EachMatching(seg.to_owned())
+            } else if let Some(n) = parse_leading_count(seg) {
+                EffectAmount::Fixed(n)
+            } else {
+                EffectAmount::VariableX
+            };
+            let counter_type = extract_counter_type(seg);
+            out.push(ReplacementEffectIr::EntersWithCounters {
+                count,
+                counter_type,
+            });
+        }
     }
 
     if lower.contains("enters the battlefield as a copy of ")
@@ -1251,7 +1370,9 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
         });
     }
 
-    if lower.contains(" would ") && lower.contains(" instead") {
+    if let Some(scope) = extract_dies_exile_scope(&lower, line) {
+        out.push(ReplacementEffectIr::DiesExileInstead { scope });
+    } else if lower.contains(" would ") && lower.contains(" instead") {
         let (cond, repl) = if let Some((c, r)) = line.split_once(',') {
             (c.trim().to_owned(), r.trim().to_owned())
         } else {
@@ -1283,12 +1404,149 @@ fn parse_replacement_clauses(line: &str) -> Vec<ReplacementEffectIr> {
     out
 }
 
+fn find_earliest_compound_split(
+    rest: &str,
+    mut valid_pair: impl FnMut(&str, &str) -> bool,
+) -> Option<(usize, usize)> {
+    let rest_lo = rest.to_ascii_lowercase();
+    let mut best: Option<(usize, usize)> = None;
+    for sep in [", and ", " and ", ", "] {
+        let mut from = 0usize;
+        while let Some(rel) = rest_lo[from..].find(sep) {
+            let idx = from + rel;
+            let before = rest[..idx].trim_end();
+            let after = rest[idx + sep.len()..].trim_start();
+            if valid_pair(before, after) {
+                if best
+                    .is_none_or(|(b_idx, b_len)| idx < b_idx || (idx == b_idx && sep.len() > b_len))
+                {
+                    best = Some((idx, sep.len()));
+                }
+                break;
+            }
+            from = idx + sep.len();
+        }
+    }
+    best
+}
+
+fn split_compound_counter_segments(tail: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = tail;
+    while let Some((idx, sep_len)) = find_earliest_compound_split(rest, |before, after| {
+        before.to_ascii_lowercase().contains("counter")
+            && after.to_ascii_lowercase().contains("counter")
+    }) {
+        let head = rest[..idx].trim().trim_end_matches(',');
+        if !head.is_empty() {
+            parts.push(head);
+        }
+        rest = rest[idx + sep_len..].trim();
+    }
+    let last = rest.trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    if parts.is_empty() { vec![tail] } else { parts }
+}
+
+fn extract_dies_exile_scope(lower: &str, original: &str) -> Option<String> {
+    if (lower.contains(" would die") || lower.contains("would be put into a graveyard"))
+        && lower.contains("exile ")
+        && lower.contains(" instead")
+    {
+        let start = strip_prefix_ci(original, "if ").map_or(0, |_| 3);
+        let slice = &original[start..];
+        let slice_lo = slice.to_ascii_lowercase();
+        let end = slice_lo
+            .find(" would die")
+            .or_else(|| slice_lo.find(" would be put into a graveyard"))
+            .unwrap_or(slice.len());
+        let scope = slice[..end].trim();
+        return Some(if scope.is_empty() {
+            "permanent".to_owned()
+        } else {
+            scope.to_owned()
+        });
+    }
+    if lower.contains("instead of putting it anywhere else") && lower.contains("exile ") {
+        let after = lower.find("exile ").map_or(0, |p| p + 6);
+        let rest = &original[after..];
+        let end = rest
+            .to_ascii_lowercase()
+            .find(" instead")
+            .unwrap_or(rest.len());
+        let scope = rest[..end].trim();
+        return Some(if scope.is_empty() {
+            "~".to_owned()
+        } else {
+            scope.to_owned()
+        });
+    }
+    None
+}
+
+/// Extracts the optional `"unless ..."` condition from an `"enters tapped unless ..."` clause.
+#[must_use]
+pub fn parse_enters_tapped_unless(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    let idx = lower
+        .find("enters the battlefield tapped unless ")
+        .map(|p| p + "enters the battlefield tapped unless ".len())
+        .or_else(|| {
+            lower
+                .find("enters tapped unless ")
+                .map(|p| p + "enters tapped unless ".len())
+        })?;
+    let tail = line[idx..].trim().trim_end_matches('.');
+    if tail.is_empty() {
+        None
+    } else {
+        Some(tail.to_owned())
+    }
+}
+
+fn has_counter_phrase(lower: &str, kind: &str) -> bool {
+    let singular = format!("{kind} counter");
+    let mut from = 0usize;
+    while let Some(rel) = lower[from..].find(&singular) {
+        let idx = from + rel;
+        let before_ok = lower[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        if before_ok {
+            return true;
+        }
+        from = idx + singular.len();
+    }
+    false
+}
+
 fn extract_counter_type(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
+    // P/T counters are unambiguous as bare substrings.
+    for pt_kind in ["+1/+1", "-1/-1", "-2/-1"] {
+        if lower.contains(pt_kind) {
+            return pt_kind.to_owned();
+        }
+    }
+    // Pass 1: require explicit "<kind> counter" phrasing (CR 122.1b keyword counters and prose-colliding names).
     for kind in [
-        "+1/+1",
-        "-1/-1",
-        "-2/-1",
+        "first strike",
+        "double strike",
+        "deathtouch",
+        "indestructible",
+        "hexproof",
+        "lifelink",
+        "vigilance",
+        "trample",
+        "flying",
+        "menace",
+        "reach",
+        "haste",
+        "shroud",
+        "decayed",
         "loyalty",
         "lore",
         "charge",
@@ -1327,8 +1585,43 @@ fn extract_counter_type(text: &str) -> String {
         "gold",
         "music",
         "omen",
+        "rad",
+        "burden",
+        "blood",
+        "suspect",
+        "blight",
     ] {
-        if lower.contains(kind) {
+        if has_counter_phrase(&lower, kind) {
+            return kind.to_owned();
+        }
+    }
+    // Pass 2: fallback substring match only for non-keyword, low-collision counter names.
+    for kind in [
+        "loyalty",
+        "lore",
+        "charge",
+        "stun",
+        "shield",
+        "poison",
+        "experience",
+        "energy",
+        "divinity",
+        "storage",
+        "depletion",
+        "finality",
+        "filibuster",
+        "defense",
+        "pressure",
+        "knowledge",
+        "bounty",
+        "spore",
+        "slime",
+        "quest",
+        "flood",
+        "brick",
+        "feather",
+    ] {
+        if contains_word(&lower, kind) {
             return kind.to_owned();
         }
     }
@@ -1404,14 +1697,31 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             if symbols.contains('{') {
                 effects.push(AtomicEffect::AddMana { symbols });
             }
+        } else if let Some(pos) = lower.find("add an amount of {") {
+            let mana_tail = &sentence[pos + "add an amount of ".len()..];
+            let symbols = extract_mana_symbol_expr(mana_tail);
+            if symbols.contains('{') {
+                effects.push(AtomicEffect::AddMana { symbols });
+            }
         } else if lower.contains("add one mana of any color")
             || lower.contains("adds one mana of any")
             || lower.contains("adds one mana of that")
+            || lower.contains("adds one mana of the chosen")
+            || lower.contains("adds one mana of each color")
             || lower.contains("add one mana of any type")
             || lower.contains("add one mana of that")
+            || lower.contains("add one mana of the chosen")
+            || lower.contains("add two mana of the chosen")
+            || lower.contains("add one mana of each color")
+            || lower.contains("add mana of each color")
             || lower.contains("add mana of any color")
+            || lower.contains("add mana of any type")
             || lower.contains("add two mana of any")
             || lower.contains("add three mana of any")
+            || lower.contains("add four mana of any")
+            || lower.contains("add five mana of any")
+            || lower.contains("add two mana of different colors")
+            || lower.contains("add three mana of different colors")
             || lower.contains("add x mana of any")
             || lower.contains("add up to x mana of any")
             || lower.contains("mana in any combination")
@@ -1508,7 +1818,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         // Investigate (CR 701.45a: creates a Clue artifact token)
         if contains_word(&lower, "investigate") {
             effects.push(AtomicEffect::CreateTokens {
-                count: EffectAmount::Fixed(1),
+                count: extract_investigate_count(&lower),
                 power: None,
                 toughness: None,
                 name_or_types: "Clue artifact token".to_owned(),
@@ -1553,9 +1863,7 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             });
         }
         // Tokens
-        if let Some(token_eff) = extract_token_effect(sentence, &lower) {
-            effects.push(token_eff);
-        }
+        effects.extend(extract_token_effects(sentence, &lower));
         // Search library
         if lower.contains("search your library")
             || lower.contains("search their library")
@@ -2119,6 +2427,10 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || (lo.contains("costs {") && lo.contains("less to cast"))
         || (lo.contains("cost {") && lo.contains("more to cast"))
         || (lo.contains("costs {") && lo.contains("more to cast"))
+        || (lo.contains("cost {") && lo.contains("less to activate"))
+        || (lo.contains("costs {") && lo.contains("less to activate"))
+        || (lo.contains("cost {") && lo.contains("more to activate"))
+        || (lo.contains("costs {") && lo.contains("more to activate"))
         || lo.contains("would cost less than")
         || lo.contains("produces twice as much")
         || lo.contains("is a creature with power and toughness")
@@ -2400,31 +2712,588 @@ fn extract_life_change(lower: &str, verb: &str) -> Option<EffectAmount> {
     None
 }
 
-fn extract_token_effect(sentence: &str, lower: &str) -> Option<AtomicEffect> {
-    let (pos, skip) = lower
+fn extract_investigate_count(lower: &str) -> EffectAmount {
+    let Some(pos) = lower.find("investigate") else {
+        return EffectAmount::Fixed(1);
+    };
+    let tail = lower[pos + "investigate".len()..].trim();
+    if tail.starts_with("twice") {
+        EffectAmount::Fixed(2)
+    } else if tail.starts_with("three times") {
+        EffectAmount::Fixed(3)
+    } else if tail.starts_with("four times") {
+        EffectAmount::Fixed(4)
+    } else if tail.starts_with("five times") {
+        EffectAmount::Fixed(5)
+    } else if tail.starts_with("x times") {
+        EffectAmount::VariableX
+    } else if let Some(rest) = tail.strip_suffix(" times")
+        && let Some(amt) = parse_leading_amount(rest)
+    {
+        amt
+    } else {
+        EffectAmount::Fixed(1)
+    }
+}
+
+fn extract_token_effects(sentence: &str, lower: &str) -> Vec<AtomicEffect> {
+    let Some((pos, skip)) = lower
         .find("creates ")
         .map(|p| (p, 8))
-        .or_else(|| lower.find("create ").map(|p| (p, 7)))?;
+        .or_else(|| lower.find("create ").map(|p| (p, 7)))
+    else {
+        return Vec::new();
+    };
     let tail = sentence[pos + skip..].trim();
-    let count = parse_leading_amount(tail).unwrap_or(EffectAmount::Fixed(1));
-    let (power, toughness) = extract_token_pt(tail);
-    Some(AtomicEffect::CreateTokens {
-        count,
-        power,
-        toughness,
-        name_or_types: tail.to_owned(),
-    })
+    let segments = split_compound_token_segments(tail);
+    let mut effects = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let seg_lo = seg.to_ascii_lowercase();
+        let count = if seg_lo.starts_with("that many ") {
+            EffectAmount::VariableX
+        } else {
+            parse_leading_amount(seg).unwrap_or(EffectAmount::Fixed(1))
+        };
+        let (power, toughness) = extract_token_pt(seg);
+        effects.push(AtomicEffect::CreateTokens {
+            count,
+            power,
+            toughness,
+            name_or_types: seg.to_owned(),
+        });
+    }
+    effects
+}
+
+fn split_compound_token_segments(tail: &str) -> Vec<&str> {
+    if !tail.to_ascii_lowercase().contains("token") {
+        return vec![tail];
+    }
+    let mut out = Vec::new();
+    let mut rest = tail;
+    while let Some((idx, sep_len)) = find_earliest_compound_split(rest, |before, after| {
+        before.to_ascii_lowercase().contains("token") && starts_new_token_clause(after)
+    }) {
+        let head = rest[..idx].trim().trim_end_matches(',');
+        if !head.is_empty() {
+            out.push(head);
+        }
+        rest = rest[idx + sep_len..].trim();
+    }
+    let last = rest.trim().trim_end_matches('.');
+    if !last.is_empty() {
+        out.push(last);
+    }
+    if out.is_empty() { vec![tail] } else { out }
+}
+
+fn starts_new_token_clause(after: &str) -> bool {
+    let lo = after.to_ascii_lowercase();
+    if !lo.contains("token") {
+        return false;
+    }
+    lo.starts_with("that many ") || parse_leading_amount(after).is_some()
 }
 
 fn extract_token_pt(tail: &str) -> (Option<i32>, Option<i32>) {
     for token in tail.split_whitespace() {
-        if let Some((p_str, t_str)) = token.split_once('/')
+        let cleaned =
+            token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/' && c != '-');
+        if let Some((p_str, t_str)) = cleaned.split_once('/')
             && let (Ok(p), Ok(t)) = (p_str.parse::<i32>(), t_str.parse::<i32>())
         {
             return (Some(p), Some(t));
         }
     }
     (None, None)
+}
+
+/// Classifies a token description against CR 111.10 predefined artifact token kinds.
+#[must_use]
+pub fn classify_predefined_token(description: &str) -> Option<PredefinedTokenKind> {
+    let lower = description.to_ascii_lowercase();
+    for (word, kind) in [
+        ("treasure", PredefinedTokenKind::Treasure),
+        ("food", PredefinedTokenKind::Food),
+        ("clue", PredefinedTokenKind::Clue),
+        ("blood", PredefinedTokenKind::Blood),
+        ("powerstone", PredefinedTokenKind::Powerstone),
+        ("map", PredefinedTokenKind::Map),
+        ("gold", PredefinedTokenKind::Gold),
+    ] {
+        if contains_word(&lower, word) {
+            return Some(kind);
+        }
+    }
+    None
+}
+
+/// Parses detailed [`TokenSpec`] records from Oracle text (including compound token creation
+/// and `Investigate` actions).
+#[must_use]
+pub fn parse_token_specs(text: &str) -> Vec<TokenSpec> {
+    let mut specs = Vec::new();
+    for raw_sentence in text.split('.') {
+        let sentence = raw_sentence.trim();
+        if sentence.is_empty() {
+            continue;
+        }
+        let lower = sentence.to_ascii_lowercase();
+        if contains_word(&lower, "investigate") {
+            let count = extract_investigate_count(&lower);
+            specs.push(TokenSpec {
+                count,
+                power: None,
+                toughness: None,
+                predefined: Some(PredefinedTokenKind::Clue),
+                colors: Vec::new(),
+                tapped: false,
+                is_copy: false,
+                keywords: Vec::new(),
+                raw_description: "Clue artifact token".to_owned(),
+            });
+        }
+        if let Some((pos, skip)) = lower
+            .find("creates ")
+            .map(|p| (p, 8))
+            .or_else(|| lower.find("create ").map(|p| (p, 7)))
+        {
+            let tail = sentence[pos + skip..].trim();
+            for seg in split_compound_token_segments(tail) {
+                let seg_lo = seg.to_ascii_lowercase();
+                let count = if seg_lo.contains("for each ") {
+                    EffectAmount::EachMatching(seg.to_owned())
+                } else if seg_lo.starts_with("that many ") {
+                    EffectAmount::VariableX
+                } else {
+                    parse_leading_amount(seg).unwrap_or(EffectAmount::Fixed(1))
+                };
+                let (power, toughness) = extract_token_pt(seg);
+                let predefined = classify_predefined_token(seg);
+                let colors = ["white", "blue", "black", "red", "green", "colorless"]
+                    .into_iter()
+                    .filter(|c| contains_word(&seg_lo, c))
+                    .map(str::to_owned)
+                    .collect();
+                let tapped = contains_word(&seg_lo, "tapped");
+                let is_copy = seg_lo.contains("copy of");
+                let keywords = if let Some(with_pos) = seg_lo.find(" with ") {
+                    scan_granted_keyword_names(&seg[with_pos..])
+                } else {
+                    Vec::new()
+                };
+                specs.push(TokenSpec {
+                    count,
+                    power,
+                    toughness,
+                    predefined,
+                    colors,
+                    tapped,
+                    is_copy,
+                    keywords,
+                    raw_description: seg.to_owned(),
+                });
+            }
+        }
+    }
+    specs
+}
+
+fn scan_granted_keyword_names(clause: &str) -> Vec<String> {
+    let lower = clause.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for word in [
+        "flying",
+        "first strike",
+        "double strike",
+        "deathtouch",
+        "lifelink",
+        "trample",
+        "vigilance",
+        "haste",
+        "reach",
+        "menace",
+        "indestructible",
+        "hexproof",
+        "shroud",
+        "flash",
+        "defender",
+        "decayed",
+        "ward",
+        "prowess",
+        "persist",
+        "undying",
+        "infect",
+        "wither",
+        "shadow",
+        "horsemanship",
+        "phasing",
+    ] {
+        if contains_word(&lower, word) {
+            out.push(word.to_owned());
+        }
+    }
+    out
+}
+
+/// Parses structured [`ManaProductionSpec`] details from a mana-ability or ritual effect clause.
+#[must_use]
+pub fn parse_mana_production(effect_text: &str) -> Option<ManaProductionSpec> {
+    let restriction = effect_text.split('.').find_map(|s| {
+        let t = s.trim();
+        let tl = t.to_ascii_lowercase();
+        if tl.starts_with("spend this mana only") || tl.starts_with("spend only mana") {
+            Some(t.to_owned())
+        } else {
+            None
+        }
+    });
+
+    for sentence in effect_text.split('.') {
+        let trimmed = sentence.trim();
+        let sl = trimmed.to_ascii_lowercase();
+
+        if sl.contains("add one mana of each color")
+            || sl.contains("adds one mana of each color")
+            || sl.contains("add mana of each color")
+        {
+            return Some(ManaProductionSpec {
+                kind: ManaKind::EachColor,
+                amount: EffectAmount::Fixed(5),
+                restriction,
+            });
+        }
+
+        if sl.contains("one mana of the chosen color")
+            || sl.contains("mana of the chosen color")
+            || sl.contains("one mana of that color")
+        {
+            let count = extract_verb_amount(&sl, "adds ")
+                .or_else(|| extract_verb_amount(&sl, "add "))
+                .unwrap_or(EffectAmount::Fixed(1));
+            return Some(ManaProductionSpec {
+                kind: ManaKind::ChosenColor,
+                amount: count,
+                restriction,
+            });
+        }
+
+        if sl.contains("mana of any")
+            || sl.contains("mana in any combination")
+            || sl.contains("mana of different colors")
+        {
+            let count = extract_verb_amount(&sl, "adds ")
+                .or_else(|| extract_verb_amount(&sl, "add "))
+                .or_else(|| extract_verb_amount(&sl, "add up to "))
+                .unwrap_or(EffectAmount::Fixed(1));
+            let same_color = sl.contains("any one color") || sl.contains("same color");
+            return Some(ManaProductionSpec {
+                kind: ManaKind::AnyColor {
+                    count: count.clone(),
+                    same_color,
+                },
+                amount: count,
+                restriction,
+            });
+        }
+
+        let symbol_start = sl
+            .find("add {")
+            .map(|p| (p + 4, None))
+            .or_else(|| sl.find("adds {").map(|p| (p + 5, None)))
+            .or_else(|| {
+                let p = sl.find("add an amount of {")?;
+                Some((p + "add an amount of ".len(), None))
+            })
+            .or_else(|| {
+                let p = sl.find("add ")?;
+                let word_end = sl[p + 4..].find(" {")?;
+                let prefix = sl[p + 4..p + 4 + word_end].trim();
+                if prefix.starts_with("an amount of") || prefix.starts_with("amount of") {
+                    return Some((p + 4 + word_end + 1, None));
+                }
+                let amt = parse_leading_amount(prefix)?;
+                Some((p + 4 + word_end + 1, Some(amt)))
+            });
+
+        if let Some((start, explicit_count)) = symbol_start {
+            let expr = extract_mana_symbol_expr(&trimmed[start..]);
+            let tokens = extract_brace_symbols(&expr);
+            if tokens.is_empty() {
+                continue;
+            }
+            if sl.contains("for each ") || sl.contains("amount of ") || sl.contains("equal to ") {
+                return Some(ManaProductionSpec {
+                    kind: ManaKind::Dynamic(trimmed.to_owned()),
+                    amount: EffectAmount::EachMatching(trimmed.to_owned()),
+                    restriction,
+                });
+            }
+            if expr.contains(" or ") {
+                let grouped_options: Vec<String> = expr
+                    .split(',')
+                    .flat_map(|chunk| chunk.split(" or "))
+                    .map(|part| part.trim().trim_start_matches("or ").trim())
+                    .filter_map(|part| {
+                        let syms = extract_brace_symbols(part);
+                        if syms.is_empty() {
+                            None
+                        } else {
+                            Some(syms.join(""))
+                        }
+                    })
+                    .collect();
+                let first_opt_len = grouped_options
+                    .first()
+                    .map_or(1, |opt| extract_brace_symbols(opt).len());
+                let uniform_len = grouped_options
+                    .iter()
+                    .all(|opt| extract_brace_symbols(opt).len() == first_opt_len);
+                let amount = explicit_count.unwrap_or_else(|| {
+                    if uniform_len && first_opt_len > 0 {
+                        EffectAmount::Fixed(u32::try_from(first_opt_len).unwrap_or(1))
+                    } else {
+                        EffectAmount::Fixed(1)
+                    }
+                });
+                return Some(ManaProductionSpec {
+                    kind: ManaKind::Choice(grouped_options),
+                    amount,
+                    restriction,
+                });
+            }
+            if let Some(count) = explicit_count {
+                let all_colorless = tokens.iter().all(|t| t == "{C}");
+                let kind = if all_colorless {
+                    ManaKind::Colorless {
+                        count: count.clone(),
+                    }
+                } else {
+                    ManaKind::Multi(tokens)
+                };
+                return Some(ManaProductionSpec {
+                    kind,
+                    amount: count,
+                    restriction,
+                });
+            }
+            let total = u32::try_from(tokens.len()).unwrap_or(u32::MAX);
+            let amount = EffectAmount::Fixed(total);
+            let all_colorless = tokens.iter().all(|t| t == "{C}");
+            let kind = if all_colorless {
+                ManaKind::Colorless {
+                    count: amount.clone(),
+                }
+            } else if tokens.len() == 1 {
+                ManaKind::Single(tokens[0].clone())
+            } else {
+                ManaKind::Multi(tokens)
+            };
+            return Some(ManaProductionSpec {
+                kind,
+                amount,
+                restriction,
+            });
+        }
+    }
+    None
+}
+
+fn extract_brace_symbols(expr: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = expr;
+    while let Some(open) = rest.find('{') {
+        let after_open = &rest[open..];
+        let Some(close) = after_open.find('}') else {
+            break;
+        };
+        out.push(after_open[..=close].to_owned());
+        rest = &after_open[close + 1..];
+    }
+    out
+}
+
+/// Parses structured [`CostReductionSpec`] entries from Oracle text.
+#[must_use]
+pub fn parse_cost_reductions(oracle_text: &str) -> Vec<CostReductionSpec> {
+    let mut specs = Vec::new();
+    let min_note = oracle_text.split('.').find_map(|s| {
+        let sl = s.to_ascii_lowercase();
+        if sl.contains("reduce") && sl.contains("less than ") {
+            sl.find("less than ").map(|pos| s[pos..].trim().to_owned())
+        } else {
+            None
+        }
+    });
+
+    for raw_line in oracle_text.lines() {
+        for raw_sentence in raw_line.split('.') {
+            let sentence = raw_sentence.trim();
+            if sentence.is_empty() {
+                continue;
+            }
+            let lower = sentence.to_ascii_lowercase();
+            let cost_pos = lower
+                .find(" costs ")
+                .map(|p| (p, 7))
+                .or_else(|| lower.find(" cost ").map(|p| (p, 6)));
+            let Some((pos, skip)) = cost_pos else {
+                continue;
+            };
+            let after_cost = sentence[pos + skip..].trim();
+            let after_lo = after_cost.to_ascii_lowercase();
+            let is_activation = after_lo.contains("less to activate");
+            let is_cast = after_lo.contains("less to cast");
+            if !is_activation && !is_cast {
+                continue;
+            }
+            let marker = if is_activation {
+                "less to activate"
+            } else {
+                "less to cast"
+            };
+            let Some(less_pos) = after_lo.find(marker) else {
+                continue;
+            };
+            let amount = after_cost[..less_pos].trim().to_owned();
+            if amount.is_empty() {
+                continue;
+            }
+            let tail = after_cost[less_pos + marker.len()..].trim();
+            let tail_lo = tail.to_ascii_lowercase();
+            let per_each_clause = tail_lo
+                .find("for each ")
+                .map(|p| tail[p..].trim().to_owned());
+            let condition = tail_lo.find("if ").map(|p| tail[p..].trim().to_owned());
+            specs.push(CostReductionSpec {
+                subject: sentence[..pos].trim().to_owned(),
+                amount,
+                is_activation,
+                per_each_clause,
+                condition,
+                minimum_mana_note: min_note.clone(),
+            });
+        }
+    }
+    specs
+}
+
+/// Parses structured static or temporary [`LordBuffSpec`] entries from Oracle text.
+#[must_use]
+pub fn parse_lord_buffs(oracle_text: &str) -> Vec<LordBuffSpec> {
+    let mut specs = Vec::new();
+    for raw_line in oracle_text.lines() {
+        for raw_sentence in raw_line.split('.') {
+            let sentence = raw_sentence.trim();
+            if sentence.is_empty() {
+                continue;
+            }
+            let lower = sentence.to_ascii_lowercase();
+            if let Some(AtomicEffect::PumpCreature {
+                power,
+                toughness,
+                target,
+                until_end_of_turn,
+                keywords,
+            }) = extract_pump_effect(sentence, &lower)
+            {
+                let target_lo = target.to_ascii_lowercase();
+                // Exclude single-target temporary pump spells (e.g. "Target creature gets +3/+3 until end of turn").
+                let is_lord_or_static_scope = !contains_word(&target_lo, "target")
+                    && (!until_end_of_turn
+                        || contains_word(&target_lo, "other")
+                        || target_lo.contains("you control")
+                        || target_lo.contains("opponents control")
+                        || contains_word(&target_lo, "each")
+                        || contains_word(&target_lo, "all")
+                        || contains_word(&target_lo, "enchanted")
+                        || contains_word(&target_lo, "equipped"));
+                if !is_lord_or_static_scope {
+                    continue;
+                }
+                let excludes_self = contains_word(&target_lo, "other");
+                specs.push(LordBuffSpec {
+                    scope: target,
+                    excludes_self,
+                    power_delta: power,
+                    toughness_delta: toughness,
+                    granted_keywords: keywords,
+                    until_end_of_turn,
+                });
+            }
+        }
+    }
+    specs
+}
+
+/// Parses structured static or temporary [`KeywordGrantSpec`] entries from Oracle text.
+#[must_use]
+pub fn parse_keyword_grants(oracle_text: &str) -> Vec<KeywordGrantSpec> {
+    let mut specs = Vec::new();
+    for raw_line in oracle_text.lines() {
+        for raw_sentence in raw_line.split('.') {
+            let trimmed = raw_sentence.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            // Strip leading conditional clause ("As long as ..., <scope> has <kw>").
+            let sentence = {
+                let lo = trimmed.to_ascii_lowercase();
+                if (lo.starts_with("as long as ") || lo.starts_with("while "))
+                    && let Some((_, tail)) = trimmed.split_once(',')
+                {
+                    tail.trim()
+                } else {
+                    trimmed
+                }
+            };
+            let lower = sentence.to_ascii_lowercase();
+            // Skip relative-clause "that has"/"which has"/"who has" occurrences.
+            let pos = [" have ", " has ", " gain ", " gains "]
+                .into_iter()
+                .filter_map(|verb| {
+                    let mut from = 0usize;
+                    while let Some(rel) = lower[from..].find(verb) {
+                        let idx = from + rel;
+                        let before = lower[..idx].trim_end();
+                        let is_relative = (verb == " have " || verb == " has ")
+                            && (before.ends_with("that")
+                                || before.ends_with("which")
+                                || before.ends_with("who"));
+                        if !is_relative {
+                            return Some(idx);
+                        }
+                        from = idx + verb.len();
+                    }
+                    None
+                })
+                .min();
+            let Some(pos) = pos else {
+                continue;
+            };
+            let keywords = scan_inline_granted_keywords(sentence);
+            if keywords.is_empty() {
+                continue;
+            }
+            let raw_scope = sentence[..pos].trim();
+            let scope = if let Some(and_pos) = raw_scope.to_ascii_lowercase().find(" get ") {
+                raw_scope[..and_pos].trim().to_owned()
+            } else if let Some(and_pos) = raw_scope.to_ascii_lowercase().find(" gets ") {
+                raw_scope[..and_pos].trim().to_owned()
+            } else {
+                raw_scope.to_owned()
+            };
+            let scope_lo = scope.to_ascii_lowercase();
+            let excludes_self = contains_word(&scope_lo, "other");
+            specs.push(KeywordGrantSpec {
+                scope,
+                excludes_self,
+                keywords,
+                until_end_of_turn: lower.contains("until end of turn"),
+            });
+        }
+    }
+    specs
 }
 
 fn extract_pump_effect(sentence: &str, lower: &str) -> Option<AtomicEffect> {

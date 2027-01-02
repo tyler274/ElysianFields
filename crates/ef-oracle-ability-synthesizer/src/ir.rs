@@ -221,6 +221,7 @@ pub enum TriggerEvent {
     CastSpell,
     Landfall,
     DrawCard,
+    LeavesBattlefield,
     Custom(String),
 }
 
@@ -238,6 +239,7 @@ impl TriggerEvent {
             Self::CastSpell => "trigger_cast_spell",
             Self::Landfall => "trigger_landfall",
             Self::DrawCard => "trigger_draw_card",
+            Self::LeavesBattlefield => "trigger_ltb",
             Self::Custom(_) => "trigger_custom",
         }
     }
@@ -258,6 +260,14 @@ pub struct TriggerClause {
     pub effects: Vec<AtomicEffect>,
     /// Original normalized Oracle clause text.
     pub raw_text: String,
+}
+
+impl TriggerClause {
+    /// Returns the CR 603.4 intervening-`if` condition clause when present in `raw_text`.
+    #[must_use]
+    pub fn intervening_if(&self) -> Option<String> {
+        crate::parser::parse_intervening_if(&self.raw_text)
+    }
 }
 
 /// Atomic activation cost element inside `<cost>: <effect>`.
@@ -291,6 +301,14 @@ pub struct ActivatedClause {
     pub effects: Vec<AtomicEffect>,
     /// Original normalized clause text.
     pub raw_text: String,
+}
+
+impl ActivatedClause {
+    /// Returns `true` when this ability taps the permanent to produce mana (CR 605.1a).
+    #[must_use]
+    pub fn is_tap_mana_ability(&self) -> bool {
+        self.is_mana_ability && self.costs.contains(&CostAtom::Tap)
+    }
 }
 
 /// Single bullet option inside a modal spell or ability.
@@ -341,6 +359,8 @@ pub enum ReplacementEffectIr {
         count: EffectAmount,
         counter_type: String,
     },
+    /// Replacement exiling a permanent/card instead of letting it die or enter a graveyard.
+    DiesExileInstead { scope: String },
     /// General `If ... would ..., ... instead` replacement effect.
     WouldReplace {
         condition: String,
@@ -569,4 +589,163 @@ pub struct CompiledAbilityIr {
     pub is_commander_candidate: bool,
     /// Deterministic FNV-1a 64-bit digest over the synthesized IR.
     pub ir_digest: u64,
+}
+
+impl CompiledAbilityIr {
+    /// Returns `true` if any synthesized trigger is a leaves-the-battlefield trigger.
+    #[must_use]
+    pub fn has_ltb_trigger(&self) -> bool {
+        self.triggers
+            .iter()
+            .any(|t| t.event == TriggerEvent::LeavesBattlefield)
+    }
+
+    /// Returns `true` if any replacement exiles dying/graveyard-bound objects instead.
+    #[must_use]
+    pub fn has_dies_exile_replacement(&self) -> bool {
+        self.replacements
+            .iter()
+            .any(|r| matches!(r, ReplacementEffectIr::DiesExileInstead { .. }))
+    }
+}
+
+/// Structured classification of mana produced by a mana ability or ritual effect.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManaKind {
+    /// Exactly one colored mana symbol (e.g. `{G}`).
+    Single(String),
+    /// Fixed multi-mana sequence (e.g. `["{W}", "{U}"]`).
+    Multi(Vec<String>),
+    /// Choice between discrete mana options (e.g. `["{R}", "{W}"]` from `"{R} or {W}"`).
+    Choice(Vec<String>),
+    /// Mana of any color (optionally restricted to any one color).
+    AnyColor {
+        count: EffectAmount,
+        same_color: bool,
+    },
+    /// One mana of each of the five colors (`{W}{U}{B}{R}{G}`).
+    EachColor,
+    /// Mana of a color chosen on entry or earlier resolution.
+    ChosenColor,
+    /// Colorless mana (`{C}`, `{C}{C}`, etc.).
+    Colorless { count: EffectAmount },
+    /// Dynamic amount of mana (e.g. `"for each artifact you control"`).
+    Dynamic(String),
+}
+
+/// Detailed structured description of a mana-producing clause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManaProductionSpec {
+    /// Classified mana production shape.
+    pub kind: ManaKind,
+    /// Total quantity of mana produced when statically known.
+    pub amount: EffectAmount,
+    /// Optional spending restriction (e.g. `"Spend this mana only to cast..."`).
+    pub restriction: Option<String>,
+}
+
+/// Predefined artifact token archetypes defined in the Comprehensive Rules (CR 111.10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PredefinedTokenKind {
+    Treasure,
+    Food,
+    Clue,
+    Blood,
+    Powerstone,
+    Map,
+    Gold,
+}
+
+impl PredefinedTokenKind {
+    /// Canonical capitalized artifact subtype name.
+    #[must_use]
+    pub const fn artifact_type(self) -> &'static str {
+        match self {
+            Self::Treasure => "Treasure",
+            Self::Food => "Food",
+            Self::Clue => "Clue",
+            Self::Blood => "Blood",
+            Self::Powerstone => "Powerstone",
+            Self::Map => "Map",
+            Self::Gold => "Gold",
+        }
+    }
+
+    /// Returns `true` for predefined artifact tokens that tap/sacrifice for mana.
+    #[must_use]
+    pub const fn is_mana_source(self) -> bool {
+        matches!(self, Self::Treasure | Self::Powerstone | Self::Gold)
+    }
+}
+
+/// Detailed structured specification for a token-creation clause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenSpec {
+    /// Number of tokens created.
+    pub count: EffectAmount,
+    /// Creature power if specified.
+    pub power: Option<i32>,
+    /// Creature toughness if specified.
+    pub toughness: Option<i32>,
+    /// Predefined CR 111.10 artifact token kind when applicable.
+    pub predefined: Option<PredefinedTokenKind>,
+    /// Color words parsed from the token description.
+    pub colors: Vec<String>,
+    /// Whether the token enters tapped.
+    pub tapped: bool,
+    /// Whether the token is a copy of another permanent.
+    pub is_copy: bool,
+    /// Granted keyword names appearing after `"with"`.
+    pub keywords: Vec<String>,
+    /// Normalized description segment for this token.
+    pub raw_description: String,
+}
+
+/// Structured cost reduction clause for casting spells or activating abilities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CostReductionSpec {
+    /// Subject clause before `cost`/`costs` (e.g. `"Artifact spells you cast"`).
+    pub subject: String,
+    /// Reduced mana expression (e.g. `"{1}"`, `"{2}"`, `"{X}"`, `"{G}"`).
+    pub amount: String,
+    /// `true` when reducing an activation cost (`less to activate`), `false` for casting.
+    pub is_activation: bool,
+    /// Optional scaling clause (e.g. `"for each creature you control"`).
+    pub per_each_clause: Option<String>,
+    /// Optional conditional clause (e.g. `"if you control a Dragon"`).
+    pub condition: Option<String>,
+    /// Optional floor note (e.g. `"less than one mana"`).
+    pub minimum_mana_note: Option<String>,
+}
+
+/// Structured static or temporary lord power/toughness buff specification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LordBuffSpec {
+    /// Target/affected scope phrase (e.g. `"Other Elves you control"`).
+    pub scope: String,
+    /// `true` when the scope excludes self (`"other"`).
+    pub excludes_self: bool,
+    /// Signed power modification delta (`0` for `X`).
+    pub power_delta: i32,
+    /// Signed toughness modification delta (`0` for `X`).
+    pub toughness_delta: i32,
+    /// Inline keyword names granted alongside the P/T buff.
+    pub granted_keywords: Vec<String>,
+    /// `true` when the buff lasts only until end of turn.
+    pub until_end_of_turn: bool,
+}
+
+/// Structured static or temporary keyword-grant clause specification.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeywordGrantSpec {
+    /// Affected permanent/creature scope phrase (e.g. `"Creatures you control"`).
+    pub scope: String,
+    /// `true` when the scope excludes self (`"other"`).
+    pub excludes_self: bool,
+    /// Keywords granted by this clause.
+    pub keywords: Vec<KeywordAbility>,
+    /// `true` when the grant lasts only until end of turn.
+    pub until_end_of_turn: bool,
 }

@@ -724,10 +724,24 @@ impl PlanarDeckState {
         if self.active_plane.is_none() {
             return Err(PlanarError::NoActivePlane);
         }
+        let prev_rng = self.rng_state;
+        let prev_rolls = self.rolls_this_turn;
+        let (face, from_scripted) = match self.scripted_rolls.pop_front() {
+            Some(scripted) => (scripted, true),
+            None => (self.next_random_die_face(), false),
+        };
+        if face == PlanarDieFace::Planeswalk && self.deck.is_empty() {
+            if from_scripted {
+                self.scripted_rolls.push_front(face);
+            } else {
+                self.rng_state = prev_rng;
+            }
+            self.rolls_this_turn = prev_rolls;
+            return Err(PlanarError::EmptyPlanarDeck);
+        }
         let mana_cost_paid = self.rolls_this_turn;
         self.rolls_this_turn = self.rolls_this_turn.saturating_add(1);
 
-        let face = self.next_die_face();
         let (planeswalked, chaos_trigger_id) = match face {
             PlanarDieFace::Planeswalk => (Some(self.planeswalk()?), None),
             PlanarDieFace::Chaos => {
@@ -752,10 +766,7 @@ impl PlanarDeckState {
         })
     }
 
-    fn next_die_face(&mut self) -> PlanarDieFace {
-        if let Some(scripted) = self.scripted_rolls.pop_front() {
-            return scripted;
-        }
+    fn next_random_die_face(&mut self) -> PlanarDieFace {
         match next_splitmix_u64(&mut self.rng_state) % 6 {
             0 => PlanarDieFace::Planeswalk,
             1 => PlanarDieFace::Chaos,

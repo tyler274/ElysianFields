@@ -497,8 +497,35 @@ impl GameState {
         {
             return None;
         }
-        let _ = self.permanents.remove(&object_id);
+        let owner = self.permanents.remove(&object_id).map(|perm| perm.owner);
         let _ = self.attacking_objects.remove(&object_id);
+        let _ = self.blitzed.remove(&object_id);
+        let mut removed_from_bf = false;
+        for zone in self.zones.values_mut() {
+            if zone.kind() == ZoneKind::Battlefield && zone.remove(object_id).is_some() {
+                removed_from_bf = true;
+            }
+        }
+        if owner.is_some() || removed_from_bf {
+            let target_exile_id = owner
+                .and_then(|owner_id| {
+                    self.zones
+                        .iter()
+                        .find(|(_, z)| z.kind() == ZoneKind::Exile && z.owner() == Some(owner_id))
+                        .map(|(&id, _)| id)
+                })
+                .or_else(|| {
+                    self.zones
+                        .iter()
+                        .find(|(_, z)| z.kind() == ZoneKind::Exile && z.owner().is_none())
+                        .map(|(&id, _)| id)
+                });
+            if let Some(exile_id) = target_exile_id
+                && let Some(exile_zone) = self.zones.get_mut(&exile_id)
+            {
+                exile_zone.push_top(object_id);
+            }
+        }
         self.battles.remove(&object_id)
     }
 
@@ -594,6 +621,25 @@ impl GameState {
             is_creature: old_perm.is_creature,
         };
         let _ = self.permanents.insert(fresh_id, returned);
+        let mut removed_from_bf_zone: Option<ZoneId> = None;
+        for (&zone_id, zone) in &mut self.zones {
+            if zone.kind() == ZoneKind::Battlefield && zone.remove(object_id).is_some() {
+                removed_from_bf_zone = Some(zone_id);
+            }
+        }
+        if let Some(src_zone_id) = removed_from_bf_zone {
+            let target_bf_id = self
+                .zones
+                .iter()
+                .find(|(_, z)| {
+                    z.kind() == ZoneKind::Battlefield && z.owner() == Some(old_perm.owner)
+                })
+                .map(|(&id, _)| id)
+                .unwrap_or(src_zone_id);
+            if let Some(dest_zone) = self.zones.get_mut(&target_bf_id) {
+                dest_zone.push_top(fresh_id);
+            }
+        }
 
         Some(BlinkOutcome {
             old_id: object_id,
@@ -866,6 +912,9 @@ impl GameState {
 
     pub(crate) fn move_permanent_to_owner_graveyard(&mut self, object_id: ObjectId) {
         let owner = self.permanents.remove(&object_id).map(|perm| perm.owner);
+        let _ = self.attacking_objects.remove(&object_id);
+        let _ = self.blitzed.remove(&object_id);
+        let _ = self.battles.remove(&object_id);
         for zone in self.zones.values_mut() {
             if zone.kind() == ZoneKind::Battlefield {
                 let _ = zone.remove(object_id);
@@ -886,7 +935,9 @@ impl GameState {
         for &action in actions {
             match action {
                 SbaAction::PlayerLoses { player, reason } => {
-                    if let Some(state) = self.players.get_mut(&player) {
+                    if let Some(state) = self.players.get_mut(&player)
+                        && state.status == PlayerStatus::Active
+                    {
                         state.status = PlayerStatus::Lost(reason);
                     }
                     self.turn_order.mark_eliminated(player);
@@ -904,6 +955,9 @@ impl GameState {
                     }
                     for obj_id in &owned_permanents {
                         let _ = self.permanents.remove(obj_id);
+                        let _ = self.attacking_objects.remove(obj_id);
+                        let _ = self.blitzed.remove(obj_id);
+                        let _ = self.battles.remove(obj_id);
                     }
                     for zone in self.zones.values_mut() {
                         if zone.kind() == ZoneKind::Battlefield {

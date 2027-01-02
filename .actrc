@@ -1,0 +1,10 @@
+# Default configuration for running GitHub Actions workflows locally via act + Docker.
+# Override any flag at invocation time, e.g.:
+#   act -P ubuntu-24.04=catthehacker/ubuntu:full-24.04 --container-architecture linux/amd64
+#   python3 scripts/run_local_act_ci.py --preset fast --runner-image catthehacker/ubuntu:full-24.04
+
+-P ubuntu-24.04=catthehacker/ubuntu:act-24.04
+--reuse
+--container-architecture linux/amd64
+# Note: act 0.2.99 forbids host-path flags such as --artifact-server-path inside a
+# project .actrc; scripts/run_local_act_ci.py supplies cache and mount flags on the CLI.
