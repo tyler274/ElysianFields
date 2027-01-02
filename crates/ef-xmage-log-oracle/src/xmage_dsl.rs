@@ -81,11 +81,31 @@ fn eval_simple_int_expr(raw: &str, int_vars: &BTreeMap<String, i64>) -> Option<i
             let mut acc = self.parse_unary()?;
             loop {
                 self.skip_ws();
-                if self.pos < self.bytes.len() && self.bytes[self.pos] == b'*' {
-                    self.pos += 1;
-                    acc = acc.checked_mul(self.parse_unary()?)?;
-                } else {
+                if self.pos >= self.bytes.len() {
                     break;
+                }
+                match self.bytes[self.pos] {
+                    b'*' => {
+                        self.pos += 1;
+                        acc = acc.checked_mul(self.parse_unary()?)?;
+                    }
+                    b'/' => {
+                        self.pos += 1;
+                        let rhs = self.parse_unary()?;
+                        if rhs == 0 {
+                            return None;
+                        }
+                        acc = acc.checked_div(rhs)?;
+                    }
+                    b'%' => {
+                        self.pos += 1;
+                        let rhs = self.parse_unary()?;
+                        if rhs == 0 {
+                            return None;
+                        }
+                        acc = acc.checked_rem(rhs)?;
+                    }
+                    _ => break,
                 }
             }
             Some(acc)
@@ -109,7 +129,7 @@ fn eval_simple_int_expr(raw: &str, int_vars: &BTreeMap<String, i64>) -> Option<i
                 self.depth -= 1;
                 return inner;
             }
-            // Optional `(int)` or `(long)` cast prefix.
+            // Optional `(int)` / `(long)` cast prefix or `Integer.valueOf(...)` / `Long.valueOf(...)`.
             let rest = std::str::from_utf8(&self.bytes[self.pos..]).ok()?;
             for cast in ["(int)", "(long)"] {
                 if rest.starts_with(cast) {
@@ -118,6 +138,20 @@ fn eval_simple_int_expr(raw: &str, int_vars: &BTreeMap<String, i64>) -> Option<i
                     let inner = self.parse_unary();
                     self.depth -= 1;
                     return inner;
+                }
+            }
+            for wrapper in ["Integer.valueOf(", "Long.valueOf("] {
+                if rest.starts_with(wrapper) {
+                    self.pos += wrapper.len();
+                    self.depth += 1;
+                    let inner = self.parse_expr()?;
+                    self.depth -= 1;
+                    self.skip_ws();
+                    if self.pos >= self.bytes.len() || self.bytes[self.pos] != b')' {
+                        return None;
+                    }
+                    self.pos += 1;
+                    return Some(inner);
                 }
             }
             if self.bytes[self.pos] == b'(' {
@@ -302,7 +336,11 @@ fn parse_extended_for_spec(
         eval_simple_int_expr(e, &aug_ints)
     };
 
-    let init_rest = init.strip_prefix("int ")?.trim();
+    let init_rest = init
+        .strip_prefix("final ")
+        .unwrap_or(init)
+        .strip_prefix("int ")?
+        .trim();
     let (lhs, start_raw) = init_rest.split_once('=')?;
     let var = lhs.trim();
     if !is_ident(var) {
@@ -513,7 +551,11 @@ pub fn parse_bounded_for_header(
         return None;
     }
 
-    let init_rest = init.strip_prefix("int ")?.trim();
+    let init_rest = init
+        .strip_prefix("final ")
+        .unwrap_or(init)
+        .strip_prefix("int ")?
+        .trim();
     let (lhs, start_raw) = init_rest.split_once('=')?;
     let var = lhs.trim();
     if !is_ident(var) {
@@ -625,6 +667,407 @@ pub fn expand_bounded_for_loops(
     out
 }
 
+/// Evaluates a pure deterministic boolean expression composed of `true`/`false`,
+/// parentheses, `!`, `&&`, `||`, and integer comparisons (`==`, `!=`, `<=`, `>=`,
+/// `<`, `>`) over known constants. Returns `None` on any dynamic/runtime expression.
+fn eval_const_bool_expr(raw: &str, int_vars: &BTreeMap<String, i64>) -> Option<bool> {
+    fn strip_outer_parens(s: &str) -> &str {
+        let mut cur = s.trim();
+        while cur.starts_with('(')
+            && cur.ends_with(')')
+            && find_matching_paren(&cur[1..]).is_some_and(|idx| idx + 2 == cur.len())
+        {
+            cur = cur[1..cur.len() - 1].trim();
+        }
+        cur
+    }
+
+    fn split_top_level<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
+        let bytes = s.as_bytes();
+        let op_b = op.as_bytes();
+        let mut depth = 0usize;
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut i = 0usize;
+        while i + op_b.len() <= bytes.len() {
+            let b = bytes[i];
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if b == b'\\' {
+                    escaped = true;
+                } else if b == b'"' {
+                    in_string = false;
+                }
+                i += 1;
+                continue;
+            }
+            if b == b'"' {
+                in_string = true;
+            } else if b == b'(' {
+                depth += 1;
+            } else if b == b')' {
+                depth = depth.saturating_sub(1);
+            } else if depth == 0 && bytes[i..].starts_with(op_b) {
+                return Some((s[..i].trim(), s[i + op_b.len()..].trim()));
+            }
+            i += 1;
+        }
+        None
+    }
+
+    let expr = strip_outer_parens(raw);
+    if expr == "true" {
+        return Some(true);
+    }
+    if expr == "false" {
+        return Some(false);
+    }
+    if let Some((lhs, rhs)) = split_top_level(expr, "||") {
+        let l = eval_const_bool_expr(lhs, int_vars)?;
+        let r = eval_const_bool_expr(rhs, int_vars)?;
+        return Some(l || r);
+    }
+    if let Some((lhs, rhs)) = split_top_level(expr, "&&") {
+        let l = eval_const_bool_expr(lhs, int_vars)?;
+        let r = eval_const_bool_expr(rhs, int_vars)?;
+        return Some(l && r);
+    }
+    if let Some(inner) = expr.strip_prefix('!') {
+        return Some(!eval_const_bool_expr(inner, int_vars)?);
+    }
+    for (op, cmp) in [
+        ("==", 0u8),
+        ("!=", 1),
+        ("<=", 2),
+        (">=", 3),
+        ("<", 4),
+        (">", 5),
+    ] {
+        if let Some((lhs, rhs)) = split_top_level(expr, op) {
+            let l = eval_simple_int_expr(lhs, int_vars)?;
+            let r = eval_simple_int_expr(rhs, int_vars)?;
+            return Some(match cmp {
+                0 => l == r,
+                1 => l != r,
+                2 => l <= r,
+                3 => l >= r,
+                4 => l < r,
+                _ => l > r,
+            });
+        }
+    }
+    None
+}
+
+/// Parses a `[private|public|protected] [static] [final] (int|long) ident = <int expr>;`
+/// declaration using `int_vars` for already-bound constants.
+fn parse_int_const_decl_with_vars(
+    stmt: &str,
+    int_vars: &BTreeMap<String, i64>,
+) -> Option<(String, i64)> {
+    let body = stmt.strip_suffix(';').unwrap_or(stmt).trim();
+    let without_vis = body
+        .strip_prefix("private ")
+        .or_else(|| body.strip_prefix("protected "))
+        .or_else(|| body.strip_prefix("public "))
+        .unwrap_or(body);
+    let without_static = without_vis.strip_prefix("static ").unwrap_or(without_vis);
+    let without_final = without_static
+        .strip_prefix("final ")
+        .unwrap_or(without_static);
+    let rest = without_final
+        .strip_prefix("int ")
+        .or_else(|| without_final.strip_prefix("long "))?;
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = lhs.trim();
+    if !is_ident(ident) {
+        return None;
+    }
+    let val = eval_simple_int_expr(rhs.trim(), int_vars)?;
+    Some((ident.to_owned(), val))
+}
+
+enum ConstIfOutcome {
+    NotFolded,
+    Folded(usize),
+    Overflowed,
+}
+
+fn next_non_empty_starts_with_else(lines: &[(usize, String)], start_idx: usize) -> bool {
+    for (_, l) in &lines[start_idx..] {
+        let t = l.trim();
+        if t.is_empty() {
+            continue;
+        }
+        return t == "else" || t.starts_with("else ") || t.starts_with("else{");
+    }
+    false
+}
+
+/// Scans `lines` outside double-quoted strings and collects identifiers mutated
+/// via `++`/`--`, compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`), or plain
+/// reassignment (`ident = ...`, excluding declarations and equality checks).
+fn collect_mutated_idents(lines: &[(usize, String)]) -> std::collections::BTreeSet<String> {
+    let mut mutated = std::collections::BTreeSet::new();
+    for (_, raw) in lines {
+        let mut in_str = false;
+        let mut escaped = false;
+        let bytes = raw.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if in_str {
+                if escaped {
+                    escaped = false;
+                } else if b == b'\\' {
+                    escaped = true;
+                } else if b == b'"' {
+                    in_str = false;
+                }
+                i += 1;
+                continue;
+            }
+            if b == b'"' {
+                in_str = true;
+                i += 1;
+                continue;
+            }
+            // Prefix `++ident` or `--ident`.
+            if i + 2 < bytes.len()
+                && ((b == b'+' && bytes[i + 1] == b'+') || (b == b'-' && bytes[i + 1] == b'-'))
+            {
+                let mut j = i + 2;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < bytes.len() && is_ident_byte(bytes[j]) && !bytes[j].is_ascii_digit() {
+                    let start = j;
+                    while j < bytes.len() && is_ident_byte(bytes[j]) {
+                        j += 1;
+                    }
+                    if let Ok(ident) = std::str::from_utf8(&bytes[start..j]) {
+                        mutated.insert(ident.to_owned());
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+            if is_ident_byte(b) && !b.is_ascii_digit() {
+                let start = i;
+                while i < bytes.len() && is_ident_byte(bytes[i]) {
+                    i += 1;
+                }
+                let ident = match std::str::from_utf8(&bytes[start..i]) {
+                    Ok(s) => s,
+                    Err(_) => continue,
+                };
+                // Skip whitespace after identifier to inspect mutation operator.
+                let mut j = i;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                let rest = &bytes[j..];
+                let is_inc_dec = rest.starts_with(b"++") || rest.starts_with(b"--");
+                let is_compound = rest.starts_with(b"+=")
+                    || rest.starts_with(b"-=")
+                    || rest.starts_with(b"*=")
+                    || rest.starts_with(b"/=")
+                    || rest.starts_with(b"%=");
+                let is_plain_assign = rest.starts_with(b"=") && !rest.starts_with(b"==");
+                if is_inc_dec || is_compound {
+                    mutated.insert(ident.to_owned());
+                } else if is_plain_assign {
+                    // Distinguish reassignment from declarations like `int x = 0;` or `final int x = 0;`.
+                    let mut p = start;
+                    while p > 0 && bytes[p - 1].is_ascii_whitespace() {
+                        p -= 1;
+                    }
+                    let prev_end = p;
+                    while p > 0 && is_ident_byte(bytes[p - 1]) {
+                        p -= 1;
+                    }
+                    let prev_word = std::str::from_utf8(&bytes[p..prev_end]).unwrap_or("");
+                    let is_decl_prefix = matches!(
+                        prev_word,
+                        "int"
+                            | "long"
+                            | "short"
+                            | "byte"
+                            | "boolean"
+                            | "float"
+                            | "double"
+                            | "char"
+                            | "var"
+                            | "final"
+                            | "String"
+                            | "Permanent"
+                            | "Card"
+                            | "Player"
+                            | "List"
+                            | "Set"
+                            | "Map"
+                            | "Ability"
+                            | "ManaOptions"
+                            | "DeckTester"
+                    );
+                    let prev_char = if prev_end > 0 { bytes[prev_end - 1] } else { 0 };
+                    if !is_decl_prefix && prev_char != b'>' && prev_char != b']' {
+                        mutated.insert(ident.to_owned());
+                    }
+                }
+                continue;
+            }
+            i += 1;
+        }
+    }
+    mutated
+}
+
+/// Tries to constant-fold an `if (<const_cond>) ...` statement or block.
+/// Uses a trial buffer so overflow propagates cleanly without partial writes.
+fn try_fold_const_if(
+    lines: &[(usize, String)],
+    idx: usize,
+    int_vars: &mut BTreeMap<String, i64>,
+    array_vars: &mut BTreeMap<String, Vec<String>>,
+    depth: usize,
+    max_total_emitted: usize,
+    out: &mut Vec<(usize, String)>,
+) -> ConstIfOutcome {
+    if depth >= MAX_FOR_LOOP_NESTING {
+        return ConstIfOutcome::NotFolded;
+    }
+    let (line_no, ref raw) = lines[idx];
+    let trimmed = raw.trim();
+    let Some(rest) = trimmed.strip_prefix("if").map(str::trim_start) else {
+        return ConstIfOutcome::NotFolded;
+    };
+    let Some(after_open) = rest.strip_prefix('(') else {
+        return ConstIfOutcome::NotFolded;
+    };
+    let Some(close_idx) = find_matching_paren(after_open) else {
+        return ConstIfOutcome::NotFolded;
+    };
+    let cond_str = &after_open[..close_idx];
+    let Some(taken) = eval_const_bool_expr(cond_str, int_vars) else {
+        return ConstIfOutcome::NotFolded;
+    };
+    let after_cond = after_open[close_idx + 1..].trim_start();
+
+    let emit_trial = |chosen: &[(usize, String)],
+                      int_vars: &mut BTreeMap<String, i64>,
+                      array_vars: &mut BTreeMap<String, Vec<String>>,
+                      out: &mut Vec<(usize, String)>|
+     -> bool {
+        let remaining = max_total_emitted.saturating_sub(out.len());
+        let mut trial = Vec::new();
+        let mut trial_ints = int_vars.clone();
+        let mut trial_arrays = array_vars.clone();
+        if expand_for_loops_inner(
+            chosen,
+            &mut trial_ints,
+            &mut trial_arrays,
+            depth + 1,
+            remaining,
+            &mut trial,
+        ) || trial.len() > remaining
+        {
+            return false;
+        }
+        out.extend(trial);
+        *int_vars = trial_ints;
+        *array_vars = trial_arrays;
+        true
+    };
+
+    // Form 1: single-line `if (cond) { ... } [else { ... }]`
+    if let Some(body_after_open) = after_cond.strip_prefix('{') {
+        if let Some(close_rel) = find_matching_brace(body_after_open) {
+            let then_str = &body_after_open[..close_rel];
+            let trailing = body_after_open[close_rel + 1..].trim();
+            let (else_str, valid_tail) = if trailing.is_empty() {
+                if next_non_empty_starts_with_else(lines, idx + 1) {
+                    (None, false)
+                } else {
+                    (None, true)
+                }
+            } else if let Some(after_else) = trailing.strip_prefix("else").map(str::trim_start) {
+                if let Some(eb) = after_else.strip_prefix('{')
+                    && let Some(ec) = find_matching_brace(eb)
+                    && eb[ec + 1..].trim().is_empty()
+                {
+                    (Some(&eb[..ec]), true)
+                } else {
+                    (None, false)
+                }
+            } else {
+                (None, false)
+            };
+            if valid_tail {
+                let chosen = if taken { Some(then_str) } else { else_str };
+                if let Some(s) = chosen {
+                    let stmts: Vec<(usize, String)> = split_statements_outside_delims(s)
+                        .into_iter()
+                        .map(|st| (line_no, st))
+                        .collect();
+                    if !emit_trial(&stmts, int_vars, array_vars, out) {
+                        return ConstIfOutcome::Overflowed;
+                    }
+                }
+                return ConstIfOutcome::Folded(idx + 1);
+            }
+            return ConstIfOutcome::NotFolded;
+        }
+        // Form 2: multi-line `if (cond) {\n ... \n} [else {\n ... \n}]`
+        if body_after_open.trim().is_empty()
+            && let Some(then_end) = find_closing_brace_line(lines, idx + 1)
+        {
+            let then_lines = &lines[idx + 1..then_end];
+            let end_line = lines[then_end].1.trim();
+            if end_line == "}" {
+                if next_non_empty_starts_with_else(lines, then_end + 1) {
+                    return ConstIfOutcome::NotFolded;
+                }
+                if taken && !emit_trial(then_lines, int_vars, array_vars, out) {
+                    return ConstIfOutcome::Overflowed;
+                }
+                return ConstIfOutcome::Folded(then_end + 1);
+            }
+            if end_line == "} else {"
+                && let Some(else_end) = find_closing_brace_line(lines, then_end + 1)
+                && lines[else_end].1.trim() == "}"
+            {
+                let chosen = if taken {
+                    then_lines
+                } else {
+                    &lines[then_end + 1..else_end]
+                };
+                if !emit_trial(chosen, int_vars, array_vars, out) {
+                    return ConstIfOutcome::Overflowed;
+                }
+                return ConstIfOutcome::Folded(else_end + 1);
+            }
+        }
+        return ConstIfOutcome::NotFolded;
+    }
+
+    // Form 3: braceless single-statement `if (cond) stmt;`
+    if after_cond.ends_with(';') && !after_cond.contains('{') && !after_cond.starts_with("else") {
+        if next_non_empty_starts_with_else(lines, idx + 1) {
+            return ConstIfOutcome::NotFolded;
+        }
+        if taken {
+            if out.len().saturating_add(1) > max_total_emitted {
+                return ConstIfOutcome::Overflowed;
+            }
+            out.push((line_no, after_cond.to_owned()));
+        }
+        return ConstIfOutcome::Folded(idx + 1);
+    }
+    ConstIfOutcome::NotFolded
+}
+
 /// Returns `true` if expanding this block would exceed `max_total_emitted`.
 fn expand_for_loops_inner(
     lines: &[(usize, String)],
@@ -634,12 +1077,21 @@ fn expand_for_loops_inner(
     max_total_emitted: usize,
     out: &mut Vec<(usize, String)>,
 ) -> bool {
+    let mutated_idents = collect_mutated_idents(lines);
+    for m in &mutated_idents {
+        let _ = int_vars.remove(m);
+    }
+
     let mut idx = 0;
     while idx < lines.len() {
         let (line_no, ref raw) = lines[idx];
         let trimmed = raw.trim();
-        if let Some((name, val)) = parse_int_const_decl(trimmed) {
-            int_vars.insert(name, val);
+        if let Some((name, val)) = parse_int_const_decl_with_vars(trimmed, int_vars) {
+            if mutated_idents.contains(&name) {
+                let _ = int_vars.remove(&name);
+            } else {
+                int_vars.insert(name, val);
+            }
             out.push((line_no, raw.clone()));
             idx += 1;
             continue;
@@ -649,6 +1101,29 @@ fn expand_for_loops_inner(
             out.push((line_no, raw.clone()));
             idx += 1;
             continue;
+        }
+        if trimmed.starts_with("if") {
+            match try_fold_const_if(
+                lines,
+                idx,
+                int_vars,
+                array_vars,
+                depth,
+                max_total_emitted,
+                out,
+            ) {
+                ConstIfOutcome::Folded(next_idx) => {
+                    idx = next_idx;
+                    continue;
+                }
+                ConstIfOutcome::Overflowed => {
+                    if depth > 0 {
+                        return true;
+                    }
+                    // Top-level cap hit: preserve line verbatim and stop folding it.
+                }
+                ConstIfOutcome::NotFolded => {}
+            }
         }
         if depth < MAX_FOR_LOOP_NESTING
             && trimmed.starts_with("for")
@@ -694,10 +1169,12 @@ fn expand_for_loops_inner(
                             return true;
                         }
                     }
-                } else if body_after_open.trim().is_empty()
-                    && let Some(end_idx) = find_closing_brace_line(lines, idx + 1)
-                {
-                    let body_lines = &lines[idx + 1..end_idx];
+                } else if let Some(end_idx) = find_closing_brace_line(lines, idx + 1) {
+                    let mut body_lines: Vec<(usize, String)> = Vec::new();
+                    if !body_after_open.trim().is_empty() {
+                        body_lines.push((line_no, body_after_open.trim().to_owned()));
+                    }
+                    body_lines.extend(lines[idx + 1..end_idx].iter().cloned());
                     let est = replacements.len().saturating_mul(body_lines.len());
                     if out.len().saturating_add(est) <= max_total_emitted {
                         let mut trial = Vec::with_capacity(est);
@@ -926,6 +1403,56 @@ fn compact_outside_strings(raw: &str) -> String {
     out
 }
 
+fn strip_balanced_outer_parens(raw: &str) -> &str {
+    let mut cur = raw.trim();
+    while cur.starts_with('(')
+        && cur.ends_with(')')
+        && find_matching_paren(&cur[1..]).is_some_and(|idx| idx + 2 == cur.len())
+    {
+        cur = cur[1..cur.len() - 1].trim();
+    }
+    cur
+}
+
+fn find_outside_strings_and_parens(haystack: &str, needle: &str) -> Option<usize> {
+    let bytes = haystack.as_bytes();
+    let nb = needle.as_bytes();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0usize;
+    while i + nb.len() <= bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+        } else if b == b'(' {
+            depth += 1;
+        } else if b == b')' {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 && bytes[i..].starts_with(nb) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_junit_message_arg(msg: &str) -> bool {
+    let t = msg.trim();
+    t.starts_with('"') || t.contains('"')
+}
+
 /// Lowers safe, unambiguous JUnit `Assert.assertEquals([msg,] expected, actual)`
 /// idioms into existing [`TraceAssertion`] variants.
 ///
@@ -941,9 +1468,8 @@ pub fn lower_assert_equals_expr(
     let (expected_raw, actual_raw) = match args.len() {
         2 => (args[0].trim(), args[1].trim()),
         3 => {
-            // Optional JUnit message must be a string literal or concat starting with `"`.
-            let msg = args[0].trim();
-            if !msg.starts_with('"') {
+            // Optional JUnit message must contain a string literal so numeric 3-arg calls fail closed.
+            if !is_junit_message_arg(&args[0]) {
                 return None;
             }
             (args[1].trim(), args[2].trim())
@@ -951,7 +1477,7 @@ pub fn lower_assert_equals_expr(
         _ => return None,
     };
     let expected_i64 = eval_simple_int_expr(expected_raw, int_vars)?;
-    let actual_compact = compact_outside_strings(actual_raw);
+    let actual_compact = compact_outside_strings(strip_balanced_outer_parens(actual_raw));
 
     lower_int_getter_assertion(&actual_compact, expected_i64, players, perm_vars)
 }
@@ -968,30 +1494,74 @@ pub fn lower_assert_true_expr(
     let cond_raw = match args.len() {
         1 => args[0].trim(),
         2 => {
-            let msg = args[0].trim();
-            if !msg.starts_with('"') {
+            if !is_junit_message_arg(&args[0]) {
                 return None;
             }
             args[1].trim()
         }
         _ => return None,
     };
-    let (lhs, rhs) = cond_raw.split_once("==")?;
-    let lhs_t = lhs.trim();
-    let rhs_t = rhs.trim();
+    let cond_clean = strip_balanced_outer_parens(cond_raw);
+    // Exact zero-count emptiness checks (`<zone>.isEmpty()` == 0).
+    if let Some(target_raw) = cond_clean.strip_suffix(".isEmpty()") {
+        let target_compact = compact_outside_strings(strip_balanced_outer_parens(target_raw));
+        if let Some(assertion) = lower_empty_zone_assertion(&target_compact, players) {
+            return Some(assertion);
+        }
+    }
+    let eq_idx = find_outside_strings_and_parens(cond_clean, "==")?;
+    let lhs_t = cond_clean[..eq_idx].trim();
+    let rhs_t = cond_clean[eq_idx + 2..].trim();
     let (expr_raw, expected_i64) = if let Some(v) = eval_simple_int_expr(rhs_t, int_vars) {
         (lhs_t, v)
     } else {
         let v = eval_simple_int_expr(lhs_t, int_vars)?;
         (rhs_t, v)
     };
-    let compact = compact_outside_strings(expr_raw);
+    let compact = compact_outside_strings(strip_balanced_outer_parens(expr_raw));
     lower_int_getter_assertion(&compact, expected_i64, players, perm_vars)
 }
 
+fn lower_empty_zone_assertion(target_compact: &str, players: &[String]) -> Option<TraceAssertion> {
+    if matches!(
+        target_compact,
+        "currentGame.getExile()" | "currentGame.getExile().getAllCards(currentGame)"
+    ) {
+        let player = players.first()?.clone();
+        return Some(TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Exile,
+            card_name: None,
+            expected: 0,
+        });
+    }
+    let (player, method) = split_player_getter(target_compact, players)?;
+    match method {
+        "getHand()" | "getHand().getCards(currentGame)" => Some(TraceAssertion::HandCount {
+            player,
+            expected: 0,
+        }),
+        "getGraveyard()" | "getGraveyard().getCards(currentGame)" => {
+            Some(TraceAssertion::GraveyardCount {
+                player,
+                expected: 0,
+            })
+        }
+        "getLibrary()" | "getLibrary().getCards(currentGame)" | "getLibrary().getCardList()" => {
+            Some(TraceAssertion::ZoneCardCount {
+                player,
+                zone: TraceZone::Library,
+                card_name: None,
+                expected: 0,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Lowers a safe, assertion-only `runCode("...", turn, phase, player, (info, p, g) -> { ... })`
-/// lambda into [`TraceAssertion`] items. Returns `None` if the lambda body contains any
-/// non-assertion or mutating statement.
+/// lambda (braced or braceless single-statement) into [`TraceAssertion`] items.
+/// Returns `None` if the lambda body contains any non-assertion or mutating statement.
 #[must_use]
 pub fn lower_safe_run_code_lambda(
     stmt: &str,
@@ -1001,41 +1571,172 @@ pub fn lower_safe_run_code_lambda(
 ) -> Option<Vec<TraceAssertion>> {
     let trimmed = stmt.trim().strip_suffix(';').unwrap_or(stmt.trim()).trim();
     let no_this = trimmed.strip_prefix("this.").unwrap_or(trimmed).trim();
-    if !no_this.starts_with("runCode(") {
-        return None;
+    let run_args_str = no_this
+        .strip_prefix("runCode(")
+        .and_then(|s| s.strip_suffix(')'))?;
+    let arrow_idx = find_outside_strings_and_parens(no_this, "->").or_else(|| {
+        // When `->` sits inside `runCode(...)` parens, search inside `run_args_str`.
+        find_outside_strings_and_parens(run_args_str, "->").map(|rel| "runCode(".len() + rel)
+    })?;
+
+    // Extract optional target player seat from the 4th argument of `runCode(...)`,
+    // and lambda parameter names `(info, player_param, game_param)`.
+    let before_arrow = &no_this["runCode(".len()..arrow_idx];
+    let outer_args = split_args(before_arrow, 0).ok();
+    let run_code_player: Option<String> = outer_args
+        .as_ref()
+        .and_then(|a| a.get(3))
+        .map(|s| s.trim().to_owned())
+        .filter(|s| players.iter().any(|p| p == s));
+    let mut param_map: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(lp_open) = before_arrow.rfind('(')
+        && let Some(lp_close) = before_arrow[lp_open + 1..].find(')')
+    {
+        let params_raw = &before_arrow[lp_open + 1..lp_open + 1 + lp_close];
+        let p_list: Vec<&str> = params_raw.split(',').map(str::trim).collect();
+        if p_list.len() == 3 {
+            if is_ident(p_list[1])
+                && let Some(ref seat) = run_code_player
+                && p_list[1] != seat
+            {
+                param_map.insert(p_list[1].to_owned(), seat.clone());
+            }
+            if is_ident(p_list[2]) && p_list[2] != "currentGame" {
+                param_map.insert(p_list[2].to_owned(), "currentGame".to_owned());
+            }
+        }
     }
-    let arrow_idx = no_this.find("->")?;
+
     let after_arrow = no_this[arrow_idx + 2..].trim_start();
-    let body_after_open = after_arrow.strip_prefix('{')?;
-    let close_brace = find_matching_brace(body_after_open)?;
-    let body = body_after_open[..close_brace].trim();
+    let body_owned: String;
+    let body = if let Some(body_after_open) = after_arrow.strip_prefix('{') {
+        let close_brace = find_matching_brace(body_after_open)?;
+        if body_after_open[close_brace + 1..].trim() != ")" {
+            return None;
+        }
+        body_after_open[..close_brace].trim()
+    } else {
+        let single = after_arrow.strip_suffix(')')?;
+        body_owned = single.trim().to_owned();
+        body_owned.as_str()
+    };
     if body.is_empty() {
         return None;
     }
+
     let stmts = split_statements_outside_delims(body);
+    let mut local_ints = int_vars.clone();
+    let mut local_perms = perm_vars.clone();
+    let string_vars: BTreeMap<String, String> = BTreeMap::new();
     let mut assertions = Vec::with_capacity(stmts.len());
     for raw_s in stmts {
-        let s = raw_s
+        let s_raw = raw_s
             .trim()
             .strip_suffix(';')
             .unwrap_or(raw_s.trim())
             .trim();
-        if s.is_empty() {
+        if s_raw.is_empty() {
+            continue;
+        }
+        let s_norm = subst_idents_simultaneous_outside_strings(s_raw, &param_map);
+        let s = s_norm.trim();
+        if let Some((name, val)) = parse_int_const_decl_with_vars(s, &local_ints) {
+            local_ints.insert(name, val);
+            continue;
+        }
+        if let Some((var_name, card_name, player_opt)) =
+            parse_permanent_lookup_decl(s, &string_vars)
+        {
+            local_perms.insert(var_name, (card_name, player_opt));
             continue;
         }
         let open = s.find('(')?;
         let close = s.rfind(')')?;
-        if close <= open {
+        if close <= open || close + 1 != s.len() {
             return None;
         }
         let call = s[..open].trim();
         let args = split_args(&s[open + 1..close], 0).ok()?;
         let parsed = match call {
             "Assert.assertEquals" | "assertEquals" => {
-                lower_assert_equals_expr(&args, players, perm_vars, int_vars)?
+                lower_assert_equals_expr(&args, players, &local_perms, &local_ints)?
             }
             "Assert.assertTrue" | "assertTrue" => {
-                lower_assert_true_expr(&args, players, perm_vars, int_vars)?
+                lower_assert_true_expr(&args, players, &local_perms, &local_ints)?
+            }
+            "assertLife" if args.len() == 2 => {
+                let player = args[0].trim();
+                if !players.iter().any(|p| p == player) {
+                    return None;
+                }
+                let expected = i32::try_from(eval_simple_int_expr(&args[1], &local_ints)?).ok()?;
+                TraceAssertion::Life {
+                    player: player.to_owned(),
+                    expected,
+                }
+            }
+            "assertHandCount" if args.len() == 2 => {
+                let player = args[0].trim();
+                if !players.iter().any(|p| p == player) {
+                    return None;
+                }
+                let expected = u32::try_from(eval_simple_int_expr(&args[1], &local_ints)?).ok()?;
+                TraceAssertion::HandCount {
+                    player: player.to_owned(),
+                    expected,
+                }
+            }
+            "assertGraveyardCount" if args.len() == 2 => {
+                let player = args[0].trim();
+                if !players.iter().any(|p| p == player) {
+                    return None;
+                }
+                let expected = u32::try_from(eval_simple_int_expr(&args[1], &local_ints)?).ok()?;
+                TraceAssertion::GraveyardCount {
+                    player: player.to_owned(),
+                    expected,
+                }
+            }
+            "assertLibraryCount" if args.len() == 2 => {
+                let player = args[0].trim();
+                if !players.iter().any(|p| p == player) {
+                    return None;
+                }
+                let expected = u32::try_from(eval_simple_int_expr(&args[1], &local_ints)?).ok()?;
+                TraceAssertion::ZoneCardCount {
+                    player: player.to_owned(),
+                    zone: TraceZone::Library,
+                    card_name: None,
+                    expected,
+                }
+            }
+            "assertExileCount" if args.len() == 1 => {
+                let player = players.first()?.clone();
+                let expected = u32::try_from(eval_simple_int_expr(&args[0], &local_ints)?).ok()?;
+                TraceAssertion::ZoneCardCount {
+                    player,
+                    zone: TraceZone::Exile,
+                    card_name: None,
+                    expected,
+                }
+            }
+            "assertCounterCount" if args.len() == 4 => {
+                let player = args[0].trim();
+                if !players.iter().any(|p| p == player) {
+                    return None;
+                }
+                let card_name = unquote(&args[1], 0, "assertCounterCount").ok()?;
+                let counter_kind = args[2].trim().trim_start_matches("CounterType.").to_owned();
+                if counter_kind.is_empty() || counter_kind.contains('(') {
+                    return None;
+                }
+                let expected = u32::try_from(eval_simple_int_expr(&args[3], &local_ints)?).ok()?;
+                TraceAssertion::CounterCount {
+                    player: player.to_owned(),
+                    card_name,
+                    counter_kind,
+                    expected,
+                }
             }
             _ => return None,
         };
@@ -1062,6 +1763,7 @@ fn lower_int_getter_assertion(
                 Some(TraceAssertion::Life { player, expected })
             }
             "getHand().size()"
+            | "getHandCount()"
             | "getHand().count(currentGame)"
             | "getHand().count(null,currentGame)"
             | "getHand().getCards(currentGame).size()" => {
@@ -1069,6 +1771,7 @@ fn lower_int_getter_assertion(
                 Some(TraceAssertion::HandCount { player, expected })
             }
             "getGraveyard().size()"
+            | "getGraveyardCount()"
             | "getGraveyard().count(currentGame)"
             | "getGraveyard().count(null,currentGame)"
             | "getGraveyard().getCards(currentGame).size()" => {
@@ -1076,6 +1779,7 @@ fn lower_int_getter_assertion(
                 Some(TraceAssertion::GraveyardCount { player, expected })
             }
             "getLibrary().size()"
+            | "getLibraryCount()"
             | "getLibrary().count(currentGame)"
             | "getLibrary().count(null,currentGame)"
             | "getLibrary().getCards(currentGame).size()"
@@ -1152,9 +1856,9 @@ fn lower_int_getter_assertion(
             .and_then(|s| s.strip_suffix(')'))
         {
             let parts = split_args(inner, 0).ok()?;
-            if parts.len() == 2
-                && let Ok(card_name) = unquote(&parts[0], 0, "getPermanent")
-            {
+            let valid_arity = parts.len() == 2
+                || (parts.len() == 3 && matches!(parts[2].trim(), "true" | "false"));
+            if valid_arity && let Ok(card_name) = unquote(&parts[0], 0, "getPermanent") {
                 let clean_p = parts[1]
                     .trim()
                     .strip_suffix(".getId()")
@@ -1613,6 +2317,7 @@ fn split_player_getter<'a>(compact: &'a str, players: &[String]) -> Option<(Stri
     if let Some(rest) = compact
         .strip_prefix("currentGame.getState().getPlayer(")
         .or_else(|| compact.strip_prefix("currentGame.getPlayer("))
+        .or_else(|| compact.strip_prefix("getPlayer("))
         && let Some((arg, method)) = rest.split_once(").")
     {
         let clean = arg.strip_suffix(".getId()").unwrap_or(arg);
