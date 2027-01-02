@@ -54,10 +54,12 @@ use serde::{Deserialize, Serialize};
 use crate::conformance_ledger::{default_known_card_names, split_junit_test_methods};
 use crate::error::XmageOracleError;
 use crate::ir::{TraceAssertion, TraceZone};
+use crate::staple_card_specs::staple_card_specs_ext::HYDRATED_EXT_CARDS;
 use crate::staple_card_specs::{HYDRATED_CORPUS_CARDS, HydratedCardSpec};
 use crate::xmage_dsl::{
     MAX_FOR_LOOP_ITERS, expand_bounded_for_loops as dsl_expand_bounded_for_loops,
-    lower_assert_equals_expr, parse_int_const_decl, parse_permanent_lookup_decl,
+    inline_private_helpers, lower_assert_equals_expr, lower_assert_true_expr,
+    lower_safe_run_code_lambda, parse_int_const_decl, parse_permanent_lookup_decl,
 };
 
 /// Honest three-way classification outcome for live batch execution.
@@ -2419,6 +2421,12 @@ fn merge_leading_oracle_keywords(
             *ext_keywords = ext_keywords.union(ext);
         }
     }
+    let _ = crate::synth_ir_bridge::merge_synthesized_keywords(
+        oracle_text,
+        keywords,
+        keyword_names,
+        ext_keywords,
+    );
 }
 
 fn spec_from_hydrated(h: &HydratedCardSpec) -> ResolvedCardSpec {
@@ -3192,6 +3200,7 @@ fn run_ai_main_phase(pid: PlayerId, turn: u32, ctx: &mut AiMainCtx<'_>) {
         apply_enters_with_counters(
             cid,
             &norm_or,
+            false,
             state,
             obj_named_counters,
             obj_keywords,
@@ -3509,8 +3518,11 @@ fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
                 let _ = map.insert(key, fallback);
             }
         }
-        // Merge Wave G159.1 hydrated corpus staples.
-        for h in HYDRATED_CORPUS_CARDS {
+        // Merge Wave G159.1 / G207.1 hydrated corpus staples and extension specs.
+        for h in HYDRATED_CORPUS_CARDS
+            .iter()
+            .chain(HYDRATED_EXT_CARDS.iter())
+        {
             let key = h.name.trim().to_ascii_lowercase();
             let hydrated = spec_from_hydrated(h);
             if let Some(existing) = map.get_mut(&key) {
@@ -3824,17 +3836,8 @@ fn pay_spell_mana_pool_first(
     }
 }
 
-/// Parses the leading mana/tap cost before `:` on an activated ability string
-/// (e.g. `"{2}{R}, {T}: Draw"` -> `Some((3, Red))`, `"{T}: Add"` -> `Some((0, EMPTY))`).
-fn parse_leading_ability_mana_cost(text: &str) -> Option<(u32, ColorIdentity)> {
-    let trimmed = text.trim_start();
-    if !trimmed.starts_with('{') {
-        return None;
-    }
-    let head = trimmed.split(':').next()?;
-    if !trimmed.contains(':') {
-        return None;
-    }
+/// Parses mana/tap pips inside a cost prefix (e.g. `"{2}{R}, {T}"` -> `Some((3, Red))`).
+fn parse_mana_pips_in_slice(head: &str) -> Option<(u32, ColorIdentity)> {
     let mut sum = 0u32;
     let mut colors = ColorIdentity::EMPTY;
     let mut saw_pip = false;
@@ -3888,6 +3891,38 @@ fn parse_leading_ability_mana_cost(text: &str) -> Option<(u32, ColorIdentity)> {
         rest = &after[close + 1..];
     }
     saw_pip.then_some((sum, colors))
+}
+
+/// Parses the leading mana/tap cost before `:` on an activated ability string
+/// (e.g. `"{2}{R}, {T}: Draw"` -> `Some((3, Red))`, `"{T}: Add"` -> `Some((0, EMPTY))`).
+fn parse_leading_ability_mana_cost(text: &str) -> Option<(u32, ColorIdentity)> {
+    let trimmed = text.trim_start();
+    if !trimmed.starts_with('{') || !trimmed.contains(':') {
+        return None;
+    }
+    let head = trimmed.split(':').next()?;
+    parse_mana_pips_in_slice(head)
+}
+
+/// Parses a single standalone `kicker {cost}` mana cost (excluding `multikicker`).
+fn parse_kicker_mana_cost(oracle_lo: &str) -> Option<(u32, ColorIdentity)> {
+    let mut search = oracle_lo;
+    while let Some(pos) = search.find("kicker") {
+        let before = search[..pos].chars().next_back();
+        let after = &search[pos + "kicker".len()..];
+        let boundary_ok = before.is_none_or(|c| !c.is_alphanumeric());
+        if boundary_ok && (after.starts_with(' ') || after.starts_with('\u{2014}')) {
+            let trimmed = after.trim_start_matches([' ', '\u{2014}']).trim_start();
+            if trimmed.starts_with('{') {
+                let end = trimmed
+                    .find(['\n', '.', '(', ',', ';'])
+                    .unwrap_or(trimmed.len());
+                return parse_mana_pips_in_slice(&trimmed[..end]);
+            }
+        }
+        search = after;
+    }
+    None
 }
 
 fn source_can_produce_color(
@@ -4207,11 +4242,12 @@ fn parse_named_counter_key(
     }
 }
 
-/// Applies CR 122.6 self-only unconditional `"enters with N <counter> counter(s)"`
-/// clauses on both permanent `CastSpell` and `PlayLand`.
+/// Applies CR 122.6 self-only `"enters with N <counter> counter(s)"` clauses.
+/// Conditional clauses fail closed except `"if ... was kicked"` when `was_kicked` is `true` (CR 702.33d).
 fn apply_enters_with_counters(
     oid: ObjectId,
     norm_or: &str,
+    was_kicked: bool,
     state: &mut GameState,
     obj_named_counters: &mut BTreeMap<ObjectId, BTreeMap<String, u32>>,
     obj_keywords: &mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
@@ -4225,9 +4261,16 @@ fn apply_enters_with_counters(
     };
     let before_clause = prefix.rsplit('.').next().unwrap_or(prefix).trim();
     let after_clause = rest.split('.').next().unwrap_or(rest).trim();
+    let is_kicked_clause = before_clause.contains("was kicked");
+    let has_other_condition = before_clause.contains("unless ")
+        || after_clause.contains("unless ")
+        || after_clause.contains(" if ")
+        || (!is_kicked_clause
+            && (before_clause.starts_with("if ") || before_clause.contains(" if ")));
     let applies_to_self = !before_clause.contains("other ")
         && !before_clause.contains("creatures you control")
-        && !after_clause.contains(" if ");
+        && !has_other_condition
+        && (!is_kicked_clause || was_kicked);
     let mut toks = after_clause.split_whitespace();
     if !applies_to_self {
         return;
@@ -4887,7 +4930,14 @@ fn exec_trigger_clause_effects(
     players: &[PlayerId],
     ctx: &mut TriggerExecCtx<'_>,
 ) {
+    let before_trig_fp = crate::synth_ir_bridge::state_fingerprint(
+        ctx.state,
+        ctx.obj_keyword_names,
+        ctx.obj_ext_keywords,
+    );
+    let mut trig_drew_cards = false;
     if let Some(draw_n) = parse_draw_count(clause) {
+        trig_drew_cards = true;
         let lib_id = zone_key(ZoneKind::Library, Some(controller));
         for _ in 0..draw_n {
             if let Some(drawn) = ctx
@@ -4955,6 +5005,35 @@ fn exec_trigger_clause_effects(
         );
     }
     let _ = exec_put_counters(clause, controller, None, Some(source_oid), ctx.state);
+    if !trig_drew_cards
+        && crate::synth_ir_bridge::state_fingerprint(
+            ctx.state,
+            ctx.obj_keyword_names,
+            ctx.obj_ext_keywords,
+        ) == before_trig_fp
+    {
+        let params = crate::synth_ir_bridge::SynthTargetParams {
+            controller,
+            opp,
+            players,
+            source_oid: Some(source_oid),
+            target_player: None,
+            target_perm: None,
+            target_card: None,
+        };
+        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+            next_oid: ctx.next_oid,
+            state: ctx.state,
+            obj_names: ctx.obj_names,
+            obj_owners: ctx.obj_owners,
+            obj_is_token: ctx.obj_is_token,
+            obj_keywords: ctx.obj_keywords,
+            obj_keyword_names: ctx.obj_keyword_names,
+            obj_ext_keywords: ctx.obj_ext_keywords,
+            eot_pt_deltas: None,
+        };
+        let _ = crate::synth_ir_bridge::execute_trigger_ir_fallback(clause, &params, &mut sctx);
+    }
 }
 
 fn extract_triggered_clause<'a>(norm_oracle: &'a str, marker: &str) -> Option<&'a str> {
@@ -5059,12 +5138,44 @@ fn fire_dies_triggers(
         "when {} dies",
         strip_card_tag(dying_name).trim().to_ascii_lowercase()
     );
+    let mut self_dies_fired = false;
     if let Some(seg) = extract_triggered_clause(&lo_self, "when this creature dies")
         .or_else(|| extract_triggered_clause(&lo_self, "when {this} dies"))
         .or_else(|| extract_triggered_clause(&lo_self, &named_marker))
     {
         let opp = default_opponent(players, dying_ctrl);
         exec_trigger_clause_effects(seg, dying_oid, dying_ctrl, opp, players, ctx);
+        self_dies_fired = true;
+    }
+    if !self_dies_fired && !dying_oracle.trim().is_empty() {
+        let opp = default_opponent(players, dying_ctrl);
+        let params = crate::synth_ir_bridge::SynthTargetParams {
+            controller: dying_ctrl,
+            opp,
+            players,
+            source_oid: Some(dying_oid),
+            target_player: None,
+            target_perm: None,
+            target_card: None,
+        };
+        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+            next_oid: ctx.next_oid,
+            state: ctx.state,
+            obj_names: ctx.obj_names,
+            obj_owners: ctx.obj_owners,
+            obj_is_token: ctx.obj_is_token,
+            obj_keywords: ctx.obj_keywords,
+            obj_keyword_names: ctx.obj_keyword_names,
+            obj_ext_keywords: ctx.obj_ext_keywords,
+            eot_pt_deltas: None,
+        };
+        let _ = crate::synth_ir_bridge::execute_ltb_triggers_ir(
+            strip_card_tag(dying_name).trim(),
+            "",
+            dying_oracle,
+            &params,
+            &mut sctx,
+        );
     }
     let watchers: Vec<(ObjectId, PlayerId, String)> = ctx
         .state
@@ -5314,6 +5425,180 @@ fn static_spell_cost_reduction(
         }
     }
     total
+}
+
+/// Checks CR 101.2 / CR 601.2 static casting restrictions imposed by permanents on the battlefield.
+/// Returns `Some(reason)` when `caster` may not cast a spell with `mana_value` on `turn`.
+fn static_cast_blocked_reason(
+    caster: PlayerId,
+    mana_value: u32,
+    turn: u32,
+    is_casters_turn: bool,
+    spells_cast_this_turn: &BTreeMap<(PlayerId, u32), u32>,
+    state: &GameState,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> Option<&'static str> {
+    let cast_count = spells_cast_this_turn
+        .get(&(caster, turn))
+        .copied()
+        .unwrap_or(0);
+    for p in state.permanents.values() {
+        let Some(sp) = lookup_card_hydrated(p.card_def_id.as_str(), hydration) else {
+            continue;
+        };
+        let lo = sp.oracle_text.to_ascii_lowercase();
+        if cast_count >= 1
+            && (lo.contains("each player can't cast more than one spell each turn")
+                || lo.contains("players can't cast more than one spell each turn"))
+        {
+            return Some("rule_of_law");
+        }
+        if p.controller != caster {
+            if mana_value.is_multiple_of(2)
+                && (lo.contains("can't cast spells with even mana value")
+                    || lo.contains("can't cast spells with even converted mana cost"))
+            {
+                return Some("cant_cast_even_mv");
+            }
+            if !mana_value.is_multiple_of(2)
+                && (lo.contains("can't cast spells with odd mana value")
+                    || lo.contains("can't cast spells with odd converted mana cost"))
+            {
+                return Some("cant_cast_odd_mv");
+            }
+            if !is_casters_turn && lo.contains("opponents can't cast spells during your turn") {
+                return Some("cant_cast_opponents_turn");
+            }
+        }
+    }
+    None
+}
+
+/// Strips solved-gated Case text (`Solved -` / `Solved em-dash`) whose solve state is untracked.
+fn active_unsolved_oracle_text(oracle_lo: &str) -> &str {
+    let a = oracle_lo.split("solved -").next().unwrap_or(oracle_lo);
+    a.split("solved \u{2014}").next().unwrap_or(a)
+}
+
+/// Checks CR 601.3b / CR 307.5 static flash-grant permissions on permanents `controller` controls.
+/// Ignores activated (`:`) abilities, triggered clauses, solved-gated Case text, and unmodeled qualifiers.
+fn perm_grants_flash_for_spell(
+    controller: PlayerId,
+    query_sp: Option<&ResolvedCardSpec>,
+    state: &GameState,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> bool {
+    state.permanents.values().any(|p| {
+        if p.controller != controller {
+            return false;
+        }
+        let Some(sp) = lookup_card_hydrated(p.card_def_id.as_str(), hydration) else {
+            return false;
+        };
+        let lo = sp.oracle_text.to_ascii_lowercase();
+        let active_text = active_unsolved_oracle_text(&lo);
+        active_text.split(['.', '\n']).any(|raw_clause| {
+            let c = raw_clause.trim();
+            if c.is_empty()
+                || c.contains(':')
+                || c.starts_with("when ")
+                || c.starts_with("whenever ")
+                || c.contains("with mana value")
+                || c.contains("by paying")
+            {
+                return false;
+            }
+            if c.contains("you may cast spells as though they had flash") {
+                true
+            } else if let Some(q) = query_sp {
+                if c.contains("you may cast green creature spells as though they had flash") {
+                    q.is_creature() && q.color_identity.contains(Color::Green)
+                } else if c.contains("you may cast creature spells as though they had flash") {
+                    q.is_creature()
+                } else if c.contains("you may cast sorcery spells as though they had flash") {
+                    q.card_types.contains(&CardType::Sorcery)
+                } else if c.contains("you may cast noncreature spells as though they had flash") {
+                    !q.is_creature()
+                } else if c.contains("you may cast artifact spells as though they had flash") {
+                    q.card_types.contains(&CardType::Artifact)
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        })
+    })
+}
+
+/// Checks whether a player controls a permanent allowing casting spells/playing lands from
+/// the top of their library or playing/casting permanent cards from their graveyard.
+fn static_zone_cast_perms(
+    controller: PlayerId,
+    state: &GameState,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> (bool, bool, bool, bool, bool) {
+    let mut lands_from_top = false;
+    let mut spells_from_top = false;
+    let mut lands_from_gy = false;
+    let mut perms_from_gy = false;
+    let mut free_once_per_turn = false;
+    for p in state.permanents.values() {
+        if p.controller != controller {
+            continue;
+        }
+        let Some(sp) = lookup_card_hydrated(p.card_def_id.as_str(), hydration) else {
+            continue;
+        };
+        let lo = sp.oracle_text.to_ascii_lowercase();
+        let active_text = active_unsolved_oracle_text(&lo);
+        for raw_clause in active_text.split(['.', '\n']) {
+            let c = raw_clause.trim();
+            if c.is_empty()
+                || c.contains(':')
+                || c.starts_with("when ")
+                || c.starts_with("whenever ")
+            {
+                continue;
+            }
+            if c.contains("play lands and cast spells from the top of your library") {
+                lands_from_top = true;
+                spells_from_top = true;
+            } else {
+                if c.contains("play lands from the top of your library") {
+                    lands_from_top = true;
+                }
+                if c.contains("cast spells from the top of your library")
+                    || c.contains("cast a spell from your hand or the top of your library")
+                {
+                    spells_from_top = true;
+                }
+            }
+            if c.contains("play lands from your graveyard") {
+                lands_from_gy = true;
+            }
+            if (c.contains("cast permanent spells") || c.contains("play up to one permanent card"))
+                && c.contains("from your graveyard")
+            {
+                perms_from_gy = true;
+                if c.contains("play up to one permanent card") {
+                    lands_from_gy = true;
+                }
+            }
+            if c.contains("without paying its mana cost")
+                && c.contains("once during each of your turns")
+            {
+                free_once_per_turn = true;
+            }
+        }
+    }
+    (
+        lands_from_top,
+        spells_from_top,
+        lands_from_gy,
+        perms_from_gy,
+        free_once_per_turn,
+    )
 }
 
 /// Applies CR 601.2d divided damage or `+1/+1` counter distribution from
@@ -8270,31 +8555,8 @@ fn seat_label(seat: ExecSeat) -> Option<&'static str> {
 
 /// Bridges `xmage_dsl::lower_assert_equals_expr` into an existing
 /// [`LiveExecIrOp`] variant without duplicating getter parsing.
-fn lower_dsl_assert_equals_op(
-    args: &[String],
-    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
-    int_vars: &BTreeMap<String, i32>,
-) -> Option<LiveExecIrOp> {
-    let players = vec![
-        "playerA".to_owned(),
-        "playerB".to_owned(),
-        "playerC".to_owned(),
-        "playerD".to_owned(),
-    ];
-    let dsl_perms: BTreeMap<String, (String, Option<String>)> = perm_vars
-        .iter()
-        .map(|(var, (seat, card))| {
-            (
-                var.clone(),
-                (card.clone(), seat.and_then(seat_label).map(str::to_owned)),
-            )
-        })
-        .collect();
-    let dsl_ints: BTreeMap<String, i64> = int_vars
-        .iter()
-        .map(|(k, v)| (k.clone(), i64::from(*v)))
-        .collect();
-    match lower_assert_equals_expr(args, &players, &dsl_perms, &dsl_ints)? {
+fn trace_assertion_to_live_op(assertion: TraceAssertion) -> Option<LiveExecIrOp> {
+    match assertion {
         TraceAssertion::Life { player, expected } => Some(LiveExecIrOp::AssertLife {
             player: ExecSeat::parse(&player)?,
             expected,
@@ -8344,6 +8606,84 @@ fn lower_dsl_assert_equals_op(
         }),
         _ => None,
     }
+}
+
+struct DslEvalCtx {
+    players: Vec<String>,
+    perms: BTreeMap<String, (String, Option<String>)>,
+    ints: BTreeMap<String, i64>,
+}
+
+fn dsl_ctx_from_live(
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> DslEvalCtx {
+    let players = vec![
+        "playerA".to_owned(),
+        "playerB".to_owned(),
+        "playerC".to_owned(),
+        "playerD".to_owned(),
+    ];
+    let perms = perm_vars
+        .iter()
+        .map(|(var, (seat, card))| {
+            (
+                var.clone(),
+                (card.clone(), seat.and_then(seat_label).map(str::to_owned)),
+            )
+        })
+        .collect();
+    let ints = int_vars
+        .iter()
+        .map(|(k, v)| (k.clone(), i64::from(*v)))
+        .collect();
+    DslEvalCtx {
+        players,
+        perms,
+        ints,
+    }
+}
+
+fn lower_dsl_assert_equals_op(
+    args: &[String],
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<LiveExecIrOp> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    trace_assertion_to_live_op(lower_assert_equals_expr(
+        args,
+        &ctx.players,
+        &ctx.perms,
+        &ctx.ints,
+    )?)
+}
+
+fn lower_dsl_assert_true_op(
+    args: &[String],
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<LiveExecIrOp> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    trace_assertion_to_live_op(lower_assert_true_expr(
+        args,
+        &ctx.players,
+        &ctx.perms,
+        &ctx.ints,
+    )?)
+}
+
+fn lower_dsl_safe_run_code_ops(
+    stmt: &str,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<Vec<LiveExecIrOp>> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    let assertions = lower_safe_run_code_lambda(stmt, &ctx.players, &ctx.perms, &ctx.ints)?;
+    let mut ops = Vec::with_capacity(assertions.len());
+    for a in assertions {
+        ops.push(trace_assertion_to_live_op(a)?);
+    }
+    (!ops.is_empty()).then_some(ops)
 }
 
 fn parse_method_to_ir(
@@ -8504,6 +8844,7 @@ fn parse_method_to_ir(
             // Execute only a safe deterministic subset; reject arbitrary lambdas honestly.
             if let Some(safe_ops) =
                 parse_safe_run_code_lambda(no_this, &int_vars, &string_vars, &perm_vars)
+                    .or_else(|| lower_dsl_safe_run_code_ops(no_this, &perm_vars, &int_vars))
             {
                 ops.extend(safe_ops);
                 continue;
@@ -10383,6 +10724,9 @@ fn parse_method_to_ir(
                             },
                         });
                     }
+                } else if let Some(dsl_op) = lower_dsl_assert_true_op(&args, &perm_vars, &int_vars)
+                {
+                    ops.push(dsl_op);
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertTrue".to_owned());
                 }
@@ -10937,6 +11281,31 @@ fn find_perm_by_name(state: &GameState, player: PlayerId, name: &str) -> Option<
         .map(|p| p.object_id)
 }
 
+fn has_dies_exile_replacement(
+    state: &GameState,
+    dying_oid: ObjectId,
+    dying_name: &str,
+    dying_oracle: &str,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> bool {
+    if crate::synth_ir_bridge::has_self_dies_exile_replacement_ir(dying_name, "", dying_oracle) {
+        return true;
+    }
+    state.permanents.values().any(|p| {
+        if p.object_id == dying_oid {
+            return false;
+        }
+        let Some(sp) = lookup_card_hydrated(p.card_def_id.as_str(), hydration) else {
+            return false;
+        };
+        crate::synth_ir_bridge::has_broad_dies_exile_replacement_ir(
+            p.card_def_id.as_str(),
+            "",
+            &sp.oracle_text,
+        )
+    })
+}
+
 fn move_perm_to_zone(
     state: &mut GameState,
     oid: ObjectId,
@@ -11416,6 +11785,9 @@ pub fn execute_single_java_test_with_hydration(
     let mut auto_ai_ran = false;
     let mut ai_combat_ran = false;
     let mut lifo_stack: Vec<String> = Vec::new();
+    let mut split_second_on_stack: Option<(u32, String)> = None;
+    let mut spells_cast_this_turn: BTreeMap<(PlayerId, u32), u32> = BTreeMap::new();
+    let mut free_cast_used_turn: BTreeSet<(PlayerId, u32)> = BTreeSet::new();
     let has_scripted_ops = ops.iter().any(|op| {
         matches!(
             op,
@@ -11719,6 +12091,7 @@ pub fn execute_single_java_test_with_hydration(
                             apply_enters_with_counters(
                                 oid,
                                 &norm_or,
+                                false,
                                 &mut state,
                                 &mut obj_named_counters,
                                 &mut obj_keywords,
@@ -11736,6 +12109,7 @@ pub fn execute_single_java_test_with_hydration(
             }
             LiveExecIrOp::CastSpell {
                 turn,
+                phase,
                 player,
                 card_name,
                 target_player,
@@ -11867,10 +12241,70 @@ pub fn execute_single_java_test_with_hydration(
                 }
                 let opp =
                     eff_target_player.unwrap_or_else(|| default_opponent(&players, controller));
-                // Remove one copy from hand if present.
+                let cast_turn = (*turn).max(1);
+                let cast_phase_up = phase.to_ascii_uppercase();
+                let is_casters_turn = players.is_empty()
+                    || players
+                        .get(((cast_turn - 1) as usize) % players.len())
+                        .copied()
+                        == Some(controller);
+                let cast_mode_lo = card_name.to_ascii_lowercase();
+                let is_face_down_cast = cast_mode_lo.contains(" using morph")
+                    || cast_mode_lo.contains(" using disguise");
+                let is_flashback_cast = cast_mode_lo.contains(" using flashback");
+                let is_escape_cast = cast_mode_lo.contains(" using escape");
+                let is_gy_cast = is_flashback_cast || is_escape_cast;
+                let clean_card_name = strip_cast_mode_suffix(card_name).to_owned();
+                // CR 702.61a: While a spell with split second is on the stack, players can't cast spells.
+                if !spec.is_land()
+                    && let Some((ss_turn, ref ss_phase)) = split_second_on_stack
+                    && ss_turn == cast_turn
+                    && ss_phase == &cast_phase_up
+                {
+                    if first_mismatch.is_none() {
+                        first_mismatch = Some(LiveExecMismatch {
+                            test_id: test_id.to_owned(),
+                            kind: "splitSecond".to_owned(),
+                            expected: "cannot cast while split second is on stack".to_owned(),
+                            actual: format!("Cast {clean_card_name}"),
+                        });
+                    }
+                    continue;
+                }
+                // CR 101.2 / CR 601.2 / CR 708.2a / CR 202.3b: Static casting restrictions
+                // (face-down Morph/Disguise spells have mana value 0 on the stack).
+                let stack_mv = if is_face_down_cast {
+                    0
+                } else {
+                    spec.mana_value
+                };
+                if !spec.is_land()
+                    && let Some(block_reason) = static_cast_blocked_reason(
+                        controller,
+                        stack_mv,
+                        cast_turn,
+                        is_casters_turn,
+                        &spells_cast_this_turn,
+                        &state,
+                        hydration,
+                    )
+                {
+                    if first_mismatch.is_none() {
+                        first_mismatch = Some(LiveExecMismatch {
+                            test_id: test_id.to_owned(),
+                            kind: block_reason.to_owned(),
+                            expected: "casting restricted".to_owned(),
+                            actual: format!("Cast {clean_card_name}"),
+                        });
+                    }
+                    continue;
+                }
+                let (_, has_spells_from_top, _, has_perms_from_gy, has_free_once) =
+                    static_zone_cast_perms(controller, &state, hydration);
+                // Remove one copy from hand (or top of library / graveyard if permitted by static effect).
                 let hand_id = zone_key(ZoneKind::Hand, Some(controller));
                 let target_norm = strip_cast_mode_suffix(card_name).to_ascii_lowercase();
-                let from_hand = state.zones.get(&hand_id).and_then(|z| {
+                let mut from_hand = state.zones.get(&hand_id).and_then(|z| {
                     z.objects().iter().copied().find(|oid| {
                         obj_names
                             .get(oid)
@@ -11881,16 +12315,66 @@ pub fn execute_single_java_test_with_hydration(
                     && let Some(h) = state.zones.get_mut(&hand_id)
                 {
                     let _ = h.remove(oid);
+                } else if has_spells_from_top {
+                    let lib_id = zone_key(ZoneKind::Library, Some(controller));
+                    let top_match = state
+                        .zones
+                        .get(&lib_id)
+                        .and_then(|z| z.objects().last().copied())
+                        .filter(|oid| {
+                            obj_names
+                                .get(oid)
+                                .is_some_and(|nm| card_name_matches_filter(nm, &target_norm))
+                        });
+                    if let Some(oid) = top_match
+                        && let Some(lib) = state.zones.get_mut(&lib_id)
+                    {
+                        let _ = lib.remove(oid);
+                        from_hand = Some(oid);
+                    }
                 }
-
-                let cast_mode_lo = card_name.to_ascii_lowercase();
-                let is_flashback_cast = cast_mode_lo.contains(" using flashback");
-                let is_escape_cast = cast_mode_lo.contains(" using escape");
-                let is_gy_cast = is_flashback_cast || is_escape_cast;
-                let clean_card_name = strip_cast_mode_suffix(card_name).to_owned();
+                if from_hand.is_none()
+                    && has_perms_from_gy
+                    && is_casters_turn
+                    && !spec.is_instant_or_sorcery()
+                    && !spec.is_land()
+                {
+                    let gy_id = zone_key(ZoneKind::Graveyard, Some(controller));
+                    let gy_match = state.zones.get(&gy_id).and_then(|z| {
+                        z.objects().iter().copied().find(|oid| {
+                            obj_names
+                                .get(oid)
+                                .is_some_and(|nm| card_name_matches_filter(nm, &target_norm))
+                        })
+                    });
+                    if let Some(oid) = gy_match
+                        && let Some(gy) = state.zones.get_mut(&gy_id)
+                    {
+                        let _ = gy.remove(oid);
+                        from_hand = Some(oid);
+                    }
+                }
                 if !spec.is_land() {
                     lifo_stack.push(format!("Cast {clean_card_name}"));
+                    let cnt = spells_cast_this_turn
+                        .entry((controller, cast_turn))
+                        .or_insert(0);
+                    *cnt = cnt.saturating_add(1);
+                    let has_split_second = spec.keyword_names.contains("splitsecond")
+                        || spec
+                            .oracle_text
+                            .to_ascii_lowercase()
+                            .contains("split second");
+                    if has_split_second {
+                        split_second_on_stack = Some((cast_turn, cast_phase_up));
+                    } else if let Some((ss_turn, ref ss_phase)) = split_second_on_stack
+                        && (ss_turn != cast_turn || ss_phase != &cast_phase_up)
+                    {
+                        split_second_on_stack = None;
+                    }
                 }
+                let mut used_free_cast = false;
+                let mut spell_was_kicked = cast_mode_lo.contains(" using kicker");
                 if !is_flashback_cast
                     && !spec.is_land()
                     && !spec.oracle_text.to_ascii_lowercase().contains("convoke")
@@ -11906,15 +12390,102 @@ pub fn execute_single_java_test_with_hydration(
                             spell_cost_discount.get(&controller).copied().unwrap_or(0),
                         );
                     }
-                    let eff_cost = spec.mana_value.saturating_sub(discount);
-                    pay_spell_mana_pool_first(
-                        controller,
-                        eff_cost,
-                        spec.color_identity,
-                        &mut state,
-                        &mut mana_pool,
-                        hydration,
-                    );
+                    if has_free_once && is_casters_turn {
+                        let perm_name_match = choice_queue
+                            .get(&controller)
+                            .and_then(VecDeque::front)
+                            .is_some_and(|s| {
+                                let lo_c = s.trim().to_ascii_lowercase();
+                                !lo_c.contains("without paying")
+                                    && state.permanents.values().any(|p| {
+                                        p.controller == controller
+                                            && strip_card_tag(p.card_def_id.as_str())
+                                                .trim()
+                                                .to_ascii_lowercase()
+                                                == lo_c
+                                    })
+                            });
+                        if perm_name_match {
+                            let _ = choice_queue
+                                .get_mut(&controller)
+                                .and_then(VecDeque::pop_front);
+                        }
+                    }
+                    let free_choice = choice_queue
+                        .get(&controller)
+                        .and_then(VecDeque::front)
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("without paying"));
+                    if has_free_once
+                        && is_casters_turn
+                        && !free_cast_used_turn.contains(&(controller, cast_turn))
+                        && free_choice
+                    {
+                        let _ = choice_queue
+                            .get_mut(&controller)
+                            .and_then(VecDeque::pop_front);
+                        let _ = free_cast_used_turn.insert((controller, cast_turn));
+                        used_free_cast = true;
+                    }
+                    let eff_cost = if used_free_cast {
+                        0
+                    } else {
+                        spec.mana_value.saturating_sub(discount)
+                    };
+                    if eff_cost > 0 {
+                        pay_spell_mana_pool_first(
+                            controller,
+                            eff_cost,
+                            spec.color_identity,
+                            &mut state,
+                            &mut mana_pool,
+                            hydration,
+                        );
+                    }
+                }
+                if !spell_was_kicked && !spec.is_land() {
+                    let or_lo_k = spec.oracle_text.to_ascii_lowercase();
+                    if let Some(kicker_cost) = parse_kicker_mana_cost(&or_lo_k) {
+                        let choice_opt = choice_queue
+                            .get(&controller)
+                            .and_then(VecDeque::front)
+                            .map(|s| s.trim().to_ascii_lowercase());
+                        match choice_opt.as_deref() {
+                            Some("true" | "yes") => {
+                                let pool_m = mana_pool.get(&controller).copied().unwrap_or(0);
+                                let land_m: u32 = state
+                                    .permanents
+                                    .values()
+                                    .filter(|p| {
+                                        p.controller == controller
+                                            && p.tapped_state == TapState::Untapped
+                                    })
+                                    .map(|p| {
+                                        hydrated_mana_produced(p.card_def_id.as_str(), hydration)
+                                    })
+                                    .sum();
+                                if pool_m.saturating_add(land_m) >= kicker_cost.0 {
+                                    let _ = choice_queue
+                                        .get_mut(&controller)
+                                        .and_then(VecDeque::pop_front);
+                                    pay_spell_mana_pool_first(
+                                        controller,
+                                        kicker_cost.0,
+                                        kicker_cost.1,
+                                        &mut state,
+                                        &mut mana_pool,
+                                        hydration,
+                                    );
+                                    spell_was_kicked = true;
+                                }
+                            }
+                            Some("false" | "no") => {
+                                let _ = choice_queue
+                                    .get_mut(&controller)
+                                    .and_then(VecDeque::pop_front);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 let from_hand = if is_gy_cast {
                     let gy_id = zone_key(ZoneKind::Graveyard, Some(controller));
@@ -12017,6 +12588,11 @@ pub fn execute_single_java_test_with_hydration(
                             ops_executed,
                         );
                     }
+                    let before_spell_fp = crate::synth_ir_bridge::state_fingerprint(
+                        &state,
+                        &obj_keyword_names,
+                        &obj_ext_keywords,
+                    );
                     let _queued_amt = choice_amount_queue
                         .get_mut(&controller)
                         .and_then(VecDeque::pop_front);
@@ -12116,8 +12692,19 @@ pub fn execute_single_java_test_with_hydration(
                                     {
                                         ps.life = ps.life.saturating_sub(t.max(0));
                                     }
-                                    move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
-                                    if let Some((dc, dn, dor)) = dying_info {
+                                    let exile_instead =
+                                        dying_info.as_ref().is_some_and(|(_, dn, dor)| {
+                                            has_dies_exile_replacement(
+                                                &state, oid, dn, dor, hydration,
+                                            )
+                                        });
+                                    let dest = if exile_instead {
+                                        ZoneKind::Exile
+                                    } else {
+                                        ZoneKind::Graveyard
+                                    };
+                                    move_perm_to_zone(&mut state, oid, dest, None);
+                                    if !exile_instead && let Some((dc, dn, dor)) = dying_info {
                                         fire_dies_triggers(
                                             oid,
                                             dc,
@@ -12711,7 +13298,17 @@ pub fn execute_single_java_test_with_hydration(
                             .any(|e| matches!(e, IrExecutionEvent::Destroyed { .. }))
                         && let Some(oid) = target_perm
                     {
-                        move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                        let dname = obj_names.get(&oid).cloned().unwrap_or_default();
+                        let dor = lookup_card_hydrated(&dname, hydration)
+                            .map(|sp| sp.oracle_text.clone())
+                            .unwrap_or_default();
+                        let dest =
+                            if has_dies_exile_replacement(&state, oid, &dname, &dor, hydration) {
+                                ZoneKind::Exile
+                            } else {
+                                ZoneKind::Graveyard
+                            };
+                        move_perm_to_zone(&mut state, oid, dest, None);
                     }
                     if (norm_or.contains("to its owner's hand")
                         || (norm_or.contains("return target") && norm_or.contains("to your hand")))
@@ -12796,7 +13393,9 @@ pub fn execute_single_java_test_with_hydration(
                                 }
                             }
                         }
+                        ir_drew_cards = true;
                     } else if !ir_drew_cards && let Some(draw_n) = parse_draw_count(&norm_or) {
+                        ir_drew_cards = true;
                         let lib_id = zone_key(ZoneKind::Library, Some(controller));
                         for _ in 0..draw_n {
                             if let Some(drawn) =
@@ -12836,6 +13435,52 @@ pub fn execute_single_java_test_with_hydration(
                             hydration,
                         },
                     );
+                    if !ir_drew_cards
+                        && !ir_added_counters
+                        && crate::synth_ir_bridge::state_fingerprint(
+                            &state,
+                            &obj_keyword_names,
+                            &obj_ext_keywords,
+                        ) == before_spell_fp
+                    {
+                        let params = crate::synth_ir_bridge::SynthTargetParams {
+                            controller,
+                            opp,
+                            players: &players,
+                            source_oid: None,
+                            target_player: eff_target_player,
+                            target_perm,
+                            target_card: eff_target_card.as_deref(),
+                        };
+                        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            eot_pt_deltas: Some(&mut eot_pt_deltas),
+                        };
+                        let modal_applied = crate::synth_ir_bridge::execute_modal_ir_fallback(
+                            &clean_card_name,
+                            &spec.oracle_text,
+                            chosen_mode.as_deref(),
+                            &params,
+                            &mut sctx,
+                        );
+                        if modal_applied == 0 {
+                            let _ = crate::synth_ir_bridge::execute_spell_ir_fallback(
+                                &clean_card_name,
+                                "",
+                                "",
+                                &eff_oracle_text,
+                                &params,
+                                &mut sctx,
+                            );
+                        }
+                    }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
                     cleanup_detached_auras(&mut state, &mut aura_hosts);
@@ -13075,23 +13720,31 @@ pub fn execute_single_java_test_with_hydration(
                             let _ = flashback_granted.insert(gid);
                         }
                     }
-                    // CR 122.6: Permanent enters with N counters (`Enters with 2 +1/+1 counters.`).
+                    // CR 122.6 / CR 702.33d: Permanent enters with N counters (`Enters with 2 +1/+1 counters.`).
                     apply_enters_with_counters(
                         oid,
                         &norm_or,
+                        spell_was_kicked,
                         &mut state,
                         &mut obj_named_counters,
                         &mut obj_keywords,
                         &mut obj_keyword_names,
                     );
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
+                        let before_etb_fp = crate::synth_ir_bridge::state_fingerprint(
+                            &state,
+                            &obj_keyword_names,
+                            &obj_ext_keywords,
+                        );
                         let etb_txt = etb_clause_text(&norm_or);
                         let etb_scope = if etb_txt.is_empty() {
                             norm_or.as_str()
                         } else {
                             etb_txt.as_str()
                         };
+                        let mut etb_drew_cards = false;
                         if let Some(draw_n) = parse_draw_count(etb_scope) {
+                            etb_drew_cards = true;
                             let lib_id = zone_key(ZoneKind::Library, Some(controller));
                             for _ in 0..draw_n {
                                 if let Some(drawn) =
@@ -13294,7 +13947,18 @@ pub fn execute_single_java_test_with_hydration(
                         if etb_scope.contains("destroy target")
                             && let Some(toid) = etb_target
                         {
-                            move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
+                            let dname = obj_names.get(&toid).cloned().unwrap_or_default();
+                            let dor = lookup_card_hydrated(&dname, hydration)
+                                .map(|sp| sp.oracle_text.clone())
+                                .unwrap_or_default();
+                            let dest = if has_dies_exile_replacement(
+                                &state, toid, &dname, &dor, hydration,
+                            ) {
+                                ZoneKind::Exile
+                            } else {
+                                ZoneKind::Graveyard
+                            };
+                            move_perm_to_zone(&mut state, toid, dest, None);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                         } else if etb_scope.contains("exile target")
                             && let Some(toid) = etb_target
@@ -13336,6 +14000,99 @@ pub fn execute_single_java_test_with_hydration(
                             state.apply_sba(&actions);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                         }
+                        if !etb_drew_cards
+                            && crate::synth_ir_bridge::state_fingerprint(
+                                &state,
+                                &obj_keyword_names,
+                                &obj_ext_keywords,
+                            ) == before_etb_fp
+                        {
+                            let params = crate::synth_ir_bridge::SynthTargetParams {
+                                controller,
+                                opp,
+                                players: &players,
+                                source_oid: Some(oid),
+                                target_player: eff_target_player,
+                                target_perm: etb_target,
+                                target_card: eff_target_card.as_deref(),
+                            };
+                            let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                                next_oid: &mut next_oid,
+                                state: &mut state,
+                                obj_names: &mut obj_names,
+                                obj_owners: &mut obj_owners,
+                                obj_is_token: &mut obj_is_token,
+                                obj_keywords: &mut obj_keywords,
+                                obj_keyword_names: &mut obj_keyword_names,
+                                obj_ext_keywords: &mut obj_ext_keywords,
+                                eot_pt_deltas: Some(&mut eot_pt_deltas),
+                            };
+                            let _ = crate::synth_ir_bridge::execute_trigger_ir_fallback(
+                                etb_scope, &params, &mut sctx,
+                            );
+                            let actions = state.check_state_based_actions();
+                            state.apply_sba(&actions);
+                            cleanup_detached_auras(&mut state, &mut aura_hosts);
+                        }
+                    }
+                    // Static keyword grant lines (e.g. "Creatures you control have flying").
+                    {
+                        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            eot_pt_deltas: Some(&mut eot_pt_deltas),
+                        };
+                        let _ = crate::synth_ir_bridge::apply_static_keyword_grants_ir(
+                            oid,
+                            controller,
+                            &spec.oracle_text,
+                            &mut sctx,
+                        );
+                    }
+                    // CR 714.2: Saga chapter I (or current lore count) on ETB.
+                    if spec.subtypes.contains("SAGA") {
+                        let lore = state
+                            .permanents
+                            .get(&oid)
+                            .and_then(|p| p.counters.get(&CounterKind::Lore).copied())
+                            .unwrap_or(1)
+                            .min(u32::from(u8::MAX)) as u8;
+                        let params = crate::synth_ir_bridge::SynthTargetParams {
+                            controller,
+                            opp,
+                            players: &players,
+                            source_oid: Some(oid),
+                            target_player: eff_target_player,
+                            target_perm: None,
+                            target_card: eff_target_card.as_deref(),
+                        };
+                        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            eot_pt_deltas: Some(&mut eot_pt_deltas),
+                        };
+                        let _ = crate::synth_ir_bridge::execute_saga_chapter_ir(
+                            &clean_card_name,
+                            &spec.oracle_text,
+                            lore,
+                            &params,
+                            &mut sctx,
+                        );
+                        let actions = state.check_state_based_actions();
+                        state.apply_sba(&actions);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                     }
                     // Soulbond pairing on creature ETB (CR 702.95).
                     if spec.is_creature() {
@@ -13563,6 +14320,7 @@ pub fn execute_single_java_test_with_hydration(
                     apply_enters_with_counters(
                         oid,
                         &norm_land,
+                        false,
                         &mut state,
                         &mut obj_named_counters,
                         &mut obj_keywords,
@@ -13812,16 +14570,35 @@ pub fn execute_single_java_test_with_hydration(
                 }
             }
             LiveExecIrOp::CheckPlayableAbility {
+                turn,
+                phase,
                 player,
                 ability_text,
                 expected,
-                ..
             } => {
                 let pid = player.to_player_id();
+                let check_turn = (*turn).max(1);
+                let phase_up = phase.to_ascii_uppercase();
+                let is_main_phase = phase_up.is_empty()
+                    || phase_up.contains("PRECOMBAT_MAIN")
+                    || phase_up.contains("POSTCOMBAT_MAIN");
+                let is_players_turn = players.is_empty()
+                    || players
+                        .get(((check_turn - 1) as usize) % players.len())
+                        .copied()
+                        == Some(pid);
+                let (
+                    lands_from_top,
+                    spells_from_top,
+                    lands_from_gy,
+                    perms_from_gy,
+                    free_once_per_turn,
+                ) = static_zone_cast_perms(pid, &state, hydration);
                 if let Some(land_q) = ability_text.strip_prefix("Play ") {
                     let norm_l = land_q.trim().to_ascii_lowercase();
                     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
                     let gy_id = zone_key(ZoneKind::Graveyard, Some(pid));
+                    let lib_id = zone_key(ZoneKind::Library, Some(pid));
                     let is_matching_land = |oid: &ObjectId| {
                         obj_names.get(oid).is_some_and(|nm| {
                             card_name_matches_filter(nm, &norm_l)
@@ -13833,26 +14610,24 @@ pub fn execute_single_java_test_with_hydration(
                         .zones
                         .get(&hand_id)
                         .is_some_and(|z| z.objects().iter().any(is_matching_land));
+                    let in_top_lib_land = lands_from_top
+                        && state
+                            .zones
+                            .get(&lib_id)
+                            .and_then(|z| z.objects().last())
+                            .is_some_and(is_matching_land);
                     // CR 305.1: Allow playing lands from graveyard when controlled
-                    // permanent grants it (e.g. Crucible of Worlds).
-                    let can_play_lands_from_gy = state.permanents.values().any(|p| {
-                        p.controller == pid
-                            && lookup_card_hydrated(p.card_def_id.as_str(), hydration).is_some_and(
-                                |sp| {
-                                    sp.oracle_text
-                                        .to_ascii_lowercase()
-                                        .contains("you may play lands from your graveyard")
-                                },
-                            )
-                    });
-                    let in_gy_land = can_play_lands_from_gy
+                    // permanent grants it (e.g. Crucible of Worlds, Muldrotha).
+                    let in_gy_land = lands_from_gy
                         && state
                             .zones
                             .get(&gy_id)
                             .is_some_and(|z| z.objects().iter().any(is_matching_land));
-                    let cur_turn = u32::try_from(current_turn_num.max(1)).unwrap_or(1);
-                    let can_play_land = (in_hand_land || in_gy_land)
-                        && !lands_played_turn.contains(&(pid, cur_turn));
+                    // CR 305.1 / CR 305.2: Lands may only be played during a main phase of your turn.
+                    let can_play_land = is_main_phase
+                        && is_players_turn
+                        && (in_hand_land || in_gy_land || in_top_lib_land)
+                        && !lands_played_turn.contains(&(pid, check_turn));
                     ops_executed += 1;
                     assertions_checked += 1;
                     if can_play_land != *expected && first_mismatch.is_none() {
@@ -13909,6 +14684,11 @@ pub fn execute_single_java_test_with_hydration(
                 // Parse leading mana-pip cost for activated ability checks like "{3}, {T}: draw".
                 let leading_ab = parse_leading_ability_mana_cost(card_query);
                 let leading_ab_cost = leading_ab.map(|(c, _)| c);
+                let leading_ab_colors = leading_ab
+                    .map(|(_, cols)| cols)
+                    .unwrap_or(ColorIdentity::EMPTY);
+                let is_face_down_cast =
+                    query_lo.contains(" using morph") || query_lo.contains(" using disguise");
                 let Some(mv) = card_mana_value(base_query)
                     .or_else(|| lookup_card_hydrated(base_query, hydration).map(|s| s.mana_value))
                     .or(leading_ab_cost)
@@ -13950,12 +14730,28 @@ pub fn execute_single_java_test_with_hydration(
                             .get(oid)
                             .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                             && (flashback_granted.contains(oid)
+                                || (perms_from_gy
+                                    && is_players_turn
+                                    && lookup_card_hydrated(base_query, hydration).is_some_and(
+                                        |sp| !sp.is_instant_or_sorcery() && !sp.is_land(),
+                                    ))
                                 || lookup_card_hydrated(base_query, hydration).is_some_and(|sp| {
                                     let lo = sp.oracle_text.to_ascii_lowercase();
                                     lo.contains("flashback") || lo.contains("escape")
                                 }))
                     })
                 });
+                let lib_id = zone_key(ZoneKind::Library, Some(pid));
+                let in_top_lib_spell = spells_from_top
+                    && state
+                        .zones
+                        .get(&lib_id)
+                        .and_then(|z| z.objects().last())
+                        .is_some_and(|oid| {
+                            obj_names
+                                .get(oid)
+                                .is_some_and(|nm| card_name_matches_filter(nm, &norm))
+                        });
                 // CR 702.143 / CR 702.170: Foretold / plotted cards may be cast from exile.
                 let ex_id = zone_key(ZoneKind::Exile, None);
                 let in_exile_cast = (query_lo.contains(" using foretell")
@@ -13967,7 +14763,8 @@ pub fn execute_single_java_test_with_hydration(
                                 .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                         })
                     });
-                let in_castable_zone = in_hand || in_command || in_gy_flashback || in_exile_cast;
+                let in_castable_zone =
+                    in_hand || in_command || in_gy_flashback || in_top_lib_spell || in_exile_cast;
                 let untapped_mana: u32 = state
                     .permanents
                     .values()
@@ -14011,7 +14808,59 @@ pub fn execute_single_java_test_with_hydration(
                 } else {
                     0
                 };
-                let eff_mv = mv.saturating_sub(discount);
+                let free_perm_ready = free_once_per_turn
+                    && is_players_turn
+                    && (in_hand || in_top_lib_spell)
+                    && !free_cast_used_turn.contains(&(pid, check_turn));
+                let eff_mv = if free_perm_ready && leading_ab_cost.is_none() {
+                    0
+                } else if is_face_down_cast {
+                    3u32.saturating_sub(discount)
+                } else {
+                    mv.saturating_sub(discount)
+                };
+                let split_second_blocking = split_second_on_stack
+                    .as_ref()
+                    .is_some_and(|(ss_t, ss_p)| *ss_t == check_turn && ss_p == &phase_up);
+                let stack_mv = if is_face_down_cast { 0 } else { mv };
+                let static_blocked = leading_ab_cost.is_none()
+                    && (split_second_blocking
+                        || static_cast_blocked_reason(
+                            pid,
+                            stack_mv,
+                            check_turn,
+                            is_players_turn,
+                            &spells_cast_this_turn,
+                            &state,
+                            hydration,
+                        )
+                        .is_some());
+                let face_down_legal = !is_face_down_cast
+                    || lookup_card_hydrated(base_query, hydration).is_some_and(|sp| {
+                        let lo = sp.oracle_text.to_ascii_lowercase();
+                        lo.contains("morph")
+                            || lo.contains("megamorph")
+                            || lo.contains("disguise")
+                            || sp.keyword_names.contains("morph")
+                            || sp.keyword_names.contains("disguise")
+                    });
+                let query_sp_opt = if is_face_down_cast {
+                    None
+                } else {
+                    lookup_card_hydrated(base_query, hydration)
+                };
+                let perm_grants_flash =
+                    perm_grants_flash_for_spell(pid, query_sp_opt.as_deref(), &state, hydration);
+                let is_instant_speed = leading_ab_cost.is_some()
+                    || perm_grants_flash
+                    || query_sp_opt.as_deref().is_some_and(|sp| {
+                        let lo = sp.oracle_text.to_ascii_lowercase();
+                        sp.card_types.contains(&CardType::Instant)
+                            || sp.keyword_names.contains("flash")
+                            || lo.contains("as though it had flash")
+                    });
+                // CR 307.1 / CR 307.5: Sorcery-speed spells require a main phase of your turn.
+                let timing_ok = is_instant_speed || (is_main_phase && is_players_turn);
                 let ab_has_source = if leading_ab_cost.is_some() {
                     let lo_ab = card_query.to_ascii_lowercase();
                     let needs_tap = lo_ab.contains("{t}");
@@ -14044,7 +14893,34 @@ pub fn execute_single_java_test_with_hydration(
                 } else {
                     false
                 };
+                let can_supply_color = |req: Color| {
+                    let pool_has = state
+                        .players
+                        .get(&pid)
+                        .is_some_and(|ps| ps.mana_pool.amount(color_to_mana_unit(req)) > 0);
+                    let source_has = state.permanents.values().any(|p| {
+                        p.controller == pid
+                            && p.tapped_state == TapState::Untapped
+                            && source_can_produce_color(p, req, hydration)
+                    });
+                    pool_has || source_has
+                };
+                let ab_color_ok = if leading_ab_cost.is_some() && eff_mv > 0 {
+                    [
+                        Color::White,
+                        Color::Blue,
+                        Color::Black,
+                        Color::Red,
+                        Color::Green,
+                    ]
+                    .into_iter()
+                    .filter(|&c| leading_ab_colors.contains(c))
+                    .all(can_supply_color)
+                } else {
+                    true
+                };
                 let has_color_source = if leading_ab_cost.is_none()
+                    && !is_face_down_cast
                     && eff_mv > 0
                     && let Some(sp) = lookup_card_hydrated(base_query, hydration)
                     && !sp
@@ -14066,25 +14942,13 @@ pub fn execute_single_java_test_with_hydration(
                     .into_iter()
                     .filter(|&c| sp.color_identity.contains(c))
                     .collect();
-                    let can_supply = |req: Color| {
-                        let pool_has = state
-                            .players
-                            .get(&pid)
-                            .is_some_and(|ps| ps.mana_pool.amount(color_to_mana_unit(req)) > 0);
-                        let source_has = state.permanents.values().any(|p| {
-                            p.controller == pid
-                                && p.tapped_state == TapState::Untapped
-                                && source_can_produce_color(p, req, hydration)
-                        });
-                        pool_has || source_has
-                    };
                     if colors.len() == 1 {
-                        can_supply(colors[0])
+                        can_supply_color(colors[0])
                     } else if colors.len() >= 2
                         && !sp.oracle_text.contains(':')
                         && u32::try_from(colors.len()).unwrap_or(u32::MAX) <= mv
                     {
-                        colors.iter().copied().all(can_supply)
+                        colors.iter().copied().all(can_supply_color)
                     } else {
                         true
                     }
@@ -14092,9 +14956,14 @@ pub fn execute_single_java_test_with_hydration(
                     true
                 };
                 let actual = if leading_ab_cost.is_some() {
-                    ab_has_source && avail_mana >= eff_mv
+                    ab_has_source && avail_mana >= eff_mv && ab_color_ok
                 } else {
-                    in_castable_zone && avail_mana >= eff_mv && has_color_source
+                    in_castable_zone
+                        && face_down_legal
+                        && timing_ok
+                        && !static_blocked
+                        && avail_mana >= eff_mv
+                        && has_color_source
                 };
                 if actual != *expected && first_mismatch.is_none() {
                     first_mismatch = Some(LiveExecMismatch {
@@ -14647,6 +15516,7 @@ pub fn execute_single_java_test_with_hydration(
                 } else {
                     lifo_stack.clear();
                 }
+                split_second_on_stack = None;
             }
             LiveExecIrOp::CheckStackSize { player, expected } => {
                 assertions_checked += 1;
@@ -17856,6 +18726,50 @@ pub fn execute_single_java_test_with_hydration(
                     ops_executed += 1;
                     continue;
                 }
+                // Synthesized IR fallback for unmodeled activated abilities before classifying unsupported.
+                let synth_opp = players.iter().copied().find(|&p| p != pid).unwrap_or(pid);
+                let synth_target_perm = target_card.as_deref().and_then(|raw| {
+                    let clean = raw
+                        .split(':')
+                        .next()
+                        .unwrap_or(raw)
+                        .trim()
+                        .to_ascii_lowercase();
+                    find_perm_by_alias_or_name(&state, Some(synth_opp), &clean)
+                        .or_else(|| find_perm_by_alias_or_name(&state, Some(pid), &clean))
+                });
+                let synth_params = crate::synth_ir_bridge::SynthTargetParams {
+                    controller: pid,
+                    opp: synth_opp,
+                    players: &players,
+                    source_oid: None,
+                    target_player: target_player.map(ExecSeat::to_player_id),
+                    target_perm: synth_target_perm,
+                    target_card: target_card.as_deref(),
+                };
+                let mut synth_ctx = crate::synth_ir_bridge::SynthExecCtx {
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                    eot_pt_deltas: Some(&mut eot_pt_deltas),
+                };
+                if crate::synth_ir_bridge::execute_activated_ir_fallback(
+                    ability_text,
+                    &synth_params,
+                    &mut synth_ctx,
+                ) > 0
+                {
+                    let actions = state.check_state_based_actions();
+                    state.apply_sba(&actions);
+                    cleanup_detached_auras(&mut state, &mut aura_hosts);
+                    ops_executed += 1;
+                    continue;
+                }
                 // Arbitrary card-specific abilities honestly classify as UNSUPPORTED_CALL.
                 return unsupported_result(
                     file_label,
@@ -19690,8 +20604,9 @@ pub fn execute_java_sources_with_hydration(
     let mut digest_bytes = Vec::new();
 
     'outer: for (label, src) in sources {
-        let class_consts = extract_class_string_consts(src);
-        let cases = split_junit_test_methods(label, src);
+        let inlined_src = inline_private_helpers(src);
+        let class_consts = extract_class_string_consts(&inlined_src);
+        let cases = split_junit_test_methods(label, &inlined_src);
         for case in cases {
             if let Some(max) = limit
                 && tests_executed >= max
