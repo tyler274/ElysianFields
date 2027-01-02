@@ -22,7 +22,7 @@
 //!    on every eliminated seat with non-concede `LossReason`, verifies `"Victory: ..."` and
 //!    `"Last Player Standing"` on the winner, then clicks `ReturnToMenu`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -229,36 +229,6 @@ fn verify_non_final_eliminated_banner(app: &mut App, seat_idx: usize, seat_label
         !texts.iter().any(|t| t.contains("Victory:")),
         "{seat_label}: falsely displayed Victory while match is ongoing: {texts:?}"
     );
-}
-
-fn assert_cross_seat_life_consistency(apps: &[App], seats: &[(&str, &str); 4]) {
-    let mut local_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(table) = s.gui.table.as_ref() {
-            local_lives.insert(i as u8, table.local_player.life);
-        }
-    }
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(table) = s.gui.table.as_ref() {
-            for opp in &table.opponents {
-                if let Some(&auth_life) = local_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth_life,
-                        "{}: opponent seat {} life mismatch (hud={} vs local={auth_life})",
-                        seats[i].0, opp.seat, opp.life
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn exercise_rule0_lobby_sync(
@@ -996,7 +966,13 @@ fn four_agent_strict_gui_rule0_controls_replay_and_genuine_lethal_victory() {
 
         metrics.total_life_lost = metrics.total_life_lost.max(total_life_lost(&apps[0]));
         if tick % 250 == 0 {
-            assert_cross_seat_life_consistency(&apps, &seats);
+            let seat_names = seats.map(|s| s.0);
+            crate::assert_cross_seat_hud_life_consistency(
+                &mut apps,
+                &seat_names,
+                start,
+                MAX_TOTAL_WALL,
+            );
         }
 
         if any_acted {

@@ -153,11 +153,12 @@ fn pump_until_all(
 }
 
 fn assert_spectator_redaction_and_sync(
-    players: &[App],
+    players: &mut [App],
     spectator: &App,
     labels: &[&str; 4],
     metrics: &mut SpectatorMetrics,
     check_turn_match: bool,
+    start: Instant,
 ) {
     let spec_res = spectator.world().resource::<ArenaGuiSessionResource>();
     let Some(spec_redacted) = spec_res.last_snapshot.as_ref() else {
@@ -238,23 +239,7 @@ fn assert_spectator_redaction_and_sync(
         }
     }
 
-    for (i, p) in players.iter().enumerate() {
-        let pres = p.world().resource::<ArenaGuiSessionResource>();
-        if pres.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = pres.gui.table.as_ref() {
-            for opp in &t.opponents {
-                if let Some(&auth_life) = player_lives.get(&seat_id(opp.seat).0) {
-                    assert_eq!(
-                        opp.life, auth_life,
-                        "{}: opp seat {} life mismatch",
-                        labels[i], opp.seat
-                    );
-                }
-            }
-        }
-    }
+    crate::assert_cross_seat_hud_life_consistency(players, labels, start, MAX_TOTAL_WALL);
 
     metrics.redaction_checks += 1;
 }
@@ -795,7 +780,14 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
     );
 
     // Initial post-keep redaction check.
-    assert_spectator_redaction_and_sync(&players, &spectator, &labels, &mut metrics, true);
+    assert_spectator_redaction_and_sync(
+        &mut players,
+        &spectator,
+        &labels,
+        &mut metrics,
+        true,
+        start,
+    );
 
     let mut attempted_by_seat: [BTreeSet<(u32, String, u64)>; 4] = Default::default();
     let mut idle_ticks = 0_usize;
@@ -842,11 +834,12 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
                 .collect();
             if turns.len() == 1 {
                 assert_spectator_redaction_and_sync(
-                    &players,
+                    &mut players,
                     &spectator,
                     &labels,
                     &mut metrics,
                     true,
+                    start,
                 );
             }
         }
@@ -901,7 +894,14 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
             p_ok && s_ok
         },
     );
-    assert_spectator_redaction_and_sync(&players, &spectator, &labels, &mut metrics, true);
+    assert_spectator_redaction_and_sync(
+        &mut players,
+        &spectator,
+        &labels,
+        &mut metrics,
+        true,
+        start,
+    );
 
     // === Flow 4: Spectator Mid-Match Disconnect & Reconnect (Zero Player Disruption) ===
     drop(spectator);
@@ -1032,7 +1032,14 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
         },
     );
 
-    assert_spectator_redaction_and_sync(&players, &spectator_reconn, &labels, &mut metrics, true);
+    assert_spectator_redaction_and_sync(
+        &mut players,
+        &spectator_reconn,
+        &labels,
+        &mut metrics,
+        true,
+        start,
+    );
     metrics.spectator_reconnect_ok = true;
 
     for (i, p) in players.iter_mut().enumerate() {
