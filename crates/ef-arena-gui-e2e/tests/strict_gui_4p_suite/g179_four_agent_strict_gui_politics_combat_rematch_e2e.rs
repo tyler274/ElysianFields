@@ -20,7 +20,7 @@
 //!    `LiveTabletop`), verify zero stale Match 1 deals/truce/goad/crown/ante leak into
 //!    Match 2, and confirm a fresh Match 2 Deal #1 relays cleanly over TCP.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -260,52 +260,6 @@ fn assert_politics_state_reset(app: &App, label: &str) {
         pol.pending_outbound.is_empty(),
         "{label}: stale pending_outbound leaked into Match 2"
     );
-}
-
-fn assert_cross_seat_hud_life_consistency(apps: &[App], seat_labels: &[(&str, &str); 4]) {
-    let mut local_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let table = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .table
-            .as_ref()
-            .expect("table present on LiveTabletop");
-        assert_eq!(
-            table.local_player.seat, i as u8,
-            "{}: mismatched local seat index",
-            seat_labels[i].0
-        );
-        local_lives.insert(table.local_player.seat, table.local_player.life);
-    }
-    let expected_sum: i32 = local_lives.values().sum();
-    for (i, app) in apps.iter().enumerate() {
-        let table = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .table
-            .as_ref()
-            .expect("table present on LiveTabletop");
-        let mut seen_sum = table.local_player.life;
-        for opp in &table.opponents {
-            let auth_life = *local_lives
-                .get(&opp.seat)
-                .expect("opponent seat present in local_lives");
-            assert_eq!(
-                opp.life, auth_life,
-                "{}: opponent seat {} life mismatch (hud={} vs local={auth_life})",
-                seat_labels[i].0, opp.seat, opp.life
-            );
-            seen_sum += opp.life;
-        }
-        assert_eq!(
-            seen_sum, expected_sum,
-            "{}: total table life sum mismatch ({seen_sum} vs {expected_sum})",
-            seat_labels[i].0
-        );
-    }
 }
 
 fn run_match1_politics(
@@ -888,7 +842,8 @@ fn four_agent_strict_gui_politics_combat_stack_and_tcp_rematch_reset() {
             app.update();
         }
     }
-    assert_cross_seat_hud_life_consistency(&apps, &seats);
+    let seat_names = seats.map(|s| s.0);
+    crate::assert_cross_seat_hud_life_consistency(&mut apps, &seat_names, start, MAX_TOTAL_WALL);
 
     // Finish Match 1 cleanly through GUI Concede buttons if natural GameOver wasn't reached yet.
     let mut non_final_reason_verified = false;

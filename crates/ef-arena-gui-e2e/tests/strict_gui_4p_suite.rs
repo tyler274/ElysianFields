@@ -7,7 +7,13 @@
 //! while capping simultaneous heavy multi-App pods via `acquire_suite_permit`
 //! to prevent 4-vCPU runner thread/TCP starvation.
 
+use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use bevy::app::App;
+use ef_arena_bevy_gui::ArenaGuiSessionResource;
+use ef_arena_gui_state::ArenaScreen;
 
 const MAX_CONCURRENT_SUITES: usize = 2;
 
@@ -49,6 +55,97 @@ pub(crate) fn acquire_suite_permit() -> SuitePermit {
     }
     *active += 1;
     SuitePermit
+}
+
+fn cross_seat_hud_life_mismatch(apps: &[App], labels: &[&str]) -> Option<String> {
+    let mut auth_lives: BTreeMap<u8, i32> = BTreeMap::new();
+    let mut seen_opp_lives: BTreeMap<u8, (i32, &str)> = BTreeMap::new();
+    let mut live_count = 0usize;
+    for (i, app) in apps.iter().enumerate() {
+        let s = app.world().resource::<ArenaGuiSessionResource>();
+        if s.gui.screen != ArenaScreen::LiveTabletop {
+            continue;
+        }
+        let Some(t) = s.gui.table.as_ref() else {
+            continue;
+        };
+        if t.local_player.seat != i as u8 {
+            return Some(format!(
+                "{}: mismatched local seat index (got {}, expected {i})",
+                labels[i], t.local_player.seat
+            ));
+        }
+        auth_lives.insert(t.local_player.seat, t.local_player.life);
+        live_count += 1;
+    }
+    let expected_sum: i32 = auth_lives.values().sum();
+    for (i, app) in apps.iter().enumerate() {
+        let s = app.world().resource::<ArenaGuiSessionResource>();
+        if s.gui.screen != ArenaScreen::LiveTabletop {
+            continue;
+        }
+        let Some(t) = s.gui.table.as_ref() else {
+            continue;
+        };
+        let mut seen_sum = t.local_player.life;
+        for opp in &t.opponents {
+            if let Some(&auth) = auth_lives.get(&opp.seat) {
+                if opp.life != auth {
+                    return Some(format!(
+                        "{}: opp seat {} life mismatch (hud={} vs local={auth})",
+                        labels[i], opp.seat, opp.life
+                    ));
+                }
+            } else if let Some(&(prev_life, prev_label)) = seen_opp_lives.get(&opp.seat) {
+                if opp.life != prev_life {
+                    return Some(format!(
+                        "seats disagree on opp seat {} life ({prev_label}={prev_life} vs {}={})",
+                        opp.seat, labels[i], opp.life
+                    ));
+                }
+            } else {
+                seen_opp_lives.insert(opp.seat, (opp.life, labels[i]));
+            }
+            seen_sum += opp.life;
+        }
+        if live_count == apps.len() && seen_opp_lives.is_empty() && seen_sum != expected_sum {
+            return Some(format!(
+                "{}: total table life sum mismatch ({seen_sum} vs {expected_sum})",
+                labels[i]
+            ));
+        }
+    }
+    None
+}
+
+pub(crate) fn assert_cross_seat_hud_life_consistency(
+    apps: &mut [App],
+    labels: &[&str],
+    start: Instant,
+    max_wall: Duration,
+) {
+    let Some(mut last_mismatch) = cross_seat_hud_life_mismatch(apps, labels) else {
+        return;
+    };
+    // Bounded TCP snapshot convergence window to absorb 1-frame delivery skew.
+    for tick in 0..200_usize {
+        if start.elapsed() >= max_wall {
+            break;
+        }
+        for app in apps.iter_mut() {
+            app.update();
+        }
+        match cross_seat_hud_life_mismatch(apps, labels) {
+            None => return,
+            Some(msg) => last_mismatch = msg,
+        }
+        if tick % 8 == 7 {
+            std::thread::sleep(Duration::from_millis(1));
+        } else {
+            std::thread::yield_now();
+        }
+    }
+    panic!("{last_mismatch}");
 }
 
 #[path = "strict_gui_4p_suite/g158_strict_gui_4p_agent_sim_e2e.rs"]

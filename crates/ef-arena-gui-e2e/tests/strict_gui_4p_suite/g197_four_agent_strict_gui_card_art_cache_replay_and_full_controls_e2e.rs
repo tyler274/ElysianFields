@@ -24,7 +24,7 @@
 //!    state across all 4 seats with `hidden_info_redacted == true`, closes with `Escape`,
 //!    exits via `Concede` -> `"Eliminated - Match Ongoing"` -> `ReturnToMenu` -> `MainMenu`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -352,36 +352,6 @@ fn exercise_deckbuilder_import_export_roundtrip(host: &mut App, metrics: &mut Ar
             .screen,
         ArenaScreen::MainMenu
     );
-}
-
-fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 4]) {
-    let mut auth_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            auth_lives.insert(i as u8, t.local_player.life);
-        }
-    }
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            for opp in &t.opponents {
-                if let Some(&auth) = auth_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth,
-                        "{}: opp seat {} life mismatch (hud={} vs local={auth})",
-                        labels[i], opp.seat, opp.life
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn assert_replay_determinism_all_4(apps: &[App], label: &str, metrics: &mut ArtReplayMetrics) {
@@ -793,7 +763,12 @@ fn four_agent_strict_gui_card_art_cache_replay_and_full_controls() {
                 })
                 .collect();
             if turns.len() == 1 {
-                assert_cross_seat_hud_life_consistency(&apps, &labels);
+                crate::assert_cross_seat_hud_life_consistency(
+                    &mut apps,
+                    &labels,
+                    start,
+                    MAX_TOTAL_WALL,
+                );
             }
         }
         if any_acted {

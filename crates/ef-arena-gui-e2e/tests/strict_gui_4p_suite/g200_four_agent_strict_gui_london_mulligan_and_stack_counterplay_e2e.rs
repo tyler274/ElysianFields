@@ -23,7 +23,7 @@
 //!    text, finite transforms, zero dead clicks, zero softlocks, ongoing elimination summary,
 //!    and `ReturnToMenu` -> `MainMenu`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -181,36 +181,6 @@ fn wait_for_mulligan_count(
             && m.hand.iter().map(|c| c.object_id).collect::<Vec<_>>() != prev_hand
     });
     apps[seat_idx].update();
-}
-
-fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 4]) {
-    let mut auth_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            auth_lives.insert(i as u8, t.local_player.life);
-        }
-    }
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            for opp in &t.opponents {
-                if let Some(&auth) = auth_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth,
-                        "{}: opp seat {} life mismatch (hud={} vs local={auth})",
-                        labels[i], opp.seat, opp.life
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn step_seat_stack_play(
@@ -829,7 +799,12 @@ fn four_agent_strict_gui_london_mulligan_and_stack_counterplay() {
                 })
                 .collect();
             if turns.len() == 1 {
-                assert_cross_seat_hud_life_consistency(&apps, &labels);
+                crate::assert_cross_seat_hud_life_consistency(
+                    &mut apps,
+                    &labels,
+                    start,
+                    MAX_TOTAL_WALL,
+                );
             }
         }
         if any_acted {
