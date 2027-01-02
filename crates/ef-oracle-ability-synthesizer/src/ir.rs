@@ -128,6 +128,19 @@ pub enum KeywordAbility {
     Shadow,
     Horsemanship,
     Phasing,
+    // Wave 2 high-ROI keywords
+    Entwine(String),
+    Megamorph(String),
+    Ascend,
+    DoctorsCompanion,
+    Soulshift(u32),
+    Improvise,
+    Fuse,
+    Prototype(String),
+    StartYourEngines,
+    Fabricate(u32),
+    Rampage(u32),
+    Modular(String),
 }
 
 impl KeywordAbility {
@@ -190,6 +203,18 @@ impl KeywordAbility {
             Self::Shadow => "shadow",
             Self::Horsemanship => "horsemanship",
             Self::Phasing => "phasing",
+            Self::Entwine(_) => "entwine",
+            Self::Megamorph(_) => "megamorph",
+            Self::Ascend => "ascend",
+            Self::DoctorsCompanion => "doctors_companion",
+            Self::Soulshift(_) => "soulshift",
+            Self::Improvise => "improvise",
+            Self::Fuse => "fuse",
+            Self::Prototype(_) => "prototype",
+            Self::StartYourEngines => "start_your_engines",
+            Self::Fabricate(_) => "fabricate",
+            Self::Rampage(_) => "rampage",
+            Self::Modular(_) => "modular",
         }
     }
 
@@ -204,6 +229,9 @@ impl KeywordAbility {
                 | Self::Unearth(_)
                 | Self::Cycling(_)
                 | Self::Buyback(_)
+                | Self::Entwine(_)
+                | Self::Megamorph(_)
+                | Self::Prototype(_)
         )
     }
 }
@@ -222,6 +250,20 @@ pub enum TriggerEvent {
     Landfall,
     DrawCard,
     LeavesBattlefield,
+    Blocks,
+    BecomesBlocked,
+    BecomesTapped,
+    BecomesUntapped,
+    GainsLife,
+    LosesLife,
+    DiscardsCard,
+    SacrificesPermanent,
+    CounterPlaced,
+    SpellTargeted,
+    BeginningOfCombat,
+    BeginningOfDrawStep,
+    EntersGraveyardFromAnywhere,
+    LeavesGraveyard,
     Custom(String),
 }
 
@@ -240,6 +282,20 @@ impl TriggerEvent {
             Self::Landfall => "trigger_landfall",
             Self::DrawCard => "trigger_draw_card",
             Self::LeavesBattlefield => "trigger_ltb",
+            Self::Blocks => "trigger_blocks",
+            Self::BecomesBlocked => "trigger_becomes_blocked",
+            Self::BecomesTapped => "trigger_becomes_tapped",
+            Self::BecomesUntapped => "trigger_becomes_untapped",
+            Self::GainsLife => "trigger_gains_life",
+            Self::LosesLife => "trigger_loses_life",
+            Self::DiscardsCard => "trigger_discards_card",
+            Self::SacrificesPermanent => "trigger_sacrifices",
+            Self::CounterPlaced => "trigger_counter_placed",
+            Self::SpellTargeted => "trigger_spell_targeted",
+            Self::BeginningOfCombat => "trigger_beginning_of_combat",
+            Self::BeginningOfDrawStep => "trigger_beginning_of_draw_step",
+            Self::EntersGraveyardFromAnywhere => "trigger_enters_gy_anywhere",
+            Self::LeavesGraveyard => "trigger_leaves_gy",
             Self::Custom(_) => "trigger_custom",
         }
     }
@@ -278,11 +334,18 @@ pub enum CostAtom {
     Tap,
     Untap,
     Sacrifice(String),
+    SacrificeSelf,
     Discard(u32),
     PayLife(u32),
     Loyalty(i32),
     ExileFromGraveyard(u32),
+    ExileSelf,
+    ExileFromHand(u32),
+    BounceSelf,
     RemoveCounter(String),
+    RemoveAnyCounter(u32),
+    TapUntappedCreature(u32),
+    MillSelf(u32),
     Custom(String),
 }
 
@@ -346,6 +409,99 @@ pub struct SagaChapterClause {
     pub effects: Vec<AtomicEffect>,
     /// Raw chapter effect text.
     pub raw_text: String,
+}
+
+/// Restriction category for continuous static rules (CR 613 / CR 101.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StaticRestrictionKind {
+    CantAttack,
+    CantBlock,
+    CantBeBlocked,
+    CantBeCountered,
+    CantGainLife,
+    CantCast,
+    CantLoseGame,
+    CantWinGame,
+    CantSearchLibraries,
+    CantActivateAbilities,
+    DoesntUntap,
+    MustAttackIfAble,
+    MustBlockIfAble,
+    Other,
+}
+
+/// Structured CR 613 continuous static effect or restriction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StaticEffectIr {
+    /// CR 613.1a Layer 1: copy or clone static replacement/effect.
+    CopyOrClone { subject: String, target: String },
+    /// CR 613.1d Layer 4: card type or subtype change.
+    TypeChange {
+        subject: String,
+        types: String,
+        additive: bool,
+    },
+    /// CR 613.1e Layer 5: color change.
+    ColorChange {
+        subject: String,
+        colors: String,
+        additive: bool,
+    },
+    /// CR 613.1f Layer 6: static ability grant.
+    AbilityGrant { subject: String, ability: String },
+    /// CR 613.1f Layer 6: static ability removal.
+    AbilityRemoval { subject: String, ability: String },
+    /// CR 613.4a Layer 7a: characteristic-defining power/toughness.
+    CharacteristicPt { subject: String, expression: String },
+    /// CR 613.4b Layer 7b: set base power and toughness.
+    SetPt {
+        subject: String,
+        power: i32,
+        toughness: i32,
+    },
+    /// CR 613.4c Layer 7c: modify power and toughness.
+    ModifyPt {
+        subject: String,
+        power_delta: i32,
+        toughness_delta: i32,
+        excludes_self: bool,
+    },
+    /// CR 613.4d Layer 7d: switch power and toughness.
+    SwitchPt { subject: String },
+    /// Static gameplay prohibition or requirement.
+    Restriction {
+        kind: StaticRestrictionKind,
+        detail: String,
+    },
+    /// Static casting or activation cost increase/reduction.
+    CostModification {
+        is_tax: bool,
+        amount: String,
+        subject: String,
+        is_activation: bool,
+    },
+}
+
+impl StaticEffectIr {
+    /// Canonical lowercase telemetry key.
+    #[must_use]
+    pub const fn metric_key(&self) -> &'static str {
+        match self {
+            Self::CopyOrClone { .. } => "static_layer1_copy",
+            Self::TypeChange { .. } => "static_layer4_type",
+            Self::ColorChange { .. } => "static_layer5_color",
+            Self::AbilityGrant { .. } => "static_layer6_grant",
+            Self::AbilityRemoval { .. } => "static_layer6_remove",
+            Self::CharacteristicPt { .. } => "static_layer7a_cda",
+            Self::SetPt { .. } => "static_layer7b_set_pt",
+            Self::ModifyPt { .. } => "static_layer7c_modify_pt",
+            Self::SwitchPt { .. } => "static_layer7d_switch_pt",
+            Self::Restriction { .. } => "static_restriction",
+            Self::CostModification { .. } => "static_cost_mod",
+        }
+    }
 }
 
 /// Parsed replacement or entry modification effect (CR 614).
@@ -505,6 +661,74 @@ pub enum AtomicEffect {
         count: u32,
         target: String,
     },
+    GainControl {
+        target: String,
+        until_end_of_turn: bool,
+    },
+    CopyObject {
+        target: String,
+        is_spell: bool,
+    },
+    Fight {
+        subject: String,
+        target: String,
+    },
+    DamagePrevent {
+        amount: EffectAmount,
+        target: String,
+    },
+    RemoveCounters {
+        count: EffectAmount,
+        counter_type: String,
+        target: String,
+    },
+    Proliferate,
+    Populate,
+    Transform {
+        target: String,
+    },
+    Attach {
+        attachment: String,
+        target: String,
+    },
+    FlickerExileReturn {
+        target: String,
+        delayed_end_step: bool,
+    },
+    PlayFromExile {
+        filter: String,
+        duration: String,
+    },
+    SetBasePt {
+        target: String,
+        power: i32,
+        toughness: i32,
+    },
+    PhaseOut {
+        target: String,
+    },
+    Goad {
+        target: String,
+    },
+    Investigate {
+        count: EffectAmount,
+    },
+    CreatePredefinedToken {
+        count: EffectAmount,
+        kind: PredefinedTokenKind,
+    },
+    MoveZone {
+        target: String,
+        from: String,
+        to: String,
+    },
+    ChooseColor,
+    ChooseCreatureType,
+    Conditional {
+        condition: String,
+        then_effects: Vec<AtomicEffect>,
+        else_effects: Vec<AtomicEffect>,
+    },
 }
 
 impl AtomicEffect {
@@ -540,6 +764,26 @@ impl AtomicEffect {
             Self::SacrificePermanent { .. } => "effect_sacrifice_permanent",
             Self::GrantAbility { .. } => "effect_grant_ability",
             Self::LookAtTopLibrary { .. } => "effect_look_top_library",
+            Self::GainControl { .. } => "effect_gain_control",
+            Self::CopyObject { .. } => "effect_copy_object",
+            Self::Fight { .. } => "effect_fight",
+            Self::DamagePrevent { .. } => "effect_damage_prevent",
+            Self::RemoveCounters { .. } => "effect_remove_counters",
+            Self::Proliferate => "effect_proliferate",
+            Self::Populate => "effect_populate",
+            Self::Transform { .. } => "effect_transform",
+            Self::Attach { .. } => "effect_attach",
+            Self::FlickerExileReturn { .. } => "effect_flicker",
+            Self::PlayFromExile { .. } => "effect_play_from_exile",
+            Self::SetBasePt { .. } => "effect_set_base_pt",
+            Self::PhaseOut { .. } => "effect_phase_out",
+            Self::Goad { .. } => "effect_goad",
+            Self::Investigate { .. } => "effect_investigate",
+            Self::CreatePredefinedToken { .. } => "effect_create_predefined_token",
+            Self::MoveZone { .. } => "effect_move_zone",
+            Self::ChooseColor => "effect_choose_color",
+            Self::ChooseCreatureType => "effect_choose_creature_type",
+            Self::Conditional { .. } => "effect_conditional",
         }
     }
 }
@@ -577,6 +821,9 @@ pub struct CompiledAbilityIr {
     pub saga_chapters: Vec<SagaChapterClause>,
     /// Parsed replacement and entry-modification effects.
     pub replacements: Vec<ReplacementEffectIr>,
+    /// Parsed continuous static effects and restrictions (CR 613).
+    #[serde(default)]
+    pub static_effects: Vec<StaticEffectIr>,
     /// Top-level spell/static atomic effects.
     pub spell_effects: Vec<AtomicEffect>,
     /// Normalized clauses that did not match a structured pattern.

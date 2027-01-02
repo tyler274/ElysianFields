@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ai_runner;
 pub mod commander_parity;
 pub mod conformance_ledger;
 pub mod diff;
@@ -17,6 +18,11 @@ pub mod staple_card_specs;
 pub mod synth_ir_bridge;
 pub mod xmage_dsl;
 
+pub use ai_runner::{
+    AiCorpusParityReport, AiFileParitySummary, AiRunnerConfig, AiTestCaseResult, AiTestOutcome,
+    keywords_from_overlay, render_ai_parity_markdown, run_ai_corpus_dir, run_ai_java_sources,
+    run_single_ai_test, seat_from_java_player,
+};
 pub use commander_parity::{
     AutoPassScenarioResult, CARD_FORGE_4P_DIVERGENT_TAX_LOG, CARD_FORGE_4P_TAX_REDIRECT_LOG,
     CommanderOracleParityReport, CommanderTaxCaseResult, CommanderTaxParityReport,

@@ -122,7 +122,7 @@ impl CardLayout {
     pub fn from_mtgjson_layout(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "normal" => Some(Self::Normal),
-            "split" => Some(Self::Split),
+            "split" | "aftermath" => Some(Self::Split),
             "fuse" => Some(Self::Fuse),
             "flip" => Some(Self::Flip),
             "transform" | "transform_dfc" => Some(Self::TransformDfc),

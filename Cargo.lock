@@ -6408,6 +6408,7 @@ dependencies = [
 name = "ef-xmage-log-oracle"
 version = "0.1.0"
 dependencies = [
+ "ef-mtg-bot-ai",
  "ef-mtg-corpus",
  "ef-mtg-oracle",
  "ef-mtg-rules",

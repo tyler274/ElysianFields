@@ -19,8 +19,9 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use ef_mtg_corpus::fnv1a_64;
 use ef_mtg_oracle::{
@@ -58,8 +59,9 @@ use crate::staple_card_specs::staple_card_specs_ext::HYDRATED_EXT_CARDS;
 use crate::staple_card_specs::{HYDRATED_CORPUS_CARDS, HydratedCardSpec};
 use crate::xmage_dsl::{
     MAX_FOR_LOOP_ITERS, expand_bounded_for_loops as dsl_expand_bounded_for_loops,
-    inline_private_helpers, lower_assert_equals_expr, lower_assert_true_expr,
-    lower_safe_run_code_lambda, parse_int_const_decl, parse_permanent_lookup_decl,
+    inline_private_helpers, lower_assert_equals_expr, lower_assert_false_expr,
+    lower_assert_true_expr, lower_safe_run_code_lambda, parse_int_const_decl,
+    parse_permanent_lookup_decl, parse_string_const_decl,
 };
 
 /// Honest three-way classification outcome for live batch execution.
@@ -1925,6 +1927,7 @@ struct ResolvedCardSpec {
     color_identity: ColorIdentity,
     enters_tapped: bool,
     is_legendary: bool,
+    starting_loyalty: u32,
 }
 
 impl ResolvedCardSpec {
@@ -2253,6 +2256,7 @@ fn spec_from_blueprint(bp: &CardBlueprint) -> ResolvedCardSpec {
             .supertypes
             .iter()
             .any(|s| format!("{s:?}") == "Legendary"),
+        starting_loyalty: parse_starting_loyalty(&bp.oracle_text),
     }
 }
 
@@ -2360,6 +2364,7 @@ fn spec_from_staple(s: &StapleCardSpec) -> ResolvedCardSpec {
         color_identity,
         enters_tapped: false,
         is_legendary: false,
+        starting_loyalty: parse_starting_loyalty(s.oracle_text),
     }
 }
 
@@ -2487,6 +2492,7 @@ fn spec_from_hydrated(h: &HydratedCardSpec) -> ResolvedCardSpec {
         color_identity,
         enters_tapped: is_unconditional_etb_tapped(is_land, h.oracle_text),
         is_legendary: false,
+        starting_loyalty: parse_starting_loyalty(h.oracle_text),
     }
 }
 
@@ -2574,6 +2580,9 @@ fn merge_resolved_backfill(existing: &mut ResolvedCardSpec, fallback: ResolvedCa
     }
     if existing.mana_value == 0 && fallback.mana_value > 0 {
         existing.mana_value = fallback.mana_value;
+    }
+    if existing.starting_loyalty == 0 && fallback.starting_loyalty > 0 {
+        existing.starting_loyalty = fallback.starting_loyalty;
     }
 }
 
@@ -3565,6 +3574,609 @@ pub struct OracleHydration {
     pub subtypes: Vec<String>,
 }
 
+/// Alternate face metadata preserved separately per CR 712.8a.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OracleAltFace {
+    pub name: String,
+    pub mana_cost: Option<String>,
+    pub mana_value: Option<u32>,
+    pub card_types: Vec<String>,
+    pub subtypes: Vec<String>,
+    pub power: Option<i32>,
+    pub toughness: Option<i32>,
+    pub loyalty: Option<i32>,
+    pub colors: Vec<String>,
+    pub keywords: Vec<String>,
+    pub oracle_text: String,
+}
+
+/// Full runtime `CardSpec` overlay streamed from offline MTGJSON v5 `AtomicCards.json`.
+///
+/// Front-face Oracle text is kept strictly isolated from `alt_faces` (CR 712.8a).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct OracleCardSpecOverlay {
+    pub name: String,
+    pub mana_cost: Option<String>,
+    pub mana_value: Option<u32>,
+    pub supertypes: Vec<String>,
+    pub card_types: Vec<String>,
+    pub subtypes: Vec<String>,
+    pub power: Option<i32>,
+    pub toughness: Option<i32>,
+    pub loyalty: Option<i32>,
+    pub colors: Vec<String>,
+    pub color_identity: Vec<String>,
+    pub keywords: Vec<String>,
+    pub oracle_text: String,
+    pub is_double_faced: bool,
+    pub alt_faces: Vec<OracleAltFace>,
+}
+
+impl OracleCardSpecOverlay {
+    /// Projects this full overlay into the legacy 3-field [`OracleHydration`] struct.
+    #[must_use]
+    pub fn to_oracle_hydration(&self) -> OracleHydration {
+        OracleHydration {
+            oracle_text: self.oracle_text.clone(),
+            keywords: self.keywords.clone(),
+            subtypes: self.subtypes.clone(),
+        }
+    }
+}
+
+/// Normalizes MTGJSON Unicode punctuation to pure ASCII matching synthesizer conventions.
+#[must_use]
+pub fn normalize_oracle_ascii(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\u{2014}' | '\u{2013}' | '\u{2212}' => out.push('-'),
+            '\u{2022}' => out.push('*'),
+            '\u{2018}' | '\u{2019}' => out.push('\''),
+            '\u{201c}' | '\u{201d}' => out.push('"'),
+            '\u{00a0}' => out.push(' '),
+            c if c.is_ascii() => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct RawAtomicCardsFile {
+    data: BTreeMap<String, Vec<RawAtomicFace>>,
+}
+
+#[derive(Deserialize)]
+struct RawAtomicFace {
+    #[serde(default)]
+    name: String,
+    #[serde(default, rename = "faceName")]
+    face_name: Option<String>,
+    #[serde(default)]
+    side: Option<String>,
+    #[serde(default, rename = "manaCost")]
+    mana_cost: Option<String>,
+    #[serde(default, rename = "manaValue")]
+    mana_value: Option<f64>,
+    #[serde(default, rename = "faceManaValue")]
+    face_mana_value: Option<f64>,
+    #[serde(default)]
+    layout: Option<String>,
+    #[serde(default)]
+    supertypes: Vec<String>,
+    #[serde(default)]
+    types: Vec<String>,
+    #[serde(default)]
+    subtypes: Vec<String>,
+    #[serde(default, rename = "type")]
+    type_line: Option<String>,
+    #[serde(default)]
+    power: Option<String>,
+    #[serde(default)]
+    toughness: Option<String>,
+    #[serde(default)]
+    loyalty: Option<String>,
+    #[serde(default)]
+    colors: Vec<String>,
+    #[serde(default, rename = "colorIdentity")]
+    color_identity: Vec<String>,
+    #[serde(default)]
+    keywords: Vec<String>,
+    #[serde(default)]
+    text: Option<String>,
+}
+
+fn parse_optional_stat_i32(raw: Option<&str>) -> Option<i32> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = normalize_oracle_ascii(trimmed);
+    normalized.parse::<i32>().ok()
+}
+
+fn parse_optional_mana_value(raw: Option<f64>) -> Option<u32> {
+    let v = raw?;
+    if !v.is_finite() || v < 0.0 {
+        return None;
+    }
+    let rounded = v.round();
+    if rounded > f64::from(u32::MAX) {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(rounded as u32)
+}
+
+fn parse_card_type_name(raw: &str) -> Option<CardType> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "creature" => Some(CardType::Creature),
+        "land" => Some(CardType::Land),
+        "artifact" => Some(CardType::Artifact),
+        "instant" => Some(CardType::Instant),
+        "sorcery" => Some(CardType::Sorcery),
+        "enchantment" => Some(CardType::Enchantment),
+        "planeswalker" => Some(CardType::Planeswalker),
+        "battle" => Some(CardType::Battle),
+        _ => None,
+    }
+}
+
+fn parse_color_code(raw: &str) -> Option<Color> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "W" => Some(Color::White),
+        "U" => Some(Color::Blue),
+        "B" => Some(Color::Black),
+        "R" => Some(Color::Red),
+        "G" => Some(Color::Green),
+        _ => None,
+    }
+}
+
+fn raw_face_subtypes(face: &RawAtomicFace) -> Vec<String> {
+    if !face.subtypes.is_empty() {
+        return face
+            .subtypes
+            .iter()
+            .map(|s| normalize_oracle_ascii(s).trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    face.type_line
+        .as_deref()
+        .map_or_else(Vec::new, extract_subtypes_from_type_line)
+}
+
+fn face_effective_mana_value(face: &RawAtomicFace) -> Option<u32> {
+    if face.mana_cost.is_some()
+        && let Some(fmv) = parse_optional_mana_value(face.face_mana_value)
+    {
+        return Some(fmv);
+    }
+    parse_optional_mana_value(face.mana_value)
+}
+
+fn push_unique_str(dst: &mut Vec<String>, value: String) {
+    if !value.is_empty() && !dst.contains(&value) {
+        dst.push(value);
+    }
+}
+
+fn raw_face_to_alt(face: &RawAtomicFace) -> OracleAltFace {
+    OracleAltFace {
+        name: normalize_oracle_ascii(face.face_name.as_deref().unwrap_or(&face.name)),
+        mana_cost: face.mana_cost.as_deref().map(normalize_oracle_ascii),
+        mana_value: face_effective_mana_value(face),
+        card_types: face
+            .types
+            .iter()
+            .map(|s| normalize_oracle_ascii(s).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        subtypes: raw_face_subtypes(face),
+        power: parse_optional_stat_i32(face.power.as_deref()),
+        toughness: parse_optional_stat_i32(face.toughness.as_deref()),
+        loyalty: parse_optional_stat_i32(face.loyalty.as_deref()),
+        colors: face
+            .colors
+            .iter()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        keywords: face
+            .keywords
+            .iter()
+            .map(|s| normalize_oracle_ascii(s).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        oracle_text: face
+            .text
+            .as_deref()
+            .map_or_else(String::new, normalize_oracle_ascii),
+    }
+}
+
+fn raw_face_to_overlay(
+    face: &RawAtomicFace,
+    is_double_faced: bool,
+    alt_faces: Vec<OracleAltFace>,
+    use_face_mv: bool,
+) -> OracleCardSpecOverlay {
+    let mana_value = if use_face_mv {
+        face_effective_mana_value(face)
+    } else {
+        parse_optional_mana_value(face.mana_value)
+    };
+    OracleCardSpecOverlay {
+        name: normalize_oracle_ascii(face.face_name.as_deref().unwrap_or(&face.name)),
+        mana_cost: face.mana_cost.as_deref().map(normalize_oracle_ascii),
+        mana_value,
+        supertypes: face
+            .supertypes
+            .iter()
+            .map(|s| normalize_oracle_ascii(s).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        card_types: face
+            .types
+            .iter()
+            .map(|s| normalize_oracle_ascii(s).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        subtypes: raw_face_subtypes(face),
+        power: parse_optional_stat_i32(face.power.as_deref()),
+        toughness: parse_optional_stat_i32(face.toughness.as_deref()),
+        loyalty: parse_optional_stat_i32(face.loyalty.as_deref()),
+        colors: face
+            .colors
+            .iter()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        color_identity: face
+            .color_identity
+            .iter()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        keywords: face
+            .keywords
+            .iter()
+            .map(|s| normalize_oracle_ascii(s).trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        oracle_text: face
+            .text
+            .as_deref()
+            .map_or_else(String::new, normalize_oracle_ascii),
+        is_double_faced,
+        alt_faces,
+    }
+}
+
+/// Streams an MTGJSON v5 `AtomicCards.json` reader directly into full
+/// [`OracleCardSpecOverlay`] entries without a 64 MiB buffer cap.
+///
+/// Unknown fields (`foreignData`, `purchaseUrls`, `identifiers`, `rulings`,
+/// `printings`, `legalities`) are skipped during deserialization. Multi-face
+/// cards keep front-face Oracle text isolated from `alt_faces` (CR 712.8a) and
+/// index both the full `"front // back"` key and each individual `faceName`.
+///
+/// Returns `(overlay_map, unique_card_count)`.
+pub fn load_atomic_cards_specs_reader<R: Read>(
+    reader: R,
+) -> Result<(BTreeMap<String, OracleCardSpecOverlay>, usize), XmageOracleError> {
+    let parsed: RawAtomicCardsFile =
+        serde_json::from_reader(reader).map_err(|err| XmageOracleError::SyntaxError {
+            format: "atomic_cards_json",
+            line: 1,
+            message: format!("failed to parse AtomicCards JSON: {err}"),
+        })?;
+    let mut map = BTreeMap::new();
+    let mut card_count = 0usize;
+    for (raw_name, faces) in parsed.data {
+        if faces.is_empty() {
+            continue;
+        }
+        card_count += 1;
+        let front_idx = faces
+            .iter()
+            .position(|f| {
+                f.side
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("a"))
+            })
+            .unwrap_or(0);
+        let is_double_faced = faces.len() > 1;
+        let is_split_or_aftermath = is_double_faced
+            && faces.iter().any(|f| {
+                f.layout.as_deref().is_some_and(|l| {
+                    l.eq_ignore_ascii_case("split") || l.eq_ignore_ascii_case("aftermath")
+                })
+            });
+        let alt_faces: Vec<OracleAltFace> = faces
+            .iter()
+            .enumerate()
+            .filter(|(idx, _)| *idx != front_idx)
+            .map(|(_, f)| raw_face_to_alt(f))
+            .collect();
+        let mut front_overlay =
+            raw_face_to_overlay(&faces[front_idx], is_double_faced, alt_faces, false);
+        if is_split_or_aftermath {
+            // CR 709.4 / 709.4b: outside the stack, split and aftermath cards
+            // have the combined characteristics of both halves while keeping
+            // their card-level mana value.
+            let mut combined_oracle_parts = Vec::new();
+            for face in &faces {
+                for s in &face.supertypes {
+                    push_unique_str(
+                        &mut front_overlay.supertypes,
+                        normalize_oracle_ascii(s).trim().to_owned(),
+                    );
+                }
+                for t in &face.types {
+                    push_unique_str(
+                        &mut front_overlay.card_types,
+                        normalize_oracle_ascii(t).trim().to_owned(),
+                    );
+                }
+                for st in raw_face_subtypes(face) {
+                    push_unique_str(&mut front_overlay.subtypes, st);
+                }
+                for c in &face.colors {
+                    push_unique_str(&mut front_overlay.colors, c.trim().to_ascii_uppercase());
+                }
+                for ci in &face.color_identity {
+                    push_unique_str(
+                        &mut front_overlay.color_identity,
+                        ci.trim().to_ascii_uppercase(),
+                    );
+                }
+                for kw in &face.keywords {
+                    push_unique_str(
+                        &mut front_overlay.keywords,
+                        normalize_oracle_ascii(kw).trim().to_owned(),
+                    );
+                }
+                if let Some(txt) = face.text.as_deref() {
+                    let norm_txt = normalize_oracle_ascii(txt);
+                    if !norm_txt.trim().is_empty() {
+                        combined_oracle_parts.push(norm_txt);
+                    }
+                }
+            }
+            front_overlay.oracle_text = combined_oracle_parts.join("\n");
+        }
+        let full_key = normalize_oracle_ascii(&raw_name)
+            .trim()
+            .to_ascii_lowercase();
+        if !full_key.is_empty() {
+            front_overlay.name = normalize_oracle_ascii(&raw_name).trim().to_owned();
+            let _ = map.insert(full_key, front_overlay);
+        }
+        if is_double_faced {
+            for face in &faces {
+                let Some(face_name) = face.face_name.as_deref() else {
+                    continue;
+                };
+                let face_key = normalize_oracle_ascii(face_name)
+                    .trim()
+                    .to_ascii_lowercase();
+                if face_key.is_empty() {
+                    continue;
+                }
+                let _ = map
+                    .entry(face_key)
+                    .or_insert_with(|| raw_face_to_overlay(face, true, Vec::new(), true));
+            }
+        }
+    }
+    Ok((map, card_count))
+}
+
+static ATOMIC_CARD_SPECS: OnceLock<RwLock<BTreeMap<String, OracleCardSpecOverlay>>> =
+    OnceLock::new();
+
+fn atomic_card_specs_slot() -> &'static RwLock<BTreeMap<String, OracleCardSpecOverlay>> {
+    ATOMIC_CARD_SPECS.get_or_init(|| RwLock::new(BTreeMap::new()))
+}
+
+/// Installs a full MTGJSON [`OracleCardSpecOverlay`] index for runtime lookup across
+/// `lookup_card_hydrated`, `card_mana_value`, `card_mana_produced`, and card-type checks.
+pub fn install_atomic_card_specs(specs: BTreeMap<String, OracleCardSpecOverlay>) {
+    if let Ok(mut guard) = atomic_card_specs_slot().write() {
+        *guard = specs;
+    }
+}
+
+/// Clears any installed global [`OracleCardSpecOverlay`] index (primarily for test isolation).
+pub fn clear_atomic_card_specs() {
+    if let Ok(mut guard) = atomic_card_specs_slot().write() {
+        guard.clear();
+    }
+}
+
+/// Returns the number of indexed lowercase keys in the installed global overlay map.
+#[must_use]
+pub fn atomic_card_specs_count() -> usize {
+    atomic_card_specs_slot().read().map_or(0, |g| g.len())
+}
+
+fn lookup_atomic_overlay(norm: &str) -> Option<OracleCardSpecOverlay> {
+    atomic_card_specs_slot().read().ok()?.get(norm).cloned()
+}
+
+fn merge_overlay_keywords(
+    oracle_text: &str,
+    raw_keywords: &[String],
+    keywords: &mut Vec<KeywordAbility>,
+    keyword_names: &mut BTreeSet<String>,
+    ext_keywords: &mut ExtendedCombatKeywords,
+) {
+    if !oracle_text.trim().is_empty() {
+        merge_leading_oracle_keywords(oracle_text, keywords, keyword_names, ext_keywords);
+    }
+    for kw_str in raw_keywords {
+        let key = normalize_keyword_key(kw_str);
+        if !key.is_empty() {
+            let _ = keyword_names.insert(key.clone());
+        }
+        if let Some(kw) = keyword_from_name(kw_str)
+            && !keywords.contains(&kw)
+        {
+            keywords.push(kw);
+        }
+        if key == "doublestrike" {
+            *ext_keywords = ext_keywords.union(ExtendedCombatKeywords::DOUBLE_STRIKE);
+        } else if key == "indestructible" {
+            *ext_keywords = ext_keywords.union(ExtendedCombatKeywords::INDESTRUCTIBLE);
+        }
+    }
+}
+
+fn spec_from_oracle_card_overlay(ov: &OracleCardSpecOverlay) -> ResolvedCardSpec {
+    let mut card_types = BTreeSet::new();
+    for t in &ov.card_types {
+        if let Some(ct) = parse_card_type_name(t) {
+            let _ = card_types.insert(ct);
+        }
+    }
+    let subtypes: BTreeSet<String> = ov
+        .subtypes
+        .iter()
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut keywords = Vec::new();
+    let mut keyword_names = BTreeSet::new();
+    let mut ext_keywords = ExtendedCombatKeywords::NONE;
+    merge_overlay_keywords(
+        &ov.oracle_text,
+        &ov.keywords,
+        &mut keywords,
+        &mut keyword_names,
+        &mut ext_keywords,
+    );
+    let mut color_identity = ColorIdentity::EMPTY;
+    for code in ov.color_identity.iter().chain(ov.colors.iter()) {
+        if let Some(c) = parse_color_code(code) {
+            color_identity = color_identity.union(ColorIdentity::from_color(c));
+        }
+    }
+    let is_land = card_types.contains(&CardType::Land);
+    let (mana_produced, produced_colors) = if ov.oracle_text.trim().is_empty() {
+        (0, Vec::new())
+    } else {
+        infer_oracle_mana_production(&ov.oracle_text.to_ascii_lowercase())
+    };
+    let is_legendary = ov
+        .supertypes
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case("legendary"));
+    ResolvedCardSpec {
+        card_types,
+        power: ov.power.unwrap_or(0),
+        toughness: ov.toughness.unwrap_or(0),
+        oracle_text: ov.oracle_text.clone(),
+        keywords,
+        keyword_names,
+        ext_keywords,
+        subtypes,
+        mana_value: ov.mana_value.unwrap_or(0),
+        mana_produced,
+        produced_colors,
+        color_identity,
+        enters_tapped: is_unconditional_etb_tapped(is_land, &ov.oracle_text),
+        is_legendary,
+        starting_loyalty: ov
+            .loyalty
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or_else(|| parse_starting_loyalty(&ov.oracle_text)),
+    }
+}
+
+fn apply_oracle_card_spec_overlay(
+    base: &ResolvedCardSpec,
+    ov: &OracleCardSpecOverlay,
+) -> ResolvedCardSpec {
+    if is_placeholder_catalog_entry(base) {
+        return spec_from_oracle_card_overlay(ov);
+    }
+    let mut out = base.clone();
+    if !ov.card_types.is_empty() {
+        let mut parsed_types = BTreeSet::new();
+        for t in &ov.card_types {
+            if let Some(ct) = parse_card_type_name(t) {
+                let _ = parsed_types.insert(ct);
+            }
+        }
+        if !parsed_types.is_empty() {
+            out.card_types = parsed_types;
+        }
+    }
+    if let Some(mv) = ov.mana_value {
+        out.mana_value = mv;
+    }
+    if let Some(loy) = ov.loyalty.and_then(|v| u32::try_from(v).ok()) {
+        out.starting_loyalty = loy;
+    } else if out.starting_loyalty == 0 {
+        out.starting_loyalty = parse_starting_loyalty(&ov.oracle_text);
+    }
+    if let Some(p) = ov.power {
+        out.power = p;
+    }
+    if let Some(t) = ov.toughness {
+        out.toughness = t;
+    }
+    if !ov.supertypes.is_empty() {
+        out.is_legendary = ov
+            .supertypes
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("legendary"));
+    }
+    for st in &ov.subtypes {
+        let up = st.trim().to_ascii_uppercase();
+        if !up.is_empty() {
+            let _ = out.subtypes.insert(up);
+        }
+    }
+    if !ov.color_identity.is_empty() {
+        let mut ci = ColorIdentity::EMPTY;
+        for code in &ov.color_identity {
+            if let Some(c) = parse_color_code(code) {
+                ci = ci.union(ColorIdentity::from_color(c));
+            }
+        }
+        if ci != ColorIdentity::EMPTY {
+            out.color_identity = ci;
+        }
+    }
+    if !ov.oracle_text.trim().is_empty() {
+        out.oracle_text = ov.oracle_text.clone();
+        out.enters_tapped = is_unconditional_etb_tapped(out.is_land(), &out.oracle_text);
+        if out.mana_produced == 0 {
+            let (amt, cols) = infer_oracle_mana_production(&out.oracle_text.to_ascii_lowercase());
+            if amt > 0 {
+                out.mana_produced = amt;
+                for col in cols {
+                    if !out.produced_colors.contains(&col) {
+                        out.produced_colors.push(col);
+                    }
+                }
+            }
+        }
+    }
+    merge_overlay_keywords(
+        &ov.oracle_text,
+        &ov.keywords,
+        &mut out.keywords,
+        &mut out.keyword_names,
+        &mut out.ext_keywords,
+    );
+    out
+}
+
 fn extract_subtypes_from_type_line(type_line: &str) -> Vec<String> {
     let tail = type_line
         .split_once('\u{2014}')
@@ -4057,21 +4669,48 @@ fn lookup_card_hydrated(
     hydration: &BTreeMap<String, OracleHydration>,
 ) -> Option<Cow<'static, ResolvedCardSpec>> {
     let norm = strip_cast_mode_suffix(&strip_card_tag(name).trim().to_ascii_lowercase()).to_owned();
-    let base = builtin_card_index().get(&norm)?;
+    let base_opt = builtin_card_index().get(&norm);
+    let overlay_opt = lookup_atomic_overlay(&norm);
+    let resolved = match (overlay_opt, base_opt) {
+        (Some(ov), Some(base)) => Cow::Owned(apply_oracle_card_spec_overlay(base, &ov)),
+        (Some(ov), None) => Cow::Owned(spec_from_oracle_card_overlay(&ov)),
+        (None, Some(base)) => Cow::Borrowed(base),
+        (None, None) => return None,
+    };
     if let Some(h) = hydration.get(&norm) {
-        Some(Cow::Owned(apply_oracle_hydration(base, h)))
+        Some(Cow::Owned(apply_oracle_hydration(&resolved, h)))
     } else {
-        Some(Cow::Borrowed(base))
+        Some(resolved)
     }
 }
 
 fn card_mana_value(name: &str) -> Option<u32> {
+    let norm = strip_cast_mode_suffix(&strip_card_tag(name).trim().to_ascii_lowercase()).to_owned();
+    if let Some(ov) = lookup_atomic_overlay(&norm)
+        && let Some(mv) = ov.mana_value
+    {
+        return Some(mv);
+    }
     lookup_card(name)
         .map(|c| c.mana_value)
         .or_else(|| staple_mana_value(name))
 }
 
 fn card_mana_produced(name: &str) -> u32 {
+    if let Some(c) = lookup_card(name)
+        && c.mana_produced > 0
+    {
+        return c.mana_produced;
+    }
+    let norm = strip_cast_mode_suffix(&strip_card_tag(name).trim().to_ascii_lowercase()).to_owned();
+    if let Some(ov) = lookup_atomic_overlay(&norm)
+        && !ov.oracle_text.trim().is_empty()
+    {
+        let amt = infer_oracle_mana_production(&ov.oracle_text.to_ascii_lowercase()).0;
+        if amt > 0 {
+            return amt;
+        }
+    }
     lookup_card(name).map_or_else(|| staple_mana_produced(name), |c| c.mana_produced)
 }
 
@@ -6042,7 +6681,8 @@ fn parse_ability_assert_key(raw: &str) -> Option<String> {
 }
 
 fn card_has_card_type(name: &str, card_type: &str) -> Option<bool> {
-    let spec = lookup_card(name)?;
+    let empty = BTreeMap::new();
+    let spec = lookup_card_hydrated(name, &empty)?;
     let norm_ty = card_type
         .trim()
         .trim_start_matches("CardType.")
@@ -8418,7 +9058,8 @@ fn eval_pure_str_call(
         .and_then(|s| s.strip_suffix(')'))
     {
         let card_name = resolve_arg_str(inner, string_vars)?;
-        let spec = lookup_card(&card_name)?;
+        let empty = BTreeMap::new();
+        let spec = lookup_card_hydrated(&card_name, &empty)?;
         let mut out = String::new();
         let or_up = spec.oracle_text.to_ascii_uppercase();
         for (color, ch, tok) in [
@@ -8561,6 +9202,15 @@ fn trace_assertion_to_live_op(assertion: TraceAssertion) -> Option<LiveExecIrOp>
             player: ExecSeat::parse(&player)?,
             expected,
         }),
+        TraceAssertion::PermanentCount {
+            player,
+            card_name,
+            expected,
+        } => Some(LiveExecIrOp::AssertPermanentCount {
+            player: ExecSeat::parse(&player)?,
+            card_name: Some(card_name),
+            expected: usize::try_from(expected).ok()?,
+        }),
         TraceAssertion::HandCount { player, expected } => Some(LiveExecIrOp::AssertHandCount {
             player: ExecSeat::parse(&player)?,
             card_name: None,
@@ -8573,12 +9223,68 @@ fn trace_assertion_to_live_op(assertion: TraceAssertion) -> Option<LiveExecIrOp>
                 expected: usize::try_from(expected).ok()?,
             })
         }
+        TraceAssertion::PowerToughness {
+            player,
+            card_name,
+            power,
+            toughness,
+        } => Some(LiveExecIrOp::AssertPowerToughness {
+            player: ExecSeat::parse(&player)?,
+            card_name,
+            expected_power: power,
+            expected_toughness: toughness,
+        }),
+        TraceAssertion::Winner { player } => Some(LiveExecIrOp::AssertPlayerStateBool {
+            player: ExecSeat::parse(&player)?,
+            query: "hasWon",
+            expected: true,
+        }),
         TraceAssertion::ZoneCardCount {
             player,
             zone: TraceZone::Library,
             card_name,
             expected,
         } => Some(LiveExecIrOp::AssertLibraryCount {
+            player: ExecSeat::parse(&player)?,
+            card_name,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Hand,
+            card_name,
+            expected,
+        } => Some(LiveExecIrOp::AssertHandCount {
+            player: ExecSeat::parse(&player)?,
+            card_name,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Graveyard,
+            card_name,
+            expected,
+        } => Some(LiveExecIrOp::AssertGraveyardCount {
+            player: ExecSeat::parse(&player)?,
+            card_name,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Battlefield,
+            card_name,
+            expected,
+        } => Some(LiveExecIrOp::AssertPermanentCount {
+            player: ExecSeat::parse(&player)?,
+            card_name,
+            expected: usize::try_from(expected).ok()?,
+        }),
+        TraceAssertion::ZoneCardCount {
+            player,
+            zone: TraceZone::Command,
+            card_name,
+            expected,
+        } => Some(LiveExecIrOp::AssertCommandZoneCount {
             player: ExecSeat::parse(&player)?,
             card_name,
             expected: usize::try_from(expected).ok()?,
@@ -8593,6 +9299,10 @@ fn trace_assertion_to_live_op(assertion: TraceAssertion) -> Option<LiveExecIrOp>
             card_name,
             expected: usize::try_from(expected).ok()?,
         }),
+        TraceAssertion::ZoneCardCount {
+            zone: TraceZone::Stack,
+            ..
+        } => None,
         TraceAssertion::CounterCount {
             player,
             card_name,
@@ -8604,7 +9314,6 @@ fn trace_assertion_to_live_op(assertion: TraceAssertion) -> Option<LiveExecIrOp>
             counter_type: counter_kind,
             expected,
         }),
-        _ => None,
     }
 }
 
@@ -8665,6 +9374,20 @@ fn lower_dsl_assert_true_op(
 ) -> Option<LiveExecIrOp> {
     let ctx = dsl_ctx_from_live(perm_vars, int_vars);
     trace_assertion_to_live_op(lower_assert_true_expr(
+        args,
+        &ctx.players,
+        &ctx.perms,
+        &ctx.ints,
+    )?)
+}
+
+fn lower_dsl_assert_false_op(
+    args: &[String],
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<LiveExecIrOp> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    trace_assertion_to_live_op(lower_assert_false_expr(
         args,
         &ctx.players,
         &ctx.perms,
@@ -8780,7 +9503,12 @@ fn parse_method_to_ir(
             continue;
         }
 
-        // String variable aliases (`String name = "Lightning Bolt";`, `final String ...`, or `var name = "...";`).
+        // String variable aliases (`String name = "Lightning Bolt";`, `final String ...`, or `var name = "...";`),
+        // reusing `xmage_dsl::parse_string_const_decl` first.
+        if let Some((name, val)) = parse_string_const_decl(no_semi) {
+            string_vars.insert(name, val);
+            continue;
+        }
         let no_final = no_semi.strip_prefix("final ").unwrap_or(no_semi);
         if let Some(rest) = no_final
             .strip_prefix("String ")
@@ -10179,6 +10907,45 @@ fn parse_method_to_ir(
                     expected: true,
                 });
             }
+            "assertHasNotWonTheGame" => {
+                if args.len() != 1 {
+                    return Err(format!("bad_arity:assertHasNotWonTheGame/{}", args.len()));
+                }
+                let player = ExecSeat::parse(&args[0])
+                    .ok_or_else(|| "bad_player:assertHasNotWonTheGame".to_owned())?;
+                ops.push(LiveExecIrOp::AssertPlayerStateBool {
+                    player,
+                    query: "hasWon",
+                    expected: false,
+                });
+            }
+            "checkCommandCardCount" => match args.len() {
+                5 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkCommandCardCount".to_owned())?;
+                    let expected = eval_int_expr(&args[4], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkCommandCardCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertCommandZoneCount {
+                        player,
+                        card_name: None,
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                6 => {
+                    let player = ExecSeat::parse(&args[3])
+                        .ok_or_else(|| "bad_player:checkCommandCardCount".to_owned())?;
+                    let card_name = resolve_arg_str(&args[4], &string_vars)
+                        .ok_or_else(|| "dynamic_card:checkCommandCardCount".to_owned())?;
+                    let expected = eval_int_expr(&args[5], &int_vars)
+                        .ok_or_else(|| "dynamic_int:checkCommandCardCount".to_owned())?;
+                    ops.push(LiveExecIrOp::AssertCommandZoneCount {
+                        player,
+                        card_name: Some(card_name),
+                        expected: usize::try_from(expected.max(0)).unwrap_or(0),
+                    });
+                }
+                n => return Err(format!("bad_arity:checkCommandCardCount/{n}")),
+            },
             "Assert.assertNotNull" | "assertNotNull" => {
                 let target_arg = match args.len() {
                     1 => args[0].trim(),
@@ -10850,6 +11617,9 @@ fn parse_method_to_ir(
                             },
                         });
                     }
+                } else if let Some(dsl_op) = lower_dsl_assert_false_op(&args, &perm_vars, &int_vars)
+                {
+                    ops.push(dsl_op);
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertFalse".to_owned());
                 }
@@ -12061,7 +12831,9 @@ pub fn execute_single_java_test_with_hydration(
                         if let Some(s) = spec.as_deref()
                             && s.card_types.contains(&CardType::Planeswalker)
                         {
-                            let loy = parse_starting_loyalty(&s.oracle_text);
+                            let loy = s
+                                .starting_loyalty
+                                .max(parse_starting_loyalty(&s.oracle_text));
                             if loy > 0 {
                                 let _ = counters.insert(CounterKind::Loyalty, loy);
                             }
@@ -13519,7 +14291,9 @@ pub fn execute_single_java_test_with_hydration(
                     );
                     let mut counters = BTreeMap::new();
                     if spec.card_types.contains(&CardType::Planeswalker) {
-                        let loy = parse_starting_loyalty(&spec.oracle_text);
+                        let loy = spec
+                            .starting_loyalty
+                            .max(parse_starting_loyalty(&spec.oracle_text));
                         if loy > 0 {
                             let _ = counters.insert(CounterKind::Loyalty, loy);
                         }
@@ -14054,6 +14828,17 @@ pub fn execute_single_java_test_with_hydration(
                             &spec.oracle_text,
                             &mut sctx,
                         );
+                        if !norm_or.contains("creatures you control get ")
+                            && !norm_or.contains("other creatures you control get ")
+                        {
+                            let _ = crate::synth_ir_bridge::apply_static_effects_ir(
+                                oid,
+                                controller,
+                                "",
+                                &spec.oracle_text,
+                                &mut sctx,
+                            );
+                        }
                     }
                     // CR 714.2: Saga chapter I (or current lore count) on ETB.
                     if spec.subtypes.contains("SAGA") {
@@ -15206,7 +15991,7 @@ pub fn execute_single_java_test_with_hydration(
                     );
                 };
                 let ab_perm_oid = find_perm_by_name(&state, player.to_player_id(), card_name);
-                if lookup_card(card_name).is_none()
+                if lookup_card_hydrated(card_name, hydration).is_none()
                     && !ab_perm_oid.is_some_and(|oid| obj_is_token.contains(&oid))
                 {
                     return unsupported_result(
@@ -19490,6 +20275,8 @@ pub fn execute_single_java_test_with_hydration(
             } => {
                 assertions_checked += 1;
                 let pid = player.to_player_id();
+                let sba = state.check_state_based_actions();
+                state.apply_sba(&sba);
                 let is_lost = state
                     .players
                     .get(&pid)
@@ -20450,7 +21237,7 @@ pub fn execute_single_java_test_with_hydration(
                     } => {
                         let pt_perm_oid =
                             find_perm_by_name(&state, player.to_player_id(), card_name);
-                        if lookup_card(card_name).is_none()
+                        if lookup_card_hydrated(card_name, hydration).is_none()
                             && !pt_perm_oid.is_some_and(|oid| obj_is_token.contains(&oid))
                         {
                             return unsupported_result(
@@ -20709,9 +21496,24 @@ pub fn execute_corpus_dir_with_hydration(
     limit: Option<usize>,
     hydration: &BTreeMap<String, OracleHydration>,
 ) -> Result<LiveBatchExecReport, XmageOracleError> {
+    execute_corpus_dir_with_filter_and_hydration(dir, limit, None, hydration)
+}
+
+/// Scans `dir` recursively for `.java` test files, optionally keeping only relative paths
+/// containing `filter_path`, and executes them with runtime [`OracleHydration`] overlays.
+pub fn execute_corpus_dir_with_filter_and_hydration(
+    dir: &Path,
+    limit: Option<usize>,
+    filter_path: Option<&str>,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> Result<LiveBatchExecReport, XmageOracleError> {
     let mut files = Vec::new();
     collect_java_files(dir, dir, &mut files)?;
     files.sort();
+    let filter_norm = filter_path
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.replace('\\', "/").to_ascii_lowercase());
     let mut sources = Vec::with_capacity(files.len());
     for path in files {
         let label = path
@@ -20719,6 +21521,11 @@ pub fn execute_corpus_dir_with_hydration(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
+        if let Some(ref needle) = filter_norm
+            && !label.to_ascii_lowercase().contains(needle)
+        {
+            continue;
+        }
         if let Ok(text) = fs::read_to_string(&path) {
             sources.push((label, text));
         }

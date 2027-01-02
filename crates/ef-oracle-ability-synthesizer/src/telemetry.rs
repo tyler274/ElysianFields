@@ -152,6 +152,12 @@ pub fn synthesize_batch_report(cards: &[OracleCardInput]) -> BatchSynthesisRepor
                 .or_insert(0);
             *entry = entry.saturating_add(ir.replacements.len());
         }
+        for st in &ir.static_effects {
+            let st_entry = mechanic_histogram
+                .entry(st.metric_key().to_owned())
+                .or_insert(0);
+            *st_entry = st_entry.saturating_add(1);
+        }
         for eff in &ir.spell_effects {
             let eff_entry = mechanic_histogram
                 .entry(eff.metric_key().to_owned())

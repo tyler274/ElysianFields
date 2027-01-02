@@ -15,6 +15,9 @@ pub const DEFAULT_LOCALHOST_ENDPOINT: &str = "http://127.0.0.1:11434/api/generat
 /// Default local model identifier recorded in [`LocalLlmConfig`].
 pub const DEFAULT_LOCAL_MODEL_ID: &str = "qwen2.5-7b-instruct-q4_k_m";
 
+/// Default local Qwen-4 tactical/persona model identifier.
+pub const DEFAULT_QWEN4_MODEL_ID: &str = "qwen4-tactical-instruct";
+
 /// Default maximum token budget advertised to injected backends.
 pub const DEFAULT_MAX_TOKENS: u32 = 160;
 

@@ -10,10 +10,12 @@ pub mod cr509_combat_eval;
 pub mod draw_odds;
 pub mod llm_personality;
 pub mod mcts_commander;
+pub mod minimax_search;
 pub mod mulligan_mana_and_combat_eval_bounds;
 pub mod policy;
 pub mod privacy_scoring_and_bounds;
 pub mod probability;
+pub mod qwen4_tactical_adapter;
 pub mod threat;
 
 use ef_mtg_rules::PlayerId;
@@ -71,6 +73,17 @@ pub use mcts_commander::{
     SoakBenchmarkReport, SoakMatchResult, ThreatEntry, ThreatTable, build_threat_table,
     compute_uct_score, redact_opponent_deck_view, run_commander_soak,
 };
+pub use minimax_search::{
+    AiDecisionSource, AiStepDecision, AiStepExecutor, AiStepRequest, BoardEvalWeights,
+    COMMANDER_LETHAL_DAMAGE, CreatureKeywords, DEFAULT_MAX_ACTION_REPEAT,
+    DEFAULT_MINIMAX_MAX_DEPTH, DEFAULT_MINIMAX_MAX_NODES, LETHAL_SCORE, MAX_MINIMAX_DEPTH,
+    MAX_MINIMAX_NODES, MinimaxBot, MinimaxDecision, MinimaxSearchConfig, MinimaxSearchStats,
+    POISON_LETHAL_COUNT, RollbackCheckResult, TacticalAction, TacticalBoardState,
+    TacticalPermanent, TacticalPlayerState, TacticalStackItem, TacticalTarget,
+    apply_tactical_action, can_block, effective_mana_cost, evaluate_board, is_looping_action,
+    score_target_choice, search_minimax, search_minimax_with_generator, validate_forced_blocks,
+    verify_rollback_invariant,
+};
 pub use mulligan_mana_and_combat_eval_bounds::{
     BOT_EVAL_BOUNDS_KANI_HARNESS_COUNT, BotLineCandidate, BotLineEvalOutcome,
     DEFAULT_BOT_SEARCH_DEPTH, LETHAL_COMMANDER_THRESHOLD, LethalAttackVerdict,
@@ -92,6 +105,14 @@ pub use probability::{
     OpenDecklistCard, OpponentSeenTracker, PublicZoneSource, SeenCardRecord,
     combine_independent_any_bps, format_bps_percent, hypergeom_at_least_k_bps, hypergeom_pmf_bps,
     next_n_draws_odds_bps,
+};
+pub use qwen4_tactical_adapter::{
+    DEFAULT_MIN_CONFIDENCE_BPS, DEFAULT_QWEN4_ENDPOINT, DEFAULT_QWEN4_MODEL_ID,
+    DEFAULT_QWEN4_TIMEOUT_MS, MinimaxQwen4Bot, OfflineQwen4Backend, QWEN4_BPS_SCALE,
+    QWEN4_SCHEMA_VERSION, Qwen4ActionCandidate, Qwen4AdapterConfig, Qwen4BackendError,
+    Qwen4FallbackReason, Qwen4TacticalBackend, Qwen4TacticalChoice, Qwen4TacticalRequest,
+    build_qwen4_tactical_request, is_clean_ascii, is_localhost_loopback_url,
+    parse_qwen4_response_envelope, parse_qwen4_tactical_choice,
 };
 pub use threat::{
     SeatBoardSummary, ThreatAssessmentReport, ThreatScore, evaluate_multiplayer_threats,
