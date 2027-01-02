@@ -255,6 +255,31 @@ pub const fn validate_mana_cost_synthesis(
     Ok(mana_value)
 }
 
+fn count_atomic_effects(
+    effects: &[crate::ir::AtomicEffect],
+) -> Result<u64, AbilitySynthBoundsError> {
+    let mut total: u64 = 0;
+    for eff in effects {
+        total = total
+            .checked_add(1)
+            .ok_or(AbilitySynthBoundsError::AstNodeCountOverflow)?;
+        if let crate::ir::AtomicEffect::Conditional {
+            then_effects,
+            else_effects,
+            ..
+        } = eff
+        {
+            let nested_then = count_atomic_effects(then_effects)?;
+            let nested_else = count_atomic_effects(else_effects)?;
+            total = total
+                .checked_add(nested_then)
+                .and_then(|v| v.checked_add(nested_else))
+                .ok_or(AbilitySynthBoundsError::AstNodeCountOverflow)?;
+        }
+    }
+    Ok(total)
+}
+
 /// Counts structured AST nodes inside a [`CompiledAbilityIr`] using checked `u64` arithmetic.
 pub fn count_compiled_ir_nodes(ir: &CompiledAbilityIr) -> Result<u64, AbilitySynthBoundsError> {
     let mut total: u64 = 1; // root card node
@@ -264,29 +289,36 @@ pub fn count_compiled_ir_nodes(ir: &CompiledAbilityIr) -> Result<u64, AbilitySyn
             .ok_or(AbilitySynthBoundsError::AstNodeCountOverflow)?;
         Ok(())
     };
+    let add_u64 = |acc: &mut u64, delta: u64| -> Result<(), AbilitySynthBoundsError> {
+        *acc = acc
+            .checked_add(delta)
+            .ok_or(AbilitySynthBoundsError::AstNodeCountOverflow)?;
+        Ok(())
+    };
     add(&mut total, ir.keywords.len())?;
     add(&mut total, ir.triggers.len())?;
     for trigger in &ir.triggers {
-        add(&mut total, trigger.effects.len())?;
+        add_u64(&mut total, count_atomic_effects(&trigger.effects)?)?;
     }
     add(&mut total, ir.activated.len())?;
     for act in &ir.activated {
         add(&mut total, act.costs.len())?;
-        add(&mut total, act.effects.len())?;
+        add_u64(&mut total, count_atomic_effects(&act.effects)?)?;
     }
     add(&mut total, ir.modals.len())?;
     for modal in &ir.modals {
         add(&mut total, modal.modes.len())?;
         for mode in &modal.modes {
-            add(&mut total, mode.effects.len())?;
+            add_u64(&mut total, count_atomic_effects(&mode.effects)?)?;
         }
     }
     add(&mut total, ir.saga_chapters.len())?;
     for chapter in &ir.saga_chapters {
-        add(&mut total, chapter.effects.len())?;
+        add_u64(&mut total, count_atomic_effects(&chapter.effects)?)?;
     }
     add(&mut total, ir.replacements.len())?;
-    add(&mut total, ir.spell_effects.len())?;
+    add(&mut total, ir.static_effects.len())?;
+    add_u64(&mut total, count_atomic_effects(&ir.spell_effects)?)?;
     add(&mut total, ir.unsupported_clauses.len())?;
     Ok(total)
 }

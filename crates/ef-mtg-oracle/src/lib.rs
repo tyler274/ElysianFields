@@ -9,9 +9,11 @@ pub mod oracle_text_bounds_and_keywords;
 pub mod showcase_cards;
 
 pub use compiler::{
-    AtomicCardEntry, AtomicCardsDoc, CompiledOracleCard, CoverageMetrics,
-    MAX_ATOMIC_CARDS_JSON_BYTES, OracleError, OracleIr, ParsedModalSpell, compile_oracle_text,
-    ingest_atomic_cards_json, parse_modal_spell_text,
+    AtomicCardBulkEntry, AtomicCardEntry, AtomicCardsBulkReport, AtomicCardsDoc,
+    AtomicCardsLeadershipSkills, AtomicCardsSkippedEntry, CompiledOracleCard, CoverageMetrics,
+    MAX_ATOMIC_CARDS_JSON_BYTES, MAX_ATOMIC_SKIP_SAMPLES, OracleError, OracleIr, ParsedModalSpell,
+    compile_oracle_text, ingest_atomic_cards_json, ingest_atomic_cards_json_with_limit,
+    ingest_atomic_cards_reader, ingest_atomic_cards_reader_with_limit, parse_modal_spell_text,
 };
 pub use ef_mtg_cards::{
     ActivatedIr, CardBlueprint, CardEffectIr, CardEffectIrReport, CardIrSummaryEntry, CardRegistry,

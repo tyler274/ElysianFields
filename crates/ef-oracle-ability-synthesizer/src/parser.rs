@@ -4,8 +4,8 @@ use crate::ir::{
     ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom,
     CostReductionSpec, EffectAmount, KeywordAbility, KeywordGrantSpec, LordBuffSpec, ManaKind,
     ManaProductionSpec, ModalClause, ModalModeSpec, OracleCardInput, PredefinedTokenKind,
-    ReplacementEffectIr, SagaChapterClause, TapAction, TokenSpec, TriggerClause, TriggerEvent,
-    WipeAction,
+    ReplacementEffectIr, SagaChapterClause, StaticEffectIr, StaticRestrictionKind, TapAction,
+    TokenSpec, TriggerClause, TriggerEvent, WipeAction,
 };
 use crate::telemetry::fnv1a_64_str;
 
@@ -219,6 +219,7 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
     let mut modals = Vec::new();
     let mut saga_chapters = Vec::new();
     let mut replacements = Vec::new();
+    let mut static_effects = Vec::new();
     let mut spell_effects = Vec::new();
     let mut unsupported_clauses = Vec::new();
 
@@ -232,6 +233,10 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
             lines.push(seg);
         }
     }
+    let is_leveler_card = {
+        let nl = normalized.to_ascii_lowercase();
+        nl.contains("level up ") || nl.contains("\nlevel ")
+    };
     let mut idx = 0;
 
     while idx < lines.len() {
@@ -336,12 +341,47 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
             continue;
         }
 
-        // 9. Inline single-keyword with trailing sentence or bare spell/static effects.
+        // 9. Inline single-keyword with trailing sentence, CR 613 static effects, or bare spell effects.
+        let type_lower = card.type_line.to_ascii_lowercase();
+        let is_non_permanent_spell = (type_lower.contains("instant")
+            || type_lower.contains("sorcery"))
+            && !(type_lower.contains("creature")
+                || type_lower.contains("artifact")
+                || type_lower.contains("enchantment")
+                || type_lower.contains("land")
+                || type_lower.contains("planeswalker")
+                || type_lower.contains("battle"));
+        let mut line_static = parse_static_effects(effective_line);
+        if is_non_permanent_spell {
+            // CR 304.2 / CR 307.2 / CR 601.2f: keep only self-spell static abilities on Instants/Sorceries.
+            line_static.retain(|st| {
+                matches!(
+                    st,
+                    StaticEffectIr::CostModification { .. }
+                        | StaticEffectIr::Restriction {
+                            kind: StaticRestrictionKind::CantBeCountered,
+                            ..
+                        }
+                )
+            });
+        }
         let line_effects = extract_effects_from_text(effective_line);
         let inline_kws = scan_inline_standalone_keywords(effective_line);
-        if !line_effects.is_empty() || !inline_kws.is_empty() {
+        if !line_static.is_empty() || !line_effects.is_empty() || !inline_kws.is_empty() {
             keywords.extend(inline_kws);
+            static_effects.extend(line_static);
             spell_effects.extend(line_effects);
+            idx += 1;
+            continue;
+        }
+
+        // 9b. Leveler tier headers (`LEVEL 1-3`, `LEVEL 4+`), bare P/T lines inside Levelers/Spacecraft,
+        // and Spacecraft Station tier lines (`8+ | Flying`).
+        if is_leveler_or_station_tier_line(effective_line, is_leveler_card) {
+            static_effects.push(StaticEffectIr::AbilityGrant {
+                subject: "~".to_owned(),
+                ability: effective_line.to_owned(),
+            });
             idx += 1;
             continue;
         }
@@ -358,6 +398,7 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
         .saturating_add(modals.len())
         .saturating_add(saga_chapters.len())
         .saturating_add(replacements.len())
+        .saturating_add(static_effects.len())
         .saturating_add(spell_effects.len());
 
     let grade = if recognized_count == 0 && !normalized.is_empty() {
@@ -372,12 +413,16 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
     let type_lower = card.type_line.to_ascii_lowercase();
     let is_commander_candidate = (type_lower.contains("legendary")
         && (type_lower.contains("creature") || type_lower.contains("background")))
+        || normalized
+            .to_ascii_lowercase()
+            .contains("can be your commander")
         || keywords.iter().any(|k| {
             matches!(
                 k,
                 KeywordAbility::Partner
                     | KeywordAbility::PartnerWith(_)
                     | KeywordAbility::ChooseABackground
+                    | KeywordAbility::DoctorsCompanion
             )
         });
 
@@ -391,6 +436,7 @@ pub fn synthesize_card_ir(card: &OracleCardInput) -> CompiledAbilityIr {
         modals,
         saga_chapters,
         replacements,
+        static_effects,
         spell_effects,
         unsupported_clauses,
         grade,
@@ -417,7 +463,7 @@ pub fn compute_ir_digest(ir: &CompiledAbilityIr) -> u64 {
     }
     let _ = write!(
         buf,
-        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
         ir.grade as u8,
         ir.has_alternate_cost as u8,
         ir.keywords,
@@ -426,6 +472,7 @@ pub fn compute_ir_digest(ir: &CompiledAbilityIr) -> u64 {
         ir.modals,
         ir.saga_chapters,
         ir.replacements,
+        ir.static_effects,
         ir.spell_effects,
         ir.unsupported_clauses,
         ir.is_commander_candidate
@@ -864,6 +911,43 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         TriggerEvent::Landfall
     } else if cond_lower.contains("deals combat damage") {
         TriggerEvent::DealsCombatDamage
+    } else if cond_lower.contains("is put into") && cond_lower.contains("graveyard from anywhere") {
+        TriggerEvent::EntersGraveyardFromAnywhere
+    } else if (cond_lower.contains("leaves") || cond_lower.contains("left"))
+        && cond_lower.contains("graveyard")
+    {
+        TriggerEvent::LeavesGraveyard
+    } else if cond_lower.contains("becomes the target of a spell")
+        || cond_lower.contains("becomes the target of an opponent's spell")
+        || (cond_lower.contains("becomes the target") && cond_lower.contains("spell"))
+    {
+        TriggerEvent::SpellTargeted
+    } else if (cond_lower.contains("counter") || cond_lower.contains("counters"))
+        && (cond_lower.contains("is put on")
+            || cond_lower.contains("are put on")
+            || cond_lower.contains("is placed on")
+            || cond_lower.contains("are placed on"))
+    {
+        TriggerEvent::CounterPlaced
+    } else if cond_lower.contains("becomes blocked") {
+        TriggerEvent::BecomesBlocked
+    } else if (cond_lower.contains("blocks") || cond_lower.ends_with(" block"))
+        && !cond_lower.contains("attacks")
+        && !cond_lower.contains("attack ")
+    {
+        TriggerEvent::Blocks
+    } else if cond_lower.contains("becomes untapped") {
+        TriggerEvent::BecomesUntapped
+    } else if cond_lower.contains("becomes tapped") {
+        TriggerEvent::BecomesTapped
+    } else if cond_lower.contains("gain life") || cond_lower.contains("gains life") {
+        TriggerEvent::GainsLife
+    } else if cond_lower.contains("lose life") || cond_lower.contains("loses life") {
+        TriggerEvent::LosesLife
+    } else if cond_lower.contains("discard") && cond_lower.contains("card") {
+        TriggerEvent::DiscardsCard
+    } else if cond_lower.contains("sacrifices ") || cond_lower.contains("sacrifice ") {
+        TriggerEvent::SacrificesPermanent
     } else if cond_lower.contains("enters the battlefield") || cond_lower.contains("enters") {
         TriggerEvent::EntersBattlefield
     } else if cond_lower.contains("leaves the battlefield")
@@ -883,6 +967,10 @@ fn parse_trigger_clause(line: &str, force_landfall: bool) -> Option<TriggerClaus
         || cond_lower.ends_with(" attack")
     {
         TriggerEvent::Attacks
+    } else if cond_lower.contains("beginning of") && cond_lower.contains("combat") {
+        TriggerEvent::BeginningOfCombat
+    } else if cond_lower.contains("beginning of") && cond_lower.contains("draw step") {
+        TriggerEvent::BeginningOfDrawStep
     } else if cond_lower.contains("beginning of") && cond_lower.contains("upkeep") {
         TriggerEvent::Upkeep
     } else if (cond_lower.contains("beginning of") && cond_lower.contains("end step"))
@@ -987,7 +1075,12 @@ fn parse_cost_atoms(cost_str: &str) -> Vec<CostAtom> {
         } else if seg.starts_with('{') && seg.ends_with('}') && !seg.contains(' ') {
             atoms.push(CostAtom::Mana(seg.to_owned()));
         } else if let Some(rest) = strip_prefix_ci(seg, "sacrifice ") {
-            atoms.push(CostAtom::Sacrifice(rest.trim().to_owned()));
+            let r_lower = rest.trim().to_ascii_lowercase();
+            if r_lower == "~" || r_lower == "it" || r_lower.starts_with("this ") {
+                atoms.push(CostAtom::SacrificeSelf);
+            } else {
+                atoms.push(CostAtom::Sacrifice(rest.trim().to_owned()));
+            }
         } else if let Some(rest) = strip_prefix_ci(seg, "discard ") {
             let count = parse_leading_count(rest).unwrap_or(1);
             atoms.push(CostAtom::Discard(count));
@@ -995,12 +1088,42 @@ fn parse_cost_atoms(cost_str: &str) -> Vec<CostAtom> {
             let rest = &seg[4..];
             let life = parse_leading_count(rest).unwrap_or(1);
             atoms.push(CostAtom::PayLife(life));
+        } else if lower.starts_with("tap ") && lower.contains("untapped creature") {
+            let count = parse_leading_count(&seg[4..]).unwrap_or(1);
+            atoms.push(CostAtom::TapUntappedCreature(count));
+        } else if lower.starts_with("return ")
+            && (lower.contains("~ to its owner's hand")
+                || lower.contains("this permanent to its owner's hand")
+                || lower.contains("this creature to its owner's hand")
+                || lower.contains("this artifact to its owner's hand")
+                || lower.contains("this enchantment to its owner's hand")
+                || lower.contains("this land to its owner's hand"))
+        {
+            atoms.push(CostAtom::BounceSelf);
+        } else if let Some(rest) = strip_prefix_ci(seg, "mill ") {
+            let count = parse_leading_count(rest).unwrap_or(1);
+            atoms.push(CostAtom::MillSelf(count));
         } else if let Some(rest) = strip_prefix_ci(seg, "remove ") {
-            atoms.push(CostAtom::RemoveCounter(rest.trim().to_owned()));
+            let r_lower = rest.trim().to_ascii_lowercase();
+            if r_lower.contains("from among")
+                || r_lower.starts_with("a counter from")
+                || r_lower.contains("any counter")
+            {
+                let count = parse_leading_count(rest).unwrap_or(1);
+                atoms.push(CostAtom::RemoveAnyCounter(count));
+            } else {
+                atoms.push(CostAtom::RemoveCounter(rest.trim().to_owned()));
+            }
         } else if lower.starts_with("exile ") && lower.contains("graveyard") {
             let rest = &seg[6..];
             let count = parse_leading_count(rest).unwrap_or(1);
             atoms.push(CostAtom::ExileFromGraveyard(count));
+        } else if lower.starts_with("exile ") && lower.contains("from your hand") {
+            let rest = &seg[6..];
+            let count = parse_leading_count(rest).unwrap_or(1);
+            atoms.push(CostAtom::ExileFromHand(count));
+        } else if lower == "exile ~" || lower == "exile it" || lower.starts_with("exile this ") {
+            atoms.push(CostAtom::ExileSelf);
         } else {
             atoms.push(CostAtom::Custom(seg.to_owned()));
         }
@@ -1075,7 +1198,57 @@ pub fn parse_single_keyword(raw: &str) -> Option<KeywordAbility> {
         "shadow" => return Some(KeywordAbility::Shadow),
         "horsemanship" => return Some(KeywordAbility::Horsemanship),
         "phasing" => return Some(KeywordAbility::Phasing),
+        "ascend" => return Some(KeywordAbility::Ascend),
+        "doctor's companion" => return Some(KeywordAbility::DoctorsCompanion),
+        "improvise" => return Some(KeywordAbility::Improvise),
+        "fuse" => return Some(KeywordAbility::Fuse),
+        "start your engines!" | "start your engines" => {
+            return Some(KeywordAbility::StartYourEngines);
+        }
         _ => {}
+    }
+
+    if let Some(rest) = strip_prefix_ci(trimmed, "entwine\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "entwine - "))
+        .or_else(|| strip_prefix_ci(trimmed, "entwine "))
+    {
+        return Some(KeywordAbility::Entwine(rest.trim().to_owned()));
+    }
+    if let Some(rest) = strip_prefix_ci(trimmed, "megamorph\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "megamorph - "))
+        .or_else(|| strip_prefix_ci(trimmed, "megamorph "))
+    {
+        return Some(KeywordAbility::Megamorph(rest.trim().to_owned()));
+    }
+    if let Some(rest) = strip_prefix_ci(trimmed, "prototype\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "prototype - "))
+        .or_else(|| strip_prefix_ci(trimmed, "prototype "))
+    {
+        return Some(KeywordAbility::Prototype(rest.trim().to_owned()));
+    }
+    if let Some(rest) = strip_prefix_ci(trimmed, "modular\u{2014}")
+        .or_else(|| strip_prefix_ci(trimmed, "modular - "))
+        .or_else(|| strip_prefix_ci(trimmed, "modular "))
+    {
+        return Some(KeywordAbility::Modular(rest.trim().to_owned()));
+    }
+    if let Some(rest) =
+        strip_prefix_ci(trimmed, "soulshift - ").or_else(|| strip_prefix_ci(trimmed, "soulshift "))
+    {
+        let n = rest.trim().parse::<u32>().ok()?;
+        return Some(KeywordAbility::Soulshift(n));
+    }
+    if let Some(rest) =
+        strip_prefix_ci(trimmed, "fabricate - ").or_else(|| strip_prefix_ci(trimmed, "fabricate "))
+    {
+        let n = rest.trim().parse::<u32>().ok()?;
+        return Some(KeywordAbility::Fabricate(n));
+    }
+    if let Some(rest) =
+        strip_prefix_ci(trimmed, "rampage - ").or_else(|| strip_prefix_ci(trimmed, "rampage "))
+    {
+        let n = rest.trim().parse::<u32>().ok()?;
+        return Some(KeywordAbility::Rampage(n));
     }
 
     if let Some(rest) = strip_prefix_ci(trimmed, "hexproof from ") {
@@ -1631,14 +1804,111 @@ fn extract_counter_type(text: &str) -> String {
 /// Extracts all recognized [`AtomicEffect`] nodes from an Oracle text sentence or clause.
 #[must_use]
 pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
+    extract_effects_inner(text, 0)
+}
+
+fn extract_effects_inner(text: &str, depth: usize) -> Vec<AtomicEffect> {
+    const MAX_EFFECT_CHAIN_DEPTH: usize = 4;
     let mut effects = Vec::new();
-    for raw_sentence in text.split('.') {
-        let sentence = raw_sentence.trim();
-        if sentence.is_empty() {
-            continue;
-        }
+    let raw_sentences: Vec<&str> = text
+        .split('.')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut s_idx = 0usize;
+    while s_idx < raw_sentences.len() {
+        let sentence = raw_sentences[s_idx];
+        s_idx += 1;
         // Split compound "and" clauses carefully only when it helps separate distinct effects.
         let lower = sentence.to_ascii_lowercase();
+
+        // Multi-clause chaining: `If you do, ...` / `When you do, ...` / `Otherwise, ...`
+        if depth < MAX_EFFECT_CHAIN_DEPTH
+            && let Some(cond_prefix) = ["if you do, ", "when you do, "]
+                .into_iter()
+                .find(|p| lower.starts_with(p))
+        {
+            let tail = sentence[cond_prefix.len()..].trim();
+            let then_effects = extract_effects_inner(tail, depth + 1);
+            let mut else_effects = Vec::new();
+            if s_idx < raw_sentences.len()
+                && let Some(oth) = strip_prefix_ci(raw_sentences[s_idx], "otherwise, ")
+            {
+                else_effects = extract_effects_inner(oth.trim(), depth + 1);
+                s_idx += 1;
+            }
+            effects.push(AtomicEffect::Conditional {
+                condition: cond_prefix.trim_end_matches(", ").to_owned(),
+                then_effects,
+                else_effects,
+            });
+            continue;
+        }
+        if depth < MAX_EFFECT_CHAIN_DEPTH
+            && let Some(oth) = strip_prefix_ci(sentence, "otherwise, ")
+        {
+            let else_effects = extract_effects_inner(oth.trim(), depth + 1);
+            if let Some(AtomicEffect::Conditional {
+                else_effects: prev_else,
+                ..
+            }) = effects.last_mut()
+                && prev_else.is_empty()
+            {
+                *prev_else = else_effects;
+            } else {
+                effects.push(AtomicEffect::Conditional {
+                    condition: "otherwise".to_owned(),
+                    then_effects: Vec::new(),
+                    else_effects,
+                });
+            }
+            continue;
+        }
+        if depth < MAX_EFFECT_CHAIN_DEPTH && lower.starts_with("then ") {
+            effects.extend(extract_effects_inner(&sentence[5..], depth + 1));
+            continue;
+        }
+        if depth < MAX_EFFECT_CHAIN_DEPTH
+            && lower.contains(", then ")
+            && let Some((head, tail)) = sentence.split_once(", then ")
+        {
+            let head_lower = head.to_ascii_lowercase();
+            let tail_lower = tail.to_ascii_lowercase();
+            // Keep `, then shuffle` attached to SearchLibrary so `shuffle: true` is preserved.
+            let is_search_shuffle = head_lower.contains("search ")
+                && head_lower.contains("library")
+                && tail_lower.contains("shuffle");
+            if !is_search_shuffle {
+                // Preserve flicker atomic pattern (`Exile target ..., then return it to the battlefield`)
+                if head_lower.contains("exile ")
+                    && tail_lower.contains("return ")
+                    && tail_lower.contains("battlefield")
+                {
+                    let delayed_end_step = tail_lower.contains("end step");
+                    effects.push(AtomicEffect::FlickerExileReturn {
+                        target: extract_target_phrase(head, "exile "),
+                        delayed_end_step,
+                    });
+                    continue;
+                }
+                let mut head_effs = extract_effects_inner(head, depth + 1);
+                head_effs.extend(extract_effects_inner(tail, depth + 1));
+                if !head_effs.is_empty() {
+                    effects.extend(head_effs);
+                    continue;
+                }
+            }
+        }
+        if lower.starts_with("where x is the number of ")
+            || lower.starts_with("x is the number of ")
+        {
+            effects.push(AtomicEffect::Conditional {
+                condition: sentence.to_owned(),
+                then_effects: Vec::new(),
+                else_effects: Vec::new(),
+            });
+            continue;
+        }
 
         // Trailing regeneration clause ("They can't be regenerated." / "It can't be regenerated.")
         if (lower == "they can't be regenerated" || lower == "it can't be regenerated")
@@ -1726,6 +1996,8 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.contains("add up to x mana of any")
             || lower.contains("mana in any combination")
             || lower.contains("mana of any combination")
+            || lower.contains("adds an additional ")
+            || lower.contains("add an additional ")
         {
             effects.push(AtomicEffect::AddMana {
                 symbols: "ANY".to_owned(),
@@ -1817,11 +2089,194 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         }
         // Investigate (CR 701.45a: creates a Clue artifact token)
         if contains_word(&lower, "investigate") {
+            let count = extract_investigate_count(&lower);
             effects.push(AtomicEffect::CreateTokens {
-                count: extract_investigate_count(&lower),
+                count: count.clone(),
                 power: None,
                 toughness: None,
                 name_or_types: "Clue artifact token".to_owned(),
+            });
+            effects.push(AtomicEffect::Investigate { count });
+        }
+        // Proliferate & Populate
+        if contains_word(&lower, "proliferate") {
+            effects.push(AtomicEffect::Proliferate);
+        }
+        if contains_word(&lower, "populate") {
+            effects.push(AtomicEffect::Populate);
+        }
+        // Gain control
+        if lower.contains("gain control of ") || lower.contains("gains control of ") {
+            let verb = if lower.contains("gains control of ") {
+                "gains control of "
+            } else {
+                "gain control of "
+            };
+            effects.push(AtomicEffect::GainControl {
+                target: extract_target_phrase(sentence, verb),
+                until_end_of_turn: lower.contains("until end of turn"),
+            });
+        }
+        // Copy object or spell
+        if lower.contains("copy target ")
+            || lower.contains("copy that spell")
+            || lower.contains("becomes a copy of ")
+            || lower.contains("become a copy of ")
+        {
+            let is_spell = lower.contains("spell");
+            let verb = if lower.contains("copy of ") {
+                "copy of "
+            } else {
+                "copy "
+            };
+            effects.push(AtomicEffect::CopyObject {
+                target: extract_target_phrase(sentence, verb),
+                is_spell,
+            });
+        }
+        // Fight
+        if lower.contains(" fights ") || lower.contains(" fight ") {
+            let verb = if lower.contains(" fights ") {
+                " fights "
+            } else {
+                " fight "
+            };
+            let (subj, tgt) = if let Some(idx) = lower.find(verb) {
+                (
+                    sentence[..idx].trim().to_owned(),
+                    sentence[idx + verb.len()..].trim().to_owned(),
+                )
+            } else {
+                ("~".to_owned(), "target creature".to_owned())
+            };
+            effects.push(AtomicEffect::Fight {
+                subject: subj,
+                target: tgt,
+            });
+        }
+        // Damage prevention
+        if lower.contains("prevent all ")
+            || lower.contains("prevent the next ")
+            || lower.contains("prevent that damage")
+        {
+            let amount = if lower.contains("prevent all ") || lower.contains("prevent that damage")
+            {
+                EffectAmount::VariableX
+            } else {
+                extract_verb_amount(&lower, "prevent the next ").unwrap_or(EffectAmount::Fixed(1))
+            };
+            effects.push(AtomicEffect::DamagePrevent {
+                amount,
+                target: sentence.to_owned(),
+            });
+        }
+        // Remove counters
+        if (lower.contains("remove ") || lower.contains("removes ")) && lower.contains("counter") {
+            let verb = if lower.contains("removes ") {
+                "removes "
+            } else {
+                "remove "
+            };
+            let count = extract_verb_amount(&lower, verb).unwrap_or(EffectAmount::Fixed(1));
+            let target =
+                extract_after_keyword(sentence, " from ").unwrap_or_else(|| "target".to_owned());
+            effects.push(AtomicEffect::RemoveCounters {
+                count,
+                counter_type: extract_counter_type(&lower),
+                target,
+            });
+        }
+        // Transform
+        if lower.starts_with("transform ")
+            || lower.contains("transform ~")
+            || lower.contains("transforms ")
+            || lower.contains("transform target ")
+        {
+            effects.push(AtomicEffect::Transform {
+                target: if lower.contains("target ") {
+                    extract_target_phrase(sentence, "transform ")
+                } else {
+                    "~".to_owned()
+                },
+            });
+        }
+        // Attach
+        if lower.contains("attach ")
+            && let Some(to_idx) = lower.find(" to ")
+        {
+            let att = extract_target_phrase(&sentence[..to_idx], "attach ");
+            let tgt = sentence[to_idx + 4..].trim().to_owned();
+            effects.push(AtomicEffect::Attach {
+                attachment: att,
+                target: tgt,
+            });
+        }
+        // Play / cast from exile
+        if (lower.contains("may play") || lower.contains("may cast"))
+            && (lower.contains("exile") || lower.contains("exiled"))
+        {
+            let duration = if lower.contains("until the end of your next turn") {
+                "until_end_of_next_turn"
+            } else if lower.contains("this turn") {
+                "this_turn"
+            } else if lower.contains("for as long as") {
+                "as_long_as_exiled"
+            } else {
+                "specified"
+            };
+            effects.push(AtomicEffect::PlayFromExile {
+                filter: sentence.to_owned(),
+                duration: duration.to_owned(),
+            });
+        }
+        // Phase out
+        if lower.contains("phase out") || lower.contains("phases out") {
+            let tgt = if lower.contains("target ") {
+                extract_target_phrase(sentence, "target ")
+            } else {
+                sentence.to_owned()
+            };
+            effects.push(AtomicEffect::PhaseOut { target: tgt });
+        }
+        // Goad
+        if contains_word(&lower, "goad") || contains_word(&lower, "goads") {
+            effects.push(AtomicEffect::Goad {
+                target: extract_target_phrase(sentence, "goad "),
+            });
+        }
+        // Choose a color / creature type
+        if lower.contains("choose a color") {
+            effects.push(AtomicEffect::ChooseColor);
+        }
+        if lower.contains("choose a creature type") {
+            effects.push(AtomicEffect::ChooseCreatureType);
+        }
+        // Generic move zone (library top/bottom)
+        if lower.contains("on the bottom of its owner's library")
+            || lower.contains("on top of its owner's library")
+            || lower.contains("into its owner's library")
+        {
+            let to = if lower.contains("bottom") {
+                "library_bottom"
+            } else if lower.contains("on top") {
+                "library_top"
+            } else {
+                "library"
+            };
+            effects.push(AtomicEffect::MoveZone {
+                target: extract_target_phrase(sentence, "put "),
+                from: "battlefield_or_graveyard".to_owned(),
+                to: to.to_owned(),
+            });
+        }
+        // Set base P/T effect
+        if lower.contains("base power and toughness")
+            && let Some((p, t)) = extract_slash_pt_pair(&lower)
+        {
+            effects.push(AtomicEffect::SetBasePt {
+                target: infer_player_or_perm_subject(sentence, &lower),
+                power: p,
+                toughness: t,
             });
         }
         // Damage (fixed, X, "equal to", "that much", or bare "deals damage to ...")
@@ -1862,8 +2317,24 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
                 target: infer_player_target(&lower),
             });
         }
-        // Tokens
-        effects.extend(extract_token_effects(sentence, &lower));
+        // Tokens (also emit CreatePredefinedToken when a predefined CR 111.10 kind matches)
+        let tok_effs = extract_token_effects(sentence, &lower);
+        for tok in &tok_effs {
+            if let AtomicEffect::CreateTokens {
+                count,
+                name_or_types,
+                ..
+            } = tok
+                && let Some(kind) = classify_predefined_token(name_or_types)
+                && kind != PredefinedTokenKind::Clue
+            {
+                effects.push(AtomicEffect::CreatePredefinedToken {
+                    count: count.clone(),
+                    kind,
+                });
+            }
+        }
+        effects.extend(tok_effs);
         // Search library
         if lower.contains("search your library")
             || lower.contains("search their library")
@@ -1988,6 +2459,8 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         if lower.starts_with("tap all ")
             || lower.starts_with("tap target ")
             || lower.starts_with("tap up to ")
+            || lower.starts_with("tap enchanted ")
+            || lower.starts_with("tap equipped ")
             || lower.contains(", tap target ")
             || lower.contains(", tap up to ")
             || lower.contains("may tap target ")
@@ -2001,8 +2474,16 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             || lower.starts_with("untap target ")
             || lower.starts_with("untap up to ")
             || lower.starts_with("untap each ")
+            || lower.starts_with("untap enchanted ")
+            || lower.starts_with("untap equipped ")
+            || lower.starts_with("untap this ")
+            || lower.starts_with("untap it")
+            || lower.starts_with("untap that ")
             || lower.contains(", untap target ")
             || lower.contains(", untap each ")
+            || lower.contains(", untap enchanted ")
+            || lower.contains(", untap equipped ")
+            || lower.contains(", untap this ")
             || lower.contains(", untap it")
             || lower.contains(", untap ~")
             || lower.contains("untap that ")
@@ -2017,6 +2498,37 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
             effects.push(AtomicEffect::TapOrUntap {
                 action: TapAction::TapOrUntap,
                 target: extract_target_phrase(sentence, "tap or untap "),
+            });
+        }
+        // Return exiled cards/permanents back to the battlefield or hand (e.g. Banisher Priest / O-Ring LTB)
+        if (lower.contains("exiled with") || lower.contains("the exiled card"))
+            && (lower.contains("return all ")
+                || lower.contains("return that ")
+                || lower.contains("return the ")
+                || lower.contains("returns to the battlefield"))
+        {
+            let to = if lower.contains("hand") {
+                "hand"
+            } else {
+                "battlefield"
+            };
+            effects.push(AtomicEffect::MoveZone {
+                target: "cards exiled with source".to_owned(),
+                from: "exile".to_owned(),
+                to: to.to_owned(),
+            });
+        }
+        // Return delayed-trigger subject back to owner's hand (`return that creature to its owner's hand`)
+        if lower.contains("return ")
+            && (lower.contains("that creature")
+                || lower.contains("that permanent")
+                || lower.contains("those creatures")
+                || lower.contains("those cards")
+                || lower.contains("them to their owners' hands"))
+            && (lower.contains("owner's hand") || lower.contains("owners' hands"))
+        {
+            effects.push(AtomicEffect::BounceToHand {
+                target: extract_target_phrase(sentence, "return "),
             });
         }
         // Put, distribute, double, or gain counters (incl. experience / poison / rad / energy)
@@ -2052,9 +2564,14 @@ pub fn extract_effects_from_text(text: &str) -> Vec<AtomicEffect> {
         } else if lower.contains("you get {e}")
             || lower.contains("get an amount of {e}")
             || lower.contains("get one or more {e}")
+            || lower.contains("get that many {e}")
+            || lower.contains("gets that many {e}")
         {
             effects.push(AtomicEffect::PutCounters {
-                count: if lower.contains("{e}") && !lower.contains("amount of {e}") {
+                count: if lower.contains("{e}")
+                    && !lower.contains("amount of {e}")
+                    && !lower.contains("that many {e}")
+                {
                     EffectAmount::Fixed(u32::try_from(lower.matches("{e}").count()).unwrap_or(1))
                 } else {
                     EffectAmount::VariableX
@@ -2169,6 +2686,276 @@ fn extract_mana_symbol_expr(mana_tail: &str) -> String {
     mana_tail[..end].trim().trim_end_matches(',').to_owned()
 }
 
+fn extract_slash_pt_pair(lower: &str) -> Option<(i32, i32)> {
+    for tok in lower.split_whitespace() {
+        let clean =
+            tok.trim_matches(|c: char| !c.is_ascii_digit() && c != '/' && c != '-' && c != '+');
+        if let Some((p_s, t_s)) = clean.split_once('/')
+            && let (Ok(p), Ok(t)) = (p_s.parse::<i32>(), t_s.parse::<i32>())
+            && !clean.starts_with('+')
+            && !clean.starts_with('-')
+        {
+            return Some((p, t));
+        }
+    }
+    None
+}
+
+fn infer_player_or_perm_subject(sentence: &str, lower: &str) -> String {
+    if lower.contains("enchanted creature") {
+        "enchanted creature".to_owned()
+    } else if lower.contains("equipped creature") {
+        "equipped creature".to_owned()
+    } else if lower.contains("target creature") {
+        "target creature".to_owned()
+    } else if lower.contains("each creature") {
+        "each creature".to_owned()
+    } else {
+        sentence.to_owned()
+    }
+}
+
+/// Extracts CR 613 continuous static effects and gameplay restrictions from a line.
+#[must_use]
+pub fn parse_static_effects(line: &str) -> Vec<StaticEffectIr> {
+    let mut out = Vec::new();
+    let trimmed = line.trim().trim_end_matches('.');
+    if trimmed.is_empty() {
+        return out;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    // CR 611.2 vs CR 611.3: fixed-duration resolution effects are one-shot spell effects,
+    // not continuous static abilities on permanents.
+    let has_temp_duration = lower.contains("until end of turn")
+        || lower.contains("this turn")
+        || lower.contains("until your next turn")
+        || lower.contains("until end of combat");
+
+    // Cost modifications (tax & reduction).
+    for red in parse_cost_reductions(trimmed) {
+        out.push(StaticEffectIr::CostModification {
+            is_tax: false,
+            amount: red.amount,
+            subject: red.subject,
+            is_activation: red.is_activation,
+        });
+    }
+    if (lower.contains("cost {") || lower.contains("costs {")) && lower.contains("more to ") {
+        let is_activation = lower.contains("more to activate");
+        let amount = extract_brace_symbols(trimmed)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "{1}".to_owned());
+        let subject = trimmed
+            .split("cost")
+            .next()
+            .unwrap_or(trimmed)
+            .trim()
+            .to_owned();
+        out.push(StaticEffectIr::CostModification {
+            is_tax: true,
+            amount,
+            subject,
+            is_activation,
+        });
+    }
+
+    if has_temp_duration {
+        if lower.contains("can't be countered") {
+            out.push(StaticEffectIr::Restriction {
+                kind: StaticRestrictionKind::CantBeCountered,
+                detail: trimmed.to_owned(),
+            });
+        }
+        return out;
+    }
+
+    // Layer 7c lord buffs.
+    for buff in parse_lord_buffs(trimmed) {
+        out.push(StaticEffectIr::ModifyPt {
+            subject: buff.scope,
+            power_delta: buff.power_delta,
+            toughness_delta: buff.toughness_delta,
+            excludes_self: buff.excludes_self,
+        });
+    }
+
+    // Layer 6 keyword grants.
+    for grant in parse_keyword_grants(trimmed) {
+        for kw in grant.keywords {
+            out.push(StaticEffectIr::AbilityGrant {
+                subject: grant.scope.clone(),
+                ability: kw.mechanic_key().to_owned(),
+            });
+        }
+    }
+
+    // Layer 1 copy/clone static text.
+    if lower.contains("enters as a copy of ") || lower.contains("enter as a copy of ") {
+        out.push(StaticEffectIr::CopyOrClone {
+            subject: "~".to_owned(),
+            target: extract_target_phrase(trimmed, "copy of "),
+        });
+    }
+
+    // Layer 4 type/subtype changes.
+    if lower.starts_with("nonbasic lands are ")
+        || lower.starts_with("each land is a ")
+        || lower.starts_with("all creatures are ")
+        || lower.contains("in addition to their other types")
+        || lower.contains("in addition to its other types")
+        || lower.contains("are every creature type")
+    {
+        let additive = lower.contains("in addition to");
+        let subject = trimmed
+            .split(" are ")
+            .next()
+            .or_else(|| trimmed.split(" is ").next())
+            .unwrap_or(trimmed)
+            .trim()
+            .to_owned();
+        out.push(StaticEffectIr::TypeChange {
+            subject,
+            types: trimmed.to_owned(),
+            additive,
+        });
+    }
+
+    // Layer 5 color changes.
+    if lower.contains("in addition to its other colors")
+        || lower.contains("in addition to their other colors")
+        || (lower.contains("are ")
+            && (lower.contains("white")
+                || lower.contains("blue")
+                || lower.contains("black")
+                || lower.contains("red")
+                || lower.contains("green"))
+            && lower.contains("color"))
+    {
+        let additive = lower.contains("in addition to");
+        out.push(StaticEffectIr::ColorChange {
+            subject: infer_player_or_perm_subject(trimmed, &lower),
+            colors: trimmed.to_owned(),
+            additive,
+        });
+    }
+
+    // Layer 6 ability removal.
+    if lower.contains("lose all abilities") || lower.contains("loses all abilities") {
+        out.push(StaticEffectIr::AbilityRemoval {
+            subject: infer_player_or_perm_subject(trimmed, &lower),
+            ability: "all".to_owned(),
+        });
+    } else if lower.contains("lose flying") || lower.contains("loses flying") {
+        out.push(StaticEffectIr::AbilityRemoval {
+            subject: infer_player_or_perm_subject(trimmed, &lower),
+            ability: "flying".to_owned(),
+        });
+    }
+
+    // Layer 7a characteristic-defining P/T.
+    if lower.contains("power and toughness are each equal to")
+        || lower.contains("power is equal to")
+        || lower.contains("toughness is equal to")
+    {
+        out.push(StaticEffectIr::CharacteristicPt {
+            subject: "~".to_owned(),
+            expression: trimmed.to_owned(),
+        });
+    }
+
+    // Layer 7b set base P/T.
+    if (lower.contains("have base power and toughness")
+        || lower.contains("has base power and toughness"))
+        && let Some((p, t)) = extract_slash_pt_pair(&lower)
+    {
+        out.push(StaticEffectIr::SetPt {
+            subject: infer_player_or_perm_subject(trimmed, &lower),
+            power: p,
+            toughness: t,
+        });
+    }
+
+    // Layer 7d switch P/T.
+    if (lower.contains("switch") || lower.contains("are switched"))
+        && lower.contains("power and toughness")
+    {
+        out.push(StaticEffectIr::SwitchPt {
+            subject: infer_player_or_perm_subject(trimmed, &lower),
+        });
+    }
+
+    // Static restrictions & combat mandates.
+    let restriction_checks: &[(&str, StaticRestrictionKind)] = &[
+        ("can't be countered", StaticRestrictionKind::CantBeCountered),
+        ("can't be blocked", StaticRestrictionKind::CantBeBlocked),
+        ("can't attack", StaticRestrictionKind::CantAttack),
+        ("can't block", StaticRestrictionKind::CantBlock),
+        ("can block only ", StaticRestrictionKind::CantBlock),
+        ("can't gain life", StaticRestrictionKind::CantGainLife),
+        ("can't lose the game", StaticRestrictionKind::CantLoseGame),
+        ("can't win the game", StaticRestrictionKind::CantWinGame),
+        (
+            "can't search libraries",
+            StaticRestrictionKind::CantSearchLibraries,
+        ),
+        (
+            "can't activate abilities",
+            StaticRestrictionKind::CantActivateAbilities,
+        ),
+        ("can't cast ", StaticRestrictionKind::CantCast),
+        ("doesn't untap during", StaticRestrictionKind::DoesntUntap),
+        ("don't untap during", StaticRestrictionKind::DoesntUntap),
+        (
+            "attacks each combat if able",
+            StaticRestrictionKind::MustAttackIfAble,
+        ),
+        (
+            "attack each combat if able",
+            StaticRestrictionKind::MustAttackIfAble,
+        ),
+        (
+            "must be blocked if able",
+            StaticRestrictionKind::MustBlockIfAble,
+        ),
+        ("can be your commander", StaticRestrictionKind::Other),
+    ];
+    for &(phrase, kind) in restriction_checks {
+        if lower.contains(phrase) {
+            out.push(StaticEffectIr::Restriction {
+                kind,
+                detail: trimmed.to_owned(),
+            });
+            break;
+        }
+    }
+
+    out
+}
+
+fn is_leveler_or_station_tier_line(line: &str, is_leveler_card: bool) -> bool {
+    let lo = line.trim().to_ascii_lowercase();
+    if let Some(rest) = lo.strip_prefix("level ") {
+        return rest.starts_with(|c: char| c.is_ascii_digit());
+    }
+    if is_leveler_card && extract_slash_pt_pair(&lo).is_some() && !lo.contains(' ') {
+        return true;
+    }
+    // Spacecraft Station tier lines: `8+ | Flying` or `12+ | ...`
+    if let Some((left, right)) = lo.split_once('|') {
+        let lt = left.trim();
+        let rt = right.trim();
+        if let Some(digits) = lt.strip_suffix('+')
+            && !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && !rt.is_empty()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
     if (lower.contains(" have ")
         || lower.contains(" has ")
@@ -2257,6 +3044,35 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
             | "plainswalk"
             | "daybound"
             | "nightbound"
+            | "spree"
+            | "living weapon"
+            | "job select"
+            | "retrace"
+            | "assist"
+            | "umbra armor"
+            | "totem armor"
+            | "cipher"
+            | "for mirrodin!"
+            | "sunburst"
+            | "skulk"
+            | "learn"
+            | "double team"
+            | "living metal"
+            | "demonstrate"
+            | "ravenous"
+            | "compleated"
+            | "gravestorm"
+            | "ripple"
+            | "haunt"
+            | "conspire"
+            | "recover"
+            | "hideaway"
+            | "epic"
+            | "provoke"
+            | "champion"
+            | "aura swap"
+            | "fortify"
+            | "split second"
             | "attacks each combat if able"
             | "skip your draw step"
             | "players skip their untap steps"
@@ -2615,6 +3431,55 @@ fn is_recognized_static_or_keyword_clause(sentence: &str, lower: &str) -> bool {
         || lo.contains("look at target player's hand")
         || lo.contains("return to the battlefield target")
         || lo.contains("becomes a") && lo.contains("creature with power and toughness")
+        || (lo.contains("switch ") && lo.contains("power and toughness"))
+        || lo.contains("can be your commander")
+        || lo.contains("can block only ")
+        || lo.contains("cast this spell only ")
+        || lo.contains("cast ~ only ")
+        || lo.contains("blocks it this combat if able")
+        || lo.contains("no longer suspected")
+        || lo.contains("becomes suspected")
+        || lo.starts_with("suspect ")
+        || lo.contains(" suspect ")
+        || lo.starts_with("as long as your devotion ")
+        || lo.starts_with("once during each of your turns, you may ")
+        || lo.starts_with("miracle ")
+        || lo.starts_with("casualty ")
+        || lo.starts_with("emerge ")
+        || lo.starts_with("hideaway ")
+        || lo.starts_with("squad ")
+        || lo.starts_with("transmute ")
+        || lo.starts_with("firebending ")
+        || lo.starts_with("teamwork ")
+        || lo.starts_with("mobilize ")
+        || lo.starts_with("mayhem ")
+        || lo.starts_with("more than meets the eye ")
+        || lo.starts_with("cleave ")
+        || lo.starts_with("boast ")
+        || lo.starts_with("frenzy ")
+        || lo.starts_with("poisonous ")
+        || lo.starts_with("absorb ")
+        || lo.starts_with("transfigure ")
+        || lo.starts_with("champion ")
+        || lo.starts_with("reinforce ")
+        || lo.starts_with("recover ")
+        || lo.starts_with("impending ")
+        || lo.starts_with("freerunning ")
+        || lo.starts_with("gift a ")
+        || lo.contains("venture into the dungeon")
+        || lo.contains("learn.")
+        || (lo.starts_with("as long as ")
+            && (lo.contains("isn't a ")
+                || lo.contains("is a ")
+                || lo.contains("has ")
+                || lo.contains("have ")
+                || lo.contains("gets ")
+                || lo.contains("get ")
+                || lo.contains("enter ")
+                || lo.contains("enters ")
+                || lo.contains("tapped")
+                || lo.contains("can't ")
+                || lo.contains("control")))
 }
 
 fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
@@ -2649,7 +3514,9 @@ fn extract_board_wipe(lower: &str) -> Option<AtomicEffect> {
         });
     }
     if let Some(pos) = lower.find("return all ")
-        && lower[pos..].contains("to their owners' hands")
+        && (lower[pos..].contains("to their owners' hands")
+            || lower[pos..].contains("to their owner's hand")
+            || lower[pos..].contains("to its owner's hand"))
     {
         let rest = &lower[pos + "return all ".len()..];
         let filter = rest

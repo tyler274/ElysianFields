@@ -1,10 +1,13 @@
 //! Deterministic Oracle-to-IR compiler and offline MTGJSON `AtomicCards` subset ingestor.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::io::{self, BufReader, Read};
 
 use ef_mtg_cards::parse_mana_cost;
 use ef_mtg_rules::{CardDefId, Color, ColorIdentity, CommanderLegality};
-use serde::{Deserialize, Serialize};
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::layouts::{CardFace, CardLayout, UniversalCardDef};
@@ -119,8 +122,12 @@ pub struct CompiledOracleCard {
     pub metrics: CoverageMetrics,
 }
 
-/// Maximum permitted raw byte length for [`ingest_atomic_cards_json`] payloads (64 MiB).
-pub const MAX_ATOMIC_CARDS_JSON_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum permitted raw byte length for [`ingest_atomic_cards_json`] and
+/// [`ingest_atomic_cards_reader`] payloads (256 MiB).
+pub const MAX_ATOMIC_CARDS_JSON_BYTES: usize = 256 * 1024 * 1024;
+
+/// Maximum number of individual skipped-card samples retained in [`AtomicCardsBulkReport`].
+pub const MAX_ATOMIC_SKIP_SAMPLES: usize = 64;
 
 /// Typed errors emitted by the offline Oracle compiler and MTGJSON `AtomicCards` ingestor.
 #[derive(Debug, Error)]
@@ -153,6 +160,9 @@ pub enum OracleError {
         /// Unrecognized layout value.
         layout: String,
     },
+    /// Underlying I/O error while streaming an `AtomicCards` reader.
+    #[error("I/O error reading MTGJSON AtomicCards stream: {0}")]
+    Io(#[from] io::Error),
     /// A color identity entry was not a recognized WUBRG code.
     #[error("invalid color identity symbol `{symbol}` for card `{card_name}`")]
     InvalidColorIdentity {
@@ -214,84 +224,456 @@ pub struct AtomicCardsDoc {
     pub data: BTreeMap<String, Vec<AtomicCardEntry>>,
 }
 
-/// Ingests an offline MTGJSON v5 `AtomicCards` JSON subset into compiled universal cards.
+/// Format leadership eligibility flags emitted by MTGJSON v5 `leadershipSkills`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AtomicCardsLeadershipSkills {
+    /// Map of MTGJSON leadership format key (e.g. `"commander"`, `"brawl"`) to legality.
+    pub flags: BTreeMap<String, bool>,
+}
+
+impl AtomicCardsLeadershipSkills {
+    /// Returns `true` when the card is legal as a Commander commander.
+    #[must_use]
+    pub fn is_commander(&self) -> bool {
+        self.flags.get("commander").copied().unwrap_or(false)
+    }
+
+    /// Returns `true` when the card is legal as a Brawl commander.
+    #[must_use]
+    pub fn is_brawl(&self) -> bool {
+        self.flags.get("brawl").copied().unwrap_or(false)
+    }
+
+    /// Returns `true` when the card is legal as an Oathbreaker.
+    #[must_use]
+    pub fn is_oathbreaker(&self) -> bool {
+        self.flags.get("oathbreaker").copied().unwrap_or(false)
+    }
+
+    /// Returns `true` when the card is legal as a Pauper Commander.
+    #[must_use]
+    pub fn is_pauper_commander(&self) -> bool {
+        self.flags.get("pauper_commander").copied().unwrap_or(false)
+    }
+
+    /// Returns `true` when the card is legal in PreDH.
+    #[must_use]
+    pub fn is_predh(&self) -> bool {
+        self.flags.get("predh").copied().unwrap_or(false)
+    }
+}
+
+/// Full MTGJSON v5 `AtomicCards` face entry used by the streaming bulk ingestor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AtomicCardBulkEntry {
+    /// Full card name (may include `" // "` for multi-face cards).
+    pub name: String,
+    /// Optional printed face name for multi-face cards.
+    #[serde(default, alias = "face_name")]
+    pub face_name: Option<String>,
+    /// Optional MTGJSON layout string (defaults to `normal` when omitted).
+    #[serde(default)]
+    pub layout: Option<String>,
+    /// Optional mana cost string such as `"{2}{U}{U}"`.
+    #[serde(default, alias = "mana_cost")]
+    pub mana_cost: Option<String>,
+    /// Optional printed mana value.
+    #[serde(default, alias = "mana_value")]
+    pub mana_value: Option<f64>,
+    /// Printed type line (`type` in MTGJSON `AtomicCards` or `typeLine` / `type_line`).
+    #[serde(default, alias = "type", alias = "type_line")]
+    pub type_line: String,
+    /// Optional supertypes (e.g. `["Legendary"]`).
+    #[serde(default)]
+    pub supertypes: Vec<String>,
+    /// Optional card types (e.g. `["Creature"]`).
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// Optional subtypes (e.g. `["Elf", "Druid"]`).
+    #[serde(default)]
+    pub subtypes: Vec<String>,
+    /// Optional oracle rules text.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Optional printed color codes (`"W"`, `"U"`, `"B"`, `"R"`, `"G"`).
+    #[serde(default)]
+    pub colors: Vec<String>,
+    /// Single-letter color identity codes (`"W"`, `"U"`, `"B"`, `"R"`, `"G"`).
+    #[serde(default, alias = "color_identity")]
+    pub color_identity: Vec<String>,
+    /// Optional printed power string.
+    #[serde(default)]
+    pub power: Option<String>,
+    /// Optional printed toughness string.
+    #[serde(default)]
+    pub toughness: Option<String>,
+    /// Optional starting loyalty string.
+    #[serde(default)]
+    pub loyalty: Option<String>,
+    /// Optional starting defense string.
+    #[serde(default)]
+    pub defense: Option<String>,
+    /// Optional keyword ability names.
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    /// Optional multi-face side label (`"a"`, `"b"`).
+    #[serde(default)]
+    pub side: Option<String>,
+    /// Optional format leadership eligibility flags.
+    #[serde(default, alias = "leadership_skills")]
+    pub leadership_skills: Option<AtomicCardsLeadershipSkills>,
+}
+
+impl AtomicCardBulkEntry {
+    fn into_core_entry(self) -> (AtomicCardEntry, Option<AtomicCardsLeadershipSkills>) {
+        let leadership = self.leadership_skills;
+        let core = AtomicCardEntry {
+            name: self.name,
+            face_name: self.face_name,
+            layout: self.layout,
+            mana_cost: self.mana_cost,
+            type_line: self.type_line,
+            text: self.text,
+            color_identity: self.color_identity,
+            power: self.power,
+            toughness: self.toughness,
+            loyalty: self.loyalty,
+            defense: self.defense,
+            keywords: self.keywords,
+        };
+        (core, leadership)
+    }
+}
+
+/// Sample diagnostic for a card entry skipped during streaming bulk ingestion.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AtomicCardsSkippedEntry {
+    /// Canonical card name key from `"data"`.
+    pub card_name: String,
+    /// Short failure or skip reason.
+    pub reason: String,
+}
+
+/// Result returned by [`ingest_atomic_cards_reader`] and [`ingest_atomic_cards_reader_with_limit`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AtomicCardsBulkReport {
+    /// Optional metadata header copied from MTGJSON.
+    pub meta: Option<serde_json::Value>,
+    /// Successfully compiled universal card definitions.
+    pub cards: Vec<CompiledOracleCard>,
+    /// Total canonical card keys encountered under `"data"`.
+    pub total_seen: usize,
+    /// Total cards successfully compiled into `cards`.
+    pub ingested_count: usize,
+    /// Total cards skipped due to exotic/unsupported layouts or malformed fields.
+    pub skipped_count: usize,
+    /// Counts of skipped cards grouped by raw MTGJSON layout string.
+    pub skipped_layouts: BTreeMap<String, usize>,
+    /// Bounded sample list of skipped entries (at most [`MAX_ATOMIC_SKIP_SAMPLES`]).
+    pub sample_skips: Vec<AtomicCardsSkippedEntry>,
+    /// Total bytes read from the underlying stream.
+    pub bytes_read: u64,
+}
+
+struct LimitedCountingReader<R> {
+    inner: R,
+    bytes_read: u64,
+    limit: u64,
+    exceeded: bool,
+}
+
+impl<R: Read> LimitedCountingReader<R> {
+    fn new(inner: R, max_bytes: usize) -> Self {
+        Self {
+            inner,
+            bytes_read: 0,
+            limit: max_bytes as u64,
+            exceeded: false,
+        }
+    }
+}
+
+impl<R: Read> Read for LimitedCountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.bytes_read = self.bytes_read.saturating_add(n as u64);
+        if self.bytes_read > self.limit {
+            self.exceeded = true;
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "AtomicCards stream exceeded configured byte limit",
+            ));
+        }
+        Ok(n)
+    }
+}
+
+/// Ingests an offline MTGJSON v5 `AtomicCards` JSON subset into compiled universal cards
+/// using the default [`MAX_ATOMIC_CARDS_JSON_BYTES`] ceiling.
 pub fn ingest_atomic_cards_json(raw: &str) -> Result<Vec<CompiledOracleCard>, OracleError> {
-    if raw.len() > MAX_ATOMIC_CARDS_JSON_BYTES {
+    ingest_atomic_cards_json_with_limit(raw, MAX_ATOMIC_CARDS_JSON_BYTES)
+}
+
+/// Ingests an offline MTGJSON v5 `AtomicCards` JSON subset with an explicit byte limit,
+/// failing closed on invalid JSON, empty names, missing faces, unsupported layouts, or
+/// invalid color symbols.
+pub fn ingest_atomic_cards_json_with_limit(
+    raw: &str,
+    max_bytes: usize,
+) -> Result<Vec<CompiledOracleCard>, OracleError> {
+    if raw.len() > max_bytes {
         return Err(OracleError::PayloadTooLarge {
             bytes: raw.len(),
-            max: MAX_ATOMIC_CARDS_JSON_BYTES,
+            max: max_bytes,
         });
     }
     let doc: AtomicCardsDoc = serde_json::from_str(raw)?;
     let mut compiled = Vec::with_capacity(doc.data.len());
 
     for (key, entries) in doc.data {
-        let canonical_name = key.trim();
-        if canonical_name.is_empty() {
-            return Err(OracleError::EmptyCardName);
-        }
-        if entries.is_empty() {
-            return Err(OracleError::MissingFaces {
-                card_name: canonical_name.to_owned(),
-            });
-        }
-
-        let layout = resolve_layout(canonical_name, &entries)?;
-        let mut color_identity = ColorIdentity::EMPTY;
-        let mut faces = Vec::with_capacity(entries.len());
-
-        for entry in entries {
-            for symbol in &entry.color_identity {
-                let color = parse_color_symbol(symbol).ok_or_else(|| {
-                    OracleError::InvalidColorIdentity {
-                        card_name: canonical_name.to_owned(),
-                        symbol: symbol.clone(),
-                    }
-                })?;
-                color_identity = color_identity.union(ColorIdentity::from_color(color));
-            }
-            let face_name = entry
-                .face_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| entry.name.trim())
-                .to_owned();
-            let parsed_mana_cost = entry
-                .mana_cost
-                .as_deref()
-                .and_then(|cost| parse_mana_cost(&face_name, cost).ok());
-            let power_toughness = parse_pt_pair(entry.power.as_deref(), entry.toughness.as_deref());
-
-            faces.push(CardFace {
-                name: face_name,
-                mana_cost: entry.mana_cost,
-                parsed_mana_cost,
-                type_line: entry.type_line,
-                structured_type_line: None,
-                oracle_text: entry.text.unwrap_or_default(),
-                power_toughness,
-                loyalty: entry.loyalty,
-                defense: entry.defense,
-                keywords: entry.keywords,
-            });
-        }
-
-        let is_commander_eligible = infer_commander_legality(&faces);
-        let card = UniversalCardDef {
-            id: CardDefId::new(slugify(canonical_name)),
-            name: canonical_name.to_owned(),
-            layout,
-            faces,
-            color_identity,
-            is_commander_eligible,
-        };
-        let combined = card.combined_oracle_text();
-        let (ir, metrics) = compile_oracle_text(&combined);
-        compiled.push(CompiledOracleCard { card, ir, metrics });
+        compiled.push(compile_single_atomic_card(&key, entries, None)?);
     }
 
     Ok(compiled)
+}
+
+/// Streams an MTGJSON v5 `AtomicCards.json` payload from any [`Read`] source using
+/// [`MAX_ATOMIC_CARDS_JSON_BYTES`], recording exotic/unrecognized layouts and malformed
+/// individual cards in bounded skip counters rather than aborting the whole stream.
+pub fn ingest_atomic_cards_reader<R: Read>(
+    reader: R,
+) -> Result<AtomicCardsBulkReport, OracleError> {
+    ingest_atomic_cards_reader_with_limit(reader, MAX_ATOMIC_CARDS_JSON_BYTES)
+}
+
+/// Streams an MTGJSON v5 `AtomicCards.json` payload from any [`Read`] source with an
+/// explicit maximum byte limit.
+pub fn ingest_atomic_cards_reader_with_limit<R: Read>(
+    reader: R,
+    max_bytes: usize,
+) -> Result<AtomicCardsBulkReport, OracleError> {
+    struct DataMapVisitor<'a> {
+        report: &'a mut AtomicCardsBulkReport,
+    }
+
+    impl<'de> Visitor<'de> for DataMapVisitor<'_> {
+        type Value = ();
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("MTGJSON AtomicCards \"data\" object mapping card name to faces")
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            while let Some((key, raw_entries)) =
+                map.next_entry::<String, Vec<AtomicCardBulkEntry>>()?
+            {
+                self.report.total_seen = self.report.total_seen.saturating_add(1);
+                let first_layout = raw_entries
+                    .first()
+                    .and_then(|e| e.layout.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("unknown")
+                    .to_owned();
+                let mut leadership: Option<AtomicCardsLeadershipSkills> = None;
+                let mut core_entries = Vec::with_capacity(raw_entries.len());
+                for item in raw_entries {
+                    let (core, lead) = item.into_core_entry();
+                    if leadership.is_none() {
+                        leadership = lead;
+                    }
+                    core_entries.push(core);
+                }
+                match compile_single_atomic_card(&key, core_entries, leadership.as_ref()) {
+                    Ok(card) => {
+                        self.report.ingested_count = self.report.ingested_count.saturating_add(1);
+                        self.report.cards.push(card);
+                    }
+                    Err(err) => {
+                        self.report.skipped_count = self.report.skipped_count.saturating_add(1);
+                        if matches!(err, OracleError::UnsupportedLayout { .. }) {
+                            *self.report.skipped_layouts.entry(first_layout).or_insert(0) += 1;
+                        }
+                        if self.report.sample_skips.len() < MAX_ATOMIC_SKIP_SAMPLES {
+                            self.report.sample_skips.push(AtomicCardsSkippedEntry {
+                                card_name: key,
+                                reason: err.to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    struct DataFieldSeed<'a> {
+        report: &'a mut AtomicCardsBulkReport,
+    }
+
+    impl<'de> serde::de::DeserializeSeed<'de> for DataFieldSeed<'_> {
+        type Value = ();
+
+        fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            deserializer.deserialize_map(DataMapVisitor {
+                report: self.report,
+            })
+        }
+    }
+
+    struct DocVisitor {
+        report: AtomicCardsBulkReport,
+    }
+
+    impl<'de> Visitor<'de> for DocVisitor {
+        type Value = AtomicCardsBulkReport;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("MTGJSON v5 AtomicCards JSON object")
+        }
+
+        fn visit_map<A>(mut self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            while let Some(field) = map.next_key::<String>()? {
+                match field.as_str() {
+                    "meta" => {
+                        self.report.meta = map.next_value::<Option<serde_json::Value>>()?;
+                    }
+                    "data" => {
+                        map.next_value_seed(DataFieldSeed {
+                            report: &mut self.report,
+                        })?;
+                    }
+                    _ => {
+                        let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(self.report)
+        }
+    }
+
+    let mut counting = LimitedCountingReader::new(reader, max_bytes);
+    let mut report = AtomicCardsBulkReport {
+        meta: None,
+        cards: Vec::new(),
+        total_seen: 0,
+        ingested_count: 0,
+        skipped_count: 0,
+        skipped_layouts: BTreeMap::new(),
+        sample_skips: Vec::new(),
+        bytes_read: 0,
+    };
+
+    let parse_res = {
+        let buf = BufReader::with_capacity(64 * 1024, &mut counting);
+        let mut de = serde_json::Deserializer::from_reader(buf);
+        let visitor = DocVisitor { report };
+        de.deserialize_map(visitor)
+    };
+
+    if counting.exceeded {
+        return Err(OracleError::PayloadTooLarge {
+            bytes: usize::try_from(counting.bytes_read).unwrap_or(usize::MAX),
+            max: max_bytes,
+        });
+    }
+
+    report = parse_res?;
+    report.bytes_read = counting.bytes_read;
+    Ok(report)
+}
+
+fn compile_single_atomic_card(
+    key: &str,
+    entries: Vec<AtomicCardEntry>,
+    leadership: Option<&AtomicCardsLeadershipSkills>,
+) -> Result<CompiledOracleCard, OracleError> {
+    let canonical_name = key.trim();
+    if canonical_name.is_empty() {
+        return Err(OracleError::EmptyCardName);
+    }
+    if entries.is_empty() {
+        return Err(OracleError::MissingFaces {
+            card_name: canonical_name.to_owned(),
+        });
+    }
+
+    let layout = resolve_layout(canonical_name, &entries)?;
+    let mut color_identity = ColorIdentity::EMPTY;
+    let mut faces = Vec::with_capacity(entries.len());
+
+    for entry in entries {
+        for symbol in &entry.color_identity {
+            let color =
+                parse_color_symbol(symbol).ok_or_else(|| OracleError::InvalidColorIdentity {
+                    card_name: canonical_name.to_owned(),
+                    symbol: symbol.clone(),
+                })?;
+            color_identity = color_identity.union(ColorIdentity::from_color(color));
+        }
+        let face_name = entry
+            .face_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| entry.name.trim())
+            .to_owned();
+        let parsed_mana_cost = entry
+            .mana_cost
+            .as_deref()
+            .and_then(|cost| parse_mana_cost(&face_name, cost).ok());
+        let power_toughness = parse_pt_pair(entry.power.as_deref(), entry.toughness.as_deref());
+
+        faces.push(CardFace {
+            name: face_name,
+            mana_cost: entry.mana_cost,
+            parsed_mana_cost,
+            type_line: entry.type_line,
+            structured_type_line: None,
+            oracle_text: entry.text.unwrap_or_default(),
+            power_toughness,
+            loyalty: entry.loyalty,
+            defense: entry.defense,
+            keywords: entry.keywords,
+        });
+    }
+
+    let is_commander_eligible = if let Some(skills) = leadership
+        && skills.is_commander()
+    {
+        let partner = faces
+            .first()
+            .is_some_and(|f| f.oracle_text.to_ascii_lowercase().contains("partner"));
+        if partner {
+            CommanderLegality::Partner
+        } else {
+            CommanderLegality::Single
+        }
+    } else {
+        infer_commander_legality(&faces)
+    };
+    let card = UniversalCardDef {
+        id: CardDefId::new(slugify(canonical_name)),
+        name: canonical_name.to_owned(),
+        layout,
+        faces,
+        color_identity,
+        is_commander_eligible,
+    };
+    let combined = card.combined_oracle_text();
+    let (ir, metrics) = compile_oracle_text(&combined);
+    Ok(CompiledOracleCard { card, ir, metrics })
 }
 
 /// Structured CR 700.2 modal spell specification parsed from oracle rules text.

@@ -27,14 +27,14 @@ pub use ir::{
     ActivatedClause, AtomicEffect, CompilationGrade, CompiledAbilityIr, CostAtom,
     CostReductionSpec, EffectAmount, KeywordAbility, KeywordGrantSpec, LordBuffSpec, ManaKind,
     ManaProductionSpec, ModalClause, ModalModeSpec, OracleCardInput, PredefinedTokenKind,
-    ReplacementEffectIr, SagaChapterClause, TapAction, TokenSpec, TriggerClause, TriggerEvent,
-    WipeAction,
+    ReplacementEffectIr, SagaChapterClause, StaticEffectIr, StaticRestrictionKind, TapAction,
+    TokenSpec, TriggerClause, TriggerEvent, WipeAction,
 };
 pub use parser::{
     classify_predefined_token, compute_ir_digest, extract_effects_from_text, normalize_oracle_text,
     parse_cost_reductions, parse_enters_tapped_unless, parse_intervening_if, parse_keyword_grants,
-    parse_lord_buffs, parse_mana_production, parse_single_keyword, parse_token_specs,
-    strip_reminder_text, synthesize_card_ir,
+    parse_lord_buffs, parse_mana_production, parse_single_keyword, parse_static_effects,
+    parse_token_specs, strip_reminder_text, synthesize_card_ir,
 };
 pub use telemetry::{
     BatchSynthesisReport, FNV1A_OFFSET_BASIS, FNV1A_PRIME, SynthesizerShowcaseSummary,

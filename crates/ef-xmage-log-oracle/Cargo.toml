@@ -10,6 +10,7 @@ description = "XMage CardTestPlayerBase/CardTestMultiPlayerBase DSL transpiler a
 workspace = true
 
 [dependencies]
+ef-mtg-bot-ai.workspace = true
 ef-mtg-scenario-dsl.workspace = true
 ef-mtg-oracle.workspace = true
 ef-mtg-rules.workspace = true
