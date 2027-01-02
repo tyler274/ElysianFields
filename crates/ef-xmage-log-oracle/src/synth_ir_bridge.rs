@@ -869,9 +869,35 @@ pub fn execute_atomic_effect(
             if targets.is_empty() {
                 return false;
             }
+            let needle = (n == 1)
+                .then_some(params.target_card)
+                .flatten()
+                .map(normalize_target_card_name)
+                .filter(|s| !s.is_empty());
             let mut moved = 0usize;
             for discarder in targets {
                 let hand_id = zone_key_id(ZoneKind::Hand, Some(discarder));
+                if let Some(ref nm) = needle {
+                    let exact = ctx.state.zones.get(&hand_id).and_then(|z| {
+                        z.objects().iter().copied().find(|oid| {
+                            ctx.obj_names
+                                .get(oid)
+                                .is_some_and(|name| card_name_matches_exact(name, nm))
+                        })
+                    });
+                    if let Some(card) = exact
+                        && ctx
+                            .state
+                            .zones
+                            .get_mut(&hand_id)
+                            .is_some_and(|h| h.remove(card).is_some())
+                    {
+                        ensure_zone_entry(ctx.state, ZoneKind::Graveyard, Some(discarder))
+                            .push_top(card);
+                        moved += 1;
+                        continue;
+                    }
+                }
                 for _ in 0..n {
                     if let Some(card) = ctx
                         .state
@@ -1032,8 +1058,16 @@ pub fn execute_atomic_effect(
             }
             false
         }
-        AtomicEffect::DestroyTarget { .. } => {
-            let Some(toid) = params.target_perm else {
+        AtomicEffect::DestroyTarget { target, .. } => {
+            let norm_t = target.to_ascii_lowercase();
+            let toid = if is_self_permanent_phrase(&norm_t) {
+                params.source_oid
+            } else if norm_t.contains("target") {
+                params.target_perm
+            } else {
+                params.target_perm.or(params.source_oid)
+            };
+            let Some(toid) = toid else {
                 return false;
             };
             if ctx
@@ -1052,12 +1086,7 @@ pub fn execute_atomic_effect(
             let Some(tname) = params.target_card else {
                 return false;
             };
-            let needle = tname
-                .split(':')
-                .next()
-                .unwrap_or(tname)
-                .trim()
-                .to_ascii_lowercase();
+            let needle = normalize_target_card_name(tname);
             if needle.is_empty() {
                 return false;
             }
@@ -1084,8 +1113,33 @@ pub fn execute_atomic_effect(
             }
             false
         }
-        AtomicEffect::BounceToHand { .. } => {
-            let Some(toid) = params.target_perm else {
+        AtomicEffect::BounceToHand { target } => {
+            let norm_t = target.to_ascii_lowercase();
+            if norm_t.contains("each creature") {
+                if has_creature_filter_exclusion(&norm_t) {
+                    return false;
+                }
+                let victims: Vec<ObjectId> = ctx
+                    .state
+                    .permanents
+                    .values()
+                    .filter(|p| p.is_creature)
+                    .map(|p| p.object_id)
+                    .collect();
+                let mut bounced = false;
+                for oid in victims {
+                    bounced |= move_perm_to_dest(ctx.state, oid, ZoneKind::Hand);
+                }
+                return bounced;
+            }
+            let toid = if is_self_permanent_phrase(&norm_t) {
+                params.source_oid
+            } else if norm_t.contains("target") {
+                params.target_perm
+            } else {
+                params.target_perm.or(params.source_oid)
+            };
+            let Some(toid) = toid else {
                 return false;
             };
             move_perm_to_dest(ctx.state, toid, ZoneKind::Hand)
@@ -1112,12 +1166,7 @@ pub fn execute_atomic_effect(
             let Some(raw_target) = params.target_card else {
                 return false;
             };
-            let needle = raw_target
-                .split(':')
-                .next()
-                .unwrap_or(raw_target)
-                .trim()
-                .to_ascii_lowercase();
+            let needle = normalize_target_card_name(raw_target);
             if needle.is_empty() {
                 return false;
             }
@@ -1174,24 +1223,39 @@ pub fn execute_atomic_effect(
             if amt == 0 {
                 return false;
             }
-            // CR 122.1f / 704.5c: poison counters are player counters, never permanent counters.
+            let norm_ct = counter_type.trim().to_ascii_lowercase();
+            let norm = target.to_ascii_lowercase();
+            // CR 122.1f / 704.5c: poison counters are strictly player counters, never permanent counters.
+            if norm_ct.contains("poison") {
+                let recipients = resolve_affected_players(target, params);
+                if recipients.is_empty() {
+                    return false;
+                }
+                let mut hit = false;
+                for p in recipients {
+                    if let Some(ps) = ctx.state.players.get_mut(&p) {
+                        ps.poison_counters = ps.poison_counters.saturating_add(amt);
+                        hit = true;
+                    }
+                }
+                return hit;
+            }
             let Some(kind) = parse_synth_permanent_counter_kind(counter_type) else {
                 return false;
             };
-            let norm = target.to_ascii_lowercase();
-            let dst = if norm.contains("this") || norm.contains("it ") {
-                params.source_oid.or(params.target_perm)
-            } else {
-                params.target_perm.or(params.source_oid)
-            };
-            if let Some(oid) = dst
-                && let Some(perm) = ctx.state.permanents.get_mut(&oid)
-            {
-                let entry = perm.counters.entry(kind).or_insert(0);
-                *entry = entry.saturating_add(amt);
-                return true;
+            let target_oids = resolve_counter_or_pump_targets(&norm, params, ctx.state);
+            if target_oids.is_empty() {
+                return false;
             }
-            false
+            let mut applied = false;
+            for oid in target_oids {
+                if let Some(perm) = ctx.state.permanents.get_mut(&oid) {
+                    let entry = perm.counters.entry(kind).or_insert(0);
+                    *entry = entry.saturating_add(amt);
+                    applied = true;
+                }
+            }
+            applied
         }
         AtomicEffect::TapOrUntap { action, .. } => {
             let Some(toid) = params.target_perm else {
@@ -1225,37 +1289,10 @@ pub fn execute_atomic_effect(
             keywords,
         } => {
             let norm_t = target.to_ascii_lowercase();
-            let is_team_pump = norm_t.contains("creatures you control");
-            let exclude_self = norm_t.contains("other creatures you control");
-            let target_oids: Vec<ObjectId> = if is_team_pump {
-                ctx.state
-                    .permanents
-                    .values()
-                    .filter(|p| p.controller == params.controller && p.is_creature)
-                    .filter(|p| !exclude_self || Some(p.object_id) != params.source_oid)
-                    .map(|p| p.object_id)
-                    .collect()
-            } else if norm_t.contains("each ") || norm_t.contains("all ") {
-                return false;
-            } else {
-                let single = if norm_t.contains("this") || norm_t.contains("itself") {
-                    params.source_oid
-                } else {
-                    params.target_perm.or(params.source_oid)
-                };
-                match single {
-                    Some(oid)
-                        if ctx
-                            .state
-                            .permanents
-                            .get(&oid)
-                            .is_some_and(|p| p.is_creature) =>
-                    {
-                        vec![oid]
-                    }
-                    _ => return false,
-                }
-            };
+            let target_oids = resolve_counter_or_pump_targets(&norm_t, params, ctx.state)
+                .into_iter()
+                .filter(|oid| ctx.state.permanents.get(oid).is_some_and(|p| p.is_creature))
+                .collect::<Vec<_>>();
             if target_oids.is_empty() {
                 return false;
             }
@@ -1360,8 +1397,42 @@ pub fn execute_atomic_effect(
             }
             moved
         }
+        AtomicEffect::SearchLibrary {
+            filter: _,
+            destination,
+            shuffle: _,
+        } => {
+            // CR 701.19a: only tutor to hand when an explicit target_card matches
+            // exactly in the controller's library (never guess or put 0/0 onto battlefield).
+            let norm_dest = destination.to_ascii_lowercase();
+            if !norm_dest.contains("hand") {
+                return false;
+            }
+            let Some(raw_target) = params.target_card else {
+                return false;
+            };
+            let needle = normalize_target_card_name(raw_target);
+            if needle.is_empty() {
+                return false;
+            }
+            let lib_id = zone_key_id(ZoneKind::Library, Some(params.controller));
+            let found = ctx.state.zones.get(&lib_id).and_then(|z| {
+                z.objects().iter().copied().find(|oid| {
+                    ctx.obj_names
+                        .get(oid)
+                        .is_some_and(|n| card_name_matches_exact(n, &needle))
+                })
+            });
+            let Some(oid) = found else {
+                return false;
+            };
+            if let Some(lib) = ctx.state.zones.get_mut(&lib_id) {
+                let _ = lib.remove(oid);
+            }
+            ensure_zone_entry(ctx.state, ZoneKind::Hand, Some(params.controller)).push_top(oid);
+            true
+        }
         AtomicEffect::CounterTargetSpell { .. }
-        | AtomicEffect::SearchLibrary { .. }
         | AtomicEffect::Scry { .. }
         | AtomicEffect::Surveil { .. }
         | AtomicEffect::StartSubgame
@@ -1530,6 +1601,97 @@ fn has_creature_filter_exclusion(norm: &str) -> bool {
     CREATURE_FILTER_EXCLUSIONS
         .iter()
         .any(|kw| norm.contains(kw))
+}
+
+const TEAM_FILTER_EXCLUSIONS: &[&str] = &[
+    "with ",
+    "without ",
+    "non",
+    "power",
+    "toughness",
+    "mana value",
+    "that ",
+    "token",
+    "artifact",
+    "enchantment",
+    "land",
+    "planeswalker",
+    "tapped",
+    "untapped",
+    "attacking",
+    "blocking",
+];
+
+fn has_team_filter_exclusion(norm: &str) -> bool {
+    TEAM_FILTER_EXCLUSIONS.iter().any(|kw| norm.contains(kw))
+}
+
+fn is_self_permanent_phrase(norm: &str) -> bool {
+    contains_word(norm, "this")
+        || contains_word(norm, "itself")
+        || norm.contains("{this}")
+        || (contains_word(norm, "it") && !norm.contains("target"))
+}
+
+fn normalize_target_card_name(raw: &str) -> String {
+    raw.split(':')
+        .next()
+        .unwrap_or(raw)
+        .split('^')
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .to_ascii_lowercase()
+}
+
+fn resolve_counter_or_pump_targets(
+    norm_t: &str,
+    params: &SynthTargetParams<'_>,
+    state: &GameState,
+) -> Vec<ObjectId> {
+    let is_team = norm_t.contains("creatures you control")
+        || norm_t.contains("each creature you control")
+        || norm_t.contains("each other creature you control")
+        || norm_t.contains("all creatures you control")
+        || norm_t.contains("all other creatures you control");
+    if is_team {
+        if has_team_filter_exclusion(norm_t) {
+            return Vec::new();
+        }
+        let exclude_self = norm_t.contains("other creature");
+        return state
+            .permanents
+            .values()
+            .filter(|p| p.controller == params.controller && p.is_creature)
+            .filter(|p| !exclude_self || Some(p.object_id) != params.source_oid)
+            .map(|p| p.object_id)
+            .collect();
+    }
+    if norm_t.contains("each creature") || norm_t.contains("all creatures") {
+        if has_creature_filter_exclusion(norm_t) {
+            return Vec::new();
+        }
+        return state
+            .permanents
+            .values()
+            .filter(|p| p.is_creature)
+            .map(|p| p.object_id)
+            .collect();
+    }
+    if norm_t.contains("each ") || norm_t.contains("all ") {
+        return Vec::new();
+    }
+    let single = if is_self_permanent_phrase(norm_t) {
+        params.source_oid
+    } else if norm_t.contains("target") {
+        params.target_perm
+    } else {
+        params.target_perm.or(params.source_oid)
+    };
+    single
+        .into_iter()
+        .filter(|oid| state.permanents.contains_key(oid))
+        .collect()
 }
 
 fn card_name_matches_exact(candidate: &str, needle: &str) -> bool {
