@@ -158,7 +158,7 @@ fn seat0_tax_for(app: &App, object_id: u64) -> u32 {
         .unwrap_or(0)
 }
 
-fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 4]) {
+fn cross_seat_hud_life_mismatch(apps: &[App], labels: &[&str; 4]) -> Option<String> {
     let mut auth_lives: BTreeMap<u8, i32> = BTreeMap::new();
     for (i, app) in apps.iter().enumerate() {
         let s = app.world().resource::<ArenaGuiSessionResource>();
@@ -176,16 +176,43 @@ fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 4]) {
         }
         if let Some(t) = s.gui.table.as_ref() {
             for opp in &t.opponents {
-                if let Some(&auth) = auth_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth,
+                if let Some(&auth) = auth_lives.get(&opp.seat)
+                    && opp.life != auth
+                {
+                    return Some(format!(
                         "{}: opp seat {} life mismatch (hud={} vs local={auth})",
                         labels[i], opp.seat, opp.life
-                    );
+                    ));
                 }
             }
         }
     }
+    None
+}
+
+fn assert_cross_seat_hud_life_consistency(apps: &mut [App], labels: &[&str; 4], start: Instant) {
+    let Some(mut last_mismatch) = cross_seat_hud_life_mismatch(apps, labels) else {
+        return;
+    };
+    // Bounded TCP snapshot convergence window to absorb 1-frame delivery skew.
+    for tick in 0..200_usize {
+        if start.elapsed() >= MAX_TOTAL_WALL {
+            break;
+        }
+        for app in apps.iter_mut() {
+            app.update();
+        }
+        match cross_seat_hud_life_mismatch(apps, labels) {
+            None => return,
+            Some(msg) => last_mismatch = msg,
+        }
+        if tick % 8 == 7 {
+            std::thread::sleep(Duration::from_millis(1));
+        } else {
+            std::thread::yield_now();
+        }
+    }
+    panic!("{last_mismatch}");
 }
 
 struct SeatStepParams<'a> {
@@ -763,7 +790,7 @@ fn four_agent_strict_gui_partner_commanders_buttons_and_independent_tax() {
                 })
                 .collect();
             if turns.len() == 1 {
-                assert_cross_seat_hud_life_consistency(&apps, &labels);
+                assert_cross_seat_hud_life_consistency(&mut apps, &labels, start);
             }
         }
 

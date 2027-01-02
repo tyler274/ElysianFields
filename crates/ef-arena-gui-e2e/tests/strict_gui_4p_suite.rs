@@ -89,3 +89,5 @@ mod g200_four_agent_strict_gui_london_mulligan_and_stack_counterplay_e2e;
 mod g201_four_agent_strict_gui_instant_stack_clash_e2e;
 #[path = "strict_gui_4p_suite/g202_four_agent_strict_gui_multi_combat_trade_e2e.rs"]
 mod g202_four_agent_strict_gui_multi_combat_trade_e2e;
+#[path = "strict_gui_4p_suite/g203_four_agent_strict_gui_politics_deal_betrayal_and_life_sync_e2e.rs"]
+mod g203_four_agent_strict_gui_politics_deal_betrayal_and_life_sync_e2e;
