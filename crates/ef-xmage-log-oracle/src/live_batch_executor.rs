@@ -3031,18 +3031,28 @@ fn cleanup_detached_auras(state: &mut GameState, aura_hosts: &mut BTreeMap<Objec
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_ai_main_phase(
-    pid: PlayerId,
-    turn: u32,
-    hydration: &BTreeMap<String, OracleHydration>,
-    lands_played_turn: &mut BTreeSet<(PlayerId, u32)>,
-    mana_pool: &BTreeMap<PlayerId, u32>,
-    obj_names: &BTreeMap<ObjectId, String>,
-    obj_keywords: &mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
-    obj_keyword_names: &mut BTreeMap<ObjectId, BTreeSet<String>>,
-    obj_ext_keywords: &mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
-    state: &mut GameState,
-) {
+struct AiMainCtx<'a> {
+    hydration: &'a BTreeMap<String, OracleHydration>,
+    lands_played_turn: &'a mut BTreeSet<(PlayerId, u32)>,
+    mana_pool: &'a BTreeMap<PlayerId, u32>,
+    obj_names: &'a BTreeMap<ObjectId, String>,
+    obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
+    obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
+    obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+    obj_named_counters: &'a mut BTreeMap<ObjectId, BTreeMap<String, u32>>,
+    state: &'a mut GameState,
+}
+
+fn run_ai_main_phase(pid: PlayerId, turn: u32, ctx: &mut AiMainCtx<'_>) {
+    let hydration = ctx.hydration;
+    let lands_played_turn = &mut *ctx.lands_played_turn;
+    let mana_pool = ctx.mana_pool;
+    let obj_names = ctx.obj_names;
+    let obj_keywords = &mut *ctx.obj_keywords;
+    let obj_keyword_names = &mut *ctx.obj_keyword_names;
+    let obj_ext_keywords = &mut *ctx.obj_ext_keywords;
+    let obj_named_counters = &mut *ctx.obj_named_counters;
+    let state = &mut *ctx.state;
     if !lands_played_turn.contains(&(pid, turn)) {
         let hand_id = zone_key(ZoneKind::Hand, Some(pid));
         let found_land = state.zones.get(&hand_id).and_then(|z| {
@@ -3176,6 +3186,18 @@ fn run_ai_main_phase(
                 is_creature: true,
             },
         );
+        // CR 122.6 / CR 701.10: Apply unconditional ETB counters and counter
+        // doublers for AI-cast creatures.
+        let norm_or = spec.oracle_text.to_ascii_lowercase();
+        apply_enters_with_counters(
+            cid,
+            &norm_or,
+            state,
+            obj_named_counters,
+            obj_keywords,
+            obj_keyword_names,
+        );
+        exec_double_counters(&norm_or, pid, None, state, obj_named_counters);
         casts += 1;
     }
 }
@@ -6605,6 +6627,7 @@ struct AutoAiMainCtx<'a> {
     obj_keywords: &'a mut BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
     obj_keyword_names: &'a mut BTreeMap<ObjectId, BTreeSet<String>>,
     obj_ext_keywords: &'a mut BTreeMap<ObjectId, ExtendedCombatKeywords>,
+    obj_named_counters: &'a mut BTreeMap<ObjectId, BTreeMap<String, u32>>,
 }
 
 /// Runs deterministic turn-1 (and multi-turn when `current_turn_num >= 3` with
@@ -6616,14 +6639,17 @@ fn maybe_run_auto_ai_main(ctx: &mut AutoAiMainCtx<'_>) {
     run_ai_main_phase(
         PlayerId(0),
         1,
-        ctx.hydration,
-        ctx.lands_played_turn,
-        ctx.mana_pool,
-        ctx.obj_names,
-        ctx.obj_keywords,
-        ctx.obj_keyword_names,
-        ctx.obj_ext_keywords,
-        ctx.state,
+        &mut AiMainCtx {
+            hydration: ctx.hydration,
+            lands_played_turn: ctx.lands_played_turn,
+            mana_pool: ctx.mana_pool,
+            obj_names: ctx.obj_names,
+            obj_keywords: ctx.obj_keywords,
+            obj_keyword_names: ctx.obj_keyword_names,
+            obj_ext_keywords: ctx.obj_ext_keywords,
+            obj_named_counters: ctx.obj_named_counters,
+            state: ctx.state,
+        },
     );
     if !ctx.has_scripted_ops && ctx.current_turn_num >= 3 {
         let max_t = u32::try_from(ctx.current_turn_num.min(19)).unwrap_or(1);
@@ -6671,14 +6697,17 @@ fn maybe_run_auto_ai_main(ctx: &mut AutoAiMainCtx<'_>) {
             run_ai_main_phase(
                 PlayerId(0),
                 t,
-                ctx.hydration,
-                ctx.lands_played_turn,
-                ctx.mana_pool,
-                ctx.obj_names,
-                ctx.obj_keywords,
-                ctx.obj_keyword_names,
-                ctx.obj_ext_keywords,
-                ctx.state,
+                &mut AiMainCtx {
+                    hydration: ctx.hydration,
+                    lands_played_turn: ctx.lands_played_turn,
+                    mana_pool: ctx.mana_pool,
+                    obj_names: ctx.obj_names,
+                    obj_keywords: ctx.obj_keywords,
+                    obj_keyword_names: ctx.obj_keyword_names,
+                    obj_ext_keywords: ctx.obj_ext_keywords,
+                    obj_named_counters: ctx.obj_named_counters,
+                    state: ctx.state,
+                },
             );
             t += 2;
         }
@@ -12930,6 +12959,27 @@ pub fn execute_single_java_test_with_hydration(
                             }
                             q.front().cloned()
                         });
+                        // CR 707.2 AI fallback: when no target/choice is scripted on
+                        // a `CardTestPlayerBaseAI` test, copy the highest-power other
+                        // creature on the battlefield (preferring own on ties).
+                        let copy_query = copy_query.or_else(|| {
+                            if !declined_copy && is_ai_base {
+                                state
+                                    .permanents
+                                    .values()
+                                    .filter(|p| p.object_id != oid && p.is_creature)
+                                    .max_by_key(|p| {
+                                        (
+                                            p.effective_power(),
+                                            u8::from(p.controller == controller),
+                                            std::cmp::Reverse(p.object_id.0),
+                                        )
+                                    })
+                                    .map(|p| p.card_def_id.as_str().to_owned())
+                            } else {
+                                None
+                            }
+                        });
                         if !declined_copy && let Some(raw_copy) = copy_query {
                             let clean = raw_copy
                                 .split('^')
@@ -13771,18 +13821,38 @@ pub fn execute_single_java_test_with_hydration(
                 if let Some(land_q) = ability_text.strip_prefix("Play ") {
                     let norm_l = land_q.trim().to_ascii_lowercase();
                     let hand_id = zone_key(ZoneKind::Hand, Some(pid));
-                    let in_hand_land = state.zones.get(&hand_id).is_some_and(|z| {
-                        z.objects().iter().any(|oid| {
-                            obj_names.get(oid).is_some_and(|nm| {
-                                card_name_matches_filter(nm, &norm_l)
-                                    && lookup_card_hydrated(nm, hydration)
-                                        .is_some_and(|sp| sp.card_types.contains(&CardType::Land))
-                            })
+                    let gy_id = zone_key(ZoneKind::Graveyard, Some(pid));
+                    let is_matching_land = |oid: &ObjectId| {
+                        obj_names.get(oid).is_some_and(|nm| {
+                            card_name_matches_filter(nm, &norm_l)
+                                && lookup_card_hydrated(nm, hydration)
+                                    .is_some_and(|sp| sp.card_types.contains(&CardType::Land))
                         })
+                    };
+                    let in_hand_land = state
+                        .zones
+                        .get(&hand_id)
+                        .is_some_and(|z| z.objects().iter().any(is_matching_land));
+                    // CR 305.1: Allow playing lands from graveyard when controlled
+                    // permanent grants it (e.g. Crucible of Worlds).
+                    let can_play_lands_from_gy = state.permanents.values().any(|p| {
+                        p.controller == pid
+                            && lookup_card_hydrated(p.card_def_id.as_str(), hydration).is_some_and(
+                                |sp| {
+                                    sp.oracle_text
+                                        .to_ascii_lowercase()
+                                        .contains("you may play lands from your graveyard")
+                                },
+                            )
                     });
+                    let in_gy_land = can_play_lands_from_gy
+                        && state
+                            .zones
+                            .get(&gy_id)
+                            .is_some_and(|z| z.objects().iter().any(is_matching_land));
                     let cur_turn = u32::try_from(current_turn_num.max(1)).unwrap_or(1);
-                    let can_play_land =
-                        in_hand_land && !lands_played_turn.contains(&(pid, cur_turn));
+                    let can_play_land = (in_hand_land || in_gy_land)
+                        && !lands_played_turn.contains(&(pid, cur_turn));
                     ops_executed += 1;
                     assertions_checked += 1;
                     if can_play_land != *expected && first_mismatch.is_none() {
@@ -13834,11 +13904,13 @@ pub fn execute_single_java_test_with_hydration(
                     }
                 };
                 let card_query = resolved_query.as_str();
+                let base_query = strip_cast_mode_suffix(card_query);
+                let query_lo = card_query.to_ascii_lowercase();
                 // Parse leading mana-pip cost for activated ability checks like "{3}, {T}: draw".
                 let leading_ab = parse_leading_ability_mana_cost(card_query);
                 let leading_ab_cost = leading_ab.map(|(c, _)| c);
-                let Some(mv) = card_mana_value(card_query)
-                    .or_else(|| lookup_card_hydrated(card_query, hydration).map(|s| s.mana_value))
+                let Some(mv) = card_mana_value(base_query)
+                    .or_else(|| lookup_card_hydrated(base_query, hydration).map(|s| s.mana_value))
                     .or(leading_ab_cost)
                 else {
                     return unsupported_result(
@@ -13846,14 +13918,14 @@ pub fn execute_single_java_test_with_hydration(
                         test_id,
                         format!(
                             "unknown_playable_cost:{}",
-                            strip_card_tag(card_query).to_ascii_lowercase()
+                            strip_card_tag(base_query).to_ascii_lowercase()
                         ),
                         ops_executed,
                     );
                 };
                 ops_executed += 1;
                 assertions_checked += 1;
-                let norm = strip_cast_mode_suffix(card_query).to_ascii_lowercase();
+                let norm = base_query.to_ascii_lowercase();
                 let in_hand = state.zones.get(&hand_id).is_some_and(|z| {
                     z.objects().iter().any(|oid| {
                         obj_names
@@ -13870,7 +13942,7 @@ pub fn execute_single_java_test_with_hydration(
                             .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                     })
                 });
-                // CR 702.34: Cards with flashback (printed or granted) may be cast from graveyard.
+                // CR 702.34 / CR 702.138: Cards with flashback or escape may be cast from graveyard.
                 let gy_id = zone_key(ZoneKind::Graveyard, Some(pid));
                 let in_gy_flashback = state.zones.get(&gy_id).is_some_and(|z| {
                     z.objects().iter().any(|oid| {
@@ -13878,13 +13950,24 @@ pub fn execute_single_java_test_with_hydration(
                             .get(oid)
                             .is_some_and(|nm| card_name_matches_filter(nm, &norm))
                             && (flashback_granted.contains(oid)
-                                || lookup_card_hydrated(card_query, hydration).is_some_and(|sp| {
+                                || lookup_card_hydrated(base_query, hydration).is_some_and(|sp| {
                                     let lo = sp.oracle_text.to_ascii_lowercase();
                                     lo.contains("flashback") || lo.contains("escape")
                                 }))
                     })
                 });
-                let in_castable_zone = in_hand || in_command || in_gy_flashback;
+                // CR 702.143 / CR 702.170: Foretold / plotted cards may be cast from exile.
+                let ex_id = zone_key(ZoneKind::Exile, None);
+                let in_exile_cast = (query_lo.contains(" using foretell")
+                    || query_lo.contains(" using plot"))
+                    && state.zones.get(&ex_id).is_some_and(|z| {
+                        z.objects().iter().any(|oid| {
+                            obj_names
+                                .get(oid)
+                                .is_some_and(|nm| card_name_matches_filter(nm, &norm))
+                        })
+                    });
+                let in_castable_zone = in_hand || in_command || in_gy_flashback || in_exile_cast;
                 let untapped_mana: u32 = state
                     .permanents
                     .values()
@@ -13892,7 +13975,7 @@ pub fn execute_single_java_test_with_hydration(
                     .map(|p| hydrated_mana_produced(p.card_def_id.as_str(), hydration))
                     .sum();
                 let convoke_mana = if next_spell_convoke.contains(&pid)
-                    || lookup_card_hydrated(card_query, hydration).is_some_and(|s| {
+                    || lookup_card_hydrated(base_query, hydration).is_some_and(|s| {
                         s.oracle_text.to_ascii_lowercase().contains("convoke")
                             || s.keyword_names.contains("convoke")
                     }) {
@@ -13917,7 +14000,7 @@ pub fn execute_single_java_test_with_hydration(
                     .unwrap_or(0)
                     .saturating_add(untapped_mana)
                     .saturating_add(convoke_mana);
-                let discount = if let Some(sp) = lookup_card_hydrated(card_query, hydration) {
+                let discount = if let Some(sp) = lookup_card_hydrated(base_query, hydration) {
                     let mut d = static_spell_cost_reduction(pid, &sp, &state, hydration);
                     if sp.color_identity.contains(Color::Black)
                         || sp.color_identity.contains(Color::Red)
@@ -13963,7 +14046,7 @@ pub fn execute_single_java_test_with_hydration(
                 };
                 let has_color_source = if leading_ab_cost.is_none()
                     && eff_mv > 0
-                    && let Some(sp) = lookup_card_hydrated(card_query, hydration)
+                    && let Some(sp) = lookup_card_hydrated(base_query, hydration)
                     && !sp
                         .oracle_text
                         .to_ascii_lowercase()
@@ -13983,8 +14066,7 @@ pub fn execute_single_java_test_with_hydration(
                     .into_iter()
                     .filter(|&c| sp.color_identity.contains(c))
                     .collect();
-                    if colors.len() == 1 {
-                        let req = colors[0];
+                    let can_supply = |req: Color| {
                         let pool_has = state
                             .players
                             .get(&pid)
@@ -13994,7 +14076,15 @@ pub fn execute_single_java_test_with_hydration(
                                 && p.tapped_state == TapState::Untapped
                                 && source_can_produce_color(p, req, hydration)
                         });
-                        pool_has || source_has || avail_mana == 0
+                        pool_has || source_has
+                    };
+                    if colors.len() == 1 {
+                        can_supply(colors[0])
+                    } else if colors.len() >= 2
+                        && !sp.oracle_text.contains(':')
+                        && u32::try_from(colors.len()).unwrap_or(u32::MAX) <= mv
+                    {
+                        colors.iter().copied().all(can_supply)
                     } else {
                         true
                     }
@@ -14021,6 +14111,26 @@ pub fn execute_single_java_test_with_hydration(
                 counter_type,
                 expected,
             } => {
+                maybe_run_auto_ai_main(&mut AutoAiMainCtx {
+                    is_ai_base,
+                    explicit_ai_ops,
+                    has_scripted_ops,
+                    current_turn_num,
+                    auto_ai_ran: &mut auto_ai_ran,
+                    players: &players,
+                    hydration,
+                    lands_played_turn: &mut lands_played_turn,
+                    mana_pool: &mana_pool,
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                    obj_named_counters: &mut obj_named_counters,
+                });
                 let ck_opt = parse_counter_kind(counter_type);
                 let named_opt = if ck_opt.is_none() {
                     parse_named_counter_key(counter_type)
@@ -14156,6 +14266,7 @@ pub fn execute_single_java_test_with_hydration(
                     obj_keywords: &mut obj_keywords,
                     obj_keyword_names: &mut obj_keyword_names,
                     obj_ext_keywords: &mut obj_ext_keywords,
+                    obj_named_counters: &mut obj_named_counters,
                 });
                 if !combat_resolved
                     && !pending_pw_attacks.is_empty()
@@ -14569,6 +14680,26 @@ pub fn execute_single_java_test_with_hydration(
                 card_name,
                 expected,
             } => {
+                maybe_run_auto_ai_main(&mut AutoAiMainCtx {
+                    is_ai_base,
+                    explicit_ai_ops,
+                    has_scripted_ops,
+                    current_turn_num,
+                    auto_ai_ran: &mut auto_ai_ran,
+                    players: &players,
+                    hydration,
+                    lands_played_turn: &mut lands_played_turn,
+                    mana_pool: &mana_pool,
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                    obj_named_counters: &mut obj_named_counters,
+                });
                 assertions_checked += 1;
                 let actual = count_in_zone(
                     &state,
@@ -17758,14 +17889,17 @@ pub fn execute_single_java_test_with_hydration(
                     run_ai_main_phase(
                         pid,
                         *turn,
-                        hydration,
-                        &mut lands_played_turn,
-                        &mana_pool,
-                        &obj_names,
-                        &mut obj_keywords,
-                        &mut obj_keyword_names,
-                        &mut obj_ext_keywords,
-                        &mut state,
+                        &mut AiMainCtx {
+                            hydration,
+                            lands_played_turn: &mut lands_played_turn,
+                            mana_pool: &mana_pool,
+                            obj_names: &obj_names,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            obj_named_counters: &mut obj_named_counters,
+                            state: &mut state,
+                        },
                     );
                 } else if norm_phase.contains("DECLARE_ATTACKERS") {
                     let opp = default_opponent(&players, pid);
@@ -19189,6 +19323,26 @@ pub fn execute_single_java_test_with_hydration(
                 token_name,
                 expected,
             } => {
+                maybe_run_auto_ai_main(&mut AutoAiMainCtx {
+                    is_ai_base,
+                    explicit_ai_ops,
+                    has_scripted_ops,
+                    current_turn_num,
+                    auto_ai_ran: &mut auto_ai_ran,
+                    players: &players,
+                    hydration,
+                    lands_played_turn: &mut lands_played_turn,
+                    mana_pool: &mana_pool,
+                    next_oid: &mut next_oid,
+                    state: &mut state,
+                    obj_names: &mut obj_names,
+                    obj_owners: &mut obj_owners,
+                    obj_is_token: &mut obj_is_token,
+                    obj_keywords: &mut obj_keywords,
+                    obj_keyword_names: &mut obj_keyword_names,
+                    obj_ext_keywords: &mut obj_ext_keywords,
+                    obj_named_counters: &mut obj_named_counters,
+                });
                 assertions_checked += 1;
                 let pid = player.to_player_id();
                 let norm_filter = token_name.as_deref().map(|s| s.trim().to_ascii_lowercase());
@@ -19243,6 +19397,7 @@ pub fn execute_single_java_test_with_hydration(
                     obj_keywords: &mut obj_keywords,
                     obj_keyword_names: &mut obj_keyword_names,
                     obj_ext_keywords: &mut obj_ext_keywords,
+                    obj_named_counters: &mut obj_named_counters,
                 });
                 if is_ai_base && !explicit_ai_ops && !ai_combat_ran && pending_attacks.is_empty() {
                     let def = default_opponent(&players, PlayerId(0));
