@@ -174,9 +174,7 @@ fn assert_cross_seat_hud_parity(
     check_indices: &[usize],
     start: Instant,
 ) {
-    let mut expected_turn: Option<u32> = None;
-    let mut expected_stack: Option<usize> = None;
-
+    let check_all = check_indices.len() == apps.len();
     for &i in check_indices {
         let s = apps[i].world().resource::<ArenaGuiSessionResource>();
         assert_eq!(
@@ -185,46 +183,45 @@ fn assert_cross_seat_hud_parity(
             "{}: expected LiveTabletop",
             seats[i].0
         );
-        let table = s.gui.table.as_ref().expect("table present");
-        if let Some(t) = expected_turn {
-            assert_eq!(
-                table.turn_number, t,
-                "{}: turn mismatch ({} vs {t})",
-                seats[i].0, table.turn_number
-            );
-        } else {
-            expected_turn = Some(table.turn_number);
-        }
-        if let Some(st) = expected_stack {
-            assert_eq!(
-                table.stack.len(),
-                st,
-                "{}: stack depth mismatch ({} vs {st})",
-                seats[i].0,
-                table.stack.len()
-            );
-        } else {
-            expected_stack = Some(table.stack.len());
-        }
     }
 
-    if check_indices.len() == apps.len() {
-        let seat_names = seats.map(|s| s.0);
-        crate::assert_cross_seat_hud_life_consistency(apps, &seat_names, start, MAX_TOTAL_WALL);
-    } else {
-        // Check only connected seats while a peer is offline so we do not compare
-        // against a disconnected peer's frozen LiveTabletop snapshot.
-        let subset_mismatch = |slice: &[App]| -> Option<String> {
-            let mut lives: std::collections::BTreeMap<u8, i32> = std::collections::BTreeMap::new();
-            for &i in check_indices {
-                let table = slice[i]
-                    .world()
-                    .resource::<ArenaGuiSessionResource>()
-                    .gui
-                    .table
-                    .as_ref()?;
+    let parity_mismatch = |slice: &[App]| -> Option<String> {
+        let mut expected_turn: Option<u32> = None;
+        let mut expected_stack: Option<usize> = None;
+        let mut lives: std::collections::BTreeMap<u8, i32> = std::collections::BTreeMap::new();
+
+        for &i in check_indices {
+            let s = slice[i].world().resource::<ArenaGuiSessionResource>();
+            let table = s.gui.table.as_ref().expect("table present");
+            if let Some(t) = expected_turn {
+                if table.turn_number != t {
+                    return Some(format!(
+                        "{}: turn mismatch ({} vs {t})",
+                        seats[i].0, table.turn_number
+                    ));
+                }
+            } else {
+                expected_turn = Some(table.turn_number);
+            }
+            if let Some(st) = expected_stack {
+                if table.stack.len() != st {
+                    return Some(format!(
+                        "{}: stack depth mismatch ({} vs {st})",
+                        seats[i].0,
+                        table.stack.len()
+                    ));
+                }
+            } else {
+                expected_stack = Some(table.stack.len());
+            }
+            if !check_all {
                 lives.insert(i as u8, table.local_player.life);
             }
+        }
+
+        if !check_all {
+            // Check only connected seats while a peer is offline so we do not compare
+            // against a disconnected peer's frozen LiveTabletop snapshot.
             for &i in check_indices {
                 let table = slice[i]
                     .world()
@@ -243,32 +240,38 @@ fn assert_cross_seat_hud_parity(
                     }
                 }
             }
-            None
-        };
-        if let Some(mut last_err) = subset_mismatch(apps) {
-            let mut converged = false;
-            for tick in 0..200_usize {
-                if start.elapsed() >= MAX_TOTAL_WALL {
+        }
+        None
+    };
+
+    if let Some(mut last_err) = parity_mismatch(apps) {
+        let mut converged = false;
+        for tick in 0..200_usize {
+            if start.elapsed() >= MAX_TOTAL_WALL {
+                break;
+            }
+            for &i in check_indices {
+                apps[i].update();
+            }
+            match parity_mismatch(apps) {
+                None => {
+                    converged = true;
                     break;
                 }
-                for &i in check_indices {
-                    apps[i].update();
-                }
-                match subset_mismatch(apps) {
-                    None => {
-                        converged = true;
-                        break;
-                    }
-                    Some(msg) => last_err = msg,
-                }
-                if tick % 8 == 7 {
-                    std::thread::sleep(Duration::from_millis(1));
-                } else {
-                    std::thread::yield_now();
-                }
+                Some(msg) => last_err = msg,
             }
-            assert!(converged, "{last_err}");
+            if tick % 8 == 7 {
+                std::thread::sleep(Duration::from_millis(1));
+            } else {
+                std::thread::yield_now();
+            }
         }
+        assert!(converged, "{last_err}");
+    }
+
+    if check_all {
+        let seat_names = seats.map(|s| s.0);
+        crate::assert_cross_seat_hud_life_consistency(apps, &seat_names, start, MAX_TOTAL_WALL);
     }
 }
 

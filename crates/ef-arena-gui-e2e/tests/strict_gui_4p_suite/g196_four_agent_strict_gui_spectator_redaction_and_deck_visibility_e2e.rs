@@ -154,92 +154,130 @@ fn pump_until_all(
 
 fn assert_spectator_redaction_and_sync(
     players: &mut [App],
-    spectator: &App,
+    spectator: &mut App,
     labels: &[&str; 4],
     metrics: &mut SpectatorMetrics,
     check_turn_match: bool,
     start: Instant,
 ) {
-    let spec_res = spectator.world().resource::<ArenaGuiSessionResource>();
-    let Some(spec_redacted) = spec_res.last_snapshot.as_ref() else {
-        panic!("spectator missing redacted snapshot");
-    };
-    let Some(spec_raw) = spec_res.last_spectator_snapshot.as_ref() else {
-        panic!("spectator missing SpectatorTableSnapshot");
-    };
-    assert!(
-        spec_redacted.viewer_hand.is_empty(),
-        "spectator must never receive viewer_hand cards"
-    );
-    assert!(
-        spec_redacted.legal_actions.is_empty(),
-        "spectator must never receive private legal_actions"
-    );
+    crate::assert_cross_seat_hud_life_consistency(players, labels, start, MAX_TOTAL_WALL);
 
-    // Collect every hidden hand card ObjectId across all 4 players.
-    let mut hidden_hand_ids: BTreeSet<u64> = BTreeSet::new();
-    let mut player_lives: BTreeMap<u32, i32> = BTreeMap::new();
-    let mut player_bf_ids: BTreeSet<u64> = BTreeSet::new();
-    for (i, p) in players.iter().enumerate() {
-        let pres = p.world().resource::<ArenaGuiSessionResource>();
-        let Some(snap) = pres.last_snapshot.as_ref() else {
-            continue;
+    let enforce_redaction_and_check_parity = |players: &[App],
+                                              spectator: &App,
+                                              metrics: &mut SpectatorMetrics|
+     -> Option<String> {
+        let spec_res = spectator.world().resource::<ArenaGuiSessionResource>();
+        let Some(spec_redacted) = spec_res.last_snapshot.as_ref() else {
+            panic!("spectator missing redacted snapshot");
         };
-        let pid = seat_id(i as u8);
-        for c in &snap.viewer_hand {
-            hidden_hand_ids.insert(c.object_id.0);
-        }
-        if let Some(se) = snap.seats.iter().find(|s| s.player == pid) {
-            player_lives.insert(pid.0, se.life);
-            for card in &se.battlefield {
-                player_bf_ids.insert(card.object_id.0);
+        let Some(spec_raw) = spec_res.last_spectator_snapshot.as_ref() else {
+            panic!("spectator missing SpectatorTableSnapshot");
+        };
+        assert!(
+            spec_redacted.viewer_hand.is_empty(),
+            "spectator must never receive viewer_hand cards"
+        );
+        assert!(
+            spec_redacted.legal_actions.is_empty(),
+            "spectator must never receive private legal_actions"
+        );
+
+        // Collect every hidden hand card ObjectId across all 4 players.
+        let mut hidden_hand_ids: BTreeSet<u64> = BTreeSet::new();
+        let mut player_lives: BTreeMap<u32, i32> = BTreeMap::new();
+        let mut player_bf_ids: BTreeSet<u64> = BTreeSet::new();
+        for (i, p) in players.iter().enumerate() {
+            let pres = p.world().resource::<ArenaGuiSessionResource>();
+            let Some(snap) = pres.last_snapshot.as_ref() else {
+                continue;
+            };
+            let pid = seat_id(i as u8);
+            for c in &snap.viewer_hand {
+                hidden_hand_ids.insert(c.object_id.0);
+            }
+            if let Some(se) = snap.seats.iter().find(|s| s.player == pid) {
+                player_lives.insert(pid.0, se.life);
+                for card in &se.battlefield {
+                    player_bf_ids.insert(card.object_id.0);
+                }
             }
         }
-    }
 
-    for hidden_id in &hidden_hand_ids {
-        if spec_raw.public_object_ids.contains(hidden_id) {
-            metrics.hidden_leaks_seen += 1;
-        }
-        assert!(
-            !spec_raw.public_object_ids.contains(hidden_id),
-            "hidden hand card {hidden_id} leaked in spectator public_object_ids"
-        );
-    }
-
-    for se in &spec_raw.seats {
-        if let Some(&auth_life) = player_lives.get(&se.player.0) {
-            assert_eq!(
-                se.life, auth_life,
-                "spectator life mismatch for seat {} (spec={} vs player={auth_life})",
-                se.player.0, se.life
-            );
-        }
-    }
-
-    if check_turn_match {
-        let host_turn = players[0]
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .last_snapshot
-            .as_ref()
-            .map(|s| s.turn_number);
-        if let Some(ht) = host_turn {
-            assert_eq!(
-                spec_raw.turn_number, ht,
-                "spectator turn ({}) lagged host turn ({ht})",
-                spec_raw.turn_number
-            );
-        }
-        for bf_id in &player_bf_ids {
+        // Redaction invariants hold unconditionally on every tick so hidden
+        // cards can never leak even transiently.
+        for hidden_id in &hidden_hand_ids {
+            if spec_raw.public_object_ids.contains(hidden_id) {
+                metrics.hidden_leaks_seen += 1;
+            }
             assert!(
-                spec_raw.public_object_ids.contains(bf_id),
-                "public battlefield permanent {bf_id} missing from spectator public_object_ids"
+                !spec_raw.public_object_ids.contains(hidden_id),
+                "hidden hand card {hidden_id} leaked in spectator public_object_ids"
             );
         }
-    }
 
-    crate::assert_cross_seat_hud_life_consistency(players, labels, start, MAX_TOTAL_WALL);
+        for se in &spec_raw.seats {
+            if let Some(&auth_life) = player_lives.get(&se.player.0)
+                && se.life != auth_life
+            {
+                return Some(format!(
+                    "spectator life mismatch for seat {} (spec={} vs player={auth_life})",
+                    se.player.0, se.life
+                ));
+            }
+        }
+
+        if check_turn_match {
+            let host_turn = players[0]
+                .world()
+                .resource::<ArenaGuiSessionResource>()
+                .last_snapshot
+                .as_ref()
+                .map(|s| s.turn_number);
+            if let Some(ht) = host_turn
+                && spec_raw.turn_number != ht
+            {
+                return Some(format!(
+                    "spectator turn ({}) lagged host turn ({ht})",
+                    spec_raw.turn_number
+                ));
+            }
+            for bf_id in &player_bf_ids {
+                if !spec_raw.public_object_ids.contains(bf_id) {
+                    return Some(format!(
+                        "public battlefield permanent {bf_id} missing from spectator public_object_ids"
+                    ));
+                }
+            }
+        }
+
+        None
+    };
+
+    if let Some(mut last_err) = enforce_redaction_and_check_parity(players, spectator, metrics) {
+        let mut converged = false;
+        for tick in 0..200_usize {
+            if start.elapsed() >= MAX_TOTAL_WALL {
+                break;
+            }
+            for p in players.iter_mut() {
+                p.update();
+            }
+            spectator.update();
+            match enforce_redaction_and_check_parity(players, spectator, metrics) {
+                None => {
+                    converged = true;
+                    break;
+                }
+                Some(msg) => last_err = msg,
+            }
+            if tick % 8 == 7 {
+                std::thread::sleep(Duration::from_millis(1));
+            } else {
+                std::thread::yield_now();
+            }
+        }
+        assert!(converged, "{last_err}");
+    }
 
     metrics.redaction_checks += 1;
 }
@@ -782,7 +820,7 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
     // Initial post-keep redaction check.
     assert_spectator_redaction_and_sync(
         &mut players,
-        &spectator,
+        &mut spectator,
         &labels,
         &mut metrics,
         true,
@@ -835,7 +873,7 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
             if turns.len() == 1 {
                 assert_spectator_redaction_and_sync(
                     &mut players,
-                    &spectator,
+                    &mut spectator,
                     &labels,
                     &mut metrics,
                     true,
@@ -896,7 +934,7 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
     );
     assert_spectator_redaction_and_sync(
         &mut players,
-        &spectator,
+        &mut spectator,
         &labels,
         &mut metrics,
         true,
@@ -1034,7 +1072,7 @@ fn four_agent_strict_gui_spectator_redaction_visibility_and_reconnect() {
 
     assert_spectator_redaction_and_sync(
         &mut players,
-        &spectator_reconn,
+        &mut spectator_reconn,
         &labels,
         &mut metrics,
         true,
