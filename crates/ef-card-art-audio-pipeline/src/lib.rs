@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod archetype_map;
 pub mod audio;
 #[cfg(feature = "bevy-plugin")]
 pub mod bevy_plugin;
@@ -13,6 +14,9 @@ pub mod material;
 pub mod mirror;
 pub mod mirror_commercial_gate;
 
+pub use archetype_map::{
+    ARCHETYPE_ART_MAP_SCHEMA_VERSION, ArchetypeArtEntry, ArchetypeArtMap, ArchetypeArtRecord,
+};
 pub use audio::{
     AudioCueBundle, AudioTriggerKind, BossPhaseCrossfadeSpec, CANONICAL_NARRATOR_LABEL,
     CANONICAL_NARRATOR_VOICE_ID, DistributionProfile, ResolvedVoiceCue, StemBus, StemCrossfade,
