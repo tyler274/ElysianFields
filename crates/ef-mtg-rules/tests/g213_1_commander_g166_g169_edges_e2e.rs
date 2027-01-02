@@ -775,7 +775,7 @@ fn s17_lost_mine_all_branches_existing_graph() -> String {
     assert_eq!(
         d2.venture(ClassicDungeon::LostMineOfPhandelver, DungeonBranch::Right)
             .room_entered,
-        Some("Dark Pool")
+        Some("Fungi Cavern")
     );
     assert_eq!(
         d2.venture(ClassicDungeon::LostMineOfPhandelver, DungeonBranch::Left)

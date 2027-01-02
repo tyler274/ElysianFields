@@ -316,7 +316,11 @@ pub const fn assign_trample_deathtouch_damage(
     if !has_trample {
         return (attacker_power, 0);
     }
-    let lethal_required = if has_deathtouch { 1 } else { blocker_toughness };
+    let lethal_required = if has_deathtouch && blocker_toughness > 0 {
+        1
+    } else {
+        blocker_toughness
+    };
     let to_blocker = if attacker_power < lethal_required {
         attacker_power
     } else {

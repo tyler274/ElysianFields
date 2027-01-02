@@ -97,7 +97,10 @@ impl MultiplayerPoliticsState {
         damaged: PlayerId,
         alive_players: &[PlayerId],
     ) -> CrownTransferOutcome {
-        if !alive_players.contains(&attacker) || !alive_players.contains(&damaged) {
+        if attacker == damaged
+            || !alive_players.contains(&attacker)
+            || !alive_players.contains(&damaged)
+        {
             return CrownTransferOutcome {
                 monarch_transferred: false,
                 new_monarch: self.monarch.current(),

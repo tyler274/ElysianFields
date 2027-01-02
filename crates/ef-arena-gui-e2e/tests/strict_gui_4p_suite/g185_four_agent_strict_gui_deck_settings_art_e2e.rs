@@ -23,7 +23,7 @@
 //!    multi-turn land drops, spells, creatures, combat, stack priority passes, cross-seat
 //!    HUD life consistency checks, and returns cleanly to `MainMenu` via `ReturnToMenu`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -156,36 +156,6 @@ fn total_life_lost(app: &App) -> i32 {
         lost += (40 - opp.life).max(0);
     }
     lost
-}
-
-fn assert_cross_seat_life_consistency(apps: &[App], seats: &[(&str, &str); 4]) {
-    let mut local_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(table) = s.gui.table.as_ref() {
-            local_lives.insert(i as u8, table.local_player.life);
-        }
-    }
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(table) = s.gui.table.as_ref() {
-            for opp in &table.opponents {
-                if let Some(&auth_life) = local_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth_life,
-                        "{}: opponent seat {} life mismatch (hud={} vs local={auth_life})",
-                        seats[i].0, opp.seat, opp.life
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn exercise_card_art_and_live_settings(host: &mut App, metrics: &mut Wave185Metrics) {
@@ -852,7 +822,13 @@ fn four_agent_strict_gui_deckbuilder_visibility_settings_art_and_match() {
         metrics.total_life_lost = metrics.total_life_lost.max(total_life_lost(&apps[0]));
 
         if tick % 200 == 0 {
-            assert_cross_seat_life_consistency(&apps, &seats);
+            let seat_names = seats.map(|s| s.0);
+            crate::assert_cross_seat_hud_life_consistency(
+                &mut apps,
+                &seat_names,
+                start,
+                MAX_TOTAL_WALL,
+            );
         }
 
         if any_acted {
@@ -881,7 +857,8 @@ fn four_agent_strict_gui_deckbuilder_visibility_settings_art_and_match() {
         metrics.attackers_assigned >= 1,
         "expected >= 1 attacker declared"
     );
-    assert_cross_seat_life_consistency(&apps, &seats);
+    let seat_names = seats.map(|s| s.0);
+    crate::assert_cross_seat_hud_life_consistency(&mut apps, &seat_names, start, MAX_TOTAL_WALL);
 
     // Conclude cleanly via GUI Concede on non-host seats so host reaches GameOver -> ReturnToMenu.
     for seat_idx in [1_usize, 2, 3] {

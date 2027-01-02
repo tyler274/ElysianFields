@@ -410,12 +410,11 @@ pub fn project_card_view(
     zone: ZoneKind,
     viewer: PlayerId,
 ) -> CardViewProjection {
-    let is_owner_or_controller = viewer == perm.owner || viewer == perm.controller;
     let is_hidden_zone = matches!(zone, ZoneKind::Hand | ZoneKind::Library);
     let revealed_to_viewer = if is_hidden_zone {
-        zone == ZoneKind::Hand && is_owner_or_controller
+        zone == ZoneKind::Hand && viewer == perm.owner
     } else if perm.is_face_down {
-        is_owner_or_controller
+        matches!(zone, ZoneKind::Battlefield | ZoneKind::Stack) && viewer == perm.controller
     } else {
         true
     };
@@ -560,6 +559,16 @@ impl ZccObjectRecord {
             };
         }
         let old_id = self.current_id.unwrap_or(next_id);
+        if self.zone == to {
+            return ZoneTransitionRecord {
+                old_id,
+                new_id: Some(old_id),
+                from: self.zone,
+                to,
+                is_token: self.is_token,
+                ceases_to_exist: false,
+            };
+        }
         let rec = transition_object_cr400_7(old_id, next_id, self.zone, to, self.is_token);
         self.current_id = rec.new_id;
         self.zone = to;

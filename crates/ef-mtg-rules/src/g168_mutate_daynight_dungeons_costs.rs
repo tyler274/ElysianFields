@@ -715,9 +715,19 @@ fn classic_next_room(
         (ClassicDungeon::LostMineOfPhandelver, "Cave Entrance", DungeonBranch::Right) => {
             Some("Mine Tunnels")
         }
-        (ClassicDungeon::LostMineOfPhandelver, "Goblin Lair", _) => Some("Storeroom"),
-        (ClassicDungeon::LostMineOfPhandelver, "Mine Tunnels", _) => Some("Dark Pool"),
-        (ClassicDungeon::LostMineOfPhandelver, "Storeroom" | "Dark Pool", _) => {
+        (ClassicDungeon::LostMineOfPhandelver, "Goblin Lair", DungeonBranch::Left) => {
+            Some("Storeroom")
+        }
+        (ClassicDungeon::LostMineOfPhandelver, "Goblin Lair", DungeonBranch::Right) => {
+            Some("Dark Pool")
+        }
+        (ClassicDungeon::LostMineOfPhandelver, "Mine Tunnels", DungeonBranch::Left) => {
+            Some("Dark Pool")
+        }
+        (ClassicDungeon::LostMineOfPhandelver, "Mine Tunnels", DungeonBranch::Right) => {
+            Some("Fungi Cavern")
+        }
+        (ClassicDungeon::LostMineOfPhandelver, "Storeroom" | "Dark Pool" | "Fungi Cavern", _) => {
             Some("Temple of Dumathoin")
         }
         (ClassicDungeon::DungeonOfTheMadMage, "Yawning Portal", _) => Some("Dungeon Level"),
