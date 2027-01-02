@@ -678,7 +678,7 @@ pub fn eliminate_player_cr_800_4a(engine: &mut GameEngine, player: PlayerId) {
     let mut kept_items = Vec::new();
     let mut removed_stack_ids = Vec::new();
     let mut removed_spell_sources = Vec::new();
-    while let Some(item) = engine.state.game.stack.pop() {
+    while let Some((item, meta)) = engine.state.game.stack.pop_with_metadata() {
         let owned_by_leaver = engine
             .state
             .stack_payloads
@@ -690,11 +690,15 @@ pub fn eliminate_player_cr_800_4a(engine: &mut GameEngine, player: PlayerId) {
                 removed_spell_sources.push(payload.source);
             }
         } else {
-            kept_items.push(item);
+            kept_items.push((item, meta));
         }
     }
-    for item in kept_items.into_iter().rev() {
-        engine.state.game.stack.push(item);
+    for (item, meta) in kept_items.into_iter().rev() {
+        if let Some(m) = meta {
+            engine.state.game.stack.push_with_metadata(item, m);
+        } else {
+            engine.state.game.stack.push(item);
+        }
     }
     for src_id in removed_spell_sources {
         for zone in engine.state.game.zones.values_mut() {
@@ -711,6 +715,8 @@ pub fn eliminate_player_cr_800_4a(engine: &mut GameEngine, player: PlayerId) {
         let apnap = engine.state.game.turn_order.apnap_order();
         if let Some(&next) = apnap.first() {
             engine.state.game.priority.grant_to_active(next);
+        } else {
+            let _ = engine.state.game.priority.pass_priority(&[]);
         }
     }
 }

@@ -271,7 +271,7 @@ fn strip_invisible_and_control(raw: &str) -> String {
 fn try_consume_pt_pair(slice: &str) -> Option<((String, String), usize)> {
     let slash_pos = slice.find('/')?;
     let lhs = &slice[..slash_pos];
-    if lhs.is_empty() || lhs.len() > 4 || !is_pt_atom(lhs) {
+    if lhs.is_empty() || lhs.chars().count() > 4 || !is_pt_atom(lhs) {
         return None;
     }
     let after = &slice[slash_pos + 1..];
@@ -580,7 +580,7 @@ fn compile_single_clause(
         }
     }
 
-    // 3. Exotic / subgame clauses (CR 727).
+    // 3. Exotic / subgame clauses (CR 730).
     if lower.contains("subgame") {
         let (ir, _) = compile_oracle_text(clean);
         if let Some(OracleIr::SubgameSpec {
@@ -591,7 +591,7 @@ fn compile_single_clause(
             return CompiledRule::Subgame {
                 starting_life_rule,
                 penalty_rule,
-                citations: vec![CrCitation::from_rule(RuleNumber::major(727))],
+                citations: vec![CrCitation::from_rule(RuleNumber::major(730))],
                 confidence_bps: 7_000,
             };
         }
@@ -1343,7 +1343,7 @@ fn try_compile_spell_effect(clean: &str, lower: &str) -> Option<CompiledRule> {
     }
 
     let cr_rule = if lower.contains("restart the game") {
-        RuleNumber::major(726)
+        RuleNumber::major(728)
     } else {
         RuleNumber::sub(608, 2)
     };
@@ -1440,12 +1440,20 @@ fn parse_mana_symbol(raw: &str) -> ManaSymbolIr {
 }
 
 fn extract_pt_delta(clean: &str) -> Option<(i32, i32)> {
-    for tok in tokenize_oracle_line(clean) {
-        if let OracleToken::PtModifier { power, toughness } = tok
-            && (power.starts_with('+') || power.starts_with('-'))
-            && let (Ok(p), Ok(t)) = (power.parse::<i32>(), toughness.parse::<i32>())
-        {
-            return Some((p, t));
+    let mut tokens = tokenize_oracle_line(clean).into_iter().peekable();
+    while let Some(tok) = tokens.next() {
+        if let OracleToken::PtModifier { power, toughness } = tok {
+            let is_counter = matches!(
+                tokens.peek(),
+                Some(OracleToken::Word(w))
+                    if w.eq_ignore_ascii_case("counter") || w.eq_ignore_ascii_case("counters")
+            );
+            if !is_counter
+                && (power.starts_with('+') || power.starts_with('-'))
+                && let (Ok(p), Ok(t)) = (power.parse::<i32>(), toughness.parse::<i32>())
+            {
+                return Some((p, t));
+            }
         }
     }
     None
@@ -1614,8 +1622,9 @@ fn extract_targets(text: &str) -> Vec<TargetSelector> {
         ),
     ];
 
+    let mut remaining = lower.clone();
     for &(phrase, kind, controller_scope, count) in patterns {
-        if lower.contains(phrase) {
+        if remaining.contains(phrase) {
             let mut qualifiers = Vec::new();
             if lower.contains("non-aura") {
                 qualifiers.push("non-Aura".to_owned());
@@ -1638,6 +1647,7 @@ fn extract_targets(text: &str) -> Vec<TargetSelector> {
                 qualifiers,
                 raw_phrase: phrase.to_owned(),
             });
+            remaining = remaining.replace(phrase, &" ".repeat(phrase.len()));
         }
     }
 

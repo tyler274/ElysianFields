@@ -136,6 +136,13 @@ pub fn validate_equip_activation(
             stack_empty: timing.stack_empty,
         });
     }
+    if target.object_id == attachment.object_id {
+        return Err(MechanicError::InvalidEquipTarget {
+            attachment_id: attachment.object_id,
+            target_id: target.object_id,
+            reason: "equipment cannot attach to itself (CR 301.5c)".to_owned(),
+        });
+    }
     if target.kind != HostKind::Creature {
         return Err(MechanicError::InvalidEquipTarget {
             attachment_id: attachment.object_id,

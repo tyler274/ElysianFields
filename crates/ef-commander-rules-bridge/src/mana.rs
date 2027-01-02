@@ -597,9 +597,6 @@ fn solve_flexible(
                     branch_count,
                     best,
                 );
-                if best.is_some() && flex.policy == PhyrexianPolicy::PreferLife {
-                    return;
-                }
             }
         }
         return;

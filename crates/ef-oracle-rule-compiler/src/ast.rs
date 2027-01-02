@@ -567,7 +567,7 @@ pub enum CompiledRule {
         /// Compiler confidence in basis points (`0..=10_000`).
         confidence_bps: u32,
     },
-    /// Recursive subgame rule (CR 727).
+    /// Recursive subgame rule (CR 730).
     Subgame {
         /// Subgame setup rule.
         starting_life_rule: String,
