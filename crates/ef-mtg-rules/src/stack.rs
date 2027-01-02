@@ -125,8 +125,9 @@ impl Stack {
         }
     }
 
-    /// Pushes a new item onto the top of the stack.
+    /// Pushes a new item onto the top of the stack, clearing any stale metadata for its ID.
     pub fn push(&mut self, item: StackItem) {
+        let _ = self.metadata.remove(&item.id);
         self.items.push(item);
     }
 

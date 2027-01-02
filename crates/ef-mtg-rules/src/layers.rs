@@ -315,9 +315,8 @@ fn stat_counter_delta(counters: &BTreeMap<CounterKind, u32>) -> i32 {
         .get(&CounterKind::MinusOneMinusOne)
         .copied()
         .unwrap_or(0);
-    let plus_i32 = i32::try_from(plus).unwrap_or(i32::MAX);
-    let minus_i32 = i32::try_from(minus).unwrap_or(i32::MAX);
-    plus_i32.saturating_sub(minus_i32)
+    let net = i64::from(plus) - i64::from(minus);
+    i32::try_from(net).unwrap_or(if net < 0 { i32::MIN } else { i32::MAX })
 }
 
 // ---------------------------------------------------------------------------
