@@ -490,12 +490,28 @@ pub const fn transition_object_cr400_7(
 ) -> ZoneTransitionRecord {
     let leaves_bf_token =
         is_token && matches!(from, ZoneKind::Battlefield) && !matches!(to, ZoneKind::Battlefield);
+    let stranded_non_bf_token = is_token
+        && matches!(
+            from,
+            ZoneKind::Graveyard | ZoneKind::Exile | ZoneKind::Hand | ZoneKind::Library
+        );
     if leaves_bf_token {
         ZoneTransitionRecord {
             old_id,
             new_id: None,
             from,
             to,
+            is_token: true,
+            ceases_to_exist: true,
+        }
+    } else if stranded_non_bf_token {
+        // CR 111.8: a token that has left the battlefield cannot move to another zone
+        // or return to the battlefield; it remains in its current zone and ceases to exist.
+        ZoneTransitionRecord {
+            old_id,
+            new_id: None,
+            from,
+            to: from,
             is_token: true,
             ceases_to_exist: true,
         }

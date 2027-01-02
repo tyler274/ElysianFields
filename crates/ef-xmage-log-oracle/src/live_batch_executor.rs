@@ -3266,6 +3266,7 @@ fn run_ai_combat_attackers(
     let lethal_alpha = unblocked_after_single_blocks >= def_life && def_life > 0;
 
     let mut chosen = Vec::new();
+    let forced_first_name = candidates.first().map(|c| c.1.clone());
     for (oid, cname, pow, tough, flying, forced) in candidates {
         if forced {
             chosen.push((turn, attacker_pid, cname, defender_pid));
@@ -3315,6 +3316,22 @@ fn run_ai_combat_attackers(
         });
         if !loses_badly {
             chosen.push((turn, attacker_pid, cname, defender_pid));
+        }
+    }
+    // CR 508.1d: Honor opponent's global forced-attack requirement
+    // ("each opponent must attack you ... with at least one creature each combat if able").
+    if chosen.is_empty()
+        && let Some(first_name) = forced_first_name
+    {
+        let opp_forces_attack = state.permanents.values().any(|p| {
+            p.controller == defender_pid
+                && lookup_card_hydrated(p.card_def_id.as_str(), hydration).is_some_and(|sp| {
+                    let lo = sp.oracle_text.to_ascii_lowercase();
+                    lo.contains("must attack you") && lo.contains("each combat if able")
+                })
+        });
+        if opp_forces_attack {
+            chosen.push((turn, attacker_pid, first_name, defender_pid));
         }
     }
     chosen
@@ -3413,15 +3430,26 @@ fn run_ai_combat_blockers(
                 b_kills && (!a_kills || (b_fs && !a_fs))
             })
             .or_else(|| {
+                let ap_first = aperm.effective_power();
                 avail_blockers.iter().find(|(bid, _, bp, bt, air)| {
                     if used.contains(bid) || (a_fly && !*air) {
                         return false;
                     }
                     let b_kws = obj_keywords.get(bid);
+                    let b_ext = obj_ext_keywords
+                        .get(bid)
+                        .copied()
+                        .unwrap_or(ExtendedCombatKeywords::NONE);
+                    let b_ind = b_ext.contains(ExtendedCombatKeywords::INDESTRUCTIBLE);
+                    let b_fs = b_kws.is_some_and(|s| s.contains(&KeywordAbility::FirstStrike))
+                        || b_ext.contains(ExtendedCombatKeywords::DOUBLE_STRIKE);
                     let b_dt = b_kws.is_some_and(|s| s.contains(&KeywordAbility::Deathtouch));
+                    // Do not chump-trade into First/Double Strike that kills the
+                    // blocker before it can deal damage (CR 702.7b / 702.2b).
+                    let a_first_kill =
+                        a_fs && !b_fs && !b_ind && (ap_first >= *bt || (a_dt && ap_first > 0));
                     let b_kills = !a_ind && (*bp >= at || (b_dt && *bp > 0));
-                    let _ = bt;
-                    b_kills
+                    b_kills && !a_first_kill
                 })
             });
         if let Some((bid, bname, _, _, _)) = pick {
@@ -4663,9 +4691,14 @@ fn exec_double_counters(
     } else {
         Vec::new()
     };
+    let skip_minus_on_own =
+        clause.contains("any number of target permanents") && target_perm.is_none();
     for oid in targets {
         if let Some(perm) = state.permanents.get_mut(&oid) {
-            for cnt in perm.counters.values_mut() {
+            for (ck, cnt) in &mut perm.counters {
+                if skip_minus_on_own && *ck == CounterKind::MinusOneMinusOne {
+                    continue;
+                }
                 *cnt = cnt.saturating_mul(2);
             }
         }
@@ -5271,6 +5304,29 @@ fn exec_divided_amounts(
     state: &mut GameState,
 ) -> bool {
     if amounts.is_empty() {
+        // AI fallback for "distribute <N> +1/+1 counters among ..." when no
+        // explicit `addTargetAmount` entries are scripted (CR 601.2d).
+        if clause.contains("+1/+1 counter")
+            && let Some((_, rest)) = clause.split_once("distribute ")
+            && let Some(n_tok) = rest.split_whitespace().next()
+            && let Some(n) = parse_word_count(n_tok)
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|&v| v > 0 && v <= 20)
+            && let Some(best_oid) = state
+                .permanents
+                .values()
+                .filter(|p| p.controller == controller && p.is_creature)
+                .min_by_key(|p| p.object_id.0)
+                .map(|p| p.object_id)
+            && let Some(perm) = state.permanents.get_mut(&best_oid)
+        {
+            let entry = perm
+                .counters
+                .entry(CounterKind::PlusOnePlusOne)
+                .or_insert(0);
+            *entry = entry.saturating_add(n);
+            return true;
+        }
         return false;
     }
     if clause.contains("damage") && clause.contains("divided as you choose") {
@@ -17373,47 +17429,50 @@ pub fn execute_single_java_test_with_hydration(
                         }
                         let sp = lookup_card_hydrated(p.card_def_id.as_str(), hydration)?;
                         let lo = sp.oracle_text.to_ascii_lowercase();
-                        for raw in lo.split(['.', '\n']) {
-                            let clause = raw.trim();
-                            if let Some((cost_part, eff_part)) = clause.split_once(':') {
-                                let cost_t = cost_part.trim();
-                                let needs_tap = cost_t.contains("{t}");
-                                if needs_tap && p.tapped_state != TapState::Untapped {
-                                    continue;
-                                }
-                                let matches_query = !needle.is_empty()
-                                    && (clause.contains(needle) || cost_t.starts_with(needle));
-                                if !matches_query {
-                                    continue;
-                                }
-                                let eff_t = eff_part.trim();
-                                let modeled = parse_draw_count(eff_t).is_some()
-                                    || parse_gain_life(eff_t).is_some()
-                                    || parse_lose_life(eff_t).is_some()
-                                    || parse_ping_damage(eff_t).is_some()
-                                    || eff_t.contains("destroy target")
-                                    || eff_t.contains("exile target")
-                                    || eff_t.contains("to its owner's hand")
-                                    || eff_t.contains("search your library for a")
-                                    || eff_t.contains("proliferate")
-                                    || eff_t.contains("double the number of")
-                                    || parse_mill_count(eff_t).is_some()
-                                    || eff_t.contains("discard a card")
-                                    || eff_t.contains("tap target")
-                                    || eff_t.contains("untap target")
-                                    || eff_t.contains("gets +")
-                                    || eff_t.contains("gets -")
-                                    || !parse_activated_token_creations(clause).is_empty()
-                                    || eff_t.contains("+1/+1 counter")
-                                    || eff_t.contains("-1/-1 counter");
-                                if modeled {
-                                    return Some((
-                                        p.object_id,
-                                        needs_tap,
-                                        cost_t.to_owned(),
-                                        eff_t.to_owned(),
-                                        clause.to_owned(),
-                                    ));
+                        for para in lo.lines() {
+                            let para_t = para.trim();
+                            for raw in para_t.split('.') {
+                                let clause = raw.trim();
+                                if let Some((cost_part, eff_part)) = clause.split_once(':') {
+                                    let cost_t = cost_part.trim();
+                                    let needs_tap = cost_t.contains("{t}");
+                                    if needs_tap && p.tapped_state != TapState::Untapped {
+                                        continue;
+                                    }
+                                    let matches_query = !needle.is_empty()
+                                        && (clause.contains(needle) || cost_t.starts_with(needle));
+                                    if !matches_query {
+                                        continue;
+                                    }
+                                    let eff_t = eff_part.trim();
+                                    let modeled = parse_draw_count(eff_t).is_some()
+                                        || parse_gain_life(eff_t).is_some()
+                                        || parse_lose_life(eff_t).is_some()
+                                        || parse_ping_damage(eff_t).is_some()
+                                        || eff_t.contains("destroy target")
+                                        || eff_t.contains("exile target")
+                                        || eff_t.contains("to its owner's hand")
+                                        || eff_t.contains("search your library for a")
+                                        || eff_t.contains("proliferate")
+                                        || eff_t.contains("double the number of")
+                                        || parse_mill_count(eff_t).is_some()
+                                        || eff_t.contains("discard a card")
+                                        || eff_t.contains("tap target")
+                                        || eff_t.contains("untap target")
+                                        || eff_t.contains("gets +")
+                                        || eff_t.contains("gets -")
+                                        || !parse_activated_token_creations(clause).is_empty()
+                                        || eff_t.contains("+1/+1 counter")
+                                        || eff_t.contains("-1/-1 counter");
+                                    if modeled {
+                                        return Some((
+                                            p.object_id,
+                                            needs_tap,
+                                            cost_t.to_owned(),
+                                            eff_t.to_owned(),
+                                            para_t.to_owned(),
+                                        ));
+                                    }
                                 }
                             }
                         }
@@ -17542,7 +17601,53 @@ pub fn execute_single_java_test_with_hydration(
                     {
                         ps.life = ps.life.saturating_sub(loss);
                     }
-                    if eff_str.contains("destroy target")
+                    if full_clause.contains("exile target creature card from a graveyard")
+                        && full_clause.contains("becomes a copy of")
+                        && let Some(raw_t) = eff_tc.as_deref()
+                    {
+                        let clean_t = raw_t
+                            .split('^')
+                            .next()
+                            .unwrap_or(raw_t)
+                            .trim()
+                            .to_ascii_lowercase();
+                        let mut found_gy: Option<(PlayerId, ObjectId, String)> = None;
+                        for owner_cand in [opp, pid] {
+                            let gy_id = zone_key(ZoneKind::Graveyard, Some(owner_cand));
+                            if let Some(gy_oid) = state.zones.get(&gy_id).and_then(|z| {
+                                z.objects().iter().copied().find(|id| {
+                                    obj_names
+                                        .get(id)
+                                        .is_some_and(|n| card_name_matches_filter(n, &clean_t))
+                                })
+                            }) {
+                                let nm = obj_names.get(&gy_oid).cloned().unwrap_or_default();
+                                found_gy = Some((owner_cand, gy_oid, nm));
+                                break;
+                            }
+                        }
+                        if let Some((owner_cand, gy_oid, card_nm)) = found_gy {
+                            let gy_id = zone_key(ZoneKind::Graveyard, Some(owner_cand));
+                            if let Some(gy) = state.zones.get_mut(&gy_id) {
+                                let _ = gy.remove(gy_oid);
+                            }
+                            ensure_zone(&mut state, ZoneKind::Exile, None).push_top(gy_oid);
+                            if let Some(cspec) = lookup_card_hydrated(&card_nm, hydration) {
+                                if let Some(sp) = state.permanents.get_mut(&src_oid) {
+                                    sp.card_def_id = CardDefId::new(&card_nm);
+                                    sp.power = cspec.power;
+                                    sp.toughness = cspec.toughness;
+                                    sp.is_creature = cspec.is_creature();
+                                }
+                                let _ = obj_names.insert(src_oid, card_nm);
+                                let _ = obj_keywords
+                                    .insert(src_oid, cspec.keywords.iter().copied().collect());
+                                let _ =
+                                    obj_keyword_names.insert(src_oid, cspec.keyword_names.clone());
+                                let _ = obj_ext_keywords.insert(src_oid, cspec.ext_keywords);
+                            }
+                        }
+                    } else if eff_str.contains("destroy target")
                         && let Some(toid) = eff_toid
                     {
                         move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);

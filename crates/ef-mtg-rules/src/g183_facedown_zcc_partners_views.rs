@@ -544,7 +544,21 @@ pub struct ZccObjectRecord {
 
 impl ZccObjectRecord {
     /// Advances the object into `to`, incrementing ZCC and recording the transition.
+    ///
+    /// Per CR 111.8, a token that has already ceased to exist after leaving the
+    /// battlefield cannot change zones or return to the battlefield.
     pub fn transition(&mut self, next_id: ObjectId, to: ZoneKind) -> ZoneTransitionRecord {
+        if self.is_token && self.current_id.is_none() {
+            let old_id = self.history.last().map_or(next_id, |h| h.old_id);
+            return ZoneTransitionRecord {
+                old_id,
+                new_id: None,
+                from: self.zone,
+                to: self.zone,
+                is_token: true,
+                ceases_to_exist: true,
+            };
+        }
         let old_id = self.current_id.unwrap_or(next_id);
         let rec = transition_object_cr400_7(old_id, next_id, self.zone, to, self.is_token);
         self.current_id = rec.new_id;
