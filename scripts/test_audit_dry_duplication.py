@@ -83,6 +83,66 @@ class TestAuditDryDuplicationRatchet(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("direct_external_deps_count", proc.stdout)
 
+    def test_excludes_tests_cfg_test_and_canonical_ef_core_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            # Canonical owner `ef-core` should be excluded from duplicate counts.
+            (ws / "crates" / "ef-core" / "src").mkdir(parents=True, exist_ok=True)
+            (ws / "crates" / "demo-a" / "src").mkdir(parents=True, exist_ok=True)
+            (ws / "crates" / "demo-a" / "tests").mkdir(parents=True, exist_ok=True)
+            (ws / "Cargo.toml").write_text(
+                '[workspace]\nresolver = "3"\nmembers = ["crates/ef-core", "crates/demo-a"]\n\n[workspace.dependencies]\nserde = "1"\n',
+                encoding="utf-8",
+            )
+            (ws / "crates" / "ef-core" / "Cargo.toml").write_text(
+                '[package]\nname = "ef-core"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding="utf-8",
+            )
+            (ws / "crates" / "ef-core" / "src" / "lib.rs").write_text(
+                "pub fn fnv1a_64(b: &[u8]) -> u64 { b.len() as u64 }\n"
+                "pub fn sha256(b: &[u8]) -> usize { b.len() }\n"
+                "pub struct SplitMix64(pub u64);\n",
+                encoding="utf-8",
+            )
+            (ws / "crates" / "demo-a" / "Cargo.toml").write_text(
+                '[package]\nname = "demo-a"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding="utf-8",
+            )
+            (ws / "crates" / "demo-a" / "src" / "lib.rs").write_text(
+                "pub fn ok() -> u32 { 1 }\n\n"
+                "#[test]\n"
+                "fn fnv1a_matches_vector() {}\n\n"
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    fn sha256_matches_nist() {}\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (ws / "crates" / "demo-a" / "tests" / "it.rs").write_text(
+                "#[test]\nfn fnv1a_integration_test() {}\n",
+                encoding="utf-8",
+            )
+            (ws / "crates" / "demo-a" / "src" / "tests.rs").write_text(
+                "fn sha256_unit_helper() {}\n",
+                encoding="utf-8",
+            )
+
+            proc = self._run_audit("--root", str(ws), "--json")
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            report = json.loads(proc.stdout)
+            for name in ("fnv1a_fn", "sha256_fn", "splitmix64_struct"):
+                self.assertEqual(report["duplicate_patterns"][name]["count"], 0, msg=name)
+
+            # A real duplicate in non-test production `src/` MUST still be counted.
+            (ws / "crates" / "demo-a" / "src" / "lib.rs").write_text(
+                "pub fn fnv1a_local(b: &[u8]) -> u64 { b.len() as u64 }\n",
+                encoding="utf-8",
+            )
+            proc2 = self._run_audit("--root", str(ws), "--json")
+            self.assertEqual(proc2.returncode, 0, msg=proc2.stdout + proc2.stderr)
+            report2 = json.loads(proc2.stdout)
+            self.assertEqual(report2["duplicate_patterns"]["fnv1a_fn"]["count"], 1)
+
     def test_missing_or_corrupt_ratchet_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ws = _make_mini_workspace(Path(tmp), src_body="pub fn ok() {}\n")

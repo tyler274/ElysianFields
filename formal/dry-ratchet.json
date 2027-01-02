@@ -4,11 +4,11 @@
   "direct_external_deps_count": 0,
   "duplicate_patterns": {
     "decklist_visibility_enum": 2,
-    "encode_wav_fn": 2,
-    "fnv1a_fn": 40,
+    "encode_wav_fn": 1,
+    "fnv1a_fn": 15,
     "math_struct": 4,
-    "sha256_fn": 16,
-    "splitmix64_struct": 4,
+    "sha256_fn": 1,
+    "splitmix64_struct": 3,
     "xorshift_struct": 0
   }
 }
