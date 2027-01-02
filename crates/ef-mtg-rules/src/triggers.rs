@@ -275,6 +275,9 @@ pub fn apply_replacement(
                         };
                     }
                     ReplacementKind::PreventDamage { amount: prevent } => {
+                        if prevent == 0 {
+                            continue;
+                        }
                         if prevent >= amount {
                             return ReplacementOutcome::PreventedAll {
                                 applied_effect_id: effect.id,
