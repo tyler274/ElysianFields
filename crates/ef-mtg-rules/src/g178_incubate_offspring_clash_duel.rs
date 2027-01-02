@@ -248,16 +248,13 @@ fn apply_clash_choice(library_top_first: &[ObjectId], choice: ClashChoice) -> Ve
 /// Resolves a CR 701.23 Clash between two players.
 #[must_use]
 pub fn resolve_clash_cr701_23(a: &ClashPlayerInput<'_>, b: &ClashPlayerInput<'_>) -> ClashOutcome {
-    let mv_a = a.revealed_mv.unwrap_or(0);
-    let mv_b = b.revealed_mv.unwrap_or(0);
-    let winner = if a.revealed_mv.is_none() && b.revealed_mv.is_none() {
-        None
-    } else if mv_a > mv_b {
-        Some(a.player)
-    } else if mv_b > mv_a {
-        Some(b.player)
-    } else {
-        None
+    let winner = match (a.revealed_mv, b.revealed_mv) {
+        (None, None) => None,
+        (Some(_), None) => Some(a.player),
+        (None, Some(_)) => Some(b.player),
+        (Some(mv_a), Some(mv_b)) if mv_a > mv_b => Some(a.player),
+        (Some(mv_a), Some(mv_b)) if mv_b > mv_a => Some(b.player),
+        (Some(_), Some(_)) => None,
     };
     ClashOutcome {
         winner,

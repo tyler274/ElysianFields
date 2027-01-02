@@ -739,8 +739,37 @@ impl ExtraTurnScheduler {
         turn_order: &[PlayerId],
         normal_index: usize,
     ) -> NextTurnResolution {
+        if turn_order.is_empty() {
+            let mut skipped_players = Vec::new();
+            for _ in 0..64 {
+                if self.queue.pending_count() == 0 {
+                    break;
+                }
+                let candidate = self.queue.next_turn_player(PlayerId(0));
+                if let Some(skips) = self.skipped_turns.get_mut(&candidate)
+                    && *skips > 0
+                {
+                    *skips -= 1;
+                    if *skips == 0 {
+                        let _ = self.skipped_turns.remove(&candidate);
+                    }
+                    skipped_players.push(candidate);
+                    continue;
+                }
+                return NextTurnResolution {
+                    next_player: candidate,
+                    was_extra_turn: true,
+                    skipped_players,
+                };
+            }
+            return NextTurnResolution {
+                next_player: PlayerId(0),
+                was_extra_turn: false,
+                skipped_players,
+            };
+        }
         let mut skipped_players = Vec::new();
-        let mut idx = normal_index % turn_order.len().max(1);
+        let mut idx = normal_index % turn_order.len();
         for _ in 0..64 {
             let had_extra = self.queue.pending_count() > 0;
             let candidate = if had_extra {

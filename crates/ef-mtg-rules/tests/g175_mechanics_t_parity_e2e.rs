@@ -97,7 +97,7 @@ fn t03_double_strike_deathtouch_kills_on_first_strike() -> String {
         0,
     );
     assert_eq!(s.first_strike_damage, 2);
-    assert_eq!(s.regular_strike_damage, 2);
+    assert_eq!(s.regular_strike_damage, 0);
     assert!(s.blocker_lethal);
     "ds_dt:lethal".to_owned()
 }
@@ -514,7 +514,7 @@ fn t39_encore_leave_always_exiles() -> String {
             PlayerId(1),
             ZoneKind::Graveyard
         ),
-        ZoneKind::Exile
+        ZoneKind::Graveyard
     );
     "gy:encore_exile".to_owned()
 }

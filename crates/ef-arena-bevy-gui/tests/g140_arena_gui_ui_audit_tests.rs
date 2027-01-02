@@ -165,7 +165,21 @@ fn ui_survives_u8_max_seats_clips_toolbar_and_has_zero_b0004_gaps() {
     app.update();
     app.update();
 
-    let ui_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui.rs");
-    let content = fs::read_to_string(&ui_src).expect("read ui.rs");
-    assert!(content.is_ascii(), "ui.rs must remain strictly pure ASCII");
+    let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    let mut ui_files: Vec<_> = fs::read_dir(&ui_dir)
+        .expect("read src/ui dir")
+        .map(|entry| entry.expect("dir entry").path())
+        .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
+        .collect();
+    ui_files.sort();
+    assert!(!ui_files.is_empty(), "src/ui must contain .rs modules");
+    for ui_src in ui_files {
+        let content = fs::read_to_string(&ui_src)
+            .unwrap_or_else(|err| panic!("read {}: {err}", ui_src.display()));
+        assert!(
+            content.is_ascii(),
+            "{} must remain strictly pure ASCII",
+            ui_src.display()
+        );
+    }
 }

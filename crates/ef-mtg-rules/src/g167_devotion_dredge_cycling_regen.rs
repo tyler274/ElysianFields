@@ -425,16 +425,23 @@ impl GraveyardBlitzState {
     }
 
     /// Replaces any leave-battlefield destination other than Exile with `ZoneKind::Exile`
-    /// (CR 702.84a, CR 702.141a).
+    /// for Unearth (CR 702.84a). Encore tokens have no LTB exile replacement (CR 702.141a).
     #[must_use]
-    pub const fn leave_battlefield_destination(self, _requested: ZoneKind) -> ZoneKind {
-        ZoneKind::Exile
+    pub const fn leave_battlefield_destination(self, requested: ZoneKind) -> ZoneKind {
+        match self.kind {
+            GraveyardBlitzKind::Unearth => ZoneKind::Exile,
+            GraveyardBlitzKind::Encore => requested,
+        }
     }
 
-    /// End-step exile trigger destination.
+    /// End-step cleanup destination: Exile for Unearth (CR 702.84a), Graveyard (sacrifice)
+    /// for Encore (CR 702.141a, before CR 704.5d ceases the token).
     #[must_use]
     pub const fn end_step_destination(self) -> ZoneKind {
-        ZoneKind::Exile
+        match self.kind {
+            GraveyardBlitzKind::Unearth => ZoneKind::Exile,
+            GraveyardBlitzKind::Encore => ZoneKind::Graveyard,
+        }
     }
 }
 
