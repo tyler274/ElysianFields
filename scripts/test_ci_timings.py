@@ -320,24 +320,25 @@ class CiTimingsTests(unittest.TestCase):
             "conclusion": None,
             "run_started_at": _ts(0),
         }
-        # Two consecutive jobs within per-job limits (1300s + 1160s = 2460s > 2400s pr_feedback_secs).
+        # Two genuinely sequential stages within per-job limits (80s <= 90s scope,
+        # 2350s <= 2400s rust-wasm) -> true critical path 2430s > 2400s pr_feedback_secs.
         jobs_payload = {
             "total_count": 2,
             "jobs": [
                 {
-                    "name": "Rust native (shard 1/16)",
+                    "name": "Select CI scope",
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": _ts(0),
-                    "completed_at": _ts(1300),
+                    "completed_at": _ts(80),
                     "steps": [],
                 },
                 {
-                    "name": "Rust native (shard 2/16)",
+                    "name": "Rust Wasm",
                     "status": "completed",
                     "conclusion": "success",
-                    "started_at": _ts(1300),
-                    "completed_at": _ts(2460),
+                    "started_at": _ts(80),
+                    "completed_at": _ts(2430),
                     "steps": [],
                 },
             ],
@@ -485,6 +486,186 @@ class CiTimingsTests(unittest.TestCase):
         self.assertEqual(rc_desk_bad, 1)
         self.assertIn("BUDGET BREACH", md_desk_bad)
         self.assertIn("Rust native (desktop & release)", md_desk_bad)
+
+    def test_runner_throttled_staggered_shards_measure_true_dag_critical_path(self) -> None:
+        def _ts(offset_secs: int) -> str:
+            mins, secs = divmod(offset_secs, 60)
+            hours, mins = divmod(mins, 60)
+            return f"2027-01-02T{hours:02d}:{mins:02d}:{secs:02d}Z"
+
+        run_payload = {
+            "id": 4001,
+            "run_attempt": 1,
+            "display_title": "Throttled Parallel PR CI",
+            "head_sha": "0123456789abcdef0123456789abcdef01234567",
+            "event": "pull_request",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": _ts(0),
+        }
+        # Parallel Stage-2 jobs staggered across 60+ min due to org runner concurrency cap.
+        jobs_payload = {
+            "total_count": 5,
+            "jobs": [
+                {
+                    "name": "Select CI scope",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(0),
+                    "completed_at": _ts(8),
+                    "steps": [],
+                },
+                {
+                    "name": "cargo-deny",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(10),
+                    "completed_at": _ts(70),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust Wasm",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(600),
+                    "completed_at": _ts(840),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust native (shard 2/16)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(1200),
+                    "completed_at": _ts(2100),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust native (shard 1/16)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(2400),
+                    "completed_at": _ts(3698),
+                    "steps": [],
+                },
+            ],
+        }
+
+        def api(endpoint: str) -> dict:
+            if endpoint.endswith("/runs/4001") or endpoint.endswith("/attempts/1"):
+                return run_payload
+            if "/jobs?" in endpoint:
+                return jobs_payload
+            raise KeyError(f"unexpected endpoint: {endpoint}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "report.html"
+            out_md = Path(tmp) / "summary.md"
+            rc = ci_timings.main(
+                [
+                    "run",
+                    "--repo",
+                    "tyler274/ElysianFields",
+                    "--run-id",
+                    "4001",
+                    "--attempt",
+                    "1",
+                    "--budgets",
+                    str(BUDGETS_PATH),
+                    "--check-budgets",
+                    "--output",
+                    str(out_html),
+                    "--summary",
+                    str(out_md),
+                ],
+                api=api,
+            )
+            self.assertEqual(rc, 0)
+            md = out_md.read_text(encoding="utf-8")
+            self.assertIn("BUDGET PASS", md)
+            self.assertIn("Active execution: **1306.0s", md)
+            self.assertIn("Total wall clock: **3698.0s", md)
+            self.assertIn("Runner queue wait: **2392.0s", md)
+
+    def test_rerun_failed_shard_does_not_inflate_critical_path(self) -> None:
+        def _ts(offset_secs: int) -> str:
+            mins, secs = divmod(offset_secs, 60)
+            hours, mins = divmod(mins, 60)
+            return f"2027-01-02T{hours:02d}:{mins:02d}:{secs:02d}Z"
+
+        run_payload = {
+            "id": 4002,
+            "run_attempt": 2,
+            "display_title": "Rerun PR CI",
+            "head_sha": "0123456789abcdef0123456789abcdef01234567",
+            "event": "pull_request",
+            "status": "completed",
+            "conclusion": "success",
+            "run_started_at": _ts(0),
+        }
+        # Attempt-1 jobs finished by 1000s; attempt-2 rerun of shard 1/16 started at 4200s.
+        jobs_payload = {
+            "total_count": 3,
+            "jobs": [
+                {
+                    "name": "Select CI scope",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(0),
+                    "completed_at": _ts(8),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust native (shard 2/16)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(10),
+                    "completed_at": _ts(940),
+                    "steps": [],
+                },
+                {
+                    "name": "Rust native (shard 1/16)",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": _ts(4200),
+                    "completed_at": _ts(5498),
+                    "steps": [],
+                },
+            ],
+        }
+
+        def api(endpoint: str) -> dict:
+            if endpoint.endswith("/runs/4002") or endpoint.endswith("/attempts/2"):
+                return run_payload
+            if "/jobs?" in endpoint:
+                return jobs_payload
+            raise KeyError(f"unexpected endpoint: {endpoint}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "report.html"
+            out_md = Path(tmp) / "summary.md"
+            rc = ci_timings.main(
+                [
+                    "run",
+                    "--repo",
+                    "tyler274/ElysianFields",
+                    "--run-id",
+                    "4002",
+                    "--attempt",
+                    "2",
+                    "--budgets",
+                    str(BUDGETS_PATH),
+                    "--check-budgets",
+                    "--output",
+                    str(out_html),
+                    "--summary",
+                    str(out_md),
+                ],
+                api=api,
+            )
+            self.assertEqual(rc, 0)
+            md = out_md.read_text(encoding="utf-8")
+            self.assertIn("BUDGET PASS", md)
+            self.assertIn("Active execution: **1306.0s", md)
 
 
 if __name__ == "__main__":
