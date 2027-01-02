@@ -256,7 +256,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "city of brass",
         &[],
         &[],
-        "{T}: Add one mana of any color.",
+        "Whenever City of Brass becomes tapped, it deals 1 damage to you. {T}: Add one mana of any color.",
         1,
     ),
     land(
@@ -413,7 +413,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         false,
         &[B],
-        "Put target creature card from a graveyard onto the battlefield under your control.",
+        "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to its mana value.",
     ),
     spell(
         "disenchant",
@@ -946,7 +946,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. {R}: Shivan Dragon gets +1/+0 until end of turn.",
         0,
     ),
     creature(
@@ -1127,7 +1127,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "Kicker {3}",
+        "Kicker {3}. Aether Figment can't be blocked. If Aether Figment was kicked, it enters with two +1/+1 counters on it.",
         0,
     ),
     creature(
@@ -1187,7 +1187,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         7,
         &[Flying, Vigilance],
         &[],
-        "Flying, vigilance",
+        "When you cast this spell, you may return target Angel or Human creature card from your graveyard to the battlefield. Flying, vigilance.",
         0,
     ),
     creature(
@@ -1247,7 +1247,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Disturb {1}{U}.",
         0,
     ),
     creature(
@@ -1482,7 +1482,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "{T}: Add {W}, {B}, or {G}.",
+        "{T}: Add {W}, {B}, or {G}. {W}{B}{G}, {T}, Sacrifice Abzan Banner: Draw a card.",
         1,
     ),
     perm(
@@ -1590,7 +1590,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "{T}: Add {C}{C}{C}.",
+        "Basalt Monolith doesn't untap during your untap step. {T}: Add {C}{C}{C}. {3}: Untap Basalt Monolith.",
         3,
     ),
     perm(
@@ -1734,7 +1734,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[U, R],
-        "",
+        "Whenever you cast an instant or sorcery spell, copy it for each other instant and sorcery spell you've cast before it this turn. You may choose new targets for the copies.",
         0,
     ),
     perm(
@@ -1770,7 +1770,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA"],
         &[U],
-        "Enchant land",
+        "Enchant land. When Spreading Seas enters, draw a card. Enchanted land is an Island.",
         0,
     ),
     perm(
@@ -1806,7 +1806,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA", "CURSE"],
         &[B],
-        "Enchant player",
+        "Enchant player. At the beginning of enchanted player's upkeep, they lose 1 life and you gain 1 life. Daybound.",
         0,
     ),
     perm(
@@ -1815,7 +1815,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA"],
         &[B],
-        "Enchant creature",
+        "Enchant creature. Enchanted creature gets +1/+1. When enchanted creature dies, return that card to its owner's hand.",
         0,
     ),
     // --- Wave G160.1 Hydrated Staples ---
@@ -1902,10 +1902,22 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "{T}: Add {G} or {U}.",
         1,
     ),
-    land("ghost quarter", &[], &[], "{T}: Add {C}.", 1),
+    land(
+        "ghost quarter",
+        &[],
+        &[],
+        "{T}: Add {C}. {T}, Sacrifice Ghost Quarter: Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield, then shuffle.",
+        1,
+    ),
     land("strip mine", &[], &[], "{T}: Add {C}.", 1),
     land("wasteland", &[], &[], "{T}: Add {C}.", 1),
-    land("nykthos, shrine to nyx", &[], &[], "{T}: Add {C}.", 1),
+    land(
+        "nykthos, shrine to nyx",
+        &[],
+        &[],
+        "{T}: Add {C}. {2}, {T}: Choose a color. Add an amount of mana of that color equal to your devotion to that color.",
+        1,
+    ),
     land("hanweir battlements", &[], &[R], "{T}: Add {C}.", 1),
     land(
         "desert of the mindful",
@@ -1914,7 +1926,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "This land enters tapped. {T}: Add {U}.",
         1,
     ),
-    land("sunken ruins", &[], &[U, B], "{T}: Add {C}.", 1),
+    land(
+        "sunken ruins",
+        &[],
+        &[U, B],
+        "{T}: Add {C}. {U/B}, {T}: Add {U}{U}, {U}{B}, or {B}{B}.",
+        1,
+    ),
     land("castle garenbrig", &[], &[G], "{T}: Add {G}.", 1),
     land("reliquary tower", &[], &[], "{T}: Add {C}.", 1),
     land(
@@ -2364,7 +2382,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. {R}: Dragon Whelp gets +1/+0 until end of turn. If this ability has been activated four or more times this turn, sacrifice Dragon Whelp at the beginning of the next end step.",
         0,
     ),
     creature(
@@ -2606,7 +2624,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &["flash", "mutate"],
-        "Flash",
+        "Mutate {1}{U}. Flash. Whenever this creature deals combat damage to a player, draw a card.",
         0,
     ),
     creature(
@@ -2618,7 +2636,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "As long as you control a Plains, Sejiri Merfolk has first strike and lifelink.",
         0,
     ),
     creature(
@@ -2762,7 +2780,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "Discard a card: Putrid Imp gains flying until end of turn.",
+        "Discard a card: Putrid Imp gains flying until end of turn. Threshold - As long as seven or more cards are in your graveyard, Putrid Imp gets +1/+1 and can't block.",
         0,
     ),
     creature(
@@ -2798,7 +2816,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[Deathtouch, Lifelink],
         &[],
-        "Deathtouch, lifelink",
+        "Deathtouch, lifelink. When Wurmcoil Engine dies, create a 3/3 colorless Phyrexian Wurm artifact creature token with deathtouch and a 3/3 colorless Phyrexian Wurm artifact creature token with lifelink.",
         0,
     ),
     creature(
@@ -3039,7 +3057,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         0,
         &[],
         &[],
-        "{4}: Put a +1/+1 counter on it.",
+        "Walking Ballista enters with X +1/+1 counters on it. {4}: Put a +1/+1 counter on Walking Ballista. Remove a +1/+1 counter from Walking Ballista: It deals 1 damage to any target.",
         0,
     ),
     creature(
@@ -3147,7 +3165,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[Vigilance],
         &[],
-        "Vigilance",
+        "Vigilance. As long as you control six or more lands, Sylvan Advocate and land creatures you control get +2/+2.",
         0,
     ),
     creature(
@@ -3686,7 +3704,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "{1}, {T}, Sacrifice Chromatic Star: Add one mana of any color.",
+        "{1}, {T}, Sacrifice Chromatic Star: Add one mana of any color. When Chromatic Star is put into a graveyard from the battlefield, draw a card.",
         1,
     ),
     perm(
@@ -3884,7 +3902,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA"],
         &[G],
-        "Enchant land",
+        "Enchant land. Whenever enchanted land is tapped for mana, its controller adds an additional {G}.",
         0,
     ),
     perm(
@@ -3974,7 +3992,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact, CardType::Enchantment],
         &[],
         &[G],
-        "Attacking creatures you control have deathtouch. or put up to four target cards from your graveyard on the bottom of your library in any order.",
+        "Attacking creatures you control have deathtouch. {1}{G}, {T}: Choose one - - Put a +1/+1 counter on target creature. - Bow of Nylea deals 2 damage to target creature with flying. - You gain 3 life. - Put up to four target cards from your graveyard on the bottom of your library in any order.",
         0,
     ),
     perm(
@@ -3992,7 +4010,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["JACE"],
         &[U],
-        "Starting loyalty 4.",
+        "Starting loyalty 4. [+1]: Draw a card. Target player mills a card. [0]: Target player mills ten cards. [-7]: Any number of target players each draw twenty cards.",
         0,
     ),
     perm(
@@ -4001,7 +4019,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["AJANI"],
         &[W],
-        "Starting loyalty 4.",
+        "Starting loyalty 4. [+1]: You gain 2 life. [-1]: Put a +1/+1 counter on each creature you control. Those creatures gain vigilance until end of turn. [-6]: Create a white Avatar creature token with power and toughness equal to your life total.",
         0,
     ),
     perm(
@@ -4019,7 +4037,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["TIBALT"],
         &[R],
-        "Starting loyalty 2.",
+        "Starting loyalty 2. [+1]: Draw a card, then discard a card at random. [-4]: Tibalt deals damage equal to the number of cards in target player's hand to that player. [-6]: Gain control of all creatures until end of turn. Untap them. They gain haste until end of turn.",
         0,
     ),
     perm(
@@ -4028,7 +4046,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["TAMIYO"],
         &[G, W, U],
-        "Starting loyalty 4.",
+        "Starting loyalty 4. [+1]: Choose up to two target creatures. Until your next turn, whenever either of those creatures deals combat damage, you draw a card. [-2]: Tap up to two target nonland permanents. They don't untap during their controller's next untap step. [-7]: Draw three cards. You get an emblem with you may cast nonland cards from your hand without paying their mana costs.",
         0,
     ),
     perm(
@@ -4055,7 +4073,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["GIDEON"],
         &[W],
-        "Starting loyalty 6.",
+        "Starting loyalty 6. [+2]: During target opponent's next turn, creatures that player controls attack Gideon Jura if able. [-2]: Destroy target tapped creature. [0]: Until end of turn, Gideon Jura becomes a 6/6 Human Soldier creature that's still a planeswalker.",
         0,
     ),
     perm(
@@ -4164,7 +4182,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[Trample],
         &[],
-        "Trample",
+        "Trample.",
         0,
     ),
     creature(
@@ -4176,7 +4194,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[Flying],
         &["flash"],
-        "Flash, flying",
+        "Flash, flying. Brazen Borrower can block only creatures with flying. Petty Theft - Return target nonland permanent an opponent controls to its owner's hand.",
         0,
     ),
     creature(
@@ -4224,7 +4242,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "Landfall - Whenever a land you control enters, Kazandu Mammoth gets +2/+2 until end of turn. Kazandu Valley Land Kazandu Valley enters tapped.",
+        "Landfall - Whenever a land you control enters, Kazandu Mammoth gets +2/+2 until end of turn.",
         0,
     ),
     creature(
@@ -4308,7 +4326,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[Flying],
         &[],
-        "Flying",
+        "When you cast this spell, draw two cards. Flying, annihilator 1. Evoke {2}{U}.",
         0,
     ),
     creature(
@@ -4332,7 +4350,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[Flying, Trample, Haste],
         &[],
-        "Flying, trample, haste",
+        "Flying, trample, haste. Whenever Cavern-Hoard Dragon deals combat damage to a player, you create a Treasure token for each artifact that player controls.",
         0,
     ),
     creature(
@@ -4344,7 +4362,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. Order of Midnight can't block. Alter Fate - Return target creature card from your graveyard to your hand.",
         0,
     ),
     creature(
@@ -4476,7 +4494,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[Flying],
         &["mutate"],
-        "Flying",
+        "Mutate {3}{U}. Flying. Whenever this creature mutates, draw a card.",
         0,
     ),
     creature(
@@ -4524,7 +4542,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. When Gluttonous Hellkite enters, each player sacrifices X creatures. Put a +1/+1 counter on Gluttonous Hellkite for each creature sacrificed this way.",
         0,
     ),
     creature(
@@ -4596,7 +4614,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card. At the beginning of your upkeep, if you control three or more Wolves and/or Werewolves, it becomes night. Then transform any number of Human Werewolves you control. Daybound",
+        "Whenever a Wolf or Werewolf you control deals combat damage to a player, draw a card. At the beginning of your upkeep, if you control three or more Wolves and/or Werewolves, it becomes night.",
         0,
     ),
     creature(
@@ -4620,7 +4638,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[Menace],
         &[],
-        "Menace",
+        "Menace. Whenever an opponent sacrifices a nontoken permanent or discards a permanent card, you may put that card from a graveyard onto the battlefield under your control.",
         0,
     ),
     creature(
@@ -4632,7 +4650,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "When Heartfire Hero dies, it deals damage equal to its power to each opponent.",
+        "Valiant - Whenever Heartfire Hero becomes the target of a spell or ability you control for the first time each turn, put a +1/+1 counter on it. When Heartfire Hero dies, it deals damage equal to its power to each opponent.",
         0,
     ),
     creature(
@@ -4668,7 +4686,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[Lifelink],
         &[],
-        "Lifelink",
+        "Lifelink. Whenever another creature dies, put a +1/+1 counter on Elenda, the Dusk Rose. When Elenda dies, create X 1/1 white Vampire creature tokens with lifelink, where X is Elenda's power.",
         0,
     ),
     creature(
@@ -4692,7 +4710,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[],
         &["indestructible"],
-        "Indestructible",
+        "Indestructible. As long as your devotion to white is less than five, Heliod isn't a creature. Other creatures you control have vigilance. {2}{W}{W}: Create a 2/1 white Cleric enchantment creature token.",
         0,
     ),
     creature(
@@ -4716,7 +4734,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Huntmaster of the Fells enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life. At the beginning of each upkeep, if no spells were cast last turn, transform Huntmaster of the Fells.",
         0,
     ),
     creature(
@@ -4776,7 +4794,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "At the beginning of each upkeep, if no spells were cast last turn, transform Afflicted Deserter.",
         0,
     ),
     creature(
@@ -4812,7 +4830,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[FirstStrike],
         &[],
-        "First strike",
+        "First strike. Whenever Alesha, Who Smiles at Death attacks, you may pay {W/B}{W/B}. If you do, return target creature card with power 2 or less from your graveyard to the battlefield tapped and attacking.",
         0,
     ),
     creature(
@@ -4932,7 +4950,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform Delver of Secrets.",
         0,
     ),
     creature(
@@ -5148,7 +5166,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[Trample],
         &[],
-        "Trample",
+        "Trample. Whenever Primeval Titan enters or attacks, you may search your library for up to two land cards, put them onto the battlefield tapped, then shuffle.",
         0,
     ),
     creature(
@@ -5289,7 +5307,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA"],
         &[R],
-        "Enchant creature",
+        "Enchant creature. Enchanted creature has '{T}: Create a token that's a copy of this creature, except it has haste. Exile it at the beginning of the next end step.'",
         0,
     ),
     creature(
@@ -6256,7 +6274,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         true,
         &[B],
-        "Destroy target creature an opponent controls.",
+        "Destroy target creature an opponent controls. Each other creature that player controls gets -2/-0 until end of turn.",
     ),
     spell(
         "soul burn",
@@ -6898,7 +6916,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "As long as Winter Orb is untapped, players can't untap more than one land during their untap steps. Players can't untap more than one land during their untap steps.",
         0,
     ),
-    perm("static orb", 3, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "static orb",
+        3,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "As long as Static Orb is untapped, players can't untap more than two permanents during their untap steps.",
+        0,
+    ),
     perm(
         "trinisphere",
         3,
@@ -6932,7 +6958,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &["EQUIPMENT"],
         &[],
-        "Equip {2}",
+        "Whenever equipped creature deals combat damage, put two charge counters on Umezawa's Jitte. Remove a charge counter from Umezawa's Jitte: Choose one - - Equipped creature gets +2/+2 until end of turn. - Target creature gets -1/-1 until end of turn. - You gain 2 life. Equip {2}.",
         0,
     ),
     perm(
@@ -7256,7 +7282,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Land],
         &[],
         &[G],
-        "{T}: Add {G}.",
+        "Evendo, Waking Haven enters tapped. {T}: Add {G}.",
         1,
     ),
     land("zoetic cavern", &[], &[], "{T}: Add {C}.", 1),
@@ -7295,7 +7321,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "valakut, the molten pinnacle",
         &[],
         &[R],
-        "This land enters tapped. {T}: Add {R}.",
+        "Valakut, the Molten Pinnacle enters tapped. Whenever a Mountain you control enters, if you control at least five other Mountains, you may have Valakut deal 3 damage to any target. {T}: Add {R}.",
         1,
     ),
     land(
@@ -7408,7 +7434,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[Flying, Trample],
         &[],
-        "Flying, trample",
+        "Flying, trample. Whenever one or more opponents each lose exactly 1 life, put a +1/+1 counter on Ob Nixilis, Captive Kingpin and exile the top card of your library. Until your next end step, you may play that card.",
         0,
     ),
     creature(
@@ -7492,7 +7518,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[Flying],
         &[],
-        "Flying",
+        "Amplify 3. Flying. {T}: Kilnmouth Dragon deals damage equal to the number of +1/+1 counters on it to any target.",
         0,
     ),
     creature(
@@ -7685,7 +7711,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "Mentor",
+        "Mentor. At the beginning of combat on your turn, create a 1/1 red Goblin creature token. That token gains haste until end of turn and attacks this combat if able.",
         0,
     ),
     creature(
@@ -7985,7 +8011,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         10,
         &[],
         &["indestructible"],
-        "Indestructible",
+        "When you cast this spell, exile two target permanents. Indestructible. Whenever Ulamog, the Ceaseless Hunger attacks, defending player exiles the top twenty cards of their library.",
         0,
     ),
     creature(
@@ -7997,7 +8023,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         10,
         &[],
         &["indestructible"],
-        "Indestructible",
+        "When you cast this spell, destroy target permanent. Annihilator 4, indestructible. When Ulamog, the Infinite Gyre is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
         0,
     ),
     creature(
@@ -8129,7 +8155,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[Trample],
         &[],
-        "Trample",
+        "Trample. Whenever you tap a land for mana, add one mana of any type that land produced. Whenever an opponent taps a land for mana, that land doesn't untap during its controller's next untap step.",
         0,
     ),
     creature(
@@ -8430,7 +8456,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Land, CardType::Enchantment],
         &["SAGA"],
         &[],
-        "{T}: Add {C}.",
+        "I - Urza's Saga gains '{T}: Add {C}.' II - Urza's Saga gains '{2}, {T}: Create a 0/0 colorless Construct artifact creature token with this creature gets +1/+1 for each artifact you control.' III - Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle.",
         1,
     ),
     creature(
@@ -8490,7 +8516,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. When Gilded Goose enters, create a Food token. {1}{G}, {T}: Create a Food token. {T}, Sacrifice a Food: Add one mana of any color.",
         0,
     ),
     creature(
@@ -8814,7 +8840,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[],
         &[],
-        "Landfall - Create a 5/5 red and green Elemental creature token.",
+        "Landfall - Whenever a land you control enters, create a 5/5 red and green Elemental creature token. Whenever Omnath, Locus of Rage or another Elemental you control dies, Omnath deals 3 damage to any target.",
         0,
     ),
     creature(
@@ -9090,7 +9116,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[Lifelink],
         &[],
-        "Lifelink",
+        "Lifelink. For each {B} in a cost, you may pay 2 life rather than pay that mana. Whenever you cast a black spell, put a +1/+1 counter on K'rrik, Son of Yawgmoth.",
         0,
     ),
     creature(
@@ -9204,7 +9230,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[],
         &["intimidate"],
-        "Intimidate.",
+        "Intimidate. Whenever a Human deals damage to you, destroy it. Other non-Human creatures you control get +1/+1 and have undying.",
         0,
     ),
     creature(
@@ -9216,7 +9242,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[Lifelink],
         &[],
-        "Lifelink",
+        "Lifelink. When Murderous Rider dies, put it on the bottom of its owner's library.",
         0,
     ),
     creature(
@@ -9557,7 +9583,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         false,
         &[W],
-        "Exile all creatures.",
+        "Exile all creatures. Delirium - Create a 4/4 white Angel creature token with flying if there are four or more card types among cards in your graveyard.",
     ),
     spell(
         "deflecting palm",
@@ -9694,7 +9720,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         true,
         &[R],
-        "Abrade deals 3 damage to target creature.",
+        "Choose one - - Abrade deals 3 damage to target creature. - Destroy target artifact.",
     ),
     spell(
         "galvanic blast",
@@ -10019,7 +10045,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[W],
-        "",
+        "All creatures have protection from red.",
         0,
     ),
     perm(
@@ -10649,7 +10675,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Land],
         &[],
         &[],
-        "{T}: Add {C}.",
+        "{T}: Add {C}. {2}, {T}, Sacrifice Field of Ruin: Destroy target nonbasic land an opponent controls. Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles.",
         1,
     ),
     perm(
@@ -10812,7 +10838,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "Kicker {R}",
+        "Kicker {R}. When Goblin Bushwhacker enters, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn.",
         0,
     ),
     creature(
@@ -10860,7 +10886,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[FirstStrike],
         &[],
-        "First strike",
+        "First strike, hexproof from black. Knight of Grace gets +1/+0 as long as any player controls a black permanent.",
         0,
     ),
     creature(
@@ -10932,7 +10958,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         0,
         &[Flying, Deathtouch],
         &[],
-        "Flying, deathtouch",
+        "Flying, deathtouch. Embodiment of Agonies enters with a +1/+1 counter on it for each different mana cost among nonland cards in your graveyard.",
         0,
     ),
     creature(
@@ -11065,7 +11091,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. Delirium - Whenever Angel of Deliverance deals damage, if there are four or more card types among cards in your graveyard, exile target creature an opponent controls.",
         0,
     ),
     creature(
@@ -11101,7 +11127,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[Flying],
         &[],
-        "Flying",
+        "Flying. Ward {2}. Skimming Strike - Tap target creature. Draw a card.",
         0,
     ),
     creature(
@@ -11113,7 +11139,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "Whenever an artifact you control enters, surveil 1.",
+        "Whenever an artifact you control enters, surveil 1. At the beginning of your end step, if you control four or more artifacts, return target creature card from your graveyard to your hand.",
         0,
     ),
     creature(
@@ -12450,7 +12476,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         false,
         &[W, B],
-        "Return target creature card from your graveyard to the battlefield.",
+        "Choose one - - Return target creature card from your graveyard to the battlefield with an additional +1/+1 counter on it. - Return up to two target creature cards with power 2 or less from your graveyard to the battlefield.",
     ),
     spell(
         "planar incision",
@@ -12466,7 +12492,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[W],
         "Exile target creature.",
     ),
-    spell("pulse of murasa", 3, true, &[G], "You gain 6 life."),
+    spell(
+        "pulse of murasa",
+        3,
+        true,
+        &[G],
+        "Return target creature or land card from a graveyard to its owner's hand. You gain 6 life.",
+    ),
     spell(
         "rabid bite",
         2,
@@ -12877,7 +12909,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &["EQUIPMENT"],
         &[],
-        "Equip {3}",
+        "Equipped creature has '{T}: This creature deals 1 damage to any target.' Equip {3}.",
         0,
     ),
     perm(
@@ -12886,7 +12918,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA"],
         &[G],
-        "Enchant land",
+        "Enchant land. Whenever enchanted land is tapped for mana, its controller adds an additional one mana of any color.",
         0,
     ),
     perm(
@@ -12922,7 +12954,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "As Caged Sun enters, choose a color. Creatures you control of the chosen color get +1/+1.",
+        "As Caged Sun enters, choose a color. Creatures you control of the chosen color get +1/+1. Whenever a land's ability causes you to add one or more mana of the chosen color, add one additional mana of that color.",
         0,
     ),
     perm(
@@ -12958,7 +12990,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["BASRI"],
         &[W],
-        "Starting loyalty 3.",
+        "Starting loyalty 3. [+1]: Put a +1/+1 counter on up to one target creature. It gains indestructible until end of turn. [-2]: Whenever one or more nontoken creatures attack this turn, create that many 1/1 white Soldier creature tokens tapped and attacking. [-6]: You get an emblem with at the beginning of combat on your turn, create a 1/1 white Soldier creature token, then put a +1/+1 counter on each creature you control.",
         0,
     ),
     perm(
@@ -13093,7 +13125,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "{T}: Add {C}{C}{C}{C}{C}.",
+        "You may spend mana as though it were mana of any color. {T}: Add {C}{C}{C}{C}{C}. {5}, {T}: Draw a card for each color among permanents you control.",
         5,
     ),
     perm(
@@ -14587,7 +14619,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "{X}{X}, {T}: Copy target activated or triggered ability you control X times. You may choose new targets for the copies.",
         0,
     ),
     perm(
@@ -14839,7 +14871,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         8,
         &[],
         &[],
-        "",
+        "More Than Meets the Eye {2}{U}{R}{W}. At the beginning of each end step, bolster 1, then if Optimus Prime is on the battlefield, convert him.",
         0,
     ),
     creature(
@@ -15201,7 +15233,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         true,
         &[U],
-        "Counter target spell. Draw a card.",
+        "Choose two - - Counter target spell. - Return target permanent to its owner's hand. - Tap all creatures your opponents control. - Draw a card.",
     ),
     spell(
         "increasing ambition",
@@ -15296,7 +15328,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Spectacle {2}{R}.",
         0,
     ),
     creature(
@@ -15669,7 +15701,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Whenever an opponent casts a spell, you may exchange control of Perplexing Chimera and that spell. If you do, you may choose new targets for the spell.",
         0,
     ),
     creature(
@@ -16293,7 +16325,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[W],
-        "{0}: Destroy target Reflection.",
+        "At the beginning of your upkeep, if there are no Reflections on the battlefield, create a 2/2 white Reflection creature token. {0}: Destroy target Reflection.",
         0,
     ),
     creature(
@@ -16341,7 +16373,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[Flying, Trample],
         &["morph"],
-        "Flying, trample, protection from white and from blue. Morph {3}{R}{R}{R}.",
+        "This spell can't be countered. Flying, trample, protection from white and from blue. {R}: Akroma, Angel of Fury gets +1/+0 until end of turn. Morph {3}{R}{R}{R}.",
         0,
     ),
     creature(
@@ -16598,7 +16630,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["CHANDRA"],
         &[R],
-        "Starting loyalty 5.",
+        "Starting loyalty 5. [+1]: Elementals you control get +2/+0 until end of turn. [-1]: Add {R}{R}. [-2]: Chandra, Novice Pyromancer deals 2 damage to any target.",
         0,
     ),
     perm(
@@ -16616,7 +16648,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["SORIN"],
         &[W, B],
-        "Starting loyalty 3.",
+        "Starting loyalty 3. [+1]: Create a 1/1 black Vampire creature token with lifelink. [-2]: You get an emblem with creatures you control get +1/+0. [-6]: Destroy up to three target creatures and/or other planeswalkers. Return each card put into a graveyard this way to the battlefield under your control.",
         0,
     ),
     perm(
@@ -16637,7 +16669,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[Vigilance],
         &[],
-        "Vigilance. {2}, {T}: Exile another target creature you control.",
+        "Vigilance. {2}, {T}: Exile another target creature you control. Return it to the battlefield under its owner's control at the beginning of the next end step.",
         0,
     ),
     spell(
@@ -16891,7 +16923,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[Flying],
         &[],
-        "Flying.",
+        "Flying. Whenever Coveted Falcon attacks, target opponent gains control of any number of target permanents you control. For each permanent they gain control of this way, draw a card.",
         0,
     ),
     creature(
@@ -16936,7 +16968,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         0,
         &[],
         &[],
-        "Nontoken creatures you control are Forest lands in addition to their other types.",
+        "Ashaya, Soul of the Wild's power and toughness are each equal to the number of lands you control. Nontoken creatures you control are Forest lands in addition to their other types.",
         0,
     ),
     perm(
@@ -16957,7 +16989,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[Flying],
         &[],
-        "Flying.",
+        "Flying. Whenever a creature dealt damage by Sengir Vampire this turn dies, put a +1/+1 counter on Sengir Vampire.",
         0,
     ),
     creature(
@@ -17170,7 +17202,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["LILIANA"],
         &[B],
-        "Starting loyalty 6.",
+        "Starting loyalty 6. Whenever a creature you control dies, draw a card. [+1]: Create a 2/2 black Zombie creature token. [-4]: Each player sacrifices two creatures. [-9]: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.",
         0,
     ),
     spell(
@@ -17274,7 +17306,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "{U}, {T}: Target creature gains flying until end of turn. {B}, {T}: Target creature gets -2/-0 until end of turn.",
         0,
     ),
     perm(
@@ -19477,7 +19509,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Lambholt Pacifist can't attack unless you control a creature with power 4 or greater. At the beginning of each upkeep, if no spells were cast last turn, transform Lambholt Pacifist.",
         0,
     ),
     creature(
@@ -19656,7 +19688,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[G],
         "Look at the top ten cards of your library, exile up to two creature cards from among them, then shuffle your library. Target opponent may choose one of the exiled cards and put it onto the battlefield under their control. Put the rest onto the battlefield under your control.",
     ),
-    creature("ore gorger", 5, &["SPIRIT"], &[R], 3, 1, &[], &[], "", 0),
+    creature(
+        "ore gorger",
+        5,
+        &["SPIRIT"],
+        &[R],
+        3,
+        1,
+        &[],
+        &[],
+        "Whenever you cast a Spirit or Arcane spell, you may destroy target nonbasic land.",
+        0,
+    ),
     creature(
         "activated sleeper",
         3,
@@ -19742,7 +19785,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Sacrifice a creature: Bloodthrone Vampire gets +2/+2 until end of turn.",
         0,
     ),
     spell(
@@ -19777,7 +19820,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[Haste],
         &[],
-        "Haste. When Storm Herald enters, return any number of Aura cards from your graveyard to the battlefield attached to creatures you control.",
+        "Haste. When Storm Herald enters, return any number of Aura cards from your graveyard to the battlefield attached to creatures you control. Exile those Auras at the beginning of your next end step.",
         0,
     ),
     creature(
@@ -20222,7 +20265,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying, trample.",
         0,
     ),
-    spell("secure the wastes", 1, true, &[W], ""),
+    spell(
+        "secure the wastes",
+        1,
+        true,
+        &[W],
+        "Create X 1/1 white Warrior creature tokens.",
+    ),
     spell(
         "heartfire",
         2,
@@ -21239,7 +21288,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Raid - When Deadeye Tormentor enters, if you attacked this turn, target opponent discards a card.",
         0,
     ),
     spell(
@@ -21265,7 +21314,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "Palace Guard can block any number of creatures.",
         0,
     ),
     perm(
@@ -21405,7 +21454,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[],
         &[],
-        "",
+        "Delirium - Kessig Dire Swine has trample as long as there are four or more card types among cards in your graveyard.",
         0,
     ),
     perm(
@@ -21427,7 +21476,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         toughness: 1,
         keywords: &[Flying],
         extra_keywords: &[],
-        oracle_text: "Flying.",
+        oracle_text: "Flying. When Pilgrim's Eye enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle.",
         mana_produced: 0,
     },
     creature(
@@ -21774,7 +21823,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Protection from blue.",
         0,
     ),
     creature(
@@ -21836,7 +21885,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "All creatures lose flying.",
         0,
     ),
-    spell("painful truths", 3, false, &[B], ""),
+    spell(
+        "painful truths",
+        3,
+        false,
+        &[B],
+        "Converge - You draw X cards and lose X life, where X is the number of colors of mana spent to cast this spell.",
+    ),
     spell("call the scions", 3, false, &[G], "Devoid"),
     creature(
         "ancient imperiosaur",
@@ -22016,7 +22071,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[B],
         "Escalate - Discard a card. Target opponent reveals their hand. You choose an instant or sorcery card from it. That player discards that card. Target creature gets -2/-2 until end of turn. Target opponent loses 2 life and you gain 2 life.",
     ),
-    spell("mind sludge", 5, false, &[B], ""),
+    spell(
+        "mind sludge",
+        5,
+        false,
+        &[B],
+        "Target player discards a card for each Swamp you control.",
+    ),
     spell(
         "amnesia",
         6,
@@ -22061,7 +22122,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "When this creature enters, earthbend 1, then earthbend 1. Whenever this creature attacks, each opponent loses X life and you gain X life, where X is the number of creatures you control with +1/+1 counters on them.",
         0,
     ),
-    spell("earthbending lesson", 4, false, &[G], ""),
+    spell("earthbending lesson", 4, false, &[G], "Earthbend 4."),
     creature(
         "avalanche riders",
         4,
@@ -22323,7 +22384,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[R],
         "Manifest the top card of your library, then put two +1/+1 counters on it.",
     ),
-    spell("excommunicate", 3, false, &[W], ""),
+    spell(
+        "excommunicate",
+        3,
+        false,
+        &[W],
+        "Put target creature on top of its owner's library.",
+    ),
     spell(
         "not dead after all",
         1,
@@ -22743,7 +22810,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Enters with 2 -1/-1 counters.",
         0,
     ),
-    spell("death grasp", 2, false, &[W, B], ""),
+    spell(
+        "death grasp",
+        2,
+        false,
+        &[W, B],
+        "Death Grasp deals X damage to any target. You gain X life.",
+    ),
     spell(
         "dissipate",
         3,
@@ -22819,7 +22892,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["AURA"],
         &[G],
-        "",
+        "Enchant creature. Enchanted creature gets +1/+1 for each Forest you control.",
         0,
     ),
     creature(
@@ -22853,7 +22926,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Whenever a player sacrifices a creature, you may put a +1/+1 counter on Mortician Beetle.",
         0,
     ),
-    spell("argent mutation", 3, true, &[U], ""),
+    spell(
+        "argent mutation",
+        3,
+        true,
+        &[U],
+        "Target permanent becomes an artifact in addition to its other types until end of turn. Draw a card.",
+    ),
     creature(
         "hamza, guardian of arashin",
         6,
@@ -22994,7 +23073,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "At the beginning of your upkeep, you lose 1 life unless an opponent has 10 or less life.",
         0,
     ),
     // --- Wave G183.3: Final bulk corpus staples & tokens (3,000+ unique) ---
@@ -23161,7 +23240,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Nonbasic lands are Mountains.",
         0,
     ),
     perm(
@@ -23245,8 +23324,20 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[R],
         "Split second Deals 2 damage to any target.",
     ),
-    spell("doublecast", 2, false, &[R], ""),
-    spell("dragonshift", 3, true, &[U, R], ""),
+    spell(
+        "doublecast",
+        2,
+        false,
+        &[R],
+        "When you cast your next instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.",
+    ),
+    spell(
+        "dragonshift",
+        3,
+        true,
+        &[U, R],
+        "Until end of turn, target creature you control becomes a blue and red Dragon with base power and toughness 4/4, loses all abilities, and gains flying. Overload {3}{U}{U}{R}{R}.",
+    ),
     creature(
         "bonebreaker giant",
         5,
@@ -23278,7 +23369,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[B],
         "As an additional cost to cast Bond of Agony, pay X life. magenoxx: here we don't use PayVariableLifeCost as {X} shouldn't actually be announced Each other player loses X life.",
     ),
-    creature("bloodcrazed goblin", 1, &[], &[R], 2, 2, &[], &[], "", 0),
+    creature(
+        "bloodcrazed goblin",
+        1,
+        &[],
+        &[R],
+        2,
+        2,
+        &[],
+        &[],
+        "Bloodcrazed Goblin can't attack unless an opponent has been dealt damage this turn.",
+        0,
+    ),
     spell(
         "wildwood rebirth",
         2,
@@ -23334,7 +23436,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[Deathtouch],
         &[],
-        "Deathtouch.",
+        "Deathtouch. Whenever combat damage is dealt to you or a planeswalker you control, if Vengeful Pharaoh is in your graveyard, destroy target attacking creature, then put Vengeful Pharaoh on top of your library.",
         0,
     ),
     perm(
@@ -23406,7 +23508,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[U],
         "Return target nonland permanent to its owner's hand.",
     ),
-    spell("angelic blessing", 3, false, &[W], ""),
+    spell(
+        "angelic blessing",
+        3,
+        false,
+        &[W],
+        "Target creature gets +3/+3 and gains flying until end of turn.",
+    ),
     spell(
         "into the fray",
         1,
@@ -23426,7 +23534,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying.",
         0,
     ),
-    spell("bonus round", 3, false, &[R], ""),
+    spell(
+        "bonus round",
+        3,
+        false,
+        &[R],
+        "Until end of turn, whenever a player casts an instant or sorcery spell, that player copies it and may choose new targets for the copy.",
+    ),
     spell(
         "transpose",
         3,
@@ -23944,7 +24058,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["SAGA"],
         &[G],
-        "",
+        "I - You may play an additional land this turn. II - You gain 3 life. III - Exile this Saga, then return it to the battlefield transformed under your control.",
         0,
     ),
     HydratedCardSpec {
@@ -24979,7 +25093,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "{T}: Prevent the next 1 damage that would be dealt to any target this turn. {T}: Prevent the next 2 damage that would be dealt to target artifact creature this turn.",
         0,
     ),
     creature(
@@ -25242,7 +25356,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "When Sparkmage Apprentice enters, it deals 1 damage to any target.",
         0,
     ),
     creature(
@@ -27543,7 +27657,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Trample.",
         0,
     ),
-    creature("bill potts", 4, &["HUMAN"], &[R], 2, 4, &[], &[], "", 0),
+    creature(
+        "bill potts",
+        4,
+        &["HUMAN"],
+        &[R],
+        2,
+        4,
+        &[],
+        &[],
+        "Whenever you cast an instant or sorcery spell or activate a nonmana ability that targets only Bill Potts, copy that spell or ability. You may choose new targets for the copy.",
+        0,
+    ),
     perm(
         "crack in time",
         4,
@@ -28051,7 +28176,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "{W}: Honor Guard gets +0/+1 until end of turn.",
         0,
     ),
     creature(
@@ -28152,7 +28277,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Create two 1/1 white Human creature tokens. Fateful hour - If you have 5 or less life, create five of those tokens instead.",
     ),
     spell("mental note", 1, true, &[U], "Draw a card."),
-    creature("ember hauler", 2, &["GOBLIN"], &[R], 2, 2, &[], &[], "", 0),
+    creature(
+        "ember hauler",
+        2,
+        &["GOBLIN"],
+        &[R],
+        2,
+        2,
+        &[],
+        &[],
+        "{1}, Sacrifice Ember Hauler: It deals 2 damage to any target.",
+        0,
+    ),
     spell(
         "peer through depths",
         2,
@@ -28212,7 +28348,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Tormented Soul can't block and can't be blocked.",
         0,
     ),
     creature(
@@ -28411,7 +28547,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Whenever Sephiroth enters or attacks, you may sacrifice another creature. If you do, draw a card. Whenever another creature dies, target opponent loses 1 life and you gain 1 life. If this is the fourth time this ability has resolved this turn, transform Sephiroth.",
         0,
     ),
-    spell("soul's majesty", 5, false, &[G], ""),
+    spell(
+        "soul's majesty",
+        5,
+        false,
+        &[G],
+        "Draw cards equal to the power of target creature you control.",
+    ),
     creature(
         "patron of the orochi",
         8,
@@ -28793,7 +28935,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[Flying, Vigilance],
         &[],
-        "Flying, vigilance.",
+        "Flying, vigilance. When Melkotian Adjudicator enters, put a +1/+1 counter on each other creature you control.",
         0,
     ),
     spell(
@@ -28801,7 +28943,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         false,
         &[B],
-        "Target player draws 2 cards.",
+        "Target player draws two cards and loses 2 life.",
     ),
     creature(
         "aang, swift savior",
@@ -28812,7 +28954,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Flash, flying. When Aang enters, airbend up to one other target creature or spell. {8}: Transform Aang.",
         0,
     ),
     creature(
@@ -28966,10 +29108,16 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "Whenever one or more creatures you control fight or become blocked, draw a card. At the beginning of combat on your turn, you may pay {2}{R/G}. If you do, double target creature's power until end of turn. That creature must be blocked this combat if able.",
+        "Whenever one or more creatures you control fight or become blocked, draw a card. At the beginning of combat on your turn, you may pay {2}{G}. If you do, double target creature's power until end of turn.",
         0,
     ),
-    spell("twincast", 2, true, &[U], ""),
+    spell(
+        "twincast",
+        2,
+        true,
+        &[U],
+        "Copy target instant or sorcery spell. You may choose new targets for the copy.",
+    ),
     perm(
         "ghost vacuum",
         1,
@@ -29000,7 +29148,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[Vigilance],
         &[],
-        "Vigilance.",
+        "Vigilance. Whenever a creature enters under your control, you gain 1 life. Whenever you gain life, Val deals 1 damage to each opponent.",
         0,
     ),
     creature(
@@ -29109,7 +29257,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         true,
         &[W, B],
-        "Exile target artifact.",
+        "Exile target artifact. Create X 1/1 black Phyrexian Borg artifact creature tokens, where X is that artifact's mana value.",
     ),
     creature(
         "beta ray bill",
@@ -29132,7 +29280,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[Deathtouch],
         &["indestructible"],
-        "Deathtouch, indestructible.",
+        "Deathtouch, indestructible. Rhonas the Indomitable can't attack or block unless you control another creature with power 4 or greater. {2}{G}: Another target creature gets +2/+0 and gains trample until end of turn.",
         0,
     ),
     creature(
@@ -29164,7 +29312,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         7,
         false,
         &[W, U],
-        "You have no maximum hand size.",
+        "This spell can't be countered. Double your life total. Draw seven cards. You have no maximum hand size.",
     ),
     perm(
         "liliana vess",
@@ -29325,7 +29473,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "All Sliver creatures have poisonous 1.",
         0,
     ),
     creature(
@@ -29383,7 +29531,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["KIORA"],
         &[U, G],
-        "Starting loyalty 2.",
+        "Starting loyalty 2. [+1]: Until your next turn, prevent all damage that would be dealt to and dealt by target permanent an opponent controls. [-1]: Draw a card. You may play an additional land this turn. [-5]: You get an emblem with at the beginning of your end step, create a 9/9 blue Kraken creature token.",
         0,
     ),
     creature(
@@ -29395,7 +29543,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "Madness {1}{B}",
+        "At the beginning of each player's upkeep, if that player has no cards in hand, you draw a card and lose 1 life. Madness {1}{B}.",
         0,
     ),
     creature(
@@ -29469,7 +29617,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[],
         &[],
-        "Menace When Sheoldred enters, each opponent sacrifices a nontoken creature or planeswalker. {4}{B}: Exile Sheoldred, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery and only if an opponent has eight or more cards in their graveyard.",
+        "Menace. When Sheoldred enters, each opponent sacrifices a nontoken creature or planeswalker. {4}{B}: Exile Sheoldred, then return it to the battlefield transformed under its owner's control.",
         0,
     ),
     creature(
@@ -29530,7 +29678,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["GRIST"],
         &[B, G],
-        "Starting loyalty 3.",
+        "Starting loyalty 3. As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types. [+1]: Create a 1/1 black and green Insect creature token, then mill a card. [-2]: You may sacrifice a creature. When you do, destroy target creature or planeswalker. [-5]: Each opponent loses life equal to the number of creature cards in your graveyard.",
         0,
     ),
     creature(
@@ -29685,7 +29833,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Menace",
         0,
     ),
-    perm("mirror gallery", 5, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "mirror gallery",
+        5,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "The legend rule doesn't apply.",
+        0,
+    ),
     creature(
         "chief engineer",
         2,
@@ -29863,7 +30019,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[Flying],
         &[],
-        "Flying.",
+        "Flying. When Ashcloud Phoenix dies, return it to the battlefield face down under your control. Morph {4}{R}{R}. When Ashcloud Phoenix is turned face up, it deals 2 damage to each player.",
         0,
     ),
     creature(
@@ -29913,7 +30069,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         0,
         &[],
         &[],
-        "Changeling",
+        "Changeling. Snow. You may have Moritte of the Frost enter as a copy of a permanent you control, except it's legendary and snow in addition to its other types and, if it's a creature, it enters with two additional +1/+1 counters on it.",
         0,
     ),
     spell(
@@ -29955,7 +30111,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &["EQUIPMENT"],
         &[R],
-        "Equip {3}",
+        "When Chainsaw enters, it deals 3 damage to up to one target creature. Whenever a creature dies, put a rev counter on Chainsaw. Equipped creature gets +X/+0, where X is the number of rev counters on Chainsaw. Equip {3}.",
         0,
     ),
     spell(
@@ -30439,7 +30595,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying.",
         0,
     ),
-    spell("damn", 2, false, &[B], ""),
+    spell(
+        "damn",
+        2,
+        false,
+        &[B],
+        "Destroy target creature. A creature destroyed this way can't be regenerated. Overload {2}{W}{W}.",
+    ),
     creature(
         "spitemare",
         4,
@@ -30518,7 +30680,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         7,
         &[],
         &[],
-        "Kicker {X}",
+        "Kicker {X}. Saproling creatures and other Treefolk creatures get +1/+1. When Verdeloth the Ancient enters, if it was kicked, create X 1/1 green Saproling creature tokens.",
         0,
     ),
     creature(
@@ -31125,7 +31287,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["AJANI"],
         &[W],
-        "Starting loyalty 5. [+2]: You gain 2 life.",
+        "Starting loyalty 5. [+2]: You gain 2 life. Put two +1/+1 counters on up to one target creature. [-3]: Exile target creature. Its controller gains 2 life. [-10]: Creatures you control gain flying and double strike until end of turn.",
         0,
     ),
     spell(
@@ -31135,7 +31297,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[R],
         "Destroy target artifact.",
     ),
-    perm("ivory mask", 4, &[CardType::Enchantment], &[], &[W], "", 0),
+    perm(
+        "ivory mask",
+        4,
+        &[CardType::Enchantment],
+        &[],
+        &[W],
+        "You have shroud.",
+        0,
+    ),
     creature(
         "diplomatic escort",
         2,
@@ -31484,7 +31654,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "",
+        "Spells cost {1} more to cast.",
         0,
     ),
     creature(
@@ -31803,7 +31973,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         oracle_text: "Marvin, Murderous Mimic has all activated abilities of creatures you control that don't have the same name as this creature.",
         mana_produced: 0,
     },
-    creature("atog", 2, &["ATOG"], &[R], 1, 2, &[], &[], "", 0),
+    creature(
+        "atog",
+        2,
+        &["ATOG"],
+        &[R],
+        1,
+        2,
+        &[],
+        &[],
+        "Sacrifice an artifact: Atog gets +2/+2 until end of turn.",
+        0,
+    ),
     creature(
         "necroskitter",
         3,
@@ -32108,7 +32289,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "When Hostage Taker enters, exile another target artifact or creature until Hostage Taker leaves the battlefield. You may cast that card as long as it remains exiled, and you may spend mana as though it were mana of any type to cast that spell.",
         0,
     ),
-    perm("hive mind", 6, &[CardType::Enchantment], &[], &[U], "", 0),
+    perm(
+        "hive mind",
+        6,
+        &[CardType::Enchantment],
+        &[],
+        &[U],
+        "Whenever a player casts an instant or sorcery spell, each other player copies that spell. Each of those players may choose new targets for their copy.",
+        0,
+    ),
     perm(
         "shell of the last kappa",
         3,
@@ -32148,7 +32337,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "Inspired - Whenever Felhide Spiritbinder becomes untapped, you may pay {1}{R}. If you do, create a token that's a copy of another target creature, except it's an enchantment in addition to its other types. It gains haste. Exile it at the beginning of the next end step.",
         0,
     ),
     creature(
@@ -32163,7 +32352,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Trample.",
         0,
     ),
-    spell("fork", 2, true, &[R], ""),
+    spell(
+        "fork",
+        2,
+        true,
+        &[R],
+        "Copy target instant or sorcery spell, except the copy is red. You may choose new targets for the copy.",
+    ),
     perm(
         "gideon, ally of zendikar",
         4,
@@ -32196,7 +32391,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["ELSPETH"],
         &[W],
-        "Starting loyalty 4. [+1]: Create three 1/1 white Soldier creature tokens.",
+        "Starting loyalty 4. [+1]: Create three 1/1 white Soldier creature tokens. [-3]: Destroy all creatures with power 4 or greater. [-7]: You get an emblem with creatures you control get +2/+2 and have flying.",
         0,
     ),
     perm(
@@ -32417,7 +32612,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "{X}, {T}: Choose one - - Prevent the next X damage that would be dealt to target creature this turn. - You gain X life.",
         0,
     ),
     perm(
@@ -32578,7 +32773,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "At the beginning of each upkeep, if no spells were cast last turn, transform Hinterland Logger.",
         0,
     ),
     creature(
@@ -32602,7 +32797,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "Flash, flying, vigilance. When Archangel Avacyn enters, creatures you control gain indestructible until end of turn. When a non-Angel creature you control dies, transform Archangel Avacyn at the beginning of the next upkeep.",
         0,
     ),
     creature(
@@ -33103,7 +33298,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "When it enters, you become the monarch.",
+        "When Palace Jailer enters, you become the monarch. When Palace Jailer enters, exile target creature an opponent controls until an opponent becomes the monarch.",
         0,
     ),
     creature(
@@ -33813,7 +34008,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Alliance - Whenever another creature you control enters, choose one that hasn't been chosen this turn - - Add {G}{G}{G}. - Put a +1/+1 counter on each creature you control. - Scry 2, then draw a card.",
         0,
     ),
-    spell("orzhov charm", 2, true, &[W, B], "Destroy target creature."),
+    spell(
+        "orzhov charm",
+        2,
+        true,
+        &[W, B],
+        "Choose one - - Return target creature you control and all Auras you control attached to it to their owner's hand. - Destroy target creature and you lose life equal to its toughness. - Return target creature card with mana value 1 or less from your graveyard to the battlefield.",
+    ),
     spell(
         "divine verdict",
         4,
@@ -33872,7 +34073,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying.",
         0,
     ),
-    perm("kraken's eye", 2, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "kraken's eye",
+        2,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "Whenever a player casts a blue spell, you may gain 1 life.",
+        0,
+    ),
     spell(
         "altar's light",
         4,
@@ -34983,7 +35192,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[B, G],
-        "",
+        "Morbid - At the beginning of each end step, if a creature died this turn, you may draw a card.",
         0,
     ),
     perm(
@@ -35010,7 +35219,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment, CardType::Artifact],
         &[],
         &[B],
-        "Creatures you control have lifelink.",
+        "Creatures you control have lifelink. {2}{B}{B}, {T}: Return target creature card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step.",
         0,
     ),
     creature(
@@ -35159,7 +35368,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         toughness: 2,
         keywords: &[],
         extra_keywords: &[],
-        oracle_text: "",
+        oracle_text: "Protection from red.",
         mana_produced: 0,
     },
     creature(
@@ -35230,7 +35439,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "",
         0,
     ),
-    spell("manifest dread", 2, false, &[G], ""),
+    spell(
+        "manifest dread",
+        2,
+        false,
+        &[G],
+        "Look at the top two cards of your library. Put one onto the battlefield face down as a 2/2 creature and the other into your graveyard.",
+    ),
     spell(
         "village rites",
         1,
@@ -35244,7 +35459,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[G],
-        "",
+        "All lands are 1/1 creatures that are still lands.",
         0,
     ),
     perm(
@@ -35608,7 +35823,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Double strike.",
         0,
     ),
-    creature("scute mob", 1, &["INSECT"], &[G], 1, 1, &[], &[], "", 0),
+    creature(
+        "scute mob",
+        1,
+        &["INSECT"],
+        &[G],
+        1,
+        1,
+        &[],
+        &[],
+        "At the beginning of your upkeep, if you control five or more lands, put four +1/+1 counters on Scute Mob.",
+        0,
+    ),
     creature(
         "ranar the ever-watchful",
         4,
@@ -35711,7 +35937,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "{T}: Add {C}. Enters tapped.",
         1,
     ),
-    land("desert", &["DESERT"], &[], "{T}: Add {C}.", 1),
+    land(
+        "desert",
+        &["DESERT"],
+        &[],
+        "{T}: Add {C}. {T}: Desert deals 1 damage to target attacking creature. Activate only during the end of combat step.",
+        1,
+    ),
     land(
         "ancient amphitheater",
         &[],
@@ -35842,7 +36074,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Nonbasic landwalk.",
         0,
     ),
     creature(
@@ -35968,7 +36200,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "When Soul Snuffers enters, put a -1/-1 counter on each creature.",
         0,
     ),
     creature(
@@ -36028,7 +36260,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &["flash"],
-        "Flash.",
+        "Flash. Whenever a creature deals combat damage to you, if Hixus, Prison Warden entered this turn, exile that creature until Hixus leaves the battlefield.",
         0,
     ),
     creature(
@@ -36334,7 +36566,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "You control enchanted creature.",
         0,
     ),
-    spell("shrivel", 2, false, &[B], ""),
+    spell(
+        "shrivel",
+        2,
+        false,
+        &[B],
+        "All creatures get -1/-1 until end of turn.",
+    ),
     creature(
         "sidisi, undead vizier",
         5,
@@ -36354,7 +36592,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["LILIANA"],
         &[B],
-        "Starting loyalty 5. [+2]: Put a -1/-1 counter on target creature.",
+        "Starting loyalty 5. [+2]: Put a -1/-1 counter on up to one target creature. [-3]: Destroy target creature with a -1/-1 counter on it. [-10]: Return all creature cards from your graveyard to the battlefield.",
         0,
     ),
     creature(
@@ -36530,7 +36768,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Heroic - Whenever you cast a spell that targets Artisan of Forms, you may have Artisan of Forms become a copy of target creature, except it has this ability.",
         0,
     ),
     spell(
@@ -36890,7 +37128,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[U],
         "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog creature with base power and toughness 1/1 or a blue Octopus creature with base power and toughness 4/4.",
     ),
-    spell("scale up", 1, false, &[G], ""),
+    spell(
+        "scale up",
+        1,
+        false,
+        &[G],
+        "Until end of turn, target creature you control becomes a green Wurm with base power and toughness 6/4. Overload {4}{G}{G}.",
+    ),
     perm(
         "vraska, betrayal's sting",
         6,
@@ -36940,7 +37184,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Until end of turn, target creature becomes a blue Serpent with base power and toughness 5/5.",
     ),
     spell("planewide celebration", 7, false, &[G], "You gain 4 life."),
-    spell("weapon surge", 1, true, &[R], ""),
+    spell(
+        "weapon surge",
+        1,
+        true,
+        &[R],
+        "Target creature you control gets +1/+0 and gains first strike until end of turn. Overload {1}{R}.",
+    ),
     HydratedCardSpec {
         name: "one-eyed scarecrow",
         mana_value: 3,
@@ -37005,7 +37255,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "",
+        "{2}, {T}: You gain 5 life. Shuffle Elixir of Immortality and your graveyard into their owner's library.",
         0,
     ),
     spell(
@@ -37109,7 +37359,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Planeswalker],
         &["VIVIEN"],
         &[G],
-        "Starting loyalty 5.",
+        "Starting loyalty 5. [+1]: Look at the top four cards of your library. You may reveal a creature or land card from among them and put it into your hand. [-3]: Destroy target artifact, enchantment, or creature with flying. [-8]: You get an emblem with creatures you control get +2/+2 and have vigilance, trample, and indestructible.",
         0,
     ),
     land(
@@ -37655,7 +37905,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[],
         &[],
-        "",
+        "Formidable - Whenever Stampeding Elk Herd attacks, if creatures you control have total power 8 or greater, creatures you control gain trample until end of turn.",
         0,
     ),
     creature(
@@ -37670,7 +37920,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Protection from red When Lavinia of the Tenth enters, detain each nonland permanent your opponents control with mana value 4 or less.",
         0,
     ),
-    creature("horseshoe crab", 3, &["CRAB"], &[U], 1, 3, &[], &[], "", 0),
+    creature(
+        "horseshoe crab",
+        3,
+        &["CRAB"],
+        &[U],
+        1,
+        3,
+        &[],
+        &[],
+        "{U}: Untap Horseshoe Crab.",
+        0,
+    ),
     HydratedCardSpec {
         name: "iron golem",
         mana_value: 4,
@@ -37681,7 +37942,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         toughness: 3,
         keywords: &[Vigilance],
         extra_keywords: &[],
-        oracle_text: "Vigilance.",
+        oracle_text: "Vigilance. Iron Golem attacks each combat if able. Iron Golem can't be blocked by creatures with power 2 or less.",
         mana_produced: 0,
     },
     creature(
@@ -37748,7 +38009,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Swampwalk.",
         0,
     ),
     perm(
@@ -38073,7 +38334,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying.",
         0,
     ),
-    spell("cremate", 1, true, &[B], "Draw a card."),
+    spell(
+        "cremate",
+        1,
+        true,
+        &[B],
+        "Exile target card from a graveyard. Draw a card.",
+    ),
     HydratedCardSpec {
         name: "summon: choco/mog",
         mana_value: 3,
@@ -38729,7 +38996,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[R],
-        "",
+        "Whenever you cast your first instant or sorcery spell each turn, copy that spell. You may choose new targets for the copy.",
         0,
     ),
     perm(
@@ -38907,7 +39174,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "This creature can't block. You may cast this card from your graveyard. If you do, it enters with a finality counter on it.",
         0,
     ),
-    spell("aethersnatch", 6, true, &[U], ""),
+    spell(
+        "aethersnatch",
+        6,
+        true,
+        &[U],
+        "Gain control of target spell. You may choose new targets for it.",
+    ),
     creature(
         "death tyrant",
         5,
@@ -39573,7 +39846,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "{R}: Angelfire Crusader gets +1/+0 until end of turn.",
         0,
     ),
     creature(
@@ -39918,7 +40191,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[U],
-        "",
+        "Whenever you cast an instant or sorcery spell, you may copy that spell. You may choose new targets for the copy.",
         0,
     ),
     spell(
@@ -39946,7 +40219,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "Flying, firebending 2. Whenever you waterbend, earthbend, firebend, or airbend, draw a card.",
         0,
     ),
     spell("sagu wildling", 5, false, &[G], "Flying. You gain 3 life."),
@@ -40691,7 +40964,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[R],
-        "At the beginning of your end step, create a Treasure token.",
+        "Each opponent must attack you or a planeswalker you control with at least one creature each combat if able. At the beginning of your end step, create a Treasure token.",
         0,
     ),
     HydratedCardSpec {
@@ -41103,7 +41376,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         6,
         &[],
         &[],
-        "",
+        "Morph {6}{B}.",
         0,
     ),
     spell("big score", 4, true, &[R], "Draw a card."),
@@ -41179,7 +41452,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[R],
-        "",
+        "No more than two creatures can attack each combat. No more than two creatures can block each combat.",
         0,
     ),
     perm(
@@ -41279,7 +41552,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Inspired - Whenever Pain Seer becomes untapped, reveal the top card of your library and put that card into your hand. You lose life equal to that card's mana value.",
         0,
     ),
     creature(
@@ -41815,7 +42088,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Deathtouch.",
         0,
     ),
-    creature("lymph sliver", 5, &["SLIVER"], &[W], 3, 3, &[], &[], "", 0),
+    creature(
+        "lymph sliver",
+        5,
+        &["SLIVER"],
+        &[W],
+        3,
+        3,
+        &[],
+        &[],
+        "All Sliver creatures have absorb 1.",
+        0,
+    ),
     perm(
         "oppressive rays",
         1,
@@ -41880,7 +42164,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &["SHRINE"],
         &[G],
-        "",
+        "At the beginning of your upkeep, create a 1/1 colorless Spirit creature token for each Shrine you control.",
         0,
     ),
     creature(
@@ -41939,7 +42223,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Ashen-Skin Zubera dies, target opponent discards a card for each Zubera that died this turn.",
         0,
     ),
     creature(
@@ -41951,7 +42235,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Dripping-Tongue Zubera dies, create a 1/1 colorless Spirit creature token for each Zubera that died this turn.",
         0,
     ),
     creature(
@@ -41963,7 +42247,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Ember-Fist Zubera dies, it deals damage to any target equal to the number of Zuberas that died this turn.",
         0,
     ),
     creature(
@@ -41975,7 +42259,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Floating-Dream Zubera dies, draw a card for each Zubera that died this turn.",
         0,
     ),
     creature(
@@ -41987,7 +42271,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Silent-Chant Zubera dies, you gain 2 life for each Zubera that died this turn.",
         0,
     ),
     creature(
@@ -41999,7 +42283,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Whenever a land enters under an opponent's control, if that player had another land enter under their control this turn, Tunnel Ignus deals 3 damage to that player.",
         0,
     ),
     creature(
@@ -42209,7 +42493,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying.",
         0,
     ),
-    creature("manta riders", 1, &["MERFOLK"], &[U], 1, 1, &[], &[], "", 0),
+    creature(
+        "manta riders",
+        1,
+        &["MERFOLK"],
+        &[U],
+        1,
+        1,
+        &[],
+        &[],
+        "{U}: Manta Riders gains flying until end of turn.",
+        0,
+    ),
     creature(
         "master of pearls",
         2,
@@ -43357,7 +43652,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Heroic - Whenever you cast a spell that targets Akroan Conscriptor, gain control of another target creature until end of turn. Untap that creature. It gains haste until end of turn.",
         0,
     ),
     HydratedCardSpec {
@@ -43766,7 +44061,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[B, G],
         "Fathomless descent - Return to the battlefield target nonland permanent card in your graveyard with mana value less than or equal to the number of permanent cards in your graveyard.",
     ),
-    spell("barroom brawl", 2, false, &[G], ""),
+    spell(
+        "barroom brawl",
+        2,
+        false,
+        &[G],
+        "Target creature you control fights target creature an opponent controls.",
+    ),
     creature(
         "rebbec, architect of ascension",
         4,
@@ -44224,7 +44525,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Whenever an opponent shuffles their library, you may put a +1/+1 counter on Cosi's Trickster.",
         0,
     ),
     creature(
@@ -44602,7 +44903,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Bloodthirst 1.",
         0,
     ),
     perm(
@@ -44633,7 +44934,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "When Highway Robber enters, target opponent loses 2 life and you gain 2 life.",
         0,
     ),
     perm(
@@ -44692,7 +44993,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Skyrider Trainee has flying as long as it's enchanted.",
         0,
     ),
     creature(
@@ -44707,7 +45008,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Prowess",
         0,
     ),
-    spell("lae'zel's acrobatics", 4, true, &[W], ""),
+    spell(
+        "lae'zel's acrobatics",
+        4,
+        true,
+        &[W],
+        "Exile all nontoken creatures you control, then roll a d20. On 1-9, return them tapped at the beginning of the next end step. On 10-20, return them now, then exile them and return them at the beginning of the next end step.",
+    ),
     spell(
         "mob rule",
         6,
@@ -44903,7 +45210,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Uninvited Geist can't be blocked. When Uninvited Geist deals combat damage to a player, transform it.",
         0,
     ),
     creature(
@@ -45212,7 +45519,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Starting loyalty 3. [-2]: Create a 5/5 black Demon creature token with flying.",
         0,
     ),
-    spell("sleep", 4, false, &[U], ""),
+    spell(
+        "sleep",
+        4,
+        false,
+        &[U],
+        "Tap all creatures target player controls. Those creatures don't untap during that player's next untap step.",
+    ),
     spell(
         "echoing decay",
         2,
@@ -45498,7 +45811,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Haste.",
         0,
     ),
-    perm("kormus bell", 4, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "kormus bell",
+        4,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "All Swamps are 1/1 black creatures that are still lands.",
+        0,
+    ),
     perm(
         "quicksilver fountain",
         3,
@@ -45828,7 +46149,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Flying. At the beginning of your upkeep, mill a card. If an instant or sorcery card is milled this way, transform Aberrant Researcher.",
         0,
     ),
     creature(
@@ -46367,10 +46688,22 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Inferno Jet deals 6 damage to target opponent.",
     ),
     spell("teferi's response", 2, true, &[U], "Draw two cards."),
-    spell("timecrafting", 1, true, &[R], ""),
+    spell(
+        "timecrafting",
+        1,
+        true,
+        &[R],
+        "Choose one - - Remove X time counters from target permanent or suspended card. - Put X time counters on target permanent with a time counter on it or suspended card.",
+    ),
     spell("blazing hope", 1, true, &[W], "Exile target creature."),
     spell("gaea's blessing", 2, false, &[G], "Draw a card."),
-    spell("march of progress", 3, false, &[U], ""),
+    spell(
+        "march of progress",
+        3,
+        false,
+        &[U],
+        "Choose target artifact creature you control. Create a token that's a copy of it. Overload {6}{U}.",
+    ),
     creature(
         "illusionary servant",
         3,
@@ -46732,7 +47065,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "First strike.",
         0,
     ),
-    spell("shrapnel blast", 2, true, &[R], ""),
+    spell(
+        "shrapnel blast",
+        2,
+        true,
+        &[R],
+        "As an additional cost to cast this spell, sacrifice an artifact. Shrapnel Blast deals 5 damage to any target.",
+    ),
     creature(
         "ferocious zheng",
         4,
@@ -47828,7 +48167,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "{T}: Add {C}. Enters tapped.",
         1,
     ),
-    perm("howling mine", 2, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "howling mine",
+        2,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "At the beginning of each player's draw step, if Howling Mine is untapped, that player draws an additional card.",
+        0,
+    ),
     spell("prosperity", 1, false, &[U], "Each player draws X cards."),
     creature(
         "vampire bats",
@@ -47888,7 +48235,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         7,
         &[],
         &[],
-        "",
+        "You may have Quicksilver Gargantuan enter as a copy of any creature on the battlefield, except it's 7/7.",
         0,
     ),
     spell(
@@ -47944,7 +48291,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[R],
         "Target spell or permanent becomes red.",
     ),
-    spell("reclaim", 1, true, &[G], ""),
+    spell(
+        "reclaim",
+        1,
+        true,
+        &[G],
+        "Put target card from your graveyard on top of your library.",
+    ),
     creature(
         "paladin of prahv",
         6,
@@ -47966,7 +48319,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Renown 1.",
         0,
     ),
     creature(
@@ -48010,7 +48363,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "{1}{R}{R}: Spikeshot Elder deals damage equal to its power to any target.",
         0,
     ),
     creature(
@@ -48369,7 +48722,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Mayhem {1}{R}.",
         0,
     ),
     creature(
@@ -48534,7 +48887,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Cycling {2}",
         0,
     ),
-    creature("winged sliver", 2, &["SLIVER"], &[U], 1, 1, &[], &[], "", 0),
+    creature(
+        "winged sliver",
+        2,
+        &["SLIVER"],
+        &[U],
+        1,
+        1,
+        &[],
+        &[],
+        "All Sliver creatures have flying.",
+        0,
+    ),
     creature(
         "horned sliver",
         3,
@@ -49078,7 +49442,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Morph {3}{R}",
         0,
     ),
-    perm("mirari", 5, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "mirari",
+        5,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "Whenever you cast an instant or sorcery spell, you may pay {3}. If you do, copy that spell. You may choose new targets for the copy.",
+        0,
+    ),
     creature(
         "affa protector",
         3,
@@ -49293,7 +49665,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         0,
         &[],
         &[],
-        "",
+        "Devour X, where X is the number of creatures devoured this way.",
         0,
     ),
     land(
@@ -49385,7 +49757,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[G],
-        "",
+        "All Forests and all Saprolings are 1/1 green Saproling creatures and Forest lands in addition to their other types.",
         0,
     ),
     perm(
@@ -49409,7 +49781,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Myriad",
         0,
     ),
-    perm("eon hub", 5, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "eon hub",
+        5,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "Players skip their upkeep steps.",
+        0,
+    ),
     perm(
         "amorphous axe",
         2,
@@ -49678,7 +50058,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Flying.",
         0,
     ),
-    perm("lucky clover", 2, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "lucky clover",
+        2,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "Whenever you cast an Adventure instant or sorcery spell, copy it. You may choose new targets for the copy.",
+        0,
+    ),
     creature(
         "stormwild capridor",
         3,
@@ -49842,7 +50230,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Artifact],
         &[],
         &[],
-        "",
+        "Spells cost {1} less to cast.",
         0,
     ),
     creature(
@@ -49886,7 +50274,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "{1}{U}, Tap two untapped Wizards you control: Copy target instant or sorcery spell. You may choose new targets for the copy.",
         0,
     ),
     perm(
@@ -51248,7 +51636,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "{T}, Sacrifice another creature or artifact: Ayara deals X damage to target opponent or battle and you gain X life, where X is the sacrificed permanent's mana value. {5}{R/P}: Transform Ayara.",
         0,
     ),
     perm(
@@ -51749,7 +52137,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Rally - Whenever Kalastria Healer or another Ally you control enters, each opponent loses 1 life and you gain 1 life.",
         0,
     ),
     perm(
@@ -52004,7 +52392,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "{T}: Prevent the next 1 damage that would be dealt to any target this turn.",
         0,
     ),
     perm(
@@ -52119,7 +52507,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "{2}{U}: Copy target instant spell you control with mana value 2 or less. {2}{R}: Copy target sorcery spell you control with mana value 2 or less.",
         0,
     ),
     creature(
@@ -52338,7 +52726,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         toughness: 2,
         keywords: &[],
         extra_keywords: &[],
-        oracle_text: "",
+        oracle_text: "Metalcraft - Chrome Steed gets +2/+2 as long as you control three or more artifacts.",
         mana_produced: 0,
     },
     creature(
@@ -52480,7 +52868,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[R],
-        "",
+        "All creatures have haste.",
         0,
     ),
     creature(
@@ -52549,7 +52937,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[B],
-        "",
+        "All creatures get -1/-1.",
         0,
     ),
     perm(
@@ -52704,7 +53092,15 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Storm-Kiln Artist gets +1/+0 for each artifact you control. Magecraft - Whenever you cast or copy an instant or sorcery spell, create a Treasure token.",
         0,
     ),
-    perm("twinning staff", 3, &[CardType::Artifact], &[], &[], "", 0),
+    perm(
+        "twinning staff",
+        3,
+        &[CardType::Artifact],
+        &[],
+        &[],
+        "If you would copy a spell one or more times, instead copy it that many times plus an additional time. {7}, {T}: Copy target instant or sorcery spell you control. You may choose new targets for the copy.",
+        0,
+    ),
     creature(
         "dirgur focusmage",
         3,
@@ -52757,7 +53153,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[B],
         "Target player discards two cards.",
     ),
-    spell("rise and shine", 2, false, &[U], ""),
+    spell(
+        "rise and shine",
+        2,
+        false,
+        &[U],
+        "Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact that became a creature this way. Overload {4}{U}{U}.",
+    ),
     creature(
         "mirri, cat warrior",
         3,
@@ -52894,7 +53296,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Flying. Disturb {4}{U}.",
         0,
     ),
     creature(
@@ -52918,7 +53320,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         3,
         &[],
         &[],
-        "",
+        "Whenever you cast an Elf spell, you may create a 1/1 green Elf Warrior creature token.",
         0,
     ),
     creature(
@@ -52942,7 +53344,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[],
         &[],
-        "",
+        "Suspend 5 - {G}.",
         0,
     ),
     perm(
@@ -53503,7 +53905,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "As long as Auriok Glaivemaster is equipped, it gets +1/+1 and has first strike.",
         0,
     ),
     spell("ruinous path", 3, false, &[B], "Destroy target creature."),
@@ -55437,7 +55839,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Enchanted creature has flying.",
         0,
     ),
-    spell("about face", 1, true, &[R], ""),
+    spell(
+        "about face",
+        1,
+        true,
+        &[R],
+        "Switch target creature's power and toughness until end of turn.",
+    ),
     land("abraded bluffs", &["DESERT"], &[], "{T}: Add {C}.", 1),
     creature(
         "absolute virtue",
@@ -55895,7 +56303,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         toughness: 7,
         keywords: &[],
         extra_keywords: &[],
-        oracle_text: "",
+        oracle_text: "Fabricate 1.",
         mana_produced: 0,
     },
     creature(
@@ -56003,7 +56411,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[R, G],
-        "",
+        "At the beginning of your upkeep, you may say a creature card name. If you do, search your library for that card, put it onto the battlefield, then shuffle. It gains haste. Exile it at the beginning of the next end step.",
         0,
     ),
     creature(
@@ -56202,7 +56610,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "Vigilance.",
         0,
     ),
-    spell("active volcano", 1, true, &[R], ""),
+    spell(
+        "active volcano",
+        1,
+        true,
+        &[R],
+        "Choose one - - Destroy target blue permanent. - Return target Island to its owner's hand.",
+    ),
     land(
         "adagia windswept bastion",
         &["PLANET"],
@@ -56721,7 +57135,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "Rampage 3.",
         0,
     ),
     spell(
@@ -56851,7 +57265,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         4,
         &[],
         &[],
-        "",
+        "Inspired - Whenever Aerie Worshippers becomes untapped, you may pay {2}{U}. If you do, create a 2/2 blue Bird enchantment creature token with flying.",
         0,
     ),
     creature(
@@ -57071,7 +57485,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "At the beginning of your upkeep, discard a card at random. If you discard a creature card this way, return it from your graveyard to the battlefield unless any player pays 5 life.",
         0,
     ),
-    spell("aether shockwave", 4, true, &[W], ""),
+    spell(
+        "aether shockwave",
+        4,
+        true,
+        &[W],
+        "Choose one - - Tap all Spirits. - Tap all non-Spirit creatures.",
+    ),
     spell(
         "aether spike",
         2,
@@ -57155,7 +57575,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Deathtouch. {4}{U/P}: Transform Aetherblade Agent.",
         0,
     ),
     creature(
@@ -57852,7 +58272,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[CardType::Enchantment],
         &[],
         &[G],
-        "",
+        "Revolt - At the beginning of your end step, if a permanent you controlled left the battlefield this turn, reveal the top card of your library. If it's a permanent card, you may put it onto the battlefield. Otherwise, put it on the bottom of your library.",
         0,
     ),
     spell(
@@ -58493,7 +58913,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "When Akki Rockspeaker enters, add {R}.",
         0,
     ),
     creature(
@@ -58541,7 +58961,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         1,
         &[],
         &[],
-        "",
+        "Whenever Akki Underminer deals combat damage to a player, that player sacrifices a permanent.",
         0,
     ),
     perm(
@@ -58574,7 +58994,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         5,
         &[],
         &[],
-        "",
+        "When Akoum Boulderfoot enters, it deals 1 damage to any target.",
         0,
     ),
     creature(
@@ -58598,7 +59018,7 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         2,
         &[],
         &[],
-        "",
+        "Cohort - {T}, Tap an untapped Ally you control: Discard a card. If you do, draw a card.",
         0,
     ),
     creature(
@@ -58900,7 +59320,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         "White spells you cast cost {W} more to cast.",
         0,
     ),
-    spell("alabaster potion", 2, true, &[W], ""),
+    spell(
+        "alabaster potion",
+        2,
+        true,
+        &[W],
+        "Choose one - - Target player gains X life. - Prevent the next X damage that would be dealt to any target this turn.",
+    ),
     creature(
         "alabaster wall",
         3,
@@ -59469,7 +59895,13 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         &[B],
         "Exile All Hallow's Eve with two scream counters on it. At the beginning of your upkeep, if All Hallow's Eve is exiled with a scream counter on it, remove a scream counter from it. If there are no more scream counters on it, put it into your graveyard and each player returns all creature cards from their graveyard to the battlefield.",
     ),
-    spell("all is dust", 7, false, &[], ""),
+    spell(
+        "all is dust",
+        7,
+        false,
+        &[],
+        "Each player sacrifices all colored permanents they control.",
+    ),
     spell("all of history all at once", 4, false, &[U], "Storm"),
     perm(
         "all out assault",
@@ -60054,3 +60486,18 @@ pub const HYDRATED_CORPUS_CARDS: &[HydratedCardSpec] = &[
         0,
     ),
 ];
+
+/// Extended hydrated corpus card specs for entries outside the frozen 6,317-card base table.
+#[path = "staple_card_specs_ext.rs"]
+pub mod staple_card_specs_ext;
+
+/// Looks up a hydrated card spec by normalized lowercase name, checking
+/// `HYDRATED_CORPUS_CARDS` first and falling back to `staple_card_specs_ext::HYDRATED_EXT_CARDS`.
+#[must_use]
+pub fn lookup_hydrated_card_spec(name: &str) -> Option<&'static HydratedCardSpec> {
+    let needle = name.trim();
+    HYDRATED_CORPUS_CARDS
+        .iter()
+        .chain(staple_card_specs_ext::HYDRATED_EXT_CARDS.iter())
+        .find(|spec| spec.name.eq_ignore_ascii_case(needle))
+}
