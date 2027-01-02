@@ -459,23 +459,51 @@ def headless_workspace_crates(workspace_root: Path | None = None) -> list[str]:
     return sorted(set(selected))
 
 
+# Estimated relative CI runtime weights for slow headless crates so deterministic
+# Longest-Processing-Time-First (LPT) bin-packing isolates heavy suites instead
+# of co-locating them by alphabetical modulo coincidence (e.g. `ef-arena-gui-e2e`
+# and `ef-commander-smart-bots` previously both landed in shard 1/16).
+HEAVY_HEADLESS_CRATE_WEIGHTS: dict[str, int] = {
+    "ef-arena-gui-e2e": 24,
+    "ef-commander-smart-bots": 10,
+    "ef-xmage-log-oracle": 8,
+    "ef-mtg-rules": 6,
+    "ef-arena-bevy-gui": 6,
+    "ef-bevy-table-3d": 4,
+    "ef-bevy-ecs-tabletop": 4,
+    "ef-commander-live-session": 3,
+}
+
+
 def workspace_shard_crates(
     shard: int,
     total: int,
     workspace_root: Path | None = None,
 ) -> list[str]:
-    """Return the deterministic round-robin headless crate partition for `shard` of `total`.
+    """Return the deterministic LPT weighted headless crate partition for `shard` of `total`.
 
     Shards are 1-indexed (`1 <= shard <= total`). Across all shards `1..=total`,
-    the partitions are pairwise disjoint, differ in size by at most 1 crate, and
-    union to 100% of `headless_workspace_crates(workspace_root)`.
+    the partitions are pairwise disjoint, sorted, non-empty whenever
+    `total <= len(crates)`, and union to 100% of `headless_workspace_crates(workspace_root)`.
+    Heavy suites listed in `HEAVY_HEADLESS_CRATE_WEIGHTS` are placed first into
+    the lightest bin so `ef-arena-gui-e2e` runs solo when `total >= 8`.
     """
     if total < 1:
         raise ValueError(f"total shards must be >= 1, got {total}")
     if shard < 1 or shard > total:
         raise ValueError(f"shard index must be in 1..={total}, got {shard}")
     crates = headless_workspace_crates(workspace_root)
-    return [name for idx, name in enumerate(crates) if (idx % total) + 1 == shard]
+    ordered = sorted(
+        crates,
+        key=lambda name: (-HEAVY_HEADLESS_CRATE_WEIGHTS.get(name, 1), name),
+    )
+    bins: list[list[str]] = [[] for _ in range(total)]
+    weights = [0] * total
+    for name in ordered:
+        target = min(range(total), key=lambda idx: (weights[idx], len(bins[idx]), idx))
+        bins[target].append(name)
+        weights[target] += HEAVY_HEADLESS_CRATE_WEIGHTS.get(name, 1)
+    return sorted(bins[shard - 1])
 
 
 def shard_crate_flags(flags: str, shard: int, total: int) -> str:
