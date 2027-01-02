@@ -1,6 +1,8 @@
 # Portable Cargo build settings for Elysian Realm.
-# Linux CI and Nix devShells enable clang + lld via CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER
-# and RUSTFLAGS="-C link-arg=-fuse-ld=lld" so local hosts without clang on base PATH still build.
+# Linux Nix devShells default to clang + ElyLD via target-scoped
+# CARGO_TARGET_<TRIPLE>_LINKER="clang" and
+# CARGO_TARGET_<TRIPLE>_RUSTFLAGS="-C link-arg=--ld-path=<elyld>/bin/elyld"
+# so macOS, Windows, wasm32-unknown-unknown, and hosts without ElyLD stay portable.
 
 [net]
 git-fetch-with-cli = true
