@@ -2860,8 +2860,12 @@ const TOAST_AUTO_DISMISS_MS = 4500;
 const toastSeenAt = new Map();
 const dismissedToastKeys = new Set();
 let toastSweepTimer = null;
+let nextLocalToastId = 1;
 
 function toastKey(t) {
+  if (t && t.id !== undefined && t.id !== null) {
+    return `id:${t.id}`;
+  }
   return `${t?.level || "info"}|${t?.text || ""}`;
 }
 
@@ -3556,7 +3560,23 @@ function computeHeroStatusReadout(verified) {
   return `Engine: Bevy 0.20.1 / wgpu 30.0.2 / WASM Offline | WASM: ${ver} | Theme: ${theme} | Reduced Motion: ${reducedMotionLabel}`;
 }
 
+const KINETIC_ASSET_MANIFEST = [
+  "assets/kinetic/p5_callout_badge.svg",
+  "assets/kinetic/zzz_sticker_burst_tag.svg",
+  "assets/kinetic/p5_autopass_bolt.svg",
+  "assets/kinetic/p5_roguelike_skull_crown.svg",
+];
+
+const ARROW_KIND_PALETTE = {
+  attack: "#ef4444",
+  block: "#10b981",
+  spell: "#38bdf8",
+  fight: "#f97316",
+  trigger: "#f59e0b",
+};
+
 function renderMainMenu() {
+  void KINETIC_ASSET_MANIFEST;
   const deckOpts = state.starter_decks
     .map(
       (d) =>
@@ -4513,6 +4533,7 @@ function isMainPhaseEmptyStack(snap) {
 
 function seatHasPlayableLand(snap, humanSeat) {
   if (!snap || !humanSeat) return false;
+  if (snap.active_player !== humanSeat.player) return false;
   if (snap.priority_player !== humanSeat.player) return false;
   if (Number(humanSeat.land_drops_used || 0) >= Number(humanSeat.max_land_drops || 1)) return false;
   if (!isMainPhaseEmptyStack(snap)) return false;
@@ -4523,7 +4544,11 @@ function buildEntityNameLookup(snap) {
   const cardNames = new Map();
   const seatNames = new Map();
   for (const seat of snap?.seats || []) {
-    seatNames.set(String(seat.player), seat.name ? `Seat ${seat.player} (${seat.name})` : `Seat ${seat.player}`);
+    const playerName = seat.display_name || seat.name || "";
+    seatNames.set(
+      String(seat.player),
+      playerName ? `Seat ${seat.player} (${playerName})` : `Seat ${seat.player}`
+    );
     for (const perm of seat.battlefield || []) {
       if (perm?.object_id !== undefined && perm?.name) {
         cardNames.set(String(perm.object_id), perm.name);
@@ -4562,7 +4587,10 @@ function computeDeclaredAttackDamage(snap) {
   for (const seat of snap?.seats || []) {
     for (const perm of seat.battlefield || []) {
       if (perm?.object_id !== undefined) {
-        powerById.set(String(perm.object_id), Math.max(0, Number(perm.power || 0)));
+        const rawPower = Array.isArray(perm.power_toughness)
+          ? perm.power_toughness[0]
+          : perm.power;
+        powerById.set(String(perm.object_id), Math.max(0, Number(rawPower || 0)));
       }
     }
   }
@@ -4837,14 +4865,15 @@ function renderTabletop() {
         visual?.playability_glow === "CastSorcery" ||
         visual?.playability_glow === "CastSorceryMain" ||
         visual?.playability_glow === "CastInstantPriority";
+      const isOwnMainLandPlayable =
+        isLand &&
+        snap.active_player === humanSeat.player &&
+        snap.priority_player === humanSeat.player &&
+        humanSeat.land_drops_used < humanSeat.max_land_drops &&
+        isMainPhaseEmptyStack(snap);
       const canPlay =
         !isMulligan &&
-        (playableIds.has(Number(card.object_id)) ||
-          (isLand &&
-            snap.priority_player === humanSeat.player &&
-            humanSeat.land_drops_used < humanSeat.max_land_drops &&
-            isMainPhaseEmptyStack(snap)) ||
-          (!isLand && isCastableGlow)) &&
+        (playableIds.has(Number(card.object_id)) || (!isLand && isCastableGlow) || isOwnMainLandPlayable) &&
         affordable;
       const stateClass = isMulligan
         ? ""
@@ -5092,7 +5121,12 @@ function renderTabletop() {
                 .map((b) => {
                   const lbl = humanizeTargetText(b.target_label, entityLookup);
                   const tip = humanizeTargetText(b.tooltip, entityLookup);
-                  const kindCls = String(b.kind || b.state || "target").toLowerCase();
+                  const rawKind = String(b.kind || b.kind_label || "").toLowerCase();
+                  const kindCls = rawKind.includes("attack")
+                    ? "attack"
+                    : rawKind.includes("block")
+                      ? "block"
+                      : "spell";
                   return `<span class="targeting-badge state-${escapeHtml(b.state)} arrow-kind-${escapeHtml(kindCls)}" title="${escapeHtml(tip)}">${escapeHtml(lbl)}: ${escapeHtml(tip)}</span>`;
                 })
                 .join("")}</div>`
@@ -5198,7 +5232,7 @@ function collectLiveDomArrowSpecs(snap) {
     if (atkId === undefined || defId === undefined) continue;
     specs.push({
       kind: "attack",
-      color: "#ef4444",
+      color: ARROW_KIND_PALETTE.attack,
       srcSelector: `[data-obj-id="${atkId}"], [data-perm-id="${atkId}"]`,
       dstSelector: `article.seat-panel[data-seat-id="${defId}"]`,
     });
@@ -5210,7 +5244,7 @@ function collectLiveDomArrowSpecs(snap) {
     if (blkId === undefined || atkId === undefined) continue;
     specs.push({
       kind: "block",
-      color: "#10b981",
+      color: ARROW_KIND_PALETTE.block,
       srcSelector: `[data-obj-id="${blkId}"], [data-perm-id="${blkId}"]`,
       dstSelector: `[data-obj-id="${atkId}"], [data-perm-id="${atkId}"]`,
     });
@@ -5363,6 +5397,7 @@ function bindTabletop() {
       state.toasts = [
         ...(state.toasts || []).slice(-1),
         {
+          id: `local-${nextLocalToastId++}`,
           level: "warn",
           text: hasLand
             ? "You have a playable land in Main Phase. Play it or Pass Priority manually."
