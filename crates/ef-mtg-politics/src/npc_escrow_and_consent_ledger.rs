@@ -251,6 +251,12 @@ impl NpcEscrowConsentLedger {
         if !can_enter_escrow(asset_class) {
             return Err(ConsentLedgerError::ProtectedAssetRejected { asset_class });
         }
+        let extra_bits = party_mask & !0x0F;
+        if extra_bits != 0 {
+            return Err(ConsentLedgerError::SeatOutOfRange {
+                seat: extra_bits.trailing_zeros() as u8,
+            });
+        }
         let clean_mask = party_mask & 0x0F;
         if clean_mask == 0 {
             return Err(ConsentLedgerError::EmptyPartySet);

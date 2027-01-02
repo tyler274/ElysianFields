@@ -1067,8 +1067,13 @@ impl AnteEscrowSession {
             });
         }
         for &card_id in &promised_card_ids {
-            self.protection
-                .validate_card_id_transfer(card_id, AssetTransferKind::AnteWager)?;
+            if let Some(card) = self.seats.values().find_map(|inv| inv.cards.get(&card_id)) {
+                self.protection
+                    .validate_transfer(card, AssetTransferKind::AnteWager)?;
+            } else {
+                self.protection
+                    .validate_card_id_transfer(card_id, AssetTransferKind::AnteWager)?;
+            }
         }
 
         let deal_id = board.propose_deal(proposer, counterparty, terms, turn_number)?;
