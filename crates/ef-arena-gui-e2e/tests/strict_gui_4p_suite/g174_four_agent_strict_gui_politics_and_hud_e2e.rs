@@ -19,7 +19,7 @@
 //!    4-player TCP turns using G167.2 `is_awaiting_primary_ack()`, verifies non-zero combat
 //!    damage dealt, and asserts life totals match across all 4 seats' projected HUD views.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -734,52 +734,6 @@ fn step_combat_agent(
     false
 }
 
-fn assert_cross_seat_hud_life_consistency(apps: &[App], seat_labels: &[(&str, &str); 4]) {
-    let mut local_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let table = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .table
-            .as_ref()
-            .expect("table present on LiveTabletop");
-        assert_eq!(
-            table.local_player.seat, i as u8,
-            "{}: mismatched local seat index",
-            seat_labels[i].0
-        );
-        local_lives.insert(table.local_player.seat, table.local_player.life);
-    }
-    let expected_sum: i32 = local_lives.values().sum();
-    for (i, app) in apps.iter().enumerate() {
-        let table = app
-            .world()
-            .resource::<ArenaGuiSessionResource>()
-            .gui
-            .table
-            .as_ref()
-            .expect("table present on LiveTabletop");
-        let mut seen_sum = table.local_player.life;
-        for opp in &table.opponents {
-            let auth_life = *local_lives
-                .get(&opp.seat)
-                .expect("opponent seat present in local_lives");
-            assert_eq!(
-                opp.life, auth_life,
-                "{}: opponent seat {} life mismatch (hud={} vs local={auth_life})",
-                seat_labels[i].0, opp.seat, opp.life
-            );
-            seen_sum += opp.life;
-        }
-        assert_eq!(
-            seen_sum, expected_sum,
-            "{}: total table life sum mismatch ({seen_sum} vs {expected_sum})",
-            seat_labels[i].0
-        );
-    }
-}
-
 #[test]
 fn four_agent_strict_gui_politics_and_hud_consistency() {
     let _suite_permit = crate::acquire_suite_permit();
@@ -946,7 +900,8 @@ fn four_agent_strict_gui_politics_and_hud_consistency() {
         }
     }
 
-    assert_cross_seat_hud_life_consistency(&apps, &seats);
+    let seat_names = seats.map(|s| s.0);
+    crate::assert_cross_seat_hud_life_consistency(&mut apps, &seat_names, start, MAX_TOTAL_WALL);
     for (i, app) in apps.iter_mut().enumerate() {
         assert_all_transforms_finite(app, seats[i].0);
         assert_rendered_texts_ascii(&collect_rendered_texts(app), seats[i].0);

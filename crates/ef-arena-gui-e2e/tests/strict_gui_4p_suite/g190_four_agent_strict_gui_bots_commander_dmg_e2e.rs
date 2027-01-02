@@ -23,7 +23,7 @@
 //!    `"Eliminated - Match Ongoing"` renders cleanly while the bot/other seats continue, and
 //!    clicks `ReturnToMenu` to reach `MainMenu`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -183,57 +183,6 @@ fn assert_commander_damage_hud_matches(app: &mut App, seat_label: &str) -> u16 {
         sum_seen = sum_seen.saturating_add(cmd_dmg);
     }
     sum_seen
-}
-
-fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 3]) {
-    let mut auth_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            auth_lives.insert(i as u8, t.local_player.life);
-        }
-    }
-    // Also ensure all 3 human seats agree on Bot Seat 3's life total.
-    let bot_lives: BTreeSet<i32> = apps
-        .iter()
-        .filter_map(|a| {
-            let s = a.world().resource::<ArenaGuiSessionResource>();
-            if s.gui.screen != ArenaScreen::LiveTabletop {
-                return None;
-            }
-            s.gui
-                .table
-                .as_ref()?
-                .opponents
-                .iter()
-                .find(|o| o.seat == 3)
-                .map(|o| o.life)
-        })
-        .collect();
-    assert!(
-        bot_lives.len() <= 1,
-        "human seats disagree on Bot Seat 3 life totals: {bot_lives:?}"
-    );
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            for opp in &t.opponents {
-                if let Some(&auth) = auth_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth,
-                        "{}: opp seat {} life mismatch (hud={} vs local={auth})",
-                        labels[i], opp.seat, opp.life
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn step_human_agent(
@@ -721,7 +670,12 @@ fn four_agent_strict_gui_mixed_pod_bots_and_commander_damage_hud() {
                 })
                 .collect();
             if turns.len() == 1 {
-                assert_cross_seat_hud_life_consistency(&apps, &labels);
+                crate::assert_cross_seat_hud_life_consistency(
+                    &mut apps,
+                    &labels,
+                    start,
+                    MAX_TOTAL_WALL,
+                );
                 let seen = assert_commander_damage_hud_matches(&mut apps[0], labels[0]);
                 metrics.cmdr_dmg_total_seen = metrics.cmdr_dmg_total_seen.max(seen);
             }

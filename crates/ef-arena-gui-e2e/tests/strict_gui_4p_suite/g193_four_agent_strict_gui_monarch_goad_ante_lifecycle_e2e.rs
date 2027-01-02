@@ -28,7 +28,7 @@
 //!    zero stale Politics deals/monarch/goad/ante/truce state, then plays 1 land and exits
 //!    cleanly back to `MainMenu`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bevy::app::App;
@@ -199,36 +199,6 @@ fn seat_loss_reason(app: &App, seat_idx: usize) -> Option<LossReason> {
             PlayerStatus::Lost(r) => Some(r),
             PlayerStatus::Active => None,
         })
-}
-
-fn assert_cross_seat_hud_life_consistency(apps: &[App], labels: &[&str; 4]) {
-    let mut auth_lives: BTreeMap<u8, i32> = BTreeMap::new();
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            auth_lives.insert(i as u8, t.local_player.life);
-        }
-    }
-    for (i, app) in apps.iter().enumerate() {
-        let s = app.world().resource::<ArenaGuiSessionResource>();
-        if s.gui.screen != ArenaScreen::LiveTabletop {
-            continue;
-        }
-        if let Some(t) = s.gui.table.as_ref() {
-            for opp in &t.opponents {
-                if let Some(&auth) = auth_lives.get(&opp.seat) {
-                    assert_eq!(
-                        opp.life, auth,
-                        "{}: opp seat {} life mismatch (hud={} vs local={auth})",
-                        labels[i], opp.seat, opp.life
-                    );
-                }
-            }
-        }
-    }
 }
 
 fn assert_politics_clean(app: &App, label: &str) {
@@ -839,7 +809,12 @@ fn four_agent_strict_gui_monarch_goad_ante_lifecycle_and_clean_reset() {
                 })
                 .collect();
             if turns.len() == 1 {
-                assert_cross_seat_hud_life_consistency(&apps, &labels);
+                crate::assert_cross_seat_hud_life_consistency(
+                    &mut apps,
+                    &labels,
+                    start,
+                    MAX_TOTAL_WALL,
+                );
             }
         }
         if any_acted {
