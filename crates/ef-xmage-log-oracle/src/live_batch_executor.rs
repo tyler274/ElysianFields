@@ -2419,6 +2419,12 @@ fn merge_leading_oracle_keywords(
             *ext_keywords = ext_keywords.union(ext);
         }
     }
+    let _ = crate::synth_ir_bridge::merge_synthesized_keywords(
+        oracle_text,
+        keywords,
+        keyword_names,
+        ext_keywords,
+    );
 }
 
 fn spec_from_hydrated(h: &HydratedCardSpec) -> ResolvedCardSpec {
@@ -4887,8 +4893,14 @@ fn exec_trigger_clause_effects(
     players: &[PlayerId],
     ctx: &mut TriggerExecCtx<'_>,
 ) {
-    let before_trig_fp = crate::synth_ir_bridge::state_fingerprint(ctx.state);
+    let before_trig_fp = crate::synth_ir_bridge::state_fingerprint(
+        ctx.state,
+        ctx.obj_keyword_names,
+        ctx.obj_ext_keywords,
+    );
+    let mut trig_drew_cards = false;
     if let Some(draw_n) = parse_draw_count(clause) {
+        trig_drew_cards = true;
         let lib_id = zone_key(ZoneKind::Library, Some(controller));
         for _ in 0..draw_n {
             if let Some(drawn) = ctx
@@ -4956,7 +4968,13 @@ fn exec_trigger_clause_effects(
         );
     }
     let _ = exec_put_counters(clause, controller, None, Some(source_oid), ctx.state);
-    if crate::synth_ir_bridge::state_fingerprint(ctx.state) == before_trig_fp {
+    if !trig_drew_cards
+        && crate::synth_ir_bridge::state_fingerprint(
+            ctx.state,
+            ctx.obj_keyword_names,
+            ctx.obj_ext_keywords,
+        ) == before_trig_fp
+    {
         let params = crate::synth_ir_bridge::SynthTargetParams {
             controller,
             opp,
@@ -4964,7 +4982,7 @@ fn exec_trigger_clause_effects(
             source_oid: Some(source_oid),
             target_player: None,
             target_perm: None,
-            x_value: None,
+            target_card: None,
         };
         let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
             next_oid: ctx.next_oid,
@@ -4975,6 +4993,7 @@ fn exec_trigger_clause_effects(
             obj_keywords: ctx.obj_keywords,
             obj_keyword_names: ctx.obj_keyword_names,
             obj_ext_keywords: ctx.obj_ext_keywords,
+            eot_pt_deltas: None,
         };
         let _ = crate::synth_ir_bridge::execute_trigger_ir_fallback(clause, &params, &mut sctx);
     }
@@ -12040,7 +12059,11 @@ pub fn execute_single_java_test_with_hydration(
                             ops_executed,
                         );
                     }
-                    let before_spell_fp = crate::synth_ir_bridge::state_fingerprint(&state);
+                    let before_spell_fp = crate::synth_ir_bridge::state_fingerprint(
+                        &state,
+                        &obj_keyword_names,
+                        &obj_ext_keywords,
+                    );
                     let _queued_amt = choice_amount_queue
                         .get_mut(&controller)
                         .and_then(VecDeque::pop_front);
@@ -12820,7 +12843,9 @@ pub fn execute_single_java_test_with_hydration(
                                 }
                             }
                         }
+                        ir_drew_cards = true;
                     } else if !ir_drew_cards && let Some(draw_n) = parse_draw_count(&norm_or) {
+                        ir_drew_cards = true;
                         let lib_id = zone_key(ZoneKind::Library, Some(controller));
                         for _ in 0..draw_n {
                             if let Some(drawn) =
@@ -12862,7 +12887,11 @@ pub fn execute_single_java_test_with_hydration(
                     );
                     if !ir_drew_cards
                         && !ir_added_counters
-                        && crate::synth_ir_bridge::state_fingerprint(&state) == before_spell_fp
+                        && crate::synth_ir_bridge::state_fingerprint(
+                            &state,
+                            &obj_keyword_names,
+                            &obj_ext_keywords,
+                        ) == before_spell_fp
                     {
                         let params = crate::synth_ir_bridge::SynthTargetParams {
                             controller,
@@ -12871,7 +12900,7 @@ pub fn execute_single_java_test_with_hydration(
                             source_oid: None,
                             target_player: eff_target_player,
                             target_perm,
-                            x_value: None,
+                            target_card: eff_target_card.as_deref(),
                         };
                         let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
                             next_oid: &mut next_oid,
@@ -12882,15 +12911,25 @@ pub fn execute_single_java_test_with_hydration(
                             obj_keywords: &mut obj_keywords,
                             obj_keyword_names: &mut obj_keyword_names,
                             obj_ext_keywords: &mut obj_ext_keywords,
+                            eot_pt_deltas: Some(&mut eot_pt_deltas),
                         };
-                        let _ = crate::synth_ir_bridge::execute_spell_ir_fallback(
+                        let modal_applied = crate::synth_ir_bridge::execute_modal_ir_fallback(
                             &clean_card_name,
-                            "",
-                            "",
-                            &eff_oracle_text,
+                            &spec.oracle_text,
+                            chosen_mode.as_deref(),
                             &params,
                             &mut sctx,
                         );
+                        if modal_applied == 0 {
+                            let _ = crate::synth_ir_bridge::execute_spell_ir_fallback(
+                                &clean_card_name,
+                                "",
+                                "",
+                                &eff_oracle_text,
+                                &params,
+                                &mut sctx,
+                            );
+                        }
                     }
                     let actions = state.check_state_based_actions();
                     state.apply_sba(&actions);
@@ -13141,14 +13180,20 @@ pub fn execute_single_java_test_with_hydration(
                         &mut obj_keyword_names,
                     );
                     if norm_or.contains("enters,") || norm_or.contains("enters the battlefield") {
-                        let before_etb_fp = crate::synth_ir_bridge::state_fingerprint(&state);
+                        let before_etb_fp = crate::synth_ir_bridge::state_fingerprint(
+                            &state,
+                            &obj_keyword_names,
+                            &obj_ext_keywords,
+                        );
                         let etb_txt = etb_clause_text(&norm_or);
                         let etb_scope = if etb_txt.is_empty() {
                             norm_or.as_str()
                         } else {
                             etb_txt.as_str()
                         };
+                        let mut etb_drew_cards = false;
                         if let Some(draw_n) = parse_draw_count(etb_scope) {
+                            etb_drew_cards = true;
                             let lib_id = zone_key(ZoneKind::Library, Some(controller));
                             for _ in 0..draw_n {
                                 if let Some(drawn) =
@@ -13393,7 +13438,13 @@ pub fn execute_single_java_test_with_hydration(
                             state.apply_sba(&actions);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                         }
-                        if crate::synth_ir_bridge::state_fingerprint(&state) == before_etb_fp {
+                        if !etb_drew_cards
+                            && crate::synth_ir_bridge::state_fingerprint(
+                                &state,
+                                &obj_keyword_names,
+                                &obj_ext_keywords,
+                            ) == before_etb_fp
+                        {
                             let params = crate::synth_ir_bridge::SynthTargetParams {
                                 controller,
                                 opp,
@@ -13401,7 +13452,7 @@ pub fn execute_single_java_test_with_hydration(
                                 source_oid: Some(oid),
                                 target_player: eff_target_player,
                                 target_perm: etb_target,
-                                x_value: None,
+                                target_card: eff_target_card.as_deref(),
                             };
                             let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
                                 next_oid: &mut next_oid,
@@ -13412,6 +13463,7 @@ pub fn execute_single_java_test_with_hydration(
                                 obj_keywords: &mut obj_keywords,
                                 obj_keyword_names: &mut obj_keyword_names,
                                 obj_ext_keywords: &mut obj_ext_keywords,
+                                eot_pt_deltas: Some(&mut eot_pt_deltas),
                             };
                             let _ = crate::synth_ir_bridge::execute_trigger_ir_fallback(
                                 etb_scope, &params, &mut sctx,
@@ -13420,6 +13472,65 @@ pub fn execute_single_java_test_with_hydration(
                             state.apply_sba(&actions);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                         }
+                    }
+                    // Static keyword grant lines (e.g. "Creatures you control have flying").
+                    {
+                        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            eot_pt_deltas: Some(&mut eot_pt_deltas),
+                        };
+                        let _ = crate::synth_ir_bridge::apply_static_keyword_grants_ir(
+                            oid,
+                            controller,
+                            &spec.oracle_text,
+                            &mut sctx,
+                        );
+                    }
+                    // CR 714.2: Saga chapter I (or current lore count) on ETB.
+                    if spec.subtypes.contains("SAGA") {
+                        let lore = state
+                            .permanents
+                            .get(&oid)
+                            .and_then(|p| p.counters.get(&CounterKind::Lore).copied())
+                            .unwrap_or(1)
+                            .min(u32::from(u8::MAX)) as u8;
+                        let params = crate::synth_ir_bridge::SynthTargetParams {
+                            controller,
+                            opp,
+                            players: &players,
+                            source_oid: Some(oid),
+                            target_player: eff_target_player,
+                            target_perm: None,
+                            target_card: eff_target_card.as_deref(),
+                        };
+                        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+                            next_oid: &mut next_oid,
+                            state: &mut state,
+                            obj_names: &mut obj_names,
+                            obj_owners: &mut obj_owners,
+                            obj_is_token: &mut obj_is_token,
+                            obj_keywords: &mut obj_keywords,
+                            obj_keyword_names: &mut obj_keyword_names,
+                            obj_ext_keywords: &mut obj_ext_keywords,
+                            eot_pt_deltas: Some(&mut eot_pt_deltas),
+                        };
+                        let _ = crate::synth_ir_bridge::execute_saga_chapter_ir(
+                            &clean_card_name,
+                            &spec.oracle_text,
+                            lore,
+                            &params,
+                            &mut sctx,
+                        );
+                        let actions = state.check_state_based_actions();
+                        state.apply_sba(&actions);
+                        cleanup_detached_auras(&mut state, &mut aura_hosts);
                     }
                     // Soulbond pairing on creature ETB (CR 702.95).
                     if spec.is_creature() {
@@ -17959,7 +18070,7 @@ pub fn execute_single_java_test_with_hydration(
                     source_oid: None,
                     target_player: target_player.map(ExecSeat::to_player_id),
                     target_perm: synth_target_perm,
-                    x_value: None,
+                    target_card: target_card.as_deref(),
                 };
                 let mut synth_ctx = crate::synth_ir_bridge::SynthExecCtx {
                     next_oid: &mut next_oid,
@@ -17970,6 +18081,7 @@ pub fn execute_single_java_test_with_hydration(
                     obj_keywords: &mut obj_keywords,
                     obj_keyword_names: &mut obj_keyword_names,
                     obj_ext_keywords: &mut obj_ext_keywords,
+                    eot_pt_deltas: Some(&mut eot_pt_deltas),
                 };
                 if crate::synth_ir_bridge::execute_activated_ir_fallback(
                     ability_text,

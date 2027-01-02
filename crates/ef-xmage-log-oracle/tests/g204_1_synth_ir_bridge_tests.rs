@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
-//! Wave G204.1 unit & integration tests for `synth_ir_bridge`.
+//! Wave G204.1 unit & integration tests for `synth_ir_bridge` (updated for all
+//! Comprehensive Rules fixes from cross-review).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ef_mtg_rules::combat::ExtendedCombatKeywords;
-use ef_mtg_rules::state::{CounterKind, PermanentState, TapState};
+use ef_mtg_rules::state::{CounterKind, LibraryDrawState, PermanentState, TapState};
 use ef_mtg_rules::{
     CardDefId, FormatRules, GameState, KeywordAbility, ObjectId, PlayerId, ZoneContents, ZoneId,
     ZoneKind,
@@ -39,6 +40,7 @@ struct Harness {
     obj_keywords: BTreeMap<ObjectId, BTreeSet<KeywordAbility>>,
     obj_keyword_names: BTreeMap<ObjectId, BTreeSet<String>>,
     obj_ext_keywords: BTreeMap<ObjectId, ExtendedCombatKeywords>,
+    eot_pt_deltas: Vec<(ObjectId, i32, i32)>,
 }
 
 impl Harness {
@@ -72,6 +74,7 @@ impl Harness {
             obj_keywords: BTreeMap::new(),
             obj_keyword_names: BTreeMap::new(),
             obj_ext_keywords: BTreeMap::new(),
+            eot_pt_deltas: Vec::new(),
         }
     }
 
@@ -121,6 +124,7 @@ impl Harness {
             obj_keywords: &mut self.obj_keywords,
             obj_keyword_names: &mut self.obj_keyword_names,
             obj_ext_keywords: &mut self.obj_ext_keywords,
+            eot_pt_deltas: Some(&mut self.eot_pt_deltas),
         }
     }
 }
@@ -149,7 +153,7 @@ fn synth_bridge_merges_evergreen_and_deciduous_keywords() {
 #[test]
 fn synth_bridge_executes_tokens_draw_mill_discard_and_life() {
     let mut h = Harness::new();
-    h.push_library(PlayerId(0), 3);
+    h.push_library(PlayerId(0), 2);
     h.push_library(PlayerId(1), 2);
     let players = [PlayerId(0), PlayerId(1)];
     let params = SynthTargetParams {
@@ -159,10 +163,11 @@ fn synth_bridge_executes_tokens_draw_mill_discard_and_life() {
         source_oid: None,
         target_player: None,
         target_perm: None,
-        x_value: Some(2),
+        target_card: None,
     };
-    let fp0 = state_fingerprint(&h.state);
+    let fp0 = state_fingerprint(&h.state, &h.obj_keyword_names, &h.obj_ext_keywords);
 
+    // Creature tokens with P/T are creatures; Clue/Treasure tokens without P/T are NOT creatures.
     assert!(execute_atomic_effect(
         &AtomicEffect::CreateTokens {
             count: EffectAmount::Fixed(2),
@@ -173,13 +178,34 @@ fn synth_bridge_executes_tokens_draw_mill_discard_and_life() {
         &params,
         &mut h.ctx(),
     ));
-    assert_eq!(h.state.permanents.len(), 2);
-    assert_eq!(h.obj_is_token.len(), 2);
-    assert_ne!(state_fingerprint(&h.state), fp0);
+    assert!(execute_atomic_effect(
+        &AtomicEffect::CreateTokens {
+            count: EffectAmount::Fixed(1),
+            power: None,
+            toughness: None,
+            name_or_types: "Clue artifact token".to_owned(),
+        },
+        &params,
+        &mut h.ctx(),
+    ));
+    assert_eq!(h.state.permanents.len(), 3);
+    assert_eq!(
+        h.state
+            .permanents
+            .values()
+            .filter(|p| p.is_creature)
+            .count(),
+        2
+    );
+    assert_eq!(h.obj_is_token.len(), 3);
+    assert_ne!(
+        state_fingerprint(&h.state, &h.obj_keyword_names, &h.obj_ext_keywords),
+        fp0
+    );
 
     assert!(execute_atomic_effect(
         &AtomicEffect::DrawCards {
-            count: EffectAmount::VariableX,
+            count: EffectAmount::Fixed(2),
             target: "you".to_owned(),
         },
         &params,
@@ -188,6 +214,20 @@ fn synth_bridge_executes_tokens_draw_mill_discard_and_life() {
     assert_eq!(
         h.state.zones[&test_zone_id(ZoneKind::Hand, Some(PlayerId(0)))].len(),
         2
+    );
+
+    // Empty-library draw sets CR 704.5b DrewFromEmpty flag.
+    assert!(execute_atomic_effect(
+        &AtomicEffect::DrawCards {
+            count: EffectAmount::Fixed(1),
+            target: "you".to_owned(),
+        },
+        &params,
+        &mut h.ctx(),
+    ));
+    assert_eq!(
+        h.state.players[&PlayerId(0)].library_draw_state,
+        LibraryDrawState::DrewFromEmpty
     );
 
     assert!(execute_atomic_effect(
@@ -254,7 +294,7 @@ fn synth_bridge_executes_destroy_exile_bounce_tap_counters_pump_and_wipe() {
         source_oid: Some(c0),
         target_player: None,
         target_perm: Some(c0),
-        x_value: None,
+        target_card: None,
     };
     assert!(execute_atomic_effect(
         &AtomicEffect::PutCounters {
@@ -271,6 +311,7 @@ fn synth_bridge_executes_destroy_exile_bounce_tap_counters_pump_and_wipe() {
             .get(&CounterKind::PlusOnePlusOne),
         Some(&2)
     );
+    // Temporary PumpCreature records EOT rollback delta (CR 514.2 / CR 611.2).
     assert!(execute_atomic_effect(
         &AtomicEffect::PumpCreature {
             power: 1,
@@ -284,6 +325,7 @@ fn synth_bridge_executes_destroy_exile_bounce_tap_counters_pump_and_wipe() {
     ));
     assert_eq!(h.state.permanents[&c0].power, 3);
     assert_eq!(h.state.permanents[&c0].toughness, 4);
+    assert_eq!(h.eot_pt_deltas, vec![(c0, 1, 2)]);
     assert!(execute_atomic_effect(
         &AtomicEffect::TapOrUntap {
             action: TapAction::Tap,
@@ -311,7 +353,6 @@ fn synth_bridge_executes_destroy_exile_bounce_tap_counters_pump_and_wipe() {
         1
     );
 
-    // Indestructible permanent survives BoardWipe(Destroy).
     assert!(execute_atomic_effect(
         &AtomicEffect::BoardWipe {
             filter: "all creatures".to_owned(),
@@ -350,7 +391,7 @@ fn synth_bridge_compiles_spell_trigger_and_activated_fallbacks() {
         source_oid: None,
         target_player: None,
         target_perm: None,
-        x_value: None,
+        target_card: None,
     };
 
     let ir = compile_card_ir("Test Draw", "{1}{U}", "Sorcery", "Draw two cards.");
@@ -374,8 +415,14 @@ fn synth_bridge_compiles_spell_trigger_and_activated_fallbacks() {
     assert!(applied_trig >= 1);
     assert_eq!(h.state.players[&PlayerId(0)].life, 24);
 
-    let applied_act =
-        execute_activated_ir_fallback("{T}: Each opponent loses 2 life.", &params, &mut h.ctx());
-    assert!(applied_act >= 1);
+    // Zero-cost activated ability runs cleanly; paid {T} cost fails closed (CR 602.2b).
+    let applied_free =
+        execute_activated_ir_fallback("0: Each opponent loses 2 life.", &params, &mut h.ctx());
+    assert!(applied_free >= 1);
+    assert_eq!(h.state.players[&PlayerId(1)].life, 18);
+    assert_eq!(
+        execute_activated_ir_fallback("{T}: Each opponent loses 2 life.", &params, &mut h.ctx()),
+        0
+    );
     assert_eq!(h.state.players[&PlayerId(1)].life, 18);
 }
