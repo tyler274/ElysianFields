@@ -45,6 +45,190 @@ pub struct BottomHandRowMarker;
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BottomRightDockMarker;
 
+/// Marker component tagging a 4-player compass opponent HUD anchor pod (`Left=P2`, `Top=P3`, `Right=P4`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompassOpponentPodMarker(pub u8);
+
+/// Cardinal compass anchor slot for an opponent HUD pod around the live battlefield.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpponentCompassSlot {
+    /// Left edge (`seat % 4 == 1`, P2 / WEST).
+    Left,
+    /// Top centered edge (`seat % 4 == 2`, P3 / NORTH).
+    Top,
+    /// Right edge (`seat % 4 == 3`, P4 / EAST).
+    Right,
+    /// Local seat edge (`seat % 4 == 0`, P1 / SOUTH).
+    Bottom,
+}
+
+/// Maps a 4-player table seat index relative to `local_seat` to its clockwise compass anchor.
+#[must_use]
+pub const fn opponent_compass_slot_for(seat: u8, local_seat: u8) -> OpponentCompassSlot {
+    match ((seat % 4) + 4 - (local_seat % 4)) % 4 {
+        1 => OpponentCompassSlot::Left,
+        2 => OpponentCompassSlot::Top,
+        3 => OpponentCompassSlot::Right,
+        _ => OpponentCompassSlot::Bottom,
+    }
+}
+
+/// Maps a 4-player table seat index (`0..=3`) relative to seat `0` to its cardinal compass HUD anchor.
+#[must_use]
+pub const fn opponent_compass_slot(seat: u8) -> OpponentCompassSlot {
+    opponent_compass_slot_for(seat, 0)
+}
+
+/// Marker component tagging the MTG Arena right-side LIFO stack tray (expanded or collapsed).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TabletopLiveStackTrayMarker;
+
+/// Marker component tagging the crisp turn/phase/priority action banner above the battlefield.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TabletopPriorityBannerMarker;
+
+/// Marker component tagging the playability rim-glow container on each hand card.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandCardPlayabilityGlowMarker;
+
+/// Marker component tagging the dedicated art thumbnail slot wrapping `HandCardArtWindow`.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandCardArtThumbnailSlotMarker;
+
+/// Formats a crisp pure-ASCII turn/priority action banner string for the live tabletop.
+#[must_use]
+pub fn format_priority_banner_text(
+    combat_mode: CombatStepMode,
+    is_selecting_target: bool,
+    stack_non_empty: bool,
+    priority_seat: u8,
+    local_seat: u8,
+    current_phase: PhaseStop,
+) -> String {
+    let phase = current_phase.short_label();
+    if is_selecting_target {
+        format!("SELECT TARGET [{phase}] - Click valid target (Esc cancels)")
+    } else {
+        match combat_mode {
+            CombatStepMode::DeclareAttackers => {
+                "DECLARE ATTACKERS - Choose defenders, then Confirm".to_owned()
+            }
+            CombatStepMode::DeclareBlockers => {
+                "DECLARE BLOCKERS - Assign blocks, then Confirm".to_owned()
+            }
+            CombatStepMode::CombatDamage => {
+                "COMBAT DAMAGE - Resolving damage assignments".to_owned()
+            }
+            CombatStepMode::None => {
+                if priority_seat == local_seat {
+                    if stack_non_empty {
+                        format!("RESPOND OR RESOLVE [{phase}] - Play instant/ability or Pass")
+                    } else {
+                        format!("YOUR PRIORITY [{phase}] - Play a card or Pass")
+                    }
+                } else {
+                    format!(
+                        "WAITING FOR P{} [{phase}] - Opponents acting",
+                        u16::from(priority_seat) + 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+fn spawn_compass_opponent_pod(
+    parent: &mut ChildSpawnerCommands,
+    opp: &ef_arena_gui_state::OpponentPanelView,
+    local_seat: u8,
+    compact_horizontal: bool,
+) {
+    let (compass_label, seat_accent) = match opponent_compass_slot_for(opp.seat, local_seat) {
+        OpponentCompassSlot::Left => ("WEST", COLOR_EMERALD),
+        OpponentCompassSlot::Top => ("NORTH", COLOR_GOLD),
+        OpponentCompassSlot::Right => ("EAST", Color::srgb(0.82, 0.38, 0.62)),
+        OpponentCompassSlot::Bottom => ("SOUTH", COLOR_SAPPHIRE),
+    };
+    let ring_color = if opp.turn_state.has_priority() {
+        COLOR_SAPPHIRE
+    } else if opp.turn_state.is_active() {
+        COLOR_GOLD
+    } else if opp.turn_state.is_eliminated() {
+        COLOR_CRIMSON
+    } else {
+        seat_accent
+    };
+    let cmd_dmg_total: u16 = opp
+        .commander_damage_taken
+        .values()
+        .copied()
+        .fold(0_u16, u16::saturating_add);
+    parent
+        .spawn((
+            CompassOpponentPodMarker(opp.seat),
+            Node {
+                width: if compact_horizontal {
+                    Val::Auto
+                } else {
+                    Val::Percent(100.0)
+                },
+                flex_direction: if compact_horizontal {
+                    FlexDirection::Row
+                } else {
+                    FlexDirection::Column
+                },
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(Val::Px(7.0), Val::Px(5.0)),
+                column_gap: Val::Px(6.0),
+                row_gap: Val::Px(2.0),
+                border: UiRect::all(Val::Px(1.5)),
+                flex_shrink: 0.0,
+                overflow: Overflow::clip(),
+                ..Default::default()
+            },
+            BackgroundColor(COLOR_GLASS_DRAWER),
+            BorderColor::all(ring_color),
+        ))
+        .with_children(|pod| {
+            pod.spawn((
+                Node {
+                    width: Val::Px(26.0),
+                    height: Val::Px(26.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0)),
+                    flex_shrink: 0.0,
+                    ..Default::default()
+                },
+                BackgroundColor(COLOR_CARD),
+                BorderColor::all(ring_color),
+            ))
+            .with_children(|orb| {
+                spawn_label(orb, opp.life.to_string(), 12.0, COLOR_GOLD);
+            });
+            spawn_label(
+                pod,
+                format!(
+                    "{} P{} {}",
+                    compass_label,
+                    u16::from(opp.seat) + 1,
+                    opp.player_name
+                ),
+                9.5,
+                seat_accent,
+            );
+            spawn_label(
+                pod,
+                format!(
+                    "H:{} L:{} GY:{} C:{}",
+                    opp.hand_count, opp.library_count, opp.graveyard_count, cmd_dmg_total
+                ),
+                8.5,
+                COLOR_TEXT_MUTED,
+            );
+        });
+}
+
 /// Maximum width of the slim bottom-left Life / Mana / Command Zone / GY / Exile dock (px).
 pub const BOTTOM_LEFT_DOCK_MAX_WIDTH_PX: f32 = 240.0;
 /// Outer horizontal padding and two inter-column gaps on the live tabletop bottom bar (px).
@@ -554,7 +738,34 @@ pub(super) fn spawn_live_tabletop(
             ..Default::default()
         })
         .with_children(|center_row| {
-            // Left/Main floating area: ONLY shows active banners or user-opened drawers!
+            let left_opp = table.opponents.iter().find(|o| {
+                opponent_compass_slot_for(o.seat, session.local_seat) == OpponentCompassSlot::Left
+            });
+            let top_opp = table.opponents.iter().find(|o| {
+                opponent_compass_slot_for(o.seat, session.local_seat) == OpponentCompassSlot::Top
+            });
+            let right_opp = table.opponents.iter().find(|o| {
+                opponent_compass_slot_for(o.seat, session.local_seat) == OpponentCompassSlot::Right
+            });
+            let stack_non_empty = !ux.stack_inspector.entries.is_empty();
+
+            // Left Edge Compass Anchor (clockwise +1 from local seat)
+            if let Some(opp) = left_opp {
+                center_row
+                    .spawn(Node {
+                        width: Val::Px(134.0),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Stretch,
+                        row_gap: Val::Px(6.0),
+                        flex_shrink: 0.0,
+                        ..Default::default()
+                    })
+                    .with_children(|left_col| {
+                        spawn_compass_opponent_pod(left_col, opp, session.local_seat, false);
+                    });
+            }
+
+            // Center Floating Area: Top Compass Anchor (P3 / NORTH) + Priority Banner + active strips/drawers
             center_row
                 .spawn(Node {
                     flex_grow: 1.0,
@@ -566,6 +777,71 @@ pub(super) fn spawn_live_tabletop(
                     ..Default::default()
                 })
                 .with_children(|float_area| {
+                    if let Some(opp) = top_opp {
+                        float_area
+                            .spawn(Node {
+                                width: Val::Percent(100.0),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                flex_shrink: 0.0,
+                                ..Default::default()
+                            })
+                            .with_children(|north_wrap| {
+                                spawn_compass_opponent_pod(
+                                    north_wrap,
+                                    opp,
+                                    session.local_seat,
+                                    true,
+                                );
+                            });
+                    }
+
+                    let banner_text = format_priority_banner_text(
+                        table.combat_mode,
+                        targeting_ctx.is_some(),
+                        stack_non_empty,
+                        table.priority_seat,
+                        session.local_seat,
+                        table.current_phase,
+                    );
+                    let banner_color =
+                        if targeting_ctx.is_some() || table.combat_mode != CombatStepMode::None {
+                            COLOR_AMBER
+                        } else if table.priority_seat == session.local_seat {
+                            if stack_non_empty {
+                                COLOR_SAPPHIRE
+                            } else {
+                                COLOR_GOLD
+                            }
+                        } else {
+                            COLOR_BORDER_MUTED
+                        };
+                    float_area
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            justify_content: JustifyContent::Center,
+                            flex_shrink: 0.0,
+                            ..Default::default()
+                        })
+                        .with_children(|banner_wrap| {
+                            banner_wrap
+                                .spawn((
+                                    TabletopPriorityBannerMarker,
+                                    Node {
+                                        padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
+                                        border: UiRect::all(Val::Px(1.5)),
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        ..Default::default()
+                                    },
+                                    BackgroundColor(COLOR_GLASS_DRAWER),
+                                    BorderColor::all(banner_color),
+                                ))
+                                .with_children(|b| {
+                                    spawn_label(b, banner_text, 10.5, banner_color);
+                                });
+                        });
+
                     spawn_persona_narrator_ticker(float_area, odds_persona);
                     if let Some(hover) = g143.and_then(|s| s.active_hover.as_ref()) {
                         spawn_g143_card_hover_banner(float_area, hover);
@@ -1016,44 +1292,142 @@ pub(super) fn spawn_live_tabletop(
                     }
                 });
 
-            // Right Edge Floating Column: Non-empty Stack + Optional Inspector / Log Drawers
-            let stack_non_empty = !ux.stack_inspector.entries.is_empty();
-            if stack_non_empty || hub.tabletop_inspector_open || hub.tabletop_log_open {
-                center_row
-                    .spawn((
-                        Node {
-                            width: Val::Px(260.0),
-                            max_height: Val::Percent(100.0),
-                            flex_direction: FlexDirection::Column,
-                            padding: UiRect::all(Val::Px(8.0)),
-                            row_gap: Val::Px(8.0),
-                            border: UiRect::all(Val::Px(1.5)),
-                            flex_shrink: 0.0,
-                            overflow: Overflow::scroll_y(),
-                            ..Default::default()
-                        },
-                        BackgroundColor(COLOR_GLASS_DRAWER),
-                        BorderColor::all(if stack_non_empty {
-                            COLOR_SAPPHIRE
-                        } else {
-                            COLOR_BORDER_MUTED
-                        }),
-                    ))
-                    .with_children(|side| {
-                        if stack_non_empty {
-                            spawn_stack_and_priority_panel(side, ux);
-                        }
-                        if hub.tabletop_inspector_open {
-                            spawn_enhanced_card_inspector(side, session, ux, hub);
-                        }
-                        if hub.tabletop_log_open {
-                            spawn_label(side, "Action Log", 13.0, COLOR_GOLD);
-                            for line in session.gui.action_log.iter().rev().take(10) {
-                                spawn_label(side, line.clone(), 10.0, COLOR_TEXT_MUTED);
+            // Right Edge Floating Column: Right Compass Anchor (P4 / EAST) + LIFO Stack Tray + Optional Drawers
+            let side_width =
+                if stack_non_empty || hub.tabletop_inspector_open || hub.tabletop_log_open {
+                    260.0
+                } else {
+                    148.0
+                };
+            center_row
+                .spawn(Node {
+                    width: Val::Px(side_width),
+                    max_height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Stretch,
+                    row_gap: Val::Px(6.0),
+                    flex_shrink: 0.0,
+                    overflow: Overflow::scroll_y(),
+                    ..Default::default()
+                })
+                .with_children(|right_col| {
+                    if let Some(opp) = right_opp {
+                        spawn_compass_opponent_pod(right_col, opp, session.local_seat, false);
+                    }
+
+                    // MTG Arena right-side LIFO stack tray (expanded when non-empty, compact collapsed when empty)
+                    right_col
+                        .spawn((
+                            TabletopLiveStackTrayMarker,
+                            Node {
+                                width: Val::Percent(100.0),
+                                flex_direction: FlexDirection::Column,
+                                padding: UiRect::axes(
+                                    Val::Px(if stack_non_empty { 8.0 } else { 6.0 }),
+                                    Val::Px(if stack_non_empty { 6.0 } else { 3.0 }),
+                                ),
+                                row_gap: Val::Px(4.0),
+                                border: UiRect::all(Val::Px(if stack_non_empty {
+                                    1.5
+                                } else {
+                                    1.0
+                                })),
+                                flex_shrink: 0.0,
+                                ..Default::default()
+                            },
+                            BackgroundColor(COLOR_GLASS_DRAWER),
+                            BorderColor::all(if stack_non_empty {
+                                COLOR_SAPPHIRE
+                            } else {
+                                COLOR_BORDER_MUTED
+                            }),
+                        ))
+                        .with_children(|tray| {
+                            if stack_non_empty {
+                                let count = ux.stack_inspector.entries.len();
+                                spawn_label(
+                                    tray,
+                                    format!("STACK LIFO ({count})"),
+                                    10.5,
+                                    COLOR_SAPPHIRE,
+                                );
+                                for (idx, entry) in ux.stack_inspector.entries.iter().enumerate() {
+                                    let rank_tag = if entry.resolves_next || idx == 0 {
+                                        "[TOP]".to_owned()
+                                    } else {
+                                        format!("[{}]", count.saturating_sub(idx))
+                                    };
+                                    tray.spawn((
+                                        Node {
+                                            width: Val::Percent(100.0),
+                                            padding: UiRect::axes(Val::Px(5.0), Val::Px(3.0)),
+                                            flex_direction: FlexDirection::Row,
+                                            justify_content: JustifyContent::SpaceBetween,
+                                            align_items: AlignItems::Center,
+                                            border: UiRect::all(Val::Px(1.0)),
+                                            overflow: Overflow::clip(),
+                                            ..Default::default()
+                                        },
+                                        BackgroundColor(if idx == 0 {
+                                            COLOR_PANEL_ALT
+                                        } else {
+                                            COLOR_CARD
+                                        }),
+                                        BorderColor::all(if idx == 0 {
+                                            COLOR_GOLD
+                                        } else {
+                                            COLOR_BORDER_MUTED
+                                        }),
+                                    ))
+                                    .with_children(|row| {
+                                        spawn_label(
+                                            row,
+                                            format!("{rank_tag} {}", entry.label),
+                                            9.5,
+                                            if idx == 0 { COLOR_GOLD } else { COLOR_TEXT },
+                                        );
+                                        spawn_label(
+                                            row,
+                                            format!("P{}", u16::from(entry.controller_seat) + 1),
+                                            8.5,
+                                            COLOR_TEXT_MUTED,
+                                        );
+                                    });
+                                }
+                                spawn_stack_and_priority_panel(tray, ux);
+                            } else {
+                                spawn_label(tray, "STACK [EMPTY]", 8.5, COLOR_TEXT_MUTED);
                             }
-                        }
-                    });
-            }
+                        });
+
+                    if hub.tabletop_inspector_open || hub.tabletop_log_open {
+                        right_col
+                            .spawn((
+                                Node {
+                                    width: Val::Percent(100.0),
+                                    flex_direction: FlexDirection::Column,
+                                    padding: UiRect::all(Val::Px(8.0)),
+                                    row_gap: Val::Px(8.0),
+                                    border: UiRect::all(Val::Px(1.5)),
+                                    flex_shrink: 0.0,
+                                    ..Default::default()
+                                },
+                                BackgroundColor(COLOR_GLASS_DRAWER),
+                                BorderColor::all(COLOR_BORDER_MUTED),
+                            ))
+                            .with_children(|side| {
+                                if hub.tabletop_inspector_open {
+                                    spawn_enhanced_card_inspector(side, session, ux, hub);
+                                }
+                                if hub.tabletop_log_open {
+                                    spawn_label(side, "Action Log", 13.0, COLOR_GOLD);
+                                    for line in session.gui.action_log.iter().rev().take(10) {
+                                        spawn_label(side, line.clone(), 10.0, COLOR_TEXT_MUTED);
+                                    }
+                                }
+                            });
+                    }
+                });
             spawn_odds_side_rail(center_row, odds_persona);
         });
 
@@ -2579,6 +2953,7 @@ pub(super) fn spawn_hand_card(
 
     parent
         .spawn((
+            HandCardPlayabilityGlowMarker,
             ArenaButtonAction::ClickHandCard {
                 card_id: card.object_id,
                 is_land,
@@ -2683,11 +3058,47 @@ pub(super) fn spawn_hand_card(
                     }
                 });
 
-            // Stylized miniature art-window built strictly from pure Bevy UI nodes (wasm32 + headless safe).
-            spawn_card_art_window(frame, card, &palette, role_tag, 30.0);
+            // Dedicated art thumbnail slot wrapping the pure-UI 4-band miniature art window.
+            frame
+                .spawn((
+                    HandCardArtThumbnailSlotMarker,
+                    Node {
+                        width: Val::Percent(100.0),
+                        flex_grow: 1.0,
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::all(Val::Px(1.0)),
+                        border: UiRect::all(Val::Px(1.0)),
+                        overflow: Overflow::clip(),
+                        ..Default::default()
+                    },
+                    BackgroundColor(palette.frame_body),
+                    BorderColor::all(
+                        if is_hovered || !matches!(card.legality, LegalityStatus::NotPlayable) {
+                            palette.top_sheen
+                        } else {
+                            palette.pinline
+                        },
+                    ),
+                ))
+                .with_children(|slot| {
+                    spawn_card_art_window(slot, card, &palette, role_tag, 30.0);
+                });
 
             // Footer: type-role pill on left (`LAND`, `CAST`, `INST`, `CMDR`) + P/T badge on right.
             spawn_card_footer(frame, card, &palette, role_tag, 7.5, 8.5);
+
+            // Bottom playability rim sheen bar for instant peripheral readability.
+            if is_hovered || !matches!(card.legality, LegalityStatus::NotPlayable) {
+                frame.spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(2.0),
+                        flex_shrink: 0.0,
+                        ..Default::default()
+                    },
+                    BackgroundColor(palette.top_sheen),
+                ));
+            }
         });
 }
 
