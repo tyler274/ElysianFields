@@ -377,9 +377,9 @@ fn run_all_64_scenarios() -> Vec<String> {
         );
         log.push("H12:ok".to_owned());
 
-        // H13: Encore exiles at end step
+        // H13: Encore sacrifices at end step (Graveyard before CR 704.5d ceases the token)
         let e13 = GraveyardBlitzState::new(o(81), GraveyardBlitzKind::Encore, p(1));
-        assert_eq!(e13.end_step_destination(), ZoneKind::Exile);
+        assert_eq!(e13.end_step_destination(), ZoneKind::Graveyard);
         log.push("H13:ok".to_owned());
 
         // H14: Dash grants haste and schedules return-to-hand at end step

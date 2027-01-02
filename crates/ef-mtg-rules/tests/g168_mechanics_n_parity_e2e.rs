@@ -683,7 +683,7 @@ fn n34_lost_mine_right_branch_full_completion() -> String {
     assert_eq!(
         d.venture(ClassicDungeon::LostMineOfPhandelver, DungeonBranch::Right)
             .room_entered,
-        Some("Dark Pool")
+        Some("Fungi Cavern")
     );
     assert_eq!(
         d.venture(ClassicDungeon::LostMineOfPhandelver, DungeonBranch::Right)

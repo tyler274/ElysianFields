@@ -191,7 +191,13 @@ pub fn resolve_strike_exchange(
         first_damage >= blocker_toughness && blocker_toughness > 0
     };
 
-    let regular_raw = if double || !first { attacker_power } else { 0 };
+    // CR 510.1c / 510.4 / 704.5g-h: if first-strike damage killed the blocker
+    // (and without Trample), no blocker remains in the regular combat damage step.
+    let regular_raw = if (double && !first_killed) || !first {
+        attacker_power
+    } else {
+        0
+    };
     let regular_blocked = regular_raw.min(remaining_prev);
     let regular_damage = regular_raw - regular_blocked;
 
@@ -438,7 +444,8 @@ pub fn validate_collect_evidence(
     }
 }
 
-/// Helper checking Unearth/Encore leave-battlefield exile replacement (CR 702.84, CR 702.141).
+/// Helper checking Unearth leave-battlefield exile replacement (CR 702.84a) vs Encore
+/// passthrough (CR 702.141a: Encore tokens have no LTB exile replacement).
 #[must_use]
 pub const fn blitz_graveyard_leave_zone(
     object_id: ObjectId,
