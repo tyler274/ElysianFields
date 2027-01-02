@@ -1102,6 +1102,113 @@ fn insert_bounded_pool(
     let _ = map.insert(key, pool);
 }
 
+fn filter_spend_post_pools(base: ManaPool, cost: &ManaCost) -> Vec<ManaPool> {
+    let mut required_colors = [0u32; 5];
+    let mut required_colorless = 0u32;
+    let mut required_generic = 0u32;
+    let mut hybrids = Vec::new();
+
+    for &symbol in &cost.symbols {
+        match symbol {
+            ManaSymbol::Generic(n) => {
+                let Some(next) = required_generic.checked_add(n) else {
+                    return Vec::new();
+                };
+                required_generic = next;
+            }
+            ManaSymbol::Colorless => {
+                let Some(next) = required_colorless.checked_add(1) else {
+                    return Vec::new();
+                };
+                required_colorless = next;
+            }
+            ManaSymbol::Colored(color) | ManaSymbol::Phyrexian(color) => {
+                let idx = color_index(color);
+                let Some(next) = required_colors[idx].checked_add(1) else {
+                    return Vec::new();
+                };
+                required_colors[idx] = next;
+            }
+            ManaSymbol::Hybrid(first, second) => {
+                hybrids.push((first, second));
+            }
+            ManaSymbol::VariableX => {}
+        }
+    }
+
+    let mut working = base;
+    for color in Color::ALL {
+        let required = required_colors[color_index(color)];
+        if required == 0 {
+            continue;
+        }
+        let available = working.amount(ManaUnit::Colored(color));
+        if available < required {
+            return Vec::new();
+        }
+        *working.slot_mut(ManaUnit::Colored(color)) = available - required;
+    }
+    if working.colorless < required_colorless {
+        return Vec::new();
+    }
+    working.colorless -= required_colorless;
+
+    let mut truncated = false;
+    let mut hybrid_pools: BTreeMap<(u32, u32, u32, u32, u32, u32), ManaPool> = BTreeMap::new();
+    insert_bounded_pool(&mut hybrid_pools, working, &mut truncated);
+    for (first, second) in hybrids {
+        let mut next: BTreeMap<(u32, u32, u32, u32, u32, u32), ManaPool> = BTreeMap::new();
+        for &pool in hybrid_pools.values() {
+            let u1 = ManaUnit::Colored(first);
+            if pool.amount(u1) > 0 {
+                let mut p = pool;
+                *p.slot_mut(u1) -= 1;
+                insert_bounded_pool(&mut next, p, &mut truncated);
+            }
+            if second != first {
+                let u2 = ManaUnit::Colored(second);
+                if pool.amount(u2) > 0 {
+                    let mut p = pool;
+                    *p.slot_mut(u2) -= 1;
+                    insert_bounded_pool(&mut next, p, &mut truncated);
+                }
+            }
+        }
+        hybrid_pools = next;
+        if hybrid_pools.is_empty() {
+            return Vec::new();
+        }
+    }
+
+    let mut current = hybrid_pools;
+    let units = [
+        ManaUnit::Colorless,
+        ManaUnit::Colored(Color::White),
+        ManaUnit::Colored(Color::Blue),
+        ManaUnit::Colored(Color::Black),
+        ManaUnit::Colored(Color::Red),
+        ManaUnit::Colored(Color::Green),
+    ];
+    for _ in 0..required_generic {
+        let mut next: BTreeMap<(u32, u32, u32, u32, u32, u32), ManaPool> = BTreeMap::new();
+        for &pool in current.values() {
+            for &unit in &units {
+                if pool.amount(unit) > 0 {
+                    let mut p = pool;
+                    *p.slot_mut(unit) -= 1;
+                    insert_bounded_pool(&mut next, p, &mut truncated);
+                }
+            }
+        }
+        current = next;
+        if current.is_empty() {
+            return Vec::new();
+        }
+    }
+
+    current.into_values().collect()
+}
+
 fn add_bundle(mut pool: ManaPool, bundle: &[(ManaUnit, u32)]) -> ManaPool {
     for &(unit, amount) in bundle {
         pool.add(unit, amount);
@@ -1153,8 +1260,7 @@ pub fn enumerate_mana_options(
                         input_cost,
                         outputs,
                     } => {
-                        let mut spent = pool;
-                        if spent.spend_cost(input_cost).is_ok() {
+                        for spent in filter_spend_post_pools(pool, input_cost) {
                             for bundle in outputs {
                                 let p = add_bundle(spent, bundle);
                                 insert_bounded_pool(&mut next, p, &mut truncated);

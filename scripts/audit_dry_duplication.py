@@ -164,6 +164,63 @@ def format_dep_spec(spec: Any) -> str:
     return str(spec)
 
 
+CANONICAL_OWNER_CRATES = frozenset({"ef-core"})
+TEST_ATTR_RE = re.compile(r"#\[(?:tokio::)?test(?:\([^)]*\))?\]")
+CFG_TEST_RE = re.compile(r"#\[cfg\(\s*test\s*\)\]")
+
+
+def _compute_cfg_test_lines(lines: list[str]) -> set[int]:
+    """Returns 1-based line numbers inside `#[cfg(test)] mod ... { ... }` blocks."""
+    excluded: set[int] = set()
+    i = 0
+    while i < len(lines):
+        if CFG_TEST_RE.search(lines[i]):
+            # Look ahead past attributes/blank lines for `mod <name> {`.
+            j = i + 1
+            while j < len(lines) and (
+                not lines[j].strip() or lines[j].strip().startswith("#[")
+            ):
+                j += 1
+            if j < len(lines) and re.search(r"\bmod\s+\w+", lines[j]):
+                depth = 0
+                started = False
+                k = j
+                while k < len(lines):
+                    line = lines[k]
+                    if "{" in line:
+                        depth += line.count("{")
+                        started = True
+                    if "}" in line:
+                        depth -= line.count("}")
+                    excluded.add(k + 1)
+                    if started and depth <= 0:
+                        i = k
+                        break
+                    k += 1
+        i += 1
+    return excluded
+
+
+def _has_preceding_test_attr(lines: list[str], line_no: int) -> bool:
+    """Returns True when a `#[test]` / `#[tokio::test]` attribute immediately precedes `line_no`."""
+    idx = line_no - 2
+    while idx >= 0:
+        stripped = lines[idx].strip()
+        if not stripped:
+            idx -= 1
+            continue
+        if stripped.startswith("#["):
+            if TEST_ATTR_RE.search(stripped):
+                return True
+            idx -= 1
+            continue
+        if stripped.startswith("//"):
+            idx -= 1
+            continue
+        break
+    return False
+
+
 def scan_workspace(repo_root: Path) -> dict[str, Any]:
     root_manifest = tomllib.loads((repo_root / "Cargo.toml").read_text(encoding="utf-8"))
     members: list[str] = list(root_manifest.get("workspace", {}).get("members", []))
@@ -215,10 +272,19 @@ def scan_workspace(repo_root: Path) -> dict[str, Any]:
             rs_files += 1
             text = rs_path.read_text(encoding="utf-8", errors="ignore")
             rs_loc += text.count("\n") + (1 if text and not text.endswith("\n") else 0)
+            rel_in_crate = rs_path.relative_to(crate_dir)
+            if pkg_name in CANONICAL_OWNER_CRATES:
+                continue
+            if "tests" in rel_in_crate.parts or rs_path.name == "tests.rs":
+                continue
+            lines = text.splitlines()
+            cfg_test_lines = _compute_cfg_test_lines(lines)
             rel_file = rs_path.relative_to(repo_root).as_posix()
             for pat_name, pat in DUPLICATE_PATTERNS:
                 for match in pat.finditer(text):
                     line_no = text.count("\n", 0, match.start()) + 1
+                    if line_no in cfg_test_lines or _has_preceding_test_attr(lines, line_no):
+                        continue
                     snippet = match.group(0).strip()
                     pattern_hits[pat_name].append(
                         PatternHit(pattern=pat_name, file=rel_file, line=line_no, snippet=snippet)

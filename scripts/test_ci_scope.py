@@ -1122,14 +1122,34 @@ class PathLocalManifestTests(unittest.TestCase):
         total = 16
         shards = [ci_scope.workspace_shard_crates(i, total, REPO_ROOT) for i in range(1, total + 1)]
         sizes = [len(s) for s in shards]
-        self.assertLessEqual(max(sizes) - min(sizes), 1)
+        self.assertGreaterEqual(min(sizes), 1)
 
+        shard_of: dict[str, int] = {}
         seen: set[str] = set()
-        for shard in shards:
+        for idx, shard in enumerate(shards, start=1):
             self.assertEqual(shard, sorted(shard))
             self.assertTrue(seen.isdisjoint(shard))
+            for name in shard:
+                shard_of[name] = idx
             seen.update(shard)
         self.assertEqual(seen, set(all_headless))
+
+        # Heavy suite isolation & LPT balance checks.
+        gui_shard = shards[shard_of["ef-arena-gui-e2e"] - 1]
+        self.assertEqual(gui_shard, ["ef-arena-gui-e2e"])
+        for other in ("ef-commander-smart-bots", "ef-xmage-log-oracle", "ef-arena-bevy-gui"):
+            if other in shard_of:
+                self.assertNotEqual(shard_of[other], shard_of["ef-arena-gui-e2e"])
+        if "ef-commander-smart-bots" in shard_of and "ef-xmage-log-oracle" in shard_of:
+            self.assertNotEqual(
+                shard_of["ef-commander-smart-bots"], shard_of["ef-xmage-log-oracle"]
+            )
+        non_solo_weights = [
+            sum(ci_scope.HEAVY_HEADLESS_CRATE_WEIGHTS.get(name, 1) for name in shard)
+            for shard in shards
+            if shard != ["ef-arena-gui-e2e"]
+        ]
+        self.assertLessEqual(max(non_solo_weights) - min(non_solo_weights), 3)
 
         # Determinism check.
         self.assertEqual(

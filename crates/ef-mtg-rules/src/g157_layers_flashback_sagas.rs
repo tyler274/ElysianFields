@@ -91,49 +91,53 @@ pub fn evaluate_layers_with_dependencies(
         }
     }
 
-    // Kahn's topological sort breaking ties by (layer, timestamp, id).
+    // Per-layer Kahn topological sort breaking ties (and CR 613.8b cycles) by (timestamp, id)
+    // so a dependency loop in one layer never discards valid dependencies in another layer.
     let eff_by_id: BTreeMap<u64, &ContinuousEffect> = ordered.iter().map(|e| (e.id, e)).collect();
-    let mut ready: BTreeSet<(Layer, u64, u64)> = ordered
-        .iter()
-        .filter(|e| indegree.get(&e.id).copied().unwrap_or(0) == 0)
-        .map(|e| (e.layer, e.timestamp, e.id))
-        .collect();
+    let mut by_layer: BTreeMap<Layer, Vec<&ContinuousEffect>> = BTreeMap::new();
+    for eff in &ordered {
+        by_layer.entry(eff.layer).or_default().push(eff);
+    }
 
-    let mut topo_ids = Vec::with_capacity(ordered.len());
-    while let Some(key) = ready.pop_first() {
-        let id = key.2;
-        topo_ids.push(id);
-        if let Some(deps) = adj.get(&id) {
-            for &next_id in deps {
-                if let Some(deg) = indegree.get_mut(&next_id) {
-                    *deg = deg.saturating_sub(1);
-                    if *deg == 0
-                        && let Some(next_eff) = eff_by_id.get(&next_id)
-                    {
-                        let _ = ready.insert((next_eff.layer, next_eff.timestamp, next_eff.id));
+    let mut cycle_detected_fallback_timestamp = false;
+    let mut final_effects = Vec::with_capacity(ordered.len());
+    let mut next_ts = 0u64;
+    for (_layer, group) in by_layer {
+        let mut remaining: BTreeSet<u64> = group.iter().map(|e| e.id).collect();
+        while !remaining.is_empty() {
+            let next_ready = group
+                .iter()
+                .find(|e| {
+                    remaining.contains(&e.id) && indegree.get(&e.id).copied().unwrap_or(0) == 0
+                })
+                .map(|e| e.id);
+            let chosen = if let Some(id) = next_ready {
+                id
+            } else {
+                // CR 613.8b: break only the loop in this layer by oldest (timestamp, id).
+                cycle_detected_fallback_timestamp = true;
+                group
+                    .iter()
+                    .find(|e| remaining.contains(&e.id))
+                    .map(|e| e.id)
+                    .expect("remaining is non-empty")
+            };
+            let _ = remaining.remove(&chosen);
+            if let Some(eff) = eff_by_id.get(&chosen) {
+                let mut cloned = (*eff).clone();
+                cloned.timestamp = next_ts;
+                next_ts = next_ts.saturating_add(1);
+                final_effects.push(cloned);
+            }
+            if let Some(deps) = adj.get(&chosen) {
+                for &next_id in deps {
+                    if let Some(deg) = indegree.get_mut(&next_id) {
+                        *deg = deg.saturating_sub(1);
                     }
                 }
             }
         }
     }
-
-    let cycle_detected_fallback_timestamp = topo_ids.len() != ordered.len();
-    let final_effects: Vec<ContinuousEffect> = if cycle_detected_fallback_timestamp {
-        // CR 613.8b: cycles resolve strictly in timestamp order.
-        ordered
-    } else {
-        // Reassign monotonic timestamps matching the topological order so evaluate_layers
-        // applies them in exact dependency order while preserving layer boundaries.
-        topo_ids
-            .into_iter()
-            .enumerate()
-            .filter_map(|(idx, id)| {
-                let mut eff = (*eff_by_id.get(&id)?).clone();
-                eff.timestamp = idx as u64;
-                Some(eff)
-            })
-            .collect()
-    };
 
     let characteristics = evaluate_layers(base, &final_effects);
     DependencyLayerResult {
