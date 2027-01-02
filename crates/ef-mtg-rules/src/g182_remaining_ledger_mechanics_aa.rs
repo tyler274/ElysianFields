@@ -221,9 +221,9 @@ pub fn run_brood_of_cockroaches_contract(
         life_loss: 1,
     });
     let resolved = queue.resolve_for_step("end_step");
-    let total_loss = resolved
-        .iter()
-        .fold(0_i32, |acc, &(_, _, loss)| acc.saturating_add(loss as i32));
+    let total_loss = resolved.iter().fold(0_i32, |acc, &(_, _, loss)| {
+        acc.saturating_add(i32::try_from(loss).unwrap_or(i32::MAX))
+    });
     BroodCastOutcome {
         returned_count: resolved.len(),
         owner_life_after: starting_life.saturating_sub(total_loss),

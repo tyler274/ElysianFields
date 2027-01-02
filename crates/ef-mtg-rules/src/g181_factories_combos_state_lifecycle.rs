@@ -231,7 +231,7 @@ pub const fn evaluate_ruffian_smasher_combat(
     blocker_toughness: i32,
 ) -> (i32, bool) {
     let lethal = power >= blocker_toughness && blocker_toughness > 0;
-    let spillover = if has_trample && power > blocker_toughness {
+    let spillover = if has_trample && power > 0 && power > blocker_toughness {
         let clamp_t = if blocker_toughness > 0 {
             blocker_toughness
         } else {
@@ -255,8 +255,16 @@ pub const fn resolve_pain_then_shock(
     pain_damage: u32,
     shock_damage: u32,
 ) -> i32 {
-    let p = pain_damage as i32;
-    let s = shock_damage as i32;
+    let p = if pain_damage > i32::MAX as u32 {
+        i32::MAX
+    } else {
+        pain_damage as i32
+    };
+    let s = if shock_damage > i32::MAX as u32 {
+        i32::MAX
+    } else {
+        shock_damage as i32
+    };
     starting_life.saturating_sub(p).saturating_sub(s)
 }
 
@@ -287,7 +295,11 @@ pub const fn resolve_daxos_and_vampire_gain(
     starting_life: i32,
     enchantment_casts: u32,
 ) -> (i32, u32) {
-    let gained = enchantment_casts as i32;
+    let gained = if enchantment_casts > i32::MAX as u32 {
+        i32::MAX
+    } else {
+        enchantment_casts as i32
+    };
     (starting_life.saturating_add(gained), enchantment_casts)
 }
 
