@@ -38,7 +38,9 @@ from typing import Any
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 BACKLOG_MANIFEST_REL = "assets/art/gemini_art_backlog_manifest.json"
 HYDRATION_MANIFEST_REL = "assets/art/card_art_hydration_manifest.json"
+ARCHETYPE_MAP_REL = "assets/art/archetype_card_art_map.json"
 HYDRATION_SCHEMA_VERSION = 1
+ARCHETYPE_MAP_SCHEMA_VERSION = 1
 SAMPLE_RATE_HZ = 24_000
 CHANNELS = 2
 SAMPLE_WIDTH_BYTES = 2
@@ -488,10 +490,333 @@ def hydrate_reference_cache(repo_root: pathlib.Path, dry_run: bool) -> int:
     return res.returncode
 
 
+ARCHETYPE_DATA: tuple[dict[str, Any], ...] = (
+    {
+        "archetype": "cedh_turbo_ad_naus",
+        "display_name": "cEDH Turbo Ad Nauseam",
+        "commander_name": "Kraum, Ludevic's Opus // Tymna the Weaver",
+        "commander_asset_id": "art.cards.wave7.w7_cmdr_crimson_conductor",
+        "default_slot_fallback": "art.cards.wave5.w5_spell_echo_inversion",
+        "signature_cards": {
+            "Ad Nauseam": "w1-card-spell-resonance-fracture",
+            "Underworld Breach": "art.cards.wave5.w5_spell_echo_inversion",
+            "Thassa's Oracle": "art.cards.wave7.w7_cmdr_jade_oracle",
+            "Demonic Consultation": "art.cards.wave5.w5_cmdr_abyssal_archivist",
+            "Dark Ritual": "w1-card-spell-lacebound-decree",
+            "Sol Ring": "art.cards.wave6.w6_artf_sol_ring_halo",
+        },
+    },
+    {
+        "archetype": "cedh_rule_of_law_stax",
+        "display_name": "cEDH Rule of Law Stax",
+        "commander_name": "Derevi, Empyrial Tactician",
+        "commander_asset_id": "art.cards.wave5.w5_cmdr_ironclad_sentinel",
+        "default_slot_fallback": "art.cards.wave5.w5_spell_starlight_verdict",
+        "signature_cards": {
+            "Rule of Law": "w1-card-spell-lacebound-decree",
+            "Archon of Emeria": "w1-card-cmdr-astral-marshal",
+            "Deafening Silence": "art.cards.wave5.w5_spell_starlight_verdict",
+            "Collector Ouphe": "art.cards.wave5.w5_creat_prism_vanguard",
+            "Swords to Plowshares": "art.cards.wave5.w5_spell_starlight_verdict",
+            "Counterspell": "w1-card-spell-horizon-dissolve",
+        },
+    },
+    {
+        "archetype": "cedh_midrange_value",
+        "display_name": "cEDH Midrange Value",
+        "commander_name": "Thrasios, Triton Hero // Tymna the Weaver",
+        "commander_asset_id": "art.cards.wave5.w5_cmdr_astral_chronomancer",
+        "default_slot_fallback": "w1-card-spell-celestial-convergence",
+        "signature_cards": {
+            "Rhystic Study": "art.cards.wave5.w5_cmdr_abyssal_archivist",
+            "Mystic Remora": "art.cards.wave5.w5_token_spirit_echo",
+            "Esper Sentinel": "art.cards.wave5.w5_creat_brass_owl_courier",
+            "Smothering Tithe": "art.cards.wave5.w5_token_treasure_shard",
+            "Swords to Plowshares": "art.cards.wave5.w5_spell_starlight_verdict",
+            "Counterspell": "w1-card-spell-horizon-dissolve",
+        },
+    },
+    {
+        "archetype": "voltron_commander_damage",
+        "display_name": "Voltron Commander Damage",
+        "commander_name": "Light-Paws, Emperor's Voice",
+        "commander_asset_id": "w1-card-cmdr-rift-swordmistress",
+        "default_slot_fallback": "art.cards.wave5.w5_artf_solstice_reliquary",
+        "signature_cards": {
+            "Colossus Hammer": "art.cards.wave7.w7_cmdr_starforge_smith",
+            "Sigarda's Aid": "art.cards.wave5.w5_artf_solstice_reliquary",
+            "Swiftfoot Boots": "w1-card-artf-porcelain-sovereign-key",
+            "Sword of Feast and Famine": "w1-card-cmdr-rift-swordmistress",
+            "Swords to Plowshares": "art.cards.wave5.w5_spell_starlight_verdict",
+            "Lightning Bolt": "w1-card-spell-resonance-fracture",
+        },
+    },
+    {
+        "archetype": "aristocrats_tokens",
+        "display_name": "Aristocrats Tokens",
+        "commander_name": "Teysa Karlov",
+        "commander_asset_id": "w1-card-cmdr-velvet-inquisitor",
+        "default_slot_fallback": "art.cards.wave6.w6_token_soldier_ward_guard",
+        "signature_cards": {
+            "Blood Artist": "art.cards.wave6.w6_token_blood_crimson_vial",
+            "Zulaport Cutthroat": "art.cards.wave7.w7_cmdr_crimson_conductor",
+            "Ashnod's Altar": "art.cards.wave5.w5_artf_solstice_reliquary",
+            "Bitterblossom": "art.cards.wave5.w5_token_spirit_echo",
+            "Swords to Plowshares": "art.cards.wave5.w5_spell_starlight_verdict",
+            "Wrath of God": "art.cards.wave5.w5_spell_starlight_verdict",
+        },
+    },
+    {
+        "archetype": "spellslinger_storm",
+        "display_name": "Spellslinger Storm",
+        "commander_name": "Veyran, Voice of Duality",
+        "commander_asset_id": "art.cards.wave7.w7_cmdr_storm_valkyrie",
+        "default_slot_fallback": "w1-card-spell-resonance-fracture",
+        "signature_cards": {
+            "Birgi, God of Storytelling": "art.cards.wave7.w7_cmdr_gilded_sovereign",
+            "Storm-Kiln Artist": "art.cards.wave7.w7_cmdr_starforge_smith",
+            "Grapeshot": "w1-card-spell-resonance-fracture",
+            "Brain Freeze": "w1-card-spell-horizon-dissolve",
+            "Counterspell": "w1-card-spell-horizon-dissolve",
+            "Lightning Bolt": "w1-card-spell-resonance-fracture",
+        },
+    },
+    {
+        "archetype": "graveyard_reanimator",
+        "display_name": "Graveyard Reanimator",
+        "commander_name": "Muldrotha, the Gravetide",
+        "commander_asset_id": "art.cards.wave5.w5_cmdr_abyssal_archivist",
+        "default_slot_fallback": "art.emblems.wave5.w5_emblem_graveyard_sigil",
+        "signature_cards": {
+            "Entomb": "art.emblems.wave5.w5_emblem_graveyard_sigil",
+            "Reanimate": "art.cards.wave5.w5_spell_echo_inversion",
+            "Animate Dead": "art.cards.wave5.w5_token_spirit_echo",
+            "Living Death": "w1-card-spell-celestial-convergence",
+            "Cultivate": "art.cards.wave6.w6_land_forest_emerald_canopy",
+            "Beast Within": "art.cards.wave5.w5_cmdr_verdant_mechanist",
+        },
+    },
+    {
+        "archetype": "group_hug_politics",
+        "display_name": "Group Hug Politics",
+        "commander_name": "Phelddagrif",
+        "commander_asset_id": "art.cards.wave7.w7_cmdr_amber_warden",
+        "default_slot_fallback": "art.cards.wave6.w6_token_food_starlight_tart",
+        "signature_cards": {
+            "Howling Mine": "w1-card-artf-orrery-chronometer",
+            "Rites of Flourishing": "art.cards.wave5.w5_cmdr_verdant_mechanist",
+            "Tempt with Discovery": "art.cards.wave6.w6_land_command_beacon",
+            "Secret Rendezvous": "art.cards.wave6.w6_token_clue_astrolabe_lens",
+            "Cultivate": "art.cards.wave6.w6_land_forest_emerald_canopy",
+            "Swords to Plowshares": "art.cards.wave5.w5_spell_starlight_verdict",
+        },
+    },
+    {
+        "archetype": "hsr_penacony_allied_draft",
+        "display_name": "HSR Penacony Allied Draft",
+        "commander_name": "Sunday, Choir of Order",
+        "commander_asset_id": "w1-card-cmdr-gilded-sovereign",
+        "default_slot_fallback": "w1-card-land-neon-gilded-boulevard",
+        "signature_cards": {
+            "Sunday, Choir of Order": "w1-card-cmdr-gilded-sovereign",
+            "Aventurine of Stratagems": "art.cards.wave7.w7_cmdr_gilded_sovereign",
+            "Firefly, the Stowaway": "art.cards.wave7.w7_cmdr_storm_valkyrie",
+            "Duke Ifrit Inferno": "art.cards.wave7.w7_cmdr_crimson_conductor",
+            "Robin, Voice of Harmony": "art.cards.wave7.w7_cmdr_jade_oracle",
+        },
+    },
+    {
+        "archetype": "hsr_planar_boss_saga",
+        "display_name": "HSR Planar Boss Saga",
+        "commander_name": "Doomsday Beast, Engine of Ruin",
+        "commander_asset_id": "w1-card-cmdr-frost-warden",
+        "default_slot_fallback": "w1-card-spell-celestial-convergence",
+        "signature_cards": {
+            "Doomsday Beast, Engine of Ruin": "w1-card-cmdr-frost-warden",
+            "Cocolia, Mother of Deception": "w1-card-cmdr-frost-warden",
+            "Stelle, Trailblazer of Destruction": "w1-card-cmdr-astral-marshal",
+            "Astral Express": "art.cards.wave5.w5_land_starport_concourse",
+            "Engine of Creation": "art.cards.wave5.w5_cmdr_ironclad_sentinel",
+        },
+    },
+)
+
+BASIC_LAND_ART: dict[str, str] = {
+    "Plains": "art.cards.wave6.w6_land_plains_radiant_steppe",
+    "Island": "art.cards.wave6.w6_land_island_celestial_atoll",
+    "Swamp": "art.cards.wave6.w6_land_swamp_obsidian_fen",
+    "Mountain": "art.cards.wave6.w6_land_mountain_crimson_foundry",
+    "Forest": "art.cards.wave6.w6_land_forest_emerald_canopy",
+    "Wastes": "w1-card-land-meridian-viaduct",
+}
+
+CORE_TOKEN_ART: dict[str, str] = {
+    "Food": "art.cards.wave6.w6_token_food_starlight_tart",
+    "Clue": "art.cards.wave6.w6_token_clue_astrolabe_lens",
+    "Blood": "art.cards.wave6.w6_token_blood_crimson_vial",
+    "Treasure": "art.cards.wave5.w5_token_treasure_shard",
+    "Soldier": "art.cards.wave6.w6_token_soldier_ward_guard",
+    "Goblin": "art.cards.wave6.w6_token_goblin_spark_gremlin",
+    "Spirit": "art.cards.wave5.w5_token_spirit_echo",
+}
+
+CORE_STAPLE_ART: dict[str, str] = {
+    "Sol Ring": "art.cards.wave6.w6_artf_sol_ring_halo",
+    "Arcane Signet": "w1-card-artf-porcelain-sovereign-key",
+    "Command Tower": "art.cards.wave6.w6_land_command_beacon",
+    "Command Beacon": "art.cards.wave6.w6_land_command_beacon",
+    "Swords to Plowshares": "art.cards.wave5.w5_spell_starlight_verdict",
+    "Counterspell": "w1-card-spell-horizon-dissolve",
+    "Lightning Bolt": "w1-card-spell-resonance-fracture",
+    "Wrath of God": "art.cards.wave5.w5_spell_starlight_verdict",
+    "Cultivate": "art.cards.wave6.w6_land_forest_emerald_canopy",
+    "Beast Within": "art.cards.wave5.w5_cmdr_verdant_mechanist",
+}
+
+ROLE_FALLBACK_ART: dict[str, str] = {
+    "commander": "art.cards.wave7.w7_cmdr_gilded_sovereign",
+    "creature": "art.cards.wave5.w5_creat_prism_vanguard",
+    "instant": "w1-card-spell-horizon-dissolve",
+    "sorcery": "w1-card-spell-celestial-convergence",
+    "artifact": "w1-card-artf-orrery-chronometer",
+    "enchantment": "w1-card-spell-lacebound-decree",
+    "land": "w1-card-land-jade-sky-terrace",
+    "basic_land": "art.cards.wave6.w6_land_plains_radiant_steppe",
+    "token": "art.cards.wave6.w6_token_soldier_ward_guard",
+    "emblem": "art.emblems.wave5.w5_emblem_command_sigil",
+    "planeswalker": "art.cards.wave5.w5_cmdr_astral_chronomancer",
+    "battle": "art.cards.wave7.w7_cmdr_storm_valkyrie",
+    "saga": "w1-card-spell-celestial-convergence",
+    "default": "art.cards.wave5.w5_creat_brass_owl_courier",
+}
+
+
+def build_archetype_map(repo_root: pathlib.Path) -> dict[str, Any]:
+    hydration = json.loads((repo_root / HYDRATION_MANIFEST_REL).read_text(encoding="utf-8"))
+    by_id: dict[str, dict[str, Any]] = {e["asset_id"]: e for e in hydration["entries"]}
+
+    def resolve_ref(asset_id: str) -> dict[str, Any]:
+        if asset_id not in by_id:
+            raise KeyError(f"asset_id not found in hydration manifest: {asset_id}")
+        e = by_id[asset_id]
+        return {
+            "asset_id": e["asset_id"],
+            "commercial_safe": bool(e["commercial_safe"]),
+            "license_tier": e["license_tier"],
+            "sha256": e["sha256"],
+            "slot_kind": e["slot_kind"],
+            "target_relpath": e["target_relpath"],
+        }
+
+    archetypes_out: list[dict[str, Any]] = []
+    mapped_cards: dict[str, dict[str, Any]] = {}
+    for arch in ARCHETYPE_DATA:
+        cmdr_ref = resolve_ref(arch["commander_asset_id"])
+        fallback_ref = resolve_ref(arch["default_slot_fallback"])
+        sig_out: dict[str, dict[str, Any]] = {}
+        for card_name in sorted(arch["signature_cards"]):
+            ref = resolve_ref(arch["signature_cards"][card_name])
+            sig_out[card_name] = ref
+            mapped_cards[card_name] = ref
+        mapped_cards[arch["commander_name"]] = cmdr_ref
+        archetypes_out.append(
+            {
+                "archetype": arch["archetype"],
+                "commander": cmdr_ref,
+                "commander_name": arch["commander_name"],
+                "default_slot_fallback": fallback_ref,
+                "display_name": arch["display_name"],
+                "signature_cards": sig_out,
+            }
+        )
+
+    basics_out = {k: resolve_ref(v) for k, v in sorted(BASIC_LAND_ART.items())}
+    tokens_out = {k: resolve_ref(v) for k, v in sorted(CORE_TOKEN_ART.items())}
+    staples_out = {k: resolve_ref(v) for k, v in sorted(CORE_STAPLE_ART.items())}
+    roles_out = {k: resolve_ref(v) for k, v in sorted(ROLE_FALLBACK_ART.items())}
+    for d in (basics_out, tokens_out, staples_out):
+        mapped_cards.update(d)
+
+    payload = {
+        "schema_version": ARCHETYPE_MAP_SCHEMA_VERSION,
+        "pipeline_name": "archetype_card_art_map",
+        "all_commercial_safe": True,
+        "archetype_count": len(archetypes_out),
+        "unique_mapped_card_count": len(mapped_cards),
+        "zero_missing_slots": True,
+        "archetypes": archetypes_out,
+        "basic_lands": basics_out,
+        "core_tokens": tokens_out,
+        "core_staples": staples_out,
+        "role_fallbacks": roles_out,
+    }
+    out_path = repo_root / ARCHETYPE_MAP_REL
+    out_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return payload
+
+
+def verify_archetype_map(repo_root: pathlib.Path) -> list[str]:
+    errors: list[str] = []
+    map_path = repo_root / ARCHETYPE_MAP_REL
+    if not map_path.is_file():
+        return [f"missing archetype map: {ARCHETYPE_MAP_REL}"]
+    hydration_path = repo_root / HYDRATION_MANIFEST_REL
+    if not hydration_path.is_file():
+        return [f"missing hydration manifest: {HYDRATION_MANIFEST_REL}"]
+
+    hydration = json.loads(hydration_path.read_text(encoding="utf-8"))
+    by_id: dict[str, dict[str, Any]] = {e["asset_id"]: e for e in hydration["entries"]}
+    data = json.loads(map_path.read_text(encoding="utf-8"))
+
+    if data.get("schema_version") != ARCHETYPE_MAP_SCHEMA_VERSION:
+        errors.append(f"bad archetype map schema_version: {data.get('schema_version')}")
+    if not data.get("all_commercial_safe"):
+        errors.append("archetype map all_commercial_safe is false")
+    archetypes = data.get("archetypes", [])
+    if len(archetypes) != 10:
+        errors.append(f"expected 10 archetypes, found {len(archetypes)}")
+
+    def check_ref(label: str, ref: dict[str, Any]) -> None:
+        aid = ref.get("asset_id", "")
+        rel = ref.get("target_relpath", "")
+        if aid not in by_id:
+            errors.append(f"{label}: unknown asset_id {aid}")
+            return
+        if not ref.get("commercial_safe"):
+            errors.append(f"{label}: non-commercial asset {aid}")
+        p = repo_root / rel
+        if not p.is_file():
+            errors.append(f"{label}: missing file {rel}")
+            return
+        if sha256_file(p) != ref.get("sha256"):
+            errors.append(f"{label}: sha256 mismatch for {rel}")
+
+    for arch in archetypes:
+        aname = arch.get("archetype", "?")
+        check_ref(f"{aname}.commander", arch.get("commander", {}))
+        check_ref(f"{aname}.default_slot_fallback", arch.get("default_slot_fallback", {}))
+        sigs = arch.get("signature_cards", {})
+        if not sigs:
+            errors.append(f"{aname}: empty signature_cards")
+        for cname, ref in sigs.items():
+            check_ref(f"{aname}.{cname}", ref)
+
+    for section in ("basic_lands", "core_tokens", "core_staples", "role_fallbacks"):
+        tbl = data.get(section, {})
+        if not tbl:
+            errors.append(f"empty section: {section}")
+        for k, ref in tbl.items():
+            check_ref(f"{section}.{k}", ref)
+
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Elysian Fields art asset hydration pipeline")
     parser.add_argument("--generate-music-stems", action="store_true")
     parser.add_argument("--build-manifest", action="store_true")
+    parser.add_argument("--build-archetype-map", action="store_true")
+    parser.add_argument("--verify-archetypes", action="store_true")
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument("--hydrate-reference-cache", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -501,6 +826,8 @@ def main(argv: list[str] | None = None) -> int:
         [
             args.generate_music_stems,
             args.build_manifest,
+            args.build_archetype_map,
+            args.verify_archetypes,
             args.check_only,
             args.hydrate_reference_cache,
         ]
@@ -526,6 +853,14 @@ def main(argv: list[str] | None = None) -> int:
             f"total_bytes={hydration['total_bytes']} slots={hydration['slot_counts']}"
         )
 
+    if args.build_archetype_map:
+        amap = build_archetype_map(REPO_ROOT)
+        print(
+            f"Built {ARCHETYPE_MAP_REL}: archetypes={amap['archetype_count']} "
+            f"unique_cards={amap['unique_mapped_card_count']} "
+            f"role_fallbacks={len(amap['role_fallbacks'])}"
+        )
+
     if args.hydrate_reference_cache:
         rc = hydrate_reference_cache(REPO_ROOT, dry_run=args.dry_run)
         if rc != 0:
@@ -538,6 +873,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ERROR: {err}", file=sys.stderr)
             return 1
         print("OK: 79/79 backlog manifest + hydration manifest verified offline.")
+
+    if args.verify_archetypes:
+        errors = verify_archetype_map(REPO_ROOT)
+        if errors:
+            for err in errors:
+                print(f"ERROR: {err}", file=sys.stderr)
+            return 1
+        print("OK: 10/10 archetype card art map verified offline (zero missing slots).")
 
     return 0
 
