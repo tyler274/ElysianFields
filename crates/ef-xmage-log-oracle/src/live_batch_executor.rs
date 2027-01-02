@@ -54,10 +54,12 @@ use serde::{Deserialize, Serialize};
 use crate::conformance_ledger::{default_known_card_names, split_junit_test_methods};
 use crate::error::XmageOracleError;
 use crate::ir::{TraceAssertion, TraceZone};
+use crate::staple_card_specs::staple_card_specs_ext::HYDRATED_EXT_CARDS;
 use crate::staple_card_specs::{HYDRATED_CORPUS_CARDS, HydratedCardSpec};
 use crate::xmage_dsl::{
     MAX_FOR_LOOP_ITERS, expand_bounded_for_loops as dsl_expand_bounded_for_loops,
-    lower_assert_equals_expr, parse_int_const_decl, parse_permanent_lookup_decl,
+    inline_private_helpers, lower_assert_equals_expr, lower_assert_true_expr,
+    lower_safe_run_code_lambda, parse_int_const_decl, parse_permanent_lookup_decl,
 };
 
 /// Honest three-way classification outcome for live batch execution.
@@ -3515,8 +3517,11 @@ fn builtin_card_index() -> &'static BTreeMap<String, ResolvedCardSpec> {
                 let _ = map.insert(key, fallback);
             }
         }
-        // Merge Wave G159.1 hydrated corpus staples.
-        for h in HYDRATED_CORPUS_CARDS {
+        // Merge Wave G159.1 / G207.1 hydrated corpus staples and extension specs.
+        for h in HYDRATED_CORPUS_CARDS
+            .iter()
+            .chain(HYDRATED_EXT_CARDS.iter())
+        {
             let key = h.name.trim().to_ascii_lowercase();
             let hydrated = spec_from_hydrated(h);
             if let Some(existing) = map.get_mut(&key) {
@@ -5101,12 +5106,44 @@ fn fire_dies_triggers(
         "when {} dies",
         strip_card_tag(dying_name).trim().to_ascii_lowercase()
     );
+    let mut self_dies_fired = false;
     if let Some(seg) = extract_triggered_clause(&lo_self, "when this creature dies")
         .or_else(|| extract_triggered_clause(&lo_self, "when {this} dies"))
         .or_else(|| extract_triggered_clause(&lo_self, &named_marker))
     {
         let opp = default_opponent(players, dying_ctrl);
         exec_trigger_clause_effects(seg, dying_oid, dying_ctrl, opp, players, ctx);
+        self_dies_fired = true;
+    }
+    if !self_dies_fired && !dying_oracle.trim().is_empty() {
+        let opp = default_opponent(players, dying_ctrl);
+        let params = crate::synth_ir_bridge::SynthTargetParams {
+            controller: dying_ctrl,
+            opp,
+            players,
+            source_oid: Some(dying_oid),
+            target_player: None,
+            target_perm: None,
+            target_card: None,
+        };
+        let mut sctx = crate::synth_ir_bridge::SynthExecCtx {
+            next_oid: ctx.next_oid,
+            state: ctx.state,
+            obj_names: ctx.obj_names,
+            obj_owners: ctx.obj_owners,
+            obj_is_token: ctx.obj_is_token,
+            obj_keywords: ctx.obj_keywords,
+            obj_keyword_names: ctx.obj_keyword_names,
+            obj_ext_keywords: ctx.obj_ext_keywords,
+            eot_pt_deltas: None,
+        };
+        let _ = crate::synth_ir_bridge::execute_ltb_triggers_ir(
+            strip_card_tag(dying_name).trim(),
+            "",
+            dying_oracle,
+            &params,
+            &mut sctx,
+        );
     }
     let watchers: Vec<(ObjectId, PlayerId, String)> = ctx
         .state
@@ -8312,31 +8349,8 @@ fn seat_label(seat: ExecSeat) -> Option<&'static str> {
 
 /// Bridges `xmage_dsl::lower_assert_equals_expr` into an existing
 /// [`LiveExecIrOp`] variant without duplicating getter parsing.
-fn lower_dsl_assert_equals_op(
-    args: &[String],
-    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
-    int_vars: &BTreeMap<String, i32>,
-) -> Option<LiveExecIrOp> {
-    let players = vec![
-        "playerA".to_owned(),
-        "playerB".to_owned(),
-        "playerC".to_owned(),
-        "playerD".to_owned(),
-    ];
-    let dsl_perms: BTreeMap<String, (String, Option<String>)> = perm_vars
-        .iter()
-        .map(|(var, (seat, card))| {
-            (
-                var.clone(),
-                (card.clone(), seat.and_then(seat_label).map(str::to_owned)),
-            )
-        })
-        .collect();
-    let dsl_ints: BTreeMap<String, i64> = int_vars
-        .iter()
-        .map(|(k, v)| (k.clone(), i64::from(*v)))
-        .collect();
-    match lower_assert_equals_expr(args, &players, &dsl_perms, &dsl_ints)? {
+fn trace_assertion_to_live_op(assertion: TraceAssertion) -> Option<LiveExecIrOp> {
+    match assertion {
         TraceAssertion::Life { player, expected } => Some(LiveExecIrOp::AssertLife {
             player: ExecSeat::parse(&player)?,
             expected,
@@ -8386,6 +8400,84 @@ fn lower_dsl_assert_equals_op(
         }),
         _ => None,
     }
+}
+
+struct DslEvalCtx {
+    players: Vec<String>,
+    perms: BTreeMap<String, (String, Option<String>)>,
+    ints: BTreeMap<String, i64>,
+}
+
+fn dsl_ctx_from_live(
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> DslEvalCtx {
+    let players = vec![
+        "playerA".to_owned(),
+        "playerB".to_owned(),
+        "playerC".to_owned(),
+        "playerD".to_owned(),
+    ];
+    let perms = perm_vars
+        .iter()
+        .map(|(var, (seat, card))| {
+            (
+                var.clone(),
+                (card.clone(), seat.and_then(seat_label).map(str::to_owned)),
+            )
+        })
+        .collect();
+    let ints = int_vars
+        .iter()
+        .map(|(k, v)| (k.clone(), i64::from(*v)))
+        .collect();
+    DslEvalCtx {
+        players,
+        perms,
+        ints,
+    }
+}
+
+fn lower_dsl_assert_equals_op(
+    args: &[String],
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<LiveExecIrOp> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    trace_assertion_to_live_op(lower_assert_equals_expr(
+        args,
+        &ctx.players,
+        &ctx.perms,
+        &ctx.ints,
+    )?)
+}
+
+fn lower_dsl_assert_true_op(
+    args: &[String],
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<LiveExecIrOp> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    trace_assertion_to_live_op(lower_assert_true_expr(
+        args,
+        &ctx.players,
+        &ctx.perms,
+        &ctx.ints,
+    )?)
+}
+
+fn lower_dsl_safe_run_code_ops(
+    stmt: &str,
+    perm_vars: &BTreeMap<String, (Option<ExecSeat>, String)>,
+    int_vars: &BTreeMap<String, i32>,
+) -> Option<Vec<LiveExecIrOp>> {
+    let ctx = dsl_ctx_from_live(perm_vars, int_vars);
+    let assertions = lower_safe_run_code_lambda(stmt, &ctx.players, &ctx.perms, &ctx.ints)?;
+    let mut ops = Vec::with_capacity(assertions.len());
+    for a in assertions {
+        ops.push(trace_assertion_to_live_op(a)?);
+    }
+    (!ops.is_empty()).then_some(ops)
 }
 
 fn parse_method_to_ir(
@@ -8546,6 +8638,7 @@ fn parse_method_to_ir(
             // Execute only a safe deterministic subset; reject arbitrary lambdas honestly.
             if let Some(safe_ops) =
                 parse_safe_run_code_lambda(no_this, &int_vars, &string_vars, &perm_vars)
+                    .or_else(|| lower_dsl_safe_run_code_ops(no_this, &perm_vars, &int_vars))
             {
                 ops.extend(safe_ops);
                 continue;
@@ -10425,6 +10518,9 @@ fn parse_method_to_ir(
                             },
                         });
                     }
+                } else if let Some(dsl_op) = lower_dsl_assert_true_op(&args, &perm_vars, &int_vars)
+                {
+                    ops.push(dsl_op);
                 } else {
                     return Err("unsupported_junit_expr:Assert.assertTrue".to_owned());
                 }
@@ -10977,6 +11073,31 @@ fn find_perm_by_name(state: &GameState, player: PlayerId, name: &str) -> Option<
         .values()
         .find(|p| p.controller == player && card_name_matches_filter(p.card_def_id.as_str(), &norm))
         .map(|p| p.object_id)
+}
+
+fn has_dies_exile_replacement(
+    state: &GameState,
+    dying_oid: ObjectId,
+    dying_name: &str,
+    dying_oracle: &str,
+    hydration: &BTreeMap<String, OracleHydration>,
+) -> bool {
+    if crate::synth_ir_bridge::has_self_dies_exile_replacement_ir(dying_name, "", dying_oracle) {
+        return true;
+    }
+    state.permanents.values().any(|p| {
+        if p.object_id == dying_oid {
+            return false;
+        }
+        let Some(sp) = lookup_card_hydrated(p.card_def_id.as_str(), hydration) else {
+            return false;
+        };
+        crate::synth_ir_bridge::has_broad_dies_exile_replacement_ir(
+            p.card_def_id.as_str(),
+            "",
+            &sp.oracle_text,
+        )
+    })
 }
 
 fn move_perm_to_zone(
@@ -12163,8 +12284,19 @@ pub fn execute_single_java_test_with_hydration(
                                     {
                                         ps.life = ps.life.saturating_sub(t.max(0));
                                     }
-                                    move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
-                                    if let Some((dc, dn, dor)) = dying_info {
+                                    let exile_instead =
+                                        dying_info.as_ref().is_some_and(|(_, dn, dor)| {
+                                            has_dies_exile_replacement(
+                                                &state, oid, dn, dor, hydration,
+                                            )
+                                        });
+                                    let dest = if exile_instead {
+                                        ZoneKind::Exile
+                                    } else {
+                                        ZoneKind::Graveyard
+                                    };
+                                    move_perm_to_zone(&mut state, oid, dest, None);
+                                    if !exile_instead && let Some((dc, dn, dor)) = dying_info {
                                         fire_dies_triggers(
                                             oid,
                                             dc,
@@ -12758,7 +12890,17 @@ pub fn execute_single_java_test_with_hydration(
                             .any(|e| matches!(e, IrExecutionEvent::Destroyed { .. }))
                         && let Some(oid) = target_perm
                     {
-                        move_perm_to_zone(&mut state, oid, ZoneKind::Graveyard, None);
+                        let dname = obj_names.get(&oid).cloned().unwrap_or_default();
+                        let dor = lookup_card_hydrated(&dname, hydration)
+                            .map(|sp| sp.oracle_text.clone())
+                            .unwrap_or_default();
+                        let dest =
+                            if has_dies_exile_replacement(&state, oid, &dname, &dor, hydration) {
+                                ZoneKind::Exile
+                            } else {
+                                ZoneKind::Graveyard
+                            };
+                        move_perm_to_zone(&mut state, oid, dest, None);
                     }
                     if (norm_or.contains("to its owner's hand")
                         || (norm_or.contains("return target") && norm_or.contains("to your hand")))
@@ -13396,7 +13538,18 @@ pub fn execute_single_java_test_with_hydration(
                         if etb_scope.contains("destroy target")
                             && let Some(toid) = etb_target
                         {
-                            move_perm_to_zone(&mut state, toid, ZoneKind::Graveyard, None);
+                            let dname = obj_names.get(&toid).cloned().unwrap_or_default();
+                            let dor = lookup_card_hydrated(&dname, hydration)
+                                .map(|sp| sp.oracle_text.clone())
+                                .unwrap_or_default();
+                            let dest = if has_dies_exile_replacement(
+                                &state, toid, &dname, &dor, hydration,
+                            ) {
+                                ZoneKind::Exile
+                            } else {
+                                ZoneKind::Graveyard
+                            };
+                            move_perm_to_zone(&mut state, toid, dest, None);
                             cleanup_detached_auras(&mut state, &mut aura_hosts);
                         } else if etb_scope.contains("exile target")
                             && let Some(toid) = etb_target
@@ -19929,8 +20082,9 @@ pub fn execute_java_sources_with_hydration(
     let mut digest_bytes = Vec::new();
 
     'outer: for (label, src) in sources {
-        let class_consts = extract_class_string_consts(src);
-        let cases = split_junit_test_methods(label, src);
+        let inlined_src = inline_private_helpers(src);
+        let class_consts = extract_class_string_consts(&inlined_src);
+        let cases = split_junit_test_methods(label, &inlined_src);
         for case in cases {
             if let Some(max) = limit
                 && tests_executed >= max

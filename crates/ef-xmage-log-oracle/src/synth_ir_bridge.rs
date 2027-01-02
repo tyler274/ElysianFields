@@ -19,7 +19,8 @@ use ef_mtg_rules::{
 };
 use ef_oracle_ability_synthesizer::{
     AtomicEffect, CompiledAbilityIr, EffectAmount, KeywordAbility as SynthKeyword, OracleCardInput,
-    TapAction, TriggerEvent, WipeAction, extract_effects_from_text, synthesize_card_ir,
+    ReplacementEffectIr, TapAction, TriggerEvent, WipeAction, extract_effects_from_text,
+    synthesize_card_ir,
 };
 
 /// Upper bound on tokens materialized by a single synthesized `CreateTokens` effect.
@@ -540,6 +541,79 @@ pub fn execute_ir_triggers_for_event(
         }
     }
     applied
+}
+
+/// Executes synthesized `LeavesBattlefield` triggers from `oracle_text` conservatively.
+pub fn execute_ltb_triggers_ir(
+    name: &str,
+    type_line: &str,
+    oracle_text: &str,
+    params: &SynthTargetParams<'_>,
+    ctx: &mut SynthExecCtx<'_>,
+) -> usize {
+    execute_ir_triggers_for_event(
+        name,
+        type_line,
+        oracle_text,
+        &TriggerEvent::LeavesBattlefield,
+        params,
+        ctx,
+    )
+}
+
+/// Returns `true` when `oracle_text` contains an unqualified self dies-to-exile
+/// replacement effect (CR 614.6).
+#[must_use]
+pub fn has_self_dies_exile_replacement_ir(name: &str, type_line: &str, oracle_text: &str) -> bool {
+    if oracle_text.trim().is_empty() {
+        return false;
+    }
+    let ir = compile_card_ir(name, "", type_line, oracle_text);
+    if !ir.has_dies_exile_replacement() {
+        return false;
+    }
+    let name_lo = name.trim().to_ascii_lowercase();
+    ir.replacements.iter().any(|r| {
+        let ReplacementEffectIr::DiesExileInstead { scope } = r else {
+            return false;
+        };
+        let sc = scope.trim().to_ascii_lowercase();
+        if has_unmodeled_condition(&sc) {
+            return false;
+        }
+        matches!(
+            sc.as_str(),
+            "this" | "this creature" | "this permanent" | "this card" | "it" | "permanent"
+        ) || (!name_lo.is_empty() && sc == name_lo)
+    })
+}
+
+/// Returns `true` when `oracle_text` contains an unqualified broad graveyard-exile
+/// replacement effect (e.g. "If a card or token would be put into a graveyard from
+/// anywhere, exile it instead").
+#[must_use]
+pub fn has_broad_dies_exile_replacement_ir(name: &str, type_line: &str, oracle_text: &str) -> bool {
+    if oracle_text.trim().is_empty() {
+        return false;
+    }
+    let ir = compile_card_ir(name, "", type_line, oracle_text);
+    if !ir.has_dies_exile_replacement() {
+        return false;
+    }
+    ir.replacements.iter().any(|r| {
+        let ReplacementEffectIr::DiesExileInstead { scope } = r else {
+            return false;
+        };
+        let sc = scope.trim().to_ascii_lowercase();
+        let sc_no_or_token = sc.replace("or token", "");
+        if has_unmodeled_condition(&sc) || has_creature_filter_exclusion(&sc_no_or_token) {
+            return false;
+        }
+        matches!(
+            sc.as_str(),
+            "a card or token" | "a card" | "a creature" | "a permanent"
+        )
+    })
 }
 
 /// Extracts synthesized [`AtomicEffect`]s from a triggered ability clause and executes

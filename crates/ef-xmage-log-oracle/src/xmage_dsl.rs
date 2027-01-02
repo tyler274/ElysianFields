@@ -1801,7 +1801,11 @@ pub fn parse_xmage_java_test(source: &str) -> Result<OracleTrace, XmageOracleErr
                 let key = arg.trim();
                 if let Some(val) = string_vars.get(key) {
                     *arg = format!("\"{}\"", val.replace('\\', "\\\\").replace('"', "\\\""));
-                } else if let Some(val) = int_vars.get(key) {
+                } else if let Some(val) = int_vars
+                    .get(key)
+                    .copied()
+                    .or_else(|| eval_simple_int_expr(key, &int_vars))
+                {
                     *arg = val.to_string();
                 }
             }
