@@ -255,9 +255,16 @@ fn apply_payment_plan(
                 }
                 let symbols_paid = life_cost / 2;
                 let applied = symbols_paid.min(remaining);
+                let applied_life = applied.saturating_mul(2);
+                let Ok(applied_life_i32) = i32::try_from(applied_life) else {
+                    return Err(CastRollbackError::InsufficientLife {
+                        life_cost,
+                        available: working_life,
+                    });
+                };
                 remaining -= applied;
-                working_life -= life_cost_i32;
-                life_spent = life_spent.saturating_add(life_cost);
+                working_life -= applied_life_i32;
+                life_spent = life_spent.saturating_add(applied_life);
             }
         }
     }

@@ -12,7 +12,7 @@ use ef_mtg_rules::mana::{
     ManaCost, ManaOptionsReport, ManaPool, ManaSourceSpec, ManaSpendFilter, enumerate_mana_options,
     enumerate_maximal_mana_options,
 };
-use ef_mtg_rules::{ObjectId, Phase, PlayerId, TapState};
+use ef_mtg_rules::{ObjectId, Phase, PlayerId, PlayerStatus, TapState};
 use serde::{Deserialize, Serialize};
 
 use crate::bridge::CommanderRulesBridge;
@@ -73,10 +73,13 @@ impl CommanderRulesBridge {
                 SummoningSickness::Ready
             }
         });
-        let has_haste = perm.is_some_and(|p| p.keywords.contains(&CombatKeyword::Haste));
+        let has_haste = perm.is_some()
+            && self
+                .effective_keywords(query.source)
+                .contains(&CombatKeyword::Haste);
 
         let ctx = PlayableAbilityContext {
-            game_over: player_state.is_none(),
+            game_over: player_state.is_none_or(|p| p.status != PlayerStatus::Active),
             source_status,
             ability_exists: perm.is_some(),
             timing_window: if self.is_sorcery_speed_window_for(query.player) {

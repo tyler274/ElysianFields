@@ -491,14 +491,16 @@ fn run_substep(
                     let Some(blocker) = creatures.get(&blocker_id) else {
                         continue;
                     };
-                    // CR 702.2c / CR 702.19b: deathtouch assigns 1 as lethal even vs indestructible!
-                    let lethal = if deathtouch_damaged.contains(&blocker_id) {
+                    // CR 702.2c / CR 702.19b: deathtouch assigns 1 as lethal even vs indestructible,
+                    // unless the blocker already has lethal damage or 0 toughness.
+                    let tough = u32::try_from(blocker.toughness.max(0)).unwrap_or(0);
+                    let rem_tough = tough.saturating_sub(blocker.marked_damage);
+                    let lethal = if deathtouch_damaged.contains(&blocker_id) || rem_tough == 0 {
                         0
                     } else if deathtouch {
                         1
                     } else {
-                        let tough = u32::try_from(blocker.toughness.max(0)).unwrap_or(0);
-                        tough.saturating_sub(blocker.marked_damage)
+                        rem_tough
                     };
 
                     let is_last = idx + 1 == living.len();
